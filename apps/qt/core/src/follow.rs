@@ -459,13 +459,16 @@ pub async fn answer(connection: &Connection, thread_id: &str, id: &str, answer: 
 }
 
 /// Stops the reply as omp's Escape does: every message still queued comes back, in order (`[{text, images?}]`).
-pub async fn stop(connection: &Connection, thread_id: &str) -> Result<Vec<Value>, CallError> {
-    let restored = connection
-        .call(CHAT, "request", json!({ "threadId": thread_id, "method": "abort_and_restore_queue", "params": {} }))
-        .await?;
+/// With `send_id`, one asked again after its answer was lost gives the first one's answer (`host.send-once`).
+pub async fn stop(connection: &Connection, thread_id: &str, send_id: Option<&str>) -> Result<Value, CallError> {
+    let mut asked = json!({ "threadId": thread_id, "method": "abort_and_restore_queue", "params": {} });
+    if let Some(id) = send_id {
+        asked["sendId"] = json!(id);
+    }
+    let restored = connection.call(CHAT, "request", asked).await?;
     let mut messages = restored["steering"].as_array().cloned().unwrap_or_default();
     messages.extend(restored["followUp"].as_array().cloned().unwrap_or_default());
-    Ok(messages)
+    Ok(Value::Array(messages))
 }
 
 /// A message of the person's came by the chat's events: typed, or a skill's prompt omp sends in their name.

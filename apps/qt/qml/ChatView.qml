@@ -798,6 +798,11 @@ Rectangle {
     }
     function focusBox() { box.forceActiveFocus() }
 
+    // The chat's own waits, by the web's names: its first messages, then (over what this computer kept) its newest.
+    readonly property bool stillOpening: session.chatState === "opening" && session.chatId !== ""
+    WaitProbe { name: "chat: first messages"; screen: "chat"; waiting: view.stillOpening && transcript.count === 0 }
+    WaitProbe { name: "chat: newest messages"; screen: "chat"; waiting: view.stillOpening && transcript.count > 0 }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 1
@@ -954,9 +959,15 @@ Rectangle {
                     // entries unread and drew 500 frames a second at idle on a software renderer, Dec 20).
                     BusyIndicator {
                         visible: view.session.hasOlder || edge.opening
-                        running: visible && (view.session.loadingOlder || edge.opening)
+                        // An open that waits for a link has nothing under way.
+                        running: visible && (view.session.loadingOlder || (edge.opening && view.session.state === "connected"))
                         Layout.preferredWidth: 14
                         Layout.preferredHeight: 14
+                    }
+                    WaitProbe {
+                        name: "chat: older messages"
+                        screen: "chat"
+                        waiting: view.session.loadingOlder && transcript.contentY - transcript.originY < 44
                     }
                     Label {
                         text: view.session.hasOlder || edge.opening ? "Loading earlier messages…"
@@ -1441,9 +1452,8 @@ Rectangle {
                         Layout.preferredHeight: Math.min(200, Math.max(42, box.implicitHeight))
                         TextArea {
                             id: box
-                            placeholderText: view.session.chatState === "failed" ? "This chat could not be opened"
-                                : view.session.chatState === "opening" ? "Opening the chat…"
-                                : "Message omp"
+                            // The box takes words while the chat opens, so it does not say otherwise (the owner, Dec 22).
+                            placeholderText: view.session.chatState === "failed" ? "This chat could not be opened" : "Message omp"
                             // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
                             onTextChanged: {
                                 if (!view.settingDraft) view.session.draftChanged(text)
@@ -1814,16 +1824,17 @@ Rectangle {
                             implicitWidth: 28
                             implicitHeight: 28
                             opacity: enabled || stops ? 1 : 0.5
-                            enabled: view.session.state === "connected" && !view.waitingToSend
-                                     && (stops || box.text.trim() !== "" || view.holding)
+                            // Without a link too: a message waits on this computer for the next one (`once`).
+                            enabled: !view.waitingToSend && (stops || box.text.trim() !== "" || view.holding)
+                            readonly property bool stopping: stops && view.status !== null && view.status.stopping === true
                             Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
                             ToolTip.visible: hovered || view.waitingToSend
                             ToolTip.text: view.waitingToSend ? "Sends once the files are uploaded"
-                                          : stops ? "Stop" : view.session.working ? "Steer the reply  Enter · Follow-up  Ctrl+Enter" : "Send  Enter"
+                                          : stopping ? "Stopping…" : stops ? "Stop" : view.session.working ? "Steer the reply  Enter · Follow-up  Ctrl+Enter" : "Send  Enter"
                             onClicked: {
                                 if (!enabled) return
                                 if (stops) {
-                                    view.session.stop(box.text)
+                                    if (!stopping) view.session.stop(box.text)
                                     return
                                 }
                                 view.sendMessage()
@@ -1836,9 +1847,16 @@ Rectangle {
                                     shape: "arrow-up"
                                     color: view.session.working ? Theme.accentInk : "#ffffff"
                                 }
+                                BusyIndicator {
+                                    anchors.centerIn: parent
+                                    visible: sendButton.stopping
+                                    running: visible
+                                    width: 16
+                                    height: 16
+                                }
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    visible: sendButton.stops
+                                    visible: sendButton.stops && !sendButton.stopping
                                     width: 12
                                     height: 12
                                     radius: 2

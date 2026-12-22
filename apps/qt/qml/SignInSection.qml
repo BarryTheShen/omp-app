@@ -80,6 +80,7 @@ ColumnLayout {
     Label {
         visible: signIn.chatOpen && signIn.providers === null
         text: "Reading omp's providers…"
+        WaitProbe { name: "settings: sign-in"; screen: "settings"; waiting: signIn.chatOpen && signIn.providers === null }
         color: Theme.t3
         font.pixelSize: Theme.body
     }
@@ -208,6 +209,7 @@ ColumnLayout {
         Label {
             visible: row.accounts === null && row.problem === ""
             text: "Reading its accounts…"
+            WaitProbe { name: "settings: its accounts"; screen: "settings"; waiting: row.accounts === null && row.problem === "" }
             color: Theme.t3
             font.pixelSize: Theme.small
         }

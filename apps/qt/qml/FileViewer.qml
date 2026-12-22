@@ -588,6 +588,7 @@ Rectangle {
             Layout.fillHeight: true
             verticalAlignment: Text.AlignTop
             visible: viewer.file !== null && viewer.file.state !== "shown"
+            WaitProbe { name: "files: a file"; screen: "files"; waiting: viewer.file !== null && viewer.file.state === "reading" }
             text: viewer.file === null ? ""
                 : viewer.file.state === "reading" ? "Reading…"
                 : "Could not open it: " + viewer.file.error + (/[.!?]$/.test(viewer.file.error) ? "" : ".")

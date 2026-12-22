@@ -32,7 +32,7 @@ Rectangle {
         spacing: 8
         Label { text: "Plan ready for review"; color: Theme.t1; font.pixelSize: Theme.px(14); font.weight: Font.DemiBold }
         Label { Layout.fillWidth: true; text: card.proposal ? InChat.planName(card.proposal.title) : ""; color: Theme.t2; font.pixelSize: Theme.px(12); wrapMode: Text.Wrap }
-        Label { visible: card.session.planContent === "" && card.session.planProblem === ""; text: "Reading the plan…"; color: Theme.t3; font.pixelSize: Theme.px(12) }
+        Label { visible: card.session.planContent === "" && card.session.planProblem === ""; text: "Reading the plan…"; color: Theme.t3; font.pixelSize: Theme.px(12); WaitProbe { name: "plan: its text"; screen: "chat"; waiting: card.session.planContent === "" && card.session.planProblem === "" } }
         ScrollView {
             visible: card.session.planContent !== ""
             Layout.fillWidth: true

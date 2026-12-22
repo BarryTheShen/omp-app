@@ -188,6 +188,11 @@ ToolButton {
                 Layout.rightMargin: 14
                 Layout.fillWidth: true
                 visible: text !== ""
+                WaitProbe {
+                    name: "models: list"
+                    screen: "models"
+                    waiting: chip.listing === null || (!chip.listing.problem && chip.listing.checking && !chip.listing.read)
+                }
                 text: chip.listStatus !== "" ? chip.listStatus : chip.rows.length === 0 ? "No model matches." : ""
                 wrapMode: Text.Wrap
                 color: Theme.t3

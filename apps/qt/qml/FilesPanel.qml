@@ -445,6 +445,7 @@ Item {
             Layout.fillWidth: true
             Layout.margins: 12
             text: panel.listings[""] === undefined ? "Listing the folder…" : "This folder is empty."
+            WaitProbe { name: "files: a folder"; screen: "files"; waiting: panel.listings[""] === undefined }
             color: Theme.t3
             font.pixelSize: Theme.px(13)
         }

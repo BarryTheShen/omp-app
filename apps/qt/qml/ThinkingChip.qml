@@ -63,6 +63,7 @@ ToolButton {
                 visible: chip.levels === null || chip.levels.length === 0
                 leftPadding: 6
                 text: chip.levels === null ? "Reading the levels…" : "This model has no thinking levels."
+                WaitProbe { name: "models: thinking levels"; screen: "chat"; waiting: chip.levels === null }
                 color: Theme.t3
                 font.pixelSize: Theme.px(12)
             }

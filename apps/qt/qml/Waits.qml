@@ -1,0 +1,11 @@
+pragma Singleton
+import QtQuick
+
+/** Who is told how long the person waited (`WaitProbe`): the app's log and the server, through a session of its own. */
+QtObject {
+    readonly property Session teller: Session {}
+
+    function note(name, ms, screen) {
+        teller.noteWait(name, ms, screen)
+    }
+}

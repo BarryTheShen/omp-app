@@ -75,6 +75,7 @@ ColumnLayout {
         Layout.bottomMargin: 12
         text: devices.older ? "This app server cannot pair devices yet; it needs an update."
                               : (devices.problem !== "" ? devices.problem : "Reading the devices…")
+                              WaitProbe { name: "settings: devices"; screen: "settings"; waiting: !devices.older && devices.problem === "" && devices.overview === null }
         color: Theme.t3
         font.pixelSize: Theme.body
         wrapMode: Text.Wrap

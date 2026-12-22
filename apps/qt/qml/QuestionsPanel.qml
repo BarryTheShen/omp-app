@@ -133,6 +133,7 @@ Item {
             Layout.margins: 16
             text: !panel.open ? "Open a chat to see its questions."
                 : panel.problem !== "" ? panel.problem : "Reading the side questions…"
+                WaitProbe { name: "side questions: list"; screen: "questions"; waiting: panel.open && panel.problem === "" && panel.records === null }
             color: Theme.t3
             font.pixelSize: Theme.px(13)
             wrapMode: Text.Wrap

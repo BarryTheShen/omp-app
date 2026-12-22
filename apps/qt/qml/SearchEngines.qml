@@ -141,6 +141,7 @@ ColumnLayout {
         visible: page.listed === null
         Layout.fillWidth: true
         text: page.problem === "" ? "Reading omp's search engines…" : page.problem
+        WaitProbe { name: "settings: search engines"; screen: "settings"; waiting: page.problem === "" && page.listed === null }
         color: page.problem === "" ? Theme.t3 : Theme.bad
         font.pixelSize: page.problem === "" ? Theme.px(13) : Theme.small
         wrapMode: Text.Wrap

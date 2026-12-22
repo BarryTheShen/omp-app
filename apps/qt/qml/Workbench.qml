@@ -530,6 +530,7 @@ FocusScope {
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
                             visible: wb.shownThreads.length === 0 && !(wb.filter === "Open" && !wb.searching && wb.chatAsks.length > 0)
+                            WaitProbe { name: "workbench: list"; screen: "workbench"; waiting: wb.list === null }
                             text: wb.list === null ? "Reading the threads…"
                                 : wb.searching ? "No " + (wb.filter === "Open" ? "open" : "closed") + " thread matches."
                                 : wb.filter === "Open" ? "No open threads." : "No closed threads."

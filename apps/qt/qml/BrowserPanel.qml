@@ -188,6 +188,7 @@ ScrollView {
             Layout.margins: 16
             visible: panel.statusValue === null
             text: panel.problem !== "" ? panel.problem : "Looking for the app's browser…"
+            WaitProbe { name: "browser"; screen: "browser"; waiting: panel.problem === "" && panel.statusValue === null }
             color: Theme.t3
             font.pixelSize: Theme.px(13)
             wrapMode: Text.WordWrap

@@ -817,6 +817,12 @@ pub mod qobject {
         #[cxx_name = "noteActivity"]
         fn note_activity(self: &Session, kind: &QString);
 
+        /// Something the person saw waiting, and for how long (`WaitProbe.qml`): the app's log, and the server's
+        /// (`tell_waits`).
+        #[qinvokable]
+        #[cxx_name = "noteWait"]
+        fn note_wait(self: &Session, name: &QString, ms: f64, screen: &QString);
+
         /// A column's width kept on this computer (`list`, `panel`, `file`); 0 when it has the layout's own.
         #[qinvokable]
         #[cxx_name = "keptWidth"]
@@ -892,6 +898,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "chatPortCall"]
         fn chat_port_call(self: Pin<&mut Session>, tag: &QString, port: &QString, method: &QString, args: &QString);
+
+        /// What the server answered last to a page's question (JSON), kept on this computer: shown while it is asked
+        /// again. Empty when it was never asked here, or is not one of those kept (`answers.rs`).
+        #[qinvokable]
+        #[cxx_name = "keptAnswer"]
+        fn kept_answer(self: &Session, port: &QString, method: &QString, args: &QString, for_chat: bool) -> QString;
 
 
         /// omp's settings as the app lists them (`data/omp-settings.json`, built in; the web app's list, which
@@ -1519,6 +1531,8 @@ use crate::runtime::runtime;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use omp_core::again;
+use omp_core::answers;
 use omp_core::chat_link;
 use omp_core::instance;
 use omp_core::access;
@@ -1561,7 +1575,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[path = "attachments.rs"]
@@ -1633,6 +1647,8 @@ struct OpenChat {
     task: tokio::task::AbortHandle,
     /// What the window asks of the chat's task.
     commands: tokio::sync::mpsc::UnboundedSender<Command>,
+    /// The link it is followed over; none while its open waits for one, and then goes on by itself.
+    link: Arc<Mutex<Option<Weak<Connection>>>>,
 }
 
 /// What the window asks of the chat's task.
@@ -1710,6 +1726,10 @@ enum Command {
 #[derive(Default)]
 struct Shared {
     connection: Mutex<Option<Arc<Connection>>>,
+    /// The server shown: what is kept of its answers is kept under it (`LastShown`).
+    server: Mutex<String>,
+    /// The chat whose Stop is on its way (its id), or its reply not ended yet; empty for none.
+    stopping: Mutex<String>,
     /// Wakes the connection loop when its backoff should be skipped.
     reconnect_now: tokio::sync::Notify,
     chat: Mutex<Option<OpenChat>>,
@@ -1930,6 +1950,23 @@ async fn read_menu(shared: &Shared, connection: &Connection, thread_id: &str) {
     if let Ok(preferences) = preferences {
         data.preferences = preferences;
     }
+    if !data.models.is_empty() {
+        let shown = json!({ "models": data.models, "recent": data.recent, "preferences": data.preferences });
+        shared.last_shown().keep(MENU_SHOWN, &shown);
+    }
+}
+
+impl MenuData {
+    /// The list as it was read last, before an earlier start of the app too: the menu opens on it.
+    fn show_last(&mut self, menu: &Value) {
+        if !self.models.is_empty() {
+            return;
+        }
+        let part = |name: &str| menu[name].clone();
+        self.models = serde_json::from_value(part("models")).unwrap_or_default();
+        self.recent = serde_json::from_value(part("recent")).unwrap_or_default();
+        self.preferences = serde_json::from_value(part("preferences")).unwrap_or_default();
+    }
 }
 
 /// Reads the model menu's list once the chat and its threads are there, so the menu opens on it: over the owner's link
@@ -1964,7 +2001,7 @@ fn menu_json(data: &MenuData) -> String {
         "sections": sections,
         "hidden": hidden.iter().map(mark).collect::<Vec<_>>(),
         "searching": !data.query.trim().is_empty(),
-        "read": data.read_at.is_some(),
+        "read": data.read_at.is_some() || !data.models.is_empty(),
         "checking": data.checking,
         "problem": data.problem,
     })
@@ -2172,9 +2209,147 @@ async fn post_once(
     .await
 }
 
+/// What the server last answered to the pages' questions, on this computer.
+static ANSWERS: LazyLock<answers::Answers> =
+    LazyLock::new(|| answers::Answers::in_dir(omp_core::kept::state_file("answers"), VERSION));
+
+/// The link to ask over: the one there is, or after `lost` the next one the app makes; none once `since` is too long ago.
+async fn next_link(
+    shared: &Shared,
+    lost: Option<&Arc<Connection>>,
+    since: std::time::Instant,
+) -> Option<Arc<Connection>> {
+    loop {
+        if let Some(connection) = shared.connection() {
+            if connection.ended().is_none() && lost.is_none_or(|gone| !Arc::ptr_eq(gone, &connection)) {
+                return Some(connection);
+            }
+        }
+        if since.elapsed() >= follow::SEND_WITHIN {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// How long a Stop waits for its link: one that got through later would stop a reply begun since.
+const STOP_WITHIN: Duration = Duration::from_secs(60);
+
+/// Asks the server. What may be asked twice (`again.rs`) waits for a link and goes again when that was lost before the
+/// answer: a page that was loading as the link dropped fills in once it is back. Anything else needs the link now.
+async fn ask(shared: &Shared, port: &str, method: &str, args: Value) -> Result<Value, CallError> {
+    let of_chat = (port == "A0.chatSession" && method == "request").then(|| args["method"].as_str()).flatten();
+    let again = again::asked_again(port, method, of_chat);
+    let started = std::time::Instant::now();
+    let mut lost: Option<Arc<Connection>> = None;
+    let mut not_open = 0;
+    loop {
+        let connection = if again {
+            next_link(shared, lost.as_ref(), started).await
+        } else {
+            shared.connection().filter(|connection| connection.ended().is_none())
+        };
+        let Some(connection) = connection else {
+            return Err(CallError::Ended(Ended::Lost("The app is not connected to its server.".to_owned())));
+        };
+        match connection.call(port, method, args.clone()).await {
+            Ok(answer) => return Ok(answer),
+            Err(CallError::Ended(_)) if again => lost = Some(connection),
+            Err(CallError::App(error)) if error.code == "not_found" => {
+                if lost.is_some() && again::gone_is_done(port, method) {
+                    return Ok(Value::Null);
+                }
+                // A link just made opens its chat beside this: the server knows the chat in a moment.
+                if of_chat.is_none() || !again || not_open == 20 {
+                    return Err(CallError::App(error));
+                }
+                not_open += 1;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            Err(failure) => return Err(failure),
+        }
+    }
+}
+
+/// What the window's own panels were shown last, kept as the pages' answers are, under names of their own.
+#[derive(Clone)]
+struct LastShown {
+    server: String,
+}
+
+impl LastShown {
+    fn get(&self, name: &str) -> Option<QString> {
+        ANSWERS.last(&self.named(name)).map(|last| QString::from(&*last))
+    }
+
+    fn value(&self, name: &str) -> Option<Value> {
+        serde_json::from_str(&ANSWERS.last(&self.named(name))?).ok()
+    }
+
+    /// Keeps `shown` unless it only says why nothing could be read.
+    fn keep(&self, name: &str, shown: &Value) {
+        if shown["problem"].is_null() {
+            ANSWERS.keep(&self.named(name), &shown.to_string());
+        }
+    }
+
+    fn named(&self, name: &str) -> String {
+        format!("{}\n{name}\n", self.server)
+    }
+}
+
+/// The name an open chat's panel is kept under.
+fn panel_shown(panel: Panel, thread_id: &str) -> String {
+    match panel {
+        Panel::Usage => format!("usage {thread_id}"),
+        Panel::Jobs => format!("jobs {thread_id}"),
+    }
+}
+
+/// Asks the server something whose last answer is kept (`answers.rs`), and keeps the new one.
+async fn ask_keeping(
+    shared: &Shared,
+    server: &str,
+    port: &str,
+    method: &str,
+    args: Value,
+) -> Result<Value, CallError> {
+    let question = answers::question(server, port, method, &args);
+    let answer = ask(shared, port, method, args).await?;
+    if let Some(question) = question {
+        ANSWERS.keep(&question, &answer.to_string());
+    }
+    Ok(answer)
+}
+
+/// The last answer to it, for a panel that opens.
+fn last_answer(server: &str, port: &str, method: &str, args: &Value) -> Option<Value> {
+    let last = ANSWERS.last(&answers::question(server, port, method, args)?)?;
+    serde_json::from_str(&last).ok()
+}
+
 impl Shared {
     fn connection(&self) -> Option<Arc<Connection>> {
         self.connection.lock().unwrap().clone()
+    }
+
+    fn last_shown(&self) -> LastShown {
+        LastShown { server: self.server.lock().unwrap().clone() }
+    }
+
+    /// The settings page's scope is no longer followed: it closed, or shows another.
+    fn stop_following_config(&self) {
+        if let Some(kept) = self.config_follow.lock().unwrap().take() {
+            kept.task.abort();
+            if let Some(connection) = self.connection() {
+                connection.unsubscribe(&kept.stream);
+            }
+        }
+    }
+
+    /// The chat in the window; none for a new one that has no id yet.
+    fn chat_id(&self) -> Option<String> {
+        self.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone()).filter(|id| !id.is_empty())
     }
 
     /// The open chat's folder, or where a new chat starts.
@@ -2464,7 +2639,10 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
         for change in changes {
             match change {
                 Change::State(state) => session.as_mut().set_state(QString::from(state)),
-                Change::Server(origin) => session.as_mut().set_server(QString::from(origin.as_str())),
+                Change::Server(origin) => {
+                    session.as_mut().set_server(QString::from(origin.as_str()));
+                    session.as_mut().show_last();
+                }
                 Change::Problem(words) => session.as_mut().set_problem(QString::from(words.as_str())),
                 Change::Folder(folder) => session.as_mut().show_folder(&folder),
                 Change::ServerHome(home) => session.as_mut().set_server_home(QString::from(home.as_str())),
@@ -2616,6 +2794,14 @@ fn chat_rows(listed: &Value) -> String {
     Value::Array(rows).to_string()
 }
 
+/// The chat's status while its Stop is on its way.
+fn say_stopping(status: &mut Value) {
+    if !status["activity"].is_null() {
+        status["activity"]["label"] = json!("Stopping");
+        status["stopping"] = json!(true);
+    }
+}
+
 /// The line above the message box and the toast (`chatStatus`): the chat's status, with the toast's id (its timer ends
 /// only its own), when the app continues the chat after its usage limit, and its usage pause.
 fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
@@ -2624,6 +2810,16 @@ fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
     if let Some(toast) = &status.toast {
         shown["toast"]["id"] = json!(toast.id);
     }
+    let mut stopping = shared.stopping.lock().unwrap();
+    if *stopping == thread_id {
+        // Until its reply ends.
+        if status.activity.is_none() {
+            stopping.clear();
+        } else {
+            say_stopping(&mut shown);
+        }
+    }
+    drop(stopping);
     let list = shared.list.lock().unwrap();
     shown["continuesAt"] = json!(list.continues_at(thread_id));
     shown["usagePause"] = list.usage_pause(thread_id).cloned().unwrap_or(Value::Null);
@@ -2806,13 +3002,15 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(look_for_update(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_look(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            let last = LastShown { server: saved.origin.clone() };
+            runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
+            runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
+            runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last));
             runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(tell_waits(Arc::clone(&generation), mine, Arc::clone(&connection)));
         }
         let next = start_folder(&connection, started.then(|| shared.folder.borrow().clone())).await;
         if !current() {
@@ -2847,7 +3045,13 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             ));
         }
         // The chat open in the window is followed again over the new link.
-        let reopen = shared.chat.lock().unwrap().as_ref().map(|chat| (chat.thread_id.clone(), chat.session_file.clone()));
+        // One whose open waited for this link is on its way already.
+        let this_link = Arc::downgrade(&connection);
+        let on_another = |chat: &&OpenChat| {
+            !chat.thread_id.is_empty() && chat.link.lock().unwrap().as_ref().is_some_and(|link| !link.ptr_eq(&this_link))
+        };
+        let reopen = shared.chat.lock().unwrap().as_ref().filter(on_another)
+            .map(|chat| (chat.thread_id.clone(), chat.session_file.clone()));
         if let Some((thread_id, session_file)) = reopen {
             follow_chat(qt.clone(), Arc::clone(&shared), Arc::clone(&chats), Some((thread_id, session_file)), None);
         }
@@ -3068,6 +3272,8 @@ fn follow_chat(
     let mine = chats.fetch_add(1, Ordering::SeqCst) + 1;
     let working = Arc::new(AtomicBool::new(false));
     let task_working = Arc::clone(&working);
+    let link = Arc::new(Mutex::new(None));
+    let task_link = Arc::clone(&link);
     let task_shared = Arc::clone(&shared);
     let task_qt = qt.clone();
     let task_chats = Arc::clone(&chats);
@@ -3087,7 +3293,7 @@ fn follow_chat(
     // What the window holds while the open runs: the chat named, or none yet for a new one.
     let (thread_id, session_file) = existing.clone().unwrap_or_default();
     let handle = runtime().spawn(async move {
-        let (qt, shared, chats, working) = (task_qt, task_shared, task_chats, task_working);
+        let (qt, shared, chats, working, link) = (task_qt, task_shared, task_chats, task_working, task_link);
         // The open's steps, in ms from its start, for a `chat-open` probe line once live, or a `chat-open-stuck` one
         // if it is not live within `OPEN_STUCK` (the owner, Dec 19: "Sometimes it takes forever"): the server's alarm
         // reads them as it reads the pages' chat-open traces.
@@ -3114,18 +3320,18 @@ fn follow_chat(
         };
         // Another chat left is let go without waiting for the server's answer, so the next one opens at once; the same
         // chat opened again is closed first, so the close cannot land after its new open.
-        if let (Some(previous), Some(connection)) = (previous, shared.connection()) {
+        if let Some(previous) = previous {
             previous.task.abort();
-            if existing.as_ref().is_some_and(|(id, _)| *id == previous.thread_id) {
-                follow::close(&connection, &previous.thread_id).await;
-            } else {
-                runtime().spawn(async move { follow::close(&connection, &previous.thread_id).await });
+            match shared.connection() {
+                Some(connection) if existing.as_ref().is_some_and(|(id, _)| *id == previous.thread_id) => {
+                    follow::close(&connection, &previous.thread_id).await;
+                }
+                Some(connection) => {
+                    runtime().spawn(async move { follow::close(&connection, &previous.thread_id).await });
+                }
+                None => {}
             }
         }
-        let Some(connection) = shared.connection() else {
-            apply_chat(&qt, &chats, mine, vec![ChatChange::State("failed"), ChatChange::Problem("Not connected.".into())]);
-            return;
-        };
         apply_chat(
             &qt,
             &chats,
@@ -3153,7 +3359,19 @@ fn follow_chat(
                 );
                 mark("kept_window_ms");
             }
+            if let Some(records) = shared.last_shown().value(&format!("btw {id}")) {
+                btw.set_records(records.as_array().map_or(&[][..], Vec::as_slice));
+                apply_chat(&qt, &chats, mine, vec![ChatChange::SideQuestions(btw_view(&btw, &None))]);
+            }
         }
+        // With no link yet (the app just started, or the link is down) what is kept shows, and the open waits for one.
+        let Some(connection) = next_link(&shared, None, began).await else {
+            *link.lock().unwrap() = Some(Weak::new());
+            apply_chat(&qt, &chats, mine, vec![ChatChange::State("failed"), ChatChange::Problem("Not connected.".into())]);
+            return;
+        };
+        *link.lock().unwrap() = Some(Arc::downgrade(&connection));
+        mark("link_ms");
         // On a server that holds a chat's requests while its open is under way (`host.open-early`), the rest of the chat
         // is asked for beside the open: one round trip for all of it instead of three.
         let early = connection.has_capability("host.open-early");
@@ -3781,6 +3999,7 @@ fn follow_chat(
                         Command::BtwRead => {
                             match models::request(&connection, &thread_id, "get_btw_history", json!({})).await {
                                 Ok(answer) => {
+                                    shared.last_shown().keep(&format!("btw {thread_id}"), &answer["records"]);
                                     btw.set_records(answer["records"].as_array().map_or(&[][..], Vec::as_slice));
                                     btw_problem = None;
                                 }
@@ -3896,11 +4115,10 @@ fn follow_chat(
                 }
             }
         }
-        // The link ended: the chat is followed again once it is back (`stay_connected`).
-        apply_chat(&qt, &chats, mine, vec![ChatChange::Working(false)]);
+        // The link ended: the chat is followed again once it is back (`stay_connected`), and shows as it was meanwhile.
     });
     *shared.chat.lock().unwrap() = Some(OpenChat {
-        thread_id, session_file, folder: open_folder, working, task: handle.abort_handle(), commands,
+        thread_id, session_file, folder: open_folder, working, task: handle.abort_handle(), commands, link,
     });
 }
 
@@ -4631,16 +4849,40 @@ impl qobject::Session {
         });
     }
 
-    pub fn stop(self: Pin<&mut Self>, current: &QString) {
+    pub fn stop(mut self: Pin<&mut Self>, current: &QString) {
         let current = current.to_string();
         let (shared, chats) = self.handles();
         let open = shared.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone());
         let Some(thread_id) = open.filter(|id| !id.is_empty()) else { return };
         let qt = self.qt_thread();
         let mine = chats.load(Ordering::SeqCst);
+        // Said from the press on: over a slow link the reply goes on for a while (the owner, Dec 22).
+        *shared.stopping.lock().unwrap() = thread_id.clone();
+        if let Ok(mut status) = serde_json::from_str::<Value>(&self.chat_status().to_string()) {
+            say_stopping(&mut status);
+            self.as_mut().set_chat_status(QString::from(status.to_string().as_str()));
+        }
+        let over = {
+            let (shared, id) = (Arc::clone(&shared), thread_id.clone());
+            move || {
+                let mut stopping = shared.stopping.lock().unwrap();
+                if *stopping == id {
+                    stopping.clear();
+                    drop(stopping);
+                    restatus(&shared);
+                }
+            }
+        };
         runtime().spawn(async move {
-            let Some(connection) = shared.connection() else { return };
-            match follow::stop(&connection, &thread_id).await {
+            let id = thread_id.as_str();
+            let sent = once(&shared, "stop", "host.send-once", None, |connection, send_id| async move {
+                follow::stop(&connection, id, send_id.as_deref()).await
+            });
+            let stopped = match tokio::time::timeout(STOP_WITHIN, sent).await {
+                Ok(stopped) => stopped.map(|(messages, _)| messages.as_array().cloned().unwrap_or_default()),
+                Err(_) => Err("the app's server did not answer".to_owned()),
+            };
+            match stopped {
                 Ok(messages) if !messages.is_empty() => {
                     let back = json!(given_back(&messages)).to_string();
                     let still = Arc::clone(&chats);
@@ -4651,8 +4893,14 @@ impl qobject::Session {
                     });
                 }
                 Ok(_) => {}
-                Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Could not stop: {error}"))]),
+                Err(error) => {
+                    over();
+                    return apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Could not stop: {error}"))]);
+                }
             }
+            // The reply's end takes it off (`status_json`); one that goes on all the same says so again.
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            over();
         });
     }
 
@@ -5198,9 +5446,18 @@ impl qobject::Session {
         runtime().spawn(work(connection, qt));
     }
 
-    pub fn read_shares(self: Pin<&mut Self>) {
-        self.with_connection(|connection, qt| async move {
-            let list = list_shares(&connection).await;
+    pub fn read_shares(mut self: Pin<&mut Self>) {
+        let last = self.last_shown();
+        if self.shares().is_empty() {
+            if let Some(shown) = last.get("shares") {
+                self.as_mut().set_shares(shown);
+            }
+        }
+        let (qt, shared) = (self.qt_thread(), Arc::clone(&self.rust().shared));
+        runtime().spawn(async move {
+            let list = shares_shown(ask(&shared, SHARES, "list", json!({})).await);
+            last.keep("shares", &list);
+            let list = list.to_string();
             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
         });
     }
@@ -5239,36 +5496,52 @@ impl qobject::Session {
         });
     }
 
+    /// Lists a directory as `filesListed`: as it was listed last at once, then as the server lists it now.
     pub fn list_files(self: Pin<&mut Self>, folder: &QString, path: &QString, show_ignored: bool, matching: &QString) {
         let (folder, path, matching) = (folder.to_string(), path.to_string(), matching.to_string());
-        self.with_connection(move |connection, qt| async move {
-            let mut asked = json!({ "folder": folder, "showIgnored": show_ignored });
-            if !path.is_empty() {
-                asked["path"] = json!(path);
-            }
-            if !matching.is_empty() {
-                asked["match"] = json!(matching);
-            }
-            let (result, code, message) = match connection.call(files::WORKSPACE_FILES, "list", asked).await {
-                Ok(result) => (result.to_string(), String::new(), String::new()),
-                Err(CallError::App(error)) => (String::new(), error.code, error.message),
-                Err(other) => (String::new(), String::new(), other.to_string()),
-            };
+        let (qt, shared, server) = (self.qt_thread(), Arc::clone(&self.rust().shared), self.server().to_string());
+        let mut asked = json!({ "folder": folder, "showIgnored": show_ignored });
+        if !path.is_empty() {
+            asked["path"] = json!(path);
+        }
+        if !matching.is_empty() {
+            asked["match"] = json!(matching);
+        }
+        let show = move |result: String, code: String, message: String| {
+            let (folder, path, matching) = (folder.clone(), path.clone(), matching.clone());
             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                 let text = |value: &str| QString::from(value);
                 session.files_listed(text(&folder), text(&path), text(&matching), text(&result), text(&code), text(&message));
             });
+        };
+        if let Some(last) = last_answer(&server, files::WORKSPACE_FILES, "list", &asked) {
+            show(last.to_string(), String::new(), String::new());
+        }
+        runtime().spawn(async move {
+            match ask_keeping(&shared, &server, files::WORKSPACE_FILES, "list", asked).await {
+                Ok(result) => show(result.to_string(), String::new(), String::new()),
+                Err(CallError::App(error)) => show(String::new(), error.code, error.message),
+                Err(other) => show(String::new(), String::new(), other.to_string()),
+            }
         });
     }
 
     pub fn read_git(self: Pin<&mut Self>, folder: &QString) {
         let folder = folder.to_string();
-        self.with_connection(move |connection, qt| async move {
-            let state = connection.call("A1.gitState", "read", json!({ "folder": folder })).await;
-            let state = state.map(|state| state.to_string()).unwrap_or_default();
+        let (qt, shared, server) = (self.qt_thread(), Arc::clone(&self.rust().shared), self.server().to_string());
+        let asked = json!({ "folder": folder });
+        let show = move |state: String| {
+            let folder = folder.clone();
             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                 session.git_read(QString::from(folder.as_str()), QString::from(state.as_str()));
             });
+        };
+        if let Some(last) = last_answer(&server, "A1.gitState", "read", &asked) {
+            show(last.to_string());
+        }
+        runtime().spawn(async move {
+            let state = ask_keeping(&shared, &server, "A1.gitState", "read", asked).await;
+            show(state.map(|state| state.to_string()).unwrap_or_default());
         });
     }
 
@@ -5317,57 +5590,57 @@ impl qobject::Session {
     pub fn follow_config(mut self: Pin<&mut Self>, folder: &QString) {
         let folder = (!folder.is_empty()).then(|| folder.to_string());
         let shared = Arc::clone(&self.rust().shared);
-        let connection = shared.connection();
-        let mut following = shared.config_follow.lock().unwrap();
-        if let Some(kept) = following.take() {
-            kept.task.abort();
-            kept.connection.unsubscribe(&kept.stream);
-        }
+        shared.stop_following_config();
         let view = Arc::new(Mutex::new(ConfigView::new(folder.clone())));
-        let Some(connection) = connection else {
-            view.lock().unwrap().failed("Not connected to the server.");
+        let server = self.server().to_string();
+        // As they were last, until they are read: before, the page said that it reads them, or that there is no server.
+        if let Some(last) = last_answer(&server, config::CONFIG_STORE, "list", &json!({ "folder": folder })) {
+            view.lock().unwrap().listed(&last);
             let shown = view.lock().unwrap().json().to_string();
-            drop(following);
             self.as_mut().set_config(QString::from(shown.as_str()));
-            return;
-        };
+        }
         let stream = config::changes_stream(folder.as_deref());
-        let Ok(mut events) = connection.subscribe(&stream, None) else { return };
         let qt = self.qt_thread();
-        let (task_view, task_connection) = (Arc::clone(&view), Arc::clone(&connection));
+        let (followed, changes, task_shared) = (Arc::clone(&view), stream.clone(), Arc::clone(&shared));
         let task = runtime().spawn(async move {
-            read_config(&qt, &task_view, &task_connection).await;
-            while let Some(event) = events.recv().await {
-                task_view.lock().unwrap().changed(&event.payload);
-                show_config(&qt, &task_view);
+            let started = std::time::Instant::now();
+            let mut lost: Option<Arc<Connection>> = None;
+            // Over each link the app makes while the page is open.
+            while let Some(connection) = next_link(&task_shared, lost.as_ref(), started).await {
+                if let Ok(mut events) = connection.subscribe(&changes, None) {
+                    read_config(&qt, &followed, &task_shared, &server).await;
+                    while let Some(event) = events.recv().await {
+                        followed.lock().unwrap().changed(&event.payload);
+                        show_config(&qt, &followed);
+                    }
+                }
+                lost = Some(connection);
             }
         });
-        *following = Some(ConfigFollow { view, stream, task: task.abort_handle(), connection });
+        *shared.config_follow.lock().unwrap() = Some(ConfigFollow { view, stream, task: task.abort_handle() });
     }
 
     pub fn stop_config(mut self: Pin<&mut Self>) {
-        let kept = self.rust().shared.config_follow.lock().unwrap().take();
-        if let Some(kept) = kept {
-            kept.task.abort();
-            kept.connection.unsubscribe(&kept.stream);
-        }
+        self.rust().shared.stop_following_config();
         self.as_mut().set_config(QString::default());
     }
 
     pub fn write_config(self: Pin<&mut Self>, key: &QString, write: &QString) {
         let key = key.to_string();
         let Some(write) = ConfigWrite::from_page(&write.to_string()) else { return };
-        let followed = self.rust().shared.config_follow.lock().unwrap().as_ref().map(|kept| (Arc::clone(&kept.view), Arc::clone(&kept.connection)));
-        let Some((view, connection)) = followed else { return };
-        let qt = self.qt_thread();
+        let shared = Arc::clone(&self.rust().shared);
+        let followed = shared.config_follow.lock().unwrap().as_ref().map(|kept| Arc::clone(&kept.view));
+        let Some(view) = followed else { return };
+        let (qt, server) = (self.qt_thread(), self.server().to_string());
         runtime().spawn(async move {
             let args = write.args(&key, &view.lock().unwrap());
-            let mut result = connection.call(config::CONFIG_STORE, write.method(), args).await;
+            let mut result = ask(&shared, config::CONFIG_STORE, write.method(), args).await;
             if matches!(&result, Err(CallError::App(error)) if config::is_conflict(&error.code)) {
-                // Another write or a hand edit changed the file first: this one applies to the file as it is now.
-                read_config(&qt, &view, &connection).await;
+                // Another write or a hand edit changed the file first (or this one did, and the link lost its answer):
+                // this one applies to the file as it is now.
+                read_config(&qt, &view, &shared, &server).await;
                 let args = write.args(&key, &view.lock().unwrap());
-                result = connection.call(config::CONFIG_STORE, write.method(), args).await;
+                result = ask(&shared, config::CONFIG_STORE, write.method(), args).await;
             }
             let said = match result {
                 Ok(written) => {
@@ -5416,6 +5689,16 @@ impl qobject::Session {
     pub fn keep_zoom(&self, level: f64) {
         if let Some(path) = omp_core::kept::state_file(omp_core::kept::WINDOW) {
             omp_core::kept::keep_zoom(&path, level);
+        }
+    }
+
+    pub fn note_wait(&self, name: &QString, ms: f64, screen: &QString) {
+        let mut wait = json!({ "name": name.to_string(), "ms": ms.max(0.0).round() as u64, "screen": screen.to_string() });
+        omp_core::probe::emit("wait", &wait);
+        wait["type"] = json!("wait");
+        let mut waits = WAITS.lock().unwrap();
+        if waits.len() < WAITS_KEPT {
+            waits.push(wait);
         }
     }
 
@@ -5532,6 +5815,17 @@ impl qobject::Session {
         self.call_port(tag, port, method, args, true);
     }
 
+    pub fn kept_answer(&self, port: &QString, method: &QString, args: &QString, for_chat: bool) -> QString {
+        let Ok(mut args) = serde_json::from_str::<Value>(&args.to_string()) else { return QString::default() };
+        if for_chat {
+            let Some(thread_id) = self.rust().shared.chat_id() else { return QString::default() };
+            args["threadId"] = json!(thread_id);
+        }
+        let question = answers::question(&self.server().to_string(), &port.to_string(), &method.to_string(), &args);
+        let last = question.and_then(|question| ANSWERS.last(&question));
+        last.map_or_else(QString::default, |last| QString::from(&*last))
+    }
+
     /// One call of a port for a page, answered as `portAnswered`; `for_chat` adds the open chat's `threadId`.
     fn call_port(self: Pin<&mut Self>, tag: &QString, port: &QString, method: &QString, args: &QString, for_chat: bool) {
         let qt = self.qt_thread();
@@ -5553,21 +5847,15 @@ impl qobject::Session {
             said(true, "The call's arguments are not an object.".to_owned());
             return;
         }
-        let connection = if for_chat {
-            let Some((thread_id, connection)) = self.chat_link() else {
+        let shared = Arc::clone(&self.rust().shared);
+        if for_chat {
+            let Some(thread_id) = shared.chat_id() else {
                 said(true, "Open a chat first: omp runs MCP servers inside a chat.".to_owned());
                 return;
             };
             args["threadId"] = json!(thread_id);
-            connection
-        } else {
-            let Some(connection) = self.rust().shared.connection() else {
-                said(true, "The app is not connected to its server.".to_owned());
-                return;
-            };
-            connection
-        };
-        let shared = Arc::clone(&self.rust().shared);
+        }
+        let server = self.server().to_string();
         runtime().spawn(async move {
             // A Workbench post (the Dashboard's reply box) is sent once even on a bad link, as `threadsCall` sends it.
             if port == threads::PORT && (method == "open" || method == "message") {
@@ -5577,8 +5865,15 @@ impl qobject::Session {
                 }
                 return;
             }
-            match connection.call(&port, &method, args).await {
-                Ok(result) => said(false, result.to_string()),
+            let question = answers::question(&server, &port, &method, &args);
+            match ask(&shared, &port, &method, args).await {
+                Ok(result) => {
+                    let result = result.to_string();
+                    if let Some(question) = question {
+                        ANSWERS.keep(&question, &result);
+                    }
+                    said(false, result);
+                }
                 Err(failure) => said(true, failure.to_string()),
             }
         });
@@ -6060,7 +6355,12 @@ impl qobject::Session {
         }
     }
 
-    pub fn read_jobs(self: Pin<&mut Self>) {
+    pub fn read_jobs(mut self: Pin<&mut Self>) {
+        if self.chat_jobs().is_empty() {
+            if let Some(last) = self.last_of_chat(Panel::Jobs) {
+                self.as_mut().set_chat_jobs(last);
+            }
+        }
         // A chat not sent yet has no omp, so no jobs; the next read after its first message finds them.
         let Some((thread_id, connection)) = self.chat_link() else {
             self.set_chat_jobs(QString::from(r#"{"jobs":{"running":[],"recent":[]},"problem":null,"older":false}"#));
@@ -6192,7 +6492,12 @@ impl qobject::Session {
     /// read once and then pushed when it changes (the server reads it locally each second while followed). Asking for
     /// the chat's whole state every 10 s while it worked cost 37 KB a call over the owner's link (Dec 21) for one
     /// figure. A later call for the same chat does nothing; one after the link reopened follows again.
-    pub fn read_usage(self: Pin<&mut Self>) {
+    pub fn read_usage(mut self: Pin<&mut Self>) {
+        if self.chat_usage().is_empty() {
+            if let Some(last) = self.last_of_chat(Panel::Usage) {
+                self.as_mut().set_chat_usage(last);
+            }
+        }
         let Some((thread_id, connection)) = self.chat_link() else { return };
         if connection.has_capability("host.status") {
             self.follow_chat(Panel::Usage, thread_id, connection);
@@ -6206,6 +6511,55 @@ impl qobject::Session {
 
     pub fn stop_usage(self: Pin<&mut Self>) {
         self.stop_following(Panel::Usage);
+    }
+
+    /// What this computer keeps of what the panels were shown (`LastShown`), for the server shown.
+    fn last_shown(&self) -> LastShown {
+        self.rust().shared.last_shown()
+    }
+
+    /// What the open chat's panel showed last.
+    fn last_of_chat(&self, panel: Panel) -> Option<QString> {
+        self.last_shown().get(&panel_shown(panel, &self.rust().shared.chat_id()?))
+    }
+
+    /// What follows the server shows what it showed last, until the server says how it is now.
+    fn show_last(mut self: Pin<&mut Self>) {
+        let shared = Arc::clone(&self.rust().shared);
+        *shared.server.lock().unwrap() = self.server().to_string();
+        let last = shared.last_shown();
+        if let Some(menu) = last.value(MENU_SHOWN) {
+            shared.menu.lock().unwrap().show_last(&menu);
+        }
+        let unread = shared.workbench.lock().unwrap().list.is_none();
+        if let Some(list) = last.value(THREADS_SHOWN).filter(|_| unread) {
+            shared.workbench.lock().unwrap().list = Some(list);
+        }
+        if shared.pane_only.load(Ordering::SeqCst) {
+            return;
+        }
+        let threads = list_shown(&shared);
+        if !threads.is_empty() {
+            self.as_mut().set_threads(QString::from(threads.as_str()));
+        }
+        // The folder's chats, before the server says which folder it is: a click on one opens what is kept of it.
+        if let Some(chats) = last.value(CHATS_SHOWN) {
+            let part = |name: &str| QString::from(chats[name].as_str().unwrap_or_default());
+            if self.folder().is_empty() && self.chats().is_empty() {
+                self.as_mut().set_folder(part("folder"));
+                self.as_mut().set_chat_list(part("sections"));
+                self.as_mut().set_chats(part("chats"));
+            }
+        }
+        if let Some(limits) = last.get(LIMITS_SHOWN) {
+            self.as_mut().set_usage_limits(limits);
+        }
+        if let Some(secrets) = last.get(SECRETS_SHOWN) {
+            self.as_mut().set_secrets(secrets);
+        }
+        if let Some(speech) = last.get(SPEECH_SHOWN) {
+            self.as_mut().set_speech_settings(speech);
+        }
     }
 
     fn stop_following(self: Pin<&mut Self>, panel: Panel) {
@@ -6229,9 +6583,10 @@ impl qobject::Session {
             hub.lock().unwrap().ended(turn);
             return;
         };
-        let qt = self.qt_thread();
+        let (qt, last) = (self.qt_thread(), self.last_shown());
         runtime().spawn(async move {
             let show = |panel: Panel, shown: Value| {
+                last.keep(&panel_shown(panel, &thread_id), &shown);
                 let (shown, chats) = (shown.to_string(), Arc::clone(&chats));
                 let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                     if chats.load(Ordering::SeqCst) != mine {
@@ -6291,15 +6646,26 @@ impl qobject::Session {
         });
     }
 
-    pub fn read_whole_chat(self: Pin<&mut Self>, file: &QString) {
+    pub fn read_whole_chat(mut self: Pin<&mut Self>, file: &QString) {
         let file = file.to_string();
         if file.is_empty() {
             return;
         }
+        let last = self.last_shown();
+        let name = format!("whole {file}");
+        if self.whole_chat().is_empty() {
+            if let Some(shown) = last.get(&name) {
+                self.as_mut().set_whole_chat(shown);
+            }
+        }
         self.chat_read(
             move |_, connection| async move {
                 match connection.call("A0.stats", "chat", json!({ "file": file })).await {
-                    Ok(answer) => json!({ "file": file, "chat": answer["chat"] }),
+                    Ok(answer) => {
+                        let shown = json!({ "file": file, "chat": answer["chat"] });
+                        last.keep(&name, &shown);
+                        shown
+                    }
                     Err(error) => json!({ "file": file, "problem": error.to_string() }),
                 }
             },
@@ -6307,7 +6673,13 @@ impl qobject::Session {
         );
     }
 
-    pub fn read_usage_parts(self: Pin<&mut Self>) {
+    pub fn read_usage_parts(mut self: Pin<&mut Self>) {
+        let last = self.last_shown();
+        if let (true, Some(thread_id)) = (self.usage_parts().is_empty(), self.rust().shared.chat_id()) {
+            if let Some(shown) = last.get(&format!("parts {thread_id}")) {
+                self.as_mut().set_usage_parts(shown);
+            }
+        }
         self.chat_read(
             |thread_id, connection| async move {
                 let (shares, budgets) = tokio::join!(
@@ -6320,7 +6692,9 @@ impl qobject::Session {
                             .as_array()
                             .and_then(|all| all.iter().find(|each| each["threadId"] == thread_id.as_str()))
                             .map_or(Value::Null, |each| each["percent"].clone());
-                        json!({ "shares": shares, "budget": budget })
+                        let shown = json!({ "shares": shares, "budget": budget });
+                        last.keep(&format!("parts {thread_id}"), &shown);
+                        shown
                     }
                     (Err(error), _) => json!({ "problem": older_server(&error, "count each chat's part of the window") }),
                     (_, Err(error)) => json!({ "problem": older_server(&error, "keep a chat's budget") }),
@@ -6431,12 +6805,21 @@ impl qobject::Session {
     }
 
     pub fn read_thinking_levels(mut self: Pin<&mut Self>) {
-        self.as_mut().set_levels(QString::default());
-        let Some((thread_id, connection)) = self.chat_link() else { return };
-        let qt = self.qt_thread();
+        // The levels are the model's: those it had last show at once.
+        let (last, name) = (self.last_shown(), format!("levels {}", self.model()));
+        self.as_mut().set_levels(last.get(&name).unwrap_or_default());
+        let Some(thread_id) = self.rust().shared.chat_id() else { return };
+        let (qt, shared) = (self.qt_thread(), Arc::clone(&self.rust().shared));
         runtime().spawn(async move {
-            let levels = models::thinking_levels(&connection, &thread_id).await.unwrap_or_default();
-            let text = json!(levels).to_string();
+            let asked = json!({ "threadId": thread_id, "method": "get_available_thinking_levels", "params": {} });
+            let levels = match ask(&shared, "A0.chatSession", "request", asked).await {
+                Ok(answer) => {
+                    last.keep(&name, &answer["levels"]);
+                    answer["levels"].clone()
+                }
+                Err(_) => json!([]),
+            };
+            let text = levels.to_string();
             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                 session.set_levels(QString::from(text.as_str()));
             });
@@ -6460,12 +6843,24 @@ impl qobject::Session {
         });
     }
 
-    pub fn read_commands(self: Pin<&mut Self>) {
-        let Some((thread_id, connection)) = self.chat_link() else { return };
-        let qt = self.qt_thread();
+    pub fn read_commands(mut self: Pin<&mut Self>) {
+        let Some(thread_id) = self.rust().shared.chat_id() else { return };
+        let (qt, shared, last) = (self.qt_thread(), Arc::clone(&self.rust().shared), self.last_shown());
+        // omp's own and the folder's skills and prompts: those listed there last show at once.
+        let name = format!("commands {}", shared.chat_folder());
+        if let Some(shown) = last.get(&name) {
+            self.as_mut().set_commands(shown);
+        }
         runtime().spawn(async move {
+            let asked = json!({ "threadId": thread_id, "method": "get_available_commands", "params": {} });
             // A failed read lists none (the menu says so) and is tried again the next time the menu opens.
-            let list = models::commands(&connection, &thread_id).await.unwrap_or_else(|_| json!([]));
+            let list = match ask(&shared, "A0.chatSession", "request", asked).await {
+                Ok(answer) => {
+                    last.keep(&name, &answer["commands"]);
+                    answer["commands"].clone()
+                }
+                Err(_) => json!([]),
+            };
             let text = list.to_string();
             let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
                 session.set_commands(QString::from(text.as_str()));
@@ -7301,6 +7696,13 @@ const ACCESS_PORT: &str = "A0.deviceAccess";
 /// The port keeping the look every device shares.
 const LOOK_PORT: &str = "A1.appLookStore";
 const USAGE_LIMITS: &str = "A1.usageLimitStore";
+/// The names what follows the server is kept under (`LastShown`).
+const LIMITS_SHOWN: &str = "limits";
+const SECRETS_SHOWN: &str = "secrets";
+const SPEECH_SHOWN: &str = "speech";
+const THREADS_SHOWN: &str = "threads";
+const CHATS_SHOWN: &str = "chats";
+const MENU_SHOWN: &str = "models";
 /// omp's saved secrets: their names and placeholders, a value only on request.
 const SECRETS: &str = "A1.secretStore";
 /// The services listening on the server's machine and the pages shared from it.
@@ -7316,12 +7718,15 @@ fn failure_of(error: CallError) -> (String, String) {
 
 /// The services and shares as the Ports panel reads them: `{list}`, or `{problem: {code, message}}` for its words.
 async fn list_shares(connection: &Connection) -> String {
-    let read = match connection.call(SHARES, "list", json!({})).await {
+    shares_shown(connection.call(SHARES, "list", json!({})).await).to_string()
+}
+
+fn shares_shown(listed: Result<Value, CallError>) -> Value {
+    match listed {
         Ok(list) => json!({ "list": list }),
         Err(CallError::App(error)) => json!({ "problem": { "code": error.code, "message": error.message } }),
         Err(other) => json!({ "problem": { "code": "", "message": other.to_string() } }),
-    };
-    read.to_string()
+    }
 }
 
 /// Share or Stop sharing: what it came to in `sharesSaid`, and the shares read again once it is done.
@@ -7347,19 +7752,17 @@ struct FilesFollow {
     connection: Arc<Connection>,
 }
 
-/// The Settings page's scope: its settings in force, the stream of their changes, the task following it, and the
-/// connection it is on.
+/// The Settings page's scope: its settings in force, the stream of their changes, and the task following it.
 struct ConfigFollow {
     view: Arc<Mutex<ConfigView>>,
     stream: String,
     task: tokio::task::AbortHandle,
-    connection: Arc<Connection>,
 }
 
 /// Reads the scope's settings into the page; a read that fails says why there.
-async fn read_config(qt: &Qt, view: &Mutex<ConfigView>, connection: &Connection) {
-    let folder = view.lock().unwrap().folder.clone();
-    let listed = connection.call(config::CONFIG_STORE, "list", json!({ "folder": folder })).await;
+async fn read_config(qt: &Qt, view: &Mutex<ConfigView>, shared: &Shared, server: &str) {
+    let asked = json!({ "folder": view.lock().unwrap().folder.clone() });
+    let listed = ask_keeping(shared, server, config::CONFIG_STORE, "list", asked).await;
     match listed {
         Ok(listed) => view.lock().unwrap().listed(&listed),
         Err(error) => view.lock().unwrap().failed(&format!("The settings could not be read: {error}")),
@@ -7434,38 +7837,56 @@ fn btw_view(btw: &omp_core::btw::Btw, problem: &Option<String>) -> String {
 /// The accounts' usage limits as omp reports them (`A1.usageLimitStore`): read once, then each reading the server makes
 /// (`changed`, every 5 minutes, every minute near a limit). The Usage panel shows them, and a fresh reading moves a
 /// chat's part of its window on.
-async fn follow_usage_limits(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+async fn follow_usage_limits(
+    qt: Qt,
+    generation: Arc<AtomicU64>,
+    mine: u64,
+    connection: Arc<Connection>,
+    last: LastShown,
+) {
     let stream = format!("{USAGE_LIMITS}/changed");
     let Ok(mut events) = connection.subscribe(&stream, None) else { return };
     let shown = match connection.call(USAGE_LIMITS, "read", json!({})).await {
         Ok(result) => json!({ "result": result }),
         Err(error) => json!({ "problem": format!("Could not read your accounts' usage: {error}") }),
     };
+    last.keep(LIMITS_SHOWN, &shown);
     apply(&qt, &generation, mine, vec![Change::UsageLimits(shown.to_string())]);
     while let Some(event) = events.recv().await {
         if generation.load(Ordering::SeqCst) != mine {
             break;
         }
-        apply(&qt, &generation, mine, vec![Change::UsageLimits(json!({ "result": event.payload }).to_string())]);
+        let shown = json!({ "result": event.payload });
+        last.keep(LIMITS_SHOWN, &shown);
+        apply(&qt, &generation, mine, vec![Change::UsageLimits(shown.to_string())]);
     }
     connection.unsubscribe(&stream);
 }
 
 /// omp's saved secrets (`A1.secretStore`): read once, then each change from anywhere (Settings, a chat's command, the
 /// file by hand), as the web's `useSecrets`. Settings → Providers lists them.
-async fn follow_secrets(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+async fn follow_secrets(
+    qt: Qt,
+    generation: Arc<AtomicU64>,
+    mine: u64,
+    connection: Arc<Connection>,
+    last: LastShown,
+) {
     let stream = format!("{SECRETS}/changed");
     let Ok(mut events) = connection.subscribe(&stream, None) else { return };
     let shown = match connection.call(SECRETS, "list", json!({})).await {
         Ok(list) => json!({ "result": list }),
         Err(error) => json!({ "problem": format!("omp's secrets could not be read: {error}") }),
     };
+    last.keep(SECRETS_SHOWN, &shown);
     apply(&qt, &generation, mine, vec![Change::Secrets(shown.to_string())]);
     while let Some(event) = events.recv().await {
         if generation.load(Ordering::SeqCst) != mine {
             break;
         }
-        apply(&qt, &generation, mine, vec![Change::Secrets(json!({ "result": event.payload["list"] }).to_string())]);
+        let shown = json!({ "result": event.payload["list"] });
+        last.keep(SECRETS_SHOWN, &shown);
+        apply(&qt, &generation, mine, vec![Change::Secrets(shown.to_string())]);
     }
     connection.unsubscribe(&stream);
 }
@@ -7473,11 +7894,18 @@ async fn follow_secrets(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
 /// Voice input's settings: read once, then each change from anywhere (this app's Settings, the web's, another device),
 /// as the web's `useVoiceSettings`. The message box's mic shows from them: read only when the box was made, turning
 /// voice input on left an open chat without it (live test, 2026-12-10).
-async fn follow_speech_settings(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+async fn follow_speech_settings(
+    qt: Qt,
+    generation: Arc<AtomicU64>,
+    mine: u64,
+    connection: Arc<Connection>,
+    last: LastShown,
+) {
     const SPEECH: &str = "A1.speechToText";
     let stream = format!("{SPEECH}/settingsChanged");
     let Ok(mut events) = connection.subscribe(&stream, None) else { return };
     if let Ok(read) = connection.call(SPEECH, "settings", json!({})).await {
+        last.keep(SPEECH_SHOWN, &read);
         apply(&qt, &generation, mine, vec![Change::SpeechSettings(read.to_string())]);
     }
     while let Some(event) = events.recv().await {
@@ -7609,6 +8037,38 @@ async fn tell_probes(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Conn
             return;
         }
         crate::applog::SENT_TO.store(next, Ordering::SeqCst);
+    }
+}
+
+/// What the person saw waiting (`note_wait`), until the server is told.
+static WAITS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+/// The most waits kept for the server while there is no link.
+const WAITS_KEPT: usize = 300;
+/// The most the server takes at once (`EventsReport`).
+const WAITS_AT_ONCE: usize = 60;
+const WAITS_EVERY: Duration = Duration::from_secs(20);
+
+/// Tells the server what the person waited for, as the pages tell theirs (`A0.app.reportEvents`): its hourly report and
+/// its network log. What a lost link leaves untold goes over the next one.
+async fn tell_waits(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    loop {
+        tokio::time::sleep(WAITS_EVERY).await;
+        if generation.load(Ordering::SeqCst) != mine {
+            return;
+        }
+        let told: Vec<Value> = {
+            let mut waits = WAITS.lock().unwrap();
+            let some = waits.len().min(WAITS_AT_ONCE);
+            waits.drain(..some).collect()
+        };
+        if told.is_empty() {
+            continue;
+        }
+        let report = json!({ "device": "omp-desktop", "events": told });
+        if let Err(CallError::Ended(_)) = connection.call("A0.app", "reportEvents", report).await {
+            WAITS.lock().unwrap().splice(0..0, told);
+            return;
+        }
     }
 }
 
@@ -7804,6 +8264,10 @@ async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, m
     let sections = list.sections().to_string();
     drop(list);
     drop(selected);
+    if chats != "[]" {
+        let shown = json!({ "folder": folder, "sections": sections, "chats": chats });
+        shared.last_shown().keep(CHATS_SHOWN, &shown);
+    }
     apply(qt, generation, mine, vec![
         Change::ChatList { folder: folder.to_owned(), sections, chats: Some(chats) },
     ]);
@@ -8317,6 +8781,7 @@ async fn read_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: 
     let all = shared.workbench.lock().unwrap().all;
     match threads::list(connection, all).await {
         Ok(list) => {
+            shared.last_shown().keep(THREADS_SHOWN, &list);
             shared.workbench.lock().unwrap().list = Some(list);
             apply(qt, generation, mine, vec![Change::Threads(list_shown(shared)), Change::ThreadsProblem(String::new())]);
         }

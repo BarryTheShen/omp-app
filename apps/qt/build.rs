@@ -36,6 +36,7 @@ fn main() {
         QmlFile::from("qml/AddSecretDialog.qml"),
         QmlFile::from("qml/SignInProgress.qml"),
         QmlFile::from("qml/PortCalls.qml"),
+        QmlFile::from("qml/WaitProbe.qml"),
         QmlFile::from("qml/McpServers.qml"),
         QmlFile::from("qml/McpEditor.qml"),
         QmlFile::from("qml/ModelsDialog.qml"),
@@ -163,6 +164,7 @@ fn main() {
         QmlFile::from("qml/Theme.qml").singleton(true),
         QmlFile::from("qml/ThemeData.qml").singleton(true),
         QmlFile::from("qml/Windows.qml").singleton(true),
+        QmlFile::from("qml/Waits.qml").singleton(true),
     ]))
     // Agent access's tray icon, beside the QML that names it (`qml/Windows.qml`), and the web app's icons (`Icon.qml`,
     // made by `tools/lucide-icons.ts`).

@@ -255,6 +255,7 @@ ScrollView {
                 visible: !panel.open || panel.usage === null
                 Layout.fillWidth: true
                 text: !panel.open ? "Open a chat to see its usage." : panel.read !== null && panel.read.problem ? panel.read.problem : "Reading…"
+                WaitProbe { name: "usage: this chat"; screen: "usage"; waiting: panel.open && panel.usage === null && !(panel.read !== null && panel.read.problem) }
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
@@ -401,6 +402,7 @@ ScrollView {
             Label {
                 visible: accounts.result === null || accounts.result.state === "unavailable" || (accounts.result.providers || []).length === 0
                 Layout.fillWidth: true
+                WaitProbe { name: "usage: your accounts"; screen: "usage"; waiting: accounts.result === null && !(panel.limits !== null && panel.limits.problem) }
                 text: accounts.result === null ? (panel.limits !== null && panel.limits.problem ? panel.limits.problem : "Reading…")
                     : accounts.result.state === "unavailable" ? accounts.result.reason
                     : "omp reports no usage limits for your accounts."

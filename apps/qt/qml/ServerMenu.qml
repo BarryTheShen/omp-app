@@ -140,6 +140,7 @@ ColumnLayout {
             topPadding: 4
             bottomPadding: 4
             text: "Loading servers…"
+            WaitProbe { name: "servers"; screen: "chat"; waiting: serverMenu.servers === null }
             color: Theme.t3
             font.pixelSize: Theme.body
         }

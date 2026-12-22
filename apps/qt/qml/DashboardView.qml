@@ -529,6 +529,8 @@ Item {
                 GridLayout {
                     id: overviewSection
                     Layout.fillWidth: true
+                    // Its tiles show "…" until omp's statistics are read.
+                    WaitProbe { name: "dashboard: statistics"; screen: "dashboard"; waiting: dashboard.stats === null }
                     rowSpacing: 12
                     columnSpacing: 12
                     columns: width >= 1400 ? 5 : width >= 672 ? 3 : 2
@@ -634,6 +636,7 @@ Item {
                             Layout.rightMargin: 16
                             Layout.bottomMargin: 16
                             text: dashboard.workThreads === null ? "Reading the briefing…" : "No briefing yet: the first is written at 9:00 in the morning, server time."
+                            WaitProbe { name: "dashboard: briefing"; screen: "dashboard"; waiting: dashboard.workThreads === null }
                             color: Theme.t3
                             font.pixelSize: Theme.body
                             wrapMode: Text.Wrap
@@ -768,6 +771,7 @@ Item {
                                     Layout.fillWidth: true
                                     Layout.topMargin: 8
                                     text: dashboard.workThreads === null ? "Reading the threads…" : dashboard.workThreadSearch.trim() !== "" || dashboard.workThreadWaitingOnly || dashboard.workThreadKind !== "" ? "No " + dashboard.workThreadFilter.toLowerCase() + " thread matches." : dashboard.workThreadFilter === "Open" ? "No open threads." : "No closed threads."
+                                    WaitProbe { name: "dashboard: threads"; screen: "dashboard"; waiting: dashboard.workThreads === null }
                                     color: Theme.t3
                                     font.pixelSize: Theme.body
                                 }
@@ -1050,6 +1054,7 @@ Item {
                                     anchors.centerIn: parent
                                     visible: dashboard.workThreadDetail === null && dashboard.selectedWorkThread !== "" && dashboard.workThreadProblem === ""
                                     text: "Reading the thread…"
+                                    WaitProbe { name: "dashboard: a thread"; screen: "dashboard"; waiting: dashboard.workThreadDetail === null && dashboard.selectedWorkThread !== "" && dashboard.workThreadProblem === "" }
                                     color: Theme.t3
                                     font.pixelSize: Theme.body
                                 }
@@ -1065,7 +1070,7 @@ Item {
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.l2 }
                         SectionTitle { title: "Questions"; hint: "Chats omp stopped to ask you something. Answered here, the chat goes on." }
-                        Label { visible: dashboard.questions === null; Layout.leftMargin: 16; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body }
+                        Label { visible: dashboard.questions === null; Layout.leftMargin: 16; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: questions"; screen: "dashboard"; waiting: dashboard.questions === null } }
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.leftMargin: 16
@@ -1148,7 +1153,7 @@ Item {
                     Layout.rightMargin: 16
                     Layout.bottomMargin: 14
                     spacing: 4
-                    Label { visible: !dashboard.runningReady; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body }
+                    Label { visible: !dashboard.runningReady; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: running chats"; screen: "dashboard"; waiting: !dashboard.runningReady } }
                     Label { visible: dashboard.runningReady && dashboard.running.length === 0; text: "No chat is running now."; color: Theme.t3; font.pixelSize: Theme.body }
                     Repeater {
                         model: dashboard.running
@@ -1231,7 +1236,7 @@ Item {
                         height: implicitHeight
                         spacing: 0
                 SectionTitle { id: tasksSection; title: "Tasks"; hint: "Messages for your chats, sent in this order as each chat is free, after its window resets, or at a time." }
-                    Label { visible: dashboard.tasks === null; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body }
+                    Label { visible: dashboard.tasks === null; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: tasks"; screen: "dashboard"; waiting: dashboard.tasks === null } }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
                     Label {
@@ -1560,7 +1565,7 @@ Item {
                         height: implicitHeight
                         spacing: 0
                 SectionTitle { id: todoSection; title: "To-do list"; hint: "For you and your chats' agents, kept across chats; each chat keeps its own todos too." }
-                    Label { visible: dashboard.board === null; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body }
+                    Label { visible: dashboard.board === null; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: to-dos"; screen: "dashboard"; waiting: dashboard.board === null } }
                 ColumnLayout {
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
                     RowLayout {
@@ -1973,6 +1978,7 @@ Item {
                     visible: dashboard.limits === null
                     Layout.leftMargin: 16
                     text: "Reading…"
+                    WaitProbe { name: "dashboard: your accounts"; screen: "dashboard"; waiting: dashboard.limits === null }
                     color: Theme.t3
                     font.pixelSize: Theme.body
                 }
@@ -1999,6 +2005,7 @@ Item {
                     visible: dashboard.history === null
                     Layout.fillWidth: true; Layout.leftMargin: 16
                     text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body
+                    WaitProbe { name: "dashboard: windows over the day"; screen: "dashboard"; waiting: dashboard.history === null }
                 }
                 Label {
                     visible: dashboard.history !== null && dashboard.history.windows.filter((window) => window.readings.length >= 2).length === 0
@@ -2047,6 +2054,7 @@ Item {
                 Label {
                     visible: dashboard.shares === null
                     text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body
+                    WaitProbe { name: "dashboard: chat parts"; screen: "dashboard"; waiting: dashboard.shares === null }
                     Layout.leftMargin: 16
                 }
                 Label {
@@ -2112,6 +2120,7 @@ Item {
                 Label {
                     visible: dashboard.usagePace === null
                     text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
+                    WaitProbe { name: "dashboard: pace"; screen: "dashboard"; waiting: dashboard.usagePace === null }
                 }
                 Repeater {
                     model: dashboard.usagePace === null ? [] : dashboard.usagePace.windows
@@ -2127,6 +2136,7 @@ Item {
                 Label {
                     visible: dashboard.usageRules === null
                     text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
+                    WaitProbe { name: "dashboard: usage rules"; screen: "dashboard"; waiting: dashboard.usageRules === null }
                 }
                 Label {
                     Layout.fillWidth: true
@@ -2300,6 +2310,7 @@ Item {
                 Label {
                     visible: dashboard.usageQueue === null
                     text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
+                    WaitProbe { name: "dashboard: usage queue"; screen: "dashboard"; waiting: dashboard.usageQueue === null }
                 }
                 Label {
                     visible: dashboard.usageQueue !== null && dashboard.usageQueue.chats.length === 0
@@ -2362,6 +2373,7 @@ Item {
                 Label {
                     visible: dashboard.usageActivity === null
                     text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
+                    WaitProbe { name: "dashboard: usage activity"; screen: "dashboard"; waiting: dashboard.usageActivity === null }
                 }
                 Label {
                     visible: dashboard.usageActivity !== null && dashboard.usageActivity.entries.length === 0

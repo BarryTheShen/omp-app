@@ -101,6 +101,7 @@ Item {
                 : panel.read !== null && panel.read.older === true ? "This app server cannot list background jobs yet; it needs an update."
                 : panel.read !== null && panel.read.problem ? panel.read.problem
                 : "Reading the background jobs…"
+                WaitProbe { name: "jobs: list"; screen: "jobs"; waiting: panel.session.chatId !== "" && panel.read === null }
             color: Theme.t3
             font.pixelSize: Theme.px(13)
             wrapMode: Text.Wrap
@@ -300,6 +301,7 @@ Item {
                         wrapMode: TextEdit.WrapAnywhere
                         text: jobView.info !== null && jobView.info.output ? jobView.info.output
                             : panel.detail === null ? "Reading…" : "No output yet."
+                            WaitProbe { name: "jobs: its output"; screen: "jobs"; waiting: panel.detail === null && !(jobView.info !== null && jobView.info.output) }
                         color: Theme.t2
                         font.family: Theme.mono
                         font.pixelSize: Theme.px(12)

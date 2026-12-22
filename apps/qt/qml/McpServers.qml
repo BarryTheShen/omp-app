@@ -140,6 +140,7 @@ ColumnLayout {
         visible: mcp.servers === null
         Layout.topMargin: 4
         text: "Reading omp's MCP servers…"
+        WaitProbe { name: "mcp servers"; screen: "settings"; waiting: mcp.servers === null }
         color: Theme.t3
         font.pixelSize: Theme.body
     }

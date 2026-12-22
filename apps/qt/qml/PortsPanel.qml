@@ -197,6 +197,7 @@ ScrollView {
             Layout.fillWidth: true
             Layout.margins: 16
             text: panel.problem !== "" ? panel.problem : "Looking at the ports…"
+            WaitProbe { name: "ports"; screen: "ports"; waiting: panel.problem === "" && panel.list === null }
             color: Theme.t3
             font.pixelSize: Theme.px(13)
             wrapMode: Text.Wrap

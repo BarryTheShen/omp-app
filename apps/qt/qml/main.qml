@@ -1477,6 +1477,7 @@ ApplicationWindow {
                         // Only with no chat at all (a folded section's chats are still there).
                         visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.model) : root.chatSections.every((section) => section.rows.length === 0))
                                  && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
+                        WaitProbe { name: "chats: list"; screen: "chats"; waiting: session.chats === "" }
                         text: search.text.trim() !== "" ? (session.readingOlder ? "Looking through older chats…" : "No chat's title has \"" + search.text.trim() + "\".")
                                                         : session.state === "connected" ? "No chats here yet." : ""
                         // Wraps within the list (a long search, or a style with larger text, would run off its sides).

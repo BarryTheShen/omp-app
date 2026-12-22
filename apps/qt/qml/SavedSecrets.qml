@@ -80,6 +80,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 4
         text: secrets.read !== null && secrets.read.problem !== undefined ? secrets.read.problem : "Reading omp's secrets…"
+        WaitProbe { name: "settings: secrets"; screen: "settings"; waiting: secrets.read === null }
         color: Theme.t3
         font.pixelSize: Theme.body
         wrapMode: Text.Wrap

@@ -387,6 +387,7 @@ Popup {
             Layout.margins: 24
             verticalAlignment: Text.AlignTop
             text: hubDialog.problem !== "" ? hubDialog.problem : "Reading the models…"
+            WaitProbe { name: "models: roles"; screen: "models"; waiting: hubDialog.problem === "" && hubDialog.hub === null }
             color: Theme.t3
             font.pixelSize: Theme.body
             wrapMode: Text.Wrap

@@ -210,6 +210,7 @@ FocusScope {
                 Layout.leftMargin: 4
                 visible: view.read === null
                 text: "Reading the thread…"
+                WaitProbe { name: "workbench: a thread"; screen: "workbench"; waiting: view.read === null }
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
             }
@@ -687,6 +688,7 @@ FocusScope {
                                             anchors.centerIn: parent
                                             visible: !entryPicture.ready
                                             text: entryPicture.url === null ? "Not found" : "Loading…"
+                                            WaitProbe { name: "workbench: a picture"; screen: "workbench"; waiting: !entryPicture.ready && entryPicture.url !== null }
                                             color: Theme.t3
                                             font.pixelSize: Theme.px(11)
                                         }

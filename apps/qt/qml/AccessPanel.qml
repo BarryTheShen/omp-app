@@ -198,6 +198,7 @@ ScrollView {
             Layout.bottomMargin: 8
             visible: panel.session.machinesProblem !== "" || panel.machines === null
             text: panel.session.machinesProblem !== "" ? panel.session.machinesProblem : "Loading computers…"
+            WaitProbe { name: "agent access"; screen: "access"; waiting: panel.session.machinesProblem === "" && panel.machines === null }
             color: Theme.t3
             font.pixelSize: Theme.px(13)
             wrapMode: Text.WordWrap

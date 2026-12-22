@@ -348,6 +348,11 @@ Popup {
                 header: Item {
                     width: page.width - 40
                     height: problemText.visible ? problemText.implicitHeight + 24 : 16
+                    WaitProbe {
+                        name: "settings: the page"
+                        screen: "settings"
+                        waiting: sheet.opened && (sheet.config === null || !sheet.config.loaded)
+                    }
                     Label {
                         id: problemText
                         visible: sheet.config !== null && sheet.config.problem !== null && sheet.config.problem !== undefined

@@ -169,12 +169,6 @@ pub async fn set_model(connection: &Connection, thread_id: &str, model: &ChatMod
     Ok(ChatModel::of(&chosen))
 }
 
-/// The thinking levels omp offers for the chat's model: `off`, then the model's own, in their order.
-pub async fn thinking_levels(connection: &Connection, thread_id: &str) -> Result<Vec<String>, CallError> {
-    let answer = request(connection, thread_id, "get_available_thinking_levels", json!({})).await?;
-    Ok(answer["levels"].as_array().into_iter().flatten().filter_map(|level| level.as_str().map(str::to_owned)).collect())
-}
-
 pub async fn set_thinking(connection: &Connection, thread_id: &str, level: &str) -> Result<(), CallError> {
     request(connection, thread_id, "set_thinking_level", json!({ "level": level })).await?;
     Ok(())
@@ -184,12 +178,6 @@ pub async fn set_thinking(connection: &Connection, thread_id: &str, level: &str)
 pub async fn cycle_thinking(connection: &Connection, thread_id: &str) -> Result<Option<String>, CallError> {
     let result = request(connection, thread_id, "cycle_thinking_level", json!({})).await?;
     Ok(result["level"].as_str().map(str::to_owned))
-}
-
-/// omp's `/` commands for the chat (`get_available_commands`: built-in, skills, prompts, extensions), as listed.
-pub async fn commands(connection: &Connection, thread_id: &str) -> Result<Value, CallError> {
-    let result = request(connection, thread_id, "get_available_commands", json!({})).await?;
-    Ok(result["commands"].clone())
 }
 
 /// A `!` or `$` run in the chat (omp's `bash` with `command`, or with `python` its `python` with `code`): omp runs it

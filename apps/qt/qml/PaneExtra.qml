@@ -108,8 +108,10 @@ Item {
                 id: own
                 property bool opened: false
                 Component.onCompleted: own.startPane()
-                onStateChanged: {
-                    if (own.state !== "connected" || own.opened) return
+                // Its chat opens as soon as the server is known: what this computer kept of it shows at once, and the open
+                // itself waits for the link (a start over a slow line showed nothing until it was up).
+                onServerChanged: {
+                    if (own.server === "" || own.opened) return
                     own.opened = true
                     // A blank pane is a blank window until New chat (the web's `BlankWindow`).
                     if (pane.threadId !== "") own.openChat(pane.threadId, pane.sessionFile)
