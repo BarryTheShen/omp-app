@@ -3606,10 +3606,14 @@ fn follow_chat(
         let mut arrived = 0;
         // The server's replay no longer held the chat's start: what was written before the events began is read again.
         let mut history_lost = false;
+        // The rest read beside the open was asked before any of these events.
+        let mut asked_turns = state.turns();
+        let mut queue = None;
         let drawn = Arc::new(AtomicU64::new(0));
         while let Ok(event) = events.try_recv() {
             arrived = event.seq.max(arrived);
             history_lost |= event.payload["kind"] == HISTORY_LOST;
+            queue = follow::queue_of(&event.payload).or(queue);
             state.apply(&event.payload);
             asks.apply(&event.payload, false);
             details.apply(&event.payload);
@@ -3641,7 +3645,10 @@ fn follow_chat(
         // The rest of the chat, asked for beside the open when the server allows it and the open kept the chat's id, else now.
         let (listed, omp_state, goal, agents, roles, plan, beside) = match early_rest {
             Some((asked, rest)) if asked == thread_id => rest,
-            _ => read_rest(&connection, &thread_id, session_file.as_deref()).await,
+            _ => {
+                asked_turns = state.turns();
+                read_rest(&connection, &thread_id, session_file.as_deref()).await
+            }
         };
         mark("state_ms");
         if let Ok(listed) = listed {
@@ -3657,8 +3664,11 @@ fn follow_chat(
         let omp_state = omp_state.unwrap_or(Value::Null);
         // Where omp continues: an Edit made before the open moved it back from the file's end.
         let mut leaf = follow::leaf_of_state(&omp_state);
-        // A chat opened while paused or compacting: its line says so before any event does.
-        state.set_state_flags(omp_state.get("pausedAt").cloned(), omp_state["isCompacting"].as_bool());
+        // A chat opened while it works, is paused or compacting: its line says so before any event does.
+        state.set_state_flags(&omp_state, asked_turns);
+        if let Some(queue) = queue.or_else(|| follow::queue_of_state(&omp_state)) {
+            apply_chat(&qt, &chats, mine, vec![ChatChange::Queue(queue.to_string())]);
+        }
         // What the side panels show: the todo list from omp's state, the goal, the subagents.
         details.read_state(&omp_state);
         if let Ok(goal) = goal {
@@ -3679,6 +3689,8 @@ fn follow_chat(
             }
         }
         let mut keys = HashMap::new();
+        let busy = state.snapshot().working;
+        working.store(busy, Ordering::SeqCst);
         apply_chat(
             &qt,
             &chats,
@@ -3687,6 +3699,7 @@ fn follow_chat(
                 ChatChange::Id(thread_id.clone()),
                 ChatChange::State("open"),
                 ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
+                ChatChange::Working(busy),
                 ChatChange::HasOlder(state.has_older()),
                 ChatChange::Asks(asks.view().to_string()),
                 ChatChange::Status(status_json(&state, &shared, &thread_id)),

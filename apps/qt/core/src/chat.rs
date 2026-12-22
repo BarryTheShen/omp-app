@@ -93,6 +93,8 @@ pub struct ChatState {
     notices: Vec<(i64, String, String)>,
     /// When the turn (or a compaction while idle) started.
     working_since: i64,
+    /// Turn starts and ends seen so far.
+    turns: u64,
     compacting: bool,
     /// omp retries a failed request: its attempt and how many it makes.
     retry: Option<(Value, Value)>,
@@ -270,6 +272,7 @@ impl ChatState {
             excluded: HashSet::new(),
             notices: Vec::new(),
             working_since: 0,
+            turns: 0,
             expecting: false,
             whole: HashSet::new(),
             compacting: false,
@@ -659,12 +662,38 @@ impl ChatState {
         }
     }
 
-    /// The chat's pause and compaction as omp's `get_state` read them, for a chat opened while paused or compacting.
-    pub fn set_state_flags(&mut self, paused_at: Option<Value>, compacting: Option<bool>) {
-        self.paused_at = paused_at.filter(|at| !at.is_null());
-        if let Some(compacting) = compacting {
+    /// How many turns have started or ended so far, for `set_state_flags`.
+    pub fn turns(&self) -> u64 {
+        self.turns
+    }
+
+    /// The chat's pause, compaction and work as omp's `get_state` (`read`) told them, for a chat opened, or whose link came
+    /// back, in the middle of one (the web's `setState`). Whether omp works counts only when no turn started or ended
+    /// since the read was asked (`asked`: `turns` then). Without it a chat whose replay no longer held its turn's start
+    /// offered no Stop, and a message sent into it was refused: "omp is still working on something" (Dec 22).
+    pub fn set_state_flags(&mut self, read: &Value, asked: u64) {
+        self.paused_at = read.get("pausedAt").filter(|at| !at.is_null()).cloned();
+        if let Some(compacting) = read["isCompacting"].as_bool() {
             self.set_compacting(compacting);
         }
+        if asked != self.turns {
+            return;
+        }
+        match read["isStreaming"].as_bool() {
+            Some(true) => self.found_working(),
+            // A message still on its way begins a turn yet: the chat goes on saying so.
+            Some(false) if !self.expecting => self.stop_working(),
+            _ => {}
+        }
+    }
+
+    /// omp turned out to be in a turn whose start was not seen here: what is sent now steers it.
+    pub fn found_working(&mut self) {
+        if !self.working {
+            self.working = true;
+            self.working_since = (self.now)();
+        }
+        self.expecting = false;
     }
 
     /// The notice's row goes (its ×).
@@ -839,6 +868,7 @@ impl ChatState {
                 self.active_tools.retain(|tool| tool.id != id);
             }
             "agent_start" => {
+                self.turns += 1;
                 self.working = true;
                 self.continuing = false;
                 // A turn shown as begun since Send counts from there.
@@ -857,6 +887,7 @@ impl ChatState {
                 }
             }
             "agent_end" => {
+                self.turns += 1;
                 self.stop_working();
                 // A turn that goes on by itself (omp's queue or a retry), unless it waits for work in the background.
                 self.continuing = event.get("isTerminal") == Some(&Value::Bool(false))

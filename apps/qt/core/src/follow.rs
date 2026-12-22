@@ -417,7 +417,8 @@ pub fn new_send_id() -> String {
 }
 
 /// Sends a message with its pictures (omp's image blocks) as `delivery` says (the web app's Send and Ctrl+Enter). With
-/// `send_id` (a server that takes sends once), a repeat of it after a lost answer reaches omp once.
+/// `send_id` (a server that takes sends once), a repeat of it after a lost answer reaches omp once. One sent to a chat
+/// taken for idle whose omp works (a turn begun while the link was down) joins that turn, as the web's does.
 pub async fn send(
     connection: &Connection,
     thread_id: &str,
@@ -439,7 +440,17 @@ pub async fn send(
     if let Some(send_id) = send_id {
         args["sendId"] = json!(send_id);
     }
-    connection.call(CHAT, "request", args).await
+    match connection.call(CHAT, "request", args.clone()).await {
+        Err(CallError::App(error)) if error.code == "agent_busy" && args["params"]["streamingBehavior"].is_null() => {
+            args["params"]["streamingBehavior"] = json!("steer");
+            // The server remembers its refusal of the first by its id.
+            if let Some(send_id) = send_id {
+                args["sendId"] = json!(format!("{send_id}-joins"));
+            }
+            connection.call(CHAT, "request", args).await
+        }
+        answer => answer,
+    }
 }
 
 /// Takes a queued message (`queue`: "steering" or "followUp") back out of omp's queue: the message (`{text, images?}`,
@@ -471,13 +482,20 @@ pub async fn take_queued(
 /// sent into the reply left out (as the web's `takeBackable`). None for any other event.
 pub fn queue_of(payload: &Value) -> Option<Value> {
     let event = &payload["event"];
-    if payload["kind"] != "event" || event["type"] != "queue_update" {
-        return None;
-    }
-    let texts = |key: &str| -> Vec<Value> { event[key].as_array().cloned().unwrap_or_default() };
-    let live = event["liveSteered"].as_u64().unwrap_or(0) as usize;
+    (payload["kind"] == "event" && event["type"] == "queue_update").then(|| takeable(event))
+}
+
+/// omp's queue as its `get_state` told it (`queue_of`), for a chat opened, or whose link came back, with messages waiting
+/// or none any more: the box went on showing four that had long been answered (Dec 22).
+pub fn queue_of_state(state: &Value) -> Option<Value> {
+    state.get("queuedMessages").filter(|queue| queue.is_object()).map(takeable)
+}
+
+fn takeable(queue: &Value) -> Value {
+    let texts = |key: &str| -> Vec<Value> { queue[key].as_array().cloned().unwrap_or_default() };
+    let live = queue["liveSteered"].as_u64().unwrap_or(0) as usize;
     let steering: Vec<Value> = texts("steering").into_iter().skip(live).collect();
-    Some(json!({ "steering": steering, "followUp": texts("followUp") }))
+    json!({ "steering": steering, "followUp": texts("followUp") })
 }
 
 /// Lets the chat's view go, as a closed pane does.
@@ -558,5 +576,16 @@ mod tests {
         } });
         assert_eq!(queue_of(&update), Some(json!({ "steering": ["b"], "followUp": ["c"] })));
         assert_eq!(queue_of(&json!({ "kind": "event", "event": { "type": "agent_end" } })), None);
+        // The same as a chat's state tells it, for one opened with messages waiting, or with none any more.
+        let state = |queue: Value| json!({ "isStreaming": true, "queuedMessages": queue });
+        assert_eq!(
+            queue_of_state(&state(json!({ "steering": ["a", "b"], "followUp": ["c"], "liveSteered": 1 }))),
+            Some(json!({ "steering": ["b"], "followUp": ["c"] })),
+        );
+        assert_eq!(
+            queue_of_state(&state(json!({ "steering": [], "followUp": [], "liveSteered": 0 }))),
+            Some(json!({ "steering": [], "followUp": [] })),
+        );
+        assert_eq!(queue_of_state(&Value::Null), None);
     }
 }

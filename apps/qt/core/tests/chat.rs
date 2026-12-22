@@ -258,3 +258,31 @@ fn what_a_light_window_left_out_is_named_for_its_row_and_comes_when_opened() {
     let plain = rows(&state, false);
     assert_eq!((&plain[0]["thinkingCut"], &plain[0]["thinking"]), (&json!(""), &json!("First look at the files.")));
 }
+
+/// omp's own word of what it does (`get_state`), for a chat opened in the middle of a turn whose start the server's
+/// replay no longer held, or whose link came back during one.
+#[test]
+fn a_chat_opened_during_a_turn_it_did_not_see_begin_shows_that_omp_works() {
+    let event = |kind: &str| json!({ "kind": "event", "event": { "type": kind } });
+    let works = |state: &ChatState| state.snapshot().working;
+    let mut state = ChatState::new(|| 7);
+    let asked = state.turns();
+    state.set_state_flags(&json!({ "isStreaming": true, "isCompacting": false }), asked);
+    assert!(works(&state));
+    state.apply(&event("agent_end"));
+    assert!(!works(&state));
+    // The turn ended after the read was asked: what it said then is old.
+    state.set_state_flags(&json!({ "isStreaming": true }), asked);
+    assert!(!works(&state));
+    // The other way round: one that ended while the link was down stops showing as working.
+    state.apply(&event("agent_start"));
+    let asked = state.turns();
+    state.set_state_flags(&json!({ "isStreaming": false, "pausedAt": 5 }), asked);
+    assert!(!works(&state));
+    // A message on its way begins a turn yet; a server of before the field says nothing.
+    state.expect_turn();
+    let asked = state.turns();
+    state.set_state_flags(&json!({ "isStreaming": false }), asked);
+    state.set_state_flags(&Value::Null, asked);
+    assert!(works(&state));
+}
