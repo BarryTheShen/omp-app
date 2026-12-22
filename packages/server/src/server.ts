@@ -60,6 +60,15 @@ const SWEEP_MS = 60_000;
 const CLIENT_CHARACTERS = 160;
 /** A frame over this many bytes (before compression) is logged as `frame.large`, with its first characters. */
 const LARGE_FRAME_BYTES = 512 * 1024;
+
+/**
+ * About what a frame takes on a link whose WebSocket compresses (Bun does not say): a small one repeats those before it
+ * and shrinks to a few percent, a larger one about as much as on its own.
+ */
+const deflatedByBrowserLink = (text: string): number =>
+  text.length < DEFLATED_FRAME_MIN_BYTES
+    ? Math.ceil(text.length / 12)
+    : deflateRawSync(text).length;
 /** How long an HTTP connection may carry nothing before the server closes it (Bun allows at most 255 s). */
 export const HTTP_IDLE_SECONDS = 240;
 
@@ -647,7 +656,9 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       // Frames are JSON and shrink about 14 times (a page load on a test server, 2026-12-17: 1.56 MB in 173 frames,
       // 108 KB deflated), which on a plane's Wi-Fi at 512 kbit/s is 24 s of download against 2. Browsers and the desktop
       // window ask for it; a client that does not (the phone's, the Qt app's) gets its frames as before.
-      perMessageDeflate: true,
+      // Each page's compressor remembers what it has sent: a chat's updates are small and nearly the same each time, and
+      // shrink to 5 % that way; compressed each on its own ("shared", what `true` means) they stayed at 69 %.
+      perMessageDeflate: { compress: "dedicated", decompress: "shared" },
       // A client that stops reading (an app frozen, a phone suspended) while its chats stream fills Bun's buffer for it;
       // past the limit Bun drops frames. The link is then closed, so the client sees it end and comes back with a fresh
       // read: kept open, it went on with a reply cut off mid-line that no event finished (live test, 2026-12-11).
@@ -761,22 +772,24 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             socket.close(1011, "Frames were dropped: reconnect.");
             throw new Error("The connection has closed.");
           }
+          const sent =
+            packed?.length ?? (socket.data.wsDeflate ? deflatedByBrowserLink(text) : text.length);
           traffic.framesOut += 1;
           traffic.bytesOut += text.length;
-          traffic.bytesSent += packed?.length ?? text.length;
-          link?.sent(frame, text.length, packed?.length ?? text.length, waitedMs);
+          traffic.bytesSent += sent;
+          link?.sent(frame, text.length, sent, waitedMs);
           if (text.length > traffic.largestOut) traffic.largestOut = text.length;
           // One frame this big holds a slow link for a minute (a 14.6 MB chat window, Dec 19): named in the log.
           if (text.length > LARGE_FRAME_BYTES)
             options.logger?.warn("frame.large", {
               id: socket.data.id,
               kb: Math.round(text.length / 1024),
-              kb_sent: Math.round((packed?.length ?? text.length) / 1024),
+              kb_sent: Math.round(sent / 1024),
               head: text.slice(0, 160),
             });
           traffic.lastOut = Date.now();
           if (status === -1) traffic.backpressured += 1;
-          return packed?.length ?? text.length;
+          return sent;
         };
         // Only what the link carries is on its way: the rest waits here, where an answer can still go ahead of it.
         const paced = new PacedLink({ write, ping: (id) => socket.ping(id) });

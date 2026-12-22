@@ -960,7 +960,10 @@ describe("A0.6 upgrade and static serving", () => {
               ]),
             );
           }
-          if (got.length === 0) return;
+          // The link's first ping (opcode 9, under 126 bytes) goes ahead of the welcome.
+          while (got.length > 1 && ((got[0] ?? 0) & 0x0f) === 9)
+            got = got.subarray(2 + (got[1] ?? 0));
+          if (got.length < 2) return;
           socket.destroy();
           resolve({ head, welcomeFirstByte: got[0] ?? 0 });
         });
@@ -968,6 +971,8 @@ describe("A0.6 upgrade and static serving", () => {
       });
       expect(head).toStartWith("HTTP/1.1 101");
       expect(head.toLowerCase()).toContain("sec-websocket-extensions: permessage-deflate");
+      // What one update took from the ones before it is what makes a chat's small updates small.
+      expect(head.toLowerCase()).not.toContain("server_no_context_takeover");
       // RSV1 set: the welcome went out deflated, not only offered.
       expect(welcomeFirstByte & 0x40).toBe(0x40);
     } finally {

@@ -11,7 +11,8 @@
  * - `rtt_miss`: a ping with no answer within {@link PING_LOST_MS}.
  * - `path`: how the link's device reaches this computer over Tailscale, when first known and when it changes (`path`:
  *   `direct`, `relay tok`, `peer relay`).
- * - `call`: one call (`kind`, `in`: request bytes, `out`/`sent`: answer bytes before and after the app's deflate,
+ * - `call`: one call (`kind`, `in`: request bytes, `out`/`sent`: answer bytes before and after compression, for a browser,
+ *   whose WebSocket compresses by itself, about,
  *   `server_ms`: from its arrival to its answer, `queued_ms`: how long the answer then waited for room on the link,
  *   `ok`).
  * - `close`: the link ended (`code`, `open_ms`, totals, and `kinds`: frames and bytes out by kind).
