@@ -1,0 +1,183 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+  BadLine,
+  LINES,
+  type LineName,
+  type Weather,
+} from "../../../packages/server/test/bad-line/bad-line";
+import { expect, type RealApp, startNewChat } from "../e2e/real-omp";
+
+/** Where the browser finds `localhost` (`bad-lines.config.ts`): the line, on the server's own port. */
+export const LINE_HOST = "127.0.0.2";
+
+/** No line at all: what is made ready before the measuring goes at full speed. */
+const CLEAR: Weather = { delayMs: 0, bytesPerSecond: 1e9 };
+
+/** The thread, the long chat and the files every measured page finds. */
+export const THREAD = "A thread to read";
+export const LONG_TURN = 120;
+export const FILES = {
+  "README.md": "# Read me\n\nWords to read.\n",
+  "src/main.ts": "export {};\n",
+};
+
+export interface App {
+  /** The page measured: all it asks and hears goes over the line. */
+  readonly page: Page;
+  readonly line: BadLine;
+  readonly name: LineName;
+  /** The same app beside the server: what really arrived there. */
+  readonly near: Page;
+}
+
+export const messageBox = (page: Page): Locator =>
+  page.getByRole("textbox", { name: "Message", exact: true });
+export const chats = (page: Page): Locator => page.getByRole("navigation", { name: "Chats" });
+/** A chat's row in the list, whatever it says about the chat after its name. */
+export const chatRow = (page: Page, name: string): Locator =>
+  chats(page).getByRole("button", { name: new RegExp(`^${name}(, |$)`) });
+export const rail = (page: Page, panel: string): Locator =>
+  page
+    .getByRole("navigation", { name: "Side panel" })
+    .getByRole("button", { name: new RegExp(`^${panel}(,|$)`) });
+export const panel = (page: Page, name: string): Locator =>
+  page
+    .getByRole("complementary", { name: "Side panel" })
+    .getByRole("tabpanel", { name, exact: true });
+export const workbenchBox = (page: Page): Locator =>
+  panel(page, "Workbench").getByRole("textbox", { name: "Message the Workbench" });
+export const thread = (page: Page, title: string): Locator =>
+  panel(page, "Workbench").getByRole("region", { name: `Thread: ${title}`, exact: true });
+
+/** A new chat whose first message is `text`, answered. */
+async function newChat(page: Page, text: string): Promise<void> {
+  await startNewChat(page);
+  const box = messageBox(page).last();
+  await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await box.fill(text);
+  await box.press("Enter");
+  await expect(page.getByText("pong", { exact: true }).last()).toBeVisible({ timeout: 90_000 });
+}
+
+/**
+ * Keeps the open chat pouring out text, as a build or a long reply does: ten lines a second. A run ends after five
+ * minutes, so the next one starts as it does. Returns what stops it.
+ */
+function pourOut(page: Page): () => void {
+  let over = false;
+  const stop = page.getByRole("button", { name: "Stop the command" });
+  const run = async (): Promise<void> => {
+    while (!over) {
+      await messageBox(page).fill(
+        '!for i in $(seq 1 2800); do echo "line $i $(head -c 90 /dev/urandom | base64 -w0)"; sleep 0.1; done',
+      );
+      await messageBox(page).press("Enter");
+      await stop.first().waitFor({ timeout: 60_000 });
+      await stop.first().waitFor({ state: "hidden", timeout: 330_000 });
+    }
+  };
+  // The page closing under it ends it as well.
+  run().catch(() => undefined);
+  return () => {
+    over = true;
+  };
+}
+
+/**
+ * An app over the line `name`, as the owner's looks at its worst: a chat beside it pours out text the whole time. What is
+ * there already (a chat with a thread, a long one, files) was made beside the server, so each feature is measured from
+ * its first use on.
+ */
+export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
+  const near = await realApp.open({ path: "/" });
+  const port = Number(new URL(near.url()).port);
+  const line = await BadLine.start({
+    listen: { host: LINE_HOST, port },
+    to: { host: "127.0.0.1", port },
+    weather: CLEAR,
+  });
+  await newChat(near, "hello");
+  await rail(near, "Workbench").click();
+  await workbenchBox(near).fill(THREAD);
+  await workbenchBox(near).press("Enter");
+  await expect(thread(near, THREAD)).toBeVisible({ timeout: 30_000 });
+  await thread(near, THREAD).getByRole("button", { name: "Threads", exact: true }).click();
+
+  const busy = await realApp.open({ path: "/" });
+  await newChat(busy, "busy");
+  pourOut(busy);
+
+  const page = await realApp.open({ path: "/", host: "localhost" });
+  await chatRow(page, "busy").click();
+  await expect(page.getByRole("figure", { name: /^Shell run: for i in/ })).toBeVisible({
+    timeout: 60_000,
+  });
+  // Beside it, in a window of its own, the chat everything is done in.
+  await page.keyboard.press("Control+Shift+O");
+  await chatRow(page, "hello").click();
+  await expect(messageBox(page)).toHaveCount(2);
+  await expect(messageBox(page).last()).toHaveAttribute("placeholder", "Message omp", {
+    timeout: 60_000,
+  });
+  // What the app loads by itself once it has nothing else to do (its other screens) is there.
+  await page.waitForTimeout(4_000);
+  line.become(LINES[name]);
+  return { page, line, name, near };
+}
+
+/** What a part of the page says while its content is on its way: a line of its own that ends with "…". */
+const WAITING =
+  /^(Loading|Reading|Looking|Listing|Connecting|Counting|Checking|Opening|Fetching|Starting)\b.*…$/;
+
+/** What a part of the page shows; null while it is not there, or while anything in it says that it waits. */
+export function shown(part: Locator): Promise<string | null> {
+  return part.evaluateAll((elements, waiting) => {
+    const says = new RegExp(waiting);
+    const element = elements.find((each) => each.checkVisibility());
+    if (element === undefined) return null;
+    const texts: string[] = [];
+    const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const text = walk.currentNode.textContent?.trim() ?? "";
+      const holder = walk.currentNode.parentElement;
+      if (text === "" || holder?.checkVisibility() !== true) continue;
+      // A button that says it is at work ("Looking…") holds nobody up.
+      if (says.test(text) && holder.closest("button") === null) return null;
+      texts.push(text);
+    }
+    return texts.join("\n");
+  }, WAITING.source);
+}
+
+/** Whether a part of the page shows its content: `words` are in it, and nothing in it says that it waits. */
+export async function stands(part: Locator, words: RegExp): Promise<boolean> {
+  const text = await shown(part);
+  return text !== null && words.test(text);
+}
+
+export const there = (part: Locator): Promise<boolean> => part.first().isVisible();
+
+export interface Took {
+  /** From the click until the app showed that it took it, and until the content stood there; null: not while waited. */
+  readonly reacts: number | null;
+  readonly content: number | null;
+}
+
+/** Does something and times it, waiting for its content for at most `most` ms. */
+export async function timed(
+  act: () => Promise<void>,
+  reacts: () => Promise<boolean>,
+  done: () => Promise<boolean>,
+  most: number,
+): Promise<Took> {
+  const started = Date.now();
+  let reacted: number | null = null;
+  await act();
+  for (;;) {
+    if (reacted === null && (await reacts())) reacted = Date.now() - started;
+    if (reacted !== null && (await done()))
+      return { reacts: reacted, content: Date.now() - started };
+    if (Date.now() - started > most) return { reacts: reacted, content: null };
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+}
