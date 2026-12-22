@@ -667,6 +667,10 @@ realTest.describe("Workbench", () => {
       await expect(second).toBeVisible({ timeout: 90_000 });
       const id = /Opened thread ([a-z0-9]+)/.exec((await second.textContent()) ?? "")?.[1] ?? "";
       await send(page, `call_tool thread_update {"id":"${id}","text":"The zebra build passed"}`);
+      // One at a time: sent together, both go into one turn, of which the fake model answers the last message only.
+      await expect(transcript(page).getByText(/tool said: Posted e2/)).toBeVisible({
+        timeout: 90_000,
+      });
       await send(page, `call_tool thread_update {"id":"${id}","text":"Later words"}`);
       await expect(transcript(page).getByText(/tool said: Posted e3/)).toBeVisible({
         timeout: 90_000,
