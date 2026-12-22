@@ -352,6 +352,7 @@ export function ChatPane({
         thinkingLevel={thinkingLevel ?? kept?.thinkingLevel ?? null}
         queue={snapshot.queue}
         going={snapshot.going}
+        stopping={snapshot.stopping}
         activity={snapshot.activity}
         modelPickerOpen={modelPickerOpen}
         onModelPickerOpenChange={setModelPickerOpen}

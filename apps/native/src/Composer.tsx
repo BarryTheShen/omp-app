@@ -29,6 +29,7 @@ import {
 } from "react";
 import {
   ActionSheetIOS,
+  ActivityIndicator,
   Image,
   Keyboard,
   Linking,
@@ -170,6 +171,7 @@ export function Composer({
   working,
   queue,
   going,
+  stopping,
   draft,
   onDraft,
   model,
@@ -189,6 +191,8 @@ export function Composer({
   working: boolean;
   queue: ChatQueue;
   going: readonly GoingMessage[];
+  /** Stop was pressed and the reply has not ended yet. */
+  stopping: boolean;
   /** What was typed in this chat before (the box starts with it). */
   draft: string;
   onDraft: (text: string) => void;
@@ -759,8 +763,12 @@ export function Composer({
     setProblem(null);
     try {
       const back = await chat.stop();
-      if (back.length > 0)
-        setText((current) => [...back, current].filter((part) => part !== "").join("\n\n"));
+      if (back.length > 0) {
+        const texts = back.map((queued) => queued.text);
+        setText((current) => [...texts, current].filter((part) => part !== "").join("\n\n"));
+        const pictures = back.flatMap((queued) => queued.images ?? []);
+        setAttached((current) => [...pictures.map(pictureChip), ...current]);
+      }
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     }
@@ -773,7 +781,7 @@ export function Composer({
     : typed
       ? { label: "Send", run: () => void send("steer"), enabled: !uploading }
       : { label: "Stop", run: () => void stop(), enabled: true };
-  const stopping = action.label === "Stop";
+  const stops = action.label === "Stop";
 
   return (
     <Animated.View style={[styles.wrap, room.homeStyle]} pointerEvents="box-none">
@@ -1004,9 +1012,9 @@ export function Composer({
               accessibilityLabel={action.label}
               disabled={!action.enabled}
               onPress={action.run}
-              onLongPress={stopping ? undefined : queueLater}
+              onLongPress={stops ? undefined : queueLater}
               accessibilityHint={
-                stopping
+                stops
                   ? undefined
                   : working
                     ? "Touch and hold to send it after this reply, or later"
@@ -1015,17 +1023,21 @@ export function Composer({
               hitSlop={8}
               style={({ pressed }) => [
                 styles.button,
-                stopping ? styles.stop : action.enabled ? styles.go : styles.idle,
+                stops ? styles.stop : action.enabled ? styles.go : styles.idle,
                 pressed && styles.pressed,
               ]}
             >
-              <Icon
-                name={stopping ? "stop.fill" : "arrow.up"}
-                size={stopping ? 13 : 16}
-                color={
-                  stopping ? colors.background : action.enabled ? colors.onAccent : colors.muted
-                }
-              />
+              {stops && stopping ? (
+                <ActivityIndicator size="small" color={colors.background} />
+              ) : (
+                <Icon
+                  name={stops ? "stop.fill" : "arrow.up"}
+                  size={stops ? 13 : 16}
+                  color={
+                    stops ? colors.background : action.enabled ? colors.onAccent : colors.muted
+                  }
+                />
+              )}
             </Pressable>
           </View>
         )}

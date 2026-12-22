@@ -1297,7 +1297,7 @@ const RowView = memo(function RowView({
     case "working":
       return (
         <Row kind="assistant" gutter="agent">
-          <div className="tr-shimmer">thinking…</div>
+          <div className="tr-shimmer">{row.said ?? "thinking…"}</div>
         </Row>
       );
     case "shell":

@@ -1,8 +1,8 @@
 import type { AppClient } from "@omp-app/client";
 import { AppFailure, type FolderPath, type ThreadId } from "@omp-app/contracts";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { keepDraftsIn } from "./drafts";
-import { MessageSender, OpensAgain, type SendingChat } from "./sender";
+import { MessageSender, OpensAgain, type SendingChat, stopReply } from "./sender";
 import { ChatStore } from "./store";
 import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "./unsent";
 
@@ -58,6 +58,66 @@ function chatOf(over: Partial<SendingChat> = {}) {
   return { chat, store, asked, last, shown, sender: new MessageSender(chat) };
 }
 const keptIn = async (home: UnsentHome) => (await unsentMessages.of(home)).map(({ text }) => text);
+
+describe("stopping a chat's reply", () => {
+  /** A server that answers a Stop when the test says so. */
+  function setUp() {
+    const store = new ChatStore();
+    store.markWorking();
+    const asked: {
+      sendId?: string;
+      signal: AbortSignal;
+      answer(): void;
+      fail(why: unknown): void;
+    }[] = [];
+    const client = {
+      hasCapability: () => true,
+      port: () => ({
+        request: (args: { sendId?: string }, { signal }: { signal: AbortSignal }) =>
+          new Promise((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(failure("omp_error")));
+            asked.push({
+              ...(args.sendId === undefined ? {} : { sendId: args.sendId }),
+              signal,
+              answer: () => resolve({ steering: [{ text: "queued" }], followUp: [] }),
+              fail: reject,
+            });
+          }),
+      }),
+    } as unknown as AppClient;
+    const label = () => store.getSnapshot().activity?.label;
+    return { store, asked, label, stopped: stopReply(client, store, chatId) };
+  }
+
+  test("the chat says so from the press on; a lost answer is asked for again as the same Stop", async () => {
+    const { store, asked, label, stopped } = setUp();
+    expect(label()).toBe("Stopping");
+    expect(store.getSnapshot().stopping).toBe(true);
+    asked[0]?.fail(new AppFailure({ code: "unavailable", message: "closed", retryable: true }));
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.sendId).toBe(asked[0]?.sendId);
+    asked[1]?.answer();
+    expect((await stopped).map(({ text }) => text)).toEqual(["queued"]);
+    // It says so until the reply's end comes.
+    expect(label()).toBe("Stopping");
+    store.apply({ kind: "event", event: { type: "agent_end", messages: [] } } as never);
+    expect(label()).toBeUndefined();
+  });
+
+  test("a Stop that does not get through for a minute is given up: it would stop a later reply", async () => {
+    vi.useFakeTimers();
+    try {
+      const { label, stopped } = setUp();
+      const given = expect(stopped).rejects.toThrow("The app's server did not answer.");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await given;
+      expect(label()).toBe("Working");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("sending a chat's messages", () => {
   beforeEach(() => {

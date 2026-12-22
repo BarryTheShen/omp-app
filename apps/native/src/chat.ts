@@ -55,6 +55,7 @@ import {
   type ModelHub,
   type PlanFile,
   type ProviderAccounts,
+  type QueuedMessage,
   type RoleModel,
   type SearchEngine,
   type SearchEngines,
@@ -67,7 +68,7 @@ import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
-import { MessageSender, OpensAgain } from "../../ui/src/chat/sender";
+import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
 import { sendOnce } from "../../ui/src/chat/sendOnce";
 import { ShownSaid } from "../../ui/src/chat/shownReport";
 import {
@@ -260,6 +261,7 @@ export class NativeChat {
         live_kept: lost.liveKept,
         working: this.store.getSnapshot().working ? 1 : 0,
       });
+    this.store.onSentFound = () => void this.#readState().catch(() => undefined);
     // Events of this chat's stream the link lost (a gap, an outdated resume, a server that restarted): what they said
     // is read again from the file and the chat's state.
     this.#stopResync = client.onResync((event) => {
@@ -581,10 +583,9 @@ export class NativeChat {
   }
 
   /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */
-  async stop(): Promise<string[]> {
+  async stop(): Promise<readonly QueuedMessage[]> {
     await this.#whenOpen();
-    const restored = await this.#request("abort_and_restore_queue", {});
-    return [...restored.steering, ...restored.followUp].map((queued) => queued.text);
+    return this.#threadId === null ? [] : stopReply(this.client, this.store, this.#threadId);
   }
 
   /**

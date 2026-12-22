@@ -94,7 +94,7 @@ import {
   openFailureAction,
   openFailureText,
 } from "./openFailure";
-import { MessageSender, OpensAgain } from "./sender";
+import { MessageSender, OpensAgain, stopReply } from "./sender";
 import { sendOnce } from "./sendOnce";
 import { ShownSaid } from "./shownReport";
 import {
@@ -398,6 +398,7 @@ export class ChatController {
         gaps: [],
         supported: ["rows-dropped", this.#windowCause, ...clientTags()],
       });
+    this.store.onSentFound = () => void this.#refreshState().catch(() => undefined);
     // A gap in the event stream: the file holds what was missed, and omp's state says whether a turn started or ended.
     // A server that restarted without the chat's omp (its omp ended with the old server) no longer has the chat open:
     // the pane opens it afresh from its file, as after an open the link dropped under, so no reply shows as still going;
@@ -1272,8 +1273,7 @@ export class ChatController {
       supported: ["stop", ...clientTags()],
     });
     embed?.letGo(this);
-    const restored = await this.#request("abort_and_restore_queue", {});
-    return [...restored.steering, ...restored.followUp];
+    return stopReply(this.client, this.store, this.#threadId);
   }
 
   /**

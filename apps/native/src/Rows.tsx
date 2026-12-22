@@ -1050,8 +1050,9 @@ export const RowView = memo(function RowView({ row, results }: RowViewProps) {
     case "working":
       // That omp works shows in the box (Pause and Stop); here only a spinner where its next words will come.
       body = (
-        <View style={styles.callLine} accessibilityLabel="Working">
+        <View style={styles.callLine} accessibilityLabel={row.said ?? "Working"}>
           <ActivityIndicator size="small" color={colors.muted} />
+          {row.said === null ? null : <Text style={styles.muted}>{row.said}</Text>}
         </View>
       );
       break;

@@ -251,6 +251,38 @@ describe("ChatStore", () => {
     expect(label()).toBe("Working");
   });
 
+  test("a message whose turn was over before this page followed the chat stands once: the file's copy takes its place", () => {
+    const said = (id: string, text: string, timestamp: number) =>
+      fileEntry(id, { role: "user", content: [{ type: "text", text }], timestamp });
+    const shown = (store: ChatStore) => store.getSnapshot().entries.map((entry) => entry.id);
+    const before = [
+      said("u1", "go on", T),
+      fileEntry("a1", { ...assistant([]), timestamp: T + 1 }),
+    ];
+
+    const store = new ChatStore();
+    let found = 0;
+    store.onSentFound = () => (found += 1);
+    store.setWindow(before, false);
+    // The same words as an earlier message: only what comes after what was shown at Send can be this one.
+    store.sendStarted("go on", []);
+    store.setWindow(before, false, true);
+    expect(shown(store)).toHaveLength(3);
+    expect(found).toBe(0);
+    store.extendWindow("a1", [said("u2", "go on", T + 2)]);
+    expect(shown(store)).toEqual(["u1", "a1", "u2"]);
+    // Whether its reply still runs is for the server to say: nothing came by events.
+    expect(found).toBe(1);
+
+    // Sent before anything was shown: its time tells it from the same words said long before.
+    const early = new ChatStore();
+    early.sendStarted("go on", [], { at: T + 60 * 60_000 });
+    early.setWindow(before, false, true);
+    expect(shown(early)).toHaveLength(3);
+    early.setWindow([...before, said("u2", "go on", T + 60 * 60_000 - 5_000)], false, true);
+    expect(shown(early)).toEqual(["u1", "a1", "u2"]);
+  });
+
   test("a message into a running reply shows in the queue from Send on, once, also when the answer comes first", () => {
     const store = new ChatStore();
     const going = () => store.getSnapshot().going.map(({ text }) => text);

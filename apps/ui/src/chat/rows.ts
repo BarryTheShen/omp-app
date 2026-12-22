@@ -43,7 +43,8 @@ export type TranscriptRow =
       readonly tools: readonly ActiveTool[];
       readonly first: boolean;
     }
-  | { readonly kind: "working"; readonly key: string }
+  /** `said`: more than that omp works: a message still on its way, a Stop omp has not followed yet. */
+  | { readonly kind: "working"; readonly key: string; readonly said: string | null }
   | { readonly kind: "shell"; readonly key: string; readonly run: ShellRunView }
   | { readonly kind: "notice"; readonly key: string; readonly notice: ChatNotice }
   | {
@@ -236,7 +237,8 @@ export function toolResults(
 export type RowSource = Pick<
   ChatSnapshot,
   "entries" | "stream" | "streamDone" | "activeTools" | "working" | "shell" | "notices" | "hasOlder"
->;
+> &
+  Partial<Pick<ChatSnapshot, "activity">>;
 export type FailureRow = Extract<TranscriptRow, { kind: "failure" }>;
 
 /**
@@ -341,7 +343,12 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
       first: stream === null,
     });
   if (source.working && stream === null && source.activeTools.size === 0) {
-    rows.push({ kind: "working", key: "live:working" });
+    const label = source.activity?.label;
+    rows.push({
+      kind: "working",
+      key: "live:working",
+      said: label === "Sending" || label === "Stopping" ? `${label}…` : null,
+    });
   }
   if (source.shell !== null) {
     rows.push({

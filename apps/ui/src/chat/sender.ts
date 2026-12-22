@@ -4,10 +4,16 @@
  * device until the server has it (`unsent.ts`), and is taken once however often it goes out (`sendOnce`).
  */
 import type { AppClient } from "@omp-app/client";
-import { AppFailure, type FolderPath } from "@omp-app/contracts";
-import type { ChatHostImage, ChatHostMethodMap } from "@omp-app/contracts/chat-host";
+import {
+  AppFailure,
+  type ChatSessionClient,
+  ChatSessionPort,
+  type FolderPath,
+  type ThreadId,
+} from "@omp-app/contracts";
+import type { ChatHostImage, ChatHostMethodMap, QueuedMessage } from "@omp-app/contracts/chat-host";
 import { timedSend } from "../perf/sends";
-import { newSendId } from "./sendOnce";
+import { newSendId, sendOnce } from "./sendOnce";
 import type { ChatStore } from "./store";
 import { UNSENT_FOR_MS, type UnsentHome, type UnsentMessage, unsentMessages } from "./unsent";
 
@@ -39,6 +45,43 @@ export interface SendingChat {
   dress?(text: string): Pick<Prompt, "text" | "host">;
   /** A message may begin a reply now; what is called once it does not after all. */
   begins?(): () => void;
+}
+
+/** How long a Stop waits for its link: one that got through later would stop a reply begun since. */
+const STOP_WITHIN_MS = 60_000;
+
+/**
+ * Stops the chat's reply, which says so from the press on, and returns the messages omp took out of its queue. A Stop
+ * whose answer the link lost goes again as the same one (`sendOnce`): the answer holds those messages.
+ */
+export async function stopReply(
+  client: AppClient,
+  store: ChatStore,
+  threadId: ThreadId,
+): Promise<readonly QueuedMessage[]> {
+  store.setStopping(true);
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), STOP_WITHIN_MS);
+  const chat = client.port(ChatSessionPort) as ChatSessionClient;
+  try {
+    const restored = await sendOnce(client, (sendId) =>
+      chat.request(
+        {
+          threadId,
+          method: "abort_and_restore_queue",
+          params: {},
+          ...(sendId === undefined ? {} : { sendId }),
+        },
+        { signal: giveUp.signal },
+      ),
+    );
+    return [...restored.steering, ...restored.followUp];
+  } catch (failure) {
+    store.setStopping(false);
+    throw giveUp.signal.aborted ? new Error("The app's server did not answer.") : failure;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const errorText = (failure: unknown): string =>
@@ -145,7 +188,7 @@ export class MessageSender {
   }
 
   async #sendNow(
-    { sendId, text, mode, images }: UnsentMessage,
+    { sendId, at, text, mode, images }: UnsentMessage,
     joining: () => void,
   ): Promise<SendOutcome> {
     const chat = this.#chat;
@@ -179,7 +222,7 @@ export class MessageSender {
     // message on the screen. It goes again if it started no reply or was not sent. A paused chat holds it instead (the
     // box's paused row), and a `/` command shows only once omp says a reply follows.
     const early = store.getSnapshot().pausedAt === null && !text.trimStart().startsWith("/");
-    if (early) store.sendStarted(dressed.text, images);
+    if (early) store.sendStarted(dressed.text, images, { at });
     const takeBack = (): void => {
       if (early) store.takeBackSent();
     };
@@ -217,7 +260,8 @@ export class MessageSender {
       }
     } else if (answer.resultFollows) {
       if (store.getSnapshot().pausedAt !== null) store.holdMessage(dressed.text);
-      else if (store.activityMark.turn === asked) store.sendStarted(dressed.text, images, true);
+      else if (store.activityMark.turn === asked)
+        store.sendStarted(dressed.text, images, { taken: true });
     }
     return answer.resultFollows ? "began" : "none";
   }

@@ -193,6 +193,8 @@ export interface ChatSnapshot {
   /** omp's thinking level for the chat; null when the model has none. */
   readonly thinkingLevel: string | null;
   readonly queue: ChatQueue;
+  /** Stop was pressed and the reply has not ended yet. */
+  readonly stopping: boolean;
   /** Messages of yours on their way into the reply that runs, before omp's queue has them. */
   readonly going: readonly GoingMessage[];
   /** Null while omp is idle. */
@@ -261,6 +263,8 @@ function withWidget(
   ];
 }
 
+/** How far the clocks of this device and of the server may be apart. */
+const CLOCKS_DIFFER_MS = 2 * 60_000;
 /** The server's answer to a message goes ahead of the chat's own stream, whose word of the queue follows it. */
 const GOING_STAYS_MS = 1_500;
 
@@ -287,6 +291,7 @@ const EMPTY: ChatSnapshot = {
   thinkingLevel: null,
   queue: NO_QUEUE,
   going: [],
+  stopping: false,
   activity: null,
   requests: [],
   shell: null,
@@ -536,6 +541,10 @@ export class ChatStore {
   /** Whether the server has `#pending` (`sentTaken`): until then the chat says it is sending, not working. */
   #pendingTaken = true;
   #pendingAt = 0;
+  /** The newest entry of the file shown when it was sent: a copy of it in the file comes after this one. */
+  #pendingAfter: string | null = null;
+  /** Stop was pressed and the reply has not ended yet. */
+  #stopping = false;
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
   #going: readonly GoingMessage[] = [];
   /** The message boxes that put a sent message back when Stop came before omp started its turn. */
@@ -633,6 +642,8 @@ export class ChatStore {
    * newest messages vanish after coming back to the app, 2026-12-22). A probe only; the rows are not put back.
    */
   onTailLost: ((lost: TailLost) => void) | null = null;
+  /** Hears that the file held the message shown since Send: whether its reply still runs has to be asked. */
+  onSentFound: (() => void) | null = null;
 
   /**
    * The file's entries after `after` (a window read `since` it), in place of what is shown after it: as `setWindow` with
@@ -664,7 +675,11 @@ export class ChatStore {
     const at = first === undefined ? -1 : this.#entries.findIndex((entry) => entry.id === first);
     const kept = at > 0 ? this.#entries.slice(0, at) : [];
     this.#entries = [...kept, ...entries, ...live];
-    // The message shown since Send is in no file yet (omp writes it with its turn): it stays below the window.
+    // The message shown since Send stays below the window while no file holds it (omp writes it with its turn). Its turn
+    // can be over before this page follows the chat (sent while the link was down, a page just loaded): the server then
+    // sends no word of it, and the file's copy takes its place here.
+    const inFile = this.#pendingIn(entries);
+    if (inFile) this.#dropPending();
     const pending = this.#pending?.entry;
     if (pending !== undefined) this.#entries = [...this.#entries, pending];
     if (this.onTailLost !== null) {
@@ -694,6 +709,7 @@ export class ChatStore {
     // A reply that the file now holds is shown from the file.
     if (this.#stream !== null && this.#streamDone) this.#stream = null;
     this.#publish();
+    if (inFile) this.onSentFound?.();
   }
 
   /**
@@ -820,9 +836,14 @@ export class ChatStore {
    * omp admitted a message that starts a turn (#2828): it shows at once, and the chat works. omp may take seconds before
    * the turn starts (its first turn recalls memories: 4 s on a memory server's CPU), and only then sends the message back,
    * which takes this copy's place (`#dropPending`). A copy that is not done (`live-`) offers no Edit. `taken`: the
-   * server has it already; one it has not says that it is sending, once that takes long (`sentTaken`).
+   * server has it already; one it has not says that it is sending, once that takes long (`sentTaken`). `at`: when it
+   * was sent, for one of an earlier run of the app.
    */
-  sendStarted(text: string, images: readonly ChatHostImage[], taken = false): void {
+  sendStarted(
+    text: string,
+    images: readonly ChatHostImage[],
+    { taken = false, at = Date.now() }: { readonly taken?: boolean; readonly at?: number } = {},
+  ): void {
     const now = Date.now();
     const entry = {
       type: "message",
@@ -837,8 +858,9 @@ export class ChatStore {
     } as unknown as SessionEntry;
     this.#dropPending();
     this.#pending = { entry, sent: { text, images } };
+    this.#pendingAfter = this.newestFileId;
     this.#pendingTaken = taken;
-    this.#pendingAt = now;
+    this.#pendingAt = at;
     clearTimeout(this.#sayTimer);
     this.#sayTimer = setTimeout(() => {
       if (!this.#pendingTaken) this.#publish();
@@ -849,6 +871,25 @@ export class ChatStore {
     this.#publish();
   }
 
+  /** Whether a window of the file holds the message shown since Send: its words, after what was shown when it was sent. */
+  #pendingIn(window: readonly SessionEntry[]): boolean {
+    const pending = this.#pending;
+    if (pending === null) return false;
+    const after = window.findIndex((entry) => entry.id === this.#pendingAfter);
+    // Without that entry (nothing was shown yet, or it is older than the window) the message's time tells it from the
+    // same words said before; the two clocks may differ a little.
+    const since = after === -1 ? this.#pendingAt - CLOCKS_DIFFER_MS : Number.NEGATIVE_INFINITY;
+    return window
+      .slice(after + 1)
+      .some(
+        (entry) =>
+          entry.type === "message" &&
+          entry.message.role === "user" &&
+          (timeOf(entry) ?? 0) >= since &&
+          messageText(entry.message as unknown as SessionMessage) === pending.sent.text,
+      );
+  }
+
   /** The message shown since it was sent goes: omp sent it back, or the turn it started is over or never came. */
   #dropPending(): void {
     const pending = this.#pending;
@@ -857,6 +898,13 @@ export class ChatStore {
     this.#pendingTaken = true;
     clearTimeout(this.#sayTimer);
     this.#entries = this.#entries.filter((entry) => entry !== pending.entry);
+  }
+
+  /** Stop was pressed (or did not get through): the chat says so until its reply ends. */
+  setStopping(stopping: boolean): void {
+    if (this.#stopping === stopping || !this.#working) return;
+    this.#stopping = stopping;
+    this.#publish();
   }
 
   /** The server has the message shown since Send. */
@@ -924,6 +972,7 @@ export class ChatStore {
 
   #stopWorking(): void {
     this.#working = false;
+    this.#stopping = false;
     this.#activeTools = new Map();
     this.#retry = null;
     this.#continuing = false;
@@ -1536,6 +1585,7 @@ export class ChatStore {
 
   /** The working row's line: the step omp is on, most specific first. */
   #activityLabel(): string {
+    if (this.#stopping) return "Stopping";
     if (!this.#pendingTaken && Date.now() - this.#pendingAt >= SAID_AFTER_MS) return "Sending";
     if (this.#compacting) return "Compacting the chat";
     if (this.#retry !== null)
@@ -1624,6 +1674,7 @@ export class ChatStore {
       thinkingLevel: this.#thinkingLevel,
       queue: this.#queue,
       going: this.#going,
+      stopping: this.#stopping,
       activity,
       requests: this.#requests,
       shell: this.#shell,

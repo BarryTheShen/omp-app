@@ -1086,6 +1086,7 @@ export function ChatScreen({
                                       working={snapshot.working}
                                       queue={snapshot.queue}
                                       going={snapshot.going}
+                                      stopping={snapshot.stopping}
                                       draft={draft}
                                       onDraft={onDraft}
                                       model={snapshot.model}

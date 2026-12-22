@@ -152,6 +152,7 @@ export const Composer = memo(function Composer({
   thinkingLevel,
   queue,
   going,
+  stopping,
   activity,
   modelPickerOpen,
   onModelPickerOpenChange,
@@ -190,6 +191,7 @@ export const Composer = memo(function Composer({
   readonly thinkingLevel: string | null;
   readonly queue: ChatQueue;
   readonly going: ChatSnapshot["going"];
+  readonly stopping: boolean;
   readonly activity: ChatActivity | null;
   readonly modelPickerOpen: boolean;
   readonly onModelPickerOpenChange: (open: boolean) => void;
@@ -1098,9 +1100,13 @@ export const Composer = memo(function Composer({
             />
           }
         >
-          <Square className="fill-current" />
+          {stopping ? (
+            <LoaderCircle className="animate-spin" />
+          ) : (
+            <Square className="fill-current" />
+          )}
         </TooltipTrigger>
-        <TooltipContent>Stop (Esc)</TooltipContent>
+        <TooltipContent>{stopping ? "Stopping…" : "Stop"}</TooltipContent>
       </Tooltip>
     ) : (
       <Tooltip>
