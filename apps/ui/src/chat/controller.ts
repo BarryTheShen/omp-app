@@ -266,6 +266,8 @@ export class ChatController {
   #openStartedAt: number | null = null;
   /** Each step of the open, in milliseconds since `#openStartedAt`; reported into the server's log once it is live. */
   readonly #marks: Record<string, number> = {};
+  /** What started the window read the store is taking in now, named in a `rows-dropped` trace. */
+  #windowCause = "open";
   /** The open's times, live, waiting a while for the chat's rows to paint (`drawn_ms`) before they are sent. */
   #timesHeld: { readonly timer: ReturnType<typeof setTimeout>; readonly send: () => void } | null =
     null;
@@ -383,6 +385,24 @@ export class ChatController {
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
         : ChatDraft.forNewChat(client, paneChat);
+    // A window that takes the newest rows off the screen says so, with what read it (the phone's newest messages vanished
+    // after it came back, 2026-12-22; the web reads windows the same way).
+    this.store.onTailLost = (lost) =>
+      void this.client
+        .port(AppPort)
+        .reportClientTrace({
+          marks: {
+            lost: lost.lost,
+            before: lost.before,
+            after: lost.after,
+            window: lost.window,
+            live_kept: lost.liveKept,
+            working: this.store.getSnapshot().working ? 1 : 0,
+          },
+          gaps: [],
+          supported: ["rows-dropped", this.#windowCause, ...clientTags()],
+        })
+        .catch(() => undefined);
     // A gap in the event stream: the file holds what was missed, and omp's state says whether a turn started or ended.
     // A server that restarted without the chat's omp (its omp ended with the old server) no longer has the chat open:
     // the pane opens it afresh from its file, as after an open the link dropped under, so no reply shows as still going;
@@ -392,7 +412,7 @@ export class ChatController {
     this.#stopResync = client.onResync((event) => {
       if (event.stream !== this.#subscription?.stream) return;
       this.#catchUpLive();
-      this.#refreshWindow();
+      this.#refreshWindow("resync");
       this.#refreshState().then(
         async () => {
           if (event.reason === "instance-changed") await this.#holdAgain();
@@ -641,7 +661,7 @@ export class ChatController {
     // (a reply that ended just then) came neither in the window nor in a replay, so the window is read once more too.
     if (this.#subscription.historyLost) this.#catchUpLive();
     if (this.#subscription.historyLost || (this.#replayEndedTurn && this.store.beyondWindow))
-      this.#refreshWindow();
+      this.#refreshWindow("history-lost");
     await setup;
     if (this.#disposed) return;
     this.store.setPhase("live");
@@ -1039,7 +1059,7 @@ export class ChatController {
         })
         .catch(() => undefined);
       this.store.setState(state, this.store.activityMark);
-      this.#refreshWindow();
+      this.#refreshWindow("stalled");
       this.#lastEventAt = Date.now();
     } finally {
       this.#checkingQuiet = false;
@@ -1221,7 +1241,7 @@ export class ChatController {
     // The host's `leaf_changed` may have come first and read the window from there already.
     if (this.#leaf !== result.leafId) {
       this.#leaf = result.leafId;
-      await this.#reloadWindow();
+      await this.#reloadWindow("rewind");
     }
     return { text: result.editorText ?? "", images: result.editorImages ?? [] };
   }
@@ -2188,7 +2208,7 @@ export class ChatController {
     const next = atEnd ? undefined : leafId;
     if (next === this.#leaf) return;
     this.#leaf = next;
-    this.#refreshWindow();
+    this.#refreshWindow("leaf");
   }
 
   #onEvent(payload: ChatSessionEvent): void {
@@ -2245,7 +2265,7 @@ export class ChatController {
     if (payload.event.type === "agent_start" || payload.event.type === "agent_end")
       this.#liveTurns += 1;
     // A finished turn is read back from the file, so every entry shows with omp's own id.
-    if (payload.event.type === "agent_end") this.#refreshWindow();
+    if (payload.event.type === "agent_end") this.#refreshWindow("turn-end");
     // An Edit in any window moved where omp continues.
     if (payload.event.type === "leaf_changed")
       this.#followLeaf(payload.event.leafId, payload.event.atEnd);
@@ -2273,8 +2293,8 @@ export class ChatController {
    * Reads the newest window again after omp wrote to the file; a new chat's file waits for omp's first reply. A read the
    * link dropped under (a phone asleep, a server restart) is made again on the new link, which it waits for.
    */
-  #refreshWindow(retried = false): void {
-    this.#reloadWindow().catch((error: unknown) => {
+  #refreshWindow(cause: string, retried = false): void {
+    this.#reloadWindow(cause).catch((error: unknown) => {
       if (error instanceof AppFailure && error.appError.code === "not_found") return;
       if (
         !retried &&
@@ -2282,7 +2302,7 @@ export class ChatController {
         error instanceof AppFailure &&
         error.appError.code === "unavailable"
       ) {
-        this.#refreshWindow(true);
+        this.#refreshWindow(`${cause}-retry`, true);
         return;
       }
       throw error;
@@ -2301,7 +2321,7 @@ export class ChatController {
     if (this.#leaf !== undefined || !this.client.hasCapability("host.window-since")) return;
     const before = this.store.getSnapshot().entries.length;
     try {
-      await this.#reloadWindow();
+      await this.#reloadWindow("catch-up");
     } catch {
       return;
     }
@@ -2321,10 +2341,11 @@ export class ChatController {
       .catch(() => undefined);
   }
 
-  async #reloadWindow(): Promise<void> {
+  async #reloadWindow(cause = "open"): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
     if (this.#leaf === null) {
+      this.#windowCause = cause;
       this.store.setWindow([], false);
       return;
     }
@@ -2352,6 +2373,7 @@ export class ChatController {
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
       if (this.#disposed) return;
       // Nothing written yet: what came by events stays.
+      this.#windowCause = `${cause}-not-found`;
       this.store.setWindow([], false, true);
       this.#windowRead = true;
       this.#windowFile = sessionFile;
@@ -2359,6 +2381,7 @@ export class ChatController {
     }
     if (this.#disposed) return;
     const entries = window.entries as unknown as SessionEntry[];
+    this.#windowCause = cause;
     const extended =
       since !== null && window.since === "found" && this.store.extendWindow(since, entries);
     // The file's end: what came by events after it stays until the file holds it too.
