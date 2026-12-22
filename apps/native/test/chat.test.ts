@@ -387,8 +387,8 @@ describe("NativeChat", () => {
     answer();
     await opening;
     await older;
-    // The reader's read, and then the next window read ahead.
-    expect(before()).toHaveLength(2);
+    // The reader's read; the next one ahead of the reader waits for a quiet link.
+    expect(before()).toHaveLength(1);
   });
 
   test("a listed chat whose open names another file reads that file's window", async () => {
@@ -648,9 +648,10 @@ describe("a chat kept on the phone", () => {
         kept === null || threadId !== "t-1"
           ? null
           : { window: { entries: kept, hasOlder: false, oldestId: "e1" }, at: null },
-      keepWindow: (threadId: string, window: { entries: readonly unknown[] }) => {
+      keepShown: (threadId: string, window: { entries: readonly unknown[] }) => {
         saved.push({ threadId, entries: [...window.entries] });
       },
+      history: () => ({ before: () => null }),
     };
   }
 

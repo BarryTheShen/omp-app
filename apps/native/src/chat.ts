@@ -68,15 +68,10 @@ import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { sendOnce } from "../../ui/src/chat/sendOnce";
-import {
-  type ChatModel,
-  ChatStore,
-  keptTail,
-  type PlanProposal,
-  toChatModel,
-} from "../../ui/src/chat/store";
+import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { readStep } from "../../ui/src/chat/wholeStep";
+import { windowCuts } from "../../ui/src/chat/windowCuts";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
@@ -84,6 +79,7 @@ import { timedSend } from "../../ui/src/perf/sends";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
 import type { ChatCache } from "./chatCache";
+import type { ChatHistory, KeptEntries } from "./chatHistory";
 import { linkSpeed } from "./linkSpeed";
 
 /** A thinking level omp takes: `off`, then the model's own. */
@@ -93,7 +89,7 @@ export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"
 export const WINDOW_BYTES = 128 * 1024;
 /**
  * A window read while the rows do not yet fill the screen, or the reader nears the oldest loaded row: a chat of long
- * tool runs holds few rows in 128 KB (its steps fold into one group). With outputs cut to `OUTPUT_BYTES`, 256 KB holds
+ * tool runs holds few rows in 128 KB (its steps fold into one group). With outputs cut to 2 KB each, 256 KB holds
  * about 190 entries, several screens of folded steps; 1 MB held 730 and took 4.3 s on a relay's 250 KB/s for each load
  * while scrolling up (stress test, 2026-12-04).
  */
@@ -105,13 +101,11 @@ export const FILL_WINDOW_BYTES = 256 * 1024;
 export const SLOW_WINDOW_BYTES = 32 * 1024;
 export const SLOW_FILL_WINDOW_BYTES = 64 * 1024;
 /**
- * The size a window's tool outputs come cut to: a closed tool card shows none of its output, and an opened one reads its
- * whole entry (`wholeStep`). Collapsed outputs were most of what was left of a window after the server stopped sending
- * what no card draws (2026-12-03).
+ * How much of a chat above the oldest row shown is read onto the phone ahead of the reader (`#readAhead`), once: it stays
+ * there (`chatHistory.ts`). Light windows (`host.window-light`) hold a few hundred entries in 128 KB.
  */
-export const OUTPUT_BYTES = 2 * 1024;
-/** A reply's thinking in a window comes cut to this many characters (`thinkingCut`); an opened block reads it whole. */
-const THINKING_BYTES = 256;
+const AHEAD_BYTES = 512 * 1024;
+const SLOW_AHEAD_BYTES = 192 * 1024;
 /**
  * A chat's subscription and setup on their way (`NativeChat.#goLive`): its events wait in `held` while that is a list,
  * and are dropped once `dropped` is set.
@@ -180,11 +174,11 @@ export class NativeChat {
   #commands: Promise<readonly ChatHostCommand[]> | null = null;
   /** The open under way (a new chat has no id until it answers: what is sent meanwhile waits for it). */
   #opening: Promise<void> | null = null;
-  /**
-   * The next older window, read ahead of the reader: for the entry it is read before. A window shown meanwhile from
-   * elsewhere has another oldest entry, and the read is left unused.
-   */
+  /** The older window being read ahead of the reader now, and the entry it is read before (`#readAhead`). */
   #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
+  #readingAhead = false;
+  /** Lets go of the wait for a quiet link before the next window is read ahead. */
+  #stopAheadWait: (() => void) | undefined;
   /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
   readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
   #stopFirstAhead: (() => void) | undefined;
@@ -209,13 +203,13 @@ export class NativeChat {
   /** A re-take after the link came back that left a read undone, tried again once the link is quiet. */
   #stopRetakeRetry: (() => void) | undefined;
 
-  /** The chat's last window kept on the phone: shown before the open answers, and each window read at the tip kept. */
-  readonly #windows: Pick<ChatCache, "window" | "keepWindow"> | null;
+  /** What the phone keeps of the chat: its last entries, shown before the open answers, and its older parts. */
+  readonly #windows: Pick<ChatCache, "window" | "keepShown" | "history"> | null;
 
   constructor(
     readonly client: AppClient,
     private readonly target: ChatTarget,
-    windows: Pick<ChatCache, "window" | "keepWindow"> | null = null,
+    windows: Pick<ChatCache, "window" | "keepShown" | "history"> | null = null,
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#windows = windows;
@@ -395,13 +389,10 @@ export class NativeChat {
     if (speed !== undefined) this.#marks.link_kbps = Math.round(speed);
     this.#openWatch?.live();
     this.#reportTimes();
-    // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
-    // what the file holds after the newest entry shown is read once more (`#catchUp`).
+    // Once the open's own work is through: what the file holds after the newest entry shown is read once more
+    // (`#catchUp`), and the parts above the oldest are read ahead, so scrolling up shows them at once.
     this.#stopFirstAhead = whenLinkQuiet(this.client, () => {
-      // On a slow link nothing is read ahead at the open: a chat opened and left cost the next open a minute's wait.
-      // Scrolling up still reads ahead (`loadOlder`).
-      if (!linkSpeed.slow) this.#readAhead();
-      void this.#catchUp();
+      void this.#catchUp().then(() => this.#readAhead());
     });
     this.#followContinue();
     this.#followUsagePause();
@@ -798,10 +789,11 @@ export class NativeChat {
 
   /** The window before the oldest entry shown, as the reader nears the top (`byteBudget`: a bigger one to fill it). */
   async loadOlder(byteBudget = linkSpeed.pick(WINDOW_BYTES, SLOW_WINDOW_BYTES)): Promise<void> {
+    if (this.#showKeptOlder()) return;
     // While the chat opens, its own answers go first: the screen asks for older entries as soon as the first window
     // shows (256 KB to fill it), and that read beside the open held its answers up on a slow link (the web's, Dec 20).
     await this.#opening?.catch(() => undefined);
-    if (this.#disposed) return;
+    if (this.#disposed || this.#showKeptOlder()) return;
     const snapshot = this.store.getSnapshot();
     const before = this.store.oldestId;
     if (
@@ -822,9 +814,8 @@ export class NativeChat {
       const bytes = JSON.stringify(window.entries).length;
       // A read ahead was asked before this wait began: its time says nothing of the link.
       if (ahead === null) linkSpeed.note(bytes, read - asked);
-      if (window.olderEntries !== undefined && window.oldestId !== null)
-        this.olderCount = { above: window.oldestId, entries: window.olderEntries };
-      this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
+      // The one read ahead is kept by its reader.
+      this.#showOlder(ahead === null ? before : null, window);
       this.store.setOlderLoad("idle");
       // How long the spinner above showed, split into the read and the store taking the window in (an `older-load`
       // line in the server's log): a slow load on the phone said nothing of where its time went (2026-12-02).
@@ -846,10 +837,41 @@ export class NativeChat {
           supported: ["older-load", "native", "react-native"],
         })
         .catch(() => undefined);
-      this.#readAhead();
+      void this.#readAhead();
     } catch {
       if (!this.#disposed) this.store.setOlderLoad("failed");
     }
+  }
+
+  /** The chat's older parts on the phone; none for a chat the phone keeps nothing of. */
+  get #history(): ChatHistory | null {
+    return this.#threadId === null ? null : (this.#windows?.history(this.#threadId) ?? null);
+  }
+
+  /** The part before the oldest entry shown, when it is on the phone: shown at once, without the server. */
+  #showKeptOlder(): boolean {
+    const before = this.store.oldestId;
+    const { hasOlder, olderLoad } = this.store.getSnapshot();
+    if (this.#disposed || before === null || !hasOlder || olderLoad === "loading") return false;
+    const asked = performance.now();
+    const kept = this.#history?.before(before) ?? null;
+    if (kept === null) return false;
+    this.#showOlder(null, kept);
+    this.#trace(["older-kept"], {
+      entries: kept.entries.length,
+      shown: this.store.getSnapshot().entries.length,
+      took_ms: Math.round(performance.now() - asked),
+    });
+    void this.#readAhead();
+    return true;
+  }
+
+  /** Shows older entries above the ones shown; those read from the server before entry `keptBefore` stay on the phone. */
+  #showOlder(keptBefore: string | null, window: KeptEntries): void {
+    if (window.olderEntries !== undefined && window.oldestId !== null)
+      this.olderCount = { above: window.oldestId, entries: window.olderEntries };
+    if (keptBefore !== null) this.#history?.keep(keptBefore, window);
+    this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
   }
 
   #readOlder(
@@ -861,30 +883,9 @@ export class NativeChat {
       sessionFile: sessionFile as SessionFilePath,
       before: before as EntryId,
       byteBudget,
-      ...this.#cuts(),
+      ...windowCuts(this.client),
       countOlder: true,
     });
-  }
-
-  /**
-   * What a window read asks to leave out until opened: everything a closed row does not show where the server can
-   * (`light`); from an older one, tool outputs, thinking and the details only an opened card draws.
-   */
-  #cuts(): {
-    readonly outputBytes: number;
-    readonly light?: true;
-    readonly thinkingBytes?: number;
-    readonly detailsCut?: true;
-  } {
-    if (this.client.hasCapability("host.window-light"))
-      return { outputBytes: OUTPUT_BYTES, light: true };
-    return {
-      outputBytes: OUTPUT_BYTES,
-      ...(this.client.hasCapability("host.window-thinking-cut")
-        ? { thinkingBytes: THINKING_BYTES }
-        : {}),
-      ...(this.client.hasCapability("host.window-details-cut") ? { detailsCut: true } : {}),
-    };
   }
 
   /** A step's call and result as the file holds them, for an opened step the window brought cut. */
@@ -910,27 +911,39 @@ export class NativeChat {
   }
 
   /**
-   * Reads the window before the oldest entry shown, ahead of the reader (`#ahead`): one at a time, the next once it is
-   * shown. None while an older read is under way or failed; a failed one is dropped, and the reader's scroll reads it.
+   * Reads the chat's older parts onto the phone ahead of the reader, until `AHEAD_BYTES` above the oldest entry shown are
+   * there. One window at a time, each once the link is quiet: what the reader waits for goes first. A read that fails
+   * ends it; the reader's scroll, or the next older part shown, starts it again.
    */
-  #readAhead(): void {
-    const sessionFile = this.#sessionFile;
-    const before = this.store.oldestId;
-    const snapshot = this.store.getSnapshot();
-    if (
-      this.#disposed ||
-      sessionFile === null ||
-      before === null ||
-      this.#ahead?.before === before ||
-      !snapshot.hasOlder ||
-      snapshot.olderLoad !== "idle"
-    )
-      return;
-    const read = this.#readOlder(sessionFile, before);
-    read.catch(() => {
-      if (this.#ahead?.read === read) this.#ahead = null;
-    });
-    this.#ahead = { before, read };
+  async #readAhead(): Promise<void> {
+    const history = this.#history;
+    if (history === null || this.#readingAhead) return;
+    this.#readingAhead = true;
+    try {
+      for (;;) {
+        await new Promise<void>((quiet) => {
+          this.#stopAheadWait = whenLinkQuiet(this.client, quiet);
+        });
+        const shown = this.store.oldestId;
+        const sessionFile = this.#sessionFile;
+        const { hasOlder, olderLoad } = this.store.getSnapshot();
+        if (this.#disposed || shown === null || sessionFile === null || !hasOlder) return;
+        if (olderLoad !== "idle") return;
+        const { bytes, missing } = history.reach(shown);
+        if (missing === null || bytes >= linkSpeed.pick(AHEAD_BYTES, SLOW_AHEAD_BYTES)) return;
+        const read = this.#readOlder(sessionFile, missing);
+        this.#ahead = { before: missing, read };
+        const asked = performance.now();
+        const window = await read;
+        linkSpeed.note(JSON.stringify(window.entries).length, performance.now() - asked);
+        history.keep(missing, window);
+      }
+    } catch {
+      // Read again when the reader gets there.
+    } finally {
+      this.#ahead = null;
+      this.#readingAhead = false;
+    }
   }
 
   /**
@@ -1277,8 +1290,8 @@ export class NativeChat {
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#stopFirstAhead?.();
+    this.#stopAheadWait?.();
     this.#stopRetakeRetry?.();
-    this.#ahead = null;
     this.#openWatch?.stop();
     if (this.#timesHeld !== null) clearTimeout(this.#timesHeld);
     this.#dropEarly();
@@ -1480,22 +1493,17 @@ export class NativeChat {
     this.#refreshWindow("leaf");
   }
 
-  /** Keeps what is shown of the file for the chat's next open: its newest entries, a window's worth at most. */
+  /** Keeps what is shown of the file, up to its end, for the chat's next open. */
   #keepShown(): void {
-    if (this.#threadId === null) return;
-    const all = this.store.fileEntries;
-    const entries = keptTail(all, WINDOW_BYTES);
+    if (this.#threadId === null || this.#leaf !== undefined) return;
+    const entries = this.store.fileEntries;
     const oldestId = (entries[0]?.id ?? null) as EntryId | null;
     const above = this.olderCount;
-    const olderEntries =
-      above !== null && above.above === all[0]?.id
-        ? above.entries + all.length - entries.length
-        : undefined;
-    this.#windows?.keepWindow(this.#threadId, {
-      entries: entries as unknown as SessionEntryWindow["entries"],
-      hasOlder: entries.length < all.length || this.store.getSnapshot().hasOlder,
+    this.#windows?.keepShown(this.#threadId, {
+      entries: entries as unknown as KeptEntries["entries"],
+      hasOlder: this.store.getSnapshot().hasOlder,
       oldestId,
-      ...(olderEntries === undefined ? {} : { olderEntries }),
+      ...(above === null || above.above !== oldestId ? {} : { olderEntries: above.entries }),
     });
   }
 
@@ -1548,7 +1556,7 @@ export class NativeChat {
         sessionFile,
         ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
         byteBudget: linkSpeed.pick(WINDOW_BYTES, SLOW_WINDOW_BYTES),
-        ...this.#cuts(),
+        ...windowCuts(this.client),
         prepareOlder: true,
         countOlder: true,
         ...(since === null ? {} : { since: since as EntryId }),
@@ -1564,10 +1572,8 @@ export class NativeChat {
         this.#keepShown();
         return;
       }
-      // The file's end: what came by events after it stays until the file holds it too.
-      if (this.#leaf === undefined && this.#threadId !== null)
-        this.#windows?.keepWindow(this.#threadId, window);
-      // A window read again keeps the older entries shown in front of it, and the count they came with.
+      // The file's end: what came by events after it stays until the file holds it too. A window read again keeps the
+      // older entries shown in front of it, and the count they came with.
       const fresh = this.store.oldestId === null || this.store.oldestId === window.oldestId;
       this.store.setWindow(
         window.entries as unknown as SessionEntry[],
@@ -1581,6 +1587,7 @@ export class NativeChat {
           this.#countAbove(sessionFile, window.oldestId).catch(() => undefined);
         else this.olderCount = { above: window.oldestId, entries: 0 };
       }
+      this.#keepShown();
     } catch (failure) {
       // omp writes a new chat's file once its first reply is done: until then what is live comes with its events.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;

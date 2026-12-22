@@ -28,16 +28,29 @@ function session(n: number, updatedAt: string, sizeBytes = 100): SessionFile {
   } as unknown as SessionFile;
 }
 
-/** A server whose folder holds `sessions` and `pins`; each window read is recorded. */
-function fakeServer(state: { sessions: SessionFile[]; pins: string[] }) {
+/** A server whose folder holds `sessions` and `pins`; each window read is recorded, and what it was asked `since`. */
+function fakeServer(state: { sessions: SessionFile[]; pins: string[]; since?: boolean }) {
   const reads: string[] = [];
+  const sinces: (string | undefined)[] = [];
   const client = {
+    hasCapability: (key: string) => key === "host.window-since" && state.since === true,
     port: (port: unknown) => {
       if (port === SessionFileStore)
         return {
           listSessions: async () => ({ sessions: state.sessions, nextCursor: null, running: [] }),
-          readEntryWindow: async (args: { sessionFile: string }) => {
+          readEntryWindow: async (args: { sessionFile: string; since?: string }) => {
             reads.push(args.sessionFile);
+            sinces.push(args.since);
+            if (args.since !== undefined)
+              return {
+                sessionFile: args.sessionFile,
+                leafId: null,
+                fileLastId: null,
+                entries: [{ type: "message", id: `new after ${args.since}` }],
+                oldestId: `new after ${args.since}`,
+                hasOlder: true,
+                since: "found" as const,
+              };
             return {
               sessionFile: args.sessionFile,
               leafId: null,
@@ -58,7 +71,7 @@ function fakeServer(state: { sessions: SessionFile[]; pins: string[] }) {
       throw new Error("unexpected port");
     },
   };
-  return { client: client as unknown as AppClient, reads };
+  return { client: client as unknown as AppClient, reads, sinces };
 }
 
 // The clock goes back to real time for the files after this one (bundleUpdates' throttle reads it).
@@ -102,6 +115,27 @@ describe("background refresh of kept chats", () => {
     server.reads.length = 0;
     expect(await refreshChats(server.client, cache, FOLDER)).toBe(1);
     expect(server.reads).toEqual(["/s/2.jsonl"]);
+  });
+
+  test("a kept chat that went on is read from its newest kept entry, and what is new joins it", async () => {
+    const state = { sessions: [session(1, "2026-12-19T01:00:00Z")], pins: [], since: true };
+    const server = fakeServer(state);
+    const cache = chatCache(SERVER);
+    await refreshChats(server.client, cache, FOLDER);
+    for (const hour of ["02", "03"]) {
+      state.sessions = [session(1, `2026-12-19T${hour}:00:00Z`)];
+      expect(await refreshChats(server.client, cache, FOLDER)).toBe(1);
+    }
+    const first = "/s/1.jsonl#e";
+    expect(server.sinces).toEqual([undefined, first, `new after ${first}`]);
+    const kept = cache.window("chat-1" as ThreadId)?.window;
+    expect(kept?.entries.map((entry) => entry.id)).toEqual([
+      first,
+      `new after ${first}`,
+      `new after new after ${first}`,
+    ]);
+    // Still the chat's start: what is new says nothing of what is above it.
+    expect([kept?.oldestId, kept?.hasOlder]).toEqual([first as never, false]);
   });
 
   test("it stops at its limit, and at its deadline", async () => {

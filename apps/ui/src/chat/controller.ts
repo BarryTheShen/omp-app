@@ -98,6 +98,7 @@ import { type ChatModel, ChatStore, keptTail, type PlanProposal, toChatModel } f
 import type { ShellRun } from "./triggers";
 import { readStep } from "./wholeStep";
 import { cachedWindow, keepWindow, openInPage } from "./windowCache";
+import { windowCuts } from "./windowCuts";
 
 /** The first window read from a session file: enough for the newest screens, small enough to parse at once. */
 const FIRST_WINDOW_BYTES = 512 * 1024;
@@ -133,46 +134,24 @@ export function slowLink(
  */
 const READ_AHEAD_LEAST_KB_PER_S = 30;
 
-/** How much of a chat's file its first window reads on this device and link. */
+/**
+ * How much of a chat's file its first window reads on this device and link. A light window (`windowCuts`) holds several
+ * times the rows of one that is not, so a computer's is as small as a phone's.
+ */
 export function firstWindowBytes(
-  client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond">,
+  client: Pick<AppClient, "roundTripMs" | "welcomeMs" | "kbPerSecond" | "hasCapability">,
 ): number {
-  return smallWindows() || slowLink(client) ? PHONE_FIRST_WINDOW_BYTES : FIRST_WINDOW_BYTES;
+  return client.hasCapability("host.window-light") || smallWindows() || slowLink(client)
+    ? PHONE_FIRST_WINDOW_BYTES
+    : FIRST_WINDOW_BYTES;
 }
 
 /** A chat's side questions as the panel showed them last, for this page: shown at once while omp's are read (#2785). */
 const keptBtw = (threadId: string) => lastSeen<readonly BtwRecord[]>(`btw:${threadId}`);
-/**
- * A tool's output in a chat's windows comes cut to this many bytes (`outputCut`), as the iPhone app's: a closed card
- * shows none of it, and an opened one reads its whole result (`wholeStep`). Outputs were most of an older window
- * (470-860 KB of 1 MB in a long chat, 35-70 s over a link from China, Dec 21).
- */
-const WINDOW_OUTPUT_BYTES = 2 * 1024;
-/** A reply's thinking in a chat's windows comes cut to this many characters (`thinkingCut`); an opened block reads it. */
-const WINDOW_THINKING_BYTES = 256;
-
-/**
- * What a chat's window read asks to leave out until opened: everything a closed row does not show where the server can
- * (`light`); from an older one, tool outputs, thinking and the details only an opened card draws.
- */
-export function windowCuts(client: Pick<AppClient, "hasCapability">): {
-  readonly outputBytes: number;
-  readonly light?: true;
-  readonly thinkingBytes?: number;
-  readonly detailsCut?: true;
-} {
-  if (client.hasCapability("host.window-light"))
-    return { outputBytes: WINDOW_OUTPUT_BYTES, light: true };
-  return {
-    outputBytes: WINDOW_OUTPUT_BYTES,
-    ...(client.hasCapability("host.window-thinking-cut")
-      ? { thinkingBytes: WINDOW_THINKING_BYTES }
-      : {}),
-    ...(client.hasCapability("host.window-details-cut") ? { detailsCut: true } : {}),
-  };
-}
 /** An older window, read as the reader nears the top: a phone's as small as its first, for the same reason (#2768). */
 const OLDER_WINDOW_BYTES = 1024 * 1024;
+/** The same as light (`windowCuts`): a few hundred entries, as many as 1 MB held before. */
+const LIGHT_OLDER_WINDOW_BYTES = 256 * 1024;
 const PHONE_OLDER_WINDOW_BYTES = 128 * 1024;
 
 /** A chat's usage for the side panel: omp's session statistics (its `/session` numbers) and the last reply's speed. */
@@ -2095,7 +2074,11 @@ export class ChatController {
       sessionFile,
       before: before as EntryId,
       byteBudget:
-        smallWindows() || slowLink(this.client) ? PHONE_OLDER_WINDOW_BYTES : OLDER_WINDOW_BYTES,
+        smallWindows() || slowLink(this.client)
+          ? PHONE_OLDER_WINDOW_BYTES
+          : this.client.hasCapability("host.window-light")
+            ? LIGHT_OLDER_WINDOW_BYTES
+            : OLDER_WINDOW_BYTES,
       ...windowCuts(this.client),
     });
   }

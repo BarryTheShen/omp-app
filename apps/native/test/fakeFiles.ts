@@ -54,5 +54,5 @@ export class FakeFile {
 mock.module("expo-file-system", () => ({
   Directory: FakeDirectory,
   File: FakeFile,
-  Paths: { document: "documents" },
+  Paths: { document: "documents", cache: "caches" },
 }));
