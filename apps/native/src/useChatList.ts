@@ -23,6 +23,7 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
+import { readFirstPrompts } from "../../ui/src/chat/firstPrompts";
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
@@ -195,6 +196,16 @@ export function useChatList(client: AppClient): ChatList {
     setPins(next);
   }, [client]);
 
+  // The folder shown keeps a new chat ready on the server, so New chat's first message does not wait for its omp, as
+  // the web's page asks; an older server refuses, and the list goes on.
+  useEffect(() => {
+    if (folder === null) return;
+    client
+      .port(ChatSessionPort)
+      .prepareNew({ folderPath: folder })
+      .catch(() => undefined);
+  }, [client, folder]);
+
   useEffect(() => {
     if (folder === null) return;
     // Another folder's list starts with its own chats as kept (else empty), never with the last folder's chats.
@@ -228,6 +239,13 @@ export function useChatList(client: AppClient): ChatList {
       if (!active) return;
       setSessions(listed.sessions);
       setStarting(listed.running ?? []);
+      // Chats another device just started show their first message until omp writes their file, as the web's rows do.
+      void readFirstPrompts(
+        client,
+        (listed.running ?? []).map((chat) => chat.id),
+      ).then((named) => {
+        if (active && named) setStarting((current) => [...current]);
+      });
       setRunning(
         new Set([
           ...listed.sessions.filter((each) => each.turn === "running").map((each) => each.id),

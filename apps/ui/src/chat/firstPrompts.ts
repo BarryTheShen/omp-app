@@ -1,8 +1,10 @@
-import type { ThreadId } from "@omp-app/contracts";
+import type { AppClient } from "@omp-app/client";
+import { AppFailure, ChatSessionPort, type ThreadId } from "@omp-app/contracts";
 
 /**
- * The first message this page sent in each chat it started. omp writes a new chat's file only once its first reply is
- * done, so until then the server has no title for the chat: the chat list names it by this message.
+ * The first message of each chat just started, here or on another device (`readFirstPrompts`). omp writes a new chat's
+ * file only once its first reply is done, so until then the server has no title for the chat: the chat list names it by
+ * this message.
  */
 const firstPrompts = new Map<ThreadId, string>();
 
@@ -14,4 +16,24 @@ export function noteFirstPrompt(threadId: ThreadId, text: string): void {
 
 export function firstPromptOf(threadId: ThreadId): string | undefined {
   return firstPrompts.get(threadId);
+}
+
+/** Servers from before `firstPrompts` (#2825): their chats stay "New chat" until omp writes the file. */
+const older = new WeakSet<AppClient>();
+
+/** Reads the first messages of the chats just started that this device does not know; whether it got any. */
+export async function readFirstPrompts(
+  client: AppClient,
+  starting: readonly ThreadId[],
+): Promise<boolean> {
+  const threadIds = starting.filter((id) => firstPromptOf(id) === undefined);
+  if (threadIds.length === 0 || older.has(client)) return false;
+  try {
+    const named = await client.port(ChatSessionPort).firstPrompts({ threadIds });
+    for (const { threadId, text } of named) noteFirstPrompt(threadId, text);
+    return named.length > 0;
+  } catch (failure) {
+    if (failure instanceof AppFailure && failure.appError.code === "not_found") older.add(client);
+    return false;
+  }
 }

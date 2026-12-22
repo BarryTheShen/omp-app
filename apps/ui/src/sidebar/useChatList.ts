@@ -11,7 +11,7 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { firstPromptOf, noteFirstPrompt } from "../chat/firstPrompts";
+import { readFirstPrompts } from "../chat/firstPrompts";
 import { refreshKeptWindow } from "../chat/prefetch";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
@@ -96,8 +96,6 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
   pinsRef.current = pins;
   /** Reads the list again now; a no-op once the folder's list is gone. */
   const reread = useRef<() => Promise<void>>(async () => undefined);
-  /** False once the server turned out older than its chats' first messages (#2825): the rows then stay "New chat". */
-  const namesKnown = useRef(true);
   /** The chats the list read last has files for: a chat starting that is not among them has its row added at once. */
   const listedIds = useRef<ReadonlySet<string>>(new Set());
   /** Where the first page ended: the older chats are read from there. */
@@ -128,19 +126,14 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       if (active) setContinuing(new Set(listed.chats.map((chat) => chat.id)));
     };
     // The first messages of chats another page started: the rows show them as that page's do, until omp writes the
-    // file (#2825). This page knows the ones it sent; a server older than the answer has none to give.
+    // file (#2825).
     const nameStarting = async (chats: readonly RunningSession[]): Promise<void> => {
-      const unnamed = chats.map((chat) => chat.id).filter((id) => firstPromptOf(id) === undefined);
-      if (unnamed.length === 0 || !namesKnown.current) return;
-      try {
-        const named = await client.port(ChatSessionPort).firstPrompts({ threadIds: unnamed });
-        for (const { threadId, text } of named) noteFirstPrompt(threadId, text);
-        // The same chats, drawn again with their names.
-        if (active && named.length > 0) setStarting((current) => [...current]);
-      } catch (failure) {
-        if (failure instanceof AppFailure && failure.appError.code === "not_found")
-          namesKnown.current = false;
-      }
+      const named = await readFirstPrompts(
+        client,
+        chats.map((chat) => chat.id),
+      );
+      // The same chats, drawn again with their names.
+      if (active && named) setStarting((current) => [...current]);
     };
     // The chats whose turn ended since the list was read: once it is read again (their reply is in their file then),
     // the copies this browser keeps of them are read again too, so opening one shows the reply without the link.

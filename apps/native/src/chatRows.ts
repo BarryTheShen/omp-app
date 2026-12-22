@@ -11,6 +11,7 @@ import type {
   SessionFilePath,
   ThreadId,
 } from "@omp-app/contracts";
+import { firstPromptOf } from "../../ui/src/chat/firstPrompts";
 
 /**
  * What a chat does now, for its mark: omp waits for your answer, it is paused, a turn runs, or (none of those) the app
@@ -71,7 +72,7 @@ export function chatRows(input: {
       .map(
         (chat): ChatRow => ({
           id: chat.id,
-          title: "New chat",
+          title: firstPromptOf(chat.id) ?? "New chat",
           updatedAt: null,
           running: true,
           pinned: false,
