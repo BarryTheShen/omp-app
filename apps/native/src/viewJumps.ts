@@ -20,6 +20,7 @@ import {
   useSharedValue,
 } from "react-native-reanimated";
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
+import { isSlide } from "./slides";
 
 /** A move or a change of size this much in one frame is a jump. */
 const JUMP_PT = 12;
@@ -55,6 +56,7 @@ export function useViewJumps(
 ): ViewJumps {
   const ref = useAnimatedRef<View>();
   const last = useSharedValue({ x: 0, y: 0, width: -1, height: -1 });
+  const dxBefore = useSharedValue(0);
   const since = useRef(0);
 
   const report = useCallback(
@@ -96,6 +98,7 @@ export function useViewJumps(
     const shape = placeOf(ref);
     if (shape === null) {
       last.value = { x: 0, y: 0, width: -1, height: -1 };
+      dxBefore.value = 0;
       return;
     }
     const was = last.value;
@@ -105,6 +108,9 @@ export function useViewJumps(
     const dy = shape.pageY - was.y;
     const dw = shape.width - was.width;
     const dh = shape.height - was.height;
+    const slides = isSlide({ dx, dy, dw, dh }, dxBefore.value);
+    dxBefore.value = dx;
+    if (slides) return;
     if (Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dw), Math.abs(dh)) > JUMP_PT)
       runOnJS(report)(dx, dy, dw, dh, shape.width, shape.height);
   }, false);
@@ -114,9 +120,10 @@ export function useViewJumps(
   const watching = on && laidOut;
   useEffect(() => {
     last.value = { x: 0, y: 0, width: -1, height: -1 };
+    dxBefore.value = 0;
     if (watching) since.current = Date.now();
     frames.setActive(watching);
-  }, [watching, frames, last]);
+  }, [watching, frames, last, dxBefore]);
   const onLayout = useCallback(() => setLaidOut(true), []);
   return useMemo(() => ({ ref, onLayout }), [ref, onLayout]);
 }
