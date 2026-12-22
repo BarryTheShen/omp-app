@@ -1991,10 +1991,14 @@ export class ChatSessionPortRuntime {
     return this.#entryOrUndefined(threadId)?.viewers.get(connectionId) ?? 0;
   }
 
-  /** How many views every connection holds on a chat together: the count the chat's process is watched by. */
-  watcherCount(threadId: ThreadId): number {
+  /**
+   * How many views every connection holds on a chat together: the count the chat's process is watched by. `leaveOut`:
+   * connections whose views do not count (an app nobody looks at).
+   */
+  watcherCount(threadId: ThreadId, leaveOut?: (connectionId: string) => boolean): number {
     let total = 0;
-    for (const count of this.#entryOrUndefined(threadId)?.viewers.values() ?? []) total += count;
+    for (const [connectionId, count] of this.#entryOrUndefined(threadId)?.viewers ?? [])
+      if (leaveOut?.(connectionId) !== true) total += count;
     return total;
   }
 

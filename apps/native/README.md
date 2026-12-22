@@ -72,6 +72,13 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
 - **Row actions:** a chat row in the chats list opens on Pin and Delete with a swipe to the right (the list itself
   shuts with a swipe to the left); a Workbench row opens on Pin and Close with a swipe to the left (`src/SwipeRow.tsx`).
 - **Voice input:** recordings are cut into parts as the microphone hears them; Done waits for the text and puts it in the box, Send now sends it, failed parts can be retried, and an iOS background stop leaves the recording resumable.
+- **Staying connected:** left, the app goes on for the time chosen in Settings → App → Stay connected (10 minutes unless
+  changed; Off, 30 minutes, Always), so a return finds its link open and its chats current (`src/stayConnected.ts`). iOS
+  freezes an app a few seconds after it leaves the screen unless it plays audio, so it plays silence beside whatever else
+  plays. Its link rests meanwhile (`A0.app.restLink`): chats open in it are still pushed about, and the server's beats
+  come every 45 seconds. The chats that grow while others are on screen are kept current in one read, every 15 seconds in
+  front and every minute behind (`src/chatRefresh.ts`). Each return is an `app-stay` line in the server's log
+  (`went_on`, `link_open`, `away_s`): no simulator freezes an app, so a real phone's lines are what says that it works.
 - **The background check:** now and then (iOS decides when; at the earliest every 15 minutes) iOS wakes the app. It
   asks the server which chats run and shows a notification for each chat that started waiting for you or ended its
   turn since the last check; a tap opens the chat. A server that sends notifications through Bark already reaches the

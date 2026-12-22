@@ -145,6 +145,7 @@ import { readWaitingQuestions } from "../src/questions/open-questions";
 import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { EventReplayHub } from "../src/replay";
+import { RestingLinks } from "../src/resting-links";
 import { type AppServer, createAppServer } from "../src/server";
 import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
@@ -548,6 +549,7 @@ export async function createCompositionServer(
     options.logger === undefined
       ? undefined
       : new NetLog({ dir: join(dirname(logger.path), "netlog"), paths: readTailnetPaths });
+  const resting = new RestingLinks();
   // What the person could notice in their apps, with what each app did around it and whose it was, beside the network log.
   const moments =
     options.logger === undefined
@@ -595,6 +597,7 @@ export async function createCompositionServer(
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),
+    resting,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
@@ -1249,7 +1252,8 @@ export async function createCompositionServer(
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
     onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
-    watchers: (threadId) => a0Runtime.views.watcherCount(threadId),
+    // An app that goes on behind others shows the chat to nobody.
+    watchers: (threadId) => a0Runtime.views.watcherCount(threadId, (id) => resting.has(id)),
     titleOf: (threadId) =>
       runningChatTitle(threadId, {
         sessionFileOf: (id) => a0Runtime.sessionFileOf(id),
@@ -1304,6 +1308,7 @@ export async function createCompositionServer(
     registry,
     logger,
     ...(netLog === undefined ? {} : { netLog }),
+    resting,
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     earlierLaunchTokens: launchHistory.earlier,
     ...(remote === undefined ? {} : { remote }),

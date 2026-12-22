@@ -29,24 +29,28 @@ export function watchSmoothness(client: AppClient): void {
   smooth = counting;
   let last = performance.now();
   let away = AppState.currentState === "background";
-  setInterval(() => {
+  const tick = (): void => {
     const now = performance.now();
     const waited = now - last;
     last = now;
-    // In the background the app is suspended or its timers slowed: no spike, and nobody uses it.
-    if (AppState.currentState !== "active" || away) return;
+    if (AppState.currentState !== "active") return;
     current?.noteUse(Math.min(waited, 1_000));
     counting.tick(now, waited);
-  }, TICK_MS);
+  };
+  // None in the background: nobody uses the app there, and ten looks a second would keep the phone awake while it stays
+  // connected (`stayConnected.ts`).
+  let ticking = away ? undefined : setInterval(tick, TICK_MS);
   AppState.addEventListener("change", (state) => {
     // `inactive` is the app under Control Center or on its way out: still the one in front.
     if (state === "background" && !away) {
       away = true;
+      clearInterval(ticking);
       waitsInFront(false);
       current?.noteInFront(false);
     } else if (state === "active" && away) {
       away = false;
       last = performance.now();
+      ticking = setInterval(tick, TICK_MS);
       current?.noteInFront(true);
       waitsInFront(true);
     }

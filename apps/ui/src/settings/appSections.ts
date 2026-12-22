@@ -39,10 +39,17 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "keys", title: "Keys", words: "keyboard shortcuts hotkeys keys" },
 ];
 
-/** The sections a search (already trimmed and lower-cased) finds: by title or by their words. */
-export function appSectionsMatching(needle: string, phone: boolean): readonly AppSection[] {
+/**
+ * The sections a search (already trimmed and lower-cased) finds: by title or by their words. `sections`: another app's
+ * own (the iPhone app has some the web app has not).
+ */
+export function appSectionsMatching(
+  needle: string,
+  phone: boolean,
+  sections: readonly AppSection[] = APP_SECTIONS,
+): readonly AppSection[] {
   if (needle === "") return [];
-  return APP_SECTIONS.filter(
+  return sections.filter(
     (section) =>
       (phone || section.phoneOnly !== true) &&
       `${section.title}\n${section.words}`.toLowerCase().includes(needle),

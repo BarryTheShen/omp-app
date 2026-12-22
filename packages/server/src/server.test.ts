@@ -10,7 +10,9 @@ import {
   LINK_BEAT_EVERY_MS,
   LINK_BEAT_STREAM,
   LINK_COMING_MIN_BYTES,
+  LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
+  REST_BEAT_EVERY_MS,
   ServerFrame,
   serializeFrame,
   streamKey,
@@ -20,7 +22,7 @@ import { z } from "zod";
 
 import { Dispatcher, type DispatcherSocket } from "./dispatcher";
 import { launchTokenDigest } from "./launch-history";
-import { LINK_BEAT_LOOK_MS } from "./link-beat";
+import { LINK_BEAT_LOOK_MS, LinkBeat } from "./link-beat";
 import {
   createPortRegistry,
   type PortHandlerContext,
@@ -811,6 +813,16 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   }, 15_000);
+  test("a link whose app rests behind others is left alone for longer than a beat's time, and gets its beats again once it is back", () => {
+    const beat = new LinkBeat();
+    const at = 1_000_000;
+    expect(beat.due(at + LINK_BEAT_EVERY_MS, at, REST_BEAT_EVERY_MS)).toBeNull();
+    expect(beat.due(at + REST_BEAT_EVERY_MS, at, REST_BEAT_EVERY_MS)).not.toBeNull();
+    expect(beat.due(at + LINK_BEAT_EVERY_MS, at)).not.toBeNull();
+    // Within what a client takes for a dead link while it looks (`LINK_SILENCE_LIMIT_SECONDS`).
+    expect(REST_BEAT_EVERY_MS).toBeLessThan(LINK_SILENCE_LIMIT_SECONDS * 1_000);
+  });
+
   test("a large frame is announced first by a beat that says its size", async () => {
     // A welcome past the size the server announces.
     const serverVersion = `0.0.0-${"long".repeat(17_000)}`;

@@ -10,6 +10,7 @@ import {
   FRAMES_PARAM,
   LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
+  REST_BEAT_EVERY_MS,
   ServerFrame as ServerFrameSchema,
   SOCKET_PROTOCOL,
   WelcomeFrame as WelcomeFrameSchema,
@@ -40,6 +41,7 @@ import type { PortRegistry } from "./registry/ports";
 import { PORT_REGISTRY } from "./registry/ports";
 import type { RemoteOrigin } from "./remote-origin";
 import { EventReplayHub } from "./replay";
+import type { RestingLinks } from "./resting-links";
 
 const DEFAULT_PORT = 4317;
 const DEFAULT_SERVER_VERSION = "0.0.0";
@@ -80,6 +82,8 @@ export interface AppServerOptions {
   readonly logger?: Logger;
   /** The network log (`netlog.ts`): each page's link, its round trips, calls and bytes. Off without it. */
   readonly netLog?: NetLog;
+  /** The links of apps that go on behind others (`resting-links.ts`). */
+  readonly resting?: RestingLinks;
   /** Each call's handling time by kind, for the slow-load alarm (`DispatcherOptions.timed`). */
   readonly timed?: (kind: string, ms: number) => void;
   /** Digests (`launchTokenDigest`) of the launch tokens earlier starts printed: a link with one of them reads as expired, not as never printed. */
@@ -716,7 +720,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         );
         if (link !== undefined) {
           socket.data.link = link;
-          socket.data.pinging = setInterval(() => socket.ping(link.ping()), PING_EVERY_MS);
+          socket.data.pinging = setInterval(() => {
+            // Not one at rest: each ping would wake the phone it is on.
+            if (options.resting?.has(socket.data.id) !== true) socket.ping(link.ping());
+          }, PING_EVERY_MS);
         }
         const beat = new LinkBeat();
         const dispatcherSocket = {
@@ -763,7 +770,11 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         };
         socket.data.session = dispatcher.open(dispatcherSocket, socket.data.client);
         socket.data.beating = setInterval(() => {
-          const frame = beat.due(Date.now(), traffic.lastOut ?? traffic.openedAt);
+          const frame = beat.due(
+            Date.now(),
+            traffic.lastOut ?? traffic.openedAt,
+            options.resting?.has(socket.data.id) === true ? REST_BEAT_EVERY_MS : undefined,
+          );
           if (frame === null || socket.readyState !== 1) return;
           try {
             dispatcherSocket.send(frame);
@@ -819,6 +830,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       close: (socket, code, reason) => {
         clearInterval(socket.data.pinging);
         clearInterval(socket.data.beating);
+        options.resting?.set(socket.data.id, false);
         if (socket.data.carried !== undefined) {
           socket.data.carried.close();
           devices?.connections.remove(socket.data.id);

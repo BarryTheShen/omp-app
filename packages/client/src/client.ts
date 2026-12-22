@@ -22,6 +22,7 @@ import {
   type PortCallOptions,
   type PortClient,
   parseServerFrame,
+  REST_BEAT_EVERY_MS,
   RequestId,
   type ResultFrame,
   SOCKET_DEVICE_PROTOCOL_PREFIX,
@@ -250,6 +251,13 @@ export interface AppClient {
    * leaves, since it may be ended there without a word; calls and waits that spanned the time away are not timed.
    */
   noteInFront(inFront: boolean): void;
+  /**
+   * The app goes on behind others with its link kept open (`resting`), or is back in front. A server that knows of it
+   * (`host.link-rest`) then counts nobody as looking at the chats open here, so they are pushed about, and beats the link
+   * only now and then; the link's silence is judged by that, and a lost one is tried again less often. Holds over
+   * reconnects.
+   */
+  rest(resting: boolean): void;
   /** A trace for the server's log: sent with the next report where the server takes them so, else at once. */
   noteTrace(report: ClientTraceReport): void;
   /**
@@ -494,6 +502,10 @@ const SPARE_AFTER_MS = 1_500;
 const SPARE_KEPT_MS = 30_000;
 /** How often a link of a server that beats is looked at for silence (`LINK_BEAT_EVERY_MS`). */
 const SILENCE_LOOK_MS = 1_000;
+/** The same while the app goes on behind others (`rest`): each look wakes its phone. */
+const REST_LOOK_MS = 15_000;
+/** The longest wait between two tries while the app goes on behind others: nobody waits for the link, a return tries at once. */
+const REST_RETRY_MS = 60_000;
 /** A silent link gets a spare this long before it is taken for dead, so the spare is ready by then. */
 const SPARE_BEFORE_DEAD_MS = 4_000;
 /**
@@ -599,6 +611,8 @@ class AppClientImpl implements AppClient {
   private silenceTimer: TimerHandle | undefined;
   private silenceLookAt: number | undefined;
   private silenceFrom: number | undefined;
+  /** The app goes on behind others (`rest`). */
+  private resting = false;
   /** The outage of a link that worked, from its loss until the next link's streams are resumed. */
   private outage: Outage | undefined;
   /** When the current socket's last frame came (`clock()`), for the outage report's `quietMs`. */
@@ -692,6 +706,20 @@ class AppClientImpl implements AppClient {
   noteInFront(inFront: boolean): void {
     noteStep(inFront ? "app back in front" : "app left the front");
     this.times?.inFront(inFront);
+  }
+
+  rest(resting: boolean): void {
+    if (this.resting === resting) return;
+    this.resting = resting;
+    if (this._connectionState !== "open" || !this.welcomeReceived) return;
+    this.tellRest();
+    // Its beats now come at another pace: the silence counts from here.
+    this.watchSilence();
+  }
+
+  private tellRest(): void {
+    if (!this.hasCapability("host.link-rest")) return;
+    this.callPort(AppPort, "restLink", { resting: this.resting }).catch(() => undefined);
   }
 
   noteTrace(report: ClientTraceReport): void {
@@ -1246,23 +1274,28 @@ class AppClientImpl implements AppClient {
     const now = this.clock();
     this.silenceLookAt = now;
     this.silenceFrom = now;
+    const resting = this.resting && this.hasCapability("host.link-rest");
+    const lookEvery = resting ? REST_LOOK_MS : SILENCE_LOOK_MS;
     const look = (): void => {
       this.silenceTimer = undefined;
       if (this.disposed || this.socket === undefined || !this.welcomeReceived) return;
       const at = this.clock();
-      if (at - (this.silenceLookAt ?? at) > 3 * SILENCE_LOOK_MS) this.silenceFrom = at;
+      if (at - (this.silenceLookAt ?? at) > 3 * lookEvery) this.silenceFrom = at;
       this.silenceLookAt = at;
       const quiet = at - Math.max(this.lastFrameAt ?? 0, this.silenceFrom ?? 0, this.busyUntil);
-      const limit = linkSilentTooLongMs(this.usualRoundTripMs);
+      const limit = linkSilentTooLongMs(
+        this.usualRoundTripMs,
+        resting ? REST_BEAT_EVERY_MS : undefined,
+      );
       const spareReady = this.spare?.welcome !== undefined;
       if (quiet >= limit * SILENT_KEPT_TIMES || (quiet >= limit && spareReady)) {
         this.reconnectNow("no-answer");
         return;
       }
       if (quiet >= limit - SPARE_BEFORE_DEAD_MS) this.startSpare();
-      this.silenceTimer = this.timers.setTimeout?.(look, SILENCE_LOOK_MS);
+      this.silenceTimer = this.timers.setTimeout?.(look, lookEvery);
     };
-    this.silenceTimer = this.timers.setTimeout(look, SILENCE_LOOK_MS);
+    this.silenceTimer = this.timers.setTimeout(look, lookEvery);
   }
 
   /**
@@ -1470,6 +1503,7 @@ class AppClientImpl implements AppClient {
     this.dropSpare();
     this.setConnectionState("open");
     this.resolveOpenWaiters();
+    if (this.resting) this.tellRest();
     this.watchSilence();
     if (instanceChanged) {
       for (const record of this.subscriptions.values()) {
@@ -2000,7 +2034,12 @@ class AppClientImpl implements AppClient {
     const exponent = Math.max(0, nextAttempt - 1);
     const delay = immediate
       ? 0
-      : Math.min(this.reconnect.maxDelayMs, this.reconnect.baseDelayMs * 2 ** exponent);
+      : Math.min(
+          this.resting
+            ? Math.max(REST_RETRY_MS, this.reconnect.maxDelayMs)
+            : this.reconnect.maxDelayMs,
+          this.reconnect.baseDelayMs * 2 ** exponent,
+        );
     if (!this.timers.setTimeout) {
       this.connectNow();
       return;

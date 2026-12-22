@@ -15,7 +15,7 @@ import { openChats } from "../src/openChats";
 import { files } from "./fakeFiles";
 
 const { chatCache, forgetLoadedChatCache } = await import("../src/chatCache");
-const { chatsToKeep, refreshChats } = await import("../src/chatRefresh");
+const { chatsToKeep, refreshChats, refreshGrown } = await import("../src/chatRefresh");
 
 const FOLDER = "/work" as FolderPath;
 const SERVER = "https://server.example";
@@ -30,11 +30,20 @@ function session(n: number, updatedAt: string, sizeBytes = 100): SessionFile {
 }
 
 /** A server whose folder holds `sessions` and `pins`; each window read is recorded, and what it was asked `since`. */
-function fakeServer(state: { sessions: SessionFile[]; pins: string[]; since?: boolean }) {
+function fakeServer(state: {
+  sessions: SessionFile[];
+  pins: string[];
+  since?: boolean;
+  /** It reads several windows at once; the files named here it leaves out, and those of `still` have nothing new. */
+  batch?: { readonly leftOut?: readonly string[]; readonly still?: readonly string[] };
+}) {
   const reads: string[] = [];
   const sinces: (string | undefined)[] = [];
+  const batches: string[][] = [];
   const client = {
-    hasCapability: (key: string) => key === "host.window-since" && state.since === true,
+    hasCapability: (key: string) =>
+      (key === "host.window-since" && state.since === true) ||
+      (key === "host.windows-batch" && state.batch !== undefined),
     port: (port: unknown) => {
       if (port === SessionFileStore)
         return {
@@ -61,6 +70,29 @@ function fakeServer(state: { sessions: SessionFile[]; pins: string[]; since?: bo
               hasOlder: false,
             };
           },
+          readEntryWindows: async (args: {
+            windows: { sessionFile: string; since?: string }[];
+          }) => {
+            batches.push(args.windows.map((each) => each.sessionFile));
+            return {
+              windows: args.windows.map(({ sessionFile, since }) =>
+                state.batch?.leftOut?.includes(sessionFile) === true
+                  ? null
+                  : {
+                      sessionFile,
+                      leafId: null,
+                      fileLastId: null,
+                      entries:
+                        state.batch?.still?.includes(sessionFile) === true
+                          ? []
+                          : [{ type: "message", id: `new after ${since}` }],
+                      oldestId: null,
+                      hasOlder: true,
+                      since: "found" as const,
+                    },
+              ),
+            };
+          },
         };
       if (port === SessionPinStore)
         return {
@@ -72,7 +104,7 @@ function fakeServer(state: { sessions: SessionFile[]; pins: string[]; since?: bo
       throw new Error("unexpected port");
     },
   };
-  return { client: client as unknown as AppClient, reads, sinces };
+  return { client: client as unknown as AppClient, reads, sinces, batches };
 }
 
 // The clock goes back to real time for the files after this one (bundleUpdates' throttle reads it).
@@ -85,18 +117,78 @@ beforeEach(() => {
 });
 
 describe("background refresh of kept chats", () => {
-  test("pinned chats come first, then the newest", () => {
+  test("running chats come first, then pinned ones, then the newest", () => {
     const sessions = [
-      session(1, "2026-12-19T01:00:00Z"),
+      { ...session(1, "2026-12-17T01:00:00Z"), turn: "running" as const },
       session(2, "2026-12-19T03:00:00Z"),
       session(3, "2026-12-18T00:00:00Z"),
       session(4, "2026-12-19T02:00:00Z"),
+      session(5, "2026-12-19T01:00:00Z"),
     ];
-    expect(chatsToKeep(sessions, new Set(["chat-3"]), 3).map((each): string => each.id)).toEqual([
+    expect(chatsToKeep(sessions, new Set(["chat-3"]), 4).map((each): string => each.id)).toEqual([
+      "chat-1",
       "chat-3",
       "chat-2",
       "chat-4",
     ]);
+  });
+
+  test("what came after the kept chats is read together; a chat never kept, and one the answer left out, on its own", async () => {
+    const state = {
+      sessions: [session(1, "2026-12-19T01:00:00Z"), session(2, "2026-12-19T02:00:00Z")],
+      pins: [],
+      since: true,
+      batch: { leftOut: ["/s/2.jsonl"] },
+    };
+    const server = fakeServer(state);
+    const cache = chatCache(SERVER);
+    await refreshChats(server.client, cache, FOLDER);
+    expect([server.reads, server.batches]).toEqual([["/s/2.jsonl", "/s/1.jsonl"], []]);
+    server.reads.length = 0;
+    state.sessions = [1, 2, 3].map((n) => session(n, `2026-12-19T0${n + 3}:00:00Z`));
+    expect(await refreshChats(server.client, cache, FOLDER)).toBe(3);
+    expect(server.batches).toEqual([["/s/2.jsonl", "/s/1.jsonl"]]);
+    expect(server.reads).toEqual(["/s/3.jsonl", "/s/2.jsonl"]);
+    expect(cache.window("chat-1" as ThreadId)?.window.entries.map((entry) => entry.id)).toEqual([
+      "/s/1.jsonl#e",
+      "new after /s/1.jsonl#e",
+    ]);
+    expect(await refreshChats(server.client, cache, FOLDER)).toBe(0);
+  });
+
+  test("chats that grow while others are on screen get what is new in one read; the rest is asked again", async () => {
+    const sessions = [1, 2, 3, 4].map((n) => session(n, `2026-12-19T0${n}:00:00Z`));
+    const state = {
+      sessions,
+      pins: [],
+      since: true,
+      batch: { leftOut: ["/s/2.jsonl"], still: ["/s/4.jsonl"] },
+    };
+    const server = fakeServer(state);
+    const cache = chatCache(SERVER);
+    await refreshChats(server.client, cache, FOLDER);
+    server.reads.length = 0;
+    const onScreen = { threadId: "chat-3" };
+    openChats(server.client).add(onScreen);
+    const neverKept = session(9, "2026-12-19T09:00:00Z");
+    const written = files.get("documents/chat-cache/index.json");
+    const done = await refreshGrown(server.client, cache, [...sessions, neverKept]);
+    expect(server.batches).toEqual([["/s/1.jsonl", "/s/2.jsonl", "/s/4.jsonl"]]);
+    expect(server.reads).toEqual([]);
+    expect([...done].sort() as string[]).toEqual(["chat-1", "chat-3", "chat-4", "chat-9"]);
+    expect(cache.newest("chat-1" as ThreadId)).toBe("new after /s/1.jsonl#e");
+    expect(cache.newest("chat-4" as ThreadId)).toBe("/s/4.jsonl#e");
+    expect(files.get("documents/chat-cache/index.json")).not.toBe(written);
+  });
+
+  test("a server that reads one window at a time is not asked for every step of a running chat", async () => {
+    const state = { sessions: [session(1, "2026-12-19T01:00:00Z")], pins: [], since: true };
+    const server = fakeServer(state);
+    const cache = chatCache(SERVER);
+    await refreshChats(server.client, cache, FOLDER);
+    server.reads.length = 0;
+    expect(await refreshGrown(server.client, cache, state.sessions)).toEqual(["chat-1"] as never);
+    expect(server.reads).toEqual([]);
   });
 
   test("a second refresh reads only the chats whose file changed since", async () => {

@@ -61,6 +61,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.git-state",
   /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */
   "host.link-beat",
+  /** An app that goes on behind others says so (`A0.app.restLink`): its chats are pushed about, and it is left to rest. */
+  "host.link-rest",
   /** A chat request with a `sendId` is taken once; its repeats get the first one's answer (`ChatRequestArgs.sendId`). */
   "host.send-once",
   /** A Workbench post (`A0.threads.open`, `message`) with a `sendId` is kept once; its repeats get the first's answer. */
@@ -76,6 +78,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.open-early",
   /** A chat's window read with `since` brings only the entries after that one (`SessionEntryWindowArgs.since`). */
   "host.window-since",
+  /** Several chats' windows come in one read (`SessionFileStore.readEntryWindows`). */
+  "host.windows-batch",
   /** A chat's window read with `thinkingBytes` brings replies' long thinking cut (`SessionEntryWindowArgs.thinkingBytes`). */
   "host.window-thinking-cut",
   /** A chat's window read with `detailsCut` leaves out results' details only an opened card draws (`detailsCut`). */

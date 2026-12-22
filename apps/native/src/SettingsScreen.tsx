@@ -9,7 +9,7 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { appSectionsMatching } from "../../ui/src/settings/appSections";
+import { APP_SECTIONS, appSectionsMatching } from "../../ui/src/settings/appSections";
 import { changedHere, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
 import { SettingRow } from "./settings/SettingRow";
@@ -35,6 +35,15 @@ const PHONE_SECTIONS = new Set([
   "sharing",
   "debug-log",
 ]);
+/** What a search looks through: those, and the ones only this app has. */
+const SECTIONS = [
+  ...APP_SECTIONS.filter((section) => PHONE_SECTIONS.has(section.id)),
+  {
+    id: "stay",
+    title: "Stay connected",
+    words: "connection disconnect background leave away minutes battery reconnect",
+  },
+];
 
 export function SettingsScreen({
   client,
@@ -181,7 +190,7 @@ function SearchResults({
   onApp: (section?: string) => void;
 }) {
   const found = settings.visible.filter((def) => matches(def, needle));
-  const sections = appSectionsMatching(needle, true).filter((section) => PHONE_SECTIONS.has(section.id));
+  const sections = appSectionsMatching(needle, true, SECTIONS);
   if (found.length === 0 && sections.length === 0)
     return <Text style={styles.muted}>No settings match “{query}”.</Text>;
   return (

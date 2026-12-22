@@ -37,10 +37,15 @@ export interface KeptWindow {
 interface KeptServer {
   launch?: { readonly folder: FolderPath; readonly home: FolderPath | null };
   lists?: Record<string, KeptList>;
-  /** Each kept window's time (ms since the epoch), list row version and first entry, by chat. */
+  /** Each kept window's time (ms since the epoch), list row version, first and newest entry, by chat. */
   windows?: Record<
     string,
-    { readonly keptAt: number; readonly at: string | null; readonly start?: string | null }
+    {
+      readonly keptAt: number;
+      readonly at: string | null;
+      readonly start?: string | null;
+      readonly end?: string | null;
+    }
   >;
 }
 
@@ -85,6 +90,12 @@ export function serverName(origin: string): string {
   return hash.toString(36);
 }
 
+/** The newest entry of a window; null for one that ends without an id. */
+const endOf = (window: KeptEntries): string | null => {
+  const id = window.entries.at(-1)?.id;
+  return typeof id === "string" ? id : null;
+};
+
 /** A list row's version: changes whenever the chat's file does. */
 export const versionOf = (session: Pick<SessionFile, "updatedAt" | "sizeBytes">): string =>
   `${session.updatedAt}|${session.sizeBytes}`;
@@ -107,7 +118,12 @@ export function chatCache(origin: string) {
     writeJson(windowFile(threadId), { window, at: version } satisfies KeptWindow);
     const windows = {
       ...kept.windows,
-      [threadId]: { keptAt: Date.now(), at: version, start: window.oldestId },
+      [threadId]: {
+        keptAt: Date.now(),
+        at: version,
+        start: window.oldestId,
+        end: endOf(window),
+      },
     };
     const order = Object.entries(windows).sort((a, b) => b[1].keptAt - a[1].keptAt);
     for (const [dropped] of order.slice(KEPT_WINDOWS)) {
@@ -143,6 +159,15 @@ export function chatCache(origin: string) {
       server(origin).windows?.[threadId] === undefined
         ? null
         : readJson<KeptWindow>(windowFile(threadId)),
+    /** The newest entry kept of a chat, without reading its window; null when nothing is kept of it. */
+    newest: (threadId: ThreadId): string | null => {
+      const kept = server(origin).windows?.[threadId];
+      if (kept === undefined) return null;
+      if (kept.end !== undefined) return kept.end;
+      // Kept by an app from before its newest entry was noted.
+      const window = readJson<KeptWindow>(windowFile(threadId))?.window;
+      return window === undefined ? null : endOf(window);
+    },
     /**
      * Keeps a chat's newest entries: `shown`, in one piece up to the file's end, as far back as the phone holds them.
      * The kept window starts where it did until it is twice `KEPT_BYTES`; its older half then goes to the chat's

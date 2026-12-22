@@ -1,11 +1,7 @@
-import { beforeEach, describe, expect, mock, test, vi } from "bun:test";
+import { beforeEach, describe, expect, test, vi } from "bun:test";
+import "./fakeAudio";
 import { files } from "./fakeFiles";
 import "./fakeReactNative";
-
-mock.module("expo-audio", () => ({
-  requestRecordingPermissionsAsync: async () => ({ granted: true }),
-  setAudioModeAsync: async () => undefined,
-}));
 
 // The modules are loaded after the Bun fakes are registered, so native APIs stay out of these session tests.
 const { NativeVoice } = await import("../src/voice");

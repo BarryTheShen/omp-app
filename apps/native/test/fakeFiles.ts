@@ -37,14 +37,20 @@ export class FakeFile {
   get exists(): boolean {
     return files.has(this.key);
   }
+  get uri(): string {
+    return `file:///${this.key}`;
+  }
+  create(): void {
+    files.set(this.key, "");
+  }
   textSync(): string {
     return files.get(this.key) ?? "";
   }
   async text(): Promise<string> {
     return this.textSync();
   }
-  write(text: string): void {
-    files.set(this.key, text);
+  write(content: string | Uint8Array): void {
+    files.set(this.key, typeof content === "string" ? content : `${content.length} bytes`);
   }
   delete(): void {
     files.delete(this.key);

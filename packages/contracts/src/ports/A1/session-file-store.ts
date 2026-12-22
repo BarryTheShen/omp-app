@@ -228,6 +228,23 @@ export const SessionEntryWindow = z.strictObject({
 });
 export type SessionEntryWindow = z.infer<typeof SessionEntryWindow>;
 
+/**
+ * Several chats' windows in one read (`host.windows-batch`), as a device keeps the chats it is not showing current: one
+ * by one each cost a round trip, a third to a whole second from far away. The answers together stay about `maxBytes`
+ * (256 KB by default), so they do not hold up what the reader waits for on the same link.
+ */
+export const SessionEntryWindowsArgs = z.strictObject({
+  windows: z.array(SessionEntryWindowArgs).min(1).max(24),
+  maxBytes: z.int().min(1024).max(8_388_608).optional(),
+});
+export type SessionEntryWindowsArgs = z.infer<typeof SessionEntryWindowsArgs>;
+
+/** Each window asked for, in its place; null for one left out: past `maxBytes`, or its file could not be read. */
+export const SessionEntryWindows = z.strictObject({
+  windows: z.array(SessionEntryWindow.nullable()),
+});
+export type SessionEntryWindows = z.infer<typeof SessionEntryWindows>;
+
 export const SessionEntryOutputArgs = z.strictObject({
   sessionFile: SessionFilePath,
   entryId: EntryId,
@@ -418,6 +435,11 @@ export const SessionFileStore = definePort({
     readEntryWindow: {
       args: SessionEntryWindowArgs,
       result: SessionEntryWindow,
+      capability: "host.session-files",
+    },
+    readEntryWindows: {
+      args: SessionEntryWindowsArgs,
+      result: SessionEntryWindows,
       capability: "host.session-files",
     },
     readEntryOutput: {

@@ -447,6 +447,14 @@ export const AppPort = definePort({
       args: EventsReport,
       result: z.null(),
     },
+    /**
+     * This link's app went behind others with its link still open (`resting`), or came back (`host.link-rest`): while it
+     * rests, chats open in it are told about by push as if no page showed them, and its quiet link gets fewer beats.
+     */
+    restLink: {
+      args: z.strictObject({ resting: z.boolean() }),
+      result: z.null(),
+    },
     reportClientLog: {
       args: ClientLogReport,
       result: ClientLogSaved,

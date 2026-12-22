@@ -5,6 +5,7 @@
 import { mock } from "bun:test";
 
 mock.module("react-native", () => ({
+  AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
   I18nManager: { isRTL: false },
   Linking: { openSettings: async () => undefined },
   Platform: { OS: "ios" },

@@ -254,6 +254,8 @@ export const LINK_SILENCE_LIMIT_SECONDS = 120;
  * answer that never comes (15 s, then 30 s until the next ask: a China link noticed a dead link after 15 to 60 s).
  */
 export const LINK_BEAT_EVERY_MS = 5_000;
+/** The same for a link whose app rests behind others (`A0.app.restLink`): nobody waits on it, and each beat wakes a phone. */
+export const REST_BEAT_EVERY_MS = 45_000;
 export const LINK_BEAT_STREAM = "A0.app/beat";
 /**
  * A message at least this long (characters of its JSON) is announced first by a beat whose payload is `{ coming }`, its
@@ -270,7 +272,13 @@ export function linkBeatComing(payload: unknown): number | undefined {
   return typeof coming === "number" && Number.isFinite(coming) && coming > 0 ? coming : undefined;
 }
 
-/** How long a link of a server that beats may stay silent before it is taken for dead: two beats and the way back. */
-export function linkSilentTooLongMs(roundTripMs: number | undefined): number {
-  return 2 * LINK_BEAT_EVERY_MS + 2 * Math.min(roundTripMs ?? 500, 5_000);
+/**
+ * How long a link of a server that beats may stay silent before it is taken for dead: two beats (as far apart as they
+ * come on it: `beatEveryMs`) and the way back.
+ */
+export function linkSilentTooLongMs(
+  roundTripMs: number | undefined,
+  beatEveryMs = LINK_BEAT_EVERY_MS,
+): number {
+  return 2 * beatEveryMs + 2 * Math.min(roundTripMs ?? 500, 5_000);
 }

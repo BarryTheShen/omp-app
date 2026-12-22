@@ -1301,6 +1301,71 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("a link at rest behind other apps is told so, allowed the longer silence its server keeps, and told on a new link too", async () => {
+    const server = new FakeServer();
+    server.capabilities = {
+      "host.link-beat": { state: "available", via: "host" },
+      "host.link-rest": { state: "available", via: "host" },
+    };
+    const { client, fire, clock } = await openStallable(server);
+    const told = (at: number) =>
+      server.connections[at]?.received.flatMap((frame) =>
+        frame.type === "call" && frame.method === "restLink" ? [frame.args] : [],
+      );
+    const look = async (ms: number, step: number) => {
+      for (let at = 0; at < ms; at += step) {
+        clock.now += step;
+        fire();
+        await turns(10);
+      }
+    };
+    client.rest(true);
+    client.rest(true);
+    await turns(10);
+    expect(told(0)).toEqual([{ resting: true }]);
+    const first = server.connections[0];
+    if (first === undefined) throw new Error("no link");
+    server.silent.add(first);
+    // Dead for a link in use, and what a server that lets it rest leaves it at: a beat every 45 s.
+    await look(75_000, 15_000);
+    expect(server.connections).toHaveLength(1);
+    expect(first.socket.closed).toBe(false);
+    await look(45_000, 15_000); // two of those beats missed: dead
+    expect(first.socket.closed).toBe(true);
+    await eventually(() => client.connectionState === "open");
+    await turns(10);
+    // The new link is one at rest too, until the app is back; then a quiet one is dead as soon as before.
+    expect(told(server.connections.length - 1)).toEqual([{ resting: true }]);
+    client.rest(false);
+    await turns(10);
+    const last = server.connections.at(-1);
+    if (last === undefined) throw new Error("no link");
+    expect(told(server.connections.length - 1)).toEqual([{ resting: true }, { resting: false }]);
+    server.silent.add(last);
+    await look(12_000, 1_000);
+    expect(last.socket.closed).toBe(true);
+    client.dispose();
+  });
+
+  test("an older server is not asked to let a link rest, and its silence is judged as ever", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    client.rest(true);
+    await turns(10);
+    const first = server.connections[0];
+    if (first === undefined) throw new Error("no link");
+    expect(first.received.some((frame) => frame.type === "call")).toBe(false);
+    server.silent.add(first);
+    for (let at = 0; at < 12; at += 1) {
+      clock.now += 1_000;
+      fire();
+      await turns(10);
+    }
+    expect(first.socket.closed).toBe(true);
+    client.dispose();
+  });
+
   test("a link bringing a large message the server announced is busy, not silent, until it should have come", async () => {
     const server = new FakeServer();
     server.capabilities = { "host.link-beat": { state: "available", via: "host" } };

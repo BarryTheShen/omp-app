@@ -1,6 +1,6 @@
 /** What the App page's parts share: a setting's line (its name, what it does, its control) and a field. */
 import type { ReactNode } from "react";
-import { StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
 import { colors } from "../../theme";
 
 export const failureWords = (failure: unknown): string =>
@@ -31,6 +31,42 @@ export function Line({
         {detail === undefined ? null : <Text style={styles.detail}>{detail}</Text>}
       </View>
       {children}
+    </View>
+  );
+}
+
+/** One of a few choices, side by side; the chosen one stands out. */
+export function Segments<T>({
+  label,
+  choices,
+  chosen,
+  disabled = false,
+  onPick,
+}: {
+  /** What is chosen, for a screen reader. */
+  label: string;
+  choices: readonly { readonly value: T; readonly label: string }[];
+  chosen: T;
+  disabled?: boolean;
+  onPick: (value: T) => void;
+}) {
+  return (
+    <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {choices.map((each) => {
+        const on = each.value === chosen;
+        return (
+          <Pressable
+            key={each.label}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on, disabled }}
+            disabled={disabled}
+            onPress={() => onPick(each.value)}
+            style={[styles.segment, on && styles.segmentOn]}
+          >
+            <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{each.label}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -71,6 +107,23 @@ const styles = StyleSheet.create({
   words: { flex: 1, gap: 2 },
   title: { color: colors.text, fontSize: 15 },
   detail: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  segments: {
+    flexDirection: "row",
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+    padding: 3,
+    gap: 3,
+  },
+  segment: {
+    flex: 1,
+    minHeight: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 8,
+  },
+  segmentOn: { backgroundColor: colors.background },
+  segmentText: { color: colors.muted, fontSize: 14 },
+  segmentTextOn: { color: colors.text, fontWeight: "600" },
   field: { gap: 4 },
   input: {
     color: colors.text,

@@ -1672,6 +1672,8 @@ describe("the chat session runtime: viewers and closes", () => {
     expect(runtime.views.viewsOf(authorityThread, "two")).toBe(1);
     expect(runtime.views.viewsOf(ThreadId.parse("never-opened"), "one")).toBe(0);
     expect(processRegistry.watcherCount(authorityThread)).toBe(3);
+    // An app that goes on behind others shows the chat to nobody: its views are left out for the push.
+    expect(runtime.views.watcherCount(authorityThread, (id) => id === "one")).toBe(1);
 
     await send(registration("set_host_tools", "owner-one", { tools: [toolOne] }), call("one"));
     await send(registration("set_host_tools", "owner-two", { tools: [toolTwo] }), call("two"));

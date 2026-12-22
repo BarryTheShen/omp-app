@@ -10,6 +10,7 @@ import { NetLog } from "../../netlog";
 import { OmpProcessRegistry } from "../../process";
 import type { PortHandlerContext } from "../../registry/ports";
 import { EventReplayHub } from "../../replay";
+import { RestingLinks } from "../../resting-links";
 import { createAppPortRegistration } from "./app";
 import type { A0PortContext } from "./context";
 
@@ -75,6 +76,16 @@ function keepingLogger(): {
 }
 
 describe("AppPort", () => {
+  test("an app that goes on behind others says so for its own link, and that it is back", () => {
+    const resting = new RestingLinks();
+    const app = appHandlers({ resting });
+    const own = call();
+    handler(app, "restLink")({ resting: true }, own);
+    expect([resting.has(own.connectionId), resting.has("another")]).toEqual([true, false]);
+    handler(app, "restLink")({ resting: false }, own);
+    expect(resting.has(own.connectionId)).toBe(false);
+  });
+
   test("returns server information, capabilities and health", () => {
     const app = appHandlers();
     expect(handler(app, "serverInfo")({}, call())).toMatchObject({ instanceId: "instance-a0-7" });

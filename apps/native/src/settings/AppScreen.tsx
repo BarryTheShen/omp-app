@@ -1,6 +1,7 @@
 /**
  * Settings → App, as the web app's App page (`apps/ui/src/settings/AppPage.tsx`) on a phone: the omp-app the server
- * runs and its updates, the look's theme, voice input, quick prompts, the server this iPhone is paired with, the omp the
+ * runs and its updates, the look's theme, voice input, quick prompts, the server this iPhone is paired with, how long it
+ * stays connected after you leave it, the omp the
  * chats run on and its nightly updates, search by meaning, the paired devices, sharing, and the debug log. The
  * desktop's parts (keys, workspaces, the desktop app's own update) are not here.
  */
@@ -24,6 +25,7 @@ import { NotificationsPart } from "./app/NotificationsPart";
 import { OmpPart } from "./app/OmpPart";
 import { SearchPart } from "./app/SearchPart";
 import { DebugPart, QuickPromptsPart, ServerPart, SharingPart } from "./app/SmallParts";
+import { StayPart } from "./app/StayPart";
 import { VersionPart } from "./app/VersionPart";
 import { VoicePart } from "./app/VoicePart";
 import { WhatsNewSheet } from "./WhatsNewSheet";
@@ -97,6 +99,9 @@ export function AppScreen({
       </View>
       <View {...at("server")}>
         <ServerPart origin={origin} onForget={onForget} />
+      </View>
+      <View {...at("stay")}>
+        <StayPart />
       </View>
       <View {...at("omp")}>
         <OmpPart client={client} />

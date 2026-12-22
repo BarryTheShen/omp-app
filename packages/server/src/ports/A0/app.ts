@@ -207,6 +207,12 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         for (const trace of report.traces ?? []) logTrace(trace);
         return null;
       },
+      restLink: (args: unknown, call: PortHandlerContext): null => {
+        const { resting } = args as { resting: boolean };
+        context.resting?.set(call.connectionId, resting);
+        context.logger?.info("connection.rest", { id: call.connectionId.slice(0, 8), resting });
+        return null;
+      },
       // An app's own log, handed in by its person: kept beside the server's log, so it is read with it.
       reportClientLog: async (args: unknown, call: PortHandlerContext): Promise<ClientLogSaved> => {
         const logFile = context.serverInfo.logFile;
