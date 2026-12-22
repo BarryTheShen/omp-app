@@ -9,10 +9,14 @@ export interface Row {
   /** In ms; null: not while waited. */
   readonly reacts: number | null;
   readonly content: number | null;
+  /** What came over the line meanwhile. */
+  readonly kilobytes: number;
   readonly limit: number;
   /** What was over its limit. */
   readonly over: readonly string[];
   readonly problem?: string;
+  /** What the page heard meanwhile, for a step over its limit. */
+  readonly heard?: string;
 }
 
 const seconds = (ms: number | null): string => (ms === null ? "never" : (ms / 1_000).toFixed(1));

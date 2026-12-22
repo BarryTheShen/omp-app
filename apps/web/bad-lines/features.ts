@@ -282,6 +282,12 @@ const empty = async (box: Locator): Promise<boolean> => (await box.inputValue())
 const threadRows = (page: Page, title: string): Locator =>
   panel(page, "Workbench").getByRole("button", { name: new RegExp(`^${title}, `) });
 
+/** The Workbench's list, when a thread is open in it. */
+async function toList(page: Page): Promise<void> {
+  const back = panel(page, "Workbench").getByRole("button", { name: "Threads", exact: true });
+  if (await there(back)) await back.click();
+}
+
 export const SENT: readonly Sent[] = [
   {
     name: "Send a message",
@@ -312,25 +318,30 @@ export const SENT: readonly Sent[] = [
     name: "Send a new thread",
     act: async ({ page }, text) => {
       if (!(await there(panel(page, "Workbench")))) await rail(page, "Workbench").click();
-      const back = panel(page, "Workbench").getByRole("button", { name: "Threads", exact: true });
-      if (await there(back)) await back.click();
+      await toList(page);
       await workbenchBox(page).fill(text);
       await workbenchBox(page).press("Enter");
     },
     reacts: async ({ page }, text) =>
       (await there(threadRows(page, text))) || (await there(thread(page, text))),
-    done: async ({ page, near }, text) =>
-      (await there(threadRows(near, text))) &&
-      !/Sending…/.test(await panel(page, "Workbench").innerText()),
-    arrived: ({ near }, text) => threadRows(near, text).count(),
+    done: async ({ page, near }, text) => {
+      await toList(near);
+      return (
+        (await there(threadRows(near, text))) &&
+        !/Sending…/.test(await panel(page, "Workbench").innerText())
+      );
+    },
+    arrived: async ({ near }, text) => {
+      await toList(near);
+      return threadRows(near, text).count();
+    },
   },
   {
     name: "Write in a thread",
     act: async ({ page }, text) => {
       if (!(await there(panel(page, "Workbench")))) await rail(page, "Workbench").click();
       if (!(await there(thread(page, THREAD)))) {
-        const back = panel(page, "Workbench").getByRole("button", { name: "Threads", exact: true });
-        if (await there(back)) await back.click();
+        await toList(page);
         await threadRows(page, THREAD).click();
       }
       const box = thread(page, THREAD).getByRole("textbox", { name: "Write in the thread" });

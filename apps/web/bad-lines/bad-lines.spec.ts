@@ -34,7 +34,16 @@ class Measured {
     const over: string[] = [];
     if (took.reacts === null || took.reacts > reacts) over.push("reacts");
     if (took.content === null || took.content > limit) over.push("content");
-    this.rows.push({ line: this.#app.name, feature, step, ...took, limit, over });
+    const heard = this.#app.heard();
+    this.rows.push({
+      line: this.#app.name,
+      feature,
+      step,
+      ...took,
+      limit,
+      over,
+      ...(over.length > 0 ? { heard } : {}),
+    });
   }
 
   failed(feature: string, step: string, limit: number, error: unknown): void {
@@ -45,6 +54,7 @@ class Measured {
       step,
       reacts: null,
       content: null,
+      kilobytes: 0,
       limit,
       over: ["content"],
       problem,
@@ -77,7 +87,9 @@ for (const name of Object.keys(LINES) as LineName[]) {
         for (const feature of features) {
           try {
             await feature.before?.(app);
+            app.heard();
             const took = await timed(
+              app.line,
               () => feature.act(app),
               () => feature.reacts(app),
               () => feature.done(app),
@@ -100,6 +112,7 @@ for (const name of Object.keys(LINES) as LineName[]) {
         await pass("first time", limits.first);
         await pass("again", limits.again);
         const start = await timed(
+          app.line,
           async () => void (await app.page.reload({ waitUntil: "commit" })),
           async () => true,
           () => up(app),
@@ -132,6 +145,7 @@ for (const name of Object.keys(LINES) as LineName[]) {
           if (dead) app.line.die();
           const back = dead ? setTimeout(() => app.line.recover(), 8_000) : undefined;
           const took = await timed(
+            app.line,
             () => sent.act(app, text),
             () => sent.reacts(app, text),
             () => sent.done(app, text),

@@ -28,6 +28,8 @@ export interface App {
   readonly name: LineName;
   /** The same app beside the server: what really arrived there. */
   readonly near: Page;
+  /** What the page heard since the last look, the largest kinds first, for a step that took too long. */
+  readonly heard: () => string;
 }
 
 export const messageBox = (page: Page): Locator =>
@@ -83,6 +85,51 @@ function pourOut(page: Page): () => void {
   };
 }
 
+/** Keeps what the page's link brings: each call's answer by its call, each event by its kind, with its size as text. */
+function listen(page: Page): () => string {
+  const calls = new Map<string, string>();
+  let kinds = new Map<string, { times: number; kilobytes: number }>();
+  const read = (payload: string | Buffer): Record<string, unknown> | null => {
+    try {
+      return JSON.parse(String(payload)) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  };
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const frame = read(payload);
+      if (frame?.type !== "call") return;
+      const args = frame.args as { method?: string } | undefined;
+      calls.set(
+        String(frame.id),
+        [frame.port, frame.method, args?.method].filter(Boolean).join("."),
+      );
+    });
+    socket.on("framereceived", ({ payload }) => {
+      const frame = read(payload);
+      const event = (frame?.payload as { event?: { type?: string } } | undefined)?.event?.type;
+      const what =
+        frame?.type === "result"
+          ? calls.get(String(frame.id))
+          : (event ?? frame?.stream ?? frame?.type);
+      const kind = kinds.get(String(what)) ?? { times: 0, kilobytes: 0 };
+      kinds.set(String(what), {
+        times: kind.times + 1,
+        kilobytes: kind.kilobytes + String(payload).length / 1024,
+      });
+    });
+  });
+  return () => {
+    const said = [...kinds]
+      .sort(([, one], [, two]) => two.kilobytes - one.kilobytes)
+      .slice(0, 6)
+      .map(([what, { times, kilobytes }]) => `${what} ×${times} ${Math.round(kilobytes)} KB`);
+    kinds = new Map();
+    return said.join(", ");
+  };
+}
+
 /**
  * An app over the line `name`, as the owner's looks at its worst: a chat beside it pours out text the whole time. What is
  * there already (a chat with a thread, a long one, files) was made beside the server, so each feature is measured from
@@ -107,7 +154,14 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
   await newChat(busy, "busy");
   pourOut(busy);
 
-  const page = await realApp.open({ path: "/", host: "localhost" });
+  let heard: () => string = () => "";
+  const page = await realApp.open({
+    path: "/",
+    host: "localhost",
+    beforeLoad: async (opened) => {
+      heard = listen(opened);
+    },
+  });
   await chatRow(page, "busy").click();
   await expect(page.getByRole("figure", { name: /^Shell run: for i in/ })).toBeVisible({
     timeout: 60_000,
@@ -122,7 +176,7 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
   // What the app loads by itself once it has nothing else to do (its other screens) is there.
   await page.waitForTimeout(4_000);
   line.become(LINES[name]);
-  return { page, line, name, near };
+  return { page, line, name, near, heard };
 }
 
 /** What a part of the page says while its content is on its way: a line of its own that ends with "…". */
@@ -161,23 +215,29 @@ export interface Took {
   /** From the click until the app showed that it took it, and until the content stood there; null: not while waited. */
   readonly reacts: number | null;
   readonly content: number | null;
+  /** What came over the line meanwhile, the busy chat's text too. */
+  readonly kilobytes: number;
 }
 
 /** Does something and times it, waiting for its content for at most `most` ms. */
 export async function timed(
+  line: BadLine,
   act: () => Promise<void>,
   reacts: () => Promise<boolean>,
   done: () => Promise<boolean>,
   most: number,
 ): Promise<Took> {
   const started = Date.now();
+  const before = line.bytes.down;
+  const brought = () => Math.round((line.bytes.down - before) / 1024);
   let reacted: number | null = null;
   await act();
   for (;;) {
     if (reacted === null && (await reacts())) reacted = Date.now() - started;
     if (reacted !== null && (await done()))
-      return { reacts: reacted, content: Date.now() - started };
-    if (Date.now() - started > most) return { reacts: reacted, content: null };
+      return { reacts: reacted, content: Date.now() - started, kilobytes: brought() };
+    if (Date.now() - started > most)
+      return { reacts: reacted, content: null, kilobytes: brought() };
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
 }
