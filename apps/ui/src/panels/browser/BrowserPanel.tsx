@@ -4,7 +4,7 @@ import {
   type BrowserFrame,
   type BrowserInput,
   BrowserPort,
-  type BrowserStatus,
+  BrowserStatus,
   type BrowserTarget,
   DevicesPort,
 } from "@omp-app/contracts";
@@ -24,6 +24,8 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { writeClipboard } from "../../clipboard";
 import { desktopBridge } from "../../desktop/bridge";
+import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
+import { useWaitProbe } from "../../perf/waits";
 import { useSidewaysRow } from "../../sidewaysRow";
 
 const failureText = (failure: unknown): string =>
@@ -93,13 +95,16 @@ export function keyInput(
   };
 }
 
+/** The browser as this device saw it last: it shows at once, and the server's answer replaces it. */
+const KEPT = lastSeen<BrowserStatus>("browser", checkedBy(BrowserStatus));
+
 /**
  * The app's own browser (Browser and relay control, B3): a Chrome on the server's machine, its tabs, an address bar and
  * the shown page, live. A click, a tap, the wheel, a swipe and the keys go to the page as its own input; a phone types
  * through the field under the page. The page is drawn at the panel's size while the panel is open.
  */
 export function BrowserPanel({ client }: { readonly client: AppClient }): ReactNode {
-  const [status, setStatus] = useState<BrowserStatus | null>(null);
+  const [status, setStatus] = useLastSeen(KEPT);
   const [problem, setProblem] = useState<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const shownRef = useRef(shown);
@@ -170,7 +175,8 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
           : `Could not reach the app's browser: ${failureText(failure)}`,
       );
     }
-  }, [client]);
+  }, [client, setStatus]);
+  useWaitProbe(client, "browser", status === null && problem === null, "browser");
   /** Chooses the browser chats use: shown chosen at once, and the server's answer taken over every read before it. */
   const choose = useCallback(
     (target: BrowserTarget): void => {
@@ -188,7 +194,7 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
         )
         .finally(() => setChoosing(null));
     },
-    [client],
+    [client, setStatus],
   );
   useEffect(() => {
     void read();

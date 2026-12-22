@@ -3,13 +3,15 @@ import {
   AppFailure,
   type ListeningService,
   type Share,
-  type SharesList,
+  SharesList,
   SharesPort,
 } from "@omp-app/contracts";
 import { ChevronDown, ChevronRight, Copy, ExternalLink } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { writeClipboard } from "../../clipboard";
+import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
+import { useWaitProbe } from "../../perf/waits";
 import { useShareLink } from "../../shares/link";
 import { fmtDuration } from "../../vendor/collab-web/lib/format";
 
@@ -19,6 +21,9 @@ const failureText = (failure: unknown): string =>
     : failure instanceof Error
       ? failure.message
       : String(failure);
+
+/** The services as this device saw them last: they show at once, and what changed since comes with the server's answer. */
+const KEPT = lastSeen<SharesList>("ports", checkedBy(SharesList));
 
 /** An app server from before shares refuses their port as unknown. */
 const isOlderServer = (failure: unknown): boolean =>
@@ -33,7 +38,7 @@ const isOlderServer = (failure: unknown): boolean =>
  * every other listening port folds away under "Other services on this machine" (#2836).
  */
 export function PortsPanel({ client }: { readonly client: AppClient }): ReactNode {
-  const [list, setList] = useState<SharesList | null>(null);
+  const [list, setList] = useLastSeen(KEPT);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<{ readonly text: string; readonly failed: boolean } | null>(
     null,
@@ -50,7 +55,8 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
           : `Could not list the services: ${failureText(failure)}`,
       );
     }
-  }, [client]);
+  }, [client, setList]);
+  useWaitProbe(client, "ports", list === null && problem === null, "ports");
   useEffect(() => {
     void read();
     let live = true;
@@ -77,16 +83,10 @@ export function PortsPanel({ client }: { readonly client: AppClient }): ReactNod
     );
   };
 
-  if (problem !== null)
-    return (
-      <p data-tour="ports-panel" className="px-4 py-3 text-[0.8125rem] text-t3">
-        {problem}
-      </p>
-    );
   if (list === null)
     return (
       <p data-tour="ports-panel" className="px-4 py-3 text-[0.8125rem] text-t3">
-        Looking at the ports…
+        {problem ?? "Looking at the ports…"}
       </p>
     );
   const shareOf = (service: ListeningService): Share | undefined =>
