@@ -87,11 +87,11 @@ function inFront(text: string, pictures: number, held: string): string {
 }
 
 /** Puts `text` in front of what the box `key` keeps, while that box is not shown. */
-async function keepBack(
+export async function keepBack(
   client: AppClient,
   key: WorkDraftKey,
   text: string,
-  pictures: number,
+  pictures = 0,
 ): Promise<void> {
   const kept = ChatDraft.forWork(client, key);
   kept.change(inFront(text, pictures, await kept.load()));

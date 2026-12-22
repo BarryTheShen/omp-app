@@ -13,6 +13,7 @@ interface CallSeen {
  */
 export class LateAnswers {
   #late: ((call: CallSeen) => boolean) | null = null;
+  #stalled = false;
   readonly #ids = new Set<string>();
   #waiting: (() => void)[] = [];
 
@@ -28,8 +29,9 @@ export class LateAnswers {
       });
       server.onMessage((message) => {
         const frame = frameOf(message);
-        if (frame?.type === "result" && this.#late !== null && this.#ids.has(String(frame.id)))
-          this.#waiting.push(() => socket.send(message));
+        const late =
+          frame?.type === "result" && this.#late !== null && this.#ids.has(String(frame.id));
+        if (this.#stalled || late) this.#waiting.push(() => socket.send(message));
         else socket.send(message);
       });
     });
@@ -37,6 +39,11 @@ export class LateAnswers {
   /** From now on the answers of the calls `late` picks wait. */
   hold(late: (call: CallSeen) => boolean): void {
     this.#late = late;
+  }
+
+  /** From now on nothing the server says arrives, events included; what the page says still goes. */
+  stall(): void {
+    this.#stalled = true;
   }
 
   /** How many answers wait. */
@@ -47,6 +54,7 @@ export class LateAnswers {
   /** Lets every waiting answer through, and those to come. */
   release(): void {
     this.#late = null;
+    this.#stalled = false;
     for (const send of this.#waiting.splice(0)) send();
   }
 }

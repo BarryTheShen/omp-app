@@ -8,14 +8,17 @@
  */
 import type { AppClient } from "@omp-app/client";
 import { type WorkThreadEntry, type WorkThreadSummary, WorkThreadsPort } from "@omp-app/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
+import { isStandIn } from "../../ui/src/panels/workbench/outbox";
 import {
   afterChange,
   freshThreadRead,
   keepThreadRead,
   keptThreadRead,
+  useRealThreadId,
+  useWithOnTheWay,
 } from "../../ui/src/panels/workbench/threads";
 
 /**
@@ -46,7 +49,7 @@ function noteSeen(client: AppClient, id: WorkThreadSummary["id"]): () => void {
 
 export function useThread(
   client: AppClient,
-  id: WorkThreadSummary["id"],
+  opened: WorkThreadSummary["id"],
 ): {
   readonly summary: WorkThreadSummary | null;
   readonly entries: readonly WorkThreadEntry[];
@@ -54,6 +57,8 @@ export function useThread(
   /** Why the thread could not be read, until a read works. */
   readonly problem: string | null;
 } {
+  // Opened while on its way to the server, it goes on under the id it got there.
+  const id = useRealThreadId(client, opened);
   const [summary, setSummary] = useState<WorkThreadSummary | null>(
     () => keptThreadRead(client, id)?.summary ?? null,
   );
@@ -66,6 +71,8 @@ export function useThread(
   /** Takes back a `seen` that waits for the app to be in front (`noteSeen`). */
   const seen = useRef<(() => void) | null>(null);
   const reread = useCallback(async () => {
+    // On its way itself: the server knows nothing of it yet.
+    if (isStandIn(id)) return;
     const read = await client
       .port(WorkThreadsPort)
       .read({ id })
@@ -145,5 +152,10 @@ export function useThread(
       for (const stop of stops) stop();
     };
   }, [client, id, reread]);
-  return { summary, entries, reread, problem };
+  const read = useMemo(
+    () => (summary?.id === id ? { summary, entries } : keptThreadRead(client, id)),
+    [client, id, summary, entries],
+  );
+  const shown = useWithOnTheWay(client, id, read);
+  return { summary: shown?.summary ?? null, entries: shown?.entries ?? entries, reread, problem };
 }

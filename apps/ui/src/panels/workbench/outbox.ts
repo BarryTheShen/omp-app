@@ -1,0 +1,300 @@
+/**
+ * What the person posted in Workbench (a thread, a message in one) that the server has not answered yet. It shows at
+ * once where it belongs, marked "Sending…": over a slow link the answer took up to 170 s, in which the box was empty and
+ * nothing said where the words had gone (the owner, from China, Dec 22). A post goes until the server has it, under one
+ * id (`postOnce`), and is kept on this device meanwhile, so it also goes on after a reload or a restart of the app.
+ */
+import type { AppClient } from "@omp-app/client";
+import {
+  type ThreadId,
+  type WorkDraftKey,
+  type WorkThreadEntry,
+  WorkThreadId,
+  type WorkThreadImageUpload,
+  type WorkThreadSummary,
+  WorkThreadsPort,
+} from "@omp-app/contracts";
+import { type DraftKeeper, deviceKeeper } from "../../chat/drafts";
+import { newSendId, postOnce } from "../../chat/sendOnce";
+import { timedSend } from "../../perf/sends";
+
+interface PostCommon {
+  readonly text: string;
+  readonly images: readonly WorkThreadImageUpload[];
+  /** The box it came from, which gets the words back when it fails after a restart of the app. */
+  readonly box: WorkDraftKey;
+}
+/** A thread from the box: its title is the start of the message, and the chat that takes it names it. */
+export interface NewThreadPost extends PostCommon {
+  readonly kind: "thread";
+  readonly chat: ThreadId;
+  readonly title: string;
+}
+export interface MessagePost extends PostCommon {
+  readonly kind: "message";
+  /** The thread it goes into: also one still on its way itself, by its stand-in id. */
+  readonly thread: WorkThreadId;
+}
+export type Post = NewThreadPost | MessagePost;
+
+export interface Outgoing {
+  /** Stands in for the thread's (or the entry's) id until the server has given it one. */
+  readonly id: WorkThreadId;
+  readonly sendId: string;
+  readonly at: number;
+  readonly post: Post;
+}
+
+/** Where the posts on their way are kept, in this device's keeper. */
+const KEPT = "workbench-outbox";
+/** A post older than this is not sent any more after a restart: its words go back to its box. */
+const KEPT_FOR_MS = 24 * 60 * 60_000;
+const STAND_IN = "sending";
+let serial = 0;
+/** A thread id of the server's own form that no server gives out. */
+const standIn = (): WorkThreadId => {
+  serial += 1;
+  return WorkThreadId.parse(`${STAND_IN}${Date.now().toString(36)}${serial.toString(36)}`);
+};
+/** Whether `id` stands in for a thread or an entry the server has not answered for. */
+export const isStandIn = (id: string): boolean => id.startsWith(STAND_IN);
+
+/** A thread from the box opens by itself when the server had it within this long: later it would come as a surprise. */
+export const OPENS_WITHIN_MS = 1_500;
+/** In place of the time of what the server does not have yet. */
+export const SENDING = "Sending…";
+/** This device's clock and the server's may be this far apart when a post is looked for among what the server has. */
+const CLOCKS_APART_MS = 60_000;
+const YOU = { kind: "person" } as const;
+
+/** The entry a post will be: a thread's first, or a message in one. */
+export function entryOf({ id, at, post }: Outgoing): WorkThreadEntry {
+  const head = { id, at, by: YOU, text: post.text };
+  return post.kind === "message"
+    ? { ...head, type: "message" }
+    : { ...head, type: "created", title: post.title, kind: "new", owner: post.chat };
+}
+
+/** The thread a post will be, as the list shows it. */
+export function threadOf(going: Outgoing & { readonly post: NewThreadPost }): WorkThreadSummary {
+  const { id, at, post } = going;
+  return {
+    id,
+    title: post.title,
+    kind: "new",
+    state: "open",
+    owner: post.chat,
+    createdAt: at,
+    createdBy: YOU,
+    updatedAt: at,
+    progress: null,
+    unanswered: 0,
+    links: [],
+    last: post.text === "" ? null : { type: "created", text: post.text, at },
+    entries: 1,
+    named: "first-words",
+  };
+}
+
+const opens = (going: Outgoing): going is Outgoing & { readonly post: NewThreadPost } =>
+  going.post.kind === "thread";
+
+/** The threads on their way to `owner`'s Workbench (null: every chat's) that `threads` does not hold yet. */
+export function threadsOnTheWay(
+  posts: readonly Outgoing[],
+  owner: ThreadId | null,
+  threads: readonly WorkThreadSummary[],
+): readonly WorkThreadSummary[] {
+  return posts
+    .filter(opens)
+    .filter(
+      ({ at, post }) =>
+        (owner === null || post.chat === owner) &&
+        // The server tells of a new thread just before it answers for it.
+        !threads.some(
+          (thread) =>
+            thread.createdBy.kind === "person" &&
+            thread.title === post.title &&
+            thread.createdAt > at - CLOCKS_APART_MS,
+        ),
+    )
+    .map(threadOf);
+}
+
+/** The messages on their way into the thread `id` that `entries` does not hold yet. */
+export function messagesOnTheWay(
+  posts: readonly Outgoing[],
+  id: WorkThreadId,
+  entries: readonly WorkThreadEntry[],
+): readonly WorkThreadEntry[] {
+  return posts
+    .filter(
+      ({ at, post }) =>
+        post.kind === "message" &&
+        post.thread === id &&
+        !entries.some(
+          (entry) =>
+            entry.type === "message" &&
+            entry.by.kind === "person" &&
+            entry.text === post.text &&
+            entry.at > at - CLOCKS_APART_MS,
+        ),
+    )
+    .map(entryOf);
+}
+
+export class Outbox {
+  readonly #client: AppClient;
+  readonly #keeper: () => DraftKeeper;
+  readonly #on: OutboxHooks;
+  #posts: readonly Outgoing[] = [];
+  readonly #listeners = new Set<() => void>();
+  /** The threads that were shown under a stand-in, by it, and who waits for one. */
+  readonly #arrived = new Map<WorkThreadId, WorkThreadId>();
+  readonly #opening = new Map<WorkThreadId, Promise<WorkThreadId>>();
+  /** The writes of the kept copy, one after the other. */
+  #kept: Promise<unknown> = Promise.resolve();
+
+  constructor(client: AppClient, on: OutboxHooks, keeper: () => DraftKeeper = deviceKeeper) {
+    this.#client = client;
+    this.#on = on;
+    this.#keeper = keeper;
+  }
+
+  readonly getSnapshot = (): readonly Outgoing[] => this.#posts;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+
+  /** The thread `id` stands in for, once the server has it; else `id` itself. */
+  realId(id: WorkThreadId): WorkThreadId {
+    return this.#arrived.get(id) ?? id;
+  }
+
+  /** Sends `post`, which shows until the answer; a failure takes it off again and is the caller's. */
+  send(post: Post): Promise<WorkThreadSummary> {
+    const going: Outgoing = { id: standIn(), sendId: newSendId(), at: Date.now(), post };
+    this.#show([...this.#posts, going]);
+    this.#keep((kept) => [...kept, going]);
+    return this.#go(going);
+  }
+
+  /**
+   * Sends what an earlier run of the page still had on its way: the server may have it already, and then takes it once.
+   * One that fails for good gives its words back to its box.
+   */
+  async resume(): Promise<void> {
+    const kept = (await this.#readKept().catch(() => [])).filter(
+      ({ id }) => !this.#posts.some((shown) => shown.id === id),
+    );
+    if (kept.length === 0) return;
+    const late = kept.filter(({ at }) => Date.now() - at > KEPT_FOR_MS);
+    const going = kept.filter((each) => !late.includes(each));
+    this.#show([...going, ...this.#posts]);
+    for (const each of late) this.#return(each);
+    for (const each of going) this.#go(each).catch(() => this.#return(each));
+  }
+
+  #return(going: Outgoing): void {
+    this.#forget(going);
+    this.#on.failed(going.post.box, going.post.text);
+  }
+
+  async #go(going: Outgoing): Promise<WorkThreadSummary> {
+    const { post, sendId } = going;
+    const port = this.#client.port(WorkThreadsPort);
+    const images = post.images.length === 0 ? {} : { images: [...post.images] };
+    const sent =
+      post.kind === "thread"
+        ? timedSend(
+            this.#client,
+            "workbench thread",
+            postOnce(
+              this.#client,
+              (once) =>
+                port.open({
+                  title: post.title,
+                  // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
+                  kind: "new",
+                  fromMessage: true,
+                  text: post.text,
+                  to: { kind: "chat", threadId: post.chat },
+                  ...images,
+                  ...once,
+                }),
+              sendId,
+            ),
+          )
+        : timedSend(
+            this.#client,
+            "workbench reply",
+            // A message written in a thread that is still on its way goes once that has arrived.
+            Promise.resolve(this.#opening.get(post.thread) ?? this.realId(post.thread)).then((id) =>
+              postOnce(
+                this.#client,
+                (once) => port.message({ id, text: post.text, ...images, ...once }),
+                sendId,
+              ),
+            ),
+          );
+    if (post.kind === "thread") {
+      const opening = sent.then((thread) => thread.id);
+      opening.catch(() => undefined);
+      this.#opening.set(going.id, opening);
+    }
+    try {
+      const thread = await sent;
+      if (post.kind === "thread") {
+        this.#arrived.set(going.id, thread.id);
+        this.#on.opened(thread, { ...entryOf(going), id: "e1" });
+      }
+      return thread;
+    } finally {
+      this.#opening.delete(going.id);
+      this.#forget(going);
+    }
+  }
+
+  #forget(going: Outgoing): void {
+    this.#show(this.#posts.filter(({ id }) => id !== going.id));
+    this.#keep((kept) => kept.filter(({ id }) => id !== going.id));
+  }
+
+  #show(posts: readonly Outgoing[]): void {
+    this.#posts = posts;
+    for (const listener of this.#listeners) listener();
+  }
+
+  /** The kept copy, changed: read again each time, as another window of the same browser keeps its posts there too. */
+  #keep(change: (kept: readonly Outgoing[]) => readonly Outgoing[]): void {
+    // A server that does not take a post once would get it twice after a restart.
+    if (!this.#client.hasCapability("host.threads-send-once")) return;
+    this.#kept = this.#kept
+      .then(async () => {
+        const next = change(await this.#readKept());
+        if (next.length === 0) await this.#keeper().del(KEPT);
+        else await this.#keeper().set(KEPT, JSON.stringify(next));
+      })
+      // Kept nowhere (a private window): it goes on its way all the same.
+      .catch(() => undefined);
+  }
+
+  async #readKept(): Promise<readonly Outgoing[]> {
+    const raw = await this.#keeper().get(KEPT);
+    try {
+      const kept: unknown = JSON.parse(raw ?? "[]");
+      return Array.isArray(kept) ? (kept as Outgoing[]) : [];
+    } catch {
+      return [];
+    }
+  }
+}
+
+export interface OutboxHooks {
+  /** A thread that was on its way is there now, with its first entry. */
+  readonly opened: (thread: WorkThreadSummary, first: WorkThreadEntry) => void;
+  /** A post of an earlier run did not go: its words go back into the box they came from. */
+  readonly failed: (box: WorkDraftKey, text: string) => void;
+}

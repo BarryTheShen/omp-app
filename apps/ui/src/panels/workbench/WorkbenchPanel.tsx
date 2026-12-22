@@ -84,6 +84,7 @@ import { TabButton } from "../btw/BtwPanel";
 import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
 import { useKeptPictures, useKeptText, useKeptValue } from "./kept";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
+import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
@@ -97,6 +98,7 @@ import {
   litColor,
   litOf,
   nested,
+  outboxOf,
   sinceText,
   subsOf,
   tabName,
@@ -104,6 +106,7 @@ import {
   traceWorkbench,
   useEveryThread,
   useMinute,
+  useRealThreadId,
   useWorkThread,
   useWorkThreadList,
   waitsOnYou,
@@ -417,7 +420,7 @@ export function WorkbenchPanel({
                   subs={subsOf(list.threads, thread.id)}
                   partOf={titleOf(list.threads, thread.parent)}
                   onOpen={() => setView({ kind: "thread", id: thread.id })}
-                  edits={edits}
+                  edits={isStandIn(thread.id) ? undefined : edits}
                 />
               </li>
             ))}
@@ -485,29 +488,22 @@ function WorkbenchMessage({
     const held = images;
     setImages(() => []);
     const trace = traceWorkbench(client, "workbench-open");
-    timedSend(
-      client,
-      "workbench thread",
-      postOnce(client, (once) =>
-        client.port(WorkThreadsPort).open({
-          ...message,
-          // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
-          kind: "new",
-          // Its title is the start of the message: the chat that takes it names it.
-          fromMessage: true,
-          to: { kind: "chat", threadId: here },
-          ...uploadsOf(going),
-          ...once,
-        }),
-      ),
-    )
+    const pressed = Date.now();
+    outboxOf(client)
+      .send({
+        kind: "thread",
+        chat: here,
+        ...message,
+        images: uploadsOf(going).images ?? [],
+        box: `compose:${here}`,
+      })
       .then((thread) => {
         trace.done({ images: going.length });
-        // The new thread opens only when nothing else was done since: seconds after the send, on a slow link, it took the
-        // box away from under the next message being typed (Dec 22). Otherwise it is in the list.
+        // It is in the list since the press. It opens by itself only while that is still what was just done: seconds
+        // after the send, on a slow link, it took the box away from under the next message being typed (Dec 22).
         const { text: typing, images: added } = latest.current;
-        if (shown.current && sending.current === 1 && typing.trim() === "" && added.length === 0)
-          onOpened(thread.id);
+        const free = sending.current === 1 && typing.trim() === "" && added.length === 0;
+        if (shown.current && free && Date.now() - pressed < OPENS_WITHIN_MS) onOpened(thread.id);
       })
       .catch((failure: unknown) => {
         trace.cancel();
@@ -696,7 +692,7 @@ export function ThreadRow({
               title={WHEN.format(thread.updatedAt)}
               className={`shrink-0 text-xs text-t3 tabular-nums ${edits !== undefined ? "group-focus-within/row:invisible group-hover/row:invisible" : ""}`}
             >
-              {sinceText(thread.updatedAt, now)}
+              {isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
             </time>
           </span>
           {(waiting || thread.progress !== null) && (
@@ -969,7 +965,7 @@ function LinkLine({
 
 export function ThreadView({
   client,
-  id,
+  id: opened,
   chat,
   openChat,
   onBack,
@@ -990,17 +986,22 @@ export function ThreadView({
   /** You just opened it (the message box, New thread): its reply box takes the keys, so you can write on at once. */
   readonly focusReply?: boolean;
 }): ReactNode {
+  // Opened while on its way to the server, it goes on under the id it got there.
+  const id = useRealThreadId(client, opened);
+  const arriving = isStandIn(id);
   const read = useWorkThread(client, id);
   useWaitProbe(client, "workbench: a thread", read === null, "workbench");
   // Its parent and its sub-threads, from the list every part of the page shares.
   const all = useWorkThreadList(client).list?.threads ?? [];
-  const [reply, setReply, giveReplyBack] = useKeptText(client, `reply:${id}`);
-  const [replyImages, setReplyImages] = useKeptPictures<Attachment>(`reply:${id}`);
+  const replyBox = `reply:${opened}` as const;
+  const [reply, setReply, giveReplyBack] = useKeptText(client, replyBox);
+  const [replyImages, setReplyImages] = useKeptPictures<Attachment>(replyBox);
   /** The replies under way: the box is yours again meanwhile, for the next one too. */
   const [replying, setReplying] = useState(0);
   const latestReply = useRef(reply);
   latestReply.current = reply;
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const busy = working || arriving;
   const [problem, setProblem] = useState<string | null>(null);
   const run = (work: () => Promise<unknown>): void => {
     setBusy(true);
@@ -1096,13 +1097,14 @@ export function ThreadView({
     atEnd.current = true;
     setProblem(null);
     setReplying((count) => count + 1);
-    timedSend(
-      client,
-      "workbench reply",
-      postOnce(client, (once) =>
-        client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going), ...once }),
-      ),
-    )
+    outboxOf(client)
+      .send({
+        kind: "message",
+        thread: id,
+        text,
+        images: uploadsOf(going).images ?? [],
+        box: replyBox,
+      })
       .catch((failure: unknown) => {
         giveReplyBack(typed, held.length);
         setReplyImages((now) => [...held, ...now.filter((each) => !held.includes(each))]);
@@ -1540,7 +1542,7 @@ function TimelineEntry({
           <span className="font-medium text-t2">{who}</span> {event.text}
         </span>
         <time className="ml-auto shrink-0 tabular-nums" title={WHEN.format(entry.at)}>
-          {sinceText(entry.at)}
+          {isStandIn(entry.id) ? SENDING : sinceText(entry.at)}
         </time>
       </li>
     );
@@ -1554,7 +1556,7 @@ function TimelineEntry({
       <span className="flex items-baseline gap-1.5 text-xs">
         <span className="font-medium text-t2">{who}</span>
         <time className="text-t3" title={WHEN.format(entry.at)}>
-          {sinceText(entry.at)}
+          {isStandIn(entry.id) ? SENDING : sinceText(entry.at)}
         </time>
       </span>
       <div className={mine ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}>

@@ -43,9 +43,9 @@ export async function sendOnce<T>(
   send: (sendId: string | undefined) => Promise<T>,
   clock: () => number = Date.now,
   capability: "host.send-once" | "host.threads-send-once" = "host.send-once",
+  sendId: string = newSendId(),
 ): Promise<T> {
   if (!client.hasCapability(capability)) return send(undefined);
-  const sendId = newSendId();
   const started = clock();
   for (let tries = 1; ; tries += 1) {
     try {
@@ -59,16 +59,18 @@ export async function sendOnce<T>(
 
 /**
  * A Workbench post (a thread opened, a message in one) sent once (`host.threads-send-once`): `post` gets the id to spread
- * into its arguments, nothing on a server that does not take it.
+ * into its arguments, nothing on a server that does not take it. `sendId`: the id of one that was sent before.
  */
 export function postOnce<T>(
   client: Pick<AppClient, "hasCapability">,
   post: (once: { sendId?: string }) => Promise<T>,
+  sendId?: string,
 ): Promise<T> {
   return sendOnce(
     client,
     (sendId) => post(sendId === undefined ? {} : { sendId }),
     Date.now,
     "host.threads-send-once",
+    sendId,
   );
 }

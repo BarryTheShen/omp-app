@@ -28,7 +28,8 @@ function browserKeeper(): DraftKeeper {
 }
 
 let keeper: DraftKeeper | null = null;
-const local = (): DraftKeeper => {
+/** Where this device keeps texts of its own: drafts, and what Workbench has on its way (`outbox.ts`). */
+export const deviceKeeper = (): DraftKeeper => {
   keeper ??= browserKeeper();
   return keeper;
 };
@@ -157,7 +158,7 @@ export class ChatDraft {
    */
   async load(early?: (text: string) => void): Promise<string> {
     const loadScope = this.#loadScope;
-    const here = local()
+    const here = deviceKeeper()
       .get(this.#loadKey)
       .catch(() => undefined);
     if (early !== undefined)
@@ -215,7 +216,7 @@ export class ChatDraft {
     // An empty box (untouched, or emptied) is nothing the app's copy could lack.
     const unsent = this.#text !== "";
     if (unsent) this.#unsentHere = true;
-    void local()
+    void deviceKeeper()
       .set(threadId, encodeKept({ text: this.#text, unsent }))
       .catch(() => undefined);
     this.#queue(this.#text);
@@ -232,7 +233,7 @@ export class ChatDraft {
       return;
     this.#keys.shift();
     if (this.#text === null) return;
-    void local()
+    void deviceKeeper()
       .del(this.#loadKey)
       .catch(() => undefined);
   }
@@ -305,7 +306,7 @@ export class ChatDraft {
   #keepHere(text: string, unsent: boolean): void {
     const kept = encodeKept({ text, unsent });
     for (const key of this.#keys)
-      void local()
+      void deviceKeeper()
         .set(key, kept)
         .catch(() => undefined);
   }
@@ -316,12 +317,12 @@ export class ChatDraft {
    */
   #markSent(text: string): void {
     for (const key of this.#keys)
-      void local()
+      void deviceKeeper()
         .get(key)
         .then((raw) => {
           const kept = decodeKept(raw);
           if (kept?.unsent === true && kept.text === text)
-            return local().set(key, encodeKept({ text, unsent: false }));
+            return deviceKeeper().set(key, encodeKept({ text, unsent: false }));
         })
         .catch(() => undefined);
   }
@@ -411,7 +412,7 @@ export class ChatDraft {
  * old key, and a missing key is not an error.
  */
 export function forgetNewChatDraft(paneChat: string): Promise<void> {
-  return local()
+  return deviceKeeper()
     .del(newChatKey(paneChat))
     .catch(() => undefined);
 }

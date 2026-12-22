@@ -99,6 +99,43 @@ realTest.describe("message boxes on a slow link", () => {
   );
 
   realTest(
+    "a new thread shows from Send on, marked as on its way, also opened, and becomes the server's once that answers",
+    async ({ realApp }) => {
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      await openWorkbench(page);
+      link.stall();
+      await compose(page).fill("Threads are slow\nThey take a minute.");
+      await compose(page).press("Enter");
+      await expect(compose(page)).toHaveValue("");
+      const going = workbench(page)
+        .getByRole("list", { name: "Thread list" })
+        .getByRole("listitem")
+        .filter({ hasText: "Threads are slow" });
+      await expect(going).toContainText("Sending…", { timeout: 2_000 });
+      await row(page, "Threads are slow").click();
+      const thread = workbench(page).getByRole("region", { name: "Thread: Threads are slow" });
+      const timeline = thread.getByRole("list", { name: "Timeline" });
+      await expect(timeline).toContainText("They take a minute.");
+      await expect(timeline).toContainText("Sending…");
+      // What is written in it meanwhile is on its way too, and none of it is lost or moved when the answers come.
+      const reply = thread.getByRole("textbox", { name: "Write in the thread" });
+      await reply.fill("On every page.");
+      await reply.press("Enter");
+      await expect(timeline.getByText("On every page.")).toBeVisible();
+      await reply.fill("still typing");
+      link.release();
+      await expect(timeline).not.toContainText("Sending…", { timeout: 30_000 });
+      await expect(timeline.getByText("On every page.")).toHaveCount(1);
+      await expect(reply).toHaveValue("still typing");
+      await thread.getByRole("button", { name: "Threads", exact: true }).click();
+      await expect(going).toHaveCount(1);
+      await expect(going).not.toContainText("Sending…");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a thread's reply box: a second reply goes while the first is on its way, and what is typed since stays",
     async ({ realApp }) => {
       const link = new LateAnswers();

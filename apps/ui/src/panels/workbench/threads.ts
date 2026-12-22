@@ -7,7 +7,7 @@ import {
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
 import { follow } from "../../follow";
@@ -16,6 +16,8 @@ import { whenLinkQuiet } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
 import { useWaiting } from "../../questions/waiting";
 import { slowLink } from "../../slowLink";
+import { keepBack } from "./kept";
+import { entryOf, isStandIn, messagesOnTheWay, Outbox, threadsOnTheWay } from "./outbox";
 
 /** Whether a thread waits on the person: it is open and holds a question with no answer. */
 export const waitsOnYou = (thread: WorkThreadSummary): boolean =>
@@ -279,6 +281,8 @@ const farLink = (client: AppClient): boolean =>
  */
 class SharedList {
   #state: ListState = { list: null, missing: false };
+  /** `#state` with the threads still on their way to the server in it (`outbox.ts`). */
+  #shown: ListState = this.#state;
   readonly #listeners = new Set<() => void>();
   #reading = false;
   #again = false;
@@ -299,9 +303,10 @@ class SharedList {
   constructor(client: AppClient, owner: ThreadId | null = null) {
     this.client = client;
     this.owner = owner;
+    outboxOf(client).subscribe(this.#show);
   }
 
-  readonly getSnapshot = (): ListState => this.#state;
+  readonly getSnapshot = (): ListState => this.#shown;
 
   /** A view shows closed threads: the list is read whole, once, and kept whole. */
   readonly needAll = (): void => {
@@ -338,7 +343,7 @@ class SharedList {
     const summary = change.summary;
     // One chat's list: another chat's thread is not in it, and one that moved to another chat leaves it, unread.
     if (this.owner !== null && summary !== undefined && summary.owner !== this.owner) {
-      if (list !== null && list.threads.some((thread) => thread.id === summary.id))
+      if (list?.threads.some((thread) => thread.id === summary.id))
         this.#set({
           list: { ...list, threads: list.threads.filter((thread) => thread.id !== summary.id) },
           missing: false,
@@ -400,8 +405,21 @@ class SharedList {
   #set(state: ListState): void {
     this.#state = state;
     this.#keep();
-    for (const listener of this.#listeners) listener();
+    this.#show();
   }
+
+  readonly #show = (): void => {
+    const { list, missing } = this.#state;
+    const posts = outboxOf(this.client).getSnapshot();
+    const going = list === null ? [] : threadsOnTheWay(posts, this.owner, list.threads);
+    const shown =
+      list === null || going.length === 0
+        ? this.#state
+        : { list: { ...list, threads: [...going, ...list.threads] }, missing };
+    if (shown === this.#shown) return;
+    this.#shown = shown;
+    for (const listener of this.#listeners) listener();
+  };
 
   /** Keeps the list for the next start: the start list only, as every thread is several times its size. */
   #keep(): void {
@@ -412,6 +430,51 @@ class SharedList {
       if (list?.left !== undefined) keptList.set(list);
     }, KEEP_EVERY_MS);
   }
+}
+
+const OUTBOXES = new WeakMap<AppClient, Outbox>();
+/** What this connection's Workbench has on its way to the server; what an earlier run left goes on by itself. */
+export function outboxOf(client: AppClient): Outbox {
+  let outbox = OUTBOXES.get(client);
+  if (outbox === undefined) {
+    outbox = new Outbox(client, {
+      // The thread opened under its stand-in goes on as it was, with no read in between.
+      opened: (summary, first) => keepThreadRead(client, summary.id, { summary, entries: [first] }),
+      failed: (box, text) => void keepBack(client, box, text),
+    });
+    OUTBOXES.set(client, outbox);
+    void outbox.resume();
+  }
+  return outbox;
+}
+
+/** The thread's own id: `id`, or the one the server gave a thread that was on its way when it was opened. */
+export function useRealThreadId(client: AppClient, id: WorkThreadId): WorkThreadId {
+  const outbox = outboxOf(client);
+  return useSyncExternalStore(outbox.subscribe, () => outbox.realId(id));
+}
+
+/** The thread as shown: `read`, what the server has of it, with what is still on its way there. */
+export function useWithOnTheWay(
+  client: AppClient,
+  id: WorkThreadId,
+  read: ThreadRead | null,
+): ThreadRead | null {
+  const outbox = outboxOf(client);
+  const posts = useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
+  return useMemo(() => {
+    const opening = posts.find((post) => post.id === id);
+    const held =
+      opening === undefined
+        ? read
+        : {
+            summary: threadsOnTheWay([opening], null, [])[0] as WorkThreadSummary,
+            entries: [entryOf(opening)],
+          };
+    if (held === null) return null;
+    const going = messagesOnTheWay(posts, id, held.entries);
+    return going.length === 0 ? held : { ...held, entries: [...held.entries, ...going] };
+  }, [posts, id, read]);
 }
 
 const SHARED = new WeakMap<AppClient, Map<ThreadId | null, SharedList>>();
@@ -708,6 +771,8 @@ export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead |
     let active = true;
     let shown = keptThreadRead(client, id);
     setRead(shown);
+    // On its way itself: the server knows nothing of it yet.
+    if (isStandIn(id)) return;
     const show = (next: ThreadRead | null): void => {
       if (!active) return;
       shown = next;
@@ -763,5 +828,5 @@ export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead |
       stopOutage();
     };
   }, [client, id]);
-  return read;
+  return useWithOnTheWay(client, id, read ?? keptThreadRead(client, id));
 }

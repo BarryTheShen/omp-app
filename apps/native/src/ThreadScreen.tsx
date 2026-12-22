@@ -17,12 +17,16 @@ import {
 } from "@omp-app/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { postOnce } from "../../ui/src/chat/sendOnce";
-import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
+import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
+import {
+  outboxOf,
+  useRealThreadId,
+  useWorkThreadList,
+} from "../../ui/src/panels/workbench/threads";
 import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
@@ -45,7 +49,7 @@ type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
 
 export function ThreadScreen({
   client,
-  id,
+  id: opened,
   chatId,
   folder,
   onOpenThread,
@@ -65,6 +69,9 @@ export function ThreadScreen({
   onOpenChat: (threadId: ThreadId) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
+  // Opened while on its way to the server, it goes on under the id it got there; its reply box keeps its text meanwhile.
+  const id = useRealThreadId(client, opened);
+  const replyBox = `reply:${opened}` as const;
   const { summary: readSummary, entries, reread, problem } = useThread(client, id);
   useDrawn("thread");
   // Every thread has its opening entry: with none, its first read is on its way.
@@ -112,17 +119,8 @@ export function ThreadScreen({
     text: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
-    // From the press until the server took it: the lost-send alarm, as the web's reply box (a reply that took 181 s to
-    // be taken showed as stuck, 2026-12-20).
-    await timedSend(
-      client,
-      "workbench reply",
-      postOnce(client, (once) =>
-        client
-          .port(WorkThreadsPort)
-          .message({ id, text, ...(images.length === 0 ? {} : { images }), ...once }),
-      ),
-    );
+    // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
+    await outboxOf(client).send({ kind: "message", thread: id, text, images, box: replyBox });
     return undefined;
   };
   // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,
@@ -193,7 +191,7 @@ export function ThreadScreen({
                 label="Write in the thread"
                 placeholder="Reply in the thread…"
                 sendLabel="Send reply"
-                kept={`reply:${id}`}
+                kept={replyBox}
                 onSend={send}
                 chat={mentionChat}
                 testID="thread-reply"
@@ -247,7 +245,8 @@ function EntryView({
 }) {
   const head = (
     <Text style={styles.by}>
-      {authorName(entry.by, owner)} · {ago(new Date(entry.at).toISOString())}
+      {authorName(entry.by, owner)} ·{" "}
+      {isStandIn(entry.id) ? SENDING : ago(new Date(entry.at).toISOString())}
     </Text>
   );
   /** An event: who did it and what, in one muted line, as a repository's issue shows a close or a label. */
