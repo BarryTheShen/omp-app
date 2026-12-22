@@ -83,6 +83,7 @@ import { timedSend } from "../../ui/src/perf/sends";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
 import type { ChatCache } from "./chatCache";
+import { linkSpeed } from "./linkSpeed";
 
 /** A thinking level omp takes: `off`, then the model's own. */
 export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
@@ -96,6 +97,12 @@ export const WINDOW_BYTES = 128 * 1024;
  * while scrolling up (stress test, 2026-12-04).
  */
 export const FILL_WINDOW_BYTES = 256 * 1024;
+/**
+ * The window and the fill on a slow link (`linkSpeed`): a 128 KB window, a 256 KB fill and a 128 KB read ahead held the
+ * owner's 3.5 KB/s link two minutes per chat open, and every other request waited behind them (2026-12-22).
+ */
+export const SLOW_WINDOW_BYTES = 32 * 1024;
+export const SLOW_FILL_WINDOW_BYTES = 64 * 1024;
 /**
  * The size a window's tool outputs come cut to: a closed tool card shows none of its output, and an opened one reads its
  * whole entry (`wholeResult`). Collapsed outputs were most of what was left of a window after the server stopped sending
@@ -342,7 +349,12 @@ export class NativeChat {
     this.#mark("open_ms");
     if (this.#disposed) return this.#release();
     if (reading !== undefined && opened.sessionFile === early) await reading;
-    else {
+    else if (this.target.kind === "new") {
+      // A new chat has no file until its first reply is done: reading it only answered "not found", one round trip of up
+      // to 8 s on the owner's link (2026-12-21) before the chat went live.
+      this.#sessionFile = opened.sessionFile;
+      if (!this.#disposed) this.store.setWindow([], false, true);
+    } else {
       // The open named another file (the chat moved meanwhile) or none was known: its window is read now.
       this.#sessionFile = opened.sessionFile;
       await this.#readWindow();
@@ -380,12 +392,16 @@ export class NativeChat {
     if (this.#disposed) return;
     this.store.setPhase("live");
     this.#mark("live_ms");
+    const speed = linkSpeed.kbPerSecond;
+    if (speed !== undefined) this.#marks.link_kbps = Math.round(speed);
     this.#openWatch?.live();
     this.#reportTimes();
     // The next older window is read ahead once the open's own work is through, so scrolling up shows it at once; and
     // what the file holds after the newest entry shown is read once more (`#catchUp`).
     this.#stopFirstAhead = whenLinkQuiet(this.client, () => {
-      this.#readAhead();
+      // On a slow link nothing is read ahead at the open: a chat opened and left cost the next open a minute's wait.
+      // Scrolling up still reads ahead (`loadOlder`).
+      if (!linkSpeed.slow) this.#readAhead();
       void this.#catchUp();
     });
     this.#followContinue();
@@ -782,7 +798,7 @@ export class NativeChat {
   }
 
   /** The window before the oldest entry shown, as the reader nears the top (`byteBudget`: a bigger one to fill it). */
-  async loadOlder(byteBudget = WINDOW_BYTES): Promise<void> {
+  async loadOlder(byteBudget = linkSpeed.pick(WINDOW_BYTES, SLOW_WINDOW_BYTES)): Promise<void> {
     // While the chat opens, its own answers go first: the screen asks for older entries as soon as the first window
     // shows (256 KB to fill it), and that read beside the open held its answers up on a slow link (the web's, Dec 20).
     await this.#opening?.catch(() => undefined);
@@ -804,6 +820,9 @@ export class NativeChat {
       const window = await (ahead ?? this.#readOlder(this.#sessionFile, before, byteBudget));
       if (this.#disposed) return;
       const read = performance.now();
+      const bytes = JSON.stringify(window.entries).length;
+      // A read ahead was asked before this wait began: its time says nothing of the link.
+      if (ahead === null) linkSpeed.note(bytes, read - asked);
       if (window.olderEntries !== undefined && window.oldestId !== null)
         this.olderCount = { above: window.oldestId, entries: window.olderEntries };
       this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
@@ -819,9 +838,10 @@ export class NativeChat {
             entries: window.entries.length,
             // How much came over the wire, to tell a slow network from a slow server: the server reads an older window
             // of a 1.15 GB chat in about 0.1 s, the phone took 5 s just after the app resumed (2026-12-02).
-            kb: Math.round(JSON.stringify(window.entries).length / 1024),
+            kb: Math.round(bytes / 1024),
             budget_kb: Math.round(byteBudget / 1024),
             shown: this.store.getSnapshot().entries.length,
+            link_kbps: Math.round(linkSpeed.kbPerSecond ?? -1),
           },
           gaps: [],
           supported: ["older-load", "native", "react-native"],
@@ -836,7 +856,7 @@ export class NativeChat {
   #readOlder(
     sessionFile: string,
     before: string,
-    byteBudget = WINDOW_BYTES,
+    byteBudget = linkSpeed.pick(WINDOW_BYTES, SLOW_WINDOW_BYTES),
   ): Promise<SessionEntryWindow> {
     return this.client.port(SessionFileStore).readEntryWindow({
       sessionFile: sessionFile as SessionFilePath,
@@ -1541,17 +1561,19 @@ export class NativeChat {
       this.#leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId
         : null;
+    const asked = performance.now();
     try {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
         sessionFile,
         ...(this.#leaf === undefined ? {} : { leafId: this.#leaf as EntryId }),
-        byteBudget: WINDOW_BYTES,
+        byteBudget: linkSpeed.pick(WINDOW_BYTES, SLOW_WINDOW_BYTES),
         ...this.#cuts(),
         prepareOlder: true,
         countOlder: true,
         ...(since === null ? {} : { since: since as EntryId }),
       });
       if (this.#disposed) return;
+      linkSpeed.note(JSON.stringify(window.entries).length, performance.now() - asked);
       this.#windowCause = cause;
       if (
         since !== null &&

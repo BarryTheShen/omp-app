@@ -52,7 +52,7 @@ import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { stepDone } from "./appTimes";
 import { ChatPills } from "./ChatPills";
 import { Composer, type Refill } from "./Composer";
-import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat } from "./chat";
+import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat, SLOW_FILL_WINDOW_BYTES } from "./chat";
 import { chatActions } from "./chatActions";
 import { chatCache } from "./chatCache";
 import { ChatThumb, type ChatThumbHandle } from "./chatThumb";
@@ -63,6 +63,7 @@ import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
 import { useKeyboardRoom } from "./keyboard";
+import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
@@ -542,7 +543,7 @@ export function ChatScreen({
             supported: ["fill", "native", "react-native"],
           })
           .catch(() => undefined);
-      if (fill) void chat.loadOlder(FILL_WINDOW_BYTES);
+      if (fill) void chat.loadOlder(linkSpeed.pick(FILL_WINDOW_BYTES, SLOW_FILL_WINDOW_BYTES));
     },
     [chat, client, rows.length, settling],
   );
