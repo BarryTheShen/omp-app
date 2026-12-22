@@ -6,7 +6,7 @@
  */
 import type { RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -38,8 +38,12 @@ export function ModelChip({
   const [open, setOpen] = useState(false);
   const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
   const inUse = rolesInUse(roles, model, thinking);
-  // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`view-jump`).
-  const jumps = useViewJumps(chat.client, "model-chip");
+  // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`view-jump`). Each report
+  // says which line it showed and in how many parts (role · model · level): it still flipped 42 px about once in two
+  // opens after the line was kept (Dec 22), and sizes alone did not tell which part came and went.
+  const shown = useRef<readonly string[]>([]);
+  const describe = useCallback(() => shown.current, []);
+  const jumps = useViewJumps(chat.client, "model-chip", undefined, describe);
   const live = [
     inUse[0]?.role,
     model?.name ?? "…",
@@ -57,6 +61,11 @@ export function ModelChip({
     if (whole && live !== kept) modelCache(serverOrigin()).keepChip(thread, live);
   }, [whole, live, kept, thread]);
   const words = whole ? live : (kept ?? live);
+  shown.current = [
+    whole ? "line-live" : kept !== null ? "line-kept" : "line-partial",
+    `parts-${words.split(" · ").length}`,
+    roles.length > 0 ? "roles-in" : "roles-none",
+  ];
   return (
     <>
       <Animated.View ref={jumps.ref} onLayout={jumps.onLayout} style={styles.chipWatch}>

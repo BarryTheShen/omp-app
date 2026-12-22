@@ -43,11 +43,15 @@ export interface ViewJumps {
   readonly onLayout: () => void;
 }
 
-/** `scrolling`: whether the list the part sits in is being scrolled now (its moves are then the reader's). */
+/**
+ * `scrolling`: whether the list the part sits in is being scrolled now (its moves are then the reader's). `describe`:
+ * what the part showed when it moved, as words for the report (sizes alone did not tell which of a chip's lines it was).
+ */
 export function useViewJumps(
   client: AppClient | null,
   part: "model-chip" | "model-menu" | "chat-top" | "chat-list-first",
   scrolling?: () => boolean,
+  describe?: () => readonly string[],
 ): ViewJumps {
   const ref = useAnimatedRef<View>();
   const last = useSharedValue({ x: 0, y: 0, width: -1, height: -1 });
@@ -79,11 +83,12 @@ export function useViewJumps(
             `part-${part}`,
             dy < 0 ? "moved-up" : "moved-down",
             ...(scrolling?.() === true ? ["while-scrolling"] : []),
+            ...(describe?.() ?? []),
           ],
         })
         .catch(() => undefined);
     },
-    [client, part, scrolling],
+    [client, part, scrolling, describe],
   );
 
   const frames = useFrameCallback(() => {
