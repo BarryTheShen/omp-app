@@ -1,5 +1,5 @@
 /*
- * omp-app's service worker: the app's page from this device, and the app's own notifications (Web Push).
+ * omp-app's service worker: the app's page from this device, the app's parts, and its own notifications (Web Push).
  *
  * The page: a load of the app (`/`, `/lite`) is answered from the page kept here, and the server's page is fetched
  * meanwhile and kept for the next load. Over a slow link the page cost a connection and a round trip before anything
@@ -11,6 +11,10 @@
  * `pageChanged.ts`). Told before, it reloaded into files still to come: 12 s of an empty window on the first load after
  * an update, over the owner's link (Dec 22). An open page that finds the server on another build asks for the same
  * (`omp-app:bring-page`) before it offers its person the reload.
+ *
+ * The parts a page loads later (Settings, the dashboard, the editor): one that the link loses on its way is fetched
+ * again until it comes. Chromium keeps a script that failed as failed for as long as the page lives, so one drop left
+ * that part of the app dead until the page was loaded again.
  *
  * Pushes: one shows at once (Safari takes the permission away from a page whose pushes show nothing); tapping it opens
  * the app at the chat it names: an open window of the app is brought forward and told to open the chat, else the app
@@ -25,6 +29,10 @@ const FILE = /\/assets\/[A-Za-z0-9_.-]+\.(?:js|css)/g;
 /** A page that came slower than this came over a far link: there an update's files wait for the page's own first work. */
 const NEAR_MS = 400;
 const AFTER_OPEN_MS = 8_000;
+/** How long a part of the app is fetched again: a browser ends a worker's answer that takes over five minutes. */
+const PART_WITHIN_MS = 4 * 60_000;
+/** The files the page given last names itself: the browser loads those with it, and keeps their compiled code. */
+let ownFiles = new Set();
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) =>
@@ -39,11 +47,33 @@ self.addEventListener("activate", (event) =>
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET" || request.mode !== "navigate") return;
+  if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || !PAGE_PATHS.has(url.pathname)) return;
-  event.respondWith(page(event, url.pathname));
+  if (url.origin !== self.location.origin) return;
+  if (request.mode === "navigate") {
+    if (PAGE_PATHS.has(url.pathname)) event.respondWith(page(event, url.pathname));
+  } else if (url.pathname.startsWith("/assets/") && !ownFiles.has(url.pathname))
+    event.respondWith(part(request));
 });
+
+/** A part of the app, whole: again, a little later each time, after a link lost before its last byte. */
+async function part(request) {
+  const until = Date.now() + PART_WITHIN_MS;
+  for (let wait = 250; ; wait = Math.min(wait * 2, 4_000)) {
+    try {
+      const answer = await fetch(request);
+      if (!answer.ok) return answer;
+      const type = answer.headers.get("content-type");
+      return new Response(
+        await answer.blob(),
+        type === null ? {} : { headers: { "content-type": type } },
+      );
+    } catch (failure) {
+      if (Date.now() + wait > until) throw failure;
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+}
 
 const filesOf = (html) => [...new Set(html.match(FILE) ?? [])];
 
@@ -63,9 +93,13 @@ async function page(event, path) {
   const files = kept === undefined ? [] : filesOf(await kept.clone().text());
   if (kept === undefined || !(await filesHere(files))) {
     const answer = await served;
-    if (isPage(answer)) event.waitUntil(cache.put(key, answer.clone()));
+    if (isPage(answer)) {
+      ownFiles = new Set(filesOf(await answer.clone().text()));
+      event.waitUntil(cache.put(key, answer.clone()));
+    }
     return answer;
   }
+  ownFiles = new Set(files);
   event.waitUntil(
     served
       .then(async (answer) => {

@@ -11,7 +11,7 @@ import { expect, type RealApp, startNewChat } from "../e2e/real-omp";
 export const LINE_HOST = "127.0.0.2";
 
 /** No line at all: what is made ready before the measuring goes at full speed. */
-const CLEAR: Weather = { delayMs: 0, bytesPerSecond: 1e9 };
+export const CLEAR: Weather = { delayMs: 0, bytesPerSecond: 1e9 };
 
 /** The thread, the long chat and the files every measured page finds. */
 export const THREAD = "A thread to read";
