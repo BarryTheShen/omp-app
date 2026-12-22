@@ -176,7 +176,9 @@ export function quickTimes(now) {
   const tonight = at(0, 23);
   return [
     { label: "In an hour", at: inAnHour(now) },
-    tonight > now ? { label: "Tonight, 11 p.m.", at: tonight } : { label: "Tomorrow night, 11 p.m.", at: at(1, 23) },
+    tonight > now
+      ? { label: "Tonight, 11 p.m.", at: tonight }
+      : { label: "Tomorrow night, 11 p.m.", at: at(1, 23) },
     { label: "Tomorrow, 9 a.m.", at: at(1, 9) },
   ];
 }
@@ -257,7 +259,9 @@ export function taskChoices(running) {
 }
 
 export function showsTodo(show, state) {
-  return show === "all" || (show === "done" ? state === "done" : state === "open" || state === "doing");
+  return (
+    show === "all" || (show === "done" ? state === "done" : state === "open" || state === "doing")
+  );
 }
 
 /** Who made a to-do change, as the web's list says it (`todos.ts` authorWords). */
@@ -392,13 +396,19 @@ export function usageCacheWords(since, now) {
 export function usageHoldWords(hold, rules, now) {
   const rule = rules.find((each) => each.id === hold.rule);
   const until = hold.until === null ? "" : ` until ${usageWhenWords(hold.until, now)}`;
-  const by = hold.rule === "@budget" ? "Its own budget" : rule === undefined ? "Its own limit" : rule.name;
+  const by =
+    hold.rule === "@budget" ? "Its own budget" : rule === undefined ? "Its own limit" : rule.name;
   switch (hold.reason || "five_hour") {
-    case "five_hour": return `${by}: the 5-hour window is at its limit${until}`;
-    case "weekly": return `${by}: the weekly window is at its limit${until}`;
-    case "pace": return `${by}: the 5-hour window would pass its line before the reset${until}`;
-    case "hours": return `${by}: inside its hours${until}`;
-    default: return `${by}: the 5-hour window is at its limit${until}`;
+    case "five_hour":
+      return `${by}: the 5-hour window is at its limit${until}`;
+    case "weekly":
+      return `${by}: the weekly window is at its limit${until}`;
+    case "pace":
+      return `${by}: the 5-hour window would pass its line before the reset${until}`;
+    case "hours":
+      return `${by}: inside its hours${until}`;
+    default:
+      return `${by}: the 5-hour window is at its limit${until}`;
   }
 }
 
@@ -433,4 +443,31 @@ export function partWords(share) {
 
 export function spendWords(cost) {
   return usageSpend(cost);
+}
+
+/** The windows a chart over the day can draw: those read at least twice, in the server's order. */
+export function chartWindows(history) {
+  return history === null ? [] : history.windows.filter((window) => window.readings.length >= 2);
+}
+
+/** When the first and the last of some windows' readings were, as `[first, last]`. */
+export function chartSpan(windows) {
+  let first = Number.MAX_VALUE;
+  let last = 0;
+  for (const window of windows)
+    for (const reading of window.readings) {
+      first = Math.min(first, reading[0]);
+      last = Math.max(last, reading[0]);
+    }
+  return windows.length === 0 ? [0, 0] : [first, last];
+}
+
+/** What a window stood at when time `at` was the nearest one read, in percent; null outside its readings. */
+export function usedAt(window, at) {
+  const readings = window.readings;
+  if (at < readings[0][0] || at > readings[readings.length - 1][0]) return null;
+  let nearest = readings[0];
+  for (const reading of readings)
+    if (Math.abs(reading[0] - at) < Math.abs(nearest[0] - at)) nearest = reading;
+  return nearest[1];
 }

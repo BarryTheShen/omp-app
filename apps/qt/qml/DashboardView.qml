@@ -450,17 +450,19 @@ Item {
                     DashboardTile { title: "Failed in 24 hours"; value: dashboard.stats === null ? "…" : D.percent(dashboard.stats.totals.errorRate); note: dashboard.stats === null ? "" : dashboard.stats.totals.failed + " of " + D.requestWords(dashboard.stats.totals.requests) }
                     Rectangle {
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
                         radius: Theme.radius(8)
                         color: Theme.panel
                         border.color: Theme.l2
                         implicitHeight: runningCard.implicitHeight + 20
                         ColumnLayout {
                             id: runningCard
-                            anchors.fill: parent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             anchors.topMargin: 10
-                            anchors.bottomMargin: 10
                             spacing: 2
                             Label { text: "Chats running"; color: Theme.t3; font.pixelSize: Theme.small }
                             Label { text: String(dashboard.running.length); color: Theme.t1; font.pixelSize: Math.round(20 * Theme.rem); font.weight: Font.Medium }
@@ -1523,46 +1525,18 @@ Item {
                     WaitProbe { name: "dashboard: windows over the day"; screen: "dashboard"; waiting: dashboard.history === null }
                 }
                 Label {
-                    visible: dashboard.history !== null && dashboard.history.windows.filter((window) => window.readings.length >= 2).length === 0
+                    visible: dashboard.history !== null && D.chartWindows(dashboard.history).length === 0
                     Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
                     text: "Not enough readings yet: the server reads your accounts every 5 minutes, every minute near a limit."
                     color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap
                 }
-                Canvas {
-                    id: chart
+                UsageOverDay {
+                    visible: windows.length > 0
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 160
-                    Layout.margins: 16
-                    Accessible.role: Accessible.Graphic
-                    Accessible.name: "Usage over the last 24 hours"
-                    onPaint: {
-                        const ctx = getContext("2d")
-                        ctx.clearRect(0, 0, width, height)
-                        const windows = dashboard.history === null ? [] : dashboard.history.windows.filter((window) => window.readings.length >= 2)
-                        if (windows.length === 0) return
-                        let first = Number.MAX_VALUE
-                        let last = 0
-                        for (const window of windows)
-                            for (const reading of window.readings) {
-                                first = Math.min(first, reading[0])
-                                last = Math.max(last, reading[0])
-                            }
-                        for (let w = 0; w < windows.length; w++) {
-                            const window = windows[w]
-                            ctx.strokeStyle = Theme.series(w)
-                            ctx.lineWidth = 2
-                            ctx.beginPath()
-                            for (let i = 0; i < window.readings.length; i++) {
-                                const reading = window.readings[i]
-                                const x = last === first ? width / 2 : 4 + (reading[0] - first) / (last - first) * (width - 8)
-                                const y = height - 8 - reading[1] / 100 * (height - 16)
-                                if (i === 0) ctx.moveTo(x, y)
-                                else ctx.lineTo(x, y)
-                            }
-                            ctx.stroke()
-                        }
-                    }
-                    Connections { target: dashboard; function onStampChanged() { chart.requestPaint() } }
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.bottomMargin: 16
+                    windows: D.chartWindows(dashboard.history)
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                 SectionTitle { title: "Each chat's part"; hint: "Each provider's 5-hour window, split among the chats that used it." }
@@ -1599,8 +1573,14 @@ Item {
                             Accessible.name: providerRow.modelData.providerId + "'s 5-hour window by chat"
                             onPaint: {
                                 const ctx = getContext("2d")
+                                ctx.reset()
                                 const used = Math.max(100, providerRow.modelData.used)
                                 let x = 0
+                                ctx.beginPath()
+                                ctx.roundedRect(0, 0, width, height, height / 2, height / 2)
+                                ctx.clip()
+                                ctx.fillStyle = Theme.l2
+                                ctx.fillRect(0, 0, width, height)
                                 const chats = providerRow.modelData.chats.filter((chat) => chat.share > 0 || chat.cost > 0).slice(0, 8)
                                 for (let i = 0; i < chats.length; i++) {
                                     const part = chats[i].share / used * width
@@ -1608,7 +1588,7 @@ Item {
                                     ctx.fillRect(x, 0, part, height)
                                     x += part
                                 }
-                                ctx.fillStyle = "#777777"
+                                ctx.fillStyle = Theme.t4
                                 ctx.fillRect(x, 0, providerRow.modelData.outside / used * width, height)
                             }
                             Connections { target: dashboard; function onStampChanged() { shareChart.requestPaint() } }
@@ -1617,7 +1597,10 @@ Item {
                             model: providerRow.modelData.chats.filter((chat) => chat.share > 0 || chat.cost > 0).slice(0, 8)
                             delegate: RowLayout {
                                 required property var modelData
+                                required property int index
                                 Layout.fillWidth: true
+                                spacing: 8
+                                Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: Theme.radius(2); color: Theme.series(parent.index) }
                                 Label {
                                     Layout.fillWidth: true
                                     text: dashboard.running.find((chat) => chat.threadId === modelData.threadId)?.title
@@ -1625,8 +1608,20 @@ Item {
                                     color: Theme.t1; font.pixelSize: Theme.small; elide: Text.ElideRight
                                 }
                                 Label { text: D.partWords(modelData.share); color: Theme.t2; font.pixelSize: Theme.small }
-                                Label { text: D.spendWords(modelData.cost); color: Theme.t3; font.pixelSize: Theme.small }
+                                Label { Layout.preferredWidth: Theme.px(64); horizontalAlignment: Text.AlignRight; text: D.spendWords(modelData.cost); color: Theme.t3; font.pixelSize: Theme.small }
                             }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Rectangle { Layout.preferredWidth: 8; Layout.preferredHeight: 8; radius: Theme.radius(2); color: Theme.t4 }
+                            Label {
+                                Layout.fillWidth: true
+                                text: "Outside the app, or before " + Qt.formatTime(new Date(providerRow.modelData.since), "hh:mm AP")
+                                color: Theme.t3; font.pixelSize: Theme.small; elide: Text.ElideRight
+                            }
+                            Label { text: D.partWords(providerRow.modelData.outside); color: Theme.t3; font.pixelSize: Theme.small }
+                            Item { Layout.preferredWidth: Theme.px(64); Layout.preferredHeight: 1 }
                         }
                     }
                 }
@@ -2206,17 +2201,20 @@ Item {
         property color valueInk: Theme.t1
         property bool compact: false
         Layout.fillWidth: true
+        // As tall as the tallest beside it, as the web's grid draws them.
+        Layout.fillHeight: true
         implicitHeight: compact ? tileColumn.implicitHeight : tileColumn.implicitHeight + 20
         radius: compact ? 0 : Theme.radius(8)
         color: compact ? "transparent" : Theme.panel
         border.color: compact ? "transparent" : Theme.l2
         ColumnLayout {
             id: tileColumn
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
             anchors.leftMargin: parent.parent.compact ? 0 : 12
             anchors.rightMargin: parent.parent.compact ? 0 : 12
             anchors.topMargin: parent.parent.compact ? 0 : 10
-            anchors.bottomMargin: parent.parent.compact ? 0 : 10
             spacing: 2
             Label { text: parent.parent.title; color: Theme.t3; font.pixelSize: Theme.small }
             Label { text: parent.parent.value; color: parent.parent.valueInk; font.pixelSize: parent.parent.compact ? Math.round(16 * Theme.rem) : Math.round(20 * Theme.rem); font.weight: Font.Medium; elide: Text.ElideRight }

@@ -86,6 +86,7 @@ fn main() {
         QmlFile::from("qml/ThreadSearch.qml"),
         QmlFile::from("qml/DashboardThreads.qml"),
         QmlFile::from("qml/SpeedPart.qml"),
+        QmlFile::from("qml/UsageOverDay.qml"),
         QmlFile::from("qml/Boxes.qml").singleton(true),
         QmlFile::from("qml/ChatListRow.qml"),
         QmlFile::from("qml/AppMenu.qml"),

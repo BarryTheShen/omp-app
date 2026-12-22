@@ -1,44 +1,47 @@
 import { expect, test } from "bun:test";
 import {
   axisDollars,
-  fromLocalInput,
-  localInput,
-  pickerDay,
-  pickerSet,
-  quickTimes,
-  timeWords,
+  chartSpan,
+  chartWindows,
   chatName,
-  isClock,
   dashboardLabel,
   dollars,
-  durationWords,
   dueIn,
+  durationWords,
+  fromLocalInput,
+  isClock,
   listMarkdown,
+  localInput,
   openQuestionsIn,
   partWords,
   percent,
   percentOf,
+  pickerDay,
+  pickerSet,
+  quickTimes,
   reorderBefore,
   requestWords,
   runningSummary,
-  showsTodo,
-  todoChangeLine,
   STATE_WORDS,
+  showsTodo,
   spendWords,
   targetWords,
   taskChoices,
   taskStatusWords,
   taskWords,
+  timeWords,
+  todoChangeLine,
   todoNote,
   todoOverdue,
-  usageCacheWords,
-  usageHoldWords,
-  usageReasonWords,
-  usageWhenWords,
   usageActivityWords,
+  usageCacheWords,
   usageConditionWords,
+  usageHoldWords,
   usagePaceWords,
+  usageReasonWords,
   usageScopeWords,
+  usageWhenWords,
+  usedAt,
   whenWords,
 } from "../qml/dashboard.mjs";
 
@@ -51,10 +54,30 @@ test("task choices match the web: running chats followed by unique new-chat fold
     ]),
   ).toEqual([
     { value: "chat:one", label: "First", target: { kind: "chat", threadId: "one" }, name: "First" },
-    { value: "chat:two", label: "New chat", target: { kind: "chat", threadId: "two" }, name: "New chat" },
-    { value: "chat:three", label: "Third", target: { kind: "chat", threadId: "three" }, name: "Third" },
-    { value: "new:/work/project", label: "A new chat in project", target: { kind: "new", folder: "/work/project" }, name: "project" },
-    { value: "new:/school", label: "A new chat in school", target: { kind: "new", folder: "/school" }, name: "school" },
+    {
+      value: "chat:two",
+      label: "New chat",
+      target: { kind: "chat", threadId: "two" },
+      name: "New chat",
+    },
+    {
+      value: "chat:three",
+      label: "Third",
+      target: { kind: "chat", threadId: "three" },
+      name: "Third",
+    },
+    {
+      value: "new:/work/project",
+      label: "A new chat in project",
+      target: { kind: "new", folder: "/work/project" },
+      name: "project",
+    },
+    {
+      value: "new:/school",
+      label: "A new chat in school",
+      target: { kind: "new", folder: "/school" },
+      name: "school",
+    },
   ]);
 });
 
@@ -71,7 +94,12 @@ test("todo filters and reorder preserve the visible server ordering", () => {
 
 test("a to-do change reads as the web's list says it: who, what it did, the item", () => {
   const item = (state: string, title = "Milk") => ({ state, title, list: "To do" });
-  const change = (action: string, before: unknown, after: unknown, author: unknown = { kind: "person" }) => ({
+  const change = (
+    action: string,
+    before: unknown,
+    after: unknown,
+    author: unknown = { kind: "person" },
+  ) => ({
     action,
     before,
     after,
@@ -79,15 +107,17 @@ test("a to-do change reads as the web's list says it: who, what it did, the item
     title: "Milk",
   });
   expect(todoChangeLine(change("remove", item("open"), null))).toBe("You removed “Milk”");
-  expect(todoChangeLine(change("update", item("open"), item("done"), { kind: "chat", title: "Fix the build" }))).toBe(
-    "Fix the build marked done “Milk”",
-  );
+  expect(
+    todoChangeLine(
+      change("update", item("open"), item("done"), { kind: "chat", title: "Fix the build" }),
+    ),
+  ).toBe("Fix the build marked done “Milk”");
   expect(todoChangeLine(change("update", item("done"), item("open"), { kind: "siyuan" }))).toBe(
     "A tick in SiYuan opened again “Milk”",
   );
-  expect(todoChangeLine(change("update", item("open"), item("open", "Oat milk"), { kind: "chat" }))).toBe(
-    "A chat renamed “Milk”",
-  );
+  expect(
+    todoChangeLine(change("update", item("open"), item("open", "Oat milk"), { kind: "chat" })),
+  ).toBe("A chat renamed “Milk”");
   expect(todoChangeLine(change("move", item("open"), { ...item("open"), list: "School" }))).toBe(
     "You moved to School “Milk”",
   );
@@ -106,11 +136,17 @@ test("usage helper words keep the web's rule and pace semantics", () => {
       hours: { from: "08:00", to: "23:00" },
     }),
   ).toBe("5-hour window at 85% · pace past 95% at the reset · 08:00 to 23:00");
-  expect(usageScopeWords({ chats: ["a", "b"] }, { everyChat: false, provider: null })).toBe("2 chats");
-  expect(usageScopeWords({ chats: [] }, { everyChat: true, provider: "anthropic" })).toBe("Every chat on anthropic");
+  expect(usageScopeWords({ chats: ["a", "b"] }, { everyChat: false, provider: null })).toBe(
+    "2 chats",
+  );
+  expect(usageScopeWords({ chats: [] }, { everyChat: true, provider: "anthropic" })).toBe(
+    "Every chat on anthropic",
+  );
   expect(usageActivityWords({ action: "continued_now" })).toBe("Continued now, out of its turn");
   expect(usagePaceWords({ perHour: 4.26, fullAt: null, atReset: null })).toBe("4.3% an hour");
-  expect(usagePaceWords({ perHour: null, fullAt: null, atReset: null })).toBe("not enough readings in the last hour for a pace yet");
+  expect(usagePaceWords({ perHour: null, fullAt: null, atReset: null })).toBe(
+    "not enough readings in the last hour for a pace yet",
+  );
   const now = new Date(2026, 11, 5, 9, 0).getTime();
   expect(usageWhenWords(now, now)).toBe("09:00 AM");
   expect(usageCacheWords(now, now)).toBe("Paused just now: its prompt cache is likely still warm.");
@@ -155,9 +191,19 @@ test("dashboard number and chat-state words match the web", () => {
   expect(requestWords(1234)).toBe("1,234 requests");
   expect(dollars(0.004)).toBe("under $0.01");
   // The chart's axis: four ticks of "under $0.01" said nothing (round 12); the web's axis writes plain dollars.
-  expect([0, 0.0123, 1.5, 1234].map((cost) => axisDollars(cost, 1234))).toEqual(["$0", "$0.01", "$1.50", "$1,234.00"]);
+  expect([0, 0.0123, 1.5, 1234].map((cost) => axisDollars(cost, 1234))).toEqual([
+    "$0",
+    "$0.01",
+    "$1.50",
+    "$1,234.00",
+  ]);
   // Tiny bars: the ticks differ instead of all reading "$0" (the web's axisCost).
-  expect([0, 0.0001, 0.0002, 0.0004].map((cost) => axisDollars(cost, 0.00041))).toEqual(["$0", "$0.0001", "$0.0002", "$0.0004"]);
+  expect([0, 0.0001, 0.0002, 0.0004].map((cost) => axisDollars(cost, 0.00041))).toEqual([
+    "$0",
+    "$0.0001",
+    "$0.0002",
+    "$0.0004",
+  ]);
   expect(percent(0.125)).toBe("12.5%");
   expect(STATE_WORDS).toEqual({
     working: "Working",
@@ -186,10 +232,14 @@ test("a to-do's small words and overdue mark follow the web's row", () => {
   const today = new Date(2026, 11, 11);
   const item = (more) => ({ state: "open", due: null, notes: "", ...more });
   expect(todoNote(item({}), today)).toBe("");
-  expect(todoNote(item({ state: "doing", due: "2026-12-11", notes: "n" }), today)).toBe("Doing · Due today · Notes");
+  expect(todoNote(item({ state: "doing", due: "2026-12-11", notes: "n" }), today)).toBe(
+    "Doing · Due today · Notes",
+  );
   expect(todoNote(item({ due: "2026-12-12" }), today)).toBe("Due tomorrow");
   expect(todoNote(item({ due: "2026-12-10" }), today)).toBe("Due yesterday");
-  expect(todoNote(item({ state: "dropped", due: "2026-12-19" }), today)).toBe("Dropped · Due Sat, Dec 19");
+  expect(todoNote(item({ state: "dropped", due: "2026-12-19" }), today)).toBe(
+    "Dropped · Due Sat, Dec 19",
+  );
   expect(todoOverdue(item({ due: "2026-12-10" }), today)).toBe(true);
   expect(todoOverdue(item({ due: "2026-12-11" }), today)).toBe(false);
   expect(todoOverdue(item({ state: "done", due: "2026-12-01" }), today)).toBe(false);
@@ -243,8 +293,55 @@ test("the task time picker keeps local times as the web's picker, and its quick 
   // The day moves across a month's end; the hour and minute are set alone.
   expect(pickerSet("2026-12-31T09:30", { days: 1 }, now)).toBe("2027-01-01T09:30");
   expect(pickerSet("2026-12-12T09:30", { hour: 0, minute: 45 }, now)).toBe("2026-12-12T00:45");
-  expect(pickerDay("2026-12-12T09:30", now)).toEqual({ words: "Sat, Dec 12", today: true, hour: 9, minute: 30 });
+  expect(pickerDay("2026-12-12T09:30", now)).toEqual({
+    words: "Sat, Dec 12",
+    today: true,
+    hour: 9,
+    minute: 30,
+  });
   expect(pickerDay("2026-12-13T09:30", now).today).toBe(false);
   // A waiting task's time reads as the web's in an en-US browser.
-  expect(whenWords({ when: { kind: "at", at: new Date(2026, 11, 12, 3, 24).getTime() }, after: null })).toBe("At Sat 03:24 AM");
+  expect(
+    whenWords({ when: { kind: "at", at: new Date(2026, 11, 12, 3, 24).getTime() }, after: null }),
+  ).toBe("At Sat 03:24 AM");
+});
+
+test("the usage chart: the windows it can draw, its span, and what each stood at under the pointer", () => {
+  const history = {
+    windows: [
+      {
+        providerId: "one",
+        label: "5-hour window",
+        readings: [
+          [100, 10],
+          [200, 20],
+          [300, 4],
+        ],
+      },
+      {
+        providerId: "one",
+        label: "Week",
+        readings: [
+          [150, 50],
+          [400, 55.25],
+        ],
+      },
+      { providerId: "two", label: "Day", readings: [[90, 1]] },
+    ],
+  };
+  const windows = chartWindows(history);
+  expect(windows.map((window) => window.label)).toEqual(["5-hour window", "Week"]);
+  expect(chartSpan(windows)).toEqual([100, 400]);
+  expect(chartSpan([])).toEqual([0, 0]);
+  expect(chartWindows(null)).toEqual([]);
+  // The nearest reading, and nothing where a window was not read yet or no more.
+  expect([90, 100, 160, 299, 301].map((at) => usedAt(windows[0], at))).toEqual([
+    null,
+    10,
+    20,
+    4,
+    null,
+  ]);
+  expect(usedAt(windows[1], 120)).toBeNull();
+  expect(usedAt(windows[1], 390)).toBe(55.25);
 });

@@ -188,7 +188,9 @@ export function speedHeadline(summary, now) {
 
 /** What a kind of moment is called, starting as a sentence does. */
 export function kindWords(name) {
-  return name === "held" ? "Froze for a moment" : name.charAt(0).toUpperCase() + name.slice(1);
+  if (name === "held") return "Froze for a moment";
+  const said = name.replace(/ \(left\)$/, ", left before it was there");
+  return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
 /** A device's kind as its person calls it: `iphone` is their iPhone, `browser-gecko` a page in a browser. */
@@ -199,23 +201,39 @@ export function deviceWords(device) {
   return device.startsWith("browser") ? "Browser" : kindWords(device);
 }
 
-/** What the app asks the server for, by the call's name. */
+/** What the app asks the server for, by the call's name; the first that fits. */
 const ASKED = [
   [/readEntryWindows$/, "other chats' new messages"],
   [/readEntryWindow$/, "the chat's messages"],
   [/readEntryOutput$/, "an opened step"],
-  [/listSessions$/, "the chat list"],
-  [/(listSubagents|readSubagent)$/, "the agents"],
+  [/subagent/i, "the agents"],
+  [/usage/i, "your usage"],
+  [/^A1\.session/, "the chat list"],
   [/^A0\.chatSession\.open$/, "the chat to open"],
+  [/^A0\.chatSession\.event/, "what happens in the chat"],
   [/^A0\.chatSession/, "the chat's state"],
+  [/^A0\.chatSearch/, "the search"],
   [/^A0\.threads/, "Workbench"],
   [/^A0\.todos/, "the to-do list"],
-  [/^A0\.stats/, "the statistics"],
-  [/^A0\.status/, "the running chats"],
-  [/usage/i, "your usage"],
+  [/^A0\.tasks/, "the scheduled tasks"],
+  [/^A0\.(stats|moments)/, "the statistics"],
+  [/^A0\.(status|runningChats)/, "the running chats"],
+  [/^A0\.questions/, "the questions"],
+  [/^A0\.shares/, "the shared links"],
+  [/^A0\.browser/, "the browser"],
+  [/^A0\.deviceAccess/, "agent access"],
+  [/^A0\.(devices|push)/, "your devices"],
+  [/^A0\.app/, "the app's own state"],
+  [/^A1\.(draft|attachment|pasteFile)/, "the text not sent yet"],
+  [/^A1\.(fileSearch|workspaceFiles|urlCatalog)/, "the files"],
+  [/^A1\.git/, "the folder's changes"],
+  [/^A1\.(mcp|extension)/, "the tools"],
   [/^A1\.speech/, "voice input"],
+  [/^A1\.secret/, "the saved secrets"],
+  [/^A1\./, "the settings"],
 ];
-function asked(call) {
+/** A call in its person's words: `A0.todos.list` is the to-do list. */
+export function asked(call) {
   const known = ASKED.find((each) => each[0].test(call));
   return known === undefined ? call : known[1];
 }
@@ -232,7 +250,11 @@ const PLAIN = {
   "newest messages landed": "The newest messages were taken in",
   "older messages landed": "Older messages were taken in",
   "drew rows": "Messages were drawn",
+  "drew transcript": "The messages were drawn",
+  "worked out rows": "The messages were worked out",
   "drew chat": "The chat was drawn",
+  "drew chat list": "The chat list was drawn",
+  "drew message box": "The message box was drawn",
   "app left the front": "You left the app",
   "app back in front": "You came back to the app",
   "link open": "Connected",
@@ -250,6 +272,10 @@ export function stepWords(step) {
   const times = (step.times || 1) > 1 ? `, ${step.times} times` : "";
   if (what === "ping" || what === "waiting for ping")
     return `A test signal to the server took ${took}${what === "ping" ? "" : " and was not back yet"}`;
+  if (what.startsWith("answer subscribe "))
+    return `Began to follow ${asked(what.slice(17))} after ${took}${held}`;
+  if (what.startsWith("answer unsubscribe "))
+    return `Stopped following ${asked(what.slice(19))} after ${took}${held}`;
   if (what.startsWith("answer "))
     return `Got ${asked(what.slice(7))} after ${took}${sized(step)}${held}`;
   if (what.startsWith("waiting for "))
@@ -257,8 +283,49 @@ export function stepWords(step) {
   if (what.startsWith("news ")) return `News from the server came${sized(step)}${times}${held}`;
   if (what.startsWith("click ")) return `You clicked ${what.slice(6)}${times}`;
   if (what.startsWith("screen ")) return `The ${what.slice(7)} screen opened`;
+  if (what.startsWith("drew ") && PLAIN[what] === undefined)
+    return `${kindWords(what.slice(5))} was drawn${times}${held}`;
   const count = step.n === undefined ? "" : ` (${step.n})`;
   return `${PLAIN[what] || kindWords(what)}${count}${times}${held}`;
+}
+
+/** The app's own names for its work and its link, as its person would say them within a sentence. */
+const DOING = [
+  [/\bdrew transcript\b/g, "drawing the messages"],
+  [/\bdrew rows\b/g, "drawing messages"],
+  [/\bdrew chat list\b/g, "drawing the chat list"],
+  [/\bdrew message box\b/g, "drawing the message box"],
+  [/\bdrew chat\b/g, "drawing the chat"],
+  [/\bdrew /g, "drawing "],
+  [/\bworked out rows\b/g, "working out the messages"],
+  [/\bnewest messages landed\b/g, "taking in the newest messages"],
+  [/\bolder messages landed\b/g, "taking in older messages"],
+  [/\bscreen ([^,;]+)/g, "opening the $1 screen"],
+  [/\blink open\b/g, "connecting again"],
+  [/\blink (?:re)?connecting\b/g, "losing the connection"],
+  [/\b(?:un)?subscribe (?=A[01]\.)/g, ""],
+  [/\breading (?=A[01]\.)/g, "taking in "],
+  [/\bnews (?=A[01]\.)/g, "news of "],
+  [/\ba ping beside it took\b/g, "a test signal took"],
+  [/\bno ping beside it\b/g, "no test signal was sent"],
+  [/\b(\d+) of (\d+) pings lost\b/g, "$1 of $2 test signals were lost"],
+  [/\bthe link was down\b/g, "the connection was gone for"],
+  [/\bthe link\b/g, "the connection"],
+];
+
+/** Why a moment came, from the server's sentence about it (`verdict.ts`), in its person's words. */
+export function whyWords(why) {
+  const plain = DOING.reduce((text, each) => text.replace(each[0], each[1]), why).replace(
+    /\bA[01]\.[\w.:]*\w/g,
+    asked,
+  );
+  // "as drew chat, drew chat, drew chat": what came just before something moved, once each.
+  if (!plain.startsWith("as ")) return kindWords(plain);
+  const steps = plain
+    .slice(3)
+    .split(", ")
+    .map((step) => step.replace(/ \(\d+\)$/, ""));
+  return `While ${Array.from(new Set(steps)).join(", ")}`;
 }
 
 /** When a step began, from the moment's start: `-1.2 s`, `0 s`, `+2.9 s`. */

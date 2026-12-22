@@ -133,7 +133,7 @@ test("amounts, times, kinds and devices in words", () => {
     expect(qt.timeWords(at)).toBe(web.timeWords(at).replace(/ /g, " "));
   for (const rate of [0, 0.04, 0.095, 0.5, 9.94, 9.95, 41.2])
     expect(qt.rateWords(rate)).toBe(web.rateWords(rate));
-  for (const name of ["held", "frozen", "usage: this chat", "a click that did nothing"])
+  for (const name of ["held", "frozen", "usage: this chat (left)", "a click that did nothing"])
     expect(qt.kindWords(name)).toBe(web.kindWords(name));
   for (const device of [
     "iphone",
@@ -161,7 +161,39 @@ test("each step of a recording in words", () => {
     { at: 0, what: "screen dashboard" },
     { at: 0, what: "scrolls", times: 1 },
     { at: 0, what: "drew rows", n: 14, ms: 22 },
+    { at: 0, what: "drew chat list", ms: 97 },
+    { at: 0, what: "drew Workbench", times: 2 },
+    { at: 0, what: "answer subscribe A0.todos.changed", took: 370 },
+    { at: 0, what: "answer unsubscribe A1.draftStore.changed", took: 290 },
     { at: 0, what: "something new", n: 0 },
   ];
   for (const step of steps) expect(qt.stepWords(step)).toBe(web.stepWords(step));
+});
+
+test("why one came, in words", () => {
+  for (const why of [
+    "nothing recorded near it",
+    "as drew chat, drew chat, drew message box",
+    "as newest messages landed (48), older messages landed (585), screen Chat + chats",
+    "as link open, link reconnecting, news A0.chatSession.event:message_update",
+    "waited on A0.app.appUpdates while a ping beside it took 291 ms",
+    "no ping beside it; waited on A0.chatSession.setEventOptions",
+    "the link was down 4.0 s; a ping beside it took 1.9 s, 2 of 3 pings lost; waited on A1.sessionFileStore.readEntryWindow (31 KB) (relay tok)",
+    "waited on the link while a ping beside it took 90 ms",
+    "only reading A1.sessionFileStore.listSubagents 2 ms, reading A0.chatSession.usageQueue 1 ms recorded",
+    "the app was held: drew transcript 204 ms, worked out rows 148 ms, drew rows 121 ms",
+    "waited on unsubscribe A1.draftStore.changed while a ping beside it took 287 ms",
+    "text",
+  ])
+    expect(qt.whyWords(why)).toBe(web.whyWords(why));
+});
+
+test("a call's name, whatever the port", () => {
+  for (const call of [
+    "A0.todos.list",
+    "A1.sessionFileStore.listSessions",
+    "A1.usageLimitStore.read",
+    "A9.x",
+  ])
+    expect(qt.asked(call)).toBe(web.asked(call));
 });

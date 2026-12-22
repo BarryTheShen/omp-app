@@ -383,7 +383,7 @@ ColumnLayout {
                             id: toldRow
                             Layout.fillWidth: true
                             implicitHeight: 24
-                            Accessible.name: S.timeWords(told.modelData.at) + ", " + S.amountWords(told.modelData.amount, told.modelData.unit) + ", " + S.kindWords(told.modelData.why)
+                            Accessible.name: S.timeWords(told.modelData.at) + ", " + S.amountWords(told.modelData.amount, told.modelData.unit) + ", " + S.whyWords(told.modelData.why)
                             onClicked: {
                                 const next = Object.assign({}, speed.opened)
                                 next[told.key] = !told.open
@@ -400,7 +400,7 @@ ColumnLayout {
                                 Icon { shape: "chevron-right"; size: 12; rotation: told.open ? 90 : 0; color: Theme.t3 }
                                 Label { Layout.preferredWidth: Theme.px(112); text: S.timeWords(told.modelData.at); color: Theme.t3; font.pixelSize: Theme.small }
                                 Label { Layout.preferredWidth: Theme.px(48); text: S.amountWords(told.modelData.amount, told.modelData.unit); color: Theme.t1; font.pixelSize: Theme.small }
-                                Label { Layout.fillWidth: true; text: S.kindWords(told.modelData.why); color: Theme.t2; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                                Label { Layout.fillWidth: true; text: S.whyWords(told.modelData.why); color: Theme.t2; font.pixelSize: Theme.small; elide: Text.ElideRight }
                             }
                         }
                         ColumnLayout {
