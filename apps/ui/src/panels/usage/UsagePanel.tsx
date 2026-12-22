@@ -11,7 +11,14 @@ import {
   type UsageSharesResult,
 } from "@omp-app/contracts";
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -42,6 +49,9 @@ const failureText = (failure: unknown): string =>
 
 /** A chat's numbers as the panel showed them last, for this page: a panel opened during a turn shows them. */
 const keptUsage = (threadId: string) => lastSeen<ChatUsage>(`usage:${threadId}`);
+
+/** A chat's whole history (by its file) as the panel showed it last. */
+const keptWhole = (file: string) => lastSeen<WholeChat>(`usage-whole:${file}`);
 
 const FILL: Record<LimitTone, string> = {
   normal: "bg-accent-ink",
@@ -168,6 +178,11 @@ function useWholeChat(
   const [read, setRead] = useState<{ readonly file: string; readonly whole: WholeChat } | null>(
     null,
   );
+  const show = useCallback((from: string, whole: WholeChat): void => {
+    // Why it could not be read says nothing about the next time.
+    if (!("problem" in whole)) keptWhole(from).set(whole);
+    setRead({ file: from, whole });
+  }, []);
   useEffect(() => {
     if (file === undefined || file === "") return;
     let alive = true;
@@ -180,9 +195,8 @@ function useWholeChat(
         .port(StatsPort)
         .chat({ file })
         .then(
-          ({ chat }) => alive && setRead({ file, whole: { chat } }),
-          (failure: unknown) =>
-            alive && setRead({ file, whole: { problem: failureText(failure) } }),
+          ({ chat }) => alive && show(file, { chat }),
+          (failure: unknown) => alive && show(file, { problem: failureText(failure) }),
         )
         .finally(() => {
           reading = false;
@@ -207,8 +221,11 @@ function useWholeChat(
       window.clearInterval(timer);
       window.clearTimeout(again);
     };
-  }, [client, file, working]);
-  return read !== null && read.file === file ? read.whole : undefined;
+  }, [client, file, working, show]);
+  if (read !== null && read.file === file && !("problem" in read.whole)) return read.whole;
+  // Until it is read, and when it cannot be, what this page showed last.
+  const kept = file === undefined ? undefined : keptWhole(file).get();
+  return kept ?? (read !== null && read.file === file ? read.whole : undefined);
 }
 
 /** The chat's whole history as omp's statistics hold it: what it spent, its replies, tool calls, subagents and tokens. */

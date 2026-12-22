@@ -20,6 +20,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { ChatController } from "../chat/controller";
+import { lastSeen } from "../lastSeen";
+import { useWaitProbe } from "../perf/waits";
 import { type McpSave, McpServerEditor } from "./McpServerEditor";
 import { reachWords } from "./mcpForm";
 import {
@@ -47,6 +49,9 @@ const STATUS: Readonly<
   disabled: { words: MCP_STATUS_WORDS.disabled, dot: "bg-t4" },
 };
 
+/** A folder's servers as this page read them last. Kept no longer than the page: a server's settings may hold its key. */
+const keptServers = (folder: FolderPath) => lastSeen<readonly McpConfigServer[]>(`mcp:${folder}`);
+
 /**
  * omp's MCP servers in Settings → Tools (#16): every server in your MCP file and this folder's, each with how omp
  * reaches it, where it is kept, its state in the open chat, an on/off switch, Test, Sign in again (an address that signs
@@ -66,7 +71,7 @@ export function McpServers({
   readonly folder: FolderPath;
   readonly controller: ChatController | null;
 }): ReactNode {
-  const [servers, setServers] = useState<readonly McpConfigServer[] | null>(null);
+  const [servers, setServers] = useState(() => keptServers(folder).get() ?? null);
   const [live, setLive] = useState<readonly McpCommandServerSummary[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -83,20 +88,28 @@ export function McpServers({
   }>({ key: 0, open: false, editing: null });
   const [removing, setRemoving] = useState<McpConfigServer | null>(null);
 
-  // A read that fails keeps the list shown, and says so.
+  // A read that fails keeps the list shown, and says so. The chat says which servers it has in its own time.
   const read = useCallback(async (): Promise<void> => {
-    const [files, chat] = await Promise.allSettled([
-      client.port(McpConfigPort).servers({ folder }),
-      controller === null ? Promise.resolve([]) : controller.mcpServers(),
-    ]);
-    if (files.status === "fulfilled") {
-      setServers(files.value.servers);
-    } else {
-      setServers((shown) => shown ?? []);
-      setProblem(`omp's MCP files could not be read: ${words(files.reason)}`);
-    }
-    setLive(chat.status === "fulfilled" ? chat.value : []);
+    const files = client
+      .port(McpConfigPort)
+      .servers({ folder })
+      .then(
+        ({ servers: read }) => {
+          keptServers(folder).set(read);
+          setServers(read);
+        },
+        (failure: unknown) => {
+          setServers((shown) => shown ?? []);
+          setProblem(`omp's MCP files could not be read: ${words(failure)}`);
+        },
+      );
+    const chat = (controller === null ? Promise.resolve([]) : controller.mcpServers()).then(
+      setLive,
+      () => setLive([]),
+    );
+    await Promise.all([files, chat]);
   }, [client, folder, controller]);
+  useWaitProbe(client, "mcp servers", servers === null, "settings");
   useEffect(() => {
     void read();
   }, [read]);
