@@ -1,6 +1,6 @@
 /**
- * Watches a message box on screen, every frame on the UI thread, and reports each jump to the server's log (a
- * `box-jump` trace), so a box that moves by itself is seen in real use, not only when someone notices it (2026-12-02:
+ * Watches a message box on screen, every frame on the UI thread, and tells each jump of it (a `jump` event, with what
+ * the app did around it), so a box that moves by itself is seen in real use, not only when someone notices it (2026-12-02:
  * "a detector that just looks at when the text bar teleport around"). The rule: the box stays put; only the keyboard
  * moves it, by as much as the keyboard moves in that frame. A frame where the box's bottom edge moves more than
  * `JUMP_PT` differently from the keyboard is a jump, and so is a frame where its height changes by more than `GROW_PT`
@@ -10,7 +10,6 @@
  * or not yet laid out, has no place to measure (Reanimated warned on each such frame, `LayoutMetrics`, 2026-12-02).
  */
 import type { AppClient } from "@omp-app/client";
-import { AppPort } from "@omp-app/contracts";
 import { NavigationContext } from "@react-navigation/native";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { View } from "react-native";
@@ -84,27 +83,13 @@ export function useBoxJumps(
       reported.current.push(now);
       recent.current = recent.current.filter((each) => now - each.at < RECENT_MS);
       const tags = [...new Set(recent.current.map((each) => each.what))];
-      void client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            moved_pt: Math.round(Math.abs(moved)),
-            expected_pt: Math.round(Math.abs(expected)),
-            off_pt: Math.round(Math.abs(moved - expected)),
-            keyboard_pt: Math.round(height),
-          },
-          gaps: [],
-          supported: [
-            "box-jump",
-            "native",
-            `box-${box}`,
-            `edge-${edge}`,
-            moved < 0 ? "moved-up" : "moved-down",
-            `keyboard-${KEYBOARD_STATES[state] ?? "unknown"}`,
-            ...tags.map((what) => `after-${what}`),
-          ],
-        })
-        .catch(() => undefined);
+      const after = tags.length === 0 ? "" : ` after ${tags.join(", ")}`;
+      const keyboardWas = `keyboard ${KEYBOARD_STATES[state] ?? "unknown"} at ${Math.round(height)}`;
+      client.noteEvent({
+        type: "jump",
+        name: `message box (${box}, its ${edge}, ${keyboardWas}${after})`,
+        px: Math.round(Math.abs(moved - expected)),
+      });
     },
     [client, box],
   );

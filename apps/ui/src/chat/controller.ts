@@ -1,9 +1,8 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
-import { noteDoing } from "@omp-app/client";
+import { notePlace, noteStep } from "@omp-app/client";
 import {
   AppFailure,
-  AppPort,
   type ChatSessionClient,
   type ChatSessionEvent,
   ChatSessionPort,
@@ -80,6 +79,7 @@ import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
 import { type OpenWatch, watchOpen } from "../perf/openWatch";
 import { timedSend } from "../perf/sends";
+import { timedWait } from "../perf/waits";
 import { isPhone } from "../phone";
 import { AddSecretToggle } from "../secrets/secrets";
 import { keepShareLink } from "../shares/link";
@@ -350,7 +350,7 @@ export class ChatController {
   #localFolder: { readonly threadId: ThreadId; readonly folder: Promise<FolderPath> } | null = null;
   /** The app's client: the pane opens a page the chat wrote through its shares (#2836). */
   readonly client: AppClient;
-  private readonly target: ChatTarget;
+  readonly target: ChatTarget;
   /** The folder the chat works in: `@` mentions search it, and a new chat's welcome names it. */
   readonly folder: FolderPath;
 
@@ -374,21 +374,18 @@ export class ChatController {
     // A window that takes the newest rows off the screen says so, with what read it (the phone's newest messages vanished
     // after it came back, 2026-12-22; the web reads windows the same way).
     this.store.onTailLost = (lost) =>
-      void this.client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            lost: lost.lost,
-            before: lost.before,
-            after: lost.after,
-            window: lost.window,
-            live_kept: lost.liveKept,
-            working: this.store.getSnapshot().working ? 1 : 0,
-          },
-          gaps: [],
-          supported: ["rows-dropped", this.#windowCause, ...clientTags()],
-        })
-        .catch(() => undefined);
+      this.client.noteTrace({
+        marks: {
+          lost: lost.lost,
+          before: lost.before,
+          after: lost.after,
+          window: lost.window,
+          live_kept: lost.liveKept,
+          working: this.store.getSnapshot().working ? 1 : 0,
+        },
+        gaps: [],
+        supported: ["rows-dropped", this.#windowCause, ...clientTags()],
+      });
     // A gap in the event stream: the file holds what was missed, and omp's state says whether a turn started or ended.
     // A server that restarted without the chat's omp (its omp ended with the old server) no longer has the chat open:
     // the pane opens it afresh from its file, as after an open the link dropped under, so no reply shows as still going;
@@ -531,7 +528,8 @@ export class ChatController {
   }
 
   async #open(): Promise<void> {
-    noteDoing("chat-open");
+    noteStep("opens chat");
+    notePlace({ chat: this.target.kind === "existing" ? this.target.threadId : null });
     if (this.#openStartedAt === null) {
       this.#openStartedAt = performance.now();
       this.#openWatch = watchOpen(this.client, clientTags(), () => this.#marks);
@@ -590,6 +588,7 @@ export class ChatController {
     // Kept by the page before its open answered: it holds no view while no pane shows it.
     if (this.#parked) void this.#releaseView(opened.threadId);
     this.#threadId = opened.threadId;
+    notePlace({ chat: opened.threadId });
     if (this.target.kind === "new") this.#draft.keepFor(opened.threadId);
     this.#sessionFile = opened.sessionFile;
     if (!this.#parked) this.#tellHeld();
@@ -992,14 +991,11 @@ export class ChatController {
       hidden: this.#hiddenDuringOpen ? 1 : 0,
       offline_ms: Math.round(this.#openWatch?.offlineMs() ?? 0),
     };
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({
-        marks,
-        gaps: [...(frames?.longGaps ?? [])],
-        supported: ["chat-open", ...clientTags()],
-      })
-      .catch(() => undefined);
+    this.client.noteTrace({
+      marks,
+      gaps: [...(frames?.longGaps ?? [])],
+      supported: ["chat-open", ...clientTags()],
+    });
   }
 
   /**
@@ -1028,25 +1024,22 @@ export class ChatController {
         this.#lastEventAt = Date.now();
         return;
       }
-      void this.client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            quiet_ms: quietMs,
-            live_events: this.#liveEvents,
-            live_turns: this.#liveTurns,
-            frame_waiting_ms: drawn.frameMs ?? -1,
-            sending: drawn.sending ? 1 : 0,
-            frames_run: frames ? 1 : 0,
-            store_working: drawn.working ? 1 : 0,
-            hidden: document.visibilityState === "hidden" ? 1 : 0,
-            focused: document.hasFocus() ? 1 : 0,
-            framed: window.self === window.top ? 0 : 1,
-          },
-          gaps: [],
-          supported: ["stalled", `last-${this.#lastEventKind}`, ...clientTags()],
-        })
-        .catch(() => undefined);
+      this.client.noteTrace({
+        marks: {
+          quiet_ms: quietMs,
+          live_events: this.#liveEvents,
+          live_turns: this.#liveTurns,
+          frame_waiting_ms: drawn.frameMs ?? -1,
+          sending: drawn.sending ? 1 : 0,
+          frames_run: frames ? 1 : 0,
+          store_working: drawn.working ? 1 : 0,
+          hidden: document.visibilityState === "hidden" ? 1 : 0,
+          focused: document.hasFocus() ? 1 : 0,
+          framed: window.self === window.top ? 0 : 1,
+        },
+        gaps: [],
+        supported: ["stalled", `last-${this.#lastEventKind}`, ...clientTags()],
+      });
       this.store.setState(state, this.store.activityMark);
       this.#refreshWindow("stalled");
       this.#lastEventAt = Date.now();
@@ -1246,19 +1239,16 @@ export class ChatController {
    */
   async stop(): Promise<readonly QueuedMessage[]> {
     if (this.#threadId === null) return [];
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: {
-          since_send_ms: this.#sentAt === 0 ? -1 : Date.now() - this.#sentAt,
-          focused: document.hasFocus() ? 1 : 0,
-          hidden: document.visibilityState === "hidden" ? 1 : 0,
-          framed: window.self === window.top ? 0 : 1,
-        },
-        gaps: [],
-        supported: ["stop", ...clientTags()],
-      })
-      .catch(() => undefined);
+    this.client.noteTrace({
+      marks: {
+        since_send_ms: this.#sentAt === 0 ? -1 : Date.now() - this.#sentAt,
+        focused: document.hasFocus() ? 1 : 0,
+        hidden: document.visibilityState === "hidden" ? 1 : 0,
+        framed: window.self === window.top ? 0 : 1,
+      },
+      gaps: [],
+      supported: ["stop", ...clientTags()],
+    });
     embed?.letGo(this);
     const restored = await this.#request("abort_and_restore_queue", {});
     return [...restored.steering, ...restored.followUp];
@@ -1988,7 +1978,7 @@ export class ChatController {
     // A failed read is not kept: the next open asks again.
     read.catch(() => this.#wholeEntries.delete(entryId));
     this.#wholeEntries.set(entryId, read);
-    return read;
+    return timedWait(this.client, "chat: an opened step", read, "chat");
   }
 
   /** A saved `!` run's whole output, read again from the file for one whose output the window brought cut. */
@@ -2172,7 +2162,6 @@ export class ChatController {
   }
 
   #onEvent(payload: ChatSessionEvent): void {
-    noteDoing("chat-update");
     if (!this.#live) {
       this.#replayEvents += 1;
       this.#replayBytes += JSON.stringify(payload).length;
@@ -2287,18 +2276,15 @@ export class ChatController {
     }
     const added = this.store.getSnapshot().entries.length - before;
     if (added <= 0 || this.#disposed) return;
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: {
-          added,
-          since_open_ms:
-            this.#openStartedAt === null ? -1 : Math.round(performance.now() - this.#openStartedAt),
-        },
-        gaps: [],
-        supported: ["open-catchup", ...clientTags()],
-      })
-      .catch(() => undefined);
+    this.client.noteTrace({
+      marks: {
+        added,
+        since_open_ms:
+          this.#openStartedAt === null ? -1 : Math.round(performance.now() - this.#openStartedAt),
+      },
+      gaps: [],
+      supported: ["open-catchup", ...clientTags()],
+    });
   }
 
   async #reloadWindow(cause = "open"): Promise<void> {

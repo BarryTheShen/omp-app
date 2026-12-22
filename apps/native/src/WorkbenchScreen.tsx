@@ -60,7 +60,9 @@ import {
   tagsInUse,
   titleOf,
 } from "../../ui/src/panels/workbench/words";
+import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
@@ -98,6 +100,8 @@ export function WorkbenchScreen({
   onOpenChat?: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
   const { list, missing } = useWorkThreadList(client);
+  useDrawn("Workbench");
+  useWaitProbe(client, "workbench: list", list === null && !missing, "workbench");
   // This chat's Workbench: `@` in its box offers the chat's files and extensions' rows.
   const focused = useFocusedChat();
   const mentionChat = chatId !== null && focused?.threadId === chatId ? focused : null;

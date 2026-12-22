@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
-import { AppPort, ChatSessionPort, SessionFileStore, type ThreadId } from "@omp-app/contracts";
+import { ChatSessionPort, SessionFileStore, type ThreadId } from "@omp-app/contracts";
 import { files } from "./fakeFiles";
 
 const { chatCache, forgetLoadedChatCache, KEPT_BYTES } = await import("../src/chatCache");
@@ -63,6 +63,8 @@ function fakeServer(count: number) {
     hasCapability: (key: string) => key === "host.window-since",
     onConnectionState: () => () => {},
     onResync: () => () => {},
+    noteEvent: () => undefined,
+    noteTrace: () => undefined,
     port: (port: unknown) => {
       if (port === SessionFileStore)
         return {
@@ -70,7 +72,6 @@ function fakeServer(count: number) {
           listContinuing: async () => ({ chats: [] }),
           listUsagePauses: async () => ({ chats: [] }),
         };
-      if (port === AppPort) return { reportClientTrace: async () => ({}) };
       if (port === ChatSessionPort)
         return {
           open: async () => ({ threadId: CHAT, sessionFile: "/chats/1.jsonl" }),

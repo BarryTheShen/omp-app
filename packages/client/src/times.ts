@@ -1,15 +1,16 @@
 /**
- * A device's side of the slow-load and lost-send alarm: each call's time from its frame going out to its answer, by
- * kind, and each send's time until it showed, collected and handed to the server (`A0.app.reportTimes`) once a minute,
- * or within a second of a call or send past the alarm's line, so a bad moment is told while it lasts. The server
- * decides what is an alert. A server that refuses the report (one from before it) is not asked again.
+ * What a device tells the server of its own use, once a minute, or as the app leaves the front: each call's time from its
+ * frame going out to its answer, by kind, and each send's time until it showed (`A0.app.reportTimes`); and what the
+ * person noticed or could have, with what the app did around it, how long they used the app, and its traces
+ * (`A0.app.reportEvents`). One request each, not one for every slow call: on a bad link the reports themselves were the
+ * app's most frequent request (Dec 22). The server decides what is an alert. A server that refuses a report (one from
+ * before it) is not asked again.
  */
 
-import type { DeviceEvent } from "@omp-app/contracts";
+import type { ClientTraceReport, DeviceEvent } from "@omp-app/contracts";
 
-/** A call slower than this, or a send, is reported within a second rather than with the minute's report. */
-export const REPORT_AT_ONCE_MS = 5_000;
 const REPORT_EVERY_MS = 60_000;
+/** After a freeze or a crash: the app may not last the minute. */
 const REPORT_SOON_MS = 1_000;
 /** Kinds a report carries at most; the rest wait for the next one. */
 const MOST_KINDS = 400;
@@ -24,6 +25,9 @@ const ASLEEP_GAP_MS = 30_000;
 const MOST_SLEEPS = 8;
 /** Smoothness events a device sends a minute at most (`A0.app.reportEvents`); the rest of a bad minute is dropped. */
 const MOST_EVENTS_A_MINUTE = 60;
+/** Recorded steps one report carries, about 30 KB: a worse minute's later moments go without theirs. */
+const MOST_STEPS_A_REPORT = 400;
+const MOST_TRACES_A_REPORT = 60;
 
 export interface TimesReportBody {
   readonly device: string;
@@ -36,10 +40,21 @@ export interface TimesReportBody {
   readonly sends: readonly { readonly kind: string; readonly ms: number | null }[];
 }
 
-/** What `A0.app.reportEvents` carries: the device and its smoothness events (`DeviceEvent`). */
+/** What `A0.app.reportEvents` carries (`EventsReport`); an older server takes only the device and its events. */
 export interface EventsReportBody {
   readonly device: string;
   readonly events: readonly DeviceEvent[];
+  readonly app?: string;
+  readonly useMs?: number;
+  readonly traces?: readonly ClientTraceReport[];
+}
+
+export interface EventsReporter {
+  /** The app's version and update, told with each report. */
+  readonly app?: string;
+  readonly send: (report: EventsReportBody) => Promise<unknown>;
+  /** Whether the server takes recordings, use time and traces (`host.moments`): asked once the link is open. */
+  readonly takesMoments: () => Promise<boolean>;
 }
 
 export interface TimesTimers {
@@ -60,8 +75,13 @@ export class CallTimes {
   #lastTick: number;
   /** The gaps the device slept through, `[from, until]`, newest last. */
   #sleeps: [number, number][] = [];
-  readonly #sendEvents: ((report: EventsReportBody) => Promise<unknown>) | undefined;
+  readonly #reporter: EventsReporter | undefined;
   #events: DeviceEvent[] = [];
+  #steps = 0;
+  #traces: ClientTraceReport[] = [];
+  #useMs = 0;
+  /** When the app left the front; undefined while it is there. */
+  #awaySince: number | undefined;
   #eventsRefused = false;
   #eventsMinute = 0;
   #eventsThisMinute = 0;
@@ -71,13 +91,13 @@ export class CallTimes {
     send: (report: TimesReportBody) => Promise<unknown>,
     timers: TimesTimers,
     now: () => number = Date.now,
-    sendEvents?: (report: EventsReportBody) => Promise<unknown>,
+    reporter?: EventsReporter,
   ) {
     this.#device = device;
     this.#send = send;
     this.#timers = timers;
     this.#now = now;
-    this.#sendEvents = sendEvents;
+    this.#reporter = reporter;
     this.#lastTick = now();
     this.#tick();
   }
@@ -97,11 +117,39 @@ export class CallTimes {
     this.#lastTick = now;
   }
 
-  /** Whether the device slept at some moment of the last `ms` (a call that ended now and took that long). */
+  /** Whether the device slept, or the app was away, at some moment of the last `ms` (a call that took that long). */
   sleptWithin(ms: number): boolean {
     this.#noteSleep();
     const start = this.#now() - ms;
-    return this.#sleeps.some(([, until]) => until > start);
+    return this.#awaySince !== undefined || this.#sleeps.some(([, until]) => until > start);
+  }
+
+  /** The app left the front (what is kept goes at once: it may be ended there without a word) or came back to it. */
+  inFront(inFront: boolean): void {
+    if (inFront) {
+      if (this.#awaySince === undefined) return;
+      this.#sleeps.push([this.#awaySince, this.#now()]);
+      if (this.#sleeps.length > MOST_SLEEPS) this.#sleeps.shift();
+      this.#awaySince = undefined;
+      return;
+    }
+    this.#awaySince ??= this.#now();
+    if (this.#timer !== undefined) this.#timers.clearTimeout(this.#timer);
+    this.#flush();
+  }
+
+  /** The person used the app for `ms` more. */
+  used(ms: number): void {
+    if (this.#reporter === undefined || this.#eventsRefused) return;
+    this.#useMs += ms;
+    this.#schedule(REPORT_EVERY_MS);
+  }
+
+  /** A trace for the server's log, sent with the minute's report; past 60 a report, dropped. */
+  trace(report: ClientTraceReport): void {
+    if (this.#traces.length >= MOST_TRACES_A_REPORT) return;
+    this.#traces.push(report);
+    this.#schedule(REPORT_EVERY_MS);
   }
 
   call(kind: string, ms: number): void {
@@ -113,15 +161,16 @@ export class CallTimes {
       kept.totalMs += ms;
       kept.maxMs = Math.max(kept.maxMs, ms);
     }
-    this.#schedule(ms > REPORT_AT_ONCE_MS ? REPORT_SOON_MS : REPORT_EVERY_MS);
+    this.#schedule(REPORT_EVERY_MS);
   }
 
   /**
-   * A smoothness event the device saw (a lag spike, freeze, scroll, run of typing, rage or dead click, crash), sent with
-   * the minute's report, a freeze within a second. One that spanned a sleep is no event; past 60 in a minute, dropped.
+   * A smoothness event the device saw (a lag spike, freeze, scroll, run of typing, rage or dead click, crash, something
+   * that moved by itself), sent with the minute's report, a freeze within a second. One that spanned a sleep is no
+   * event; past 60 in a minute, dropped.
    */
   event(event: DeviceEvent): void {
-    if (this.#sendEvents === undefined || this.#eventsRefused) return;
+    if (this.#reporter === undefined || this.#eventsRefused) return;
     if (
       event.ms !== undefined &&
       (event.type === "hitch" || event.type === "freeze" || event.type === "wait") &&
@@ -135,7 +184,14 @@ export class CallTimes {
     }
     if (this.#eventsThisMinute >= MOST_EVENTS_A_MINUTE) return;
     this.#eventsThisMinute += 1;
-    this.#events.push(event);
+    const steps = event.steps?.length ?? 0;
+    if (this.#steps + steps > MOST_STEPS_A_REPORT) {
+      const { steps: _, ...told } = event;
+      this.#events.push(told);
+    } else {
+      this.#steps += steps;
+      this.#events.push(event);
+    }
     this.#schedule(
       event.type === "freeze" || event.type === "crash" ? REPORT_SOON_MS : REPORT_EVERY_MS,
     );
@@ -145,7 +201,7 @@ export class CallTimes {
   send(kind: string, ms: number | null): void {
     if (this.#refused || (ms !== null && this.sleptWithin(ms))) return;
     this.#sends.push({ kind, ms });
-    this.#schedule(REPORT_SOON_MS);
+    this.#schedule(REPORT_EVERY_MS);
   }
 
   #schedule(inMs: number): void {
@@ -156,13 +212,40 @@ export class CallTimes {
     this.#timer = this.#timers.setTimeout(() => this.#flush(), inMs);
   }
 
+  /** What the person noticed and did, in one request; to a server from before the recordings, its events alone. */
+  async #tell(
+    reporter: EventsReporter,
+    events: readonly DeviceEvent[],
+    traces: readonly ClientTraceReport[],
+    useMs: number,
+  ): Promise<void> {
+    const device = this.#device;
+    if (await reporter.takesMoments()) {
+      await reporter.send({
+        device,
+        events,
+        ...(reporter.app === undefined ? {} : { app: reporter.app }),
+        useMs,
+        ...(traces.length === 0 ? {} : { traces }),
+      });
+      return;
+    }
+    const plain = events.flatMap(plainEvent);
+    if (plain.length > 0) await reporter.send({ device, events: plain });
+  }
+
   #flush(): void {
     this.#timer = undefined;
     this.#due = Number.POSITIVE_INFINITY;
     const events = this.#events.slice(0, MOST_EVENTS_A_MINUTE);
     this.#events = this.#events.slice(MOST_EVENTS_A_MINUTE);
-    if (events.length > 0 && this.#sendEvents !== undefined)
-      this.#sendEvents({ device: this.#device, events }).catch((failure: unknown) => {
+    const traces = this.#traces;
+    const useMs = Math.round(this.#useMs);
+    this.#traces = [];
+    this.#useMs = 0;
+    this.#steps = 0;
+    if (this.#reporter !== undefined && (events.length > 0 || traces.length > 0 || useMs > 0))
+      this.#tell(this.#reporter, events, traces, useMs).catch((failure: unknown) => {
         // An older server has no such method: events stop; the call and send times go on.
         if (isUnknownMethod(failure)) {
           this.#eventsRefused = true;
@@ -201,6 +284,12 @@ export class CallTimes {
     if (this.#calls.size > 0 || this.#sends.length > 0 || this.#events.length > 0)
       this.#schedule(REPORT_EVERY_MS);
   }
+}
+
+/** An event as a server from before the recordings takes it: none for a kind it does not know. */
+function plainEvent(event: DeviceEvent): DeviceEvent[] {
+  const { at: _at, chat: _chat, px: _px, steps: _steps, ...plain } = event;
+  return plain.type === "jump" ? [] : [plain];
 }
 
 function isUnknownMethod(failure: unknown): boolean {

@@ -1,25 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import type { DeviceEvent } from "@omp-app/contracts";
-import { noteDoing, Smoothness } from "./smoothness";
+import { Smoothness } from "./smoothness";
 
 function watch() {
   const told: DeviceEvent[] = [];
-  return { smooth: new Smoothness((event) => told.push(event)), told };
+  const from: number[] = [];
+  const smooth = new Smoothness((event, began) => {
+    told.push(event);
+    from.push(began);
+  });
+  return { smooth, told, from };
 }
 
 describe("a page's smoothness", () => {
-  test("a tick 200 ms late is a spike naming what was going on; 2 s, a freeze with the script that held it", () => {
-    const { smooth, told } = watch();
-    noteDoing("chat-update", 10_000);
-    noteDoing("scroll", 10_100);
-    noteDoing("scroll", 10_150);
+  test("a tick 200 ms late is a spike from the tick before; 2 s, a freeze with the script that held it", () => {
+    const { smooth, told, from } = watch();
     smooth.tick(10_300, 120);
     smooth.tick(10_640, 340);
     smooth.tick(50_000, 2_500, "event-listener · onScroll · index.js");
     expect(told).toEqual([
-      { type: "hitch", ms: 340, doing: { scroll: 2, "chat-update": 1 } },
+      { type: "hitch", ms: 340 },
       { type: "freeze", ms: 2_500, where: "event-listener · onScroll · index.js" },
     ]);
+    expect(from).toEqual([10_300, 47_500]);
   });
 
   test("a scroll's frames: the longest gap and how many came over 33 ms; told when the scroll has ended", () => {

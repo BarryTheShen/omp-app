@@ -4,6 +4,7 @@ import { CallTimes, type EventsReportBody, type TimesReportBody } from "./times"
 function setup(
   answer: () => Promise<unknown> = () => Promise.resolve(null),
   answerEvents: () => Promise<unknown> = () => Promise.resolve(null),
+  takesMoments = true,
 ) {
   let now = 0;
   const timers: { at: number; run: () => void; id: number }[] = [];
@@ -28,9 +29,13 @@ function setup(
       },
     },
     () => now,
-    (report) => {
-      sentEvents.push(report);
-      return answerEvents();
+    {
+      app: "2258+e3a9fbf2",
+      send: (report) => {
+        sentEvents.push(report);
+        return answerEvents();
+      },
+      takesMoments: () => Promise.resolve(takesMoments),
     },
   );
   // Time passing as it does on a running device: each timer at its own moment, in order.
@@ -44,8 +49,7 @@ function setup(
       due.run();
     }
     now = until;
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let turn = 0; turn < 5; turn++) await Promise.resolve();
   };
   // A device asleep: its clock goes on, its timers do not run until it wakes.
   const sleep = (ms: number) => {
@@ -91,10 +95,93 @@ describe("a device's smoothness events", () => {
     await pass(1_000);
     expect(sentEvents.length).toBe(1);
     times.event({ type: "crash", name: "again" });
+    times.used(1_000);
     times.call("A0.threads.list", 7_000);
     await pass(60_000);
     expect(sentEvents.length).toBe(1);
     expect(sent.flatMap((one) => one.calls.map((call) => call.maxMs))).toEqual([6_000, 7_000]);
+  });
+});
+
+describe("what a device tells of its use", () => {
+  const wait = (steps: number) => ({
+    type: "wait" as const,
+    name: "chat: older messages",
+    ms: 3_000,
+    at: 1,
+    chat: "01a1",
+    steps: Array.from({ length: steps }, (_, at) => ({ at, what: "tap" })),
+  });
+
+  test("goes in one request a minute: moments with their recording, use time, the app's version, traces", async () => {
+    const { times, sentEvents, pass } = setup();
+    const trace = { marks: { live_ms: 900 }, gaps: [], supported: ["chat-open", "native"] };
+    for (let second = 0; second < 30; second++) {
+      times.used(1_000);
+      await pass(1_000);
+    }
+    times.trace(trace);
+    times.event(wait(2));
+    await pass(30_000);
+    expect(sentEvents).toEqual([
+      {
+        device: "browser-gecko",
+        app: "2258+e3a9fbf2",
+        useMs: 30_000,
+        events: [wait(2)],
+        traces: [trace],
+      },
+    ]);
+    // Nothing used, nothing noticed: no request.
+    await pass(300_000);
+    expect(sentEvents.length).toBe(1);
+  });
+
+  test("goes at once as the app leaves the front; a wait that spans the time away is none", async () => {
+    const { times, sent, sentEvents, pass } = setup();
+    times.used(5_000);
+    times.call("A0.threads.list", 400);
+    times.inFront(false);
+    await pass(0);
+    expect(sentEvents.map((one) => one.useMs)).toEqual([5_000]);
+    expect(sent.length).toBe(1);
+    await pass(8_000);
+    times.inFront(true);
+    // Shorter than the sleeps the clock shows by itself: the app says when it was away.
+    times.event({ type: "wait", name: "jobs: list", ms: 9_000 });
+    times.call("A0.threads.list", 9_000);
+    await pass(2_000);
+    times.event({ type: "wait", name: "jobs: list", ms: 1_500 });
+    await pass(60_000);
+    expect(sentEvents.slice(1).flatMap((one) => one.events.map((event) => event.ms))).toEqual([
+      1_500,
+    ]);
+    expect(sent.length).toBe(1);
+  });
+
+  test("a very bad minute's later moments go without their recording, which would fill the link", async () => {
+    const { times, sentEvents, pass } = setup();
+    for (let n = 0; n < 12; n++) times.event(wait(40));
+    await pass(60_000);
+    const steps = sentEvents.flatMap((one) => one.events.map((event) => event.steps?.length));
+    expect(steps).toEqual([...Array(10).fill(40), undefined, undefined]);
+  });
+
+  test("a server from before the recordings gets its events as it knows them, and nothing it would refuse", async () => {
+    const { times, sentEvents, pass } = setup(undefined, undefined, false);
+    times.used(60_000);
+    times.event(wait(3));
+    times.event({ type: "jump", name: "the text", px: 300 });
+    await pass(60_000);
+    expect(sentEvents).toEqual([
+      {
+        device: "browser-gecko",
+        events: [{ type: "wait", name: "chat: older messages", ms: 3_000 }],
+      },
+    ]);
+    times.used(60_000);
+    await pass(60_000);
+    expect(sentEvents.length).toBe(1);
   });
 });
 
@@ -133,18 +220,21 @@ describe("a device's call and send times", () => {
     ]);
   });
 
-  test("a call over 5 s, or a send, is reported within a second", async () => {
+  test("slow calls and lost sends wait for the minute's report too: one request, not one each", async () => {
     const { times, sent, pass } = setup();
     times.call("A0.threads.list", 100);
     times.call("A1.sessionFileStore.readEntryWindow", 19_853);
+    await pass(10_000);
+    times.send("chat message", null);
+    await pass(49_000);
+    expect(sent).toEqual([]);
     await pass(1_000);
+    expect(sent.length).toBe(1);
     expect(sent[0]?.calls.map((one) => one.kind)).toEqual([
       "A0.threads.list",
       "A1.sessionFileStore.readEntryWindow",
     ]);
-    times.send("chat message", null);
-    await pass(1_000);
-    expect(sent[1]?.sends).toEqual([{ kind: "chat message", ms: null }]);
+    expect(sent[0]?.sends).toEqual([{ kind: "chat message", ms: null }]);
   });
 
   test("a server that has no such report is not asked again", async () => {
@@ -154,7 +244,7 @@ describe("a device's call and send times", () => {
       }),
     );
     times.send("chat message", 12_000);
-    await pass(1_000);
+    await pass(60_000);
     times.send("chat message", 13_000);
     times.call("A0.threads.list", 9_000);
     await pass(120_000);

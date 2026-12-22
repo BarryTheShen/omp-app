@@ -8,10 +8,9 @@
  * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
  */
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
-import { type AppClient, type AppClientSubscription, noteDoing } from "@omp-app/client";
+import { type AppClient, type AppClientSubscription, notePlace, noteStep } from "@omp-app/client";
 import {
   AppFailure,
-  AppPort,
   type ChatSessionClient,
   type ChatSessionEvent,
   ChatSessionPort,
@@ -75,6 +74,7 @@ import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
 import { timedSend } from "../../ui/src/perf/sends";
+import { timedWait } from "../../ui/src/perf/waits";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
 import type { ChatCache } from "./chatCache";
@@ -311,7 +311,8 @@ export class NativeChat {
   }
 
   async #open(): Promise<void> {
-    noteDoing("chat-open");
+    noteStep("opens chat");
+    notePlace({ chat: this.target.kind === "existing" ? this.target.threadId : null });
     if (this.#opens++ > 0) this.#openedAt = performance.now();
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
@@ -337,6 +338,7 @@ export class NativeChat {
     const opened = await opening;
     this.#viewHeld = true;
     this.#threadId = opened.threadId;
+    notePlace({ chat: opened.threadId });
     if (this.target.kind === "new") this.draft.keepFor(opened.threadId);
     this.#mark("open_ms");
     if (this.#disposed) return this.#release();
@@ -808,24 +810,21 @@ export class NativeChat {
       this.store.setOlderLoad("idle");
       // How long the spinner above showed, split into the read and the store taking the window in (an `older-load`
       // line in the server's log): a slow load on the phone said nothing of where its time went (2026-12-02).
-      void this.client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            read_ms: Math.round(read - asked),
-            stored_ms: Math.round(performance.now() - read),
-            entries: window.entries.length,
-            // How much came over the wire, to tell a slow network from a slow server: the server reads an older window
-            // of a 1.15 GB chat in about 0.1 s, the phone took 5 s just after the app resumed (2026-12-02).
-            kb: Math.round(bytes / 1024),
-            budget_kb: Math.round(byteBudget / 1024),
-            shown: this.store.getSnapshot().entries.length,
-            link_kbps: Math.round(linkSpeed.kbPerSecond ?? -1),
-          },
-          gaps: [],
-          supported: ["older-load", "native", "react-native"],
-        })
-        .catch(() => undefined);
+      this.client.noteTrace({
+        marks: {
+          read_ms: Math.round(read - asked),
+          stored_ms: Math.round(performance.now() - read),
+          entries: window.entries.length,
+          // How much came over the wire, to tell a slow network from a slow server: the server reads an older window
+          // of a 1.15 GB chat in about 0.1 s, the phone took 5 s just after the app resumed (2026-12-02).
+          kb: Math.round(bytes / 1024),
+          budget_kb: Math.round(byteBudget / 1024),
+          shown: this.store.getSnapshot().entries.length,
+          link_kbps: Math.round(linkSpeed.kbPerSecond ?? -1),
+        },
+        gaps: [],
+        supported: ["older-load", "native", "react-native"],
+      });
       void this.#readAhead();
     } catch {
       if (!this.#disposed) this.store.setOlderLoad("failed");
@@ -896,7 +895,7 @@ export class NativeChat {
     // A failed read is not kept: the next open asks again.
     read.catch(() => this.#wholeEntries.delete(entryId));
     this.#wholeEntries.set(entryId, read);
-    return read;
+    return timedWait(this.client, "chat: an opened step", read, "chat");
   }
 
   /**
@@ -1380,19 +1379,16 @@ export class NativeChat {
    * compare from the same log.
    */
   #sendTimes(): void {
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: {
-          ...this.#marks,
-          new_chat: this.target.kind === "new" ? 1 : 0,
-          entries: this.store.getSnapshot().entries.length,
-          offline_ms: Math.round(this.#openWatch?.offlineMs() ?? 0),
-        },
-        gaps: [],
-        supported: ["chat-open", "native", "react-native"],
-      })
-      .catch(() => undefined);
+    this.client.noteTrace({
+      marks: {
+        ...this.#marks,
+        new_chat: this.target.kind === "new" ? 1 : 0,
+        entries: this.store.getSnapshot().entries.length,
+        offline_ms: Math.round(this.#openWatch?.offlineMs() ?? 0),
+      },
+      gaps: [],
+      supported: ["chat-open", "native", "react-native"],
+    });
   }
 
   #chat(): ChatSessionClient {
@@ -1514,14 +1510,11 @@ export class NativeChat {
     }
     const added = this.store.getSnapshot().entries.length - before;
     if (added <= 0 || this.#disposed) return;
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: { added, since_open_ms: Math.round(performance.now() - this.#openedAt) },
-        gaps: [],
-        supported: ["open-catchup", "native", "react-native"],
-      })
-      .catch(() => undefined);
+    this.client.noteTrace({
+      marks: { added, since_open_ms: Math.round(performance.now() - this.#openedAt) },
+      gaps: [],
+      supported: ["open-catchup", "native", "react-native"],
+    });
   }
 
   async #readWindow(cause = "open"): Promise<void> {
@@ -1611,14 +1604,10 @@ export class NativeChat {
 
   /** One trace line in the server's log (`supported` names it, `marks` its numbers). */
   #trace(supported: readonly string[], marks: Record<string, number>): void {
-    void this.client
-      .port(AppPort)
-      .reportClientTrace({ marks, gaps: [], supported: [...supported, "native", "react-native"] })
-      .catch(() => undefined);
+    this.client.noteTrace({ marks, gaps: [], supported: [...supported, "native", "react-native"] });
   }
 
   #onEvent(payload: ChatSessionEvent): void {
-    noteDoing("chat-update");
     if (payload.kind === "moved") {
       this.#threadId = payload.threadId;
       this.draft.keepFor(payload.threadId);

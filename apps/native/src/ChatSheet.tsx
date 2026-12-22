@@ -24,6 +24,7 @@ import {
 import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
@@ -170,6 +171,7 @@ function ModelPicker({
   const [problem, setProblem] = useState<string | null>(null);
   const [words, setWords] = useState("");
   const [showHidden, setShowHidden] = useState(false);
+  useWaitProbe(chat.client, "models: list", menu === null && problem === null, "models");
   const store = modelPreferencesFor(chat.client);
   const preferences = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const saved = preferences.kind === "ready" ? preferences.preferences : null;

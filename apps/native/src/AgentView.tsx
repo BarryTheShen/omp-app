@@ -16,7 +16,6 @@ import {
   workingInGroup,
 } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
-import { useWaitProbe } from "../../ui/src/perf/waits";
 import { fmtCost, fmtDuration, fmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import type { NativeChat } from "./chat";
@@ -44,12 +43,6 @@ export function AgentView({
   const running = isRunning(agent);
   const log = useAgentLog(chat.client, agent.sessionFile, running);
   const { entries, error, hasOlder, olderLoad } = log;
-  useWaitProbe(
-    chat.client,
-    "agent: what it did",
-    agent.sessionFile !== undefined && !log.loaded && error === null,
-    "agents",
-  );
   const groupKeys = useRef(new Map<string, string>()).current;
   const snapshot = useMemo(
     () => transcriptOnly(entries, running, { hasOlder, olderLoad }),

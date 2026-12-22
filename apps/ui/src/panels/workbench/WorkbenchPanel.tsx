@@ -70,7 +70,9 @@ import { withRestored } from "../../chat/restored";
 import { postOnce } from "../../chat/sendOnce";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
+import { useDrawn } from "../../perf/drawn";
 import { timedSend } from "../../perf/sends";
+import { useWaitProbe } from "../../perf/waits";
 import { usePhone } from "../../phone";
 import { PlanCard } from "../../plan/PlanCard";
 import { useOmpQuestions, usePlan } from "../../questions/waiting";
@@ -290,6 +292,8 @@ export function WorkbenchPanel({
         list !== null &&
         !list.threads.some((thread) => thread.id === view.id)),
   );
+  useDrawn("Workbench");
+  useWaitProbe(client, "workbench: list", list === null && !missing && here !== null, "workbench");
   // What stops this chat until you answer (omp's questions, a plan to approve): at the top of its Workbench.
   const plan = usePlan(chat);
   const omp = useOmpQuestions(chat);
@@ -964,6 +968,7 @@ export function ThreadView({
   readonly focusReply?: boolean;
 }): ReactNode {
   const read = useWorkThread(client, id);
+  useWaitProbe(client, "workbench: a thread", read === null, "workbench");
   // Its parent and its sub-threads, from the list every part of the page shares.
   const all = useWorkThreadList(client).list?.threads ?? [];
   const [reply, setReply] = useKeptText(client, `reply:${id}`);
@@ -1594,6 +1599,12 @@ function EntryImages({
   const open = use(OpenImageContext) ?? openImage;
   const [shown, setShown] = useState<Readonly<Record<string, string>>>({});
   const [missing, setMissing] = useState<readonly string[]>([]);
+  useWaitProbe(
+    client,
+    "workbench: a picture",
+    images.some((image) => shown[image.name] === undefined && !missing.includes(image.name)),
+    "workbench",
+  );
   useEffect(() => {
     let live = true;
     for (const image of images) {

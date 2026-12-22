@@ -80,6 +80,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.window-details-cut",
   /** A chat's window read with `light` brings each tool step as its closed line shows it (`SessionEntryWindowArgs.light`). */
   "host.window-light",
+  /** `A0.app.reportEvents` takes a moment's recording, how long the app was used, and the app's traces (`EventsReport`). */
+  "host.moments",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

@@ -1,6 +1,5 @@
 import type { AppClient } from "@omp-app/client";
 import {
-  AppPort,
   MAX_FILE_CHUNK_BYTES,
   type SpeechRecording,
   type SpeechSettingsRead,
@@ -197,15 +196,12 @@ export class NativeVoice {
     const spread = levelSpread(Array.from({ length: LEVEL_FLOOR + 1 }, (_, db) => this.#levels[db] ?? 0));
     this.#levels = [];
     if (spread !== null)
-      void this.#client
-        .port(AppPort)
-        .reportClientTrace({
-          // Below full scale, as a trace's marks are never negative: 38 is -38 dB.
-          marks: { p50_below_db: -spread.p50, p90_below_db: -spread.p90, blocks: spread.blocks },
-          gaps: [],
-          supported: ["voice-level", "native"],
-        })
-        .catch(() => undefined);
+      this.#client.noteTrace({
+        // Below full scale, as a trace's marks are never negative: 38 is -38 dB.
+        marks: { p50_below_db: -spread.p50, p90_below_db: -spread.p90, blocks: spread.blocks },
+        gaps: [],
+        supported: ["voice-level", "native"],
+      });
   }
   async #openMic(): Promise<void> {
     const stream = this.#stream;

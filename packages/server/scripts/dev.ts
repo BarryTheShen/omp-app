@@ -87,6 +87,7 @@ import { SpeechRecordings, SpeechSettingsStore } from "../src/modules/A1/speech-
 import { createUrlCatalog, type UrlCatalogResourceInput } from "../src/modules/A1/url-catalog";
 import { createUsageLimitStore, UsageReadings, UsageShares } from "../src/modules/A1/usage-limits";
 import { createWorkspaceFiles } from "../src/modules/A1/workspace-files";
+import { Moments, momentsReport } from "../src/moments";
 import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
 import {
@@ -546,6 +547,11 @@ export async function createCompositionServer(
     options.logger === undefined
       ? undefined
       : new NetLog({ dir: join(dirname(logger.path), "netlog") });
+  // What the person could notice in their apps, with what each app did around it and whose it was, beside the network log.
+  const moments =
+    options.logger === undefined
+      ? undefined
+      : new Moments({ dir: join(dirname(logger.path), "moments") });
   // The slow-load and lost-send alarm over what devices and the server time: every alert goes to the log; the main chat
   // gets one report of what is new every hour, none when nothing is.
   const alertReport = new AlertReport();
@@ -557,11 +563,14 @@ export async function createCompositionServer(
     timed: (device, open) => alertReport.opened(device, open),
   });
   const alertReportTimer = setInterval(() => {
-    const words = alertReport.take(REPORT_EVERY_MS);
+    const words = [
+      ...(moments === undefined ? [] : [momentsReport(moments.take())]),
+      alertReport.take(REPORT_EVERY_MS),
+    ].filter((each) => each !== null);
     const main = workThreadStore.mainChat();
-    if (words === null || main === null) return;
+    if (words.length === 0 || main === null) return;
     void threadRelay
-      .tell(main, withAppNotice("slow", words))
+      .tell(main, withAppNotice("slow", words.join("\n")))
       .catch((error: unknown) => logger?.warn("alert.not_told", { error: String(error) }));
   }, REPORT_EVERY_MS);
   alertReportTimer.unref?.();
@@ -584,6 +593,7 @@ export async function createCompositionServer(
     newChatsReady,
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
+    ...(moments === undefined ? {} : { moments }),
     usageResumeFile: join(appDataDir, "usage-resume.json"),
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {

@@ -1,6 +1,5 @@
 import type { AppClient } from "@omp-app/client";
 import {
-  AppPort,
   type ThreadId,
   type WorkThreadEntry,
   type WorkThreadId,
@@ -608,18 +607,15 @@ export function traceWorkbench(
       if (ended) return;
       ended = true;
       const stats = frames.stop();
-      void client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            ...marks,
-            total_ms: Math.round(performance.now() - started),
-            ...frameMarks(stats),
-          },
-          gaps: stats.longGaps.slice(0, 200),
-          supported: [step, ...clientTags()],
-        })
-        .catch(() => undefined);
+      client.noteTrace({
+        marks: {
+          ...marks,
+          total_ms: Math.round(performance.now() - started),
+          ...frameMarks(stats),
+        },
+        gaps: stats.longGaps.slice(0, 200),
+        supported: [step, ...clientTags()],
+      });
     },
     cancel: () => {
       if (ended) return;

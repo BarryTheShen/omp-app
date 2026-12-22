@@ -93,12 +93,42 @@ export const TimesReport = z
   .strict();
 export type TimesReport = z.infer<typeof TimesReport>;
 
+/** The steps one moment's recording carries at most. */
+export const MOST_MOMENT_STEPS = 48;
+
+/**
+ * One thing an app did around a moment its person could notice, from the recording it keeps of its last minute (the
+ * owner, Dec 22: "it should have logs, what happened during those lag spikes … Simply telling u that its slow doesn't do
+ * much"). Names, times and sizes only: never anything typed or shown.
+ */
+export const MomentStep = z
+  .object({
+    /** When it began, in ms from the moment's start: negative before it. */
+    at: z.int(),
+    /** `answer A0.threads.list`, `news A0.chatSession.event:message_update`, `drew chat`, `tap`, `ping`. */
+    what: z.string().min(1).max(120),
+    /** How long it held the app: nothing was drawn or answered meanwhile. */
+    ms: z.int().nonnegative().optional(),
+    /** How long it was waited for: an answer since its call, a ping since it went out. */
+    took: z.int().nonnegative().optional(),
+    /** How much text came, in KB. */
+    kb: z.number().nonnegative().optional(),
+    /** How many rows or entries it handled. */
+    n: z.int().nonnegative().optional(),
+    /** How often it ran, when that was several times in a row. */
+    times: z.int().positive().optional(),
+    /** An answer's call: the server knows how long it worked on it. */
+    call: z.string().max(40).optional(),
+  })
+  .strict();
+export type MomentStep = z.infer<typeof MomentStep>;
+
 /**
  * What a device saw of its own smoothness (the owner, Dec 20: "as much probes as possible, with cause … for all
  * platforms"): a lag spike (`hitch`, the window held `ms`) or a freeze (2 s or more, with `where` it was stuck), a
- * scroll's frames, a run of typing (key to frame), a rage or dead click on a control (`name`), a crash. `doing` names
- * what was going on meanwhile (`scroll`, `typing`, `chat-update`, …) and how often. Names, counts and times only: never
- * anything typed or shown.
+ * scroll's frames, a run of typing (key to frame), a rage or dead click on a control (`name`), a crash, something that
+ * moved by itself (`jump`, `px` far). `doing` names what was going on meanwhile (`scroll`, `typing`, `chat-update`, …)
+ * and how often, from an app that keeps no recording. Names, counts and times only: never anything typed or shown.
  */
 export const DeviceEvent = z
   .object({
@@ -115,6 +145,7 @@ export const DeviceEvent = z
       "dead-click",
       "crash",
       "wait",
+      "jump",
     ]),
     ms: z.number().finite().nonnegative().optional(),
     doing: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/), z.int().nonnegative()).optional(),
@@ -127,15 +158,71 @@ export const DeviceEvent = z
     name: z.string().max(120).optional(),
     /** The screen it happened on (`chat`, `workbench`, `settings`, …). */
     screen: z.string().max(40).optional(),
+    /** How far it moved (`jump`). */
+    px: z.int().nonnegative().optional(),
+    /** When it began, by the device's clock (ms since 1970). */
+    at: z.number().finite().nonnegative().optional(),
+    /** The chat it happened in. */
+    chat: z.string().max(64).optional(),
+    /** What the app did from a few seconds before it began to its end. */
+    steps: z.array(MomentStep).max(MOST_MOMENT_STEPS).optional(),
   })
   .strict();
 export type DeviceEvent = z.infer<typeof DeviceEvent>;
+
+/** The lines past which a person notices, the same on every platform. */
+export const NOTICED = {
+  /** The app held this long is a lag spike; this long, a freeze. */
+  hitchMs: 200,
+  freezeMs: 2_000,
+  /** A scroll with a gap between frames longer than this, or more than this share of its frames late, is rough. */
+  scrollGapMs: 100,
+  scrollSlowShare: 0.25,
+  /** Typing whose slowest key took longer than this to show is slow. */
+  typingMs: 150,
+  /** Something waited for longer than this (the owner's "under a second") is slow. */
+  waitMs: 1_000,
+} as const;
+
+/** Whether an event is past its line, so a person could have noticed it: a device sends those with their recording. */
+export function pastLine(event: DeviceEvent): boolean {
+  switch (event.type) {
+    case "hitch":
+      return (event.ms ?? 0) >= NOTICED.hitchMs;
+    case "wait":
+      return (event.ms ?? 0) > NOTICED.waitMs;
+    case "typing":
+      return (event.worstMs ?? 0) > NOTICED.typingMs;
+    case "scroll": {
+      const frames = event.frames ?? 0;
+      return (
+        frames > 0 &&
+        ((event.worstMs ?? 0) > NOTICED.scrollGapMs ||
+          (event.slowFrames ?? 0) / frames > NOTICED.scrollSlowShare)
+      );
+    }
+    default:
+      return true;
+  }
+}
+
+/**
+ * Answered with nothing, to anyone who can reach the app: a device times it beside its own link, to tell a slow network
+ * from an app in its own way (the owner, Dec 22: "see if its server design issue or just pure network issue").
+ */
+export const PING_PATH = "/ping";
 
 /** A device's smoothness events since its last report (at most 60 a minute); `device` as in `TimesReport`. */
 export const EventsReport = z
   .object({
     device: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
     events: z.array(DeviceEvent).max(60),
+    /** The app's version, and its update's: whether a change helped shows by it. */
+    app: z.string().max(80).optional(),
+    /** How long the person used the app since its last report: in front, on a computer with input in the last 2 minutes. */
+    useMs: z.int().nonnegative().optional(),
+    /** Traces the app kept until now: one request for all of them, not one each. */
+    traces: z.array(ClientTraceReport).max(60).optional(),
   })
   .strict();
 export type EventsReport = z.infer<typeof EventsReport>;

@@ -31,6 +31,7 @@ import {
 } from "react-native";
 import { baseName, childPath, keepBothName, parentOf } from "../../ui/src/panels/files/names";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { type PickedFile, pickFiles, sizeText } from "./attachments";
 import { Icon, type IconName } from "./chrome";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
@@ -108,6 +109,7 @@ export function FilesScreen({
     total: 0,
   });
   const [problem, setProblem] = useState<string | null>(null);
+  useWaitProbe(client, "files: a folder", entries === null && problem === null, "files");
   const download = useDownloadToShare(client, folder);
   const [showIgnored, setShowIgnored] = useState(showIgnoredNow);
   const [match, setMatch] = useState("");

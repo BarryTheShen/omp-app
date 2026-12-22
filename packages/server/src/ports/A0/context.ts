@@ -14,6 +14,7 @@ import type { AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
 import type { UsageShares } from "../../modules/A1/usage-limits/shares";
+import type { Moments } from "../../moments";
 import type { NetLog } from "../../netlog";
 import type { ExternalOmpState, OmpProcessRegistry, ProcessTimer } from "../../process";
 import type { EventReplayHub } from "../../replay";
@@ -89,6 +90,8 @@ export interface A0PortContext {
   readonly alerts?: AlertWatch;
   /** The network log (`netlog.ts`), which a device's `reportTimes` also goes to. */
   readonly netLog?: NetLog;
+  /** What the person could notice in their apps (`moments.ts`), which a device's `reportEvents` goes to. */
+  readonly moments?: Moments;
   /** Builds the debug report the browser can save; absent when the app runs without a debug log. */
   readonly debugReport?: () => Promise<{ readonly fileName: string; readonly text: string }>;
   /** Lists the models omp can use now (`omp models --json`), for the picker that opens a chat omp cannot restore. */

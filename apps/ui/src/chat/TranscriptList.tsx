@@ -1,4 +1,5 @@
 import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type { AppClient } from "@omp-app/client";
 import {
   defaultRangeExtractor,
   elementScroll,
@@ -21,8 +22,10 @@ import {
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { LiteContext } from "../lite/LiteContext";
+import { useDrawn, useRowDrawn } from "../perf/drawn";
 import { type TopState, useFollowTrace, useHoldTrace, useTopTrace } from "../perf/followTrace";
 import { noteScrollWrite } from "../perf/scrollTrace";
+import { useWaitProbe } from "../perf/waits";
 import { usePhone } from "../phone";
 import { ToolCard } from "../vendor/collab-web/components/transcript/ToolCard";
 import {
@@ -142,6 +145,9 @@ const EDGE_PX = 44;
  * the window is there by then.
  */
 const NEAR_TOP_SCREENS = 2;
+
+/** A list whose waits nobody asked to time (a subagent's log times its own). */
+const UNTIMED: Pick<AppClient, "noteEvent"> = { noteEvent: () => undefined };
 
 /** At rest on an iPhone or an iPad, the most rows read above the view drawn at once to be measured (`withRowsToMeasure`). */
 const MEASURE_AT_REST_ROWS = 24;
@@ -614,6 +620,7 @@ export function TranscriptList({
   edge = false,
   beginning = "Beginning of the chat",
   place,
+  client = UNTIMED,
 }: {
   readonly snapshot: ChatSnapshot;
   /** Reads the next older window (the chat's `loadOlder`); also Try again's. */
@@ -637,7 +644,10 @@ export function TranscriptList({
   readonly beginning?: string;
   /** The chat's id: going back to it shows the place the reader left it (`places`); none for an unsaved chat. */
   readonly place?: string | null;
+  /** Whom a wait at the top for older messages is told to. */
+  readonly client?: Pick<AppClient, "noteEvent">;
 }): ReactNode {
+  useDrawn("transcript");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // The place the reader left this chat, taken once as the list mounts.
   const [kept] = useState(() =>
@@ -941,6 +951,9 @@ export function TranscriptList({
       onNearTop();
     }
   }, [nearTop, hasOlder, waiting, olderLoad, oldestKey, onNearTop]);
+  // The reader is at the band that says older messages load: that is waited for, a read out of their sight is not.
+  const atBand = positioned && offset !== null && offset - spare.current < EDGE_PX;
+  useWaitProbe(client, "chat: older messages", atBand && olderLoad === "loading", "chat");
   // The top band sits right above the first row where the list draws it (its layout place, shifted back by a correction
   // TanStack holds), whether or not the first row is among the rows drawn now: placed anywhere else, rows were drawn
   // over it.
@@ -1218,6 +1231,7 @@ function RowView({
   readonly actions: RowActions;
   readonly host: ToolRenderHost | undefined;
 }): ReactNode {
+  useRowDrawn();
   switch (row.kind) {
     case "entry": {
       const text = userText(row.entry);

@@ -4,13 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { AppClient, ConnectionStateEvent, ResyncEvent } from "@omp-app/client";
-import {
-  AppFailure,
-  AppPort,
-  ChatSessionPort,
-  lightEntry,
-  SessionFileStore,
-} from "@omp-app/contracts";
+import { AppFailure, ChatSessionPort, lightEntry, SessionFileStore } from "@omp-app/contracts";
 import { NativeChat } from "../src/chat";
 
 const IDLE = {
@@ -91,6 +85,8 @@ function fakeLink(options: {
   };
   const client = {
     noteSend: () => undefined,
+    noteEvent: () => undefined,
+    noteTrace: () => undefined,
     port: (port: unknown) => {
       if (port === ChatSessionPort) return chatPort;
       if (port === SessionFileStore)
@@ -115,7 +111,6 @@ function fakeLink(options: {
           listContinuing: async () => ({ chats: options.continuing ?? [] }),
           listUsagePauses: async () => ({ chats: [] }),
         };
-      if (port === AppPort) return { reportClientTrace: async () => ({}) };
       throw new Error("unexpected port");
     },
     subscribe: async (

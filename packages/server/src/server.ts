@@ -9,6 +9,7 @@ import {
   FRAMES_DEFLATE,
   FRAMES_PARAM,
   LINK_SILENCE_LIMIT_SECONDS,
+  PING_PATH,
   ServerFrame as ServerFrameSchema,
   SOCKET_PROTOCOL,
   WelcomeFrame as WelcomeFrameSchema,
@@ -471,6 +472,9 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     idleTimeout: HTTP_IDLE_SECONDS,
     fetch: async (request, server) => {
       const url = new URL(request.url);
+      // A device times this beside its link (`Pings`): it says nothing, to anyone who can reach the app.
+      if (url.pathname === PING_PATH)
+        return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
       if (devices !== undefined) {
         const answer = await pairingRoute(request, url, {
           pairing: devices,

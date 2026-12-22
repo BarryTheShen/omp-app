@@ -8,6 +8,7 @@ import * as Haptics from "expo-haptics";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { type BtwRecord, type BtwTurn, copyText, latestTurn, turnsOf } from "../../ui/src/btw/btw";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { Md } from "./Rows";
@@ -53,6 +54,12 @@ export function QuestionsTab({ chat }: { chat: NativeChat }) {
     return () => chat.btw.setShown(false);
   }, [chat]);
   const records = snapshot.records;
+  useWaitProbe(
+    chat.client,
+    "side questions: list",
+    records === null && problem === null,
+    "questions",
+  );
   const record = records?.find((each) => each.id === open);
   if (record !== undefined)
     return <Topic chat={chat} record={record} onBack={() => setOpen(null)} />;

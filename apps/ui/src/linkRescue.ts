@@ -1,5 +1,5 @@
 import { type AppClient, answerWithin } from "@omp-app/client";
-import { AppPort, type ClientTraceReport } from "@omp-app/contracts";
+import type { ClientTraceReport } from "@omp-app/contracts";
 import { clientTags } from "./perf/frames";
 import { reloadKeepingChat } from "./reloadKeepsChat";
 
@@ -144,10 +144,7 @@ export function watchStuckLink(client: AppClient): () => void {
       window.clearTimeout(timer);
       if (!told && rescued !== null) {
         told = true;
-        client
-          .port(AppPort)
-          .reportClientTrace(rescueTrace(rescued, Math.round(performance.now() - loadedAt)))
-          .catch(() => undefined);
+        client.noteTrace(rescueTrace(rescued, Math.round(performance.now() - loadedAt)));
       }
       return;
     }

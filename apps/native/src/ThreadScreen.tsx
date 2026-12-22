@@ -24,7 +24,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { postOnce } from "../../ui/src/chat/sendOnce";
 import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
+import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { ago } from "./ChatDrawer";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
@@ -64,6 +66,14 @@ export function ThreadScreen({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
   const { summary: readSummary, entries, reread, problem } = useThread(client, id);
+  useDrawn("thread");
+  // Every thread has its opening entry: with none, its first read is on its way.
+  useWaitProbe(
+    client,
+    "workbench: a thread",
+    entries.length === 0 && problem === null,
+    "workbench",
+  );
   const { list } = useWorkThreadList(client);
   // Until its read arrives, the thread's head shows the summary the list already has: its title, state and steps at once.
   const summary = readSummary ?? list?.threads.find((thread) => thread.id === id) ?? null;

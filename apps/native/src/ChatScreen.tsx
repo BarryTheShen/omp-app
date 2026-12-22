@@ -4,9 +4,8 @@
  * No title bar, as in the ChatGPT, Claude and Notion apps: ☰ (the chats), the chat's name (its menu) and ✎ (new chat)
  * float over the transcript, and the message box floats over its end; the transcript scrolls under both.
  */
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, timed } from "@omp-app/client";
 import {
-  AppPort,
   type FolderPath,
   splitAppNotice,
   splitHostContext,
@@ -48,6 +47,8 @@ import {
   useWorkThreadList,
   waitsOnYou,
 } from "../../ui/src/panels/workbench/threads";
+import { useDrawn } from "../../ui/src/perf/drawn";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import { stepDone } from "./appTimes";
@@ -83,8 +84,9 @@ import {
   SelectTextContext,
   ShellStopContext,
 } from "./Rows";
+import { ReadingPlace } from "./readingPlace";
+import { useScrollFrames } from "./scrollFrames";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
-import { smoothScroll } from "./smoothness";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext, useThreadLinks } from "./threadIds";
@@ -100,6 +102,8 @@ const FOLLOW_AT_LEAST = 120;
 const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
+/** "Jump to latest" is animated: its glide is over by then. */
+const JUMPED_MS = 800;
 /**
  * Each chat's reading place while the reader left it away from its end, as the web keeps it: the first row on screen
  * (its key) and how far down into it the screen's top was. Kept while the app runs; a chat left at its end has none.
@@ -278,10 +282,26 @@ export function ChatScreen({
   // (Settings → App → Look), each call is drawn in its reply, as the web's transcript does.
   const groupKeys = useRef(new Map<string, string>()).current;
   const { groupTools } = useLookPrefs();
-  const rows = useMemo(() => {
-    const plain = buildRows(snapshot);
-    return groupTools ? workingInGroup(groupToolRuns(plain, groupKeys)) : plain;
-  }, [snapshot, groupKeys, groupTools]);
+  const rows = useMemo(
+    () =>
+      timed(
+        "worked out rows",
+        () => {
+          const plain = buildRows(snapshot);
+          return groupTools ? workingInGroup(groupToolRuns(plain, groupKeys)) : plain;
+        },
+        () => ({ n: snapshot.entries.length }),
+      ),
+    [snapshot, groupKeys, groupTools],
+  );
+  useDrawn("chat");
+  // What this chat keeps its person waiting for: nothing on screen yet, its newest messages still being read (a kept
+  // copy shows meanwhile), an older window at the top they scrolled to.
+  const [atTop, setAtTop] = useState(false);
+  const opening = target.kind === "existing" && snapshot.phase === "connecting" && problem === null;
+  useWaitProbe(client, "chat: first messages", opening && rows.length === 0, "chat");
+  useWaitProbe(client, "chat: newest messages", opening && rows.length > 0, "chat");
+  useWaitProbe(client, "chat: older messages", atTop && snapshot.olderLoad === "loading", "chat");
   /** The rows as last drawn, for work that runs after a render (a place put back by timer). */
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
@@ -315,173 +335,64 @@ export function ChatScreen({
   const placeId = target.kind === "existing" ? target.threadId : null;
   const wantedPlace = useRef(placeId === null ? null : (places.get(placeId) ?? null));
   const placeWindows = useRef(0);
-  /** When the list was last put back at a kept place (`put`), for the `prepend` trace: 0 before any. */
-  const placedAt = useRef(0);
   /** Whether FlashList has laid the rows out once (`onLoad`): a place is put back only then. */
   const [laidOut, setLaidOut] = useState(false);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
   const dragging = useRef(false);
   /** Where the list is, from its newest scroll event: whether it is pulled past its end (iOS's bounce). */
   const metrics = useRef({ offset: 0, content: 0, view: 0 });
-  /**
-   * The list for 800 ms after rows land above (a `prepend` line in the server's log): the owner saw the whole screen
-   * jump up and snap back while windows read in one after another (2026-12-10). Each scroll event, content-size change
-   * and end pin is a sample; `shift` is how far the text under the view moved (the offset's change less the content's
-   * growth: 0 while the place is kept), `below` how far the view sat above the end.
-   */
-  const landing = useRef<{
-    at: number;
-    following: boolean;
-    dragging: boolean;
-    first: { offset: number; content: number };
-    shift: number;
-    below: number;
-    belowMs: number;
-    lastAt: number;
-    pins: number;
-    samples: number;
-  } | null>(null);
-  /**
-   * A finger's scroll from touch-down to rest, while the chat may grow under it (a reply streaming): each turn of the
-   * list back against the way it was going, the chat's growth, and each pin to the end in the second after it rests go
-   * to the server's log (a `stream-drag` trace). The owner: "when im scrolling down while the new messages are coming
-   * out, it jitters" (2026-12-20); no trace watched a scroll while rows grew.
-   */
-  const dragWatch = useRef<{
-    at: number;
-    start: number;
-    last: number;
-    way: number;
-    turns: number;
-    maxBack: number;
-    grows: number;
-    content: number;
-  } | null>(null);
-  const restWatch = useRef<{ at: number; pins: number; pinPx: number } | null>(null);
-  // The top bar (the chat's name, its buttons) holds still while the chat loads; a move is reported (`view-jump`).
+  /** The rows' height as last laid out: a scroll event comes only with the next move. */
+  const contentHeight = useRef(0);
+  // The top bar (the chat's name, its buttons) holds still while the chat loads; a move is told (`jump`).
   const topJumps = useViewJumps(client, "chat-top");
-  const watchDrag = () => {
-    const { offset, content } = metrics.current;
-    dragWatch.current = {
-      at: performance.now(),
-      start: offset,
-      last: offset,
-      way: 0,
-      turns: 0,
-      maxBack: 0,
-      grows: 0,
-      content,
-    };
-  };
-  const sampleDrag = () => {
-    const watch = dragWatch.current;
-    if (watch === null) return;
-    const step = metrics.current.offset - watch.last;
-    watch.last = metrics.current.offset;
-    if (Math.abs(step) < 1) return;
-    const way = Math.sign(step);
-    if (watch.way !== 0 && way !== watch.way) {
-      watch.turns++;
-      watch.maxBack = Math.max(watch.maxBack, Math.abs(step));
-    }
-    watch.way = way;
-  };
-  const reportDrag = () => {
-    const watch = dragWatch.current;
-    dragWatch.current = null;
-    if (watch === null || (watch.grows === 0 && watch.turns < 2)) return;
-    const { offset, content } = metrics.current;
-    const rest = { at: performance.now(), pins: 0, pinPx: 0 };
-    restWatch.current = rest;
-    setTimeout(() => {
-      if (restWatch.current === rest) restWatch.current = null;
-      void client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            ms: Math.round(rest.at - watch.at),
-            moved: Math.round(Math.abs(offset - watch.start)),
-            down: offset > watch.start ? 1 : 0,
-            turns: watch.turns,
-            max_back: Math.round(watch.maxBack),
-            grows: watch.grows,
-            grew: Math.max(0, Math.round(content - watch.content)),
-            at_end: following.current ? 1 : 0,
-            pins_after: rest.pins,
-            pin_px: Math.round(rest.pinPx),
+  // How smoothly it scrolls under the finger, and whether what is read stays put while nobody moves it.
+  const scrollFrames = useScrollFrames(client);
+  const reading = useMemo(
+    () =>
+      new ReadingPlace(
+        {
+          top: () => {
+            const shown = list.current;
+            if (shown === null) return null;
+            const at = shown.computeVisibleIndices().startIndex;
+            const row = rowsNow.current[at];
+            const layout = shown.getLayout(at);
+            if (row === undefined || layout === undefined) return null;
+            return {
+              key: row.key,
+              y: shown.getFirstItemOffset() + layout.y - metrics.current.offset,
+            };
           },
-          gaps: [],
-          supported: ["stream-drag", "native", "react-native"],
-        })
-        .catch(() => undefined);
-    }, 1_000);
-  };
-  const sampleLanding = useCallback((pin = false, sizeOnly = false) => {
-    const watch = landing.current;
-    if (watch === null) return;
-    watch.samples++;
-    if (pin) watch.pins++;
-    // Only a scroll event's own offset and content size are one drawn state: a size change arrives before the scroll
-    // event that moves the offset with it, so pairing it with the older offset counted jumps never drawn.
-    if (sizeOnly) return;
-    const now = performance.now();
-    const { offset, content, view } = metrics.current;
-    const shift = offset - watch.first.offset - (content - watch.first.content);
-    const below = Math.max(0, content - offset - view);
-    if (Math.abs(shift) > Math.abs(watch.shift)) watch.shift = shift;
-    if (below > watch.below) watch.below = below;
-    if (below > 20) watch.belowMs += now - watch.lastAt;
-    watch.lastAt = now;
-  }, []);
-  const watchLanding = () => {
-    if (landing.current !== null) return;
-    const at = performance.now();
-    landing.current = {
-      at,
-      following: following.current,
-      dragging: dragging.current,
-      first: { offset: metrics.current.offset, content: metrics.current.content },
-      shift: 0,
-      below: 0,
-      belowMs: 0,
-      lastAt: at,
-      pins: 0,
-      samples: 0,
-    };
-    setTimeout(() => {
-      const watch = landing.current;
-      landing.current = null;
-      if (watch === null) return;
-      void client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            following: watch.following ? 1 : 0,
-            dragging: watch.dragging ? 1 : 0,
-            // Marks are never negative (the port refuses the report): sizes, with a mark for the direction.
-            grew: Math.max(0, Math.round(metrics.current.content - watch.first.content)),
-            shift: Math.round(Math.abs(watch.shift)),
-            shift_up: watch.shift < 0 ? 1 : 0,
-            below: Math.round(watch.below),
-            below_ms: Math.round(watch.belowMs),
-            pins: watch.pins,
-            samples: watch.samples,
-            // Whether a kept place was being looked for or put back as the rows landed (`wantedPlace`), and how many
-            // windows were read to find it: the jumps with no finger came right after opening a chat, windows landing
-            // one after another (the owner's phone, Dec 17–19).
-            placing:
-              wantedPlace.current !== null ||
-              (placedAt.current > 0 && performance.now() - placedAt.current < 2_000)
-                ? 1
-                : 0,
-            place_windows: placeWindows.current,
+          of: (key) => {
+            const at = rowsNow.current.findIndex((row) => row.key === key);
+            const layout = at < 0 ? undefined : list.current?.getLayout(at);
+            if (list.current === null || layout === undefined) return null;
+            return list.current.getFirstItemOffset() + layout.y - metrics.current.offset;
           },
-          gaps: [],
-          supported: ["prepend", "native", "react-native"],
-        })
-        .catch(() => undefined);
-    }, 800);
-  };
+          below: () => contentHeight.current - metrics.current.offset - metrics.current.view,
+          following: () => following.current,
+        },
+        (what, px, from) => client.noteEvent({ type: "jump", name: what, px }, from),
+      ),
+    [client],
+  );
+  useEffect(() => {
+    // The keyboard moves the whole screen up or down on purpose; back from the background, the end is pinned again.
+    const watches = [
+      Keyboard.addListener("keyboardWillShow", () => reading.moves()),
+      Keyboard.addListener("keyboardWillHide", () => reading.moves()),
+      Keyboard.addListener("keyboardDidShow", () => setTimeout(() => reading.rests(), SETTLE_MS)),
+      Keyboard.addListener("keyboardDidHide", () => setTimeout(() => reading.rests(), SETTLE_MS)),
+      AppState.addEventListener("change", (state) => {
+        if (state === "active") setTimeout(() => reading.rests(), 2 * SETTLE_MS);
+        else reading.moves();
+      }),
+    ];
+    return () => {
+      reading.stop();
+      for (const watch of watches) watch.remove();
+    };
+  }, [reading]);
   /**
    * When rows were last read in above (the oldest entry shown changed). FlashList keeps the reader's place a frame or
    * more after they land: until then its first row on screen is the new first row at the top, so the list looked
@@ -490,11 +401,8 @@ export function ChatScreen({
    */
   const landed = useRef<{ oldest: string | null; at: number }>({ oldest: null, at: 0 });
   const oldestShown = snapshot.entries[0]?.id ?? null;
-  if (landed.current.oldest !== oldestShown) {
-    // Rows read in above an earlier first row: watch the list as they land (`prepend` in the server's log).
-    if (landed.current.oldest !== null && oldestShown !== null) watchLanding();
+  if (landed.current.oldest !== oldestShown)
     landed.current = { oldest: oldestShown, at: Date.now() };
-  }
   const settling = useCallback(() => Date.now() - landed.current.at < SETTLE_MS, []);
   /**
    * Earlier windows load by themselves while the chat's first row is near: on screen, or (once the reader has scrolled
@@ -505,50 +413,29 @@ export function ChatScreen({
    * Measured from the first row's place (its bottom: `getFirstItemOffset`, the header's included, plus its layout)
    * against the scroll position: FlashList's first visible index said 1 with the first row ending exactly at the
    * screen's top edge, and nothing loaded for 12 s, the screen empty above three rows (2026-12-03); its content height
-   * is padded to the screen when it renders from the bottom. Each check after a load is logged (`fill` in the server's
-   * log) with those numbers.
+   * is padded to the screen when it renders from the bottom.
    *
    * While the reader sits at the end, only an unfilled screen loads more: each window that lands above the end shows the
-   * text a window's height lower for a frame before the end is pinned again (FlashList keeps its place a frame late;
-   * `prepend` traces: following 1, shift = grew ≈ 950 px), and the two-screen reach read 10 windows of a long chat of
-   * tool runs one after another, the whole screen jumping and snapping back each time (the owner's phone, 2026-12-10).
+   * text a window's height lower for a frame before the end is pinned again (FlashList keeps its place a frame late),
+   * and the two-screen reach read 10 windows of a long chat of tool runs one after another, the whole screen jumping and
+   * snapping back each time (the owner's phone, 2026-12-10).
    */
-  const fillList = useCallback(
-    (after: "rows" | "load") => {
-      const shown = list.current;
-      if (shown === null || settling()) return;
-      const start = shown.computeVisibleIndices().startIndex;
-      const room = shown.getFirstItemOffset();
-      const first = shown.getLayout(0);
-      const offset = shown.getAbsoluteLastScrollOffset();
-      const atEnd = following.current && !dragging.current;
-      const reach = atEnd ? 0 : 2 * shown.getWindowSize().height;
-      const firstBottom = first === undefined ? null : room + first.y + first.height;
-      const fill = start === 0 || (firstBottom !== null && firstBottom > offset - reach);
-      if (after === "load")
-        void client
-          .port(AppPort)
-          .reportClientTrace({
-            marks: {
-              start,
-              room: Math.round(room),
-              rows: rows.length,
-              fill: fill ? 1 : 0,
-              at_end: atEnd ? 1 : 0,
-              offset: Math.max(0, Math.round(offset)),
-              first_bottom: Math.max(0, Math.round(firstBottom ?? 0)),
-            },
-            gaps: [],
-            supported: ["fill", "native", "react-native"],
-          })
-          .catch(() => undefined);
-      if (fill) void chat.loadOlder(linkSpeed.pick(FILL_WINDOW_BYTES, SLOW_FILL_WINDOW_BYTES));
-    },
-    [chat, client, rows.length, settling],
-  );
+  const fillList = useCallback(() => {
+    const shown = list.current;
+    if (shown === null || settling()) return;
+    const start = shown.computeVisibleIndices().startIndex;
+    const room = shown.getFirstItemOffset();
+    const first = shown.getLayout(0);
+    const offset = shown.getAbsoluteLastScrollOffset();
+    const atEnd = following.current && !dragging.current;
+    const reach = atEnd ? 0 : 2 * shown.getWindowSize().height;
+    const firstBottom = first === undefined ? null : room + first.y + first.height;
+    const fill = start === 0 || (firstBottom !== null && firstBottom > offset - reach);
+    if (fill) void chat.loadOlder(linkSpeed.pick(FILL_WINDOW_BYTES, SLOW_FILL_WINDOW_BYTES));
+  }, [chat, settling]);
   useEffect(() => {
     if (snapshot.olderLoad !== "idle") return;
-    const laidOut = setTimeout(() => fillList("load"), SETTLE_MS);
+    const laidOut = setTimeout(fillList, SETTLE_MS);
     return () => clearTimeout(laidOut);
   }, [snapshot.olderLoad, fillList]);
   /** A row the reader opened or closed holds the list where it is, until they are back at the end. */
@@ -565,7 +452,8 @@ export function ChatScreen({
     following.current =
       contentSize.height - (contentOffset.y + layoutMeasurement.height) <
       Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
-    reportDrag();
+    scrollFrames.rested();
+    reading.rests();
     keepPlace(contentOffset.y);
   };
   /** Where the reader rests, for coming back (`places`): the first row on screen and how far into it the top is. */
@@ -620,17 +508,18 @@ export function ChatScreen({
       const at = rowsNow.current.findIndex((row) => row.key === wanted.key);
       const layout = at < 0 ? undefined : shown?.getLayout(at);
       if (shown === null || shown === undefined || layout === undefined) return;
-      placedAt.current = performance.now();
       (shown.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
         y: shown.getFirstItemOffset() + layout.y + wanted.into,
         animated: false,
       });
     };
     // Not cleared when the rows change (a streaming chat changes them within these): the list is put there regardless.
+    reading.moves();
     list.current?.scrollToIndex({ index, animated: false });
     setTimeout(put, 60);
     setTimeout(put, 320);
-  }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat]);
+    setTimeout(() => reading.rests(), 320 + SETTLE_MS);
+  }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat, reading]);
   // A message of the reader's own (the newest one changed): back to following the end.
   const newestOwn = useMemo(() => {
     for (let at = snapshot.entries.length - 1; at >= 0; at--) {
@@ -650,25 +539,18 @@ export function ChatScreen({
    *
    * Straight to the scroll view's end, not FlashList's `scrollToEnd`: with the last row not drawn yet (rows just read in
    * above, or a fast scroll down to the end) that one steps toward the row's estimated place and holds the list's own
-   * place-keeping off for 200 ms, so the view sat 315 px above the end for 225 ms and then snapped down (`prepend` trace
-   * on the owner's phone, 2026-12-10: following, at rest, 8 pins). The content's height already counts every row.
+   * place-keeping off for 200 ms, so the view sat 315 px above the end for 225 ms and then snapped down (the owner's
+   * phone, 2026-12-10: following, at rest, 8 pins). The content's height already counts every row.
    */
   const pinEnd = useCallback(() => {
     if (!following.current || dragging.current) return;
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
-    sampleLanding(true);
-    // A pin right after a finger's scroll rests (`stream-drag`): how far it moved the list.
-    const rest = restWatch.current;
-    if (rest !== null && performance.now() - rest.at < 1_000) {
-      rest.pins++;
-      rest.pinPx = Math.max(rest.pinPx, content - offset - view);
-    }
     // FlashList types the ref as ScrollView's component; it holds the instance.
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
       animated: false,
     });
-  }, [sampleLanding]);
+  }, []);
   // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
   useEffect(() => {
     const watch = AppState.addEventListener("change", (state) => {
@@ -696,19 +578,16 @@ export function ChatScreen({
       (Math.abs(listW - windowWidth) > 2 || (contentW > 0 && Math.abs(contentW - listW) > 2));
     if (!off || Date.now() - toldAt < 30_000) return;
     widths.current.toldAt = Date.now();
-    void client
-      .port(AppPort)
-      .reportClientTrace({
-        marks: {
-          list_w: Math.round(listW),
-          content_w: Math.round(contentW),
-          window_w: Math.round(windowWidth),
-          rows: snapshot.entries.length,
-        },
-        gaps: [],
-        supported: ["list-width", "native", `at-${where}`, `app-${AppState.currentState}`],
-      })
-      .catch(() => undefined);
+    client.noteTrace({
+      marks: {
+        list_w: Math.round(listW),
+        content_w: Math.round(contentW),
+        window_w: Math.round(windowWidth),
+        rows: snapshot.entries.length,
+      },
+      gaps: [],
+      supported: ["list-width", "native", `at-${where}`, `app-${AppState.currentState}`],
+    });
   };
   const [selecting, setSelecting] = useState<string | null>(null);
   // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
@@ -964,31 +843,33 @@ export function ChatScreen({
                                           // Earlier windows load while the first row is on screen (`fillList`); a list laid out
                                           // at another width than the window's is logged (`checkWidths`).
                                           viewabilityConfig={FIRST_ROW_SEEN}
-                                          onViewableItemsChanged={() => fillList("rows")}
+                                          onViewableItemsChanged={fillList}
                                           onLayout={({ nativeEvent }) => {
                                             widths.current.list = nativeEvent.layout.width;
                                             checkWidths("layout");
                                           }}
                                           // The rows' height changed (a row measured, a window read): the first row may be on
                                           // screen now with nothing above it.
-                                          onContentSizeChange={(width) => {
+                                          onContentSizeChange={(width, height) => {
                                             widths.current.content = width;
+                                            contentHeight.current = height;
                                             checkWidths("content");
-                                            sampleLanding(false, true);
-                                            if (dragWatch.current !== null)
-                                              dragWatch.current.grows++;
-                                            fillList("rows");
+                                            reading.changed();
+                                            fillList();
                                           }}
                                           onScroll={({ nativeEvent }) => {
-                                            smoothScroll();
                                             placeThumb(nativeEvent);
                                             metrics.current = {
                                               offset: nativeEvent.contentOffset.y,
                                               content: nativeEvent.contentSize.height,
                                               view: nativeEvent.layoutMeasurement.height,
                                             };
-                                            sampleLanding();
-                                            sampleDrag();
+                                            contentHeight.current = nativeEvent.contentSize.height;
+                                            // The room above the first row, where the spinner is, is in view.
+                                            setAtTop(
+                                              nativeEvent.contentOffset.y <
+                                                (list.current?.getFirstItemOffset() ?? 0),
+                                            );
                                             const below =
                                               nativeEvent.contentSize.height -
                                               (nativeEvent.contentOffset.y +
@@ -999,7 +880,8 @@ export function ChatScreen({
                                           scrollEventThrottle={16}
                                           onScrollBeginDrag={() => {
                                             dragging.current = true;
-                                            watchDrag();
+                                            scrollFrames.began();
+                                            reading.moves();
                                           }}
                                           // A drag let go without a flick rests here; a flick rests at its momentum's end.
                                           onScrollEndDrag={({ nativeEvent }) => {
@@ -1012,6 +894,7 @@ export function ChatScreen({
                                           // After every layout FlashList commits (a row measured, the window read again): the end.
                                           onCommitLayoutEffect={() => {
                                             chat.noteDrawn(rows.length);
+                                            reading.changed();
                                             pinEnd();
                                           }}
                                           onLoad={() => {
@@ -1078,7 +961,9 @@ export function ChatScreen({
                                     onPress={() => {
                                       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                                       following.current = true;
+                                      reading.moves();
                                       list.current?.scrollToEnd({ animated: true });
+                                      setTimeout(() => reading.rests(), JUMPED_MS);
                                     }}
                                     style={[styles.jump, { bottom: boxHeight + 10 }]}
                                   >

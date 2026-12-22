@@ -7,6 +7,7 @@ import {
   CancelFrame,
   type CapabilityKey,
   type CapabilityMap,
+  type ClientTraceReport,
   DEVICE_KEY_SHAPE,
   type DeviceEvent,
   type EventFrame,
@@ -34,6 +35,8 @@ import {
   type WelcomeFrame,
 } from "@omp-app/contracts";
 import { z } from "zod";
+import { Pings } from "./pings";
+import { noteStep, recorded } from "./recorder";
 import { CallTimes } from "./times";
 
 const CLIENT_NAME = "@omp-app/client";
@@ -163,6 +166,13 @@ export interface CreateAppClientOptions {
    * server's slow-load alarm (`A0.app.reportTimes`), as do the sends `noteSend` is told of.
    */
   readonly timesDevice?: string;
+  /** The app's version and its update's, for the same reports: whether a change helped shows by it. */
+  readonly timesApp?: string;
+  /**
+   * Asks the server something tiny beside the link (`PING_PATH`), settling once it answered: timed while a call waits,
+   * to tell a slow network from an app in its own way (`Pings`). It goes out only while the app is used (`noteUse`).
+   */
+  readonly ping?: (signal: AbortSignal) => Promise<unknown>;
   /**
    * For a WebSocket without compression of its own (React Native's): the client asks the server to deflate its larger
    * frames (`FRAMES_DEFLATE`) and reads each binary message through this, which returns the frame's JSON text from its
@@ -222,15 +232,26 @@ export interface AppClient {
   /** Called after each outage of a link that worked, once the new link's streams are resumed. */
   onOutage(listener: (report: OutageReport) => void): () => void;
   /**
-   * A send the page watched: how long from the press until it showed (null: it never did within the page's wait), for
+   * A send the page watched: how long from the press until it showed, or until the page gave it up (`showed` false), for
    * the server's slow-load and lost-send alarm. Nothing without `timesDevice`.
    */
-  noteSend(kind: string, ms: number | null): void;
+  noteSend(kind: string, ms: number, showed?: boolean): void;
   /**
-   * A smoothness event the page or app saw (a lag spike, freeze, scroll, run of typing, rage or dead click, crash), for
-   * the server's 2-hour report (`A0.app.reportEvents`). Nothing without `timesDevice`.
+   * A smoothness event the page or app saw (a lag spike, freeze, scroll, run of typing, rage or dead click, crash,
+   * something that moved by itself), for the server's report (`A0.app.reportEvents`), with what the app did around it
+   * when a person could notice it (`recorder.ts`). `from`: when it began, by `performance.now()`; its `ms` ago without
+   * it. Nothing without `timesDevice`.
    */
-  noteEvent(event: DeviceEvent): void;
+  noteEvent(event: DeviceEvent, from?: number): void;
+  /** The person used the app for `ms` more (the app's tick while it is in front). Nothing without `timesDevice`. */
+  noteUse(ms: number): void;
+  /**
+   * The app left the front (another app, a hidden page) or came back. What is kept for the reports goes at once as it
+   * leaves, since it may be ended there without a word; calls and waits that spanned the time away are not timed.
+   */
+  noteInFront(inFront: boolean): void;
+  /** A trace for the server's log: sent with the next report where the server takes them so, else at once. */
+  noteTrace(report: ClientTraceReport): void;
   /**
    * Checks that the open link still answers before anything else goes on it, as when a phone wakes: a link can die
    * without closing, and what is sent into it is lost. Calls made while the check runs wait. An answer lets them go on
@@ -314,6 +335,9 @@ interface PendingRequest {
   readonly socket: WebSocketLike;
   /** When its frame went out, for the link's speed (`kbPerSecond`). */
   readonly sentAt: number;
+  /** What it asked, and when by `performance.now()`, for the recording. */
+  readonly kind: string;
+  readonly askedAt: number;
   readonly signal?: PortCallOptions["signal"];
   abortListener?: () => void;
   settled: boolean;
@@ -389,6 +413,38 @@ function withParam(url: string, name: string, value: string): string {
     : "?";
   return `${beforeHash}${separator}${name}=${encodeURIComponent(value)}${hash}`;
 }
+/** A call without its answer this long is told with a moment: it may be what the person waits on. */
+const WAITING_TOLD_MS = 300;
+
+/** The calls that carry the reports themselves: they are no part of what the app did. */
+const REPORTS: ReadonlySet<string> = new Set([
+  "A0.app.reportTimes",
+  "A0.app.reportEvents",
+  "A0.app.reportClientTrace",
+  "A0.app.reportClientError",
+]);
+const isReport = (kind: string): boolean => REPORTS.has(kind);
+
+/** What a request asks, as the reports name it: `A0.threads.list`, `A0.chatSession.request:get_state`. */
+function callKind(frame: RequestFrame): string {
+  if (frame.type !== "call") return `${frame.type} ${streamKind(frame.stream)}`;
+  const inner = (frame.args as { readonly method?: unknown } | null)?.method;
+  return `${frame.port}.${frame.method}${typeof inner === "string" ? `:${inner}` : ""}`;
+}
+
+/** What an event tells, as the recording names it: its port and event, and a chat event's own type. */
+function newsKind(frame: z.output<typeof EventFrame>): string {
+  const payload = frame.payload as {
+    readonly event?: { readonly type?: unknown };
+    readonly kind?: unknown;
+  } | null;
+  const inner = payload?.event?.type ?? payload?.kind;
+  return `${streamKind(frame.stream)}${typeof inner === "string" ? `:${inner}` : ""}`;
+}
+
+/** A stream's port and event, without its scope: that names the chat. */
+const streamKind = (stream: string): string => stream.split("/").slice(0, 2).join(".");
+
 function isTextReader(value: unknown): value is { text(): Promise<unknown> } {
   if (typeof value !== "object" || value === null || !("text" in value)) return false;
   return typeof value.text === "function";
@@ -520,6 +576,7 @@ class AppClientImpl implements AppClient {
   private requestCounter = 0;
   private readonly timers: TimerScheduler;
   private readonly times: CallTimes | undefined;
+  private readonly pings: Pings | undefined;
   private reconnectAttempt = 0;
   /** Whether the link was ever open: every try after that is a reconnect, also one whose own socket never opened. */
   private everOpen = false;
@@ -585,17 +642,64 @@ class AppClientImpl implements AppClient {
               clearTimeout: (handle) => this.timers.clearTimeout?.(handle as TimerHandle),
             },
             this.clock,
-            (report) => this.callPort(AppPort, "reportEvents", report),
+            {
+              app: options.timesApp,
+              send: (report) => this.callPort(AppPort, "reportEvents", report),
+              takesMoments: async () => {
+                await this.waitForOpen();
+                return this.hasCapability("host.moments");
+              },
+            },
           );
+    this.pings =
+      options.ping === undefined ? undefined : new Pings(options.ping, () => this.waits());
     this.connectNow();
   }
 
-  noteSend(kind: string, ms: number | null): void {
-    this.times?.send(kind, ms);
+  /** How long each call without its answer has waited, in ms. */
+  private *waits(): Iterable<number> {
+    const now = performance.now();
+    for (const pending of this.pending.values()) yield now - pending.askedAt;
   }
 
-  noteEvent(event: DeviceEvent): void {
-    this.times?.event(event);
+  noteSend(kind: string, ms: number, showed = true): void {
+    this.times?.send(kind, showed ? ms : null);
+    // The person waits on a send as on anything else: a slow or lost one is told with what the app did meanwhile.
+    this.noteEvent({ type: "wait", name: `send: ${kind}${showed ? "" : " (never showed)"}`, ms });
+  }
+
+  noteEvent(event: DeviceEvent, from = performance.now() - (event.ms ?? 0)): void {
+    if (this.times === undefined) return;
+    // Calls still without an answer are told too: a wait that has not ended shows what it is stuck on.
+    const now = performance.now();
+    const waiting: { what: string; at: number; call?: string }[] = [...this.pending].flatMap(
+      ([call, one]) =>
+        now - one.askedAt >= WAITING_TOLD_MS && !isReport(one.kind)
+          ? [{ what: one.kind, at: one.askedAt, call }]
+          : [],
+    );
+    // So is a ping still out: that it has not come back yet says the network is slow, too.
+    const ping = this.pings?.outSince;
+    if (ping !== undefined) waiting.push({ what: "ping", at: ping });
+    this.times.event(recorded(event, from, waiting));
+  }
+
+  noteUse(ms: number): void {
+    this.times?.used(ms);
+    this.pings?.tick(performance.now());
+  }
+
+  noteInFront(inFront: boolean): void {
+    noteStep(inFront ? "app back in front" : "app left the front");
+    this.times?.inFront(inFront);
+  }
+
+  noteTrace(report: ClientTraceReport): void {
+    const send = () => {
+      this.callPort(AppPort, "reportClientTrace", report).catch(() => undefined);
+    };
+    if (this.times === undefined || !this.hasCapability("host.moments")) send();
+    else this.times.trace(report);
   }
 
   get connectionState(): ConnectionState {
@@ -1289,6 +1393,7 @@ class AppClientImpl implements AppClient {
   }
 
   private async receiveMessage(data: unknown): Promise<void> {
+    const began = performance.now();
     const text = await this.frameText(data);
     // An announced message that came: once the last of them has, the link's silence counts from it again.
     if (text.length >= LINK_COMING_MIN_BYTES && this.comingLeft > 0) {
@@ -1305,9 +1410,27 @@ class AppClientImpl implements AppClient {
       this.handleWelcome(frame);
     } else if (frame.type === "result") {
       this.noteAnswer(frame.id, text.length);
+      const asked = this.pending.get(frame.id);
       this.handleResult(frame);
+      if (asked !== undefined && !isReport(asked.kind))
+        noteStep(
+          `answer ${asked.kind}`,
+          {
+            took: began - asked.askedAt,
+            ms: performance.now() - began,
+            kb: text.length / 1024,
+            call: frame.id,
+          },
+          asked.askedAt,
+        );
     } else {
       this.handleEvent(frame);
+      if (frame.stream !== LINK_BEAT_STREAM)
+        noteStep(
+          `news ${newsKind(frame)}`,
+          { ms: performance.now() - began, kb: text.length / 1024 },
+          began,
+        );
     }
   }
 
@@ -1681,6 +1804,7 @@ class AppClientImpl implements AppClient {
       });
       const answer = this.request(frame, method.result, options);
       const times = this.times;
+      const kind = callKind(frame);
       if (
         times === undefined ||
         (port.name === AppPort.name &&
@@ -1689,11 +1813,6 @@ class AppClientImpl implements AppClient {
         return answer;
       // From the frame going out to its answer: what the person waited on, past any wait for the link to open.
       const started = this.clock();
-      const inner = parsedArgs.data as { method?: unknown } | null;
-      const kind =
-        typeof inner === "object" && inner !== null && typeof inner.method === "string"
-          ? `${port.name}.${methodName}:${inner.method}`
-          : `${port.name}.${methodName}`;
       const done = () => times.call(kind, this.clock() - started);
       answer.then(done, done);
       return answer;
@@ -1718,6 +1837,8 @@ class AppClientImpl implements AppClient {
       result,
       socket,
       sentAt: this.clock(),
+      kind: callKind(frame),
+      askedAt: performance.now(),
       signal: options.signal,
       settled: false,
     };
@@ -1820,6 +1941,7 @@ class AppClientImpl implements AppClient {
   ): void {
     if (this._connectionState === state && error === undefined && state !== "connecting") return;
     this._connectionState = state;
+    noteStep(`link ${state}`);
     const event = {
       state,
       attempt: this.reconnectAttempt,

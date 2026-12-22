@@ -35,6 +35,7 @@ import {
 import { baseName, childPath, conflictCopyName, parentOf } from "../../ui/src/panels/files/names";
 import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/panels/files/viewer";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { sizeText } from "./attachments";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
 import { failureText, readBytes, writeBytes } from "./fileTransfer";
@@ -84,6 +85,7 @@ export function FileScreen({
   const headerHeight = useHeaderHeight();
   const name = baseName(path);
   const [shown, setShown] = useState<Shown>({ kind: "loading" });
+  useWaitProbe(client, "files: a file", shown.kind === "loading", "files");
   // While editing: the text in the box. The version it was read from (`base`) is what a save may replace.
   const [draft, setDraft] = useState<string | null>(null);
   const [base, setBase] = useState<string | null>(null);

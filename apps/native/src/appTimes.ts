@@ -5,7 +5,6 @@
  * return to the link connected again and the chat on screen read again.
  */
 import type { AppClient } from "@omp-app/client";
-import { AppPort } from "@omp-app/contracts";
 
 export type AppStep = "connected" | "list" | "rows" | "chat_read";
 
@@ -51,14 +50,11 @@ function send(): void {
   if (run.sent || client === null) return;
   run.sent = true;
   if (giveUp !== null) clearTimeout(giveUp);
-  void client
-    .port(AppPort)
-    .reportClientTrace({
-      marks: run.marks,
-      gaps: [],
-      supported: [run.phase === "launch" ? "app-launch" : "app-resume", "native", "react-native"],
-    })
-    .catch(() => undefined);
+  client.noteTrace({
+    marks: run.marks,
+    gaps: [],
+    supported: [run.phase === "launch" ? "app-launch" : "app-resume", "native", "react-native"],
+  });
 }
 
 function arm(): void {

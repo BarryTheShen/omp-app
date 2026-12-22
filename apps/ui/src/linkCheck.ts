@@ -152,16 +152,13 @@ export function watchLink(client: AppClient): () => void {
       lastReturn !== null && Date.now() - lastReturn.at <= RETURN_TOLD_WITHIN_MS
         ? lastReturn
         : null;
-    client
-      .port(AppPort)
-      .reportClientTrace(
-        linkTrace(
-          report,
-          [...clientTags(), ...(recent === null ? [] : [recent.how])],
-          recent?.awayMs,
-        ),
-      )
-      .catch(() => undefined);
+    client.noteTrace(
+      linkTrace(
+        report,
+        [...clientTags(), ...(recent === null ? [] : [recent.how])],
+        recent?.awayMs,
+      ),
+    );
   });
   const checks = setInterval(check, CHECK_EVERY_MS);
   const ticks = setInterval(tick, TICK_MS);

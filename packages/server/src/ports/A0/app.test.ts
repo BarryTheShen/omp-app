@@ -3,7 +3,10 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FolderPath, RequestId } from "@omp-app/contracts";
+import { type Alert, AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
+import { Moments } from "../../moments";
+import { NetLog } from "../../netlog";
 import { OmpProcessRegistry } from "../../process";
 import type { PortHandlerContext } from "../../registry/ports";
 import { EventReplayHub } from "../../replay";
@@ -185,6 +188,67 @@ describe("AppPort", () => {
         },
       },
     ]);
+  });
+
+  test("an app that keeps a recording tells its moments with whose they were, and its slow calls raise no alarm of their own", async () => {
+    const { logger, events } = keepingLogger();
+    const written: string[] = [];
+    const moments = new Moments({
+      dir: "/m",
+      write: async (_file, text) => void written.push(text),
+    });
+    const netLog = new NetLog({ dir: "/n", write: async () => undefined });
+    const alerts: Alert[] = [];
+    const watch = new AlertWatch({ logged: (alert) => alerts.push(alert) });
+    const handlers = appHandlers({ logger, moments, netLog, alerts: watch });
+    const link = netLog.opened("app", {
+      client: "phone",
+      device: "215a",
+      deflate: true,
+      wsDeflate: false,
+    });
+    link.received(
+      JSON.stringify({ type: "call", id: "9", port: "A0.stats", method: "chat", args: {} }),
+    );
+    link.sent({ type: "result", id: "9", ok: true, value: {} }, 2_000, 500);
+    const slow = [{ kind: "A0.stats.chat", n: 1, totalMs: 9_000, maxMs: 9_000 }];
+
+    // Before it told of any use, it is an older app: its slow call is an alert, and its events are.
+    handler(handlers, "reportTimes")({ device: "iphone", calls: slow, sends: [] }, call());
+    handler(handlers, "reportEvents")(
+      { device: "iphone", events: [{ type: "wait", name: "usage: this chat", ms: 3_000 }] },
+      call(),
+    );
+    expect(alerts.map((alert) => alert.type)).toEqual(["slow_one", "wait_slow"]);
+
+    handler(handlers, "reportEvents")(
+      {
+        device: "iphone",
+        app: "7d32953",
+        useMs: 60_000,
+        traces: [{ marks: { live_ms: 20_000 }, gaps: [], supported: ["chat-open", "native"] }],
+        events: [
+          {
+            type: "wait",
+            name: "usage: this chat",
+            ms: 3_000,
+            steps: [
+              { at: 0, what: "answer A0.stats.chat", took: 2_950, call: "9" },
+              { at: 700, what: "ping", took: 240 },
+            ],
+          },
+        ],
+      },
+      call(),
+    );
+    handler(handlers, "reportTimes")({ device: "iphone", calls: slow, sends: [] }, call());
+    expect(alerts).toHaveLength(2);
+    await moments.written();
+    const moment = JSON.parse(written.join("").trim().split("\n")[1] ?? "{}");
+    expect(moment).toMatchObject({ ev: "moment", id: "215a", blame: "design" });
+    expect(moment.parts.server).toBeUndefined();
+    // Its traces came with it: each a line of the log, as when sent alone, and a slow open no alarm of its own.
+    expect(events.map((event) => event.event)).toEqual(["trace"]);
   });
 
   test("the debug report comes from the composition's seam, and is unavailable without one", async () => {

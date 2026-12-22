@@ -25,6 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { KEYS, keycap } from "../keys/table";
 import { lastSeen } from "../lastSeen";
 import { menuSections, modelKey } from "../models/menu";
+import { useWaitProbe } from "../perf/waits";
 import type { ChatController } from "./controller";
 import type { ChatModel } from "./store";
 
@@ -177,6 +178,7 @@ export function ModelPicker({
     };
   }, [open, controller]);
 
+  useWaitProbe(controller.client, "models: list", open && list.kind === "loading", "models");
   const saved = preferences.kind === "ready" ? preferences.preferences : null;
   const searching = query.trim() !== "";
   const { sections, hidden } = useMemo(

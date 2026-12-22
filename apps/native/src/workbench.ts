@@ -7,12 +7,7 @@
  * showed at once), as the web app's are; its own figures are browser-only.
  */
 import type { AppClient } from "@omp-app/client";
-import {
-  AppPort,
-  type WorkThreadEntry,
-  type WorkThreadSummary,
-  WorkThreadsPort,
-} from "@omp-app/contracts";
+import { type WorkThreadEntry, type WorkThreadSummary, WorkThreadsPort } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { follow } from "../../ui/src/follow";
 import {
@@ -58,19 +53,16 @@ export function useThread(
       timing.current = null;
       const readMs = Math.round(performance.now() - timed.started);
       requestAnimationFrame(() =>
-        client
-          .port(AppPort)
-          .reportClientTrace({
-            marks: {
-              read_ms: readMs,
-              total_ms: Math.round(performance.now() - timed.started),
-              cached: timed.cached,
-              entries: read.entries.length,
-            },
-            gaps: [],
-            supported: ["workbench-thread", "native"],
-          })
-          .catch(() => undefined),
+        client.noteTrace({
+          marks: {
+            read_ms: readMs,
+            total_ms: Math.round(performance.now() - timed.started),
+            cached: timed.cached,
+            entries: read.entries.length,
+          },
+          gaps: [],
+          supported: ["workbench-thread", "native"],
+        }),
       );
     }
     const newest = read.entries[read.entries.length - 1];

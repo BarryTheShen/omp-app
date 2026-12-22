@@ -31,11 +31,21 @@ export interface NetLogOptions {
   readonly write?: (file: string, text: string) => Promise<void>;
 }
 
+/** The answers whose times are kept for the moments their apps tell afterwards (`verdict.ts`). */
+const MOST_ANSWERS = 6_000;
+
+/** Whose link it is: the paired device's key (its start) and its client's name. */
+export interface LinkOwner {
+  readonly client: string;
+  readonly device: string | null;
+}
+
 /** One link's counters, kept from its open to its close. */
 export class LinkStats {
   readonly #log: NetLog;
   readonly id: string;
   readonly openedAt: number;
+  readonly owner: LinkOwner;
   /** Calls waiting for their answer: id → kind, arrival, request bytes. */
   readonly #calls = new Map<string, { kind: string; at: number; bytes: number }>();
   /** Frames and bytes out by kind (`result:<port>.<method>`, `event:<type>`, `welcome`). */
@@ -44,10 +54,11 @@ export class LinkStats {
   readonly #pings = new Map<string, number>();
   #pingSeq = 0;
 
-  constructor(log: NetLog, id: string, openedAt: number) {
+  constructor(log: NetLog, id: string, openedAt: number, owner: LinkOwner) {
     this.#log = log;
     this.id = id;
     this.openedAt = openedAt;
+    this.owner = owner;
   }
 
   /** A frame from the client (its text); a call is remembered until its answer. */
@@ -81,6 +92,8 @@ export class LinkStats {
       if (call !== undefined) {
         this.#calls.delete(each.id);
         kind = `result:${call.kind}`;
+        const serverMs = this.#log.now() - call.at;
+        this.#log.answered(this.owner, each.id, call.kind, { serverMs, bytes: sentBytes });
         this.#log.line({
           ev: "call",
           id: this.id,
@@ -88,7 +101,7 @@ export class LinkStats {
           in: call.bytes,
           out: bytes,
           sent: sentBytes,
-          server_ms: this.#log.now() - call.at,
+          server_ms: serverMs,
           ok: each.ok === true,
         });
       }
@@ -126,6 +139,9 @@ export class LinkStats {
   }
 }
 
+const answerKey = (owner: LinkOwner, call: string, kind: string): string =>
+  `${owner.device ?? ""}\n${owner.client}\n${call}\n${kind}`;
+
 export class NetLog {
   readonly #dir: string;
   readonly now: () => number;
@@ -134,6 +150,10 @@ export class NetLog {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #writing: Promise<void> = Promise.resolve();
   #ready: Promise<void>;
+  /** The open links, by id. */
+  readonly #links = new Map<string, LinkStats>();
+  /** The newest answers' times, oldest first, by whose they were, their call's id and its kind. */
+  readonly #answers = new Map<string, { readonly serverMs: number; readonly bytes: number }>();
 
   constructor(options: NetLogOptions) {
     this.#dir = options.dir;
@@ -157,11 +177,48 @@ export class NetLog {
     fields: { client: string; device: string | null; deflate: boolean; wsDeflate: boolean },
   ): LinkStats {
     this.line({ ev: "open", id, ...fields });
-    return new LinkStats(this, id, this.now());
+    const link = new LinkStats(this, id, this.now(), {
+      client: fields.client,
+      device: fields.device,
+    });
+    this.#links.set(id, link);
+    return link;
+  }
+
+  /** Whose link has this id, while it is open. */
+  ownerOf(id: string): LinkOwner | undefined {
+    return this.#links.get(id)?.owner;
+  }
+
+  /** An answer went out: kept a while for the moment its app may tell. */
+  answered(
+    owner: LinkOwner,
+    call: string,
+    kind: string,
+    time: { readonly serverMs: number; readonly bytes: number },
+  ): void {
+    const key = answerKey(owner, call, kind);
+    // A device's app started again counts its calls from one: the newest answer is the one meant.
+    this.#answers.delete(key);
+    this.#answers.set(key, time);
+    if (this.#answers.size > MOST_ANSWERS) {
+      const oldest = this.#answers.keys().next().value;
+      if (oldest !== undefined) this.#answers.delete(oldest);
+    }
+  }
+
+  /** How long the server worked on a call of this owner's, and its answer's bytes on the wire. */
+  answerTo(
+    owner: LinkOwner,
+    call: string,
+    kind: string,
+  ): { readonly serverMs: number; readonly bytes: number } | undefined {
+    return this.#answers.get(answerKey(owner, call, kind));
   }
 
   /** A link ended: its totals and bytes by kind. */
   closed(link: LinkStats, fields: Record<string, unknown>): void {
+    this.#links.delete(link.id);
     const kinds: Record<string, [number, number]> = {};
     for (const [kind, counted] of [...link.kinds].sort((a, b) => b[1][1] - a[1][1]))
       kinds[kind] = counted;

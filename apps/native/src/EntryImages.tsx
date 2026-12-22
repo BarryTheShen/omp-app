@@ -6,6 +6,7 @@ import type { AppClient } from "@omp-app/client";
 import { type WorkThreadId, type WorkThreadImage, WorkThreadsPort } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { colors } from "./theme";
 
 /** Every picture read, by `thread/name`: a picture of a thread never changes. */
@@ -83,6 +84,7 @@ function Picture({
   onOpen: (uri: string) => void;
 }) {
   const [uri, setUri] = useState<string | null | undefined>(undefined);
+  useWaitProbe(client, "workbench: a picture", uri === undefined, "workbench");
   useEffect(() => {
     let alive = true;
     uriOf(client, thread, name).then(

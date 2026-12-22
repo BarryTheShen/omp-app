@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import type { ChatController } from "../chat/controller";
 import { lostWithTheLink } from "../chat/openFailure";
 import type { PlanProposal } from "../chat/store";
+import { useWaitProbe } from "../perf/waits";
 import { Clamped } from "../questions/Clamped";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
 import { planName } from "./planName";
@@ -25,6 +26,7 @@ export function PlanCard({
 }): ReactNode {
   const [plan, setPlan] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  useWaitProbe(controller.client, "plan: its text", plan === null && problem === null, "chat");
   const [approving, setApproving] = useState(false);
   const [wide, setWide] = useState(false);
   // A read the connection dropped under (a release restarts the server) is read again once the connection is back.

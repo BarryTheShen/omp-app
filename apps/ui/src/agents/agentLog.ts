@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OlderLoad } from "../chat/store";
 import { readStep } from "../chat/wholeStep";
+import { timedWait, useWaitProbe } from "../perf/waits";
 import type { ReadEntry, ReadStep } from "../vendor/collab-web/lib/whole";
 
 /** How often a running subagent's transcript is read again. */
@@ -80,6 +81,12 @@ export function useAgentLog(
   /** Where the lines read start (older reads end there) and end (new ones start there); null before the first read. */
   const read = useRef<LogPosition | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  useWaitProbe(
+    client,
+    "agent: what it did",
+    file !== undefined && !shown.loaded && error === null,
+    "agents",
+  );
   const publish = useCallback((): void => {
     const at = read.current;
     if (at !== null)
@@ -176,7 +183,7 @@ export function useAgentLog(
         .then((answer) => answer.entry as Record<string, unknown>);
       entry.catch(() => reads.delete(entryId));
       reads.set(entryId, entry);
-      return entry;
+      return timedWait(client, "agent: an opened step", entry, "agents");
     };
     return { wholeEntry, wholeStep: readStep(() => read.current?.entries ?? [], wholeEntry) };
   }, [client, file]);

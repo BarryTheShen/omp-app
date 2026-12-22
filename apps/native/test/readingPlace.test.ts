@@ -1,0 +1,124 @@
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { ReadingPlace } from "../src/readingPlace";
+
+/** A list of rows with heights, scrolled to `offset`; the numbers are the phone's of Dec 22 where a test names them. */
+function setup() {
+  const state = {
+    rows: [
+      { key: "a", height: 800 },
+      { key: "read", height: 600 },
+      { key: "z", height: 900 },
+    ],
+    offset: 850,
+    view: 700,
+    following: false,
+  };
+  const topOf = (key: string): number | null => {
+    let y = 0;
+    for (const row of state.rows) {
+      if (row.key === key) return y - state.offset;
+      y += row.height;
+    }
+    return null;
+  };
+  const told: [string, number][] = [];
+  const place = new ReadingPlace(
+    {
+      top: () => {
+        let y = 0;
+        for (const row of state.rows) {
+          if (y + row.height > state.offset) return { key: row.key, y: y - state.offset };
+          y += row.height;
+        }
+        return null;
+      },
+      of: topOf,
+      below: () => state.rows.reduce((sum, row) => sum + row.height, 0) - state.offset - state.view,
+      following: () => state.following,
+    },
+    (what, px) => told.push([what, px]),
+  );
+  /** Rows of this height land above, and the list moves its place by `corrected`. */
+  const land = (height: number, corrected: number) => {
+    state.rows = [{ key: `older-${height}`, height }, ...state.rows];
+    state.offset += corrected;
+    place.changed();
+  };
+  return { state, place, told, land };
+}
+
+describe("text that moves by itself in the chat", () => {
+  beforeEach(() => void jest.useFakeTimers());
+  afterEach(() => void jest.useRealTimers());
+
+  test("an older window landing above is told only when the row being read did not keep its place", () => {
+    const { place, told, land } = setup();
+    place.rests();
+    land(2_798, 2_798);
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([]);
+    // Taken for 747 pt and measured 2,798: the text went about 2,000 pt.
+    land(2_798, 747);
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([["the text being read", 2_051]]);
+  });
+
+  test("a landing measured over a few frames, each put right, is no move", () => {
+    const { state, place, told, land } = setup();
+    place.rests();
+    land(747, 747);
+    jest.advanceTimersByTime(100);
+    state.rows[0] = { key: "older-747", height: 2_798 };
+    place.changed();
+    // Put right 450 ms after the first change: past the first look, before the one that makes sure.
+    jest.advanceTimersByTime(350);
+    state.offset += 2_051;
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([]);
+  });
+
+  test("new text below, a finger, and the keyboard are no moves", () => {
+    const { state, place, told } = setup();
+    place.rests();
+    state.rows = [...state.rows, { key: "new", height: 400 }];
+    place.changed();
+    jest.advanceTimersByTime(1_000);
+    // A finger takes the list elsewhere while rows change.
+    place.changed();
+    place.moves();
+    state.offset -= 500;
+    place.changed();
+    jest.advanceTimersByTime(1_000);
+    place.rests();
+    place.changed();
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([]);
+  });
+
+  test("following the chat, its end leaving the screen is told; a frame behind it is not", () => {
+    const { state, place, told } = setup();
+    state.following = true;
+    state.offset = 1_600;
+    place.rests();
+    state.rows = [...state.rows, { key: "new", height: 315 }];
+    place.changed();
+    jest.advanceTimersByTime(420);
+    state.offset += 315;
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([]);
+    state.rows = [...state.rows, { key: "newer", height: 200 }];
+    place.changed();
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([["the chat's end", 200]]);
+  });
+
+  test("a row that is gone (its steps joined into one) says nothing", () => {
+    const { state, place, told } = setup();
+    place.rests();
+    state.rows = [{ key: "joined", height: 200 }];
+    state.offset = 0;
+    place.changed();
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([]);
+  });
+});

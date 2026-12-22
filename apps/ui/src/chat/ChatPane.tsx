@@ -17,6 +17,8 @@ import { LiteEdits } from "../lite/LiteEdits";
 import { LiteQuestions } from "../lite/LiteQuestions";
 import { ModelHub } from "../models/ModelHub";
 import { PageShare } from "../panels/files/PageShare";
+import { useDrawn } from "../perf/drawn";
+import { useWaitProbe } from "../perf/waits";
 import { PlanCard } from "../plan/PlanCard";
 import { matchesHotkey } from "../tour/keys";
 import { FoldContext, type Folds, NO_FOLDS } from "../vendor/collab-web/lib/fold";
@@ -67,8 +69,12 @@ export function ChatPane({
   readonly onComposer?: (handle: ComposerHandle | null) => void;
 }): ReactNode {
   const snapshot = useSyncExternalStore(controller.store.subscribe, controller.store.getSnapshot);
+  useDrawn("chat");
   // The open's `drawn_ms`: the frame the chat's first rows paint in (an animation frame runs just before its paint).
   const rowsShown = snapshot.entries.length > 0;
+  const opening = controller.target.kind === "existing" && snapshot.phase === "connecting";
+  useWaitProbe(controller.client, "chat: first messages", opening && !rowsShown, "chat");
+  useWaitProbe(controller.client, "chat: newest messages", opening && rowsShown, "chat");
   useLayoutEffect(() => {
     if (!rowsShown) return;
     const frame = requestAnimationFrame(() => controller.noteDrawn());
@@ -303,6 +309,7 @@ export function ChatPane({
               host={host}
               edge
               place={controller.threadId}
+              client={controller.client}
             />
           </WholeEntryContext>
         </WholeStepContext>

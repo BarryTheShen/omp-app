@@ -76,7 +76,7 @@ async function askServer(
 ): Promise<{ running: readonly RunningChat[]; bark: boolean } | null> {
   const server = await loadServer();
   if (server === null) return null;
-  const client = connect(server);
+  const client = connect(server, true);
   try {
     const answer = Promise.all([
       client.port(RunningChatsPort).list({}),
@@ -128,7 +128,7 @@ async function refreshKeptChats(ms: number): Promise<void> {
   const cache = chatCache(server.origin);
   const folder = keptFolder() ?? cache.launch()?.folder ?? null;
   if (folder === null) return;
-  const client = connect(server);
+  const client = connect(server, true);
   try {
     const late = new Promise<void>((done) => setTimeout(done, ms));
     await Promise.race([

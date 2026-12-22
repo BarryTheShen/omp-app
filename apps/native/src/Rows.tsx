@@ -30,6 +30,7 @@ import {
   type TranscriptRow,
 } from "../../ui/src/chat/rows";
 import type { ChatNotice } from "../../ui/src/chat/store";
+import { useRowDrawn } from "../../ui/src/perf/drawn";
 import {
   contentText,
   deliveredText,
@@ -1014,6 +1015,7 @@ export const RowView = memo(function RowView({
   row: TranscriptRow;
   results: ReadonlyMap<string, ToolResultMessage>;
 }) {
+  useRowDrawn();
   let body: React.ReactNode;
   switch (row.kind) {
     case "entry":

@@ -56,6 +56,8 @@ import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
+import { useDrawn } from "../../ui/src/perf/drawn";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import { AddSecretSheet } from "./AddSecretSheet";
 import { AttachPanel } from "./AttachPanel";
 import {
@@ -241,6 +243,13 @@ export function Composer({
    */
   const [taken, setTaken] = useState<ReadonlyMap<string, string>>(() => new Map());
   const menu = useBoxMenu(chat, text, caret, taken);
+  useDrawn("message box");
+  useWaitProbe(
+    chat.client,
+    `box: ${menu.trigger?.kind === "command" ? "/ commands" : "@ files"}`,
+    menu.trigger !== null && menu.loading && menu.rows.length === 0,
+    "chat",
+  );
   function choose(row: MenuRow) {
     if (menu.trigger === null) return;
     void Haptics.selectionAsync();

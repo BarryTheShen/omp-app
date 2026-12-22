@@ -3,10 +3,9 @@
  * height is a guess until its rows are drawn: rows measured at other heights than guessed moved it by 200,000 pt in one
  * frame, and each older window read in above moved and shrank it, so the bar jumped while the text under the reader
  * stayed (bar-jump traces, test iPhone). This thumb is placed by entries instead (`thumbPlace.ts`), shows while the list
- * moves and fades as iOS's does, and logs any jump of its own as a `bar-jump` trace.
+ * moves and fades as iOS's does, and tells any jump of its own (a `jump` event), its numbers in a `bar-jump` trace.
  */
 import type { AppClient } from "@omp-app/client";
-import { AppPort } from "@omp-app/contracts";
 import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 import { StyleSheet } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
@@ -62,31 +61,30 @@ export const ChatThumb = forwardRef<ChatThumbHandle, Props>(function ChatThumb(
       const now = Date.now();
       if (told.current.count >= MOST_REPORTS || now - told.current.at < REPORT_GAP_MS) return;
       told.current = { count: told.current.count + 1, at: now };
-      void client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            from_pct: Math.round(from.place.at * 100),
-            to_pct: Math.round(to.place.at * 100),
-            size_from_pct: Math.round(from.place.size * 100),
-            size_to_pct: Math.round(to.place.size * 100),
-            moved: Math.round(Math.abs(moved)),
-            ...Object.fromEntries(
-              Object.entries(from.inputs).map(([name, value]) => [
-                `${name}_from`,
-                Math.round(value),
-              ]),
-            ),
-            ...Object.fromEntries(
-              Object.entries(to.inputs).map(([name, value]) => [`${name}_to`, Math.round(value)]),
-            ),
-          },
-          gaps: [],
-          supported: ["bar-jump", "native", "chat-thumb"],
-        })
-        .catch(() => undefined);
+      client.noteEvent({
+        type: "jump",
+        name: "scroll bar",
+        px: Math.round(Math.abs(to.place.at - from.place.at) * track.value),
+      });
+      client.noteTrace({
+        marks: {
+          from_pct: Math.round(from.place.at * 100),
+          to_pct: Math.round(to.place.at * 100),
+          size_from_pct: Math.round(from.place.size * 100),
+          size_to_pct: Math.round(to.place.size * 100),
+          moved: Math.round(Math.abs(moved)),
+          ...Object.fromEntries(
+            Object.entries(from.inputs).map(([name, value]) => [`${name}_from`, Math.round(value)]),
+          ),
+          ...Object.fromEntries(
+            Object.entries(to.inputs).map(([name, value]) => [`${name}_to`, Math.round(value)]),
+          ),
+        },
+        gaps: [],
+        supported: ["bar-jump", "native", "chat-thumb"],
+      });
     },
-    [client],
+    [client, track],
   );
 
   useImperativeHandle(

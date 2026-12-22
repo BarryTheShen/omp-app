@@ -1,15 +1,13 @@
 /**
  * Watches a part of the screen that should hold still (the model chip, the model menu, a chat's top bar, the chat
- * list's first row), every frame on the UI thread as `boxJumps.ts` watches the message box, and reports each frame it
- * moves or changes size by more than `JUMP_PT` to the server's log (a `view-jump` trace). The owner: "everytime the UI
- * updates somehow (models loading in, new chats, or loading in new chats) it flashes and teleports around" (2026-12-20);
- * only the message box was watched. A move while its list scrolls is the reader's own: it is reported as such
- * (`while-scrolling`), not dropped, so a list that scrolls by itself still shows. Watching follows the same switch as the
- * box's (Settings → App → Debug log, on unless turned off).
+ * list's first row), every frame on the UI thread as `boxJumps.ts` watches the message box, and tells each frame it
+ * moves or changes size by more than `JUMP_PT` as a `jump`, with what the app did around it (`recorder.ts`). The owner:
+ * "everytime the UI updates somehow (models loading in, new chats, or loading in new chats) it flashes and teleports
+ * around" (2026-12-20); only the message box was watched. A move while its list scrolls is the reader's own. Watching
+ * follows the same switch as the box's (Settings → App → Debug log, on unless turned off).
  */
 import type { AppClient } from "@omp-app/client";
-import { AppPort } from "@omp-app/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { View } from "react-native";
 import {
   type MeasuredDimensions,
@@ -57,38 +55,21 @@ export function useViewJumps(
   const ref = useAnimatedRef<View>();
   const last = useSharedValue({ x: 0, y: 0, width: -1, height: -1 });
   const dxBefore = useSharedValue(0);
-  const since = useRef(0);
 
   const report = useCallback(
-    (dx: number, dy: number, dw: number, dh: number, width: number, height: number) => {
-      if (client === null) return;
+    (dx: number, dy: number, dw: number, dh: number) => {
+      // A move while its list scrolls is the reader's own.
+      if (client === null || scrolling?.() === true) return;
       const now = Date.now();
       while (reported.length > 0 && now - (reported[0] ?? 0) >= 60_000) reported.shift();
       if (reported.length >= MOST_PER_MINUTE) return;
       reported.push(now);
-      void client
-        .port(AppPort)
-        .reportClientTrace({
-          marks: {
-            dx: Math.round(Math.abs(dx)),
-            dy: Math.round(Math.abs(dy)),
-            dw: Math.round(Math.abs(dw)),
-            dh: Math.round(Math.abs(dh)),
-            width: Math.round(width),
-            height: Math.round(height),
-            shown_ms: since.current > 0 ? now - since.current : 0,
-          },
-          gaps: [],
-          supported: [
-            "view-jump",
-            "native",
-            `part-${part}`,
-            dy < 0 ? "moved-up" : "moved-down",
-            ...(scrolling?.() === true ? ["while-scrolling"] : []),
-            ...(describe?.() ?? []),
-          ],
-        })
-        .catch(() => undefined);
+      const shown = describe?.() ?? [];
+      client.noteEvent({
+        type: "jump",
+        name: `${part.replace(/-/g, " ")}${shown.length === 0 ? "" : ` (${shown.join(", ")})`}`,
+        px: Math.round(Math.max(...[dx, dy, dw, dh].map(Math.abs))),
+      });
     },
     [client, part, scrolling, describe],
   );
@@ -112,7 +93,7 @@ export function useViewJumps(
     dxBefore.value = dx;
     if (slides) return;
     if (Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dw), Math.abs(dh)) > JUMP_PT)
-      runOnJS(report)(dx, dy, dw, dh, shape.width, shape.height);
+      runOnJS(report)(dx, dy, dw, dh);
   }, false);
 
   const on = useBoxJumpsOn();
@@ -121,7 +102,6 @@ export function useViewJumps(
   useEffect(() => {
     last.value = { x: 0, y: 0, width: -1, height: -1 };
     dxBefore.value = 0;
-    if (watching) since.current = Date.now();
     frames.setActive(watching);
   }, [watching, frames, last, dxBefore]);
   const onLayout = useCallback(() => setLaidOut(true), []);

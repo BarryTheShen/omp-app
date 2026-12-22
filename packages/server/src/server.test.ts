@@ -10,6 +10,7 @@ import {
   LINK_BEAT_EVERY_MS,
   LINK_BEAT_STREAM,
   LINK_COMING_MIN_BYTES,
+  PING_PATH,
   ServerFrame,
   serializeFrame,
   streamKey,
@@ -549,6 +550,22 @@ describe("A0.6 upgrade and static serving", () => {
       await app.stop();
     }
   });
+  test("a ping beside an app's link is answered with nothing, and kept by nobody on the way", async () => {
+    const app = createAppServer({
+      port: 0,
+      uiRoot: `${import.meta.dir}/test-fixtures/ui`,
+      origins: ["http://allowed.test"],
+    });
+    try {
+      const answer = await fetch(`${app.url}${PING_PATH}`);
+      expect(answer.status).toBe(204);
+      expect(answer.headers.get("cache-control")).toBe("no-store");
+      expect(await answer.text()).toBe("");
+    } finally {
+      await app.stop();
+    }
+  });
+
   test("refuses a page path that leaves the UI's folder, by either separator (Windows takes a backslash for one)", async () => {
     const app = createAppServer({
       port: 0,

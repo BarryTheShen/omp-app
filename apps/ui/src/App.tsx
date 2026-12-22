@@ -350,10 +350,7 @@ function Shell({
   useEffect(
     () =>
       traceScrolling((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );
@@ -361,10 +358,7 @@ function Shell({
   useEffect(
     () =>
       traceViewport((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );
@@ -373,10 +367,7 @@ function Shell({
   useEffect(
     () =>
       traceDrags((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );
@@ -384,10 +375,7 @@ function Shell({
   useEffect(
     () =>
       traceFollow((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );
@@ -396,10 +384,7 @@ function Shell({
   useEffect(
     () =>
       traceReloads((trace) => {
-        client
-          .port(AppPort)
-          .reportClientTrace(trace)
-          .catch(() => undefined);
+        client.noteTrace(trace);
       }),
     [client],
   );

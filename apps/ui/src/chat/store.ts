@@ -1,4 +1,5 @@
 import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
+import { noteStep } from "@omp-app/client";
 import type {
   ChatSessionEvent,
   ProcessStatus,
@@ -621,6 +622,7 @@ export class ChatStore {
    * new chat's file not written yet, would otherwise take a reply already shown off the screen until the next read.
    */
   setWindow(entries: readonly SessionEntry[], hasOlder: boolean, keepLive = false): void {
+    noteStep("newest messages landed", { n: entries.length });
     const before = this.#entries;
     const live = keepLive ? this.#liveAfter(entries) : [];
     const first = entries[0]?.id;
@@ -691,6 +693,7 @@ export class ChatStore {
   prependWindow(older: readonly SessionEntry[], hasOlder: boolean): void {
     const shown = new Set(this.#entries.map((entry) => entry.id));
     const fresh = older.filter((entry) => !shown.has(entry.id));
+    noteStep("older messages landed", { n: fresh.length });
     for (const entry of fresh) {
       const key = messageKey(entry);
       if (key !== null) this.#keys.add(key);

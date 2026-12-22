@@ -57,7 +57,6 @@ class FakePort {
   }
   async discard(args: { recordingId: string }) { this.discards++; this.recordings.delete(args.recordingId); return {}; }
   readonly traces: Array<{ marks: Record<string, number>; supported: string[] }> = [];
-  async reportClientTrace(trace: { marks: Record<string, number>; supported: string[] }) { this.traces.push(trace); return {}; }
 }
 class FakeStream {
   starts = 0;
@@ -71,6 +70,7 @@ function setup() {
   const port = new FakePort();
   const client = {
     port: () => port,
+    noteTrace: (trace: FakePort["traces"][number]) => { port.traces.push(trace); },
     subscribe: async () => ({ onEvent: () => () => undefined, unsubscribe: async () => undefined }),
   } as never;
   const voice = new NativeVoice(client);

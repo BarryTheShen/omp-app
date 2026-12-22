@@ -12,6 +12,7 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey } from "../../ui/src/models/menu";
+import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
@@ -38,7 +39,7 @@ export function ModelChip({
   const [open, setOpen] = useState(false);
   const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
   const inUse = rolesInUse(roles, model, thinking);
-  // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`view-jump`). Each report
+  // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`viewJumps.ts`). Each report
   // says which line it showed and in how many parts (role · model · level): it still flipped 42 px about once in two
   // opens after the line was kept (Dec 22), and sizes alone did not tell which part came and went.
   const shown = useRef<readonly string[]>([]);
@@ -128,11 +129,12 @@ function ModelMenu({
   onRoles: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  // The menu grows or shrinks as the roles and levels read again replace those kept (`view-jump`).
+  // The menu grows or shrinks as the roles and levels read again replace those kept (`viewJumps.ts`).
   const jumps = useViewJumps(chat.client, "model-menu");
   const [levels, setLevels] = useState<readonly string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  useWaitProbe(chat.client, "models: thinking levels", open && levels === null, "models");
   useEffect(() => {
     if (!open) return;
     setProblem(null);
