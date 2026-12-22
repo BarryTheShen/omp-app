@@ -139,6 +139,8 @@ export class DispatcherSession {
   #greeted = false;
   /** The name its client said hello with. */
   #client: string | undefined;
+  /** The lighter forms its client asked for in its hello. */
+  #wants: ReadonlySet<string> = new Set();
   #closed = false;
 
   constructor(socket: DispatcherSocket, options: DispatcherOptions, onClose?: () => void) {
@@ -177,6 +179,7 @@ export class DispatcherSession {
       }
       this.#greeted = true;
       this.#client = frame.client.name;
+      this.#wants = new Set(frame.wants);
       this.#send({
         type: "welcome",
         protocol: APP_PROTOCOL,
@@ -423,7 +426,7 @@ export class DispatcherSession {
       shape === undefined
         ? (event: ReplayEventFrame) => this.#send(event)
         : (event: ReplayEventFrame) => {
-            const payload = shape(connectionId, event.stream, event.payload);
+            const payload = shape(connectionId, event.stream, event.payload, this.#wants);
             this.#send(payload === event.payload ? event : { ...event, payload });
           };
     const dispose = this.#replay.subscribe(frame.stream, send);

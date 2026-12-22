@@ -64,7 +64,18 @@ export const HelloFrame = z.object({
   /** App protocols the client speaks, most preferred first. */
   protocols: z.array(z.string()).min(1),
   client: z.object({ name: z.string(), version: z.string() }),
+  /** What this client takes in a lighter form, from the first frame on (`LIGHT_WANTS`); a server leaves out what it does not know. */
+  wants: z.array(z.string().max(40)).max(20).optional(),
 });
+
+/**
+ * The lighter forms a client may ask for in its hello.
+ * - `message-deltas`: a streaming reply's increments, not the whole reply again with each.
+ * - `light-results`: a tool's result as its closed row shows it (`lightEntry`), marked `outputCut`; an opened one is read
+ *   from the chat's file by its call (`readEntryOutput`).
+ */
+export const LIGHT_WANTS = ["message-deltas", "light-results"] as const;
+export type LightWant = (typeof LIGHT_WANTS)[number];
 
 export const CallFrame = z.object({
   type: z.literal("call"),

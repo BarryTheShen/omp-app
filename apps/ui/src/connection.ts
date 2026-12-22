@@ -1,5 +1,5 @@
 import { type AppClient, createAppClient } from "@omp-app/client";
-import { PING_PATH } from "@omp-app/contracts";
+import { LIGHT_WANTS, PING_PATH } from "@omp-app/contracts";
 import { clientTags } from "./perf/frames";
 import { watchSmoothness } from "./perf/smoothness";
 
@@ -47,6 +47,7 @@ export function connect(token: string | null, device: string | null = null): App
     ...(token === null ? {} : { token }),
     ...(device === null ? {} : { device }),
     clientName: "@omp-app/ui",
+    wants: LIGHT_WANTS,
     // What the person waits for and notices, for the server's report, named by kind of page (`browser-gecko`,
     // `desktop-webkit`) and by the build that runs: a page kept open is older than its server.
     timesDevice: clientTags().join("-"),

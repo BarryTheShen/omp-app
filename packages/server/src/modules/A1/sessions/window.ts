@@ -935,6 +935,37 @@ export async function readEntryWindow(file: string, request: WindowRequest): Pro
   return window;
 }
 
+/** How far back from the file's end a call's result is looked for: a turn still running wrote it, or the one before. */
+const RESULT_SCAN_BYTES = 64 * 1024 * 1024;
+
+/** The result of the call `toolCallId` as omp wrote it, the newest one when a call ran again. */
+export async function readResultOutput(
+  file: string,
+  toolCallId: string,
+  blobsDir?: string,
+): Promise<Record<string, unknown>> {
+  const handle = await open(file, "r");
+  try {
+    const { size } = await handle.stat();
+    for await (const { line, offset, length } of readLinesBackwards(handle, size)) {
+      if (size - offset > RESULT_SCAN_BYTES) break;
+      if (!line.includes(toolCallId)) continue;
+      const parsed = parseEntryLine(line, offset, length);
+      const message = parsed?.entry.message;
+      if (
+        parsed !== undefined &&
+        isJsonObject(message) &&
+        message.role === "toolResult" &&
+        message.toolCallId === toolCallId
+      )
+        return await withImageBlobs(parsed.entry, blobsDir);
+    }
+  } finally {
+    await handle.close();
+  }
+  throw notFound("That call has no result in this session file");
+}
+
 /** One entry as omp wrote it, with no output cut; with `blobsDir`, its saved pictures' bytes in it. */
 export async function readEntryOutput(
   file: string,

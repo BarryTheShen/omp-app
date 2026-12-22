@@ -62,6 +62,7 @@ import type {
 import {
   leaveOutUnread,
   readEntryOutput as readOutputFromFile,
+  readResultOutput,
   readEntryWindow as readWindowFromFile,
 } from "./window";
 
@@ -697,7 +698,12 @@ export class SessionFileStore {
         throw failure;
       }),
     );
-    return { entry: await readOutputFromFile(sessionFile, args.entryId, this.blobsDir) };
+    return {
+      entry:
+        "entryId" in args
+          ? await readOutputFromFile(sessionFile, args.entryId, this.blobsDir)
+          : await readResultOutput(sessionFile, args.toolCallId, this.blobsDir),
+    };
   }
 
   /**

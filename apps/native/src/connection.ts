@@ -3,7 +3,7 @@
  * socket's protocols) and the server's own address as the socket's Origin, which the server allows for its own pages.
  */
 import { type AppClient, createAppClient, type WebSocketLike } from "@omp-app/client";
-import { PING_PATH } from "@omp-app/contracts";
+import { LIGHT_WANTS, PING_PATH } from "@omp-app/contracts";
 import * as Updates from "expo-updates";
 import { inflateSync, strFromU8 } from "fflate";
 import { keepLastSeenIn } from "../../ui/src/lastSeen";
@@ -39,6 +39,7 @@ export function connect(server: SavedServer, behind = false): AppClient {
     webSocketFactory: (url, protocols) =>
       new Socket(url, protocols, { headers: { origin: server.origin } }),
     clientName: "@omp-app/native",
+    wants: LIGHT_WANTS,
     // Its WebSocket (SocketRocket) has no compression: the server deflates larger frames and they are inflated here.
     inflateFrames: (deflated) => strFromU8(inflateSync(deflated)),
     ...(behind

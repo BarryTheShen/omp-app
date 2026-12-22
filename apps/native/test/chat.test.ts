@@ -102,9 +102,9 @@ function fakeLink(options: {
               hasOlder: options.windowHasOlder ?? false,
             };
           },
-          readEntryOutput: async (args: { entryId: string }) => {
+          readEntryOutput: async (args: { entryId?: string; toolCallId?: string }) => {
             calls.push({ what: "readEntryOutput", args });
-            const entry = options.wholeEntries?.[args.entryId];
+            const entry = options.wholeEntries?.[args.entryId ?? args.toolCallId ?? ""];
             if (entry === undefined) throw notFound(`Entry ${args.entryId}`);
             return { entry };
           },
@@ -642,6 +642,35 @@ describe("NativeChat", () => {
     expect(await chat.wholeStep.result("call-unknown")).toBeUndefined();
     expect(await chat.wholeStep.args("call-unknown")).toBeUndefined();
     expect(link.count("readEntryOutput")).toBe(2);
+  });
+
+  test("a result that came light while the reply still runs is read by its call, once", async () => {
+    const message = {
+      role: "toolResult",
+      toolCallId: "call-7",
+      toolName: "bash",
+      content: [{ type: "text", text: "all of it" }],
+      timestamp: 7,
+    };
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      wholeEntries: { "call-7": { type: "message", id: "e-7", message } },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    link.event({ type: "agent_start" });
+    const light = lightEntry({ type: "message", id: "e-7", message }).message;
+    link.event({ type: "message_end", messageId: "m-7", message: light });
+    expect(JSON.stringify(chat.store.getSnapshot().entries)).not.toContain("all of it");
+    for (const _again of [1, 2])
+      expect((await chat.wholeStep.result("call-7"))?.content).toEqual(message.content);
+    expect(
+      link.calls.filter((each) => each.what === "readEntryOutput").map((each) => each.args),
+    ).toEqual([{ sessionFile: "/chats/t-1.jsonl", toolCallId: "call-7" }]);
   });
 });
 

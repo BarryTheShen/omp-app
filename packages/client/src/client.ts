@@ -16,6 +16,7 @@ import {
   HelloFrame,
   LINK_BEAT_STREAM,
   LINK_COMING_MIN_BYTES,
+  type LightWant,
   linkBeatComing,
   linkSilentTooLongMs,
   type Port,
@@ -162,6 +163,8 @@ export interface CreateAppClientOptions {
   readonly clock?: () => number;
   readonly clientName?: string;
   readonly clientVersion?: string;
+  /** The lighter forms this app takes of what the server sends, asked for in its hello (`LIGHT_WANTS`). */
+  readonly wants?: readonly LightWant[];
   /**
    * Which kind of device this is (`browser-gecko`, `iphone`): with it, every call is timed and the times go to the
    * server's slow-load alarm (`A0.app.reportTimes`), as do the sends `noteSend` is told of.
@@ -1040,6 +1043,7 @@ class AppClientImpl implements AppClient {
         name: this.options.clientName ?? CLIENT_NAME,
         version: this.options.clientVersion ?? CLIENT_VERSION,
       },
+      ...(this.options.wants === undefined ? {} : { wants: [...this.options.wants] }),
     });
     socket.send(serializeFrame(hello));
   }

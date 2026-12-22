@@ -588,6 +588,16 @@ export class ChatStore {
     return this.#entries.filter((entry) => entry !== pending && !entry.id.startsWith(LIVE_ID));
   }
 
+  /** Whether the result of the call `toolCallId` is among what is shown, from the file or by an event. */
+  hasResult(toolCallId: string): boolean {
+    return this.#entries.some(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.role === "toolResult" &&
+        entry.message.toolCallId === toolCallId,
+    );
+  }
+
   /** The newest entry shown from the session file: a window read `since` it brings only what the file has after it. */
   get newestFileId(): string | null {
     return this.fileEntries.at(-1)?.id ?? null;

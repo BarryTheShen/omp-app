@@ -245,10 +245,11 @@ export const SessionEntryWindows = z.strictObject({
 });
 export type SessionEntryWindows = z.infer<typeof SessionEntryWindows>;
 
-export const SessionEntryOutputArgs = z.strictObject({
-  sessionFile: SessionFilePath,
-  entryId: EntryId,
-});
+export const SessionEntryOutputArgs = z.union([
+  z.strictObject({ sessionFile: SessionFilePath, entryId: EntryId }),
+  /** The result of the call `toolCallId`: a page following a turn that still runs knows a result by its call only. */
+  z.strictObject({ sessionFile: SessionFilePath, toolCallId: z.string().min(1).max(200) }),
+]);
 export type SessionEntryOutputArgs = z.infer<typeof SessionEntryOutputArgs>;
 
 /**

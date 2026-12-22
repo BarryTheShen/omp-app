@@ -33,7 +33,13 @@ export interface PortRegistration {
    * connection asked for may be lighter than what the stream carries. Returns the payload to send (the same object when
    * nothing changes); the frame's sequence stays.
    */
-  readonly shapeEvent?: (connectionId: string, stream: StreamKey, payload: unknown) => unknown;
+  readonly shapeEvent?: (
+    connectionId: string,
+    stream: StreamKey,
+    payload: unknown,
+    /** The lighter forms its client asked for in its hello (`HelloFrame.wants`). */
+    wants: ReadonlySet<string>,
+  ) => unknown;
 }
 
 export type PortRegistry = ReadonlyMap<PortName, PortRegistration>;

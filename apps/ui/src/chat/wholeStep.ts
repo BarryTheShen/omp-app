@@ -13,9 +13,14 @@ async function wholeMessage(
 
 /**
  * Reads a step whole for an opened card (`WholeStepContext`): its call from the reply that made it and its result from
- * the result's own entry, both among the chat's entries of its file (`entries`), each read whole with `read`.
+ * the result's own entry, both among the chat's entries of its file (`entries`), each read whole with `read`. A result
+ * that came with a turn still running is not among them: `readResult` reads it by its call.
  */
-export function readStep(entries: () => readonly SessionEntry[], read: ReadEntry): ReadStep {
+export function readStep(
+  entries: () => readonly SessionEntry[],
+  read: ReadEntry,
+  readResult?: (toolCallId: string) => ReturnType<ReadEntry>,
+): ReadStep {
   return {
     args: async (toolCallId) => {
       const isCall = (part: unknown): boolean =>
@@ -38,6 +43,8 @@ export function readStep(entries: () => readonly SessionEntry[], read: ReadEntry
           entry.message.role === "toolResult" &&
           entry.message.toolCallId === toolCallId,
       );
+      if (result === undefined && readResult !== undefined)
+        return (await readResult(toolCallId))?.message as ToolResultLike | undefined;
       return (await wholeMessage(read, result?.id)) as ToolResultLike | undefined;
     },
   };

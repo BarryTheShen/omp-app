@@ -22,6 +22,7 @@ import {
   type McpCommandScope,
   type McpCommandServerSummary,
   McpCommandsPort,
+  type SessionEntryOutputArgs,
   type SessionEntryWindow,
   SessionFilePath,
   SessionFileStore,
@@ -885,6 +886,7 @@ export class NativeChat {
   readonly wholeStep = readStep(
     () => this.store.fileEntries,
     (entryId) => this.wholeEntry(entryId),
+    (toolCallId) => this.#wholeResult(toolCallId),
   );
 
   /** A saved entry as the file holds it, once per entry, for an opened part the window brought cut. */
@@ -893,13 +895,33 @@ export class NativeChat {
     if (known !== undefined) return known;
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return Promise.resolve(undefined);
+    return this.#readWhole(entryId, {
+      sessionFile: sessionFile as SessionFilePath,
+      entryId: entryId as EntryId,
+    });
+  }
+
+  /** The result of the call `toolCallId`, once per call: of a turn still running, whose results came light. */
+  #wholeResult(toolCallId: string): Promise<Record<string, unknown> | undefined> {
+    const known = this.#wholeEntries.get(toolCallId);
+    if (known !== undefined) return known;
+    const sessionFile = this.#sessionFile;
+    if (sessionFile === null || !this.store.hasResult(toolCallId))
+      return Promise.resolve(undefined);
+    return this.#readWhole(toolCallId, {
+      sessionFile: sessionFile as SessionFilePath,
+      toolCallId,
+    });
+  }
+
+  #readWhole(key: string, which: SessionEntryOutputArgs): Promise<Record<string, unknown>> {
     const read = this.client
       .port(SessionFileStore)
-      .readEntryOutput({ sessionFile, entryId: entryId as EntryId })
+      .readEntryOutput(which)
       .then(({ entry }) => entry as Record<string, unknown>);
     // A failed read is not kept: the next open asks again.
-    read.catch(() => this.#wholeEntries.delete(entryId));
-    this.#wholeEntries.set(entryId, read);
+    read.catch(() => this.#wholeEntries.delete(key));
+    this.#wholeEntries.set(key, read);
     return timedWait(this.client, "chat: an opened step", read, "chat");
   }
 
