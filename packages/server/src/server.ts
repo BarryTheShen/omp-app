@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { brotliCompress, deflateRawSync, gzip } from "node:zlib";
+import { deflateRawSync, gzip } from "node:zlib";
 import type {
   CapabilityMap as CapabilityMapType,
   ServerFrame,
@@ -369,27 +369,18 @@ function accepts(request: Request, encoding: string): boolean {
   });
 }
 
-/**
- * What a text file is compressed as, smallest first: the scripts a first load takes are 2.8 MB, 635 KB as `br` (which a
- * browser takes over HTTPS only) and 779 KB gzipped.
- */
-const COMPRESSORS = { br: promisify(brotliCompress), gzip: promisify(gzip) } as const;
-type Encoding = keyof typeof COMPRESSORS;
+const gzipFile = promisify(gzip);
 
-/** A UI's text files compressed, each once, at its first request (2 MB for a whole build); one changed since, again. */
-const compressed = new Map<
-  string,
-  { readonly stamp: string; readonly body: Promise<Uint8Array> }
->();
+/** A UI's text files gzipped, each once, at its first request (3 MB for a whole build); one changed since, again. */
+const zipped = new Map<string, { readonly stamp: string; readonly body: Promise<Uint8Array> }>();
 
-function compressedFile(path: string, file: Bun.BunFile, encoding: Encoding): Promise<Uint8Array> {
-  const key = `${encoding} ${path}`;
+function gzipped(path: string, file: Bun.BunFile): Promise<Uint8Array> {
   const stamp = `${file.size} ${file.lastModified}`;
-  const kept = compressed.get(key);
+  const kept = zipped.get(path);
   if (kept?.stamp === stamp) return kept.body;
-  const body = file.arrayBuffer().then((bytes) => COMPRESSORS[encoding](bytes));
-  compressed.set(key, { stamp, body });
-  body.catch(() => compressed.delete(key));
+  const body = file.arrayBuffer().then((bytes) => gzipFile(bytes));
+  zipped.set(path, { stamp, body });
+  body.catch(() => zipped.delete(path));
   return body;
 }
 
@@ -416,10 +407,16 @@ async function serveStatic(
       : {};
   if (!COMPRESSIBLE.test(path)) return new Response(file, { headers: { ...framing, ...cache } });
   const headers = { ...framing, ...cache, Vary: "Accept-Encoding" };
-  const encoding = (["br", "gzip"] as const).find((each) => accepts(request, each));
-  if (encoding === undefined) return new Response(file, { headers });
-  return new Response(await compressedFile(path, file, encoding), {
-    headers: { ...headers, "Content-Type": file.type, "Content-Encoding": encoding },
+  // The build puts its scripts and styles there as brotli too (`vite.config.ts`); a browser takes it over HTTPS only.
+  const smallest = accepts(request, "br") ? Bun.file(`${path}.br`) : undefined;
+  if (smallest !== undefined && (await smallest.exists())) {
+    return new Response(smallest, {
+      headers: { ...headers, "Content-Type": file.type, "Content-Encoding": "br" },
+    });
+  }
+  if (!accepts(request, "gzip")) return new Response(file, { headers });
+  return new Response(await gzipped(path, file), {
+    headers: { ...headers, "Content-Type": file.type, "Content-Encoding": "gzip" },
   });
 }
 
