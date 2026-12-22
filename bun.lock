@@ -238,6 +238,7 @@
     },
   },
   "patchedDependencies": {
+    "@shopify/flash-list@2.3.3": "patches/@shopify%2Fflash-list@2.3.3.patch",
     "@expo/dom-webview@58.0.2": "patches/@expo%2Fdom-webview@58.0.2.patch",
     "react-native-enriched-markdown@1.2.0": "patches/react-native-enriched-markdown@1.2.0.patch",
     "@expo/metro-config@58.0.24": "patches/@expo%2Fmetro-config@58.0.24.patch",
