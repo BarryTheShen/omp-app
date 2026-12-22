@@ -190,6 +190,9 @@ interface OpenLive {
 /** How long an open's times wait, once live, for the chat's rows to paint before they are sent without them. */
 const DRAWN_WAIT_MS = 3_000;
 
+/** How long the models' names are kept for those that only look one up (`models`): a new model is a rare thing. */
+const MODELS_KEPT_MS = 10 * 60_000;
+
 /** Whether the page's frames run: an animation frame comes within a second (a page whose frames stopped draws nothing). */
 function framesRun(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -342,6 +345,8 @@ export class ChatController {
 
   /** An open not live within 2 minutes of its start is reported stuck, with the steps it reached (the slow-load alarm). */
   #openWatch: OpenWatch | null = null;
+  /** The models' names as last read (`models`), and when. */
+  #models: { readonly at: number; readonly read: Promise<readonly ChatModel[]> } | null = null;
   /** Ends this chat's place among the page's open chats (`openInPage`), at `dispose`. */
   readonly #closeInPage: () => void;
 
@@ -1347,9 +1352,20 @@ export class ChatController {
     );
   }
 
-  async models(): Promise<readonly ChatModel[]> {
-    const { models } = await this.#request("get_available_models", {});
-    return models.map(toChatModel);
+  /**
+   * The names of omp's models, for the command palette and an agent's row: one read for all that ask, kept
+   * `MODELS_KEPT_MS`. Each row of the agents used to read omp's whole catalog for its one name, 1.5 MB a time: seven
+   * agents held a slow link for minutes (2026-12-22).
+   */
+  models(): Promise<readonly ChatModel[]> {
+    const kept = this.#models;
+    if (kept !== null && Date.now() - kept.at < MODELS_KEPT_MS) return kept.read;
+    const list = { at: Date.now(), read: this.modelMenu().then(({ models }) => models) };
+    this.#models = list;
+    list.read.catch(() => {
+      if (this.#models === list) this.#models = null;
+    });
+    return list.read;
   }
 
   /**
@@ -1373,7 +1389,8 @@ export class ChatController {
     } catch (failure) {
       if (!(failure instanceof AppFailure && failure.appError.code === "invalid_args"))
         throw failure;
-      return { models: await this.models(), recent: [] };
+      const { models } = await this.#request("get_available_models", {});
+      return { models: models.map(toChatModel), recent: [] };
     }
   }
 

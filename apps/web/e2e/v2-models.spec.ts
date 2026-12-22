@@ -152,6 +152,37 @@ realTest.describe("new UI role models", () => {
   );
 
   realTest(
+    "the chat's model stands first in the menu, and a model with several roles keeps its whole name",
+    async ({ realApp }) => {
+      // Its roles and id took the room of the name: the model in use read "Claude …" (the owner, 2026-12-22).
+      await appendFile(
+        join(realApp.agentDir, "config.yml"),
+        [
+          "",
+          "modelRoles:",
+          "  default: fake/claude-fable-5",
+          "  smol: fake/claude-fable-5",
+          "  slow: fake/claude-fable-5",
+          "",
+        ].join("\n"),
+      );
+      const page = await realApp.open({ path: "/" });
+      await newChat(page);
+      await chip(page).click();
+      await expect(page.getByRole("group").first().getByRole("option")).toHaveText(["Fake Model"], {
+        timeout: 30_000,
+      });
+      const fable = page
+        .getByRole("group", { name: "fake", exact: true })
+        .getByRole("option", { name: /^Claude Fable 5\b/ });
+      await fable.scrollIntoViewIfNeeded();
+      await expect(fable).toHaveText(/^Claude Fable 5\s*(default|smol|slow)/);
+      const name = fable.getByText("Claude Fable 5", { exact: true });
+      expect(await name.evaluate((each) => each.scrollWidth - each.clientWidth)).toBe(0);
+    },
+  );
+
+  realTest(
     "the model menu lists the roles Ctrl+P switches between, a pick uses the role's model and level, a role's model is tagged, and Roles and models… opens omp's panel at the chat's role (#2838)",
     async ({ realApp }) => {
       // omp's own order for Ctrl+P (smol, default, slow), each role on a model of its own.

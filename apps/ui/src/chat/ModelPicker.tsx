@@ -85,6 +85,8 @@ const modelOfValue = (value: string): string => value.slice(value.indexOf("|") +
 const HIDDEN_TOGGLE = "toggle|hidden";
 /** A row of the menu's Roles: its value starts so, apart from the models' `section|provider/id`. */
 const ROLE_ROW = "role|";
+/** The chat's own model, first of all: a row that is no model of the lists, as a role's. */
+const IN_USE_ROW = `${ROLE_ROW}|in-use`;
 const NO_TAGS: readonly string[] = [];
 const NO_ROLE_TAGS: ReadonlyMap<string, readonly string[]> = new Map();
 const NO_ROLES: readonly RoleModel[] = [];
@@ -380,6 +382,13 @@ export function ModelPicker({
                   ? `Could not list the models: ${list.message}`
                   : "No model matches."}
             </CommandEmpty>
+            {model !== null && !searching && (
+              <CommandGroup heading="In use">
+                <CommandItem value={IN_USE_ROW} data-checked onSelect={() => onOpenChange(false)}>
+                  <span className="min-w-0 flex-1 truncate">{model.name}</span>
+                </CommandItem>
+              </CommandGroup>
+            )}
             {listed.length > 0 && (
               <CommandGroup heading="Roles" data-tour="model-roles">
                 {listed.map((each) => (
@@ -499,16 +508,20 @@ const MenuRow = memo(function MenuRow({
         className={cn(marks && "pr-16 max-sm:pr-24 tablet:pr-24")}
         onSelect={() => actions.current.choose(item)}
       >
-        {/* A hidden model's name is dimmed, but not on the highlighted row, where dim text is too faint to read. */}
-        <span className={cn("min-w-0 flex-1 truncate", inHidden && !selected && "text-t3")}>
+        {/* The name keeps its room: where a row is short of it the id gives way first, then the roles (a model with two
+            roles read "Claude …", and its user could not find it, 2026-12-22). A hidden model's name is dimmed, but not
+            on the highlighted row, where dim text is too faint to read. */}
+        <span
+          className={cn("max-w-full flex-[1_0_auto] truncate", inHidden && !selected && "text-t3")}
+        >
           {item.name}
         </span>
         {tags.map((tag) => (
-          <span key={tag} className="shrink-0 rounded-sm bg-l2 px-1 text-[11px] text-t2">
+          <span key={tag} className="min-w-0 truncate rounded-sm bg-l2 px-1 text-[11px] text-t2">
             {tag}
           </span>
         ))}
-        <span className="max-w-32 shrink-0 truncate font-mono text-[11px] text-t3 group-data-selected/command-item:text-t2">
+        <span className="max-w-32 min-w-0 shrink-[99] truncate font-mono text-[11px] text-t3 group-data-selected/command-item:text-t2">
           {item.id}
         </span>
       </CommandItem>

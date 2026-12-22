@@ -218,6 +218,16 @@ function ModelPicker({
     return byModel;
   }, [roles, switchable]);
   const listed: { title: string; key: string; data: MenuItem[] }[] = [
+    // The chat's own model, first of all.
+    ...(current !== null && !searching
+      ? [
+          {
+            title: "In use",
+            key: "in-use",
+            data: [{ kind: "model", model: current, hidden: false } satisfies MenuItem],
+          },
+        ]
+      : []),
     ...(switchable && !searching
       ? [
           {
