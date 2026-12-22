@@ -14,12 +14,12 @@ ColumnLayout {
     property var owner: null
     spacing: 0
 
-    Repeater {
-        model: list.blocks
+    SteadyRepeater {
+        places: list.blocks.length
         delegate: Loader {
             id: block
-            required property var modelData
             required property int index
+            readonly property var modelData: list.blocks[index] ?? Md.NOTHING
             Layout.fillWidth: true
             Layout.topMargin: modelData.gap
             sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, quote: quote, table: table,
@@ -148,12 +148,12 @@ ColumnLayout {
             readonly property var listing: parent ? parent.modelData : ({ items: [], ordered: false, start: 1 })
             // A list item's 2 px margins, collapsed between neighbours (`.tr-md li`).
             spacing: 2
-            Repeater {
-                model: items.listing.items
+            SteadyRepeater {
+                places: items.listing.items.length
                 delegate: RowLayout {
                     id: entry
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: items.listing.items[index] ?? Md.NOTHING
                     Layout.fillWidth: true
                     spacing: 0
                     // The marker in the list's 22 px of padding: a bullet or a number at its right; a task's box (the web's
@@ -196,7 +196,7 @@ ColumnLayout {
                         source: "MdBlocks.qml"
                         onLoaded: {
                             item.owner = list.owner
-                            item.blocks = entry.modelData.blocks
+                            item.blocks = Qt.binding(() => entry.modelData.blocks)
                         }
                     }
                 }
@@ -242,7 +242,7 @@ ColumnLayout {
                 source: "MdBlocks.qml"
                 onLoaded: {
                     item.owner = quoteMd
-                    item.blocks = quoted.held.blocks
+                    item.blocks = Qt.binding(() => quoted.held.blocks)
                 }
             }
             // The quote's words in the muted text, the rest as the reply's.
@@ -280,8 +280,8 @@ ColumnLayout {
                 // Neighbouring cells share their line, as `border-collapse` draws it.
                 columnSpacing: -1
                 rowSpacing: -1
-                Repeater {
-                    model: tableView.grid.head.length * (tableView.grid.rows.length + 1)
+                SteadyRepeater {
+                    places: tableView.grid.head.length * (tableView.grid.rows.length + 1)
                     delegate: Rectangle {
                         required property int index
                         readonly property int row: Math.floor(index / cells.columns)
@@ -305,8 +305,8 @@ ColumnLayout {
                             textFormat: TextEdit.RichText
                             horizontalAlignment: tableView.grid.align[parent.column] === "right" ? Text.AlignRight
                                 : tableView.grid.align[parent.column] === "center" ? Text.AlignHCenter : Text.AlignLeft
-                            readonly property string html: parent.header ? tableView.grid.head[parent.column]
-                                : tableView.grid.rows[parent.row - 1][parent.column]
+                            readonly property string html: (parent.header ? tableView.grid.head[parent.column]
+                                : (tableView.grid.rows[parent.row - 1] ?? [])[parent.column]) ?? ""
                             text: '<p style="margin:0; line-height:' + Math.round(Md.TABLE_PX * 1.55) + 'px;">' + html + "</p>"
                             color: Theme.t1
                             font.family: list.owner.fontFamily

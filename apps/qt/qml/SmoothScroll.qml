@@ -23,6 +23,19 @@ Item {
     property real glideSpeed: 0
     property var samples: []
     property real fingerY: 0
+    // The fingers move on a touchpad (some report no lift-off: 200 ms without a move is one).
+    property bool fingers: false
+    Timer { id: fingersRest; interval: 200; onTriggered: smooth.fingers = false }
+    // Told to the app while this moves (`Motion`): what can wait is drawn once it has settled.
+    readonly property bool moves: mode !== "" || fingers
+    property bool told: false
+    onMovesChanged: tell(moves)
+    Component.onDestruction: tell(false)
+    function tell(moving) {
+        if (moving === told) return
+        told = moving
+        Motion.moving += moving ? 1 : -1
+    }
     // Where this last put the list: a change from elsewhere (older rows read in above) shifts the move with it.
     property real lastY: 0
     property real lastFrame: 0
@@ -90,6 +103,8 @@ Item {
             fingerY = flickable.contentY
         }
         if (pixels !== 0) {
+            fingers = true
+            fingersRest.restart()
             if (mode === "wheel" || mode === "glide") mode = ""
             fingerY = (samples.length === 0 ? flickable.contentY : fingerY) - pixels * Scroll.TOUCHPAD_SCALE
             samples = samples.concat([{ t: now, position: fingerY }]).slice(-12)

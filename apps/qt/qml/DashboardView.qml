@@ -75,6 +75,8 @@ Item {
     }
     property string activeTab: "overview"
     property var workThreads: null
+    readonly property string threadIds: workThreads === null ? "" : T.idList(workThreads.threads.map((thread) => thread.id))
+    readonly property var knownIds: T.knownIds(threadIds)
     property string workThreadSearch: ""
     property string workThreadChat: ""
     property string workThreadFilter: "Open"
@@ -651,7 +653,7 @@ Item {
                             Layout.rightMargin: 16
                             Layout.bottomMargin: 16
                             markdown: dashboard.workThreads === null || dashboard.workThreads.briefing === null ? "" : dashboard.workThreads.briefing.text
-                            knownIds: dashboard.workThreads === null ? [] : dashboard.workThreads.threads.map((thread) => thread.id)
+                            knownIds: dashboard.knownIds
                             fontSize: Theme.body
                             onOpenThread: (threadId) => dashboard.openWorkThread(threadId)
                         }
@@ -1000,7 +1002,7 @@ Item {
                                                                 visible: modelData.text !== undefined && modelData.text !== ""
                                                                 Layout.fillWidth: true
                                                                 markdown: modelData.text || ""
-                                                                knownIds: dashboard.workThreads === null ? [] : dashboard.workThreads.threads.map((thread) => thread.id)
+                                                                knownIds: dashboard.knownIds
                                                                 fontSize: Theme.body
                                                                 onOpenThread: (threadId) => dashboard.openWorkThread(threadId)
                                                             }

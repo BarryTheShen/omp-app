@@ -326,18 +326,34 @@ export function linkThreadIds(text, known) {
   return out + linkInline(text.slice(at), known);
 }
 
-/** The ids of Workbench's threads (its list's JSON as the session gives it), as linkThreadIds takes them. */
-export function knownIds(listJson) {
-  if (listJson === "") return null;
-  const known = {};
+/**
+ * The ids of Workbench's threads (its list's JSON as the session gives it) in one string, "" for none. It stays the same
+ * while the threads change, so every message that may name one is read again only when there is a new one: the list
+ * changes with each entry of any thread, and reading them all again held the window still for up to 1.7 s (2026-12-22).
+ */
+export function threadIds(listJson) {
+  if (listJson === "") return "";
   try {
     const list = JSON.parse(listJson);
-    for (const thread of list.threads ?? []) known[thread.id] = true;
+    const ids = (list.threads ?? []).map((thread) => thread.id);
     // Threads closed long ago, named by id alone in the start list: their ids in a text still open them.
-    for (const group of list.left ?? []) for (const id of group.ids) known[id] = true;
+    for (const group of list.left ?? []) for (const id of group.ids) ids.push(id);
+    return idList(ids);
   } catch (error) {
-    return null;
+    return "";
   }
+}
+
+/** Ids as `threadIds` gives them. */
+export function idList(ids) {
+  return ids.slice().sort().join(" ");
+}
+
+/** The ids of `threadIds`' string as linkThreadIds takes them; null for none. */
+export function knownIds(ids) {
+  if (ids === "") return null;
+  const known = {};
+  for (const id of ids.split(" ")) known[id] = true;
   return known;
 }
 

@@ -279,7 +279,11 @@ describe("thread ids in texts (as the iPhone's linkThreadIds and the web's Markd
   });
 
   test("the known ids are Workbench's list; a thread link reads as its title", () => {
-    expect(qt.knownIds(JSON.stringify({ threads: [{ id: "mx7y5amsdbdvu2" }] }))).toEqual({ mx7y5amsdbdvu2: true });
+    const listed = (state: string) => qt.threadIds(JSON.stringify({ threads: [{ id: "mxb", state }, { id: "mxa" }] }));
+    expect(qt.knownIds(listed("open"))).toEqual({ mxa: true, mxb: true });
+    // The same string while only the threads themselves change: nothing that names one is read again.
+    expect(listed("closed")).toBe(listed("open"));
+    expect(qt.threadIds("")).toBe("");
     expect(qt.knownIds("")).toBeNull();
     expect(qt.linkText({ kind: "thread", id: "mx7y5amsdbdvu2", title: "Gap check" })).toBe("Gap check");
     expect(qt.linkText({ kind: "thread", id: "mx7y5amsdbdvu2" })).toBe("Open the thread");
@@ -293,7 +297,7 @@ describe("thread ids in texts (as the iPhone's linkThreadIds and the web's Markd
         { owner: "b", ids: ["mxoldthree003"] },
       ],
     };
-    expect(qt.knownIds(JSON.stringify(list))).toEqual({
+    expect(qt.knownIds(qt.threadIds(JSON.stringify(list)))).toEqual({
       mx7y5amsdbdvu2: true,
       mxoldone0001: true,
       mxoldtwo0002: true,

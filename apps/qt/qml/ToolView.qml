@@ -12,7 +12,7 @@ ColumnLayout {
     property var call
     property var holder
     readonly property var drawn: call ? Tools.viewOf(call) : Tools.viewOf({ name: "", args: {}, state: "done", result: null })
-    readonly property bool open: holder !== null && holder !== undefined && holder.callOpen(call.id)
+    readonly property bool open: holder !== null && holder !== undefined && !!call && holder.callOpen(call.id)
     // What it printed so far shows 300 ms after it first printed (`holder.partialSince`, kept by the chat view, since a
     // running call's card is drawn anew whenever its row changes); gone, it hides at once.
     readonly property bool hasPartial: drawn.partial !== ""

@@ -144,13 +144,11 @@ Item {
         }
     }
     // A press anywhere in the pane focuses it, and goes on to what was pressed.
-    MouseArea {
+    PressWatch {
         anchors.fill: parent
-        propagateComposedEvents: true
-        onPressed: (mouse) => {
+        onPressed: {
             pane.pressedIn()
             if (!pane.focused) pane.windowSession.focusPane(pane.paneId)
-            mouse.accepted = false
         }
     }
 }

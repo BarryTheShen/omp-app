@@ -59,13 +59,14 @@ Rectangle {
             visible: group.open
             spacing: 6
             // By index: a Repeater's `modelData` would turn each call's nested arrays into Qt lists.
-            Repeater {
-                model: group.open ? group.row.items.length : 0
+            SteadyRepeater {
+                places: group.open ? group.row.items.length : 0
                 delegate: Loader {
                     required property int index
                     Layout.fillWidth: true
-                    readonly property var entry: group.row.items[index]
-                    sourceComponent: entry.kind === "call" ? callCard : entry.kind === "lead" ? leadIn : thinking
+                    readonly property var entry: group.row.items[index] ?? ({ kind: "gone" })
+                    sourceComponent: entry.kind === "call" ? callCard : entry.kind === "lead" ? leadIn
+                        : entry.kind === "gone" ? null : thinking
                 }
             }
         }

@@ -1854,18 +1854,16 @@ ApplicationWindow {
                             Component.onDestruction: if (root.dashboardView === this) root.dashboardView = null
                         }
                     }
-                    MouseArea {
+                    PressWatch {
                         x: chatView.x
                         y: chatView.y
                         width: chatView.width
                         height: chatView.height
                         visible: paneFrame.headed
-                        propagateComposedEvents: true
-                        onPressed: (mouse) => {
+                        onPressed: {
                             root.panelFocus = false
                             if (paneArea.firstPane !== null && paneArea.focusedId !== paneArea.firstPane.id)
                                 session.focusPane(paneArea.firstPane.id)
-                            mouse.accepted = false
                         }
                     }
                     // Window mode's outline: the window its keys act on, ringed in the accent (`PaneModeOutline`).
@@ -1982,15 +1980,11 @@ Rectangle {
                         onCloseWanted: root.panel = ""
                     }
                     // A press in the panel gives it the focus, and goes on to what was pressed.
-                    MouseArea {
+                    PressWatch {
                         anchors.fill: parent
                         z: 6
                         visible: paneFrame.headed
-                        propagateComposedEvents: true
-                        onPressed: (mouse) => {
-                            root.panelFocus = true
-                            mouse.accepted = false
-                        }
+                        onPressed: root.panelFocus = true
                     }
                     Edge {
                         anchors.left: parent.left

@@ -452,6 +452,9 @@ function holdBack(markdown) {
     return starts ? markdown.slice(0, cut) : markdown;
 }
 
+/** A block, list item or cell that is no longer there: what drew it goes a moment later. */
+export const NOTHING = { kind: "p", html: "", gap: 0, blocks: [], items: [], head: [], rows: [], align: [], code: "", language: "", level: 2 };
+
 /** Where a text longer than `most` characters is cut: after the last line that ends near it, or right there. */
 export function cutAt(text, most) {
     if (text.length <= most) return text.length;

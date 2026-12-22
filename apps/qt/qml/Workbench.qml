@@ -30,7 +30,8 @@ FocusScope {
     }
     readonly property var all: list ? list.threads : []
     /** Every thread's id, for linking ids written in texts (`T.linkThreadIds`). */
-    readonly property var knownIds: T.knownIds(session.threads)
+    readonly property string threadIds: T.threadIds(session.threads)
+    readonly property var knownIds: T.knownIds(threadIds)
     readonly property var own: all.filter((thread) => thread.owner === here)
     readonly property var shown: {
         try {

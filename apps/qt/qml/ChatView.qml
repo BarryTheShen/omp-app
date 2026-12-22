@@ -30,7 +30,8 @@ Rectangle {
      */
     signal paletteWanted()
     /** Every thread's id, for linking ids written in replies (`T.linkThreadIds`). */
-    readonly property var knownIds: T.knownIds(session.threads)
+    readonly property string threadIds: T.threadIds(session.threads)
+    readonly property var knownIds: T.knownIds(threadIds)
     /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
     property string chatFolder: ""
     /**
@@ -709,7 +710,7 @@ Rectangle {
 
     Connections {
         target: view.session
-        function onTranscriptChanged() { view.sync(view.session.transcript) }
+        function onTranscriptChanged() { view.rowsCame() }
         function onChatIdChanged() {
             // The chat left keeps its reading place, and the one shown comes back to its own, as the web's keep theirs:
             // a chat switched away from and back to opened at its end (live test, round 7).
@@ -768,7 +769,32 @@ Rectangle {
     // The message box takes the keys when a chat opens, as the web app's does.
     Component.onCompleted: {
         lastRole = session.role
+        drawRows()
+    }
+    // What the chat says is drawn as it comes, except while something in the app scrolls: then once that has settled, or
+    // a second later. A chat just opened, and the older messages a scroll up asks for, never wait.
+    property string drawnChat: ""
+    property real heldSince: 0
+    property bool olderComing: false
+    function rowsCame() {
+        const now = Date.now()
+        const waits = Motion.scrolling && session.chatId === drawnChat && !olderComing && now - (heldSince || now) < 1000
+        if (!waits) drawRows()
+        else if (heldSince === 0) heldSince = now
+    }
+    function askOlder() {
+        olderComing = true
+        session.loadOlder()
+    }
+    function drawRows() {
+        heldSince = 0
+        drawnChat = session.chatId
+        if (!session.loadingOlder) olderComing = false
         sync(session.transcript)
+    }
+    Connections {
+        target: Motion
+        function onScrollingChanged() { if (!Motion.scrolling && view.heldSince !== 0) view.drawRows() }
     }
     function focusBox() { box.forceActiveFocus() }
 
@@ -827,7 +853,7 @@ Rectangle {
                 if (!follow && !rewrapping)
                     readAt = view.onScreen()
                 if (contentY - originY < 400 && count > 0 && view.session.hasOlder && !view.session.loadingOlder)
-                    view.session.loadOlder()
+                    view.askOlder()
             }
             onWidthChanged: {
                 if (follow || (readAt === null && !rewrapping))
@@ -2204,9 +2230,9 @@ Rectangle {
                 onSaid: (text) => view.say(text)
             }
             // Each call by index (a Repeater's `modelData` would turn the call's nested arrays into Qt lists).
-            Repeater {
-                model: (r.row.calls ?? []).length
-                delegate: ToolView { required property int index; call: r.row.calls[index]; holder: view }
+            SteadyRepeater {
+                places: (r.row.calls ?? []).length
+                delegate: ToolView { required property int index; call: r.row.calls[index] ?? null; holder: view }
             }
             // A stopped reply: the "aborted" chip, then what omp said ("Interrupted by user"), as the web's `tr-stop`
             // (collab-web `Transcript.tsx`, `transcript.css`).
@@ -2259,9 +2285,9 @@ Rectangle {
             readonly property var row: parent ? parent.row : ({})
             width: parent ? parent.width : 0
             spacing: 8
-            Repeater {
-                model: (running.row.calls ?? []).length
-                delegate: ToolView { required property int index; call: running.row.calls[index]; holder: view }
+            SteadyRepeater {
+                places: (running.row.calls ?? []).length
+                delegate: ToolView { required property int index; call: running.row.calls[index] ?? null; holder: view }
             }
         }
     }
