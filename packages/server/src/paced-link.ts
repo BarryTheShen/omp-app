@@ -2,12 +2,21 @@ import type { ServerFrame, StreamKey } from "@omp-app/contracts";
 
 type EventFrame = Extract<ServerFrame, { type: "event" }>;
 
-/** How much waits on the line beyond what fills it: an answer is behind at most this much of anything else. */
+/** How much of the chats' events waits on the line beyond what fills it: an answer is behind at most this much of them. */
 const QUEUE_MS = 400;
 /** What may be on its way before the link is known: it doubles with each round trip, as TCP's own start does. */
 const START_BYTES = 24 * 1024;
-const LEAST_BYTES = 6 * 1024;
+const LEAST_BYTES = 12 * 1024;
 const MOST_BYTES = 8 * 1024 * 1024;
+/**
+ * Answers are what the person waits for. They are not held for one another: a page's start answers, given out one round
+ * trip after the other, took 20 s on a line that loses packets, and 8 s all at once (Dec 22). Only past this much, or
+ * this long at the link's speed, does the next one wait here, where a small one can still pass it.
+ */
+const ANSWERS_BYTES = 128 * 1024;
+const ANSWERS_MS = 1_500;
+/** A lost packet makes one round trip slow and says little of the link: its best of this long counts. */
+const RATE_FOR_MS = 8_000;
 /** Nothing sent for this long: a ping then meets no queue, and its round trip is the link's own. */
 const IDLE_MS = 1_000;
 /** However many answers wait, one of the chats' events goes at least this often. */
@@ -29,6 +38,12 @@ export interface PacedLinkOptions {
 interface Waiting {
   frame: ServerFrame;
   readonly at: number;
+}
+
+/** What a full link carried between a ping and its answer, in bytes a millisecond. */
+interface Rate {
+  readonly at: number;
+  readonly rate: number;
 }
 
 /** A ping on its way: once it is answered, everything sent before it has arrived. */
@@ -60,9 +75,9 @@ export interface StreamPlace {
  * slow link they queued on the way, and an answer waited behind all of them. A new thread took 12 to 170 s to be answered
  * while a chat was busy, though the server had it done in 10 ms (the owner, from China, Dec 22).
  *
- * Here only as much is on its way as the link carries in its own round trip and `QUEUE_MS` more; the rest waits on the
- * server, where its order can still change: the answers of calls and small news (threads, drafts, statuses) go first, in
- * their order, and then the chats' events, by turns. One chat keeps its order, the answers that belong to it included
+ * Here the answers of calls and small news (threads, drafts, statuses) go first, in their order. The chats' events, by
+ * turns, go only while less is on its way than the link carries in its own round trip and `QUEUE_MS` more; the rest waits
+ * on the server, where an answer can still pass it. One chat keeps its order, the answers that belong to it included
  * (`after`). Waiting increments of one reply go as one frame, and of a running tool's updates only the last.
  *
  * What has arrived is known from pings, which travel in line with the frames and which browsers, phones and the desktop
@@ -86,7 +101,10 @@ export class PacedLink {
   #arrived = 0;
   #marked = 0;
   #full = false;
+  /** How much may be on its way for one of the chats' events to go. */
   #window = START_BYTES;
+  /** What the link carried while it was full, of late. */
+  #rates: readonly Rate[] = [];
   #changedAt = 0;
   /** The link's own round trip, without what waits on it. */
   #trip = Number.POSITIVE_INFINITY;
@@ -173,12 +191,16 @@ export class PacedLink {
     // or its own queue would pass for distance and grow for ever.
     if (took < this.#trip) this.#trip = took;
     else if (mark.idle) this.#trip += (took - this.#trip) / 4;
-    // `mark.behind` took `took` to get there: this much gets there in the link's own trip and `QUEUE_MS`. At most twice or
-    // half the window at a time, as a burst or a lost packet says little of the link, and once a round trip: a ping sent
-    // before the last change tells of the window before it.
+    // `mark.behind` took `took` to get there: at the best such rate of late, this much gets there in the link's own trip
+    // and `QUEUE_MS`. At most twice or half the window at a time, and once a round trip: a ping sent before the last
+    // change tells of the window before it.
+    if (mark.full) {
+      const late = this.#rates.filter(({ at }) => now - at < RATE_FOR_MS);
+      this.#rates = [...late, { at: now, rate: mark.behind / took }];
+    }
     if (mark.full && mark.at >= this.#changedAt) {
       this.#changedAt = now;
-      const room = (mark.behind * (this.#trip + QUEUE_MS)) / took;
+      const room = this.#best() * (this.#trip + QUEUE_MS);
       const near = Math.min(this.#window * 2, Math.max(this.#window / 2, room));
       this.#window = Math.round(Math.min(MOST_BYTES, Math.max(LEAST_BYTES, near)));
     }
@@ -232,18 +254,20 @@ export class PacedLink {
     }
   }
 
+  #best(): number {
+    return this.#rates.reduce((best, { rate }) => Math.max(best, rate), 0);
+  }
+
   #pump(): void {
     while (!this.#closed) {
-      const room = this.#unpaced || this.#sent - this.#arrived < this.#window;
-      if (!room) {
+      const next = this.#next();
+      if (next === undefined) {
         if (this.state.waiting === 0) return;
         this.#full = true;
         // The rest goes once what is on its way has arrived: a ping behind it says when.
         if (this.#marked < this.#sent) this.#ping();
         return;
       }
-      const next = this.#next();
-      if (next === undefined) return;
       this.#sent += this.#options.write(next.frame, this.#now() - next.at);
       this.#wroteAt = this.#now();
       if (next.frame.type === "event" && next.frame.stream.startsWith(CHAT_STREAMS)) {
@@ -261,7 +285,11 @@ export class PacedLink {
     this.#options.ping(id);
   }
 
+  /** What goes now; undefined when nothing waits, or nothing of it may go yet. */
   #next(): Waiting | undefined {
+    const onTheWay = this.#unpaced ? 0 : this.#sent - this.#arrived;
+    const answers = Math.max(ANSWERS_BYTES, this.#best() * (this.#trip + ANSWERS_MS));
+    if (onTheWay >= answers && !this.#unpaced) return undefined;
     const [stream, queue] = this.#chats.entries().next().value ?? [];
     const first = queue?.[0];
     const starved =
@@ -269,6 +297,7 @@ export class PacedLink {
     const sooner = starved ? undefined : this.#first.shift();
     if (sooner !== undefined) return sooner;
     if (stream === undefined || queue === undefined || first === undefined) return undefined;
+    if (onTheWay >= this.#window && !starved) return undefined;
     // The next chat's turn comes after this one.
     queue.shift();
     this.#chats.delete(stream);

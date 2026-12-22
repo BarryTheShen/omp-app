@@ -64,7 +64,13 @@ function line(bytesPerMs: number, tripMs: number, pongs = true) {
   // As a server does: the page's first words come a round trip after the link opened.
   link.open();
   run(tripMs * 2);
-  return { link, arrived, run, now: () => now };
+  /** Nothing gets through for `ms`: what is on its way comes that much later. */
+  const stall = (ms: number): void => {
+    busyUntil = Math.max(busyUntil, now) + ms;
+    due = due.map((each) => ({ ...each, at: each.at + ms }));
+    run(ms);
+  };
+  return { link, arrived, run, stall, now: () => now };
 }
 
 /** How long the answer `id` took from its sending to its arrival. */
@@ -88,6 +94,31 @@ describe("a slow link that a busy chat fills", () => {
     const seqs = on.arrived.flatMap(({ frame }) => (frame.type === "event" ? [frame.seq] : []));
     expect(seqs).toEqual(Array.from({ length: 200 }, (_, at) => at + 1));
     expect(on.link.state.waiting).toBe(0);
+  });
+
+  test("a page's start answers are not held for one another, however slow the line", () => {
+    const on = line(30, 600);
+    const asked = on.now();
+    for (let id = 1; id <= 8; id += 1) on.link.send(answer(`window-${id}`, 10_000));
+    // All handed over at once: the line itself is what they wait for.
+    expect(on.link.state.waiting).toBe(0);
+    on.run(20_000);
+    expect(tookOf(on, "window-8", asked)).toBeLessThan((8 * 10_100) / 30 + 600);
+  });
+
+  test("a line that stalls now and then, as one that loses packets does, is still used in between", () => {
+    const on = line(30, 250);
+    for (let seq = 1; seq <= 60; seq += 1) on.link.send(text(CHAT, seq, 5_000));
+    // 0.8 s of nothing every 2 s: 60 % of the time is left, and most of that has to be used.
+    for (let round = 0; round < 60; round += 1) {
+      on.run(1_200);
+      on.stall(800);
+    }
+    const last = on.arrived.at(-1);
+    expect(on.arrived.filter(({ frame }) => frame.type === "event")).toHaveLength(60);
+    expect((last?.at ?? Number.POSITIVE_INFINITY) - 1_000).toBeLessThan(
+      (305_000 / 30 / 0.6) * 1.35,
+    );
   });
 
   test("the link stays used: a long transfer takes little longer than the link itself needs", () => {
@@ -146,11 +177,11 @@ describe("what goes first", () => {
     on.link.send(text(CHAT, 2, 50));
     on.link.send(text(OTHER, 1, 50));
     on.link.drop(CHAT);
-    for (let at = 0; at < 40; at += 1) on.link.send(answer(`a${at}`, 3_000));
+    for (let at = 0; at < 100; at += 1) on.link.send(answer(`a${at}`, 3_000));
     on.run(120_000);
     const got = order(on);
     expect(got).not.toContain(`${CHAT}#2`);
-    expect(got.indexOf(`${OTHER}#1`)).toBeLessThan(30);
+    expect(got.indexOf(`${OTHER}#1`)).toBeLessThan(60);
   });
 });
 
