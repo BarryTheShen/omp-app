@@ -48,7 +48,8 @@ async function buildEveryRow(page: Page): Promise<void> {
 
 async function openMenu(page: Page): Promise<void> {
   await chip(page).click();
-  await expect(page.getByRole("option").first()).toBeVisible({ timeout: 30_000 });
+  // The model in use shows at once, the list once it is read.
+  await expect(group(page, "fake")).toBeVisible({ timeout: 30_000 });
   await buildEveryRow(page);
 }
 
@@ -171,7 +172,7 @@ realTest.describe("new UI model menu, a long catalog", () => {
       await newChat(page);
       await chip(page).click();
       const options = page.getByRole("option");
-      await expect(options.first()).toBeVisible({ timeout: 30_000 });
+      await expect(group(page, "many")).toBeVisible({ timeout: 30_000 });
       // Building every row of hundreds held the page for seconds: the menu builds the first ones.
       expect(await options.count()).toBeLessThan(100);
 
