@@ -6,8 +6,8 @@
  * `moments/` (never sent anywhere); files older than {@link KEEP_DAYS} days are removed at start. The hourly report is
  * made from them for apps that keep a recording; older ones are told as before (`alerts.ts`).
  *
- * Lines (`ev`):
- * - `moment`: `t` when it began, the device and its app's version, what it was (`type`, `name`, `ms`, `px`), the screen
+ * Lines (`ev`), each with the device, its app's version and the server's:
+ * - `moment`: `t` when it began, what it was (`type`, `name`, `ms`, `px`), the screen
  *   and chat, `noticed` (past its line, and someone there to see it), `blame`, `why`, `parts`, `path` (how the device
  *   reached this computer over Tailscale then: `direct`, `relay tok`, `peer relay`), and its `steps`.
  * - `use`: how long the app was used since its last report (`ms`).
@@ -41,6 +41,8 @@ export interface LinkFacts {
 
 export interface MomentsOptions {
   readonly dir: string;
+  /** This server's version, on every line: a page names its own build by a file's name, which says nothing to a person. */
+  readonly server?: string;
   readonly now?: () => number;
   /** Writes the lines (tests); the day's file by default. */
   readonly write?: (file: string, text: string) => Promise<void>;
@@ -50,6 +52,7 @@ const keyOf = (teller: Teller): string => `${teller.device}\n${teller.id ?? ""}`
 
 export class Moments {
   readonly #dir: string;
+  readonly #server: string | undefined;
   readonly #now: () => number;
   readonly #write: (file: string, text: string) => Promise<void>;
   #writing: Promise<unknown>;
@@ -61,6 +64,7 @@ export class Moments {
 
   constructor(options: MomentsOptions) {
     this.#dir = options.dir;
+    this.#server = options.server;
     this.#now = options.now ?? Date.now;
     this.#write = options.write ?? ((file, text) => appendFile(file, text));
     this.#writing =
@@ -93,7 +97,13 @@ export class Moments {
       const key = keyOf(teller);
       const used = this.#used.get(key);
       this.#used.set(key, { teller, ms: (used?.ms ?? 0) + report.useMs });
-      lines.push({ t: this.#time(undefined), ev: "use", ...teller, ms: report.useMs });
+      lines.push({
+        t: this.#time(undefined),
+        ev: "use",
+        ...teller,
+        server: this.#server,
+        ms: report.useMs,
+      });
     }
     for (const event of report.events) {
       if (!pastLine(event)) continue;
@@ -111,6 +121,7 @@ export class Moments {
         t: this.#time(at),
         ev: "moment",
         ...teller,
+        server: this.#server,
         ...what,
         noticed: seen,
         ...verdict,
@@ -177,14 +188,14 @@ export function momentName(event: DeviceEvent): string {
 }
 
 /** How much of it there was: how long, or how far. */
-const amount = (event: DeviceEvent): number =>
+export const amountOf = (event: DeviceEvent): number =>
   event.type === "jump"
     ? (event.px ?? 0)
     : event.type === "scroll" || event.type === "typing"
       ? (event.worstMs ?? 0)
       : (event.ms ?? 0);
 const amountText = (event: DeviceEvent): string =>
-  event.type === "jump" ? `${amount(event)} pt` : seconds(amount(event));
+  event.type === "jump" ? `${amountOf(event)} pt` : seconds(amountOf(event));
 
 function counted(blames: readonly Blame[]): string {
   const by = new Map<Blame, number>();
@@ -216,7 +227,7 @@ function tellerText(teller: Teller, told: readonly Told[], useMs: number): strin
     .sort((a, b) => b[1].length - a[1].length)
     .slice(0, 8)
     .map(([name, some]) => {
-      const worst = some.reduce((a, b) => (amount(b.event) > amount(a.event) ? b : a));
+      const worst = some.reduce((a, b) => (amountOf(b.event) > amountOf(a.event) ? b : a));
       const chats = new Set(some.flatMap((one) => one.event.chat ?? []));
       const where = chats.size === 1 ? `, all in chat ${[...chats][0]}` : "";
       return `  - ${name} ×${some.length} (${counted(some.map((one) => one.verdict.blame))}${where}); worst ${amountText(worst.event)}: ${worst.verdict.why}`;

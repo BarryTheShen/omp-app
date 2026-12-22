@@ -1,0 +1,126 @@
+import type { MomentsSummary } from "@omp-app/contracts";
+import { describe, expect, it } from "vitest";
+import {
+  against,
+  amountWords,
+  dayWords,
+  deviceWords,
+  rateOf,
+  rateWords,
+  speedBars,
+  speedHeadline,
+  stepTime,
+  stepWords,
+  together,
+  usedWords,
+  versionWords,
+} from "./speed";
+
+const used = (minutes: number, moments: number) => ({
+  useMs: minutes * 60_000,
+  moments,
+  blames: { network: moments, server: 0, design: 0, app: 0, unexplained: 0 },
+});
+
+describe("slow moments in a minute of use", () => {
+  it("a rate needs a minute of use, and reads as short as it can", () => {
+    expect(rateOf(used(0.5, 9))).toBeNull();
+    expect(rateOf(used(10, 22))).toBeCloseTo(2.2);
+    expect([12.4, 2.2, 0.4, 0.05, 0].map(rateWords)).toEqual(["12", "2.2", "0.4", "0.05", "0"]);
+    expect(together([used(10, 4), used(20, 2)])).toEqual(used(30, 6));
+  });
+
+  it("a version that runs worse, or better, than the one before it says so; little use and chance do not", () => {
+    expect(against(used(60, 60), used(30, 60))).toBe("worse");
+    expect(against(used(60, 120), used(30, 6))).toBe("better");
+    expect(against(used(60, 60), used(30, 35))).toBeNull();
+    // Five minutes with it, or two moments in all.
+    expect(against(used(60, 60), used(5, 60))).toBeNull();
+    expect(against(used(60, 0), used(60, 2))).toBeNull();
+    expect(against(undefined, used(60, 60))).toBeNull();
+    // From none at all to some.
+    expect(against(used(60, 0), used(60, 9))).toBe("worse");
+  });
+
+  it("versions, days and devices are named as their person knows them", () => {
+    expect(versionWords({ app: "7d32953 1797931105234", server: "0.3.2277" })).toMatch(
+      /^Update of Dec 2[12], \d+:18 [AP]M$/,
+    );
+    expect(versionWords({ app: "index-CUqolVrb.js", server: "0.3.2277" })).toBe("Version 0.3.2277");
+    expect(versionWords({ app: "index-CUqolVrb.js", server: null })).toBe("An older version");
+    expect(dayWords("2026-12-01")).toBe("Dec 1");
+    expect(["iphone", "omp-desktop", "browser-gecko"].map(deviceWords)).toEqual([
+      "iPhone",
+      "Desktop",
+      "Browser",
+    ]);
+    expect([20_000, 23 * 60_000, 65 * 60_000].map(usedWords)).toEqual([
+      "under a minute",
+      "23 min",
+      "1 h 5 min",
+    ]);
+    expect([amountWords(240, "ms"), amountWords(2_900, "ms"), amountWords(340, "pt")]).toEqual([
+      "240 ms",
+      "2.9 s",
+      "340 pt",
+    ]);
+  });
+
+  it("the graph has a bar for each of the last two weeks' days, or each version beside the one before it", () => {
+    const now = new Date(2026, 11, 22, 21).getTime();
+    const summary: MomentsSummary = {
+      devices: [{ device: "iphone", useMs: 1 }],
+      device: "iphone",
+      of: null,
+      days: [
+        { day: "2026-12-20", ...used(60, 120) },
+        { day: "2026-12-22", ...used(20, 8) },
+      ],
+      versions: [
+        { app: "a.js", server: "0.3.1", from: now - 2 * 86_400_000, ...used(60, 120) },
+        { app: "b.js", server: "0.3.2", from: now, ...used(20, 8) },
+      ],
+      kinds: [],
+    };
+    const days = speedBars(summary, "day", now);
+    expect(days).toHaveLength(14);
+    expect(days.map((bar) => bar.label).slice(-3)).toEqual(["Dec 20", "Dec 21", "Dec 22"]);
+    expect(days.map((bar) => bar.rateWords).slice(-3)).toEqual(["2.0", "", "0.4"]);
+    expect(days.at(-2)?.words).toBe("Dec 21: not used.");
+    expect(speedBars(summary, "version", now).map((bar) => bar.words)).toEqual([
+      "Version 0.3.1: 2.0 a minute, 120 slow moments in 1 h 0 min of use. Network 120.",
+      "Version 0.3.2: 0.4 a minute, 8 slow moments in 20 min of use, better than the version before. Network 8.",
+    ]);
+    expect(speedHeadline(summary, now)).toEqual({
+      rate: "0.4",
+      words: "slow moments a minute today, in 20 min of use; 2.0 in the days before.",
+    });
+    expect(speedHeadline({ ...summary, days: summary.days.slice(0, 1) }, now).words).toBe(
+      "slow moments a minute on Dec 20, in 1 h 0 min of use.",
+    );
+  });
+
+  it("a recording reads as what happened, not as the app's own names", () => {
+    expect(
+      stepWords({
+        at: 0,
+        what: "answer A1.sessionFileStore.readEntryWindow",
+        took: 2_900,
+        kb: 9.4,
+        ms: 40,
+      }),
+    ).toBe("Got the chat's messages after 2.9 s (9 KB), busy for 40 ms");
+    expect(stepWords({ at: 0, what: "ping", took: 1_900 })).toBe(
+      "A test signal to the server took 1.9 s",
+    );
+    expect(stepWords({ at: 0, what: "waiting for A0.threads.list", took: 3_200 })).toBe(
+      "Still waiting for Workbench after 3.2 s",
+    );
+    expect(stepWords({ at: 0, what: "drew rows", n: 14, ms: 120, times: 3 })).toBe(
+      "Messages were drawn (14), 3 times, busy for 120 ms",
+    );
+    expect(stepWords({ at: 0, what: "tap" })).toBe("You tapped");
+    expect(stepWords({ at: 0, what: "something new" })).toBe("Something new");
+    expect([-1_240, 20, 2_900].map(stepTime)).toEqual(["-1.2 s", "0 s", "+2.9 s"]);
+  });
+});

@@ -1,11 +1,12 @@
 import type { AppClient } from "@omp-app/client";
 import type { StatsRange } from "@omp-app/contracts";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { seriesColor } from "./palette";
 import { useStats } from "./stats";
+import { useSeen } from "./useSeen";
 import {
   axisCost,
   bucketWords,
@@ -34,17 +35,7 @@ function Figure({ name, value }: { readonly name: string; readonly value: string
  */
 export function StatsSummaryView({ client }: { readonly client: AppClient }): ReactNode {
   const [range, setRange] = useState<StatsRange>("7d");
-  const [shown, setShown] = useState(false);
-  const place = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = place.current;
-    if (element === null || shown) return;
-    const watch = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setShown(true);
-    });
-    watch.observe(element);
-    return () => watch.disconnect();
-  }, [shown]);
+  const [place, shown] = useSeen<HTMLDivElement>();
   const { summary, reading, problem } = useStats(client, range, shown);
   const chosen = RANGES.find((each) => each.id === range) ?? {
     id: range,

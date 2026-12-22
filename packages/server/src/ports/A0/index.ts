@@ -26,6 +26,7 @@ export { readChatSearchConfig } from "./chat-search/settings";
 export * from "./chat-session";
 export * from "./context";
 export * from "./devices";
+export * from "./moments";
 export * from "./questions";
 export * from "./running-chats";
 export * from "./shares/shares";
