@@ -9,6 +9,7 @@ import {
 } from "@omp-app/contracts";
 import { createStore, del, get, set } from "idb-keyval";
 import { follow } from "../follow";
+import { expandMentions, shortenMentions } from "./mentionLabels";
 
 /** Where a device keeps its own copy of each draft, under a key. */
 export interface DraftKeeper {
@@ -92,9 +93,13 @@ const RETRIES = 20;
  * A new chat has no id until omp opens it, so its text is kept under its pane's key (`forNewChat`) and, once the chat
  * has an id, under that id too (`keepFor`): a reload that opens the same pane finds it by the pane's key, and one that
  * opens the saved chat finds it by the id.
+ *
+ * The copies hold each mention as its link and the box shows its label (`links`), so a text that comes back after a
+ * reload or on another device still says which page was meant.
  */
 export class ChatDraft {
   readonly #client: AppClient;
+  readonly links: Map<string, string>;
   /** Where this browser keeps the text: the pane's key for a new chat, and each id the chat has had. */
   readonly #keys: string[];
   /** Where `load` reads from: the first key. */
@@ -121,13 +126,16 @@ export class ChatDraft {
 
   /**
    * The draft of a saved chat, under its id; with a pane key, of a new chat that has no id yet; or of one of
-   * Workbench's boxes (`{ work: key }`).
+   * Workbench's boxes (`{ work: key }`). `links`: what each mention's label in the box stands for, which the box adds
+   * to as its `@` menu puts one in (`mentionLabels.ts`).
    */
   constructor(
     client: AppClient,
     home: ThreadId | { readonly paneChat: string } | { readonly work: WorkDraftKey },
+    links: Map<string, string> = new Map(),
   ) {
     this.#client = client;
+    this.links = links;
     if (typeof home === "string") {
       this.#loadKey = home;
       this.#scope = { kind: "thread", threadId: home };
@@ -148,8 +156,13 @@ export class ChatDraft {
   }
 
   /** The text of one of Workbench's boxes, kept as a chat's is until it is sent. */
-  static forWork(client: AppClient, key: WorkDraftKey): ChatDraft {
-    return new ChatDraft(client, { work: key });
+  static forWork(client: AppClient, key: WorkDraftKey, links?: Map<string, string>): ChatDraft {
+    return new ChatDraft(client, { work: key }, links);
+  }
+
+  /** A kept text as the box shows it: its links as their labels. */
+  #shown(text: string): string {
+    return shortenMentions(text, 0, this.links).text;
   }
 
   /**
@@ -164,7 +177,7 @@ export class ChatDraft {
     if (early !== undefined)
       void here.then((raw) => {
         const text = decodeKept(raw)?.text ?? "";
-        if (text !== "") early(text);
+        if (text !== "") early(this.#shown(text));
       });
     const [raw, theirs] = await Promise.all([
       here,
@@ -192,10 +205,11 @@ export class ChatDraft {
       this.#unsentHere = true;
       this.#queue(kept);
     }
-    return kept;
+    return this.#shown(kept);
   }
 
-  change(text: string): void {
+  change(shown: string): void {
+    const text = expandMentions(shown, this.links);
     this.#text = text;
     this.#unsentHere = true;
     this.#failures = 0;
@@ -295,7 +309,7 @@ export class ChatDraft {
     this.#revision = revision;
     this.#text = next;
     this.#keepHere(next, false);
-    if (next !== before) this.#follower(before, next);
+    if (next !== before) this.#follower(this.#shown(before), this.#shown(next));
   }
 
   #port() {

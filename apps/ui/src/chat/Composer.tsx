@@ -217,12 +217,15 @@ export const Composer = memo(function Composer({
 }): ReactNode {
   const [text, setText] = useState("");
   const textRef = useRef(text);
-  /** What each mention's label in the box stands for (`mentionLabels.ts`): the link the message goes out with. */
-  const mentionLinks = useRef(new Map<string, string>());
+  /**
+   * What each mention's label in the box stands for (`mentionLabels.ts`): the link the message goes out with. The draft's
+   * own, so a text that comes back with it has its links.
+   */
+  const mentionLinks = controller.draft.links;
   /** The files' mentions the `@` menu put in (`@src/app.ts`): references, kept whole like the labels (`boxTokens.ts`). */
   const fileMentions = useRef(new Set<string>());
   /** The mentions the box holds as references: the extensions' labels and the files' mentions. */
-  const knownMentions = (): string[] => [...mentionLinks.current.keys(), ...fileMentions.current];
+  const knownMentions = (): string[] => [...mentionLinks.keys(), ...fileMentions.current];
   /** Where the caret was before it last moved: an arrow that lands inside a reference goes on past it. */
   const lastCaret = useRef<number | null>(null);
   /** The references drawn behind the text as chips; it scrolls with the box. */
@@ -306,7 +309,7 @@ export const Composer = memo(function Composer({
     return usagePause?.hold == null ? undefined : holdReason(usagePause.percent, usagePause.hold);
   });
   const draft = controller.draft;
-  const menu = useComposerMenu(controller, text, caret, mentionLinks.current);
+  const menu = useComposerMenu(controller, text, caret, mentionLinks);
   const shell = shellRun(text);
   /** Where Up and Down are in the history, and what the box held before; null while not going through it. */
   const browsing = useRef<{ readonly index: number; readonly kept: string } | null>(null);
@@ -538,7 +541,8 @@ export const Composer = memo(function Composer({
       texts.push(renumberImageMarkers(part.text, (n) => places[n - 1] ?? n));
       files.push(...part.files);
     }
-    update(withRestored(texts, textRef.current));
+    // omp gives them back as they were sent: a mention's link shows as its label again.
+    update(shortenMentions(withRestored(texts, textRef.current), 0, mentionLinks).text);
     if (held.length > attachmentsRef.current.length) attach(held);
     putBackFiles(files);
   };
@@ -577,10 +581,7 @@ export const Composer = memo(function Composer({
     const held = attachmentsRef.current;
     // Only the pictures the text still names go, numbered 1..K as omp's terminal sends them (a text naming none sends
     // them all).
-    const compacted = compactImageMarkers(
-      expandMentions(sent.trim(), mentionLinks.current),
-      held.length,
-    );
+    const compacted = compactImageMarkers(expandMentions(sent.trim(), mentionLinks), held.length);
     const value = compacted.text;
     const images = compacted.keep.map((place) => held[place] as Attachment);
     const attachedFiles = filesRef.current;
@@ -676,7 +677,7 @@ export const Composer = memo(function Composer({
   /** Queue for later (#14): the typed message becomes a task for this chat; only what was queued leaves the box. */
   const queueLater = async (when: TaskWhen): Promise<void> => {
     const sent = textRef.current;
-    const value = expandMentions(sent.trim(), mentionLinks.current);
+    const value = expandMentions(sent.trim(), mentionLinks);
     if (value === "") return;
     await controller.queueTask(value, when);
     const now = textRef.current;
@@ -751,7 +752,7 @@ export const Composer = memo(function Composer({
       readonly mention?: string;
     }) => {
       if (row.mention !== undefined) fileMentions.current.add(row.mention);
-      put(shortenMentions(row.text, row.caret, mentionLinks.current));
+      put(shortenMentions(row.text, row.caret, mentionLinks));
     };
     if (next instanceof Promise) {
       const typed = textRef.current;

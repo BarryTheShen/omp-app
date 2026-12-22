@@ -450,7 +450,7 @@ function WorkbenchMessage({
   readonly chat: ChatController | null;
   readonly onOpened: (id: WorkThreadId) => void;
 }): ReactNode {
-  const [text, setText, giveBack] = useKeptText(client, `compose:${here}`);
+  const [text, setText, giveBack, links] = useKeptText(client, `compose:${here}`);
   const [images, setImages] = useKeptPictures<Attachment>(`compose:${here}`);
   // The box as it is now, for when a send comes back: what was typed meanwhile stays.
   const latest = useRef({ text, images });
@@ -533,6 +533,7 @@ function WorkbenchMessage({
         }
         images={{ list: images, set: (next) => setImages(() => next) }}
         mentions={chat}
+        links={links}
       />
       {problem !== null && (
         <span role="alert" className="text-xs text-bad-ink">
@@ -998,7 +999,7 @@ export function ThreadView({
   const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
   const thread = read ?? (listed === undefined ? null : { summary: listed, entries: [] });
   const replyBox = `reply:${opened}` as const;
-  const [reply, setReply, giveReplyBack] = useKeptText(client, replyBox);
+  const [reply, setReply, giveReplyBack, replyLinks] = useKeptText(client, replyBox);
   const [replyImages, setReplyImages] = useKeptPictures<Attachment>(replyBox);
   /** The replies under way: the box is yours again meanwhile, for the next one too. */
   const [replying, setReplying] = useState(0);
@@ -1437,6 +1438,7 @@ export function ThreadView({
           images={{ list: replyImages, set: (next) => setReplyImages(() => next) }}
           // A thread of the chat you are in: `@` offers that chat's files and extensions' rows.
           mentions={summary.owner !== null && summary.owner === chat?.threadId ? chat : null}
+          links={replyLinks}
         />
         {problem !== null && (
           <span role="alert" className="text-xs text-bad-ink">

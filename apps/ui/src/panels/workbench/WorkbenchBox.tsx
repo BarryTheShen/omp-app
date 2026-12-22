@@ -57,6 +57,7 @@ export function WorkbenchBox({
   autoFocus = false,
   images,
   mentions = null,
+  links,
 }: {
   readonly client: AppClient;
   readonly label: string;
@@ -77,6 +78,8 @@ export function WorkbenchBox({
   };
   /** The chat whose files and extensions `@` offers (the Workbench's chat); none: no menu. */
   readonly mentions?: ChatController | null;
+  /** What each mention's label in the text stands for (`useKeptText`): the link the text goes out with. */
+  readonly links: Map<string, string>;
 }): ReactNode {
   const voice = useVoiceInput(client);
   const [recentOpen, setRecentOpen] = useState(false);
@@ -99,12 +102,10 @@ export function WorkbenchBox({
   pickedNow.current = picked;
   /** Where the caret is, for the `@` menu. */
   const [caret, setCaret] = useState(0);
-  /** What each mention's label in the box stands for (`mentionLabels.ts`): the link the text goes out with. */
-  const mentionLinks = useRef(new Map<string, string>());
   /** The files' mentions the menu put in: references, kept whole like the labels (`boxTokens.ts`). */
   const fileMentions = useRef(new Set<string>());
-  const knownMentions = (): string[] => [...mentionLinks.current.keys(), ...fileMentions.current];
-  const menu = useComposerMenu(mentions, text, caret, mentionLinks.current, true);
+  const knownMentions = (): string[] => [...links.keys(), ...fileMentions.current];
+  const menu = useComposerMenu(mentions, text, caret, links, true);
   /** Puts the caret at `at` once the box shows `next` (the text is the parent's: it comes back in a later render). */
   const caretLater = (next: string, at: number): void => {
     requestAnimationFrame(() => {
@@ -119,7 +120,7 @@ export function WorkbenchBox({
     const compacted = compactImageMarkers(value, picked.length);
     const going = compacted.keep.flatMap((place) => picked[place] ?? []);
     if (compacted.text.trim() === "" && going.length === 0) return;
-    onSend(expandMentions(compacted.text, mentionLinks.current), going, value);
+    onSend(expandMentions(compacted.text, links), going, value);
     // On a computer the box keeps the focus for the next words; a phone's keyboard goes down after a send.
     if (!phone) box.current?.focus({ preventScroll: true });
   };
@@ -167,7 +168,7 @@ export function WorkbenchBox({
       readonly mention?: string;
     }) => {
       if (row.mention !== undefined) fileMentions.current.add(row.mention);
-      const short = shortenMentions(row.text, row.caret, mentionLinks.current);
+      const short = shortenMentions(row.text, row.caret, links);
       setText(short.text);
       setCaret(short.caret);
       caretLater(short.text, short.caret);
