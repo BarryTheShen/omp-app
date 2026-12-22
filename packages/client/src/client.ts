@@ -559,8 +559,8 @@ const SPARE_BEFORE_DEAD_MS = 4_000;
  */
 const SILENT_KEPT_TIMES = 3;
 /**
- * A call without an answer this long, with nothing asked after it answered either, has the link asked at once whether it
- * still carries what is sent on it (`askLink`). A bad link often stalls one way only, or wakes one way first: the
+ * No answer to anything for this long, while a call waits that nothing shows to have got there, has the link asked at once
+ * whether it still carries what is sent on it (`askLink`). A bad link often stalls one way only, or wakes one way first: the
  * server's beats, or answers it had sent before, then keep the link counted alive while nothing asked on it gets there (a
  * message written as the line dropped for 8 s arrived after 25, Dec 22).
  */
@@ -568,8 +568,9 @@ const OWED_ASKS_AFTER_MS = 2_500;
 /** That question without an answer this long gets a spare beside the link, which takes its place once it is welcomed. */
 const ASKED_SPARE_AFTER_MS = 2_500;
 /**
- * Both wait this many of the link's usual round trips (of two seconds at most) when that is longer: on a far link nothing
- * answers sooner.
+ * Both wait this many of the link's round trips (its quickest of late, two seconds at most) when that is longer: on a far
+ * link nothing answers sooner. The usual one will not do: on a slow link small answers wait behind large ones, and their
+ * median was over two seconds on a line whose round trip was a third of one.
  */
 const OWED_ROUND_TRIPS = 4;
 const OWED_ROUND_TRIP_MOST_MS = 2_000;
@@ -719,6 +720,8 @@ class AppClientImpl implements AppClient {
   private linkAskedOrder = 0;
   /** Until when what was sent may still be on its way up (`SENDING_KB_PER_SECOND`). */
   private sendingUntil = 0;
+  /** When the link last brought an answer: those to what was asked later stand behind it. */
+  private answeredAt = 0;
 
   constructor(options: CreateAppClientOptions) {
     this.options = options;
@@ -1177,6 +1180,7 @@ class AppClientImpl implements AppClient {
     this.comingLeft = 0;
     this.linkAskedAt = undefined;
     this.sendingUntil = 0;
+    this.answeredAt = 0;
     this.tryStartedAt = startedAt;
     this.tryOpenedAt = openedAt;
     if (this.outage !== undefined) this.outage.tries += 1;
@@ -1312,11 +1316,14 @@ class AppClientImpl implements AppClient {
   private lookAtOwed(): boolean {
     const since = this.owedSince();
     if (since === undefined) return false;
-    const trips = OWED_ROUND_TRIPS * Math.min(this.usualRoundTripMs ?? 0, OWED_ROUND_TRIP_MOST_MS);
+    const trips =
+      OWED_ROUND_TRIPS *
+      Math.min(...(this.roundTrips.length === 0 ? [0] : this.roundTrips), OWED_ROUND_TRIP_MOST_MS);
     const now = this.clock();
-    /** How long it has waited since `from`, not counting what the link or the page was busy with. */
+    /** How long it has waited since `from` and the last answer, not counting what the link or the page was busy with. */
     const waited = (from: number): number =>
-      now - Math.max(from, this.busyUntil, this.sendingUntil, this.silenceFrom ?? 0);
+      now -
+      Math.max(from, this.answeredAt, this.busyUntil, this.sendingUntil, this.silenceFrom ?? 0);
     if (this.linkAskedAt === undefined) {
       if (waited(since) >= Math.max(OWED_ASKS_AFTER_MS, trips)) this.askLink();
       return false;
@@ -1769,6 +1776,7 @@ class AppClientImpl implements AppClient {
     if (!pending) return;
     this.pending.delete(frame.id);
     if (pending.socket === this.socket) {
+      this.answeredAt = this.clock();
       this.carriedOrder = Math.max(this.carriedOrder, pending.order);
       if (this.owedSince() === undefined) this.linkAskedAt = undefined;
     }

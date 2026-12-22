@@ -1621,7 +1621,7 @@ describe("createAppClient", () => {
       await turns(10);
       expect(before.settled).toBe(true);
       expect(spare.socket.closed).toBe(false);
-      // The spare's welcome makes it the link at once.
+      // The spare is welcomed. What was asked since may stand right behind that answer: a moment more.
       server.silent.delete(spare);
       spare.socket.deliver({
         type: "welcome",
@@ -1632,6 +1632,10 @@ describe("createAppClient", () => {
         capabilities: server.capabilities,
       } as ServerFrame);
       await turns(20);
+      expect(first.socket.closed).toBe(false);
+      await look(2);
+      expect(first.socket.closed).toBe(false);
+      await look(1);
       expect(first.socket.closed).toBe(true);
       await look(1);
       expect(asked(spare)).toEqual(["serverInfo"]);
