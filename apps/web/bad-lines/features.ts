@@ -298,9 +298,16 @@ const write = async (page: Page, text: string): Promise<void> => {
   await boxOf(page).fill(text);
   await boxOf(page).press("Enter");
 };
-/** The box is free, and the message stands in the chat. */
+/**
+ * The message stands in the chat, or over the box as queued: a chat whose reply to something else has just begun (a
+ * thread's message, in this very suite) takes it as a steer.
+ */
+const said = async (page: Page, text: string | RegExp): Promise<boolean> =>
+  (await there(transcript(page).getByText(text))) ||
+  (await there(page.getByRole("list", { name: "Queued messages" }).last().getByText(text)));
+/** The box is free, and the message stands. */
 const saidAtOnce = async ({ page }: App, text: string): Promise<boolean> =>
-  (await empty(boxOf(page))) && (await there(transcript(page).getByText(text, { exact: true })));
+  (await empty(boxOf(page))) && (await said(page, new RegExp(`^${text}$`)));
 /** omp answered it: "pong" stands under it. */
 const answered = async ({ page }: App, text: string): Promise<boolean> =>
   /pong/.test((await transcript(page).innerText()).split(text).at(-1) ?? "");
@@ -395,8 +402,7 @@ export const SENT: readonly Sent[] = [
       await boxOf(page).pressSequentially(` ${text}`);
       await boxOf(page).press("Enter");
     },
-    reacts: async ({ page }, text) =>
-      (await empty(boxOf(page))) && (await there(transcript(page).getByText(text))),
+    reacts: async ({ page }, text) => (await empty(boxOf(page))) && (await said(page, text)),
     done: answered,
     arrived: async ({ near }, text) => {
       await chatRow(near, "hello").click();
