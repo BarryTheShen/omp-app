@@ -18,10 +18,9 @@ import {
   McpCommandsPort,
   RunningChatsPort,
   type SessionEntryWindow,
-  SessionFilePath,
+  type SessionFilePath,
   SessionFileStore,
   SharesPort,
-  type SubagentReadResult,
   TasksPort,
   type TaskWhen,
   type ThreadId,
@@ -1906,20 +1905,6 @@ export class ChatController {
   /** Stops the running `!` command; omp records it as cancelled. */
   async stopShell(): Promise<void> {
     await this.#request("abort_bash", {});
-  }
-
-  /**
-   * One page of a subagent's transcript, running or ended: its whole lines from `fromByte` on (at most 4 MiB a page), or
-   * read backward, the lines in `maxBytes` before `before` (before its end when left out: the newest part, as a long log
-   * opens). The server reads it beside the chat's file, so it needs no roster that still knows the subagent.
-   */
-  agentTranscript(
-    sessionFile: string,
-    read: { readonly fromByte: number } | { readonly before?: number; readonly maxBytes: number },
-  ): Promise<SubagentReadResult> {
-    return this.client
-      .port(SessionFileStore)
-      .readSubagent({ sessionFile: SessionFilePath.parse(sessionFile), ...read });
   }
 
   /** omp's hard kill of a running subagent; false when it was no longer running. */

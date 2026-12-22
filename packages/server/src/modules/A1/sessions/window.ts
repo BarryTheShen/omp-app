@@ -935,14 +935,15 @@ export async function readEntryWindow(file: string, request: WindowRequest): Pro
   return window;
 }
 
-/** One entry as omp wrote it, with no output cut. */
+/** One entry as omp wrote it, with no output cut; with `blobsDir`, its saved pictures' bytes in it. */
 export async function readEntryOutput(
   file: string,
   entryId: EntryId,
+  blobsDir?: string,
 ): Promise<Record<string, unknown>> {
   return withIndex(file, async (index) => {
     const record = index.records.get(entryId);
     if (record === undefined) throw notFound("That entry is not in this session file");
-    return readEntry(file, entryId, record);
+    return withImageBlobs(await readEntry(file, entryId, record), blobsDir);
   });
 }

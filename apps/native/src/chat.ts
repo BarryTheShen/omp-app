@@ -29,7 +29,6 @@ import {
   SharesPort,
   type StatsChat,
   StatsPort,
-  type SubagentReadResult,
   TasksPort,
   type TaskWhen,
   type ThreadId,
@@ -545,16 +544,6 @@ export class NativeChat {
     const result = await this.#request("remove_queued_message", { message, queue });
     if (!result.removed) return null;
     return { text: result.text, images: result.images ?? [] };
-  }
-
-  /**
-   * One page of a subagent's transcript, its whole lines from `fromByte` on, running or ended (the Agent Hub's): the
-   * server reads it beside the chat's file.
-   */
-  agentTranscript(sessionFile: string, fromByte: number): Promise<SubagentReadResult> {
-    return this.client
-      .port(SessionFileStore)
-      .readSubagent({ sessionFile: SessionFilePath.parse(sessionFile), fromByte });
   }
 
   /** The chat's background jobs, running and recent (the Jobs tab); null when omp keeps none for it. */

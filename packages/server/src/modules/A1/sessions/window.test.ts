@@ -1078,6 +1078,12 @@ describe("session entry pictures", () => {
 
       const withoutBlobs = await readEntryWindow(file, {});
       expect(pictureData(withoutBlobs.entries[0])).toBe(`blob:sha256:${savedHex}`);
+
+      // A light window leaves a step's picture out; the step opened has it.
+      const light = await readEntryWindow(file, { blobsDir: blobs, light: true });
+      expect(messageField(light.entries[0], "content")).toEqual([]);
+      const opened = await readEntryOutput(file, EntryId.parse("p1"), blobs);
+      expect(pictureData(opened)).toBe(saved.toString("base64"));
     } finally {
       await rm(root, { recursive: true, force: true });
     }

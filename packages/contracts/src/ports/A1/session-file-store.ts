@@ -125,17 +125,21 @@ export type SessionSubagentsResult = z.infer<typeof SessionSubagentsResult>;
 /**
  * Arguments of `readSubagent`: one transcript the session's listing names. Either forward from a byte cursor (the next
  * page, or what was written since), or backward: the complete lines in the `maxBytes` before `before`, or before the
- * end of the last complete line when `before` is left out (the newest part first, as a long log opens).
+ * end of the last complete line when `before` is left out (the newest part first, as a long log opens). `light` brings the
+ * entries as their closed rows show them, as a chat's window does (`SessionEntryWindowArgs.light`); the bytes still count
+ * the file's own lines.
  */
 export const SubagentReadArgs = z.union([
   z.strictObject({
     sessionFile: SessionFilePath,
     fromByte: z.int().nonnegative().optional(),
+    light: z.boolean().optional(),
   }),
   z.strictObject({
     sessionFile: SessionFilePath,
     before: z.int().nonnegative().optional(),
     maxBytes: z.int().positive(),
+    light: z.boolean().optional(),
   }),
 ]);
 export type SubagentReadArgs = z.infer<typeof SubagentReadArgs>;
@@ -230,7 +234,10 @@ export const SessionEntryOutputArgs = z.strictObject({
 });
 export type SessionEntryOutputArgs = z.infer<typeof SessionEntryOutputArgs>;
 
-/** The whole entry as omp wrote it, with no output cut: what "Load full output" shows. */
+/**
+ * The whole entry as omp wrote it, with no output cut and its saved pictures loaded: what "Load full output" and an opened
+ * step show. `sessionFile` is a chat's or one of its subagents'.
+ */
 export const SessionEntryOutputResult = z.strictObject({
   entry: z.record(z.string(), z.unknown()),
 });
