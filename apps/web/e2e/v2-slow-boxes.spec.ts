@@ -113,7 +113,7 @@ realTest.describe("message boxes on a slow link", () => {
         .getByRole("listitem")
         .filter({ hasText: "Threads are slow" });
       await expect(going).toContainText("Sending…", { timeout: 2_000 });
-      await row(page, "Threads are slow").click();
+      await going.getByRole("button", { name: /^Threads are slow, / }).click();
       const thread = workbench(page).getByRole("region", { name: "Thread: Threads are slow" });
       const timeline = thread.getByRole("list", { name: "Timeline" });
       await expect(timeline).toContainText("They take a minute.");

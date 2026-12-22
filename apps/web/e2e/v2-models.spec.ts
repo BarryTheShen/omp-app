@@ -168,10 +168,13 @@ realTest.describe("new UI role models", () => {
       );
       const page = await realApp.open({ path: "/" });
       await newChat(page);
+      const inUse = /^Model: ([^(]+?)(?: \(|$)/.exec(
+        (await chip(page).getAttribute("aria-label")) ?? "",
+      )?.[1];
       await chip(page).click();
-      await expect(page.getByRole("group").first().getByRole("option")).toHaveText(["Fake Model"], {
-        timeout: 30_000,
-      });
+      await expect(
+        page.getByRole("group", { name: "In use", exact: true }).getByRole("option"),
+      ).toHaveText([inUse ?? "the chip names no model"], { timeout: 30_000 });
       const fable = page
         .getByRole("group", { name: "fake", exact: true })
         .getByRole("option", { name: /^Claude Fable 5\b/ });

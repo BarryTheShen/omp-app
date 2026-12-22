@@ -358,6 +358,15 @@ export function ModelPicker({
       />
     );
   };
+  // The list itself is on its way, could not be read, or is an older one while a newer comes.
+  const status =
+    list.kind === "loading"
+      ? "Loading models…"
+      : list.kind === "failed"
+        ? `Could not list the models: ${list.message}`
+        : checking
+          ? CHECKING
+          : null;
   let left = rows;
   const builtSections = sections.flatMap((section) => {
     if (left <= 0) return [];
@@ -425,18 +434,10 @@ export function ModelPicker({
         >
           <CommandInput placeholder="Find a model" value={query} onValueChange={setQuery} />
           <CommandList ref={setListElement}>
-            <CommandEmpty>
-              {list.kind === "loading"
-                ? "Loading models…"
-                : list.kind === "failed"
-                  ? `Could not list the models: ${list.message}`
-                  : answered
-                    ? "No model matches."
-                    : CHECKING}
-            </CommandEmpty>
-            {checking && list.kind === "ready" && (
+            <CommandEmpty>{answered ? "No model matches." : CHECKING}</CommandEmpty>
+            {status !== null && (
               <p role="status" className="px-3 pt-2 text-xs text-t3">
-                {CHECKING}
+                {status}
               </p>
             )}
             {model !== null && !searching && (
