@@ -48,6 +48,7 @@ import { PORT_REGISTRY } from "./registry/ports";
 import type { RemoteOrigin } from "./remote-origin";
 import { EventReplayHub } from "./replay";
 import type { RestingLinks } from "./resting-links";
+import type { OpenLinks } from "./shown-check";
 
 const DEFAULT_PORT = 4317;
 const DEFAULT_SERVER_VERSION = "0.0.0";
@@ -99,6 +100,8 @@ export interface AppServerOptions {
   readonly netLog?: NetLog;
   /** Which answers keep their place behind a chat's events over a full link (`answer-order.ts`). */
   readonly answersAfter?: AnswersAfter;
+  /** The open links, for what asks where a chat's events are (`shown-check.ts`). */
+  readonly links?: OpenLinks;
   /** The links of apps that go on behind others (`resting-links.ts`). */
   readonly resting?: RestingLinks;
   /** Each call's handling time by kind, for the slow-load alarm (`DispatcherOptions.timed`). */
@@ -794,10 +797,12 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         // Only what the link carries is on its way: the rest waits here, where an answer can still go ahead of it.
         const paced = new PacedLink({ write, ping: (id) => socket.ping(id) });
         socket.data.paced = paced;
+        options.links?.set(socket.data.id, paced);
         paced.open();
         const dispatcherSocket = {
           id: socket.data.id,
           send: (frame: ServerFrame, after?: StreamKey): void => paced.send(frame, after),
+          follows: (stream: StreamKey, seq: number): void => paced.follows(stream, seq),
           drop: (stream: StreamKey): void => paced.drop(stream),
           close: (code: number, reason: string) => socket.close(code, reason),
           isOpen: () => socket.readyState === 1,
@@ -867,6 +872,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
         clearInterval(socket.data.pinging);
         clearInterval(socket.data.beating);
         socket.data.paced?.close();
+        options.links?.set(socket.data.id, undefined);
         options.resting?.set(socket.data.id, false);
         if (socket.data.carried !== undefined) {
           socket.data.carried.close();

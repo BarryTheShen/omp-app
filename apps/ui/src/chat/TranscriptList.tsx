@@ -623,6 +623,7 @@ export function TranscriptList({
   beginning = "Beginning of the chat",
   place,
   client = UNTIMED,
+  onDrawn,
 }: {
   readonly snapshot: ChatSnapshot;
   /** Reads the next older window (the chat's `loadOlder`); also Try again's. */
@@ -648,8 +649,11 @@ export function TranscriptList({
   readonly place?: string | null;
   /** Whom a wait at the top for older messages is told to. */
   readonly client?: Pick<AppClient, "noteEvent">;
+  /** Hears each state of the chat once it is on the screen. */
+  readonly onDrawn?: (snapshot: ChatSnapshot) => void;
 }): ReactNode {
   useDrawn("transcript");
+  useEffect(() => onDrawn?.(snapshot), [onDrawn, snapshot]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // The place the reader left this chat, taken once as the list mounts.
   const [kept] = useState(() =>

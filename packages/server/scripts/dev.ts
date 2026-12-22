@@ -147,6 +147,7 @@ import { createPortRegistry, type PortRegistry } from "../src/registry/ports";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { EventReplayHub } from "../src/replay";
 import { RestingLinks } from "../src/resting-links";
+import { OpenLinks } from "../src/shown-check";
 import { type AppServer, createAppServer } from "../src/server";
 import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
@@ -551,6 +552,7 @@ export async function createCompositionServer(
       ? undefined
       : new NetLog({ dir: join(dirname(logger.path), "netlog"), paths: readTailnetPaths });
   const resting = new RestingLinks();
+  const links = new OpenLinks();
   // What the person could notice in their apps, with what each app did around it and whose it was, beside the network log.
   const moments =
     options.logger === undefined
@@ -599,6 +601,7 @@ export async function createCompositionServer(
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),
     resting,
+    links,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
@@ -1310,6 +1313,7 @@ export async function createCompositionServer(
     logger,
     ...(netLog === undefined ? {} : { netLog }),
     resting,
+    links,
     answersAfter: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     earlierLaunchTokens: launchHistory.earlier,

@@ -63,6 +63,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.link-beat",
   /** An app that goes on behind others says so (`A0.app.restLink`): its chats are pushed about, and it is left to rest. */
   "host.link-rest",
+  /** An app says how far its chats are on the screen, and hears which are behind (`A0.app.reportShown`). */
+  "host.shown-check",
   /** A chat request with a `sendId` is taken once; its repeats get the first one's answer (`ChatRequestArgs.sendId`). */
   "host.send-once",
   /** A Workbench post (`A0.threads.open`, `message`) with a `sendId` is kept once; its repeats get the first's answer. */

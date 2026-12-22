@@ -42,6 +42,17 @@ interface Mark {
   readonly full: boolean;
   /** Whether nothing had been sent for a while: only then its time is the link's own. */
   readonly idle: boolean;
+  /** The newest event of each chat sent since the mark before. */
+  readonly chats: ReadonlyMap<StreamKey, number>;
+}
+
+/** How far a chat is on a link: its events that wait here, and the newest that was sent and that has arrived. */
+export interface StreamPlace {
+  /** The client follows the chat, and is owed every event after this one; null: it does not. */
+  readonly from: number | null;
+  readonly waiting: number;
+  readonly sent: number;
+  readonly arrived: number;
 }
 
 /**
@@ -65,6 +76,12 @@ export class PacedLink {
   /** The chats with something waiting, the one whose turn is next first. */
   readonly #chats = new Map<StreamKey, Waiting[]>();
   readonly #marks: Mark[] = [];
+  /** The chats the client follows, and from which event on. */
+  readonly #follows = new Map<StreamKey, number>();
+  /** The newest event of each chat that was sent, that was sent since the last mark, and that has arrived. */
+  readonly #sentOf = new Map<StreamKey, number>();
+  #sentSinceMark = new Map<StreamKey, number>();
+  readonly #arrivedOf = new Map<StreamKey, number>();
   #sent = 0;
   #arrived = 0;
   #marked = 0;
@@ -101,8 +118,16 @@ export class PacedLink {
     this.#pump();
   }
 
+  /** The client follows `stream`, a chat's, and is owed every event after `seq`. */
+  follows(stream: StreamKey, seq: number): void {
+    if (stream.startsWith(CHAT_STREAMS)) this.#follows.set(stream, seq);
+  }
+
   /** The events that wait of `stream` are no longer wanted: its client stopped following it. Its answers still go. */
   drop(stream: StreamKey): void {
+    this.#follows.delete(stream);
+    this.#sentOf.delete(stream);
+    this.#arrivedOf.delete(stream);
     const queue = this.#chats.get(stream);
     if (queue === undefined) return;
     this.#chats.delete(stream);
@@ -118,7 +143,9 @@ export class PacedLink {
       at: this.#now(),
       full: this.#full,
       idle: this.#now() - this.#wroteAt > IDLE_MS,
+      chats: this.#sentSinceMark,
     });
+    this.#sentSinceMark = new Map();
     this.#marked = this.#sent;
     this.#full = false;
     if (!this.#answered && this.#unanswered === undefined) {
@@ -135,7 +162,8 @@ export class PacedLink {
     const at = this.#marks.findIndex((mark) => mark.id === id);
     const mark = this.#marks[at];
     if (mark === undefined) return;
-    this.#marks.splice(0, at + 1);
+    for (const passed of this.#marks.splice(0, at + 1))
+      for (const [stream, seq] of passed.chats) this.#arrivedOf.set(stream, seq);
     this.#answered = true;
     clearTimeout(this.#unanswered);
     const now = this.#now();
@@ -164,6 +192,16 @@ export class PacedLink {
     this.#first.length = 0;
     this.#chats.clear();
     this.#marks.length = 0;
+  }
+
+  /** Where the events of `stream` are, a chat's. */
+  placeOf(stream: StreamKey): StreamPlace {
+    return {
+      from: this.#follows.get(stream) ?? null,
+      waiting: this.#chats.get(stream)?.length ?? 0,
+      sent: this.#sentOf.get(stream) ?? 0,
+      arrived: this.#arrivedOf.get(stream) ?? 0,
+    };
   }
 
   /** How it stands, for the log. */
@@ -208,6 +246,10 @@ export class PacedLink {
       if (next === undefined) return;
       this.#sent += this.#options.write(next.frame, this.#now() - next.at);
       this.#wroteAt = this.#now();
+      if (next.frame.type === "event" && next.frame.stream.startsWith(CHAT_STREAMS)) {
+        this.#sentOf.set(next.frame.stream, next.frame.seq);
+        this.#sentSinceMark.set(next.frame.stream, next.frame.seq);
+      }
       if (this.#sent - this.#marked >= this.#window / 4 && !this.#unpaced) this.#ping();
     }
   }

@@ -95,7 +95,15 @@ import {
   openFailureText,
 } from "./openFailure";
 import { sendOnce } from "./sendOnce";
-import { type ChatModel, ChatStore, keptTail, type PlanProposal, toChatModel } from "./store";
+import { ShownSaid } from "./shownReport";
+import {
+  type ChatModel,
+  type ChatSnapshot,
+  ChatStore,
+  keptTail,
+  type PlanProposal,
+  toChatModel,
+} from "./store";
 import type { ShellRun } from "./triggers";
 import { readStep } from "./wholeStep";
 import { cachedWindow, keepWindow, openInPage } from "./windowCache";
@@ -384,30 +392,65 @@ export class ChatController {
     // omp outlived the old server) is joined again (`#holdAcrossLinks`). The subagents are read again too: a subagent
     // whose end was sent while the link was down showed as running until the page was reloaded.
     this.#stopResync = client.onResync((event) => {
-      if (event.stream !== this.#subscription?.stream) return;
-      this.#catchUpLive();
-      this.#refreshWindow("resync");
-      this.#refreshState().then(
-        async () => {
-          if (event.reason === "instance-changed") await this.#holdAgain();
-          const threadId = this.#threadId;
-          if (threadId !== null && !this.#disposed)
-            await this.#followAgents(threadId).catch(() => undefined);
-        },
-        async (failure: unknown) => {
-          if (this.#disposed || !notOpenOnServer(failure)) return;
-          this.#viewTaken = false;
-          this.#held = false;
-          if (await this.#renewEmpty().catch(() => false)) return;
-          if (this.#disposed) return;
-          // Ended here, so the pane's fresh open makes a new controller instead of taking this one back from its cache.
-          this.store.setPhase("ended");
-          this.#askPane({ kind: "reopen", by: "link" });
-        },
-      );
+      if (event.stream === this.#subscription?.stream)
+        this.#readAgain(event.reason === "instance-changed");
+    });
+    this.shown = new ShownSaid({
+      client,
+      device: clientTags().join("-"),
+      now: () =>
+        this.#threadId === null || !this.#live || this.#subscription === null
+          ? null
+          : { threadId: this.#threadId, arrived: this.#subscription.lastSeq },
+      drawn: () =>
+        this.#drawn === this.store.getSnapshot() && this.store.pendingDraw.frameMs === null,
+      catchUp: (where) => {
+        if (this.#disposed) return;
+        if (where === "not-drawn") this.store.redraw();
+        else if (where === "lost") this.#readAgain(false);
+        else this.#openAfresh();
+      },
     });
     this.#stopRelink = this.#holdAcrossLinks();
   }
+
+  /** Events of this chat were missed: its newest messages, its state and its agents are read again. */
+  #readAgain(instanceChanged: boolean): void {
+    this.#catchUpLive();
+    this.#refreshWindow("resync");
+    this.#refreshState().then(
+      async () => {
+        if (instanceChanged) await this.#holdAgain();
+        const threadId = this.#threadId;
+        if (threadId !== null && !this.#disposed)
+          await this.#followAgents(threadId).catch(() => undefined);
+      },
+      async (failure: unknown) => {
+        if (this.#disposed || !notOpenOnServer(failure)) return;
+        this.#viewTaken = false;
+        this.#held = false;
+        if (await this.#renewEmpty().catch(() => false)) return;
+        if (this.#disposed) return;
+        this.#openAfresh();
+      },
+    );
+  }
+
+  #openAfresh(): void {
+    // Ended here, so the pane's fresh open makes a new controller instead of taking this one back from its cache.
+    this.store.setPhase("ended");
+    this.#askPane({ kind: "reopen", by: "link" });
+  }
+
+  /** What the view drew last, and what this chat says of it to the server (`shownReport.ts`). */
+  #drawn: ChatSnapshot | null = null;
+  readonly shown: ShownSaid;
+
+  /** The view has `snapshot` on the screen. */
+  readonly noteShown = (snapshot: ChatSnapshot): void => {
+    this.#drawn = snapshot;
+    this.shown.note();
+  };
 
   /** The chat's unsent text. A new chat's is kept from the start, under its pane, and under its id once it has one. */
   get draft(): ChatDraft {

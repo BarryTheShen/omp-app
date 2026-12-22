@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CapabilityMap } from "../../core/capabilities";
 import type { PortClient, PortHandlers } from "../../core/envelope";
 import { definePort } from "../../core/envelope";
-import { FolderPath } from "../../core/ids";
+import { FolderPath, ThreadId } from "../../core/ids";
 
 export const AppServerInfo = z
   .object({
@@ -92,6 +92,49 @@ export const TimesReport = z
   })
   .strict();
 export type TimesReport = z.infer<typeof TimesReport>;
+
+/**
+ * How far each chat on an app's screen is, said every few seconds while its person can see it: the owner looked at a
+ * chat that had stopped updating, and nothing had noticed (Dec 22). Event numbers of the chat's stream only.
+ */
+export const ShownReport = z.strictObject({
+  /** The device's kind, as in its times (`browser-gecko`, `iphone`). */
+  device: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+  chats: z
+    .array(
+      z.strictObject({
+        threadId: ThreadId,
+        /** The newest event that is on the screen; 0 before any. */
+        shown: z.int().nonnegative(),
+        /** The newest event that reached the app. */
+        arrived: z.int().nonnegative(),
+      }),
+    )
+    .min(1)
+    .max(16),
+});
+export type ShownReport = z.infer<typeof ShownReport>;
+
+/**
+ * Where the first event a chat does not show is: still on the server, as the link is full (`waiting`); on its way
+ * (`on-the-way`); never sent, as the server does not take the app for following the chat (`not-followed`); delivered to
+ * the device but not to the app's chat (`lost`); in the app but not on its screen (`not-drawn`).
+ */
+export const ShownWhere = z.enum(["waiting", "on-the-way", "not-followed", "lost", "not-drawn"]);
+export type ShownWhere = z.infer<typeof ShownWhere>;
+
+/** The chats that are behind: by how many events, and for how long the first of those has been missing. */
+export const ShownAnswer = z.strictObject({
+  behind: z.array(
+    z.strictObject({
+      threadId: ThreadId,
+      where: ShownWhere,
+      by: z.int().positive(),
+      ms: z.int().nonnegative(),
+    }),
+  ),
+});
+export type ShownAnswer = z.infer<typeof ShownAnswer>;
 
 /** The steps one moment's recording carries at most. */
 export const MOST_MOMENT_STEPS = 48;
@@ -446,6 +489,11 @@ export const AppPort = definePort({
     reportEvents: {
       args: EventsReport,
       result: z.null(),
+    },
+    /** What the chats on this app's screen show, and which of them the server finds behind (`host.shown-check`). */
+    reportShown: {
+      args: ShownReport,
+      result: ShownAnswer,
     },
     /**
      * This link's app went behind others with its link still open (`resting`), or came back (`host.link-rest`): while it

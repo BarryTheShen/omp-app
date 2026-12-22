@@ -67,7 +67,14 @@ import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { sendOnce } from "../../ui/src/chat/sendOnce";
-import { type ChatModel, ChatStore, type PlanProposal, toChatModel } from "../../ui/src/chat/store";
+import { ShownSaid } from "../../ui/src/chat/shownReport";
+import {
+  type ChatModel,
+  type ChatSnapshot,
+  ChatStore,
+  type PlanProposal,
+  toChatModel,
+} from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
 import { readStep } from "../../ui/src/chat/wholeStep";
 import { windowCuts } from "../../ui/src/chat/windowCuts";
@@ -248,16 +255,47 @@ export class NativeChat {
     // is read again from the file and the chat's state.
     this.#stopResync = client.onResync((event) => {
       const threadId = this.#threadId;
-      if (!this.#live || this.#disposed || threadId === null) return;
+      if (threadId === null) return;
       if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
-      this.#catchUpLive();
-      // The link just came back, and taking the chat's view back reads all of it in a moment: read here too, its newest
-      // messages came twice (31 KB each over the owner's phone link, Dec 22).
-      if (this.#retaking !== null) return;
-      this.#refreshWindow("resync");
-      this.#readState().catch(() => undefined);
-      this.#followAgents(threadId).catch(() => undefined);
+      this.#readAgain();
     });
+    this.shown = new ShownSaid({
+      client,
+      device: "iphone",
+      now: () =>
+        this.#threadId === null || !this.#live || this.#subscription === null
+          ? null
+          : { threadId: this.#threadId, arrived: this.#subscription.lastSeq },
+      drawn: () =>
+        this.#drawn === this.store.getSnapshot() && this.store.pendingDraw.frameMs === null,
+      catchUp: (where) => {
+        if (where === "not-drawn") this.store.redraw();
+        else this.#readAgain();
+      },
+    });
+  }
+
+  /** Events of this chat were missed: its newest messages, its state and its agents are read again. */
+  #readAgain(): void {
+    const threadId = this.#threadId;
+    if (!this.#live || this.#disposed || threadId === null) return;
+    this.#catchUpLive();
+    // The link just came back, and taking the chat's view back reads all of it in a moment: read here too, its newest
+    // messages came twice (31 KB each over the owner's phone link, Dec 22).
+    if (this.#retaking !== null) return;
+    this.#refreshWindow("resync");
+    this.#readState().catch(() => undefined);
+    this.#followAgents(threadId).catch(() => undefined);
+  }
+
+  /** What the view drew last, and what this chat says of it to the server (`shownReport.ts`). */
+  #drawn: ChatSnapshot | null = null;
+  readonly shown: ShownSaid;
+
+  /** The view has `snapshot` on the screen. */
+  noteShown(snapshot: ChatSnapshot): void {
+    this.#drawn = snapshot;
+    this.shown.note();
   }
 
   /**

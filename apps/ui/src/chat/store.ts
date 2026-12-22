@@ -1469,6 +1469,11 @@ export class ChatStore {
   /** When the frame that draws what came since was asked for (`performance.now()`); null while none waits. */
   #frameAskedAt: number | null = null;
 
+  /** Hands the view everything the chat holds once more: it fell behind though it has it all (`shownReport.ts`). */
+  redraw(): void {
+    this.#publish();
+  }
+
   /**
    * What waits to be drawn, for a page that checks it shows what came (`ChatController`'s quiet check): how long a frame
    * has been asked for (null: none waits), whether the chat works by what came, drawn or not, and whether a message sent

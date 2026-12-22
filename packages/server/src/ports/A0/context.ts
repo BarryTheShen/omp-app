@@ -19,6 +19,7 @@ import type { NetLog } from "../../netlog";
 import type { ExternalOmpState, OmpProcessRegistry, ProcessTimer } from "../../process";
 import type { EventReplayHub } from "../../replay";
 import type { RestingLinks } from "../../resting-links";
+import type { OpenLinks } from "../../shown-check";
 import type { CallingChat } from "../../todos/agent";
 import type { AppUpdater } from "./app-updates";
 import type { OmpUpdateFiles } from "./omp-updates";
@@ -93,6 +94,8 @@ export interface A0PortContext {
   readonly netLog?: NetLog;
   /** What the person could notice in their apps (`moments.ts`), which a device's `reportEvents` goes to. */
   readonly moments?: Moments;
+  /** The open links, which say where a chat's events are when an app is behind (`reportShown`). */
+  readonly links?: OpenLinks;
   /** The links of apps that go on behind others, which `restLink` says. */
   readonly resting?: RestingLinks;
   /** Builds the debug report the browser can save; absent when the app runs without a debug log. */

@@ -14,6 +14,7 @@ interface CallSeen {
 export class LateAnswers {
   #late: ((call: CallSeen) => boolean) | null = null;
   #stalled = false;
+  #losing = false;
   readonly #ids = new Set<string>();
   #waiting: (() => void)[] = [];
 
@@ -29,6 +30,7 @@ export class LateAnswers {
       });
       server.onMessage((message) => {
         const frame = frameOf(message);
+        if (this.#losing && frame?.type === "event" && isChatEvent(frame)) return;
         const late =
           frame?.type === "result" && this.#late !== null && this.#ids.has(String(frame.id));
         if (this.#stalled || late) this.#waiting.push(() => socket.send(message));
@@ -46,6 +48,11 @@ export class LateAnswers {
     this.#stalled = true;
   }
 
+  /** From now on what the chats say is lost on the way, with nothing to show for it; everything else arrives. */
+  loseChatEvents(): void {
+    this.#losing = true;
+  }
+
   /** How many answers wait. */
   get waiting(): number {
     return this.#waiting.length;
@@ -58,6 +65,9 @@ export class LateAnswers {
     for (const send of this.#waiting.splice(0)) send();
   }
 }
+
+const isChatEvent = (frame: Record<string, unknown>): boolean =>
+  String(frame.stream).startsWith("A0.chatSession/event/");
 
 function frameOf(message: string | Buffer): Record<string, unknown> | null {
   if (typeof message !== "string") return null;

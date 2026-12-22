@@ -20,6 +20,8 @@ export interface DispatcherSocket {
   readonly id: string;
   /** Sends a frame when its turn comes; with `after`, not before what waits of that stream. */
   send(frame: ServerFrame, after?: StreamKey): void;
+  /** The client follows a stream from now on: it is owed every event after `seq`. */
+  readonly follows?: (stream: StreamKey, seq: number) => void;
   /** What waits of a stream its client no longer follows need not go. */
   readonly drop?: (stream: StreamKey) => void;
   close(code: number, reason: string): void;
@@ -440,6 +442,11 @@ export class DispatcherSession {
           };
     const dispose = this.#replay.subscribe(frame.stream, send);
     this.#subscriptions.set(frame.stream, dispose);
+    // A replay from the start leaves out what the page reads elsewhere: only what is said from now on is owed.
+    this.#socket.follows?.(
+      frame.stream,
+      frame.afterSeq ? frame.afterSeq : this.#replay.latestSeq(frame.stream),
+    );
     for (const event of replay.frames) send(event);
     this.#sendResult(frame.id, { stream: frame.stream }, frame.stream);
   }

@@ -238,6 +238,8 @@ export function ChatScreen({
   const retry = () => setAttempt((count) => count + 1);
 
   const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  useEffect(() => chat.noteShown(snapshot), [chat, snapshot]);
+  useEffect(() => chat.shown.start(() => AppState.currentState === "active"), [chat]);
   // Once the chat is live, its open threads are read and kept current, so any of them opens at once.
   const liveOwner = snapshot.phase === "live" ? chat.threadId : null;
   useEffect(() => {

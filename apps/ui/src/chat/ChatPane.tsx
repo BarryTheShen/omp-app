@@ -80,6 +80,10 @@ export function ChatPane({
     const frame = requestAnimationFrame(() => controller.noteDrawn());
     return () => cancelAnimationFrame(frame);
   }, [rowsShown, controller]);
+  useEffect(
+    () => controller.shown.start(() => document.visibilityState === "visible"),
+    [controller],
+  );
   // The box's model line from its first frame: what the chat last showed whole until its state says otherwise.
   const { model, role, thinkingLevel } = snapshot;
   useEffect(() => {
@@ -310,6 +314,7 @@ export function ChatPane({
               edge
               place={controller.threadId}
               client={controller.client}
+              onDrawn={controller.noteShown}
             />
           </WholeEntryContext>
         </WholeStepContext>

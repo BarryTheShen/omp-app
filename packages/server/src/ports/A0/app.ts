@@ -18,6 +18,8 @@ import {
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
   type SetOmpUpdatesArgs,
+  type ShownAnswer,
+  type ShownReport,
   type TimesReport,
   type UpdateAppArgs,
   UsableModels,
@@ -26,6 +28,7 @@ import { probeEvents, probeTraces } from "../../alerts";
 import { truncate } from "../../logging";
 import { fileWatchMessage } from "../../modules/A1/fs/file-watch-registry";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
+import { behindOf } from "../../shown-check";
 import { saveClientLog } from "./client-logs";
 import type { A0PortContext } from "./context";
 import {
@@ -206,6 +209,25 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         });
         for (const trace of report.traces ?? []) logTrace(trace);
         return null;
+      },
+      reportShown: (args: unknown, call: PortHandlerContext): ShownAnswer => {
+        const behind = behindOf(
+          args as ShownReport,
+          context.replay,
+          (stream) => context.links?.placeOf(call.connectionId, stream),
+          Date.now(),
+        );
+        const { device } = args as ShownReport;
+        for (const { threadId, where, by, ms } of context.links?.news(call.connectionId, behind) ??
+          []) {
+          const chat = threadId.slice(0, 8);
+          const id = call.connectionId.slice(0, 8);
+          context.logger?.warn("shown.behind", { id, device, chat, where, by, ms });
+          context.alerts?.events(device, [
+            { type: "wait", name: `chat behind: ${where}`, ms, at: Date.now() },
+          ]);
+        }
+        return { behind };
       },
       restLink: (args: unknown, call: PortHandlerContext): null => {
         const { resting } = args as { resting: boolean };
