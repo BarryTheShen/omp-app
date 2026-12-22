@@ -452,6 +452,31 @@ function holdBack(markdown) {
     return starts ? markdown.slice(0, cut) : markdown;
 }
 
+/** Where a text longer than `most` characters is cut: after the last line that ends near it, or right there. */
+export function cutAt(text, most) {
+    if (text.length <= most) return text.length;
+    const line = text.lastIndexOf("\n", most);
+    return line > most - 2000 && line > 0 ? line : most;
+}
+
+/** A long text in pieces of at most `most` characters, each ending with a line where one ends near. */
+export function pieces(text, most) {
+    const out = [];
+    let from = text.charAt(0) === "\n" ? 1 : 0;
+    while (from < text.length) {
+        const line = from + most >= text.length ? -1 : text.lastIndexOf("\n", from + most);
+        const end = from + most >= text.length ? text.length : line > from + most - 2000 ? line : from + most;
+        out.push(text.substring(from, end));
+        from = text.charAt(end) === "\n" ? end + 1 : end;
+    }
+    return out;
+}
+
+/** Text as it is, for a rich text: nothing in it is formatted. */
+export function plainHtml(text) {
+    return escapeHtml(text).replace(/\n/g, "<br/>");
+}
+
 /** An ordered list's marker for its `index`th item from `start`; a bullet for any other list. */
 export function marker(ordered, start, index) {
     return ordered ? String(start + index) + "." : "\u2022";

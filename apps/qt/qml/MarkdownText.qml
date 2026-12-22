@@ -72,7 +72,22 @@ ColumnLayout {
         const said = md.session.equation(tex, display, hex(md.color), md.fontSize * by, textMetrics.xHeight * by)
         return said === "" ? null : JSON.parse(said)
     }
-    readonly property var blocks: Md.blocks(markdown, knownIds, inlineStyle)
+    /**
+     * Only this much of a text is formatted; what follows in a longer one stands plain under it, a piece at a time.
+     * The parser's time grows with the square of a paragraph's length: a pasted file of 500,000 characters held the
+     * window for 16 s each time its chat opened (Dec 22).
+     */
+    readonly property int cutAt: Md.cutAt(markdown, 40000)
+    readonly property var plain: cutAt < markdown.length ? Md.pieces(markdown.slice(cutAt), 5000) : []
+    property int plainShown: 0
+    onPlainChanged: plainShown = Math.min(plainShown, plain.length)
+    Timer {
+        interval: 30
+        repeat: true
+        running: md.plainShown < md.plain.length
+        onTriggered: md.plainShown += 1
+    }
+    readonly property var blocks: Md.blocks(cutAt < markdown.length ? markdown.slice(0, cutAt) : markdown, knownIds, inlineStyle)
 
     function follow(href) {
         const link = Links.linkKind(href)
@@ -110,5 +125,23 @@ ColumnLayout {
         Layout.fillWidth: true
         blocks: md.blocks
         owner: md
+    }
+    Repeater {
+        model: md.plainShown
+        delegate: TextEdit {
+            required property int index
+            Layout.fillWidth: true
+            text: '<p style="margin:0; line-height:' + Math.round(md.fontSize * md.leading) + 'px;">' + Md.plainHtml(md.plain[index] ?? "") + "</p>"
+            textFormat: TextEdit.RichText
+            wrapMode: TextEdit.Wrap
+            readOnly: true
+            selectByMouse: true
+            selectionColor: Theme.accentFill
+            color: md.color
+            font.family: md.fontFamily
+            font.pixelSize: md.fontSize
+            font.italic: md.italic
+            font.weight: md.weight
+        }
     }
 }

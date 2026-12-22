@@ -4,7 +4,7 @@
 //! with whole messages asked for (`setEventOptions`, `full`), and each one goes into its `ChatState`. A turn that ended
 //! after the window was read came in the replay without omp's entry ids: the window is read once more for it.
 
-use crate::chat::ChatState;
+use crate::chat::{ChatState, CutResult};
 use crate::client::{CallError, Connection};
 use crate::protocol::Event;
 use serde_json::{json, Value};
@@ -92,26 +92,57 @@ async fn read_end_into(
             let (entries, has_older) = window(connection, session_file, None, None, budget).await?;
             state.set_window(entries, has_older, keep_live);
         }
+        // More came since than the window holds: what is shown stays, and the caller fills the gap (`ChatState::gap`).
+        EndRead::Whole(entries, has_older) if since.is_some() => state.set_window_beyond(entries, has_older, keep_live),
         EndRead::Whole(entries, has_older) => state.set_window(entries, has_older, keep_live),
     }
     Ok(())
 }
 
-/// The newest window from where omp continues, into `state` (a turn ended, an Edit moved it): from the file's end only
-/// what is after the newest entry shown.
-pub async fn read_newest_into(
+/// The newest entries of a chat's file, read beside the chat while its events go on (`read_newest_since`).
+pub struct NewestRead {
+    leaf: Leaf,
+    since: Option<String>,
+    read: EndRead,
+}
+
+/// Reads the newest entries from where omp continues (a turn ended, an Edit moved it): from the file's end only what is
+/// after `since`, the newest entry shown. The reader sees the turn already, by its events: what the file has of it may
+/// take its time, and comes whole.
+pub async fn read_newest_since(
     connection: &Connection,
     session_file: &str,
-    leaf: &Leaf,
-    state: &mut ChatState,
-    keep_live: bool,
-) -> Result<(), CallError> {
-    if *leaf == Leaf::End {
-        return read_end_into(connection, session_file, state, window_bytes(connection), keep_live).await;
+    leaf: Leaf,
+    since: Option<String>,
+) -> Result<NewestRead, CallError> {
+    let read = if leaf == Leaf::End {
+        read_end(connection, session_file, since.as_deref(), WINDOW_BYTES).await?
+    } else {
+        let (entries, has_older) = read_newest(connection, session_file, &leaf).await?;
+        EndRead::Whole(entries, has_older)
+    };
+    Ok(NewestRead { leaf, since, read })
+}
+
+/// Puts what was read into the chat. False: the chat has moved on meanwhile (an Edit, a window from elsewhere), and what
+/// was read no longer goes on from what is shown: it has to be read again.
+pub fn put_newest(state: &mut ChatState, read: NewestRead, leaf: &Leaf) -> bool {
+    if read.leaf != *leaf {
+        return false;
     }
-    let (entries, has_older) = read_newest(connection, session_file, leaf).await?;
-    state.set_window(entries, has_older, keep_live);
-    Ok(())
+    let keep_live = *leaf == Leaf::End;
+    match read.read {
+        EndRead::After(entries) => read.since.is_some_and(|since| state.extend_window(&since, entries)),
+        // More came since than the window holds: what is shown stays, and the caller fills the gap (`ChatState::gap`).
+        EndRead::Whole(entries, has_older) if keep_live && read.since.is_some() => {
+            state.set_window_beyond(entries, has_older, true);
+            true
+        }
+        EndRead::Whole(entries, has_older) => {
+            state.set_window(entries, has_older, keep_live);
+            true
+        }
+    }
 }
 
 fn window_bytes(connection: &Connection) -> u64 {
@@ -148,11 +179,15 @@ fn window_args(connection: &Connection, session_file: &str, budget: u64) -> Valu
     args
 }
 
-/// A file entry read whole (`readEntryOutput`), for an opened card whose result the window brought cut.
-pub async fn read_entry(connection: &Connection, session_file: &str, entry_id: &str) -> Result<Value, CallError> {
-    let answer = connection
-        .call(SESSION_FILES, "readEntryOutput", json!({ "sessionFile": session_file, "entryId": entry_id }))
-        .await?;
+/// A cut entry whole, for an opened card (`ChatState::cut_result`): by its id in the file, or by its call for a result the
+/// chat's events brought while its turn still runs.
+pub async fn read_entry(connection: &Connection, session_file: &str, cut: &CutResult) -> Result<Value, CallError> {
+    let mut args = json!({ "sessionFile": session_file });
+    match cut {
+        CutResult::Entry(id) => args["entryId"] = json!(id),
+        CutResult::Call(id) => args["toolCallId"] = json!(id),
+    }
+    let answer = connection.call(SESSION_FILES, "readEntryOutput", args).await?;
     Ok(answer["entry"].clone())
 }
 
@@ -325,8 +360,12 @@ pub enum Delivery {
 
 /// How often a message is sent at most after its answer was lost with the link, and for how long after the press
 /// (`host.send-once`, the web app's `sendOnce`).
-pub const SEND_TRIES: u32 = 4;
-pub const SEND_WITHIN: std::time::Duration = std::time::Duration::from_secs(180);
+/// Three minutes were not enough: a link from China stalled for four and a half, the box said "Not sent" of a post the
+/// server had, and the person posted it again (Dec 22). The server knows the last few hundred ids.
+pub const SEND_TRIES: u32 = 100;
+pub const SEND_WITHIN: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// A send not taken by the server within this long is told as lost in the server's alarm (the web's `SEND_LOST_MS`).
+pub const SEND_LOST: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// A new message id: the same for each time one message is sent.
 pub fn new_send_id() -> String {
@@ -427,6 +466,14 @@ pub async fn stop(connection: &Connection, thread_id: &str) -> Result<Vec<Value>
     let mut messages = restored["steering"].as_array().cloned().unwrap_or_default();
     messages.extend(restored["followUp"].as_array().cloned().unwrap_or_default());
     Ok(messages)
+}
+
+/// A message of the person's came by the chat's events: typed, or a skill's prompt omp sends in their name.
+pub fn is_the_persons(payload: &Value) -> bool {
+    let event = &payload["event"];
+    payload["kind"] == "event"
+        && event["type"] == "message_end"
+        && (event["message"]["role"] == "user" || (event["message"]["role"] == "custom" && event["message"]["attribution"] == "user"))
 }
 
 /// Whether an event ends a turn: then messages shown from events are read back from the file, with omp's ids.

@@ -6,6 +6,7 @@
 
 use crate::origin::socket_url;
 use crate::protocol::{
+    LIGHT_WANTS,
     is_device_key, AppError, ClientFrame, ClientInfo, Event, ServerFrame, Welcome, APP_PROTOCOL,
     SOCKET_DEVICE_PROTOCOL_PREFIX, SOCKET_PROTOCOL,
 };
@@ -269,7 +270,11 @@ impl Connection {
         .map_err(|_| Ended::Lost("The server did not answer in time.".into()))??;
         let (mut sink, mut source) = socket.split();
 
-        let hello = ClientFrame::Hello { protocols: vec![APP_PROTOCOL.into()], client };
+        let hello = ClientFrame::Hello {
+            protocols: vec![APP_PROTOCOL.into()],
+            client,
+            wants: LIGHT_WANTS.iter().map(|want| (*want).to_owned()).collect(),
+        };
         sink.send(Message::text(hello.to_text()))
             .await
             .map_err(|error| Ended::Lost(error.to_string()))?;
@@ -415,10 +420,7 @@ impl Connection {
         // The slow-load alarm: the report goes without waiting for its answer (an older server refuses it, unseen).
         if let Some(kind) = crate::times::kind_of(port, method, asked.as_deref()) {
             let report = self.times.lock().unwrap().record(&kind, ms as u64, std::time::Instant::now());
-            if let Some(args) = report {
-                let frame = ClientFrame::Call { id: self.id(), port: "A0.app".into(), method: "reportTimes".into(), args };
-                let _ = self.send(&frame);
-            }
+            self.report_times(report);
         }
         if outcome.is_err() || ms >= crate::probe::SLOW_MS || crate::probe::always(port, method, asked.as_deref()) {
             let mut fields = serde_json::json!({ "port": port, "method": method, "ms": ms as u64 });
@@ -431,6 +433,20 @@ impl Connection {
             crate::probe::emit("call", &fields);
         }
         outcome
+    }
+
+    /// A send of the person's, from the press until the server took it, or `lost` with why: the server's alarm for slow
+    /// and lost sends (the web client's `noteSend`).
+    pub fn note_send(&self, kind: &str, ms: u64, lost: Option<crate::times::SendLost>) {
+        let report = self.times.lock().unwrap().record_send(kind, ms, lost, std::time::Instant::now());
+        self.report_times(report);
+    }
+
+    fn report_times(&self, report: Option<Value>) {
+        if let Some(args) = report {
+            let frame = ClientFrame::Call { id: self.id(), port: "A0.app".into(), method: "reportTimes".into(), args };
+            let _ = self.send(&frame);
+        }
     }
 
     async fn call_once(&self, port: &str, method: &str, args: Value) -> Result<Value, CallError> {

@@ -2352,6 +2352,9 @@ Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 28
                 implicitHeight: 28
+                // The count sits in the button's corner, as the web's: against the padded content (16 px) a count of two
+                // digits covered the whole gauge.
+                padding: 0
                 focusPolicy: Qt.TabFocus
                 Accessible.name: Dash.dashboardLabel(waiting)
                 ToolTip.visible: hovered

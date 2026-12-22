@@ -293,7 +293,8 @@ Rectangle {
         const sent = []
         for (const json of view.heldJsons) {
             const row = JSON.parse(json)
-            if (row.kind !== "user") continue
+            // A long message is here without its rest (`more`): not something to send again from the box.
+            if (row.kind !== "user" || (row.more ?? 0) > 0) continue
             const text = Sent.readSent(row.markdown ?? "", Attach.splitAttached).text
             if (text.trim() !== "") sent.push(text)
         }
@@ -324,7 +325,7 @@ Rectangle {
     property string menuDismissed: ""
     property int menuActive: 0
     readonly property var menuTrigger: {
-        const found = Triggers.findTrigger(box.text, box.cursorPosition, [])
+        const found = Triggers.findTrigger(box.text, box.cursorPosition, pointers.known)
         return found !== null && found.kind === "command" && session.chatId === "" ? null : found
     }
     readonly property string menuTriggerId: menuTrigger === null ? "" : menuTrigger.kind + ":" + menuTrigger.start
@@ -370,6 +371,7 @@ Rectangle {
         const row = menuRows[index]
         if (row === undefined) return
         const next = Triggers.takeRow(box.text, menuTrigger, row)
+        if (next.mention && pointers.known.indexOf(next.mention) < 0) pointers.known = pointers.known.concat([next.mention])
         box.text = next.text
         box.cursorPosition = next.caret
         box.forceActiveFocus()
@@ -740,11 +742,8 @@ Rectangle {
             if (box.text === before) view.setBox(next)
         }
         // A message that could not be sent (the link went down): its text is back in the box, after what was typed since.
-        function onNotSent(text) {
-            const merged = view.session.restoredText(JSON.stringify([text]), box.text)
-            box.text = merged
-            box.cursorPosition = merged.length
-        }
+        function onNotSent(messages) { onRestored(messages, box.text) }
+        function onCopyReady(text) { view.copyText(text) }
         // Stop gave back the messages still queued, an Edit its message, or ✎ (Alt+Up) a queued one: their text is in
         // the box again, and their pictures and files are its attachments again (each message's markers follow where its
         // pictures land).
@@ -918,6 +917,9 @@ Rectangle {
                 width: ListView.view.width
                 height: transcript.count > 0 ? 44 : 0
                 RowLayout {
+                    id: edge
+                    // A chat still opening shows what was just sent into it before its own messages are here.
+                    readonly property bool opening: view.session.chatState === "opening" && view.session.chatId !== ""
                     anchors.centerIn: parent
                     visible: transcript.count > 0
                     spacing: 8
@@ -925,13 +927,14 @@ Rectangle {
                     // each vsync even while this band is out of view above the rows (a long chat kept its older
                     // entries unread and drew 500 frames a second at idle on a software renderer, Dec 20).
                     BusyIndicator {
-                        visible: view.session.hasOlder
-                        running: visible && view.session.loadingOlder
+                        visible: view.session.hasOlder || edge.opening
+                        running: visible && (view.session.loadingOlder || edge.opening)
                         Layout.preferredWidth: 14
                         Layout.preferredHeight: 14
                     }
                     Label {
-                        text: view.session.hasOlder ? "Loading earlier messages…" : Inchat.beginningLine(view.firstBegan, view.beginning)
+                        text: view.session.hasOlder || edge.opening ? "Loading earlier messages…"
+                            : Inchat.beginningLine(view.firstBegan, view.beginning)
                         color: Theme.t3
                         font.pixelSize: Theme.px(12)
                     }
@@ -1435,11 +1438,17 @@ Rectangle {
                             leftPadding: 14
                             rightPadding: 14
                             bottomPadding: 4
+                            // A picture's marker, a secret's placeholder and a file from the `@` menu are one block each.
+                            WholePointers {
+                                id: pointers
+                                box: box
+                            }
                             // A paste takes copied files or a copied picture as attachments; text goes in as text.
                             // While the menu is open, Up and Down move its highlight and Tab takes the row. Shift+Tab:
                             // the next thinking level; Alt+R: omp's /retry of a failed turn; Up and Down on the first
                             // and last row: what was sent (the web box's keys).
                             Keys.onPressed: (event) => {
+                                pointers.key(event)
                                 const modified = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
                                 const alt = (event.modifiers & Qt.AltModifier) !== 0
                                 const shift = (event.modifiers & Qt.ShiftModifier) !== 0
@@ -1885,7 +1894,8 @@ Rectangle {
                     shape: r.copied ? "check" : "copy"
                     label: r.copied ? "Copied" : "Copy this message"
                     onClicked: {
-                        view.copyText(r.sent.text)
+                        if ((r.row.more ?? 0) > 0) view.session.copyWhole(r.row.key)
+                        else view.copyText(r.sent.text)
                         r.copied = true
                         copiedFor.restart()
                     }
@@ -1976,7 +1986,8 @@ Rectangle {
                     Text {
                         id: wordsWidth
                         visible: false
-                        text: r.sent.text
+                        // A long text is as wide as a bubble gets: its first lines say so.
+                        text: r.sent.text.length > 4000 ? r.sent.text.slice(0, 4000) : r.sent.text
                         textFormat: Text.MarkdownText
                         font.family: words.fontFamily
                         font.pixelSize: words.fontSize
@@ -2008,6 +2019,19 @@ Rectangle {
                             onOpenThread: (id) => view.openThread(id)
                             onAnchorAt: (item, y) => view.reveal(item, y)
                             onSaid: (text) => view.say(text)
+                        }
+                        // A long message comes without its rest until it is asked for (`view::cut_long`).
+                        Label {
+                            visible: (r.row.more ?? 0) > 0
+                            text: "Show all of it (" + Number(r.row.more ?? 0).toLocaleString(Qt.locale("en_US"), "f", 0) + " more characters)"
+                            color: r.filled ? "#ffffff" : Theme.accentInk
+                            font.pixelSize: Theme.px(12)
+                            font.underline: showAllHover.hovered
+                            topPadding: 4
+                            Accessible.role: Accessible.Button
+                            Accessible.name: text
+                            HoverHandler { id: showAllHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: view.session.showWhole(r.row.key) }
                         }
                         Flow {
                             Layout.fillWidth: true

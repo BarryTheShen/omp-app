@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import "threads.mjs" as T
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
-import "attach.mjs" as Attach
 
 // One Workbench thread, as the web app's (`ThreadView` of `WorkbenchPanel.tsx`): Back and Close thread (or Reopen) on one
 // row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags;
@@ -25,7 +24,7 @@ FocusScope {
     readonly property var entries: read ? read.entries.filter((entry) => entry.type !== "answer" && entry.type !== "sent") : []
     readonly property var asks: read ? T.asksIn(read.entries) : new Map()
     readonly property var all: bench.all
-    readonly property bool busy: bench.threadBusy
+    readonly property bool busy: bench.threadBusy || sending
     readonly property string replyKey: "reply:" + threadId
     property bool placed: false
     property bool atEnd: true
@@ -59,13 +58,11 @@ FocusScope {
         renaming = false
     }
 
-    function focusReply() { reply.forceActiveFocus() }
-    function sendReply() {
-        const text = reply.text.trim()
-        if (text === "" || busy) return
-        const sent = replyPics.payload(text)
-        bench.reply(threadId, sent.text, reply.text, sent.images)
-    }
+    function focusReply() { reply.focusText() }
+    /** A message that did not go is back in its box, `key`'s, which is this one while its thread shows. */
+    function takeBack(key, text) { if (key === replyKey) reply.text = text }
+    /** The thread is on its way to the server: it has nothing to rename, close or tag yet. */
+    readonly property bool sending: summary !== null && summary.sending === true
     // Shown, read: what was new is not any more, on every device; a window in the background marks it once looked at.
     function markSeen() {
         if (summary === null || summary.heardAt == null || summary.heardAt <= (summary.seenAt ?? 0)) return
@@ -148,19 +145,18 @@ FocusScope {
         target: view.bench
         function onReplied(id, sent) {
             if (id !== view.threadId) return
-            reply.text = T.afterSend(reply.text, sent)
-            replyPics.clear()
+            reply.clearSent(sent)
             view.atEnd = true
         }
     }
     Keys.onEscapePressed: (event) => {
-        if (reply.activeFocus && reply.text !== "") return
+        if (reply.active && reply.text !== "") return
         event.accepted = true
         view.bench.back()
     }
     // R: the reply box; Alt+C closes or reopens the thread (the web's thread keys, `wbkeys.mjs`).
     function toggleState() {
-        if (summary === null || busy) return
+        if (summary === null || busy || sending) return
         bench.threadEdit("setState", { id: threadId, state: summary.state === "open" ? "closed" : "open" })
     }
     Keys.onPressed: (event) => {
@@ -599,7 +595,7 @@ FocusScope {
                         font.pixelSize: Theme.px(11)
                         wrapMode: Text.Wrap
                     }
-                    Label { text: T.sinceText(entryItem.entry.at, view.bench.now); color: Theme.t3; font.pixelSize: Theme.px(11) }
+                    Label { text: T.entryTime(entryItem.entry, view.bench.now); color: Theme.t3; font.pixelSize: Theme.px(11) }
                 }
                 // Words: under their author and time, yours on a card.
                 ColumnLayout {
@@ -612,7 +608,7 @@ FocusScope {
                         spacing: 6
                         Label { text: entryItem.who; color: Theme.t2; font.pixelSize: Theme.px(11); font.weight: Font.Medium }
                         Label {
-                            text: T.sinceText(entryItem.entry.at, view.bench.now)
+                            text: T.entryTime(entryItem.entry, view.bench.now)
                             color: Theme.t3
                             font.pixelSize: Theme.px(11)
                             ToolTip.visible: atHover.hovered
@@ -730,94 +726,16 @@ FocusScope {
         }
 
         // —— The reply box ——
-        ColumnLayout {
+        ThreadBox {
+            id: reply
             Layout.fillWidth: true
             Layout.margins: 8
-            spacing: 4
-            BoxPictures {
-                id: replyPics
-                Layout.fillWidth: true
-                session: view.bench.session
-                box: reply
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: replyRow.implicitHeight + 12
-                radius: Theme.radius(10)
-                color: Theme.card
-                border.color: reply.activeFocus || replyDrop.containsDrag ? Theme.l4 : Theme.l3
-                // Pictures dropped on the box go in at the caret, as the web's box takes them.
-                DropArea {
-                    id: replyDrop
-                    anchors.fill: parent
-                    onEntered: (drag) => { drag.accepted = drag.hasUrls }
-                    onDropped: (drop) => {
-                        if (!drop.hasUrls) return
-                        const addresses = []
-                        for (const address of drop.urls) addresses.push(String(address))
-                        replyPics.addPaths(Attach.copiedPaths(addresses.join("\n"), ""))
-                        drop.accept(Qt.CopyAction)
-                    }
-                }
-                RowLayout {
-                    id: replyRow
-                    x: 8
-                    y: 6
-                    width: parent.width - 16
-                    spacing: 6
-                    ScrollView {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(200, reply.implicitHeight)
-                        TextArea {
-                            id: reply
-                            placeholderText: "Reply in the thread…"
-                            Accessible.name: "Write in the thread"
-                            wrapMode: TextEdit.Wrap
-                            color: Theme.t1
-                            placeholderTextColor: Theme.t3
-                            selectionColor: Theme.accentFill
-                            font.pixelSize: Theme.px(13)
-                            background: null
-                            onTextChanged: view.bench.keep(view.replyKey, text)
-                            // Enter sends, Shift+Enter starts a line.
-                            Keys.onPressed: (event) => {
-                                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
-                                    event.accepted = true
-                                    view.sendReply()
-                                } else if (event.matches(StandardKey.Paste)) {
-                                    event.accepted = replyPics.paste()
-                                }
-                            }
-                        }
-                    }
-                    ToolButton {
-                        implicitWidth: 28
-                        implicitHeight: 28
-                        Layout.alignment: Qt.AlignBottom
-                        Accessible.name: "Add images"
-                        ToolTip.visible: hovered
-                        ToolTip.text: "Add images"
-                        onClicked: replyPics.pick()
-                        contentItem: Item {
-                            Icon { anchors.centerIn: parent; shape: "image-plus"; size: 16; color: parent.parent.hovered ? Theme.t1 : Theme.t3 }
-                        }
-                        background: Rectangle { radius: Theme.radius(4); color: parent.hovered ? Theme.l1 : "transparent" }
-                    }
-                    RoundSend {
-                        enabled: !view.busy && reply.text.trim() !== ""
-                        tip: "Send (Enter)"
-                        onClicked: view.sendReply()
-                    }
-                }
-            }
-            Label {
-                visible: view.busy || view.bench.threadProblem !== "" || replyPics.problem !== ""
-                text: view.bench.threadProblem !== "" ? view.bench.threadProblem : replyPics.problem !== "" ? replyPics.problem : "Sending…"
-                color: view.bench.threadProblem !== "" || replyPics.problem !== "" ? Theme.bad : Theme.t3
-                font.pixelSize: Theme.px(11)
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-            }
+            session: view.bench.session
+            label: "Write in the thread"
+            placeholder: "Reply in the thread…"
+            problem: view.bench.threadProblem
+            onTextChanged: view.bench.keep(view.replyKey, text)
+            onGoing: (text, images, typed) => view.bench.reply(view.threadId, text.trim(), typed, images)
         }
     }
 }

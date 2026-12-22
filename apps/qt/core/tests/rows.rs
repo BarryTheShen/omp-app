@@ -36,6 +36,7 @@ fn snapshot(input: &Value) -> Snapshot {
             .map(|notice| (notice["id"].as_i64().unwrap_or(0), text(notice, "text"), text(notice, "level")))
             .collect(),
         has_older: input["hasOlder"].as_bool().unwrap_or(false),
+        gap: None,
     }
 }
 

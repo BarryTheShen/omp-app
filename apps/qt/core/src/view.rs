@@ -246,6 +246,23 @@ fn custom_view(key: &str, custom_type: &str, details: &Value, content: &Value) -
     })
 }
 
+/// A message of the person's longer than this comes to the window without its rest (`more`: how many characters that is),
+/// until it is asked for (`ChatState::show_whole`). Formatting 500,000 characters, a pasted file, held the window for
+/// 16 s each time its chat opened (Dec 22).
+pub const LONG_TEXT: usize = 12_000;
+
+/// Leaves the rest of a long message out of its row, after a line where one ends near.
+pub fn cut_long(row: &mut Value) {
+    let Some(text) = row["markdown"].as_str().filter(|text| text.len() > LONG_TEXT) else { return };
+    let Some((end, _)) = text.char_indices().nth(LONG_TEXT) else { return };
+    let head = &text[..end];
+    let head = head.rfind('\n').filter(|at| head.len() - at < 2_000).map_or(head, |at| &head[..at]);
+    let more = text[head.len()..].chars().count();
+    let head = head.to_owned();
+    row["more"] = json!(more);
+    row["markdown"] = Value::String(head);
+}
+
 /// The row as the list draws it, as the web app's transcript (`EntryRow`): `null` for what it does not draw (a tool's
 /// result, which its call shows; a message omp keeps from view; an entry of a kind it does not know).
 pub fn view_row(row: &Row, results: &Results) -> Value {
@@ -317,6 +334,7 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                 .collect::<Vec<_>>(),
         }),
         Row::Working { .. } => json!({ "kind": "working", "key": key }),
+        Row::Gap { .. } => json!({ "kind": "divider", "key": key, "text": "Loading the messages in between…", "title": "" }),
         Row::Shell { run, .. } => json!({
             "kind": "shell", "key": key, "method": run.method, "input": run.input, "output": run.output,
             "exitCode": run.exit_code, "running": run.running, "cancelled": run.cancelled,
@@ -406,5 +424,25 @@ mod tests {
         assert_eq!(asking["intent"], "Running it", "the intent omp runs it with comes before the arguments'");
         assert_eq!(done["partial"], "", "a finished call carries none");
         assert_eq!(call_view("c5", "ask", &json!({}), false, &results, None)["state"], "done");
+    }
+
+    #[test]
+    fn a_long_message_comes_without_its_rest() {
+        let mut short = json!({"kind": "user", "markdown": "é".repeat(LONG_TEXT)});
+        cut_long(&mut short);
+        assert_eq!((short["markdown"].as_str().unwrap().chars().count(), &short["more"]), (LONG_TEXT, &Value::Null));
+        // Cut after the line that ends near the limit; the line's own end counts as part of the rest.
+        let mut lines = json!({"kind": "user", "markdown": format!("{}\n{}", "é".repeat(LONG_TEXT - 100), "b".repeat(5_000))});
+        cut_long(&mut lines);
+        assert_eq!(lines["markdown"], "é".repeat(LONG_TEXT - 100));
+        assert_eq!(lines["more"], 5_001);
+        // One endless line is cut right at the limit.
+        let mut solid = json!({"kind": "user", "markdown": "x".repeat(LONG_TEXT + 7)});
+        cut_long(&mut solid);
+        assert_eq!((solid["markdown"].as_str().unwrap().len(), &solid["more"]), (LONG_TEXT, &json!(7)));
+        // A row that carries no text of a message stays as it is.
+        let mut divider = json!({"kind": "divider", "text": "x"});
+        cut_long(&mut divider);
+        assert_eq!(divider, json!({"kind": "divider", "text": "x"}));
     }
 }

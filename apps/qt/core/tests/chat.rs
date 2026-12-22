@@ -3,7 +3,7 @@
 //! `ChatState` must give the same rows and the same status (the working line's step and start, the pause, whether the
 //! turn goes on, the toast) at the same marks.
 
-use omp_core::chat::ChatState;
+use omp_core::chat::{ChatState, CutResult};
 use omp_core::rows::{shape, transcript};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -183,13 +183,28 @@ fn an_opened_cards_cut_result_is_found_by_its_call_and_put_back_whole() {
     let user = serde_json::json!({"type": "message", "id": "u1", "message": {"role": "user", "content": [], "timestamp": 1}});
     let mut state = ChatState::new(|| 0);
     state.set_window(vec![user, result(true)], false, false);
-    assert_eq!(state.cut_result_entry("call-1").as_deref(), Some("r1"));
-    assert_eq!(state.cut_result_entry("call-2"), None);
+    assert_eq!(state.cut_result("call-1"), Some(CutResult::Entry("r1".into())));
+    assert_eq!(state.cut_result("call-2"), None);
     assert!(state.replace_entry(result(false)));
     // Whole now: nothing more to read, and the rows carry its details.
-    assert_eq!(state.cut_result_entry("call-1"), None);
+    assert_eq!(state.cut_result("call-1"), None);
     let shown = state.snapshot().entries;
     assert_eq!(shown.len(), 2);
     assert_eq!(shown[1]["message"]["details"]["phases"][0]["name"], "Build");
     assert!(!state.replace_entry(serde_json::json!({"type": "message", "id": "gone", "message": {}})));
+}
+
+#[test]
+fn a_message_just_sent_is_known_by_its_words_among_those_that_came_after() {
+    let said = |id: &str, text: &str, at: i64| {
+        serde_json::json!({"type": "message", "id": id, "message": {"role": "user", "content": [{"type": "text", "text": text}], "timestamp": at}})
+    };
+    let mut state = ChatState::new(|| 0);
+    state.set_window(vec![said("u1", "yes", 1_000)], false, false);
+    let after = state.newest_time().unwrap();
+    // The same words from a moment before are another message.
+    assert!(!state.holds_message("yes", after));
+    state.set_window(vec![said("u1", "yes", 1_000), said("u2", "yes\n\n<added by an extension>", 1_400)], false, false);
+    assert!(state.holds_message(" yes", after));
+    assert!(!state.holds_message("no", after));
 }

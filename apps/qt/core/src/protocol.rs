@@ -23,6 +23,11 @@ pub struct ClientInfo {
     pub version: String,
 }
 
+/// The lighter forms the app asks for in its hello (the contracts' `LIGHT_WANTS`): a streaming reply's increments, not the
+/// whole reply again with each; a tool's result as its closed card shows it, read whole when the card opens. On one
+/// evening's link the whole results of a busy chat kept everything else waiting (Dec 22).
+pub const LIGHT_WANTS: [&str; 2] = ["message-deltas", "light-results"];
+
 /// What the client sends.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -30,6 +35,9 @@ pub enum ClientFrame {
     Hello {
         protocols: Vec<String>,
         client: ClientInfo,
+        /// What this app takes in a lighter form, from the first frame on (`LIGHT_WANTS`); an older server passes over it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        wants: Vec<String>,
     },
     Call {
         id: String,

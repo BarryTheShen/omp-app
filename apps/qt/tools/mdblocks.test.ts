@@ -1,7 +1,7 @@
 // The transcript's Markdown read into blocks as the web reads it (`qml/mdblocks.mjs`, the web's own parser): the kinds,
 // the nesting and the web's spacing between blocks, and inline text as Qt's rich text.
 import { describe, expect, test } from "bun:test";
-import { blocks, inlineHtml, marker } from "../qml/mdblocks.mjs";
+import { blocks, cutAt, inlineHtml, marker, pieces } from "../qml/mdblocks.mjs";
 
 const STYLE = { link: "#9dbcff", codeFill: "#161619", codeInk: "#a5d6ff", mono: "Geist Mono", codeSize: 12, serif: "Source Serif 4" };
 
@@ -153,5 +153,23 @@ describe("a reply's figures, as the web draws them", () => {
       "chart",
       "p",
     ]);
+  });
+});
+
+describe("a long text", () => {
+  test("is cut after a line that ends near the limit, or right there", () => {
+    expect(cutAt("short", 40_000)).toBe(5);
+    expect(cutAt(`${"a".repeat(39_000)}\n${"b".repeat(9_000)}`, 40_000)).toBe(39_000);
+    expect(cutAt("x".repeat(50_000), 40_000)).toBe(40_000);
+  });
+
+  test("its rest comes in pieces that lose nothing but the line ends they were cut at", () => {
+    const lines = Array.from({ length: 9_000 }, (_, index) => `line ${index}`).join("\n");
+    const parts = pieces(`\n${lines}`, 20_000);
+    expect(parts.every((part) => part.length <= 20_000)).toBe(true);
+    expect(parts.join("\n")).toBe(lines);
+    const solid = "x".repeat(50_000);
+    expect(pieces(solid, 20_000).map((part) => part.length)).toEqual([20_000, 20_000, 10_000]);
+    expect(pieces("", 20_000)).toEqual([]);
   });
 });

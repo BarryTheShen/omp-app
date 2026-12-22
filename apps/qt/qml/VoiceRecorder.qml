@@ -30,6 +30,8 @@ Item {
     required property var session
     required property var chatView
     required property var box
+    /** Sends a recording's words at once (Send now): into the chat, unless the box is a thread's. */
+    property var sendText: (text) => session.send(text, false)
     // Voice input on and a server named (`session.speechSettings`, followed as the web's `useVoiceSettings`): the mic
     // shows as soon as Settings turns it on, in a chat already open.
     readonly property var settings: session.speechSettings === "" ? null : JSON.parse(session.speechSettings).settings
@@ -190,7 +192,7 @@ Item {
     }
     function finishText(send) {
         phase = "idle"
-        if (send && transcript !== "") session.send(transcript, false)
+        if (send && transcript !== "") sendText(transcript)
         else if (transcript !== "") {
             const start = Math.min(box.selectionStart, box.selectionEnd)
             box.remove(start, Math.max(box.selectionStart, box.selectionEnd))

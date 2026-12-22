@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "threads.mjs" as T
-import "attach.mjs" as Attach
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
 
@@ -72,7 +71,6 @@ FocusScope {
 
     // What a send is doing, and what the server refused, in each place.
     property string rowProblem: ""
-    property bool messageBusy: false
     property string messageProblem: ""
     property bool newBusy: false
     property string newProblem: ""
@@ -185,6 +183,33 @@ FocusScope {
             }
             wb.step(tag)
         }
+        /** The server has a post: the thread that was open under its stand-in goes on as the server's. */
+        function onPosted(id, thread, ms) {
+            if (wb.view.kind === "thread" && wb.view.id === id) {
+                const written = wb.keptValue("reply:" + id)
+                if (written !== undefined) {
+                    wb.keep("reply:" + thread, written)
+                    wb.keep("reply:" + id, undefined)
+                }
+                wb.setView({ kind: "thread", id: thread })
+            } else if (id === wb.justSent && ms <= 1500 && wb.view.kind === "list" && compose.text === "") {
+                // Not over the next message being typed: its last letters would land in the thread that opens.
+                wb.opened(thread)
+            }
+            if (id === wb.justSent) wb.justSent = ""
+        }
+        /** One that did not go: its words are back in the box they came from, in front of what it holds now. */
+        function onPostFailed(from, words, why) {
+            const held = wb.keptValue(from) ?? ""
+            const text = held.trim() === "" ? words : words + "\n\n" + held
+            wb.keep(from, text)
+            if (from === "compose:" + wb.here) compose.text = text
+            const problem = "Not sent: " + why.replace(/\.$/, "") + ". Your words are back in the box."
+            if (from.startsWith("reply:")) {
+                threadView.takeBack(from, text)
+                wb.threadProblem = problem
+            } else wb.messageProblem = problem
+        }
         function onThreadsFailed(tag, words) {
             const job = wb.pending[tag]
             if (job === undefined) return
@@ -205,13 +230,10 @@ FocusScope {
         call(method, args, () => { wb.threadBusy = false }, (words) => { wb.threadBusy = false; wb.threadProblem = words })
     }
     function reply(id, text, typed, images) {
-        threadBusy = true
         threadProblem = ""
         const args = images !== undefined && images.length > 0 ? { id: id, text: text, images: images } : { id: id, text: text }
-        call("message", args, () => {
-            wb.threadBusy = false
-            wb.replied(id, typed)
-        }, (words) => { wb.threadBusy = false; wb.threadProblem = words })
+        session.post("message", JSON.stringify(args))
+        replied(id, typed)
     }
     function sendAnswers(ask, keptKey, list) {
         askBusy = ask
@@ -225,24 +247,20 @@ FocusScope {
             wb.askProblems = next
         })
     }
-    function openFromBox() {
-        const typed = compose.text
-        const sent = composePics.payload(typed)
-        const message = T.threadFromMessage(sent.text)
-        if (message === null || messageBusy || here === "") return
-        messageBusy = true
+    /** The thread just sent from the box, by the id it shows under: it opens by itself only when the server had it soon. */
+    property string justSent: ""
+    function openFromBox(text, images, typed) {
+        // Pictures alone: the thread is named after them.
+        const message = T.threadFromMessage(text)
+            ?? (images.length === 0 ? null : { title: images.length === 1 ? "An image" : images.length + " images", text: "" })
+        if (message === null || here === "") return
         messageProblem = ""
         // Not always a question: the chat that takes it sorts it, and names it (its title is the start of the message).
         const args = { title: message.title, text: message.text, kind: "new", fromMessage: true, to: { kind: "chat", threadId: here } }
-        if (sent.images.length > 0) args.images = sent.images
-        call("open", args,
-             (thread) => {
-                 wb.messageBusy = false
-                 compose.text = T.afterSend(compose.text, typed)
-                 composePics.clear()
-                 wb.opened(thread.id)
-             },
-             (words) => { wb.messageBusy = false; wb.messageProblem = words })
+        if (images.length > 0) args.images = images
+        justSent = session.post("open", JSON.stringify(args))
+        // It is in the list from here on, as "Sending…"; the box is free for the next one.
+        compose.clearSent(typed)
     }
     function openFromForm() {
         const form = keptValue("new:" + here) ?? { title: "", kind: "new", text: "" }
@@ -532,111 +550,18 @@ FocusScope {
                     }
                 }
                 // The message box: what you type opens a thread of its own, and the chat answers there.
-                ColumnLayout {
+                ThreadBox {
+                    id: compose
                     Layout.fillWidth: true
                     Layout.margins: 8
-                    spacing: 4
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: composeColumn.implicitHeight + 12
-                        radius: Theme.radius(10)
-                        color: Theme.card
-                        border.color: compose.activeFocus || composeDrop.containsDrag ? Theme.l4 : Theme.l3
-                        // Pictures dropped on the box go in at the caret, as the web's box takes them.
-                        DropArea {
-                            id: composeDrop
-                            anchors.fill: parent
-                            onEntered: (drag) => { drag.accepted = drag.hasUrls }
-                            onDropped: (drop) => {
-                                if (!drop.hasUrls) return
-                                const addresses = []
-                                for (const address of drop.urls) addresses.push(String(address))
-                                composePics.addPaths(Attach.copiedPaths(addresses.join("\n"), ""))
-                                drop.accept(Qt.CopyAction)
-                            }
-                        }
-                        ColumnLayout {
-                            id: composeColumn
-                            x: 8
-                            y: 6
-                            width: parent.width - 16
-                            spacing: 0
-                            BoxPictures {
-                                id: composePics
-                                Layout.fillWidth: true
-                                Layout.bottomMargin: 6
-                                session: wb.session
-                                box: compose
-                            }
-                            RowLayout {
-                                id: composeRow
-                                Layout.fillWidth: true
-                                spacing: 6
-                                ScrollView {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: Math.min(200, compose.implicitHeight)
-                                    TextArea {
-                                        id: compose
-                                        placeholderText: "Tell this chat what you want…"
-                                        Accessible.name: "Message the Workbench"
-                                        wrapMode: TextEdit.Wrap
-                                        color: Theme.t1
-                                        placeholderTextColor: Theme.t3
-                                        selectionColor: Theme.accentFill
-                                        font.pixelSize: Theme.px(13)
-                                        background: null
-                                        onTextChanged: if (wb.here !== "") wb.keep("compose:" + wb.here, text)
-                                        Keys.onPressed: (event) => {
-                                            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
-                                                event.accepted = true
-                                                wb.openFromBox()
-                                            } else if (event.matches(StandardKey.Paste)) {
-                                                event.accepted = composePics.paste()
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Layout.topMargin: 2
-                                spacing: 4
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: wb.messageProblem !== "" ? wb.messageProblem : composePics.problem !== "" ? composePics.problem
-                                        : wb.messageBusy ? "Opening a thread…" : "Opens a thread"
-                                    color: wb.messageProblem !== "" || composePics.problem !== "" ? Theme.bad : Theme.t3
-                                    font.pixelSize: Theme.px(11)
-                                    elide: Text.ElideRight
-                                }
-                                ToolButton {
-                                    implicitWidth: 28
-                                    implicitHeight: 28
-                                    Accessible.name: "Add images"
-                                    ToolTip.visible: hovered
-                                    ToolTip.text: "Add images"
-                                    onClicked: composePics.pick()
-                                    contentItem: Item {
-                                        Icon { anchors.centerIn: parent; shape: "image-plus"; size: 16; color: parent.parent.hovered ? Theme.t1 : Theme.t3 }
-                                    }
-                                    background: Rectangle { radius: Theme.radius(4); color: parent.hovered ? Theme.l1 : "transparent" }
-                                }
-                                RoundSend {
-                                    enabled: !wb.messageBusy && T.threadFromMessage(compose.text) !== null
-                                    tip: "Open a thread for it (Enter)"
-                                    onClicked: wb.openFromBox()
-                                }
-                            }
-                        }
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: wb.messageProblem !== ""
-                        text: wb.messageProblem
-                        color: Theme.bad
-                        font.pixelSize: Theme.px(11)
-                        wrapMode: Text.Wrap
-                    }
+                    session: wb.session
+                    label: "Message the Workbench"
+                    placeholder: "Tell this chat what you want…"
+                    hint: "Opens a thread"
+                    sendLabel: "Open a thread for it"
+                    problem: wb.messageProblem
+                    onTextChanged: if (wb.here !== "") wb.keep("compose:" + wb.here, text)
+                    onGoing: (text, images, typed) => wb.openFromBox(text, images, typed)
                 }
             }
         }

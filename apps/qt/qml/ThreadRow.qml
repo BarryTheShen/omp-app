@@ -103,7 +103,7 @@ Rectangle {
             Label {
                 visible: !row.renaming
                 opacity: row.showActions ? 0 : 1
-                text: T.sinceText(row.thread.updatedAt, row.bench.now)
+                text: row.thread.sending === true ? T.SENDING : T.sinceText(row.thread.updatedAt, row.bench.now)
                 color: Theme.t3
                 font.pixelSize: Theme.px(11)
                 ToolTip.visible: timeHover.hovered && !row.showActions
@@ -180,7 +180,8 @@ Rectangle {
         anchors.right: parent.right
         anchors.topMargin: 5
         anchors.rightMargin: 4
-        visible: row.showActions
+        // One still on its way to the server has nothing to change yet.
+        visible: row.showActions && row.thread.sending !== true
         spacing: 2
         RowAction {
             text: row.pinned ? "Unpin" : "Pin"

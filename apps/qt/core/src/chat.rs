@@ -13,6 +13,14 @@ use std::collections::{HashMap, HashSet};
 /// The start of the id of a message shown from its events, before the file's window holds it.
 const LIVE_ID: &str = "live-";
 
+/// How a result that came cut is read whole: its entry in the chat's file, or, while its turn still runs, its call (the
+/// chat's events name no entry).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CutResult {
+    Entry(String),
+    Call(String),
+}
+
 /// A status line longer than this, or on several lines, is a row in the chat instead of a toast (`TOAST_MAX_CHARACTERS`).
 const TOAST_MAX_CHARACTERS: usize = 160;
 
@@ -64,6 +72,9 @@ pub struct ChatState {
     entries: Vec<Value>,
     keys: HashSet<String>,
     has_older: bool,
+    /// The first entry of the newest window when more came since the kept copy than that window holds: the file's
+    /// entries between the ones above it and it are not here yet (`set_window_beyond`, `fill_gap`).
+    gap: Option<String>,
     beyond_window: bool,
     stream: Option<Value>,
     stream_done: bool,
@@ -72,6 +83,10 @@ pub struct ChatState {
     /// A background job's latest report, by the call that started it (its card shows it).
     jobs: HashMap<String, Value>,
     working: bool,
+    /// The chat works because a message that starts a turn went out, before omp says so (`expect_turn`).
+    expecting: bool,
+    /// The rows of long messages that were asked for whole (`view::cut_long`), by key.
+    whole: HashSet<String>,
     shell: Option<LiveShell>,
     /// Commands and code sent with `!!` or `$$` from here, until omp starts them.
     excluded: HashSet<String>,
@@ -158,6 +173,15 @@ fn js_number(value: &Value) -> Option<String> {
     Some(number.as_i64().map(|whole| whole.to_string()).unwrap_or_else(|| number.to_string()))
 }
 
+/// A message's words: its text, or its text blocks one after the other.
+fn message_text(message: &Value) -> std::borrow::Cow<'_, str> {
+    match &message["content"] {
+        Value::String(text) => text.as_str().into(),
+        Value::Array(blocks) => blocks.iter().filter_map(|block| str_of(block, "text")).collect::<String>().into(),
+        _ => "".into(),
+    }
+}
+
 /// A message's role and time, which stay the same when the file's copy replaces one shown from its events.
 fn message_key(entry: &Value) -> Option<String> {
     if !is_message(entry) {
@@ -235,6 +259,7 @@ impl ChatState {
             entries: Vec::new(),
             keys: HashSet::new(),
             has_older: false,
+            gap: None,
             beyond_window: false,
             stream: None,
             stream_done: false,
@@ -245,6 +270,8 @@ impl ChatState {
             excluded: HashSet::new(),
             notices: Vec::new(),
             working_since: 0,
+            expecting: false,
+            whole: HashSet::new(),
             compacting: false,
             retry: None,
             continuing: false,
@@ -267,6 +294,7 @@ impl ChatState {
             shell: self.shell.as_ref().map(|run| (run.method, run.input.clone(), run.exclude_from_context)),
             notices: self.notices.clone(),
             has_older: self.has_older,
+            gap: self.gap.clone(),
         }
     }
 
@@ -297,25 +325,33 @@ impl ChatState {
         None
     }
 
-    /// The file entry of a call's result that the window brought cut (`outputCut`, `detailsCut`): an opened card reads
-    /// it whole. None once it is whole, or for a call without a saved result.
-    pub fn cut_result_entry(&self, call_id: &str) -> Option<String> {
-        self.entries
-            .iter()
-            .find(|entry| {
-                let message = &entry["message"];
-                message["role"] == "toolResult"
-                    && message["toolCallId"] == call_id
-                    && (message.get("outputCut").is_some() || message.get("detailsCut").is_some())
-            })
-            .and_then(|entry| entry["id"].as_str().map(str::to_owned))
+    /// How to read a call's result whole that the window or the chat's events brought cut (`outputCut`, `detailsCut`): an
+    /// opened card shows it whole. None once it is whole, or for a call without a result.
+    pub fn cut_result(&self, call_id: &str) -> Option<CutResult> {
+        let id = self.entries.iter().find(|entry| {
+            let message = &entry["message"];
+            message["role"] == "toolResult"
+                && message["toolCallId"] == call_id
+                && (message.get("outputCut").is_some() || message.get("detailsCut").is_some())
+        })?;
+        let id = str_of(id, "id")?;
+        Some(if id.starts_with(LIVE_ID) { CutResult::Call(call_id.to_owned()) } else { CutResult::Entry(id.to_owned()) })
     }
 
-    /// Puts a file entry read whole in place of the one with its id the window brought; false when none is shown.
-    pub fn replace_entry(&mut self, whole: Value) -> bool {
-        let Some(id) = whole["id"].as_str() else { return false };
-        match self.entries.iter_mut().find(|entry| entry["id"] == id) {
+    /// Puts an entry read whole in place of the cut one: the one with its id, or the same call's result the events
+    /// brought, which keeps its place and id until the file's window replaces it; false when none is shown.
+    pub fn replace_entry(&mut self, mut whole: Value) -> bool {
+        let Some(id) = str_of(&whole, "id").map(str::to_owned) else { return false };
+        let call = whole["message"]["toolCallId"].clone();
+        let shown = self.entries.iter_mut().find(|entry| {
+            str_of(entry, "id") == Some(&id)
+                || (call.is_string()
+                    && entry["message"]["toolCallId"] == call
+                    && str_of(entry, "id").is_some_and(|id| id.starts_with(LIVE_ID)))
+        });
+        match shown {
             Some(entry) => {
+                whole["id"] = entry["id"].clone();
                 *entry = whole;
                 true
             }
@@ -386,10 +422,97 @@ impl ChatState {
         if !kept_any {
             self.has_older = has_older;
         }
+        // The gap stays only while something is shown above it.
+        if self.gap_at().is_none_or(|at| at == 0) {
+            self.gap = None;
+        }
         // A reply the file now holds is shown from the file.
         if self.stream.is_some() && self.stream_done {
             self.stream = None;
         }
+    }
+
+    /// The newest window of the file when it does not reach back to what is shown: more came since than one window
+    /// holds. What is shown of the file stays above it, with a gap between that `fill_gap` closes; the window alone took
+    /// its place before, and the reader sat in front of two rows and "Loading earlier messages…" (the owner, Dec 22).
+    pub fn set_window_beyond(&mut self, entries: Vec<Value>, has_older: bool, keep_live: bool) {
+        let first = entries.first().and_then(|entry| str_of(entry, "id")).map(str::to_owned);
+        let shown = first.as_deref().is_some_and(|first| self.entries.iter().any(|entry| str_of(entry, "id") == Some(first)));
+        // With a gap open already, only what is below it stays: the newer part.
+        let from = self.gap_at().unwrap_or(0);
+        let above: Vec<Value> = self.entries[from..]
+            .iter()
+            .filter(|entry| !str_of(entry, "id").is_some_and(|id| id.starts_with(LIVE_ID)))
+            .cloned()
+            .collect();
+        if first.is_none() || shown || !has_older || above.is_empty() {
+            self.set_window(entries, has_older, keep_live);
+            return;
+        }
+        let live = if keep_live { self.live_after(&entries) } else { Vec::new() };
+        self.beyond_window = !live.is_empty();
+        self.entries = above.into_iter().chain(entries).chain(live).collect();
+        self.keys = self.entries.iter().filter_map(message_key).collect();
+        self.has_older = self.has_older || from > 0;
+        self.gap = first;
+        if self.stream.is_some() && self.stream_done {
+            self.stream = None;
+        }
+    }
+
+    /// The entry the next window is read before to close the gap; none when the entries shown follow one another.
+    pub fn gap(&self) -> Option<&str> {
+        self.gap.as_deref()
+    }
+
+    fn gap_at(&self) -> Option<usize> {
+        let gap = self.gap.as_deref()?;
+        self.entries.iter().position(|entry| str_of(entry, "id") == Some(gap))
+    }
+
+    /// A window read before the gap's end goes into it. Once it reaches what is shown above, the two join there; what was
+    /// shown after that place and is not in the window belongs to another branch and goes. A window that ends at the
+    /// file's start (`!has_older`) without reaching it takes the place of all that was above.
+    pub fn fill_gap(&mut self, older: Vec<Value>, has_older: bool) {
+        let Some(at) = self.gap_at() else {
+            self.gap = None;
+            return;
+        };
+        let below = self.entries.split_off(at);
+        let above = std::mem::take(&mut self.entries);
+        let known: HashSet<&str> = below.iter().filter_map(|entry| str_of(entry, "id")).collect();
+        let older: Vec<Value> =
+            older.into_iter().filter(|entry| !str_of(entry, "id").is_some_and(|id| known.contains(id))).collect();
+        let place: HashMap<&str, usize> =
+            above.iter().enumerate().filter_map(|(at, entry)| Some((str_of(entry, "id")?, at))).collect();
+        let joint = older.iter().enumerate().find_map(|(at, entry)| Some((at, *place.get(str_of(entry, "id")?)?)));
+        let (above, older) = match joint {
+            Some((from, at)) => {
+                self.gap = None;
+                (above[..at].to_vec(), older[from..].to_vec())
+            }
+            None if has_older && !older.is_empty() => {
+                self.gap = older.first().and_then(|entry| str_of(entry, "id")).map(str::to_owned);
+                (above, older)
+            }
+            None => {
+                self.gap = None;
+                self.has_older = has_older;
+                (Vec::new(), older)
+            }
+        };
+        self.entries = above.into_iter().chain(older).chain(below).collect();
+        self.keys = self.entries.iter().filter_map(message_key).collect();
+    }
+
+    /// What is above the gap goes: the windows between could not be read, and scrolling up reads them as usual.
+    pub fn drop_above_gap(&mut self) {
+        if let Some(at) = self.gap_at() {
+            self.entries.drain(..at);
+            self.keys = self.entries.iter().filter_map(message_key).collect();
+            self.has_older = true;
+        }
+        self.gap = None;
     }
 
     fn live_after(&self, window: &[Value]) -> Vec<Value> {
@@ -418,8 +541,55 @@ impl ChatState {
         self.has_older = has_older;
     }
 
+    /// A long message is shown whole from now on.
+    pub fn show_whole(&mut self, key: String) {
+        self.whole.insert(key);
+    }
+
+    pub fn shows_whole(&self, key: &str) -> bool {
+        self.whole.contains(key)
+    }
+
+    /// A message that starts a turn went out: the chat works from here on, before omp says so (the web's `sendStarted`).
+    pub fn expect_turn(&mut self) {
+        if !self.working {
+            self.working = true;
+            self.expecting = true;
+            self.working_since = (self.now)();
+        }
+    }
+
+    /// The message did not get there, or started no turn.
+    pub fn no_turn(&mut self) {
+        if self.expecting {
+            self.stop_working();
+        }
+    }
+
+    /// Whether a message of the person's that starts with `text` is shown that came after `after` (ms, a message's time).
+    pub fn holds_message(&self, text: &str, after: f64) -> bool {
+        self.entries.iter().rev().take(200).any(|entry| {
+            let message = &entry["message"];
+            is_message(entry)
+                && (str_of(message, "role") == Some("user") || str_of(message, "attribution") == Some("user"))
+                && message["timestamp"].as_f64().is_some_and(|time| time > after)
+                && message_text(message).trim_start().starts_with(text.trim())
+        })
+    }
+
+    /// The newest message's time (ms, the server's clock).
+    pub fn newest_time(&self) -> Option<f64> {
+        self.entries.iter().rev().find_map(time_of)
+    }
+
+    /// An error of the chat's own as a row, until it is put away.
+    pub fn say_error(&mut self, text: String) {
+        self.notify(text, "error");
+    }
+
     fn stop_working(&mut self) {
         self.working = false;
+        self.expecting = false;
         self.active_tools.clear();
         self.retry = None;
         self.continuing = false;
@@ -661,7 +831,10 @@ impl ChatState {
             "agent_start" => {
                 self.working = true;
                 self.continuing = false;
-                self.working_since = (self.now)();
+                // A turn shown as begun since Send counts from there.
+                if !std::mem::take(&mut self.expecting) {
+                    self.working_since = (self.now)();
+                }
                 let resumed: HashSet<String> = event
                     .get("resumedToolCallIds")
                     .and_then(Value::as_array)

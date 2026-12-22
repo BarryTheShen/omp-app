@@ -85,6 +85,8 @@ pub enum Row {
     Working { key: String },
     Shell { key: String, run: ShellRun },
     Notice { key: String, id: i64, text: String, level: String },
+    /// Entries of the file still on their way, between what this computer kept and the newest window.
+    Gap { key: String },
     ToolGroup { key: String, items: Vec<GroupItem>, busy: bool },
 }
 
@@ -96,6 +98,7 @@ impl Row {
             | Row::Stream { key, .. }
             | Row::Tools { key, .. }
             | Row::Working { key }
+            | Row::Gap { key }
             | Row::Shell { key, .. }
             | Row::Notice { key, .. }
             | Row::ToolGroup { key, .. } => key,
@@ -117,6 +120,8 @@ pub struct Snapshot {
     /// Notices: their id, words and level.
     pub notices: Vec<(i64, String, String)>,
     pub has_older: bool,
+    /// The entry above which some of the file is not here yet (`ChatState::gap`): a line says so there.
+    pub gap: Option<String>,
 }
 
 /// The longest one-line text that reads as leading into the next call.
@@ -243,6 +248,9 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
     let mut started = snapshot.has_older;
     for entry in &snapshot.entries {
         let kind = str_of(entry, "type");
+        if snapshot.gap.is_some() && snapshot.gap.as_deref() == str_of(entry, "id") {
+            rows.push(Row::Gap { key: "gap".into() });
+        }
         if kind == Some("message") {
             started = true;
         }
@@ -591,6 +599,7 @@ pub fn shape(row: &Row) -> Value {
             "tools": tools.iter().map(|tool| tool.id.clone()).collect::<Vec<_>>(),
         }),
         Row::Working { key } => json!({ "kind": "working", "key": key }),
+        Row::Gap { key } => json!({ "kind": "gap", "key": key }),
         Row::Shell { key, run } => json!({
             "kind": "shell", "key": key, "method": run.method, "input": run.input, "output": run.output,
             "exitCode": run.exit_code, "cancelled": run.cancelled, "truncated": run.truncated,

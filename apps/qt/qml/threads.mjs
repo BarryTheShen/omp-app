@@ -113,6 +113,11 @@ export function whenText(at) {
   return `${dayText(at)}, ${two(twelve)}:${two(date.getMinutes())} ${hours < 12 ? "AM" : "PM"}`;
 }
 
+/** In place of the time of what the server does not have yet (the web's `SENDING`). */
+export const SENDING = "Sending…";
+/** An entry's time, or that it is on its way. */
+export const entryTime = (entry, now) => (entry.sending === true ? SENDING : sinceText(entry.at, now));
+
 /** How long ago something moved, as a list row says it: "now", "5m", "3h", "2d", then the day ("Nov 3"). */
 export function sinceText(at, now) {
   const minutes = Math.floor((now - at) / 60000);
