@@ -137,6 +137,8 @@ export class DispatcherSession {
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #subscriptions = new Map<StreamKey, () => void>();
   #greeted = false;
+  /** The name its client said hello with. */
+  #client: string | undefined;
   #closed = false;
 
   constructor(socket: DispatcherSocket, options: DispatcherOptions, onClose?: () => void) {
@@ -174,6 +176,7 @@ export class DispatcherSession {
         return;
       }
       this.#greeted = true;
+      this.#client = frame.client.name;
       this.#send({
         type: "welcome",
         protocol: APP_PROTOCOL,
@@ -330,6 +333,7 @@ export class DispatcherSession {
       const result = await handler(args, {
         signal: controller.signal,
         connectionId: this.#socket.id,
+        ...(this.#client === undefined ? {} : { client: this.#client }),
         requestId: id,
         portContext: registration.context,
       });

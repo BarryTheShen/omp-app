@@ -5,6 +5,8 @@ import { PortName as PortNameSchema } from "@omp-app/contracts";
 export interface PortHandlerContext {
   readonly signal: AbortSignalLike;
   readonly connectionId: string;
+  /** The name the connection's client said hello with; absent for the server's own calls. */
+  readonly client?: string;
   readonly requestId: RequestId;
   /** Module-specific state supplied when the registration is composed. */
   readonly portContext: unknown;

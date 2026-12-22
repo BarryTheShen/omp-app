@@ -24,7 +24,7 @@ import {
   withAppNotice,
 } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
-import type { PortRegistration } from "../../registry/ports";
+import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
 import { stillNeeds } from "../../threads/agent";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 import { REMEMBERED_SENDS } from "./chat-session";
@@ -191,6 +191,77 @@ export function answersNotice(
  * Workbench's port (`A0.threads`): the threads, the person's side of them, and `changed` to every device after each
  * change. What the person writes and answers goes to the thread's chat (its owner, else the main chat) as a notice.
  */
+/**
+ * The iPhone's widget and watch (`GlanceKit`'s hello). Builds up to 2258 read the whole list and up to 8 whole timelines
+ * at each refresh, uncompressed: 134 of the 172 MB the owner's phone downloaded in a day and a half (2026-12-22), beside
+ * the app on the same slow link. They show the first rows' words and the questions not answered yet, and get just those.
+ */
+export const GLANCE_CLIENT = "omp-app-ios-native";
+/** The rows it shows at most (`Glance.threadsMax`), and the start of each one's last words (`Glance.build`). */
+const GLANCE_ROWS = 12;
+const GLANCE_WORDS = 200;
+
+/** The open threads as the widget shows them: the first rows with their words, the others only to be counted. */
+export function glanceList(list: WorkThreadList): WorkThreadList {
+  const open = list.threads.filter((summary) => summary.state === "open");
+  // Its own order: what waits on the person first, then the newest activity.
+  const rows = new Set(
+    [...open]
+      .sort(
+        (a, b) => Number(b.unanswered > 0) - Number(a.unanswered > 0) || b.updatedAt - a.updatedAt,
+      )
+      .slice(0, GLANCE_ROWS),
+  );
+  const owners = new Set([list.mainChat, ...[...rows].map((summary) => summary.owner)]);
+  return {
+    threads: open.map((summary) => {
+      const { id, kind, state, createdAt, updatedAt, unanswered, entries, progress, last } =
+        summary;
+      const counted = { id, kind, state, createdAt, updatedAt, unanswered, entries, links: [] };
+      if (!rows.has(summary))
+        return {
+          ...counted,
+          title: "…",
+          owner: null,
+          createdBy: { kind: "app" },
+          progress: null,
+          last: null,
+        };
+      return {
+        ...counted,
+        title: summary.title,
+        owner: summary.owner,
+        createdBy: summary.createdBy,
+        progress: progress === null ? null : { done: progress.done, total: progress.total },
+        last: last === null ? null : { ...last, text: last.text.slice(0, GLANCE_WORDS) },
+      };
+    }),
+    mainChat: list.mainChat,
+    ...(list.chats === undefined
+      ? {}
+      : { chats: list.chats.filter((chat) => owners.has(chat.threadId)) }),
+  };
+}
+
+/** A timeline's asks with a question not answered yet, those questions alone and without what the widget cannot show. */
+export function glanceEntries(entries: readonly WorkThreadEntry[]): WorkThreadEntry[] {
+  const sent = new Set(
+    entries.flatMap((entry) =>
+      entry.type === "sent" ? entry.questionIds.map((id) => `${entry.ask}/${id}`) : [],
+    ),
+  );
+  return entries.flatMap((entry) => {
+    if (entry.type !== "question") return [];
+    const questions = entry.questions
+      .filter((question) => !sent.has(`${entry.id}/${question.id}`))
+      .map(({ context: _why, options, ...question }) => ({
+        ...question,
+        options: options.map(({ label }) => ({ label })),
+      }));
+    return questions.length === 0 ? [] : [{ ...entry, questions }];
+  });
+}
+
 /**
  * A `closed: "recent"` list: open threads, closed ones active within `RECENT_CLOSED_MS`, and closed ones next to an
  * open one (its sub-thread, counted under it, or its parent); every other closed thread only by id, by owning chat.
@@ -406,7 +477,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   };
 
   const handlers = {
-    list: (args: unknown): Promise<WorkThreadList> => {
+    list: (args: unknown, call?: Pick<PortHandlerContext, "client">): Promise<WorkThreadList> => {
+      if (call?.client === GLANCE_CLIENT)
+        return handlers.list({ closed: "recent" }).then((list) => glanceList(list));
       const { owner, closed } = (args ?? {}) as { owner?: ThreadId; closed?: "recent" };
       const recent = closed === "recent";
       if (owner !== undefined) return makeList(owner, recent);
@@ -422,28 +495,24 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       });
       return listing;
     },
-    read: (args: unknown) => {
+    read: (args: unknown, call?: Pick<PortHandlerContext, "client">) => {
       const summary = found((args as { id: string }).id);
-      return { summary, entries: [...(store.read(summary.id)?.entries ?? [])] };
+      const entries = store.read(summary.id)?.entries ?? [];
+      return {
+        summary,
+        entries: call?.client === GLANCE_CLIENT ? glanceEntries(entries) : [...entries],
+      };
     },
     glance: async (): Promise<WorkThreadGlance> => {
-      const { threads, mainChat, chats } = await handlers.list({ closed: "recent" });
-      const open = threads.filter((summary) => summary.state === "open");
-      const asking = open
+      const list = glanceList(await handlers.list({ closed: "recent" }));
+      const asking = list.threads
         .filter((summary) => summary.unanswered > 0)
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, GLANCE_READS);
       const reads: WorkThreadGlance["reads"] = {};
-      for (const summary of asking) {
-        const entries = store.read(summary.id)?.entries ?? [];
-        reads[summary.id] = {
-          entries: entries.filter((entry) => entry.type === "question" || entry.type === "sent"),
-        };
-      }
-      return {
-        list: { threads: open, mainChat, ...(chats === undefined ? {} : { chats }) },
-        reads,
-      };
+      for (const { id } of asking)
+        reads[id] = { entries: glanceEntries(store.read(id)?.entries ?? []) };
+      return { list, reads };
     },
     readOpen: (args: unknown) => {
       const { owner, have = {} } = args as { owner: ThreadId; have?: Record<string, number> };
