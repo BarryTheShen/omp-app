@@ -1,7 +1,7 @@
 import type { FileHandle } from "node:fs/promises";
 import { open, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { AppFailure, EntryId } from "@omp-app/contracts";
+import { AppFailure, EntryId, lightEntry, undrawnEntry } from "@omp-app/contracts";
 import { withSecretPlaceholders } from "../../../omp-host/user-text";
 import { isJsonObject } from "./parser";
 
@@ -80,6 +80,8 @@ export interface WindowRequest {
   readonly thinkingBytes?: number;
   /** A tool result's `details` that only an opened card draws are left out (`detailsCut`); all kept without it. */
   readonly detailsCut?: boolean;
+  /** Entries as their closed rows show them (`lightEntry`), those no row draws left out. */
+  readonly light?: boolean;
   /** Also count the branch's entries older than a window read before an entry (`olderEntries`). */
   readonly countOlder?: boolean;
   /** The reader may scroll up from this window: the file's index is built meanwhile, so the earlier windows are ready. */
@@ -561,10 +563,9 @@ function cutForWindow(
   entry: Record<string, unknown>,
   request: WindowRequest,
 ): Record<string, unknown> {
-  return cutClosedDetails(
-    cutThinking(cutOutputs(entry, request.outputBytes), request.thinkingBytes),
-    request.detailsCut === true,
-  );
+  const cut = cutOutputs(entry, request.outputBytes);
+  if (request.light === true) return lightEntry(cut);
+  return cutClosedDetails(cutThinking(cut, request.thinkingBytes), request.detailsCut === true);
 }
 
 /**
@@ -635,8 +636,8 @@ export function cutThinking(
  * iPhone app and the Qt app draw `custom_message` entries and `custom` messages, never these. They were an eighth of a
  * long chat's windows (63 of 512 KB, Dec 21), and a window leaves them out.
  */
-function undrawn(entry: Record<string, unknown>): boolean {
-  return entry.type === "custom";
+function undrawn(entry: Record<string, unknown>, request: WindowRequest): boolean {
+  return request.light === true ? undrawnEntry(entry) : entry.type === "custom";
 }
 
 export function leaveOutUnread(entry: Record<string, unknown>): Record<string, unknown> {
@@ -801,7 +802,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
         break;
       }
       nextParent = parsed.record.parentId;
-      if (undrawn(parsed.entry)) {
+      if (undrawn(parsed.entry, request)) {
         if (nextParent === null) break;
         continue;
       }
@@ -877,7 +878,7 @@ async function readEntryWindowFromIndex(
       const record = id === undefined ? undefined : index.records.get(id);
       if (id === undefined || record === undefined) break;
       const read = await readEntry(file, id, record);
-      if (undrawn(read)) continue;
+      if (undrawn(read, request)) continue;
       const entry = await withImageBlobs(
         cutForWindow(leaveOutUnread(withUserPlaceholders(read)), request),
         request.blobsDir,

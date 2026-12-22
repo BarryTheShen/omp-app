@@ -7,7 +7,7 @@
  * the window, from the first event the server holds (`afterSeq: 0`), so nothing between them is lost; the replay applies
  * as history, live events as news. A finished turn is read back from the file, so every entry has omp's own id.
  */
-import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { type AppClient, type AppClientSubscription, noteDoing } from "@omp-app/client";
 import {
   AppFailure,
@@ -76,6 +76,7 @@ import {
   toChatModel,
 } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
+import { readStep } from "../../ui/src/chat/wholeStep";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
@@ -105,7 +106,7 @@ export const SLOW_WINDOW_BYTES = 32 * 1024;
 export const SLOW_FILL_WINDOW_BYTES = 64 * 1024;
 /**
  * The size a window's tool outputs come cut to: a closed tool card shows none of its output, and an opened one reads its
- * whole entry (`wholeResult`). Collapsed outputs were most of what was left of a window after the server stopped sending
+ * whole entry (`wholeStep`). Collapsed outputs were most of what was left of a window after the server stopped sending
  * what no card draws (2026-12-03).
  */
 export const OUTPUT_BYTES = 2 * 1024;
@@ -154,8 +155,6 @@ export class NativeChat {
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
   #sessionFile: string | null = null;
-  /** Opened tool cards' whole results, by call id (`wholeResult`). */
-  readonly #wholeResults = new Map<string, Promise<ToolResultMessage | undefined>>();
   #subscription: AppClientSubscription<ChatSessionEvent> | null = null;
   #live = false;
   #disposed = false;
@@ -868,14 +867,17 @@ export class NativeChat {
   }
 
   /**
-   * What a window read asks to leave out until opened: tool outputs, and where the server can, thinking and the details
-   * only an opened card draws.
+   * What a window read asks to leave out until opened: everything a closed row does not show where the server can
+   * (`light`); from an older one, tool outputs, thinking and the details only an opened card draws.
    */
   #cuts(): {
     readonly outputBytes: number;
+    readonly light?: true;
     readonly thinkingBytes?: number;
     readonly detailsCut?: true;
   } {
+    if (this.client.hasCapability("host.window-light"))
+      return { outputBytes: OUTPUT_BYTES, light: true };
     return {
       outputBytes: OUTPUT_BYTES,
       ...(this.client.hasCapability("host.window-thinking-cut")
@@ -885,7 +887,13 @@ export class NativeChat {
     };
   }
 
-  /** A saved entry as the file holds it, once per entry, for an opened part the window cut (a reply's thinking). */
+  /** A step's call and result as the file holds them, for an opened step the window brought cut. */
+  readonly wholeStep = readStep(
+    () => this.store.fileEntries,
+    (entryId) => this.wholeEntry(entryId),
+  );
+
+  /** A saved entry as the file holds it, once per entry, for an opened part the window brought cut. */
   wholeEntry(entryId: string): Promise<Record<string, unknown> | undefined> {
     const known = this.#wholeEntries.get(entryId);
     if (known !== undefined) return known;
@@ -923,33 +931,6 @@ export class NativeChat {
       if (this.#ahead?.read === read) this.#ahead = null;
     });
     this.#ahead = { before, read };
-  }
-
-  /**
-   * A tool call's whole result, for an opened card whose output came cut (`outputCut`): its entry read again from the
-   * file, once per call. Undefined while the call's result is not in the chat's entries.
-   */
-  wholeResult(toolCallId: string): Promise<ToolResultMessage | undefined> {
-    const known = this.#wholeResults.get(toolCallId);
-    if (known !== undefined) return known;
-    const entry = this.store
-      .getSnapshot()
-      .entries.find(
-        (each) =>
-          each.type === "message" &&
-          each.message.role === "toolResult" &&
-          each.message.toolCallId === toolCallId,
-      );
-    const sessionFile = this.#sessionFile;
-    if (entry === undefined || sessionFile === null) return Promise.resolve(undefined);
-    const read = this.client
-      .port(SessionFileStore)
-      .readEntryOutput({ sessionFile, entryId: entry.id as EntryId })
-      .then(({ entry: whole }) => (whole as unknown as { message: ToolResultMessage }).message);
-    // A failed read is not kept: the next open asks again.
-    read.catch(() => this.#wholeResults.delete(toolCallId));
-    this.#wholeResults.set(toolCallId, read);
-    return read;
   }
 
   /**

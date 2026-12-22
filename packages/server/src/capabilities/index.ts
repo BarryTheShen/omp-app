@@ -78,6 +78,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.window-thinking-cut",
   /** A chat's window read with `detailsCut` leaves out results' details only an opened card draws (`detailsCut`). */
   "host.window-details-cut",
+  /** A chat's window read with `light` brings each tool step as its closed line shows it (`SessionEntryWindowArgs.light`). */
+  "host.window-light",
   "host.mcp",
   "host.memory-store",
   "host.model-preferences",

@@ -1,4 +1,4 @@
-import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import type { AppClient, AppClientSubscription } from "@omp-app/client";
 import { noteDoing } from "@omp-app/client";
 import {
@@ -96,6 +96,7 @@ import {
 import { sendOnce } from "./sendOnce";
 import { type ChatModel, ChatStore, keptTail, type PlanProposal, toChatModel } from "./store";
 import type { ShellRun } from "./triggers";
+import { readStep } from "./wholeStep";
 import { cachedWindow, keepWindow, openInPage } from "./windowCache";
 
 /** The first window read from a session file: enough for the newest screens, small enough to parse at once. */
@@ -143,7 +144,7 @@ export function firstWindowBytes(
 const keptBtw = (threadId: string) => lastSeen<readonly BtwRecord[]>(`btw:${threadId}`);
 /**
  * A tool's output in a chat's windows comes cut to this many bytes (`outputCut`), as the iPhone app's: a closed card
- * shows none of it, and an opened one reads its whole result (`wholeResult`). Outputs were most of an older window
+ * shows none of it, and an opened one reads its whole result (`wholeStep`). Outputs were most of an older window
  * (470-860 KB of 1 MB in a long chat, 35-70 s over a link from China, Dec 21).
  */
 const WINDOW_OUTPUT_BYTES = 2 * 1024;
@@ -151,14 +152,17 @@ const WINDOW_OUTPUT_BYTES = 2 * 1024;
 const WINDOW_THINKING_BYTES = 256;
 
 /**
- * What a chat's window read asks to leave out until opened: tool outputs, and where the server can, thinking and the
- * details only an opened card draws.
+ * What a chat's window read asks to leave out until opened: everything a closed row does not show where the server can
+ * (`light`); from an older one, tool outputs, thinking and the details only an opened card draws.
  */
 export function windowCuts(client: Pick<AppClient, "hasCapability">): {
   readonly outputBytes: number;
+  readonly light?: true;
   readonly thinkingBytes?: number;
   readonly detailsCut?: true;
 } {
+  if (client.hasCapability("host.window-light"))
+    return { outputBytes: WINDOW_OUTPUT_BYTES, light: true };
   return {
     outputBytes: WINDOW_OUTPUT_BYTES,
     ...(client.hasCapability("host.window-thinking-cut")
@@ -294,8 +298,6 @@ export class ChatController {
    */
   #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
   #stopFirstAhead: (() => void) | undefined;
-  /** Whole results read for opened cards whose output came cut, by call id (`wholeResult`). */
-  readonly #wholeResults = new Map<string, Promise<ToolResultMessage | undefined>>();
   /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
   readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
   /**
@@ -2003,32 +2005,13 @@ export class ChatController {
     this.store.setGoal(answer.goal);
   }
 
-  /**
-   * A tool call's whole result, for an opened card whose output came cut (`outputCut`): its entry read again from the
-   * file, once per call. Undefined while the call's result is not among the file's entries shown.
-   */
-  wholeResult(toolCallId: string): Promise<ToolResultMessage | undefined> {
-    const known = this.#wholeResults.get(toolCallId);
-    if (known !== undefined) return known;
-    const entry = this.store.fileEntries.find(
-      (each) =>
-        each.type === "message" &&
-        each.message.role === "toolResult" &&
-        each.message.toolCallId === toolCallId,
-    );
-    const sessionFile = this.#sessionFile;
-    if (entry === undefined || sessionFile === null) return Promise.resolve(undefined);
-    const read = this.client
-      .port(SessionFileStore)
-      .readEntryOutput({ sessionFile, entryId: entry.id as EntryId })
-      .then(({ entry: whole }) => (whole as unknown as { message: ToolResultMessage }).message);
-    // A failed read is not kept: the next open asks again.
-    read.catch(() => this.#wholeResults.delete(toolCallId));
-    this.#wholeResults.set(toolCallId, read);
-    return read;
-  }
+  /** A step's call and result as the file holds them, for an opened card the window brought cut. */
+  readonly wholeStep = readStep(
+    () => this.store.fileEntries,
+    (entryId) => this.wholeEntry(entryId),
+  );
 
-  /** A saved entry as the file holds it, once per entry, for a part the window brought cut (a reply's thinking). */
+  /** A saved entry as the file holds it, once per entry, for a part the window brought cut. */
   wholeEntry(entryId: string): Promise<Record<string, unknown> | undefined> {
     const known = this.#wholeEntries.get(entryId);
     if (known !== undefined) return known;

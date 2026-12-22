@@ -4,7 +4,13 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { AppClient, ConnectionStateEvent, ResyncEvent } from "@omp-app/client";
-import { AppFailure, AppPort, ChatSessionPort, SessionFileStore } from "@omp-app/contracts";
+import {
+  AppFailure,
+  AppPort,
+  ChatSessionPort,
+  lightEntry,
+  SessionFileStore,
+} from "@omp-app/contracts";
 import { NativeChat } from "../src/chat";
 
 const IDLE = {
@@ -561,30 +567,35 @@ describe("NativeChat", () => {
     expect(chat.store.getSnapshot()).toBe(before);
   });
 
-  test("an opened card's cut output is read whole from its own entry, once, and an unknown call reads nothing", async () => {
-    const at = "2026-12-03T07:00:00.000Z";
-    const cut = {
+  test("an opened step that came light reads its command and output from their own entries, once each, and an unknown one reads nothing", async () => {
+    const call = (command: string) => ({
+      type: "message",
+      id: "e-call",
+      message: {
+        role: "assistant",
+        timestamp: 1,
+        content: [
+          { type: "thinking", thinking: "let me look" },
+          { type: "toolCall", id: "call-1", name: "bash", arguments: { command } },
+        ],
+      },
+    });
+    const result = (text: string) => ({
       type: "message",
       id: "e-result",
-      parentId: null,
-      timestamp: at,
       message: {
         role: "toolResult",
         toolCallId: "call-1",
         toolName: "bash",
-        content: [{ type: "text", text: "head … tail" }],
-        outputCut: { shownBytes: 2048, totalBytes: 90_000 },
-        timestamp: 1,
+        content: [{ type: "text", text }],
+        timestamp: 2,
       },
-    };
-    const whole = {
-      ...cut,
-      message: { ...cut.message, content: [{ type: "text", text: "all of it" }] },
-    };
+    });
+    const command = `cat ${"x".repeat(400)}`;
     const link = fakeLink({
       opens: [opened("t-1")],
-      windowEntries: [cut],
-      wholeEntries: { "e-result": whole },
+      windowEntries: [lightEntry(call(command)), lightEntry(result("all of it"))],
+      wholeEntries: { "e-call": call(command), "e-result": result("all of it") },
     });
     const chat = new NativeChat(link.client, {
       kind: "existing",
@@ -593,14 +604,24 @@ describe("NativeChat", () => {
     });
     await chat.open();
 
-    const first = await chat.wholeResult("call-1");
-    expect(first?.content).toEqual([{ type: "text", text: "all of it" }]);
-    await chat.wholeResult("call-1");
+    // As the window brought it: no output, and the command's start only.
+    expect(JSON.stringify(chat.store.getSnapshot().entries)).not.toContain("all of it");
+    expect(JSON.stringify(chat.store.getSnapshot().entries)).not.toContain(command);
+    for (const _again of [1, 2]) {
+      expect(await chat.wholeStep.args("call-1")).toEqual({ command });
+      expect((await chat.wholeStep.result("call-1"))?.content).toEqual([
+        { type: "text", text: "all of it" },
+      ]);
+    }
     expect(
-      link.calls.filter((call) => call.what === "readEntryOutput").map((call) => call.args),
-    ).toEqual([{ sessionFile: "/chats/t-1.jsonl", entryId: "e-result" }]);
-    expect(await chat.wholeResult("call-unknown")).toBeUndefined();
-    expect(link.count("readEntryOutput")).toBe(1);
+      link.calls.filter((each) => each.what === "readEntryOutput").map((each) => each.args),
+    ).toEqual([
+      { sessionFile: "/chats/t-1.jsonl", entryId: "e-call" },
+      { sessionFile: "/chats/t-1.jsonl", entryId: "e-result" },
+    ]);
+    expect(await chat.wholeStep.result("call-unknown")).toBeUndefined();
+    expect(await chat.wholeStep.args("call-unknown")).toBeUndefined();
+    expect(link.count("readEntryOutput")).toBe(2);
   });
 });
 

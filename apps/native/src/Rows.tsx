@@ -39,6 +39,16 @@ import {
   noticeFolds,
   noticeStart,
 } from "../../ui/src/vendor/collab-web/lib/notices";
+import {
+  readNotice,
+  readThinking,
+  type ThinkingFrom,
+  thinkingFrom,
+  useWhole,
+  WholeEntryContext,
+  WholeStepContext,
+} from "../../ui/src/vendor/collab-web/lib/whole";
+import type { ToolResultLike } from "../../ui/src/vendor/collab-web/tool-render/types";
 import { callSummary } from "./callSummary";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
@@ -77,16 +87,6 @@ export const AgentsContext = createContext<{
   readonly ids: readonly string[];
   readonly open: (id: string) => void;
 } | null>(null);
-
-/** A tool call's whole result, for an opened card whose output the window cut (`ChatController.wholeResult`). */
-export const WholeResultContext = createContext<
-  ((toolCallId: string) => Promise<ToolResultMessage | undefined>) | null
->(null);
-
-/** A saved entry as the file holds it, for an opened part the window cut (a reply's thinking, `NativeChat.wholeEntry`). */
-export const WholeEntryContext = createContext<
-  ((entryId: string) => Promise<Record<string, unknown> | undefined>) | null
->(null);
 
 /**
  * A row the reader opened or closed (a step group, thinking): it grows or shrinks the chat under their finger, so the
@@ -322,6 +322,7 @@ function CallLine({
   name,
   intent,
   args,
+  argsCut,
   result,
   running,
   failed,
@@ -330,6 +331,8 @@ function CallLine({
   name: string;
   intent?: string;
   args: unknown;
+  /** The window brought its long arguments cut (`lightEntry`). */
+  argsCut: boolean;
   result: ToolResultMessage | undefined;
   running: boolean;
   failed: boolean;
@@ -340,23 +343,26 @@ function CallLine({
   const toggled = useContext(ReaderToggleContext);
   const agents = useContext(AgentsContext);
   const look = styleLook(useLookPrefs().style);
-  // A window's outputs come cut to a few KB (`outputCut`), and details only an opened card draws left out
-  // (`detailsCut`); an opened card reads its whole result, once.
-  const wholeOf = useContext(WholeResultContext);
-  const cut = result !== undefined && ("outputCut" in result || "detailsCut" in result);
-  const [whole, setWhole] = useRecyclingState<ToolResultMessage | null>(null, [id]);
-  useEffect(() => {
-    if (!open || !cut || whole !== null || wholeOf === null) return;
-    let live = true;
-    wholeOf(id)
-      .then((full) => {
-        if (live && full !== undefined) setWhole(full);
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [open, cut, whole, wholeOf, id, setWhole]);
+  // A window brings a step as its closed line shows it (`lightEntry`); an opened card reads the whole of it, once.
+  const wholeOf = useContext(WholeStepContext);
+  const call = useWhole<unknown>(
+    id,
+    args,
+    argsCut,
+    open,
+    wholeOf === null ? null : () => wholeOf.args(id),
+  );
+  const answer = useWhole<ToolResultLike | undefined>(
+    id,
+    result,
+    result !== undefined && ("outputCut" in result || "detailsCut" in result),
+    open,
+    wholeOf === null ? null : () => wholeOf.result(id),
+  );
+  // An older server's cut output (its start and end) shows until the whole is read; a light one has nothing to show.
+  const light = (result as { outputCut?: unknown } | undefined)?.outputCut === true;
+  const waits = [call, ...(light ? [answer] : [])].filter((part) => part.state !== "whole");
+  const unread = waits.filter((part) => part.state === "failed");
   return (
     <View style={[styles.card, look.card, failed && styles.cardFailed, failed && look.cardFailed]}>
       <Pressable
@@ -390,20 +396,34 @@ function CallLine({
       </Pressable>
       {open ? (
         <View style={styles.callView}>
-          {height === null ? (
+          {unread.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => {
+                for (const part of unread) part.retry();
+              }}
+            >
+              <Text style={[styles.callWait, styles.muted]}>
+                Could not load this step. Tap to try again.
+              </Text>
+            </Pressable>
+          ) : height === null || waits.length > 0 ? (
             <ActivityIndicator style={styles.callWait} color={colors.muted} />
           ) : null}
-          <ToolBody
-            name={name}
-            args={args}
-            result={whole ?? result}
-            running={running}
-            look={webLook()}
-            onHeight={async (next) => setHeight(next)}
-            agentIds={agents?.ids ?? []}
-            onOpenAgent={async (agentId) => agents?.open(agentId)}
-            dom={{ scrollEnabled: false, containerStyle: { height: height ?? 1 } }}
-          />
+          {waits.length > 0 ? null : (
+            <ToolBody
+              name={name}
+              args={call.value}
+              result={answer.value}
+              running={running}
+              look={webLook()}
+              onHeight={async (next) => setHeight(next)}
+              agentIds={agents?.ids ?? []}
+              onOpenAgent={async (agentId) => agents?.open(agentId)}
+              dom={{ scrollEnabled: false, containerStyle: { height: height ?? 1 } }}
+            />
+          )}
         </View>
       ) : null}
     </View>
@@ -412,44 +432,30 @@ function CallLine({
 
 /**
  * A thinking block as the web's (`ThinkingBlock`): a chevron and "thinking" in italics; a tap shows what it thought. One
- * the window brought cut (`thinkingCut`) reads its whole entry when opened.
+ * the window brought cut (`thinkingCut`) reads its whole entry when opened. `id` tells the chat's blocks apart: the list
+ * draws other rows in the same view, and a cut block has no text of its own to be told by.
  */
 function Thinking({
+  id,
   text,
   redacted,
   cutFrom,
 }: {
+  id: string;
   text: string;
   redacted: boolean;
-  cutFrom?: { readonly entryId: string; readonly part: number };
+  cutFrom?: ThinkingFrom;
 }) {
-  const [open, setOpen] = useRecyclingState(false, [text]);
+  const [open, setOpen] = useRecyclingState(false, [id]);
   const toggled = useContext(ReaderToggleContext);
   const wholeOf = useContext(WholeEntryContext);
-  const [whole, setWhole] = useRecyclingState<string | null>(null, [text]);
-  const cutEntry = cutFrom?.entryId;
-  const cutPart = cutFrom?.part;
-  useEffect(() => {
-    if (
-      !open ||
-      cutEntry === undefined ||
-      cutPart === undefined ||
-      whole !== null ||
-      wholeOf === null
-    )
-      return;
-    let live = true;
-    wholeOf(cutEntry)
-      .then((entry) => {
-        const parts = (entry?.message as { content?: unknown } | undefined)?.content;
-        const part = Array.isArray(parts) ? (parts[cutPart] as { thinking?: unknown }) : undefined;
-        if (live && typeof part?.thinking === "string") setWhole(part.thinking);
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [open, cutEntry, cutPart, whole, wholeOf, setWhole]);
+  const thought = useWhole(
+    id,
+    text,
+    cutFrom !== undefined,
+    open,
+    wholeOf === null || cutFrom === undefined ? null : readThinking(wholeOf, cutFrom),
+  );
   return (
     <Pressable
       onPress={() => {
@@ -464,10 +470,26 @@ function Thinking({
         <Text style={styles.thinkWord}>thinking{redacted ? " · redacted" : ""}</Text>
       </View>
       {open ? (
-        <Text style={styles.thinking}>{redacted ? "(redacted by provider)" : (whole ?? text)}</Text>
+        <Text style={styles.thinking}>
+          {redacted ? "(redacted by provider)" : wholeWords(thought)}
+        </Text>
       ) : null}
     </Pressable>
   );
+}
+
+/** An opened text the window brought cut: its words once read; the start it came with and "Reading…" until then. */
+function wholeWords({
+  value,
+  state,
+}: {
+  readonly value: string;
+  readonly state: "whole" | "reading" | "failed";
+}): string {
+  if (state === "whole") return value;
+  const wait =
+    state === "failed" ? "Could not load the rest. Close and open it to try again." : "Reading…";
+  return value === "" ? wait : `${value}…\n\n${wait}`;
 }
 
 function Reply({
@@ -507,17 +529,14 @@ function Reply({
             return (
               <Thinking
                 key={key}
+                id={`${message.timestamp}:${key}`}
                 text={block.thinking}
                 redacted={false}
-                cutFrom={
-                  entryId !== undefined && (block as { thinkingCut?: unknown }).thinkingCut === true
-                    ? { entryId, part: index }
-                    : undefined
-                }
+                cutFrom={thinkingFrom(block, entryId, index)}
               />
             );
           case "redactedThinking":
-            return <Thinking key={key} text="" redacted />;
+            return <Thinking key={key} id={`${message.timestamp}:${key}`} text="" redacted />;
           case "toolCall": {
             const result = results.get(block.id);
             return (
@@ -527,6 +546,7 @@ function Reply({
                 name={block.name}
                 {...(block.intent === undefined ? {} : { intent: block.intent })}
                 args={block.arguments}
+                argsCut={"argsCut" in block}
                 result={result}
                 running={result === undefined && streaming}
                 failed={result?.isError === true}
@@ -613,7 +633,12 @@ function UserMessage({
   const notice = splitAppNotice(content);
   if (notice !== null)
     return (
-      <Notice customType="app-notice" details={{ source: notice.source }} content={notice.text} />
+      <Notice
+        id={entryId ?? notice.text}
+        customType="app-notice"
+        details={{ source: notice.source }}
+        content={notice.text}
+      />
     );
   const { text: withoutContext, context } = splitHostContext(content);
   const { text, files } = splitAttached(withoutContext);
@@ -699,14 +724,29 @@ function NoticeRowLine({ row, lead }: { row: NoticeRowView; lead?: string }) {
  * theme's ok or error colour, the job's type dim, its id in the accent), what it delivered folded under them.
  */
 function Notice({
+  id,
   customType,
-  details,
-  content,
+  cut = false,
+  ...given
 }: {
+  /** The saved entry it is, or what else tells it apart (`Thinking`'s `id`). */
+  id: string;
   customType: string;
   details: unknown;
   content: unknown;
+  /** The window brought its start only (`contentCut`): opened, it reads the whole of entry `id`. */
+  cut?: boolean;
 }) {
+  const [open, setOpen] = useRecyclingState(false, [id]);
+  const wholeOf = useContext(WholeEntryContext);
+  const { value, state } = useWhole(
+    id,
+    { details: given.details, content: given.content },
+    cut,
+    open,
+    wholeOf === null ? null : readNotice(wholeOf, id),
+  );
+  const { details, content } = value;
   const job = customType === "async-result";
   const note: NoticeView = job
     ? { known: true, rows: [], body: deliveredText(content) }
@@ -733,14 +773,14 @@ function Notice({
       }));
   const heading = note.heading ?? (note.known ? undefined : customType);
   const folds = job ? note.body.trim() !== "" : noticeFolds(note);
-  const [open, setOpen] = useRecyclingState(false, [note.body]);
+  const words = wholeWords({ value: note.body, state });
   const toggled = useContext(ReaderToggleContext);
   const chevron = open ? "⌄ " : "› ";
   const body =
     note.body.trim() === "" || (folds && !open) ? null : job ? (
-      <Text style={styles.callCode}>{note.body}</Text>
+      <Text style={styles.callCode}>{words}</Text>
     ) : (
-      <Md text={note.body} />
+      <Md text={words} />
     );
   const rowLines = rows.map((row) => <NoticeRowLine key={`${row.id}:${row.text}`} row={row} />);
   if (!folds)
@@ -822,9 +862,11 @@ function Entry({
         };
         return (
           <Notice
+            id={entry.id}
             customType={custom.customType}
             details={custom.details}
             content={custom.content}
+            cut={"contentCut" in custom}
           />
         );
       }
@@ -832,7 +874,13 @@ function Entry({
     }
     case "custom_message":
       return (
-        <Notice customType={entry.customType} details={entry.details} content={entry.content} />
+        <Notice
+          id={entry.id}
+          customType={entry.customType}
+          details={entry.details}
+          content={entry.content}
+          cut={"contentCut" in entry}
+        />
       );
     case "compaction":
       return <Text style={styles.divider}>Context compacted</Text>;
@@ -934,12 +982,19 @@ function Group({
                 name={item.name}
                 {...(item.intent === undefined ? {} : { intent: item.intent })}
                 args={item.args}
+                argsCut={item.argsCut === true}
                 result={results.get(item.id)}
                 running={item.pending && !results.has(item.id)}
                 failed={results.get(item.id)?.isError === true}
               />
             ) : item.kind === "thinking" ? (
-              <Thinking key={item.key} text={item.text} redacted={item.redacted} />
+              <Thinking
+                key={item.key}
+                id={item.key}
+                text={item.text}
+                redacted={item.redacted}
+                cutFrom={item.cutFrom}
+              />
             ) : (
               <Text key={item.key} style={styles.lead}>
                 {item.text}
@@ -977,6 +1032,7 @@ export const RowView = memo(function RowView({
               name={tool.toolName}
               {...(tool.intent === undefined ? {} : { intent: tool.intent })}
               args={tool.args}
+              argsCut={false}
               result={undefined}
               running
               failed={false}

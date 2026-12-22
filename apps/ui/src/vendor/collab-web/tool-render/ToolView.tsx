@@ -6,7 +6,7 @@ import { INTENT_FIELD, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useState } from "react";
 import { FoldContext } from "../lib/fold";
-import { WholeResultContext } from "../lib/wholeResult";
+import { useWhole, WholeStepContext } from "../lib/whole";
 import { resolveToolRenderer } from "./registry";
 import type { ToolRenderHost, ToolRenderProps, ToolResultLike } from "./types";
 import { isRecord, replaceTabs, stripAnsi } from "./util";
@@ -25,8 +25,12 @@ export interface ToolViewProps {
 	defaultOpen?: boolean;
 	/** Host capabilities (sub-session drill-down, …). */
 	host?: ToolRenderHost;
-	/** omp-app: the call's id, by which an opened card reads its whole result (`WholeResultContext`). */
+	/** omp-app: the call's id, by which an opened card reads what came cut of it (`WholeStepContext`). */
 	toolCallId?: string;
+	/** omp-app: the call's long arguments came cut (`lightEntry`). */
+	argsCut?: boolean;
+	/** omp-app: a tool run as a command of a `bash` call: its place among the call's, and whether that result came cut. */
+	nested?: { readonly index: number; readonly cut: boolean };
 }
 
 /** A call's arguments without the model's intent (`i`), and that intent. */
@@ -67,6 +71,10 @@ interface ToolCommandRecord {
 	inner?: unknown;
 }
 
+/** omp-app: whether a window brought a result without what its card shows when open (`lightEntry`, `cutOutputs`). */
+const cameCut = (result: ToolResultLike | undefined): boolean =>
+	result !== undefined && ("outputCut" in result || "detailsCut" in result);
+
 /** `details.toolCommands` records of a bash result, in invocation order. */
 function toolCommandRecords(result: ToolResultLike | undefined): ToolCommandRecord[] {
 	if (!result || !isRecord(result.details)) return [];
@@ -88,6 +96,12 @@ function toolCommandRecords(result: ToolResultLike | undefined): ToolCommandReco
 	}
 	return records;
 }
+
+const commandResult = (record: ToolCommandRecord): ToolResultLike => ({
+	content: [],
+	details: record.inner,
+	isError: record.exitCode !== 0,
+});
 
 /**
  * omp-app: how long a running tool's output must have been there before its box shows. A tool that prints and ends at
@@ -116,25 +130,41 @@ export function ToolView(props: ToolViewProps): ReactNode {
 	useEffect(() => {
 		if (fold.epoch > 0) setOpen(fold.open);
 	}, [fold.epoch, fold.open]);
-	// omp-app: an opened card whose output or details came cut (`outputCut`, `detailsCut`) reads its whole result once.
-	const wholeOf = useContext(WholeResultContext);
-	const cut = props.result !== undefined && ("outputCut" in props.result || "detailsCut" in props.result);
-	const [whole, setWhole] = useState<ToolResultLike | null>(null);
-	useEffect(() => {
-		if (!open || !cut || whole !== null || wholeOf === null || props.toolCallId === undefined) return;
-		let live = true;
-		wholeOf(props.toolCallId)
-			.then(full => {
-				if (live && full !== undefined) setWhole(full as ToolResultLike);
-			})
-			.catch(() => undefined);
-		return () => {
-			live = false;
-		};
-	}, [open, cut, whole, wholeOf, props.toolCallId]);
-	const shownProps = whole !== null && cut ? { ...props, result: whole } : props;
+	// omp-app: an opened card whose arguments, output or details came cut reads them whole, once.
+	const wholeOf = useContext(WholeStepContext);
+	const { toolCallId, nested } = props;
+	const partKey = nested === undefined ? (toolCallId ?? "") : `${toolCallId}#${nested.index}`;
+	const readable = wholeOf !== null && toolCallId !== undefined;
+	const readCommand = async (): Promise<ToolCommandRecord | undefined> =>
+		readable && nested !== undefined ? toolCommandRecords(await wholeOf.result(toolCallId))[nested.index] : undefined;
+	const wholeArgs = useWhole<unknown>(
+		partKey,
+		props.args,
+		nested?.cut ?? props.argsCut === true,
+		open,
+		!readable ? null : nested === undefined ? () => wholeOf.args(toolCallId) : async () => (await readCommand())?.args,
+	);
+	const wholeResult = useWhole<ToolResultLike | undefined>(
+		partKey,
+		props.result,
+		nested?.cut ?? cameCut(props.result),
+		open,
+		!readable
+			? null
+			: nested === undefined
+				? () => wholeOf.result(toolCallId)
+				: async () => {
+						const record = await readCommand();
+						return record === undefined ? undefined : commandResult(record);
+					},
+	);
+	const shownProps = { ...props, args: wholeArgs.value, result: wholeResult.value };
+	// A light copy has nothing to show under its line until the rest is read; an output cut to its start and end does.
+	const light = (props.result as { outputCut?: unknown } | undefined)?.outputCut === true || nested !== undefined;
+	const waits = [wholeArgs, ...(light ? [wholeResult] : [])].filter(part => part.state !== "whole");
+	const failed = waits.filter(part => part.state === "failed");
 	const xdev = executeXdevDispatch(shownProps);
-	const { args, intent: argIntent } = normalizeArgs(props.args);
+	const { args, intent: argIntent } = normalizeArgs(shownProps.args);
 	const intent = props.intent?.trim() || argIntent;
 	const label = intent ? toolIntentLabel(intent) : undefined;
 	const name = xdev?.tool ?? props.name;
@@ -149,7 +179,7 @@ export function ToolView(props: ToolViewProps): ReactNode {
 		running: props.running,
 		host: props.host,
 	};
-	const commands = props.name === "bash" ? toolCommandRecords(props.result) : [];
+	const commands = props.name === "bash" ? toolCommandRecords(shownProps.result) : [];
 
 	const isError = props.result?.isError === true;
 	const status = props.running ? "run" : isError ? "err" : props.result ? "ok" : "pending";
@@ -180,7 +210,18 @@ export function ToolView(props: ToolViewProps): ReactNode {
 				{open && (
 					<div className="tv-body">
 						{label && <div className="tv-intent">{label}</div>}
-						{renderer.Body ? <renderer.Body {...renderProps} /> : null}
+						{waits.length > 0 ? (
+							<div className="tv-muted">
+								{failed.length > 0 ? "Could not load this step." : "Reading…"}
+								{failed.length > 0 && (
+									<button type="button" className="tv-expand" onClick={() => failed.forEach(part => part.retry())}>
+										Try again
+									</button>
+								)}
+							</div>
+						) : renderer.Body ? (
+							<renderer.Body {...renderProps} />
+						) : null}
 					</div>
 				)}
 				{partialShown && (
@@ -196,8 +237,10 @@ export function ToolView(props: ToolViewProps): ReactNode {
 								key={index}
 								name={record.tool}
 								args={record.args ?? {}}
-								result={{ content: [], details: record.inner, isError: record.exitCode !== 0 }}
+								result={commandResult(record)}
 								host={props.host}
+								toolCallId={toolCallId}
+								nested={{ index, cut: cameCut(shownProps.result) }}
 							/>
 						) : (
 							// biome-ignore lint/suspicious/noArrayIndexKey: as above.

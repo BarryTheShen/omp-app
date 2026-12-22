@@ -678,6 +678,7 @@ export class SessionFileStore {
       ...(args.outputBytes === undefined ? {} : { outputBytes: args.outputBytes }),
       ...(args.thinkingBytes === undefined ? {} : { thinkingBytes: args.thinkingBytes }),
       ...(args.detailsCut === true ? { detailsCut: true } : {}),
+      ...(args.light === true ? { light: true } : {}),
       ...(args.countOlder === true ? { countOlder: true } : {}),
       ...(args.prepareOlder === true ? { prepareOlder: true } : {}),
       ...(args.since === undefined ? {} : { since: args.since }),

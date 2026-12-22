@@ -13,17 +13,20 @@ export interface ToolCardProps {
 	running?: boolean;
 	partialResult?: unknown;
 	host?: ToolRenderHost;
+	/** omp-app: the call's long arguments came cut (`lightEntry`): an opened card reads them. */
+	argsCut?: boolean;
 }
 
 /** Wire-type adapter over the shared per-tool renderer stack. */
 export const ToolCard = memo(function ToolCard(props: ToolCardProps): ReactNode {
-	const { toolCallId, name, intent, args, result, running, partialResult, host } = props;
+	const { toolCallId, name, intent, args, argsCut, result, running, partialResult, host } = props;
 	const partial =
 		running && !result ? (typeof partialResult === "string" ? partialResult : messageText(partialResult)) : "";
 	return (
 		<ToolView
 			name={name}
 			args={args}
+			argsCut={argsCut}
 			result={result}
 			running={running}
 			intent={intent}

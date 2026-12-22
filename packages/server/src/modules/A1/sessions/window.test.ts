@@ -551,6 +551,83 @@ describe("session entry windows", () => {
     }
   });
 
+  test("light, brings steps as their closed lines show them and leaves out what no row draws, pages by the same ids, and the whole entries stay readable", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "light.jsonl");
+      const line = (entry: Record<string, unknown>) =>
+        JSON.stringify({ timestamp: "2026-10-04T12:00:00.000Z", ...entry });
+      const output = `OUTPUT ${"o".repeat(3_000)}`;
+      const command = `run ${"c".repeat(3_000)} END`;
+      await writeFile(
+        file,
+        `${[
+          header("light"),
+          message("u1", null, "go"),
+          line({
+            type: "custom",
+            customType: "tool_execution_start",
+            data: {},
+            id: "c1",
+            parentId: "u1",
+          }),
+          line({
+            type: "message",
+            id: "a1",
+            parentId: "c1",
+            message: {
+              role: "assistant",
+              content: [
+                { type: "thinking", thinking: "THOUGHT" },
+                { type: "text", text: "Running it." },
+                { type: "toolCall", id: "call-r1", name: "bash", arguments: { command } },
+              ],
+              usage: { input: 1 },
+              stopReason: "toolUse",
+              timestamp: 1,
+            },
+          }),
+          toolResult("r1", "a1", output),
+          line({ type: "model_usage", id: "m1", parentId: "r1", usage: {} }),
+          line({
+            type: "custom_message",
+            customType: "todo-nudge",
+            content: "HIDDEN NOTICE",
+            display: false,
+            id: "n1",
+            parentId: "m1",
+          }),
+          message("u2", "n1", "thanks"),
+        ].join("\n")}\n`,
+        "utf8",
+      );
+
+      const light = await readEntryWindow(file, { light: true });
+      expect(ids(light.entries)).toEqual(["u1", "a1", "r1", "u2"]);
+      const said = JSON.stringify(light.entries);
+      for (const left of ["THOUGHT", "OUTPUT", "END", "HIDDEN NOTICE", "usage"])
+        expect(said).not.toContain(left);
+      expect(said).toContain("Running it.");
+      expect(messageField(light.entries[2], "outputCut")).toBe(true);
+
+      // The first window by its end, the next one back through the index: nothing twice, nothing missed.
+      const first = await readEntryWindow(file, { light: true, byteBudget: 200 });
+      expect([ids(first.entries), first.hasOlder]).toEqual([["u2"], true]);
+      const older = await readEntryWindow(file, {
+        light: true,
+        before: EntryId.parse("u2"),
+        countOlder: true,
+      });
+      expect(older.entries).toEqual(light.entries.slice(0, 3));
+      expect([older.hasOlder, older.olderEntries]).toEqual([false, 0]);
+
+      const whole = await readEntryOutput(file, EntryId.parse("r1"));
+      expect(textOf(whole)).toBe(output);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("cuts outputs to the asked size, head and tail, and leaves them whole by default", async () => {
     const root = await makeTempRoot();
     try {

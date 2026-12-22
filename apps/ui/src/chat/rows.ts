@@ -1,6 +1,7 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
+import { type ThinkingFrom, thinkingFrom } from "../vendor/collab-web/lib/whole";
 import type { ChatNotice, ChatSnapshot } from "./store";
 
 /** A `!` (bash) or `$` (Python) run: the command, what it printed and how it ended; `running` while omp runs it. */
@@ -61,6 +62,8 @@ export type GroupItem =
       readonly name: string;
       readonly intent?: string;
       readonly args: unknown;
+      /** Its long arguments came cut (`lightEntry`): an opened card reads them whole. */
+      readonly argsCut?: true;
       /** From a reply still being written: the call runs until its result comes. */
       readonly pending: boolean;
     }
@@ -69,6 +72,8 @@ export type GroupItem =
       readonly key: string;
       readonly text: string;
       readonly redacted: boolean;
+      /** It came cut: where the whole of it is. */
+      readonly cutFrom?: ThinkingFrom;
     }
   /** A one-line lead-in the model wrote before a call ("Checking the queue:"); the group's title while it is the last. */
   | { readonly kind: "lead"; readonly key: string; readonly text: string };
@@ -196,8 +201,17 @@ export function toolResults(
     const result = results.get(id);
     const report = frame as { readonly content?: unknown; readonly details?: unknown };
     if (result === undefined || !Array.isArray(report.content)) continue;
+    // What the job reported is whole: nothing of the file's own answer to the call ("runs in the background") is read.
+    const {
+      outputCut: _output,
+      detailsCut: _details,
+      ...call
+    } = result as ToolResultMessage & {
+      readonly outputCut?: unknown;
+      readonly detailsCut?: unknown;
+    };
     results.set(id, {
-      ...result,
+      ...call,
       content: report.content as ToolResultMessage["content"],
       details: report.details,
     });
@@ -324,6 +338,7 @@ function blockItem(
   key: string,
   pending: boolean,
   settled: boolean,
+  cutFrom: ThinkingFrom | undefined,
 ): GroupItem | null {
   switch (block.type) {
     case "toolCall":
@@ -333,10 +348,17 @@ function blockItem(
         name: block.name,
         ...(block.intent === undefined ? {} : { intent: block.intent }),
         args: block.arguments,
+        ...("argsCut" in block ? { argsCut: true as const } : {}),
         pending,
       };
     case "thinking":
-      return { kind: "thinking", key, text: block.thinking, redacted: false };
+      return {
+        kind: "thinking",
+        key,
+        text: block.thinking,
+        redacted: false,
+        ...(cutFrom === undefined ? {} : { cutFrom }),
+      };
     case "redactedThinking":
       return { kind: "thinking", key, text: "", redacted: true };
     case "text":
@@ -395,6 +417,7 @@ function piecesOf(row: TranscriptRow): Piece[] {
         `${row.key}:${index}`,
         reply.pending,
         !reply.pending || index < reply.message.content.length - 1,
+        row.kind === "entry" ? thinkingFrom(block, row.entry.id, index) : undefined,
       ),
     });
   });

@@ -21,11 +21,10 @@ import { PlanCard } from "../plan/PlanCard";
 import { matchesHotkey } from "../tour/keys";
 import { FoldContext, type Folds, NO_FOLDS } from "../vendor/collab-web/lib/fold";
 import {
-  type WholeEntry,
+  type ReadEntry,
   WholeEntryContext,
-  type WholeResult,
-  WholeResultContext,
-} from "../vendor/collab-web/lib/wholeResult";
+  WholeStepContext,
+} from "../vendor/collab-web/lib/whole";
 import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { Composer, type ComposerHandle } from "./Composer";
 import type { ChatController } from "./controller";
@@ -83,13 +82,8 @@ export function ChatPane({
   }, [controller.threadId, model, role, thinkingLevel]);
   const kept = model !== null && thinkingLevel !== null ? null : keptModelLine(controller.threadId);
   const loadOlder = useCallback(() => void controller.loadOlder(), [controller]);
-  // An opened tool card whose output came cut reads its whole result through the chat.
-  const wholeResult = useCallback<WholeResult>(
-    (toolCallId) => controller.wholeResult(toolCallId),
-    [controller],
-  );
-  // An opened thinking block whose text came cut reads its whole entry through the chat.
-  const wholeEntry = useCallback<WholeEntry>(
+  // An opened thinking block or notice whose text came cut reads its whole entry through the chat.
+  const wholeEntry = useCallback<ReadEntry>(
     (entryId) => controller.wholeEntry(entryId),
     [controller],
   );
@@ -299,7 +293,7 @@ export function ChatPane({
     // biome-ignore lint/a11y/noStaticElementInteractions: the pane's keys, from its message box or its transcript
     <div ref={root} className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <FoldContext value={folds}>
-        <WholeResultContext value={wholeResult}>
+        <WholeStepContext value={controller.wholeStep}>
           <WholeEntryContext value={wholeEntry}>
             <TranscriptList
               snapshot={snapshot}
@@ -311,7 +305,7 @@ export function ChatPane({
               place={controller.threadId}
             />
           </WholeEntryContext>
-        </WholeResultContext>
+        </WholeStepContext>
       </FoldContext>
       {/* omp's status line floats above what sits over the message box (omp's requests, the plan, the box itself) and
           never over them: an anchor of no height at their top, as wide and centred as the message box. */}

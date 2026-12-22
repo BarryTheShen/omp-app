@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { Badge, Badges, CodeBlock, InvalidArg, Note, Output, PathText, ResultText } from "../parts";
 import type { ToolRenderer, ToolRenderProps } from "../types";
-import { detailsRecord, isRecord, languageFromPath, str } from "../util";
+import { detailsRecord, isRecord, languageFromPath, num, str } from "../util";
 
 /** Subset of the write tool's `details` payload the web renderer surfaces. */
 interface WriteDiagnostics {
@@ -27,7 +27,8 @@ function diagnosticsOf(details: Record<string, unknown> | null): WriteDiagnostic
 function Summary({ args }: ToolRenderProps): ReactNode {
 	const path = str(args.file_path ?? args.path);
 	const content = str(args.content);
-	const lines = content ? content.split("\n").length : 0;
+	// omp-app: a window brings a long file as its start and its number of lines (`lightEntry`).
+	const lines = num(args.contentLines) ?? (content ? content.split("\n").length : 0);
 	return (
 		<>
 			{path === null ? <InvalidArg what="path" /> : <PathText path={path} />}

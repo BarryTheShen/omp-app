@@ -49,6 +49,7 @@ import {
   waitsOnYou,
 } from "../../ui/src/panels/workbench/threads";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
+import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import { stepDone } from "./appTimes";
 import { ChatPills } from "./ChatPills";
 import { Composer, type Refill } from "./Composer";
@@ -81,8 +82,6 @@ import {
   RowView,
   SelectTextContext,
   ShellStopContext,
-  WholeEntryContext,
-  WholeResultContext,
 } from "./Rows";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { smoothScroll } from "./smoothness";
@@ -885,7 +884,6 @@ export function ChatScreen({
     }),
     [chat],
   );
-  const wholeResult = useCallback((toolCallId: string) => chat.wholeResult(toolCallId), [chat]);
   const wholeEntry = useCallback((entryId: string) => chat.wholeEntry(entryId), [chat]);
   const stopShell = (): void => {
     chat.stopShell().catch(() => undefined);
@@ -901,7 +899,7 @@ export function ChatScreen({
                 <ShellStopContext.Provider value={stopShell}>
                   <NoticeActionsContext.Provider value={noticeActions}>
                     <AgentsContext.Provider value={agentLinks}>
-                      <WholeResultContext.Provider value={wholeResult}>
+                      <WholeStepContext.Provider value={chat.wholeStep}>
                         <WholeEntryContext.Provider value={wholeEntry}>
                           <ReaderToggleContext.Provider value={readerToggled}>
                             {/* The list and the box move up with the keyboard; the box stays right above it. */}
@@ -1241,7 +1239,7 @@ export function ChatScreen({
                             </Animated.View>
                           </ReaderToggleContext.Provider>
                         </WholeEntryContext.Provider>
-                      </WholeResultContext.Provider>
+                      </WholeStepContext.Provider>
                     </AgentsContext.Provider>
                   </NoticeActionsContext.Provider>
                 </ShellStopContext.Provider>

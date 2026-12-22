@@ -180,6 +180,14 @@ export const SessionEntryWindowArgs = z.strictObject({
    */
   detailsCut: z.boolean().optional(),
   /**
+   * Bring the entries as their closed rows show them (`host.window-light`): of a tool step only its line (long
+   * arguments cut, the call marked `argsCut`; no output and only the details its line reads, the result marked
+   * `outputCut`), no thinking (`thinkingCut`), long notices cut to their start (`contentCut`), and no entry or field that
+   * no row draws. What was cut is read when it is opened, with `readEntryOutput`. `thinkingBytes` and `detailsCut` say
+   * nothing more beside it.
+   */
+  light: z.boolean().optional(),
+  /**
    * Also say how many entries of the branch are older than the window (`olderEntries`), for a chat's first window and
    * for one before an entry: the iPhone app places its scroll thumb by it. Asked for, so a page from before it never
    * gets a field it does not know.

@@ -109,7 +109,12 @@ export function ToolGroup({
         <div className="tv-group-body">
           {items.map((item) =>
             item.kind === "thinking" ? (
-              <ThinkingBlock key={item.key} text={item.text} redacted={item.redacted} />
+              <ThinkingBlock
+                key={item.key}
+                text={item.text}
+                redacted={item.redacted}
+                cutFrom={item.cutFrom}
+              />
             ) : item.kind === "lead" ? (
               <div key={item.key} className="tv-group-lead">
                 <Markdown text={item.text} />
@@ -121,6 +126,7 @@ export function ToolGroup({
                 name={item.name}
                 intent={item.intent ?? active.get(item.id)?.intent}
                 args={active.get(item.id)?.args ?? item.args}
+                argsCut={item.argsCut === true && !active.has(item.id)}
                 result={results.get(item.id)}
                 host={host}
                 running={

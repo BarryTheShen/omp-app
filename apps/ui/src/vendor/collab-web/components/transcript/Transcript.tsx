@@ -4,8 +4,15 @@ import type { ReactNode } from "react";
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { silentAbort } from "../../lib/abort";
 import { FoldContext } from "../../lib/fold";
-import { WholeEntryContext } from "../../lib/wholeResult";
 import type { ActiveTool, ConnectionPhase } from "../../lib/types";
+import {
+	readNotice,
+	readThinking,
+	type ThinkingFrom,
+	thinkingFrom,
+	useWhole,
+	WholeEntryContext,
+} from "../../lib/whole";
 import { fmtTokens } from "../../lib/format";
 import {
 	describeHostContext,
@@ -117,7 +124,7 @@ export function ThinkingBlock({
 	text: string;
 	redacted?: boolean;
 	/** omp-app: the window brought this thinking cut (`thinkingCut`): its entry and its place among the reply's parts. */
-	cutFrom?: { readonly entryId: string; readonly part: number };
+	cutFrom?: ThinkingFrom;
 }): ReactNode {
 	// omp-app: a pane's Alt+T shows or hides every thinking block; one drawn later starts as the last request said.
 	const fold = useContext(FoldContext).thinking;
@@ -127,46 +134,66 @@ export function ThinkingBlock({
 	}, [fold.epoch, fold.open]);
 	// omp-app: an opened block whose thinking came cut reads its whole entry once, and shows its text.
 	const wholeOf = useContext(WholeEntryContext);
-	const [whole, setWhole] = useState<string | null>(null);
-	const cutEntry = cutFrom?.entryId;
-	const cutPart = cutFrom?.part;
-	useEffect(() => {
-		if (!open || cutEntry === undefined || cutPart === undefined || whole !== null || wholeOf === null) return;
-		let live = true;
-		wholeOf(cutEntry)
-			.then(entry => {
-				const parts = (entry?.message as { content?: unknown } | undefined)?.content;
-				const part = Array.isArray(parts) ? (parts[cutPart] as { thinking?: unknown }) : undefined;
-				if (live && typeof part?.thinking === "string") setWhole(part.thinking);
-			})
-			.catch(() => undefined);
-		return () => {
-			live = false;
-		};
-	}, [open, cutEntry, cutPart, whole, wholeOf]);
-	const shown = whole ?? text;
+	const thought = useWhole(
+		"thinking",
+		text,
+		cutFrom !== undefined,
+		open,
+		wholeOf === null || cutFrom === undefined ? null : readThinking(wholeOf, cutFrom),
+	);
 	return (
 		<div className="tr-think">
 			<button type="button" className="tr-think-head" aria-expanded={open} onClick={() => setOpen(v => !v)}>
 				<ChevronRight size={11} className={`tr-chev${open ? " tr-chev--open" : ""}`} />
 				thinking{redacted ? " · redacted" : ""}
 			</button>
-			{open && <div className="tr-think-body">{redacted ? "(redacted by provider)" : shown}</div>}
+			{open && <div className="tr-think-body">{redacted ? "(redacted by provider)" : wholeWords(thought)}</div>}
 		</div>
 	);
 }
+
+/** omp-app: an opened text that came cut: its words once read, the start it came with and "Reading…" until then. */
+function wholeWords({ value, state }: { value: string; state: "whole" | "reading" | "failed" }): string {
+	if (state === "whole") return value;
+	const wait = state === "failed" ? "Could not load the rest. Close and open it to try again." : "Reading…";
+	return value === "" ? wait : `${value}…\n\n${wait}`;
+}
+
+/** omp-app: a notice's text and details, read whole once it is open when the window brought its start (`contentCut`). */
+function useNotice(content: NoticeContent, details: unknown, open: boolean, cutEntry: string | undefined) {
+	const wholeOf = useContext(WholeEntryContext);
+	const notice = useWhole(
+		"notice",
+		{ content, details },
+		cutEntry !== undefined,
+		open,
+		wholeOf === null || cutEntry === undefined ? null : readNotice(wholeOf, cutEntry),
+	);
+	return {
+		state: notice.state,
+		content: notice.value.content as NoticeContent,
+		details: notice.value.details,
+	};
+}
+
+type NoticeContent = string | readonly (TextContent | ImageContent)[];
+
+/** omp-app: an entry's id when its notice came cut, for `useNotice`. */
+const noticeCut = (entryId: string, notice: object): string | undefined =>
+	"contentCut" in notice ? entryId : undefined;
 
 /**
  * omp-app: a background job that finished, as omp's terminal draws it (`buildAsyncResultBlock`): one row per job, and the
  * row folds out what the job delivered (omp hands that text to the model, so the terminal does not show it).
  */
-function JobNotice({ details, content }: { details: unknown; content: unknown }): ReactNode {
+function JobNotice({ cutEntry, ...given }: { details: unknown; content: NoticeContent; cutEntry?: string }): ReactNode {
 	const fold = useContext(FoldContext).tools;
 	const [open, setOpen] = useState(fold.epoch > 0 && fold.open);
 	useEffect(() => {
 		if (fold.epoch > 0) setOpen(fold.open);
 	}, [fold.epoch, fold.open]);
-	const delivered = deliveredText(content);
+	const { content, details, state } = useNotice(given.content, given.details, open, cutEntry);
+	const delivered = wholeWords({ value: deliveredText(content), state });
 	return (
 		<div className="tr-job" data-custom-type="async-result">
 			<button type="button" className="tr-job-head" aria-expanded={open} onClick={() => setOpen(v => !v)}>
@@ -332,11 +359,7 @@ export function AssistantBody({
 					<ThinkingBlock
 						key={i}
 						text={block.thinking}
-						cutFrom={
-							entryId !== undefined && (block as { thinkingCut?: unknown }).thinkingCut === true
-								? { entryId, part: i }
-								: undefined
-						}
+						cutFrom={thinkingFrom(block, entryId, i)}
 					/>
 				);
 			case "redactedThinking":
@@ -354,6 +377,7 @@ export function AssistantBody({
 						name={block.name}
 						intent={block.intent ?? act?.intent}
 						args={args}
+						argsCut={act === undefined && "argsCut" in block}
 						result={result}
 						host={host}
 						running={!result && (act !== undefined || pending)}
@@ -410,15 +434,16 @@ function entryRowEqual(prev: EntryRowProps, next: EntryRowProps): boolean {
  */
 function CustomBody({
 	customType,
-	details,
-	content,
+	...notice
 }: {
 	customType: string;
 	details: unknown;
-	content: string | readonly (TextContent | ImageContent)[];
+	content: NoticeContent;
+	/** The entry to read it whole from, when the window brought its start only (`contentCut`). */
+	cutEntry?: string;
 }): ReactNode {
-	if (customType === "async-result") return <JobNotice details={details} content={content} />;
-	return <Note customType={customType} details={details} content={content} />;
+	if (customType === "async-result") return <JobNotice {...notice} />;
+	return <Note customType={customType} {...notice} />;
 }
 
 /**
@@ -428,18 +453,20 @@ function CustomBody({
  */
 function Note({
 	customType,
-	details,
-	content,
+	cutEntry,
+	...given
 }: {
 	customType: string;
 	details: unknown;
-	content: string | readonly (TextContent | ImageContent)[];
+	content: NoticeContent;
+	cutEntry?: string;
 }): ReactNode {
 	const fold = useContext(FoldContext).tools;
 	const [open, setOpen] = useState(fold.epoch > 0 && fold.open);
 	useEffect(() => {
 		if (fold.epoch > 0) setOpen(fold.open);
 	}, [fold.epoch, fold.open]);
+	const { content, details, state } = useNotice(given.content, given.details, open, cutEntry);
 	const note = describeNotice(customType, details, contentText(content));
 	const images = typeof content === "string" ? [] : content.filter(block => block.type === "image");
 	const folds = noticeFolds(note);
@@ -467,7 +494,7 @@ function Note({
 					))}
 				</span>
 			)}
-			{note.body !== "" && (!folds || open) && <Markdown text={note.body} />}
+			{note.body !== "" && (!folds || open) && <Markdown text={wholeWords({ value: note.body, state })} />}
 			{images.length > 0 && <MsgContent content={images} />}
 		</div>
 	);
@@ -541,7 +568,12 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 					if (custom.display !== true) return null;
 					return (
 						<Row kind="custom" gutter="" title={entry.timestamp}>
-							<CustomBody customType={custom.customType} details={custom.details} content={custom.content} />
+							<CustomBody
+								customType={custom.customType}
+								details={custom.details}
+								content={custom.content}
+								cutEntry={noticeCut(entry.id, custom)}
+							/>
 						</Row>
 					);
 				}
@@ -568,7 +600,12 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 			if (!entry.display) return null;
 			return (
 				<Row kind="custom" gutter="" title={entry.timestamp}>
-					<CustomBody customType={entry.customType} details={entry.details} content={entry.content} />
+					<CustomBody
+						customType={entry.customType}
+						details={entry.details}
+						content={entry.content}
+						cutEntry={noticeCut(entry.id, entry)}
+					/>
 				</Row>
 			);
 		}
