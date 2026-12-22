@@ -8,6 +8,7 @@ import {
 } from "@omp-app/contracts";
 import { describe, expect, test, vi } from "vitest";
 import {
+  entryOf,
   isStandIn,
   messagesOnTheWay,
   type NewThreadPost,
@@ -115,6 +116,50 @@ describe("a thread sent from the box", () => {
     asked[1]?.answer();
     await reply;
     expect(outbox.getSnapshot()).toEqual([]);
+  });
+
+  test("its pictures show from the press on and in the server's entry, from here", async () => {
+    const { outbox, asked, on } = setUp();
+    // Two pictures of different sizes; two messages with the same words, one of each.
+    const [small, large] = [btoa("small"), btoa("a larger one")];
+    const picture = (data: string) => ({ data, mimeType: "image/png" as const });
+    const sent = outbox.send({ ...post, images: [picture(small)] });
+    const id = outbox.getSnapshot()[0]?.id as WorkThreadId;
+    const shown = entryOf(outbox.getSnapshot()[0] as Outgoing);
+    expect(shown.images).toHaveLength(1);
+    expect(outbox.picturesOf(id, shown)).toEqual([picture(small)]);
+    asked[0]?.answer();
+    await sent;
+    // The thread's first entry names its picture as the server does, and needs no reading.
+    const first = on.opened.mock.calls[0]?.[1];
+    expect(first.images).toEqual([{ name: "e1-1.png", mimeType: "image/png", bytes: 5 }]);
+    expect(outbox.picturesOf(REAL, first)).toEqual([picture(small)]);
+    for (const data of [small, large])
+      void outbox.send({
+        kind: "message",
+        thread: REAL,
+        text: "[Image #1]",
+        images: [picture(data)],
+        box: `reply:${REAL}`,
+      });
+    await settle();
+    for (const one of asked.slice(1)) one.answer();
+    await settle();
+    const theirs = (entry: string, data: string) => ({
+      id: entry,
+      at: Date.now(),
+      by: { kind: "person" } as const,
+      type: "message" as const,
+      text: "[Image #1]",
+      images: [
+        { name: `${entry}-1.png`, mimeType: "image/png" as const, bytes: atob(data).length },
+      ],
+    });
+    expect(outbox.picturesOf(REAL, theirs("e2", small))).toEqual([picture(small)]);
+    expect(outbox.picturesOf(REAL, theirs("e3", large))).toEqual([picture(large)]);
+    // Another thread's, or one sent from another device, is read from the server.
+    expect(outbox.picturesOf("other" as WorkThreadId, theirs("e2", small))).toBeUndefined();
+    expect(outbox.picturesOf(REAL, theirs("e4", btoa("theirs")))).toBeUndefined();
   });
 
   test("one the server refuses goes off the list and is told to who sent it", async () => {

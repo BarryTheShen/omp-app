@@ -85,6 +85,7 @@ import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCar
 import { useKeptPictures, useKeptText, useKeptValue } from "./kept";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
+import { type PictureEntry, readPicture } from "./pictures";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
@@ -1584,7 +1585,7 @@ function EntryBody({
         <div className="flex flex-col gap-1.5 text-sm break-words text-t1">
           {entry.text !== "" && <Markdown text={entry.text} />}
           {(entry.images?.length ?? 0) > 0 && (
-            <EntryImages client={client} thread={thread} images={entry.images ?? []} />
+            <EntryImages client={client} thread={thread} entry={entry} />
           )}
         </div>
       );
@@ -1606,8 +1607,7 @@ function EntryBody({
   }
 }
 
-/** Images read from the server while the page is open, by thread and name: a thread's timeline reads each once. */
-const IMAGES = new Map<string, Promise<{ readonly data: string; readonly mimeType: string }>>();
+const NO_IMAGES: readonly WorkThreadImage[] = [];
 
 /**
  * A message's images, small in the timeline (drawn here from their bytes, not through Markdown, which keeps pictures as
@@ -1616,12 +1616,13 @@ const IMAGES = new Map<string, Promise<{ readonly data: string; readonly mimeTyp
 function EntryImages({
   client,
   thread,
-  images,
+  entry,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
-  readonly images: readonly WorkThreadImage[];
+  readonly entry: PictureEntry;
 }): ReactNode {
+  const images = entry.images ?? NO_IMAGES;
   const open = use(OpenImageContext) ?? openImage;
   const [shown, setShown] = useState<Readonly<Record<string, string>>>({});
   const [missing, setMissing] = useState<readonly string[]>([]);
@@ -1633,15 +1634,8 @@ function EntryImages({
   );
   useEffect(() => {
     let live = true;
-    for (const image of images) {
-      const key = `${thread}/${image.name}`;
-      let reading = IMAGES.get(key);
-      if (reading === undefined) {
-        reading = client.port(WorkThreadsPort).image({ id: thread, name: image.name });
-        IMAGES.set(key, reading);
-        reading.catch(() => IMAGES.delete(key));
-      }
-      reading
+    for (const [index, image] of (entry.images ?? NO_IMAGES).entries()) {
+      readPicture(client, thread, entry, index)
         .then((read) => {
           if (live) setShown((now) => ({ ...now, [image.name]: read.data }));
         })
@@ -1652,7 +1646,7 @@ function EntryImages({
     return () => {
       live = false;
     };
-  }, [client, thread, images]);
+  }, [client, thread, entry]);
   return (
     <ul aria-label="Images" className="flex flex-wrap gap-1.5">
       {images.map((image, index) => {

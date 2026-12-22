@@ -10,9 +10,11 @@ import {
   type WorkDraftKey,
   type WorkThreadEntry,
   WorkThreadId,
+  type WorkThreadImage,
   type WorkThreadImageUpload,
   type WorkThreadSummary,
   WorkThreadsPort,
+  workThreadImageName,
 } from "@omp-app/contracts";
 import { type DraftKeeper, deviceKeeper } from "../../chat/drafts";
 import { newSendId, postOnce } from "../../chat/sendOnce";
@@ -63,13 +65,33 @@ export const isStandIn = (id: string): boolean => id.startsWith(STAND_IN);
 export const OPENS_WITHIN_MS = 1_500;
 /** In place of the time of what the server does not have yet. */
 export const SENDING = "Sending…";
+/** Posts whose pictures are kept after the server has them, until its entries have been drawn. */
+const KEPT_WITH_PICTURES = 6;
 /** This device's clock and the server's may be this far apart when a post is looked for among what the server has. */
 const CLOCKS_APART_MS = 60_000;
 const YOU = { kind: "person" } as const;
 
-/** The entry a post will be: a thread's first, or a message in one. */
-export function entryOf({ id, at, post }: Outgoing): WorkThreadEntry {
-  const head = { id, at, by: YOU, text: post.text };
+/** How many bytes base64 `data` stands for. */
+const bytesOf = (data: string): number =>
+  (data.length / 4) * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+const sameSizes = (
+  theirs: readonly WorkThreadImage[],
+  sent: readonly WorkThreadImageUpload[],
+): boolean =>
+  theirs.length === sent.length &&
+  theirs.every(({ bytes }, index) => bytes === bytesOf(sent[index]?.data ?? ""));
+
+/** The entry a post will be, under `id`: a thread's first, or a message in one. Its pictures are `picturesOf`. */
+export function entryOf(
+  { at, post, ...going }: Outgoing,
+  id: string = going.id,
+): WorkThreadEntry & { readonly type: "created" | "message" } {
+  const images = post.images.map(({ data, mimeType }, index) => ({
+    name: workThreadImageName(id, index, mimeType),
+    mimeType,
+    bytes: bytesOf(data),
+  }));
+  const head = { id, at, by: YOU, text: post.text, ...(images.length === 0 ? {} : { images }) };
   return post.kind === "message"
     ? { ...head, type: "message" }
     : { ...head, type: "created", title: post.title, kind: "new", owner: post.chat };
@@ -140,7 +162,7 @@ export function messagesOnTheWay(
             entry.at > at - CLOCKS_APART_MS,
         ),
     )
-    .map(entryOf);
+    .map((going) => entryOf(going));
 }
 
 export class Outbox {
@@ -152,6 +174,8 @@ export class Outbox {
   /** The threads that were shown under a stand-in, by it, and who waits for one. */
   readonly #arrived = new Map<WorkThreadId, WorkThreadId>();
   readonly #opening = new Map<WorkThreadId, Promise<WorkThreadId>>();
+  /** The last posts with pictures that the server has: their entries come from it, the pictures are here. */
+  #withPictures: readonly Outgoing[] = [];
   /** The writes of the kept copy, one after the other. */
   #kept: Promise<unknown> = Promise.resolve();
 
@@ -171,6 +195,24 @@ export class Outbox {
   /** The thread `id` stands in for, once the server has it; else `id` itself. */
   realId(id: WorkThreadId): WorkThreadId {
     return this.#arrived.get(id) ?? id;
+  }
+
+  /** The pictures of `entry` in `thread`, when they were sent from here a while ago or are on their way. */
+  picturesOf(
+    thread: WorkThreadId,
+    entry: WorkThreadEntry & { readonly type: "created" | "message" },
+  ): readonly WorkThreadImageUpload[] | undefined {
+    const theirs = entry.images ?? [];
+    return [...this.#posts, ...this.#withPictures].find(
+      ({ id, post }) =>
+        entry.id === id ||
+        (entry.by.kind === "person" &&
+          (entry.type === "message") === (post.kind === "message") &&
+          entry.text === post.text &&
+          this.realId(post.kind === "message" ? post.thread : id) === thread &&
+          // Two messages of a picture each may say the same; their pictures' sizes tell them apart.
+          sameSizes(theirs, post.images)),
+    )?.post.images;
   }
 
   /** Sends `post`, which shows until the answer; a failure takes it off again and is the caller's. */
@@ -246,9 +288,11 @@ export class Outbox {
     }
     try {
       const thread = await sent;
+      if (post.images.length > 0)
+        this.#withPictures = [going, ...this.#withPictures.slice(0, KEPT_WITH_PICTURES - 1)];
       if (post.kind === "thread") {
         this.#arrived.set(going.id, thread.id);
-        this.#on.opened(thread, { ...entryOf(going), id: "e1" });
+        this.#on.opened(thread, entryOf(going, "e1"));
       }
       return thread;
     } finally {

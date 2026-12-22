@@ -107,6 +107,18 @@ export const WorkThreadImage = z.strictObject({
   bytes: z.number().int().min(1),
 });
 export type WorkThreadImage = z.infer<typeof WorkThreadImage>;
+const IMAGE_EXTENSIONS: Readonly<Record<WorkThreadImage["mimeType"], string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
+/** The name of the `index`th image (from 0) of the entry `entryId`. */
+export const workThreadImageName = (
+  entryId: string,
+  index: number,
+  mimeType: WorkThreadImage["mimeType"],
+): string => `${entryId}-${index + 1}.${IMAGE_EXTENSIONS[mimeType]}`;
 const Images = z.array(WorkThreadImage).max(WORK_THREAD_IMAGES_MAX).optional();
 
 /** An image as a page sends it: its bytes in base64 (at most 10 MB of bytes, a third more in base64). */

@@ -264,7 +264,7 @@ function EntryView({
           {head}
           {entry.text.trim() === "" ? null : <Md text={entry.text} selectable />}
           {(entry.images?.length ?? 0) === 0 ? null : (
-            <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+            <EntryImages client={client} thread={threadId} entry={entry} />
           )}
         </View>
       );
@@ -290,7 +290,7 @@ function EntryView({
           <View style={styles.mine}>
             {entry.text === "" ? null : <Md text={entry.text} bubble selectable />}
             {(entry.images?.length ?? 0) === 0 ? null : (
-              <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+              <EntryImages client={client} thread={threadId} entry={entry} />
             )}
           </View>
         </View>
@@ -299,7 +299,7 @@ function EntryView({
           {head}
           <Md text={entry.text} selectable />
           {(entry.images?.length ?? 0) === 0 ? null : (
-            <EntryImages client={client} thread={threadId} images={entry.images ?? []} />
+            <EntryImages client={client} thread={threadId} entry={entry} />
           )}
         </View>
       );
