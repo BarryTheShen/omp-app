@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "dashboard.mjs" as D
-import "threads.mjs" as T
 
 // Dashboard: overview, chats, questions, tasks, to-dos and usage, read from the same server ports as the web page.
 Item {
@@ -74,22 +73,9 @@ Item {
         if (typing) Qt.callLater(() => newTodo.forceActiveFocus())
     }
     property string activeTab: "overview"
-    property var workThreads: null
-    readonly property string threadIds: workThreads === null ? "" : T.idList(workThreads.threads.map((thread) => thread.id))
-    readonly property var knownIds: T.knownIds(threadIds)
-    property string workThreadSearch: ""
-    property string workThreadChat: ""
-    property string workThreadFilter: "Open"
-    property string selectedWorkThread: ""
-    property var workThreadDetail: null
-    property string workThreadReply: ""
+    /** Workbench's list, as the panel and `DashboardThreads` follow it. */
+    readonly property var workThreads: everyThread.list
     property double now: Date.now()
-    property string workThreadProblem: ""
-    property bool workThreadFilters: false
-    property bool workThreadWaitingOnly: false
-    property string workThreadKind: ""
-    property string workThreadTagDraft: ""
-    property bool addingWorkThreadTag: false
     function showTab(id) {
         activeTab = id
         const parts = {
@@ -105,105 +91,9 @@ Item {
         const part = parts[id]
         scroll.contentY = Math.max(0, body.y + (part === undefined ? 0 : part.mapToItem(body, 0, 0).y) - 8)
     }
-    /** Shows a thread, as it was read last at first; the one shown stays as it is until it is read again. */
-    function readWorkThread(threadId) {
-        const again = threadId === selectedWorkThread && workThreadDetail !== null
-        const show = (answer) => {
-            if (threadId !== dashboard.selectedWorkThread) return
-            dashboard.workThreadDetail = answer
-            dashboard.stamp++
-        }
-        const fail = (words) => dashboard.workThreadProblem = words
-        selectedWorkThread = threadId
-        workThreadProblem = ""
-        if (again) {
-            calls.call("A0.threads", "read", { id: threadId }, show, fail)
-            return
-        }
-        workThreadDetail = null
-        calls.open("A0.threads", "read", { id: threadId }, show, fail)
-    }
     function openWorkThread(threadId) {
         showTab("workbench")
-        readWorkThread(threadId)
-    }
-    function workThreadMatches(thread) {
-        if (thread.state !== (workThreadFilter === "Open" ? "open" : "closed")) return false
-        if (workThreadChat !== "" && thread.owner !== workThreadChat) return false
-        if (workThreadWaitingOnly && thread.unanswered === 0) return false
-        if (workThreadKind !== "" && thread.kind !== workThreadKind) return false
-        const words = workThreadSearch.trim().toLowerCase()
-        if (words === "") return true
-        const terms = words.split(" ")
-        for (const term of terms) {
-            if (term === "") continue
-            if (term.startsWith("kind:")) {
-                if (thread.kind !== term.slice(5)) return false
-            } else if (term.startsWith("tag:")) {
-                if (thread.tags === undefined || thread.tags.indexOf(term.slice(4)) === -1) return false
-            } else if (term === "is:waiting") {
-                if (thread.unanswered === 0) return false
-            } else if (thread.title.toLowerCase().indexOf(term) === -1
-                       && (thread.last === null || thread.last.text.toLowerCase().indexOf(term) === -1)) return false
-        }
-        return true
-    }
-    function workThreadChatTitle(owner) {
-        if (owner === null) return "No chat"
-        const chats = workThreads === null || workThreads.chats === undefined ? [] : workThreads.chats
-        const chat = chats.find((one) => one.threadId === owner)
-        return chat === undefined || chat.title === null ? "A chat" : chat.title
-    }
-    function workThreadGroups() {
-        if (workThreads === null) return []
-        const groups = []
-        const ordered = T.filtered(workThreads.threads.filter((thread) => dashboard.workThreadMatches(thread)), workThreadFilter)
-        for (const thread of ordered) {
-            let group = groups.find((one) => one.threadId === thread.owner)
-            if (group === undefined) {
-                group = { threadId: thread.owner, title: dashboard.workThreadChatTitle(thread.owner), threads: [] }
-                groups.push(group)
-            }
-            group.threads.push(thread)
-        }
-        return groups
-    }
-    function kindIcon(kind) {
-        return ({ "new": "circle-dashed", bug: "bug", feature: "sparkles", task: "list-checks",
-                  question: "message-circle-question-mark", briefing: "newspaper" })[kind] ?? ""
-    }
-    function editThread(method, args) {
-        calls.call("A0.threads", method, args, () => dashboard.read(), (words) => dashboard.problem = words)
-    }
-    function edit(method, args) {
-        calls.call("A0.threads", method, args, () => {
-            dashboard.read()
-            if (args.id === dashboard.selectedWorkThread) dashboard.readWorkThread(args.id)
-        }, (words) => dashboard.problem = words)
-    }
-    function saveWorkThreadTag() {
-        const tag = workThreadTagDraft.trim().toLowerCase()
-        if (tag === "" || tag.length > 32 || !/^[a-z0-9][a-z0-9._-]*$/.test(tag) || selectedWorkThread === "" || workThreadDetail === null) return
-        const tags = workThreadDetail.summary.tags === undefined ? [] : workThreadDetail.summary.tags
-        if (tags.indexOf(tag) !== -1) return
-        workThreadTagDraft = ""
-        addingWorkThreadTag = false
-        edit("setTags", { id: selectedWorkThread, tags: tags.concat([tag]) })
-    }
-    function sendWorkThreadReply() {
-        const id = selectedWorkThread
-        const text = workThreadReply.trim()
-        if (id === "" || text === "") return
-        calls.call("A0.threads", "message", { id: id, text: text }, () => {
-            workThreadReply = ""
-            dashboard.read()
-            dashboard.readWorkThread(id)
-        }, (words) => dashboard.workThreadProblem = words)
-    }
-    onWorkThreadsChanged: {
-        if (workThreads === null || selectedWorkThread !== "") return
-        const groups = workThreadGroups()
-        if (groups.length > 0 && groups[0].threads.length > 0) readWorkThread(groups[0].threads[0].id)
+        everyThread.pick(threadId)
     }
     property string todoEditTitle: ""
     property string problem: ""
@@ -214,6 +104,8 @@ Item {
     property var usagePace: null
     property string statsRange: "7d"
     signal workbenchWanted()
+    /** Why a link in a thread did not open: the window says it. */
+    signal said(string text)
     property var statsDetail: null
     property var statsShare: null
     property bool statsStarting: false
@@ -281,7 +173,6 @@ Item {
         calls.call("A0.chatSession", "usageRuleScopes", {}, (answer) => { dashboard.usageScopes = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.chatSession", "usageQueue", {}, (answer) => { dashboard.usageQueue = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         calls.call("A0.chatSession", "usageActivity", {}, (answer) => { dashboard.usageActivity = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.threads", "list", {}, (answer) => { dashboard.workThreads = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
     }
     function readStatsDetail() {
         const range = statsRange
@@ -673,417 +564,22 @@ Item {
                             Layout.rightMargin: 16
                             Layout.bottomMargin: 16
                             markdown: dashboard.workThreads === null || dashboard.workThreads.briefing === null ? "" : dashboard.workThreads.briefing.text
-                            knownIds: dashboard.knownIds
+                            knownIds: everyThread.knownIds
                             fontSize: Theme.body
                             onOpenThread: (threadId) => dashboard.openWorkThread(threadId)
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
                         SectionTitle { title: "Workbench"; hint: "Every chat's threads, one per plan, feature, bug or question: pick one to read it, answer its questions and write in it." }
-                        GridLayout {
-                            id: workbenchGrid
+                        DashboardThreads {
+                            id: everyThread
                             Layout.fillWidth: true
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
                             Layout.bottomMargin: 16
-                            Layout.preferredHeight: 704
-                            // From the box's width, which the window sets: from the grid's own, two columns kept it at
-                            // their least width (over 700), so a narrower window never went to one and the section ran
-                            // past its box (live test, round 9).
-                            columns: workbenchPart.width - 34 >= 700 ? 2 : 1
-                            columnSpacing: 12
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignTop
-                                Layout.preferredWidth: (workbenchPart.width - 44) / 3
-                                spacing: 8
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    AppButton {
-                                        size: "sm"
-                                        Layout.preferredHeight: 26
-                                        variant: dashboard.workThreadFilter === "Open" ? "secondary" : "ghost"
-                                        text: "Open " + (dashboard.workThreads === null ? 0 : dashboard.workThreads.threads.filter((thread) => thread.state === "open").length)
-                                        onClicked: dashboard.workThreadFilter = "Open"
-                                    }
-                                    AppButton {
-                                        size: "sm"
-                                        Layout.preferredHeight: 26
-                                        variant: dashboard.workThreadFilter === "Closed" ? "secondary" : "ghost"
-                                        text: "Closed " + (dashboard.workThreads === null ? 0 : dashboard.workThreads.threads.filter((thread) => thread.state === "closed").length)
-                                        onClicked: dashboard.workThreadFilter = "Closed"
-                                    }
-                                }
-                                AppSelect {
-                                    Layout.preferredWidth: 192
-                                    Layout.alignment: Qt.AlignLeft
-                                    model: ["Every chat"].concat(dashboard.workThreads === null || dashboard.workThreads.chats === undefined ? [] : dashboard.workThreads.chats.map((chat) => chat.title || "A chat"))
-                                    currentIndex: dashboard.workThreadChat === "" ? 0 : Math.max(0, (dashboard.workThreads === null || dashboard.workThreads.chats === undefined ? [] : dashboard.workThreads.chats).findIndex((chat) => chat.threadId === dashboard.workThreadChat) + 1)
-                                    Accessible.name: "Chat"
-                                    onActivated: dashboard.workThreadChat = index === 0 || dashboard.workThreads === null || dashboard.workThreads.chats === undefined ? "" : dashboard.workThreads.chats[index - 1].threadId
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    AppField {
-                                        Layout.fillWidth: true
-                                        Layout.maximumWidth: 228
-                                        Layout.preferredHeight: 28
-                                        placeholderText: "Search, or kind:bug tag:ios"
-                                        Accessible.name: "Search threads"
-                                        text: dashboard.workThreadSearch
-                                        onTextChanged: dashboard.workThreadSearch = text
-                                    }
-                                    AppButton {
-                                        id: threadFilterButton
-                                        size: "sm"
-                                        variant: "outline"
-                                        shape: "list-filter"
-                                        Accessible.name: "Filter"
-                                        onClicked: threadFilterMenu.open()
-                                        AppMenu {
-                                            id: threadFilterMenu
-                                            AppMenuItem {
-                                                text: "Waiting on me"
-                                                checkable: true
-                                                checked: dashboard.workThreadWaitingOnly
-                                                onTriggered: dashboard.workThreadWaitingOnly = checked
-                                            }
-                                            AppMenuLine {}
-                                            AppMenuItem {
-                                                text: "Bug"
-                                                checkable: true
-                                                checked: dashboard.workThreadKind === "bug"
-                                                onTriggered: dashboard.workThreadKind = checked ? "bug" : ""
-                                            }
-                                            AppMenuItem {
-                                                text: "Feature"
-                                                checkable: true
-                                                checked: dashboard.workThreadKind === "feature"
-                                                onTriggered: dashboard.workThreadKind = checked ? "feature" : ""
-                                            }
-                                            AppMenuItem {
-                                                text: "Task"
-                                                checkable: true
-                                                checked: dashboard.workThreadKind === "task"
-                                                onTriggered: dashboard.workThreadKind = checked ? "task" : ""
-                                            }
-                                            AppMenuItem {
-                                                text: "Question"
-                                                checkable: true
-                                                checked: dashboard.workThreadKind === "question"
-                                                onTriggered: dashboard.workThreadKind = checked ? "question" : ""
-                                            }
-                                            AppMenuItem {
-                                                text: "New (not sorted)"
-                                                checkable: true
-                                                checked: dashboard.workThreadKind === "new"
-                                                onTriggered: dashboard.workThreadKind = checked ? "new" : ""
-                                            }
-                                        }
-                                    }
-                                }
-                                Label {
-                                    visible: dashboard.workThreads === null || dashboard.workThreadGroups().length === 0
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 8
-                                    text: dashboard.workThreads === null ? "Reading the threads…" : dashboard.workThreadSearch.trim() !== "" || dashboard.workThreadWaitingOnly || dashboard.workThreadKind !== "" ? "No " + dashboard.workThreadFilter.toLowerCase() + " thread matches." : dashboard.workThreadFilter === "Open" ? "No open threads." : "No closed threads."
-                                    WaitProbe { name: "dashboard: threads"; screen: "dashboard"; waiting: dashboard.workThreads === null }
-                                    color: Theme.t3
-                                    font.pixelSize: Theme.body
-                                }
-                                Repeater {
-                                    model: dashboard.workThreadGroups()
-                                    delegate: ColumnLayout {
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        spacing: 4
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            Layout.leftMargin: 4
-                                            Layout.rightMargin: 4
-                                            Label { Layout.fillWidth: true; text: modelData.title; color: Theme.t2; font.pixelSize: Theme.small; font.weight: Font.Medium; elide: Text.ElideRight }
-                                            AppButton {
-                                                visible: modelData.threadId !== null
-                                                size: "xs"
-                                                variant: "ghost"
-                                                text: "Open chat"
-                                                onClicked: dashboard.appSession.openChat(modelData.threadId, "")
-                                            }
-                                        }
-                                        Repeater {
-                                            model: modelData.threads
-                                            delegate: ThreadRow {
-                                                required property var modelData
-                                                Layout.fillWidth: true
-                                                bench: dashboard
-                                                thread: modelData
-                                                reading: dashboard.selectedWorkThread === modelData.id
-                                                subs: T.subsOf(dashboard.workThreads.threads, modelData.id)
-                                                partOf: T.titleOf(dashboard.workThreads.threads, modelData.parent) ?? ""
-                                                onOpened: dashboard.openWorkThread(modelData.id)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Rectangle {
-                                id: workThreadPanel
-                                property var summary: dashboard.workThreadDetail === null ? null : dashboard.workThreadDetail.summary
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                Layout.preferredWidth: (workbenchPart.width - 44) * 2 / 3
-                                radius: Theme.radius(8)
-                                color: Theme.panel
-                                border.color: Theme.l2
-                                ColumnLayout {
-                                    id: threadPanelColumn
-                                    anchors.fill: parent
-                                    spacing: 0
-                                    visible: workThreadPanel.summary !== null
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.leftMargin: 12
-                                        Layout.rightMargin: 12
-                                        Layout.topMargin: 8
-                                        Layout.bottomMargin: 8
-                                        spacing: 8
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 4
-                                            Item { Layout.fillWidth: true }
-                                            AppButton {
-                                                visible: workThreadPanel.summary !== null && workThreadPanel.summary.owner !== null
-                                                size: "sm"
-                                                variant: "ghost"
-                                                text: "Open its chat"
-                                                onClicked: dashboard.appSession.openChat(workThreadPanel.summary.owner, "")
-                                            }
-                                            AppButton {
-                                                visible: workThreadPanel.summary !== null
-                                                size: "sm"
-                                                variant: "outline"
-                                                shape: workThreadPanel.summary !== null && workThreadPanel.summary.state === "open" ? "check" : "circle-dot"
-                                                text: workThreadPanel.summary !== null && workThreadPanel.summary.state === "open" ? "Close thread" : "Reopen"
-                                                onClicked: if (workThreadPanel.summary !== null) dashboard.edit("setState", { id: workThreadPanel.summary.id, state: workThreadPanel.summary.state === "open" ? "closed" : "open" })
-                                            }
-                                        }
-                                        Label {
-                                            Layout.fillWidth: true
-                                            text: workThreadPanel.summary === null ? "" : workThreadPanel.summary.title
-                                            color: Theme.t1
-                                            font.pixelSize: Theme.px(15)
-                                            font.weight: Font.DemiBold
-                                            wrapMode: Text.Wrap
-                                        }
-                                        Flow {
-                                            Layout.fillWidth: true
-                                            spacing: 8
-                                            Rectangle {
-                                                visible: workThreadPanel.summary !== null
-                                                implicitWidth: stateLabel.implicitWidth + 16
-                                                implicitHeight: stateLabel.implicitHeight + 6
-                                                radius: height / 2
-                                                color: workThreadPanel.summary !== null && workThreadPanel.summary.state === "open" ? Theme.faded(Theme.ok, 0.15) : Theme.l2
-                                                RowLayout {
-                                                    id: stateLabel
-                                                    anchors.centerIn: parent
-                                                    spacing: 4
-                                                    Icon { shape: workThreadPanel.summary !== null && workThreadPanel.summary.state === "open" ? "circle-dot" : "circle-check"; size: 12; color: workThreadPanel.summary !== null && workThreadPanel.summary.state === "open" ? Theme.ok : Theme.t2 }
-                                                    Label { text: workThreadPanel.summary === null ? "" : T.STATE_LABELS[workThreadPanel.summary.state]; color: workThreadPanel.summary !== null && workThreadPanel.summary.state === "open" ? Theme.ok : Theme.t2; font.pixelSize: Theme.small; font.weight: Font.Medium }
-                                                }
-                                            }
-                                            Label {
-                                                visible: workThreadPanel.summary !== null && T.waitsOnYou(workThreadPanel.summary)
-                                                text: "Waiting on you"
-                                                color: Theme.warn
-                                                font.pixelSize: Theme.small
-                                            }
-                                            AppButton {
-                                                visible: workThreadPanel.summary !== null
-                                                size: "xs"
-                                                variant: "ghost"
-                                                shape: dashboard.kindIcon(workThreadPanel.summary === null ? "" : workThreadPanel.summary.kind)
-                                                text: workThreadPanel.summary === null ? "" : T.kindLabel(workThreadPanel.summary.kind)
-                                                onClicked: threadKindMenu.open()
-                                                AppMenu {
-                                                    id: threadKindMenu
-                                                    Repeater {
-                                                        model: T.SORTED_KINDS
-                                                        delegate: AppMenuItem {
-                                                            required property var modelData
-                                                            text: T.kindLabel(modelData)
-                                                            shape: dashboard.kindIcon(modelData)
-                                                            checkable: true
-                                                            checked: workThreadPanel.summary !== null && workThreadPanel.summary.kind === modelData
-                                                            onTriggered: if (workThreadPanel.summary !== null) dashboard.edit("setKind", { id: workThreadPanel.summary.id, kind: modelData })
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            Label {
-                                                visible: workThreadPanel.summary !== null
-                                                text: workThreadPanel.summary === null ? "" : "opened " + T.whenText(workThreadPanel.summary.createdAt) + " by " + T.authorName(workThreadPanel.summary.createdBy, workThreadPanel.summary.owner)
-                                                color: Theme.t3
-                                                font.pixelSize: Theme.small
-                                            }
-                                            Repeater {
-                                                model: workThreadPanel.summary === null || workThreadPanel.summary.tags === undefined ? [] : workThreadPanel.summary.tags
-                                                delegate: Label {
-                                                    required property var modelData
-                                                    text: modelData
-                                                    color: Theme.t2
-                                                    font.pixelSize: Theme.small
-                                                    leftPadding: 8
-                                                    rightPadding: 8
-                                                    background: Rectangle { radius: Theme.radius(6); color: Theme.l1 }
-                                                }
-                                            }
-                                            AppButton {
-                                                visible: workThreadPanel.summary !== null && workThreadPanel.summary.kind !== "briefing"
-                                                size: "xs"
-                                                variant: "ghost"
-                                                text: dashboard.addingWorkThreadTag ? "Cancel tag" : "+ Tag"
-                                                onClicked: { dashboard.addingWorkThreadTag = !dashboard.addingWorkThreadTag; dashboard.workThreadTagDraft = "" }
-                                            }
-                                        }
-                                        RowLayout {
-                                            visible: dashboard.addingWorkThreadTag && workThreadPanel.summary !== null
-                                            Layout.fillWidth: true
-                                            AppField {
-                                                Layout.fillWidth: true
-                                                Layout.preferredHeight: 28
-                                                placeholderText: "Find or make a tag"
-                                                Accessible.name: "Tag"
-                                                text: dashboard.workThreadTagDraft
-                                                onTextChanged: dashboard.workThreadTagDraft = text
-                                            }
-                                            AppButton { size: "xs"; text: "Add tag"; onClicked: dashboard.saveWorkThreadTag() }
-                                        }
-                                    }
-                                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
-                                    Flickable {
-                                        id: threadTimeline
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        contentWidth: width
-                                        contentHeight: threadEntries.implicitHeight + 24
-                                        clip: true
-                                        boundsBehavior: Flickable.StopAtBounds
-                                        ScrollBar.vertical: AppScrollBar {}
-                                        ColumnLayout {
-                                            id: threadEntries
-                                            x: 12
-                                            y: 12
-                                            width: Math.max(0, threadTimeline.width - 24)
-                                            height: implicitHeight
-                                            spacing: 12
-                                            Repeater {
-                                                model: dashboard.workThreadDetail === null ? [] : dashboard.workThreadDetail.entries.filter((entry) => entry.type !== "answer" && entry.type !== "sent")
-                                                delegate: ColumnLayout {
-                                                    required property var modelData
-                                                    readonly property var eventWords: T.eventText(modelData)
-                                                    Layout.fillWidth: true
-                                                    spacing: 4
-                                                    Label {
-                                                        visible: eventWords !== null
-                                                        Layout.fillWidth: true
-                                                        text: eventWords === null ? "" : T.authorName(modelData.by, workThreadPanel.summary === null ? null : workThreadPanel.summary.owner) + " " + eventWords.text + " · " + T.sinceText(modelData.at, dashboard.now)
-                                                        color: Theme.t3
-                                                        font.pixelSize: Theme.small
-                                                        wrapMode: Text.Wrap
-                                                    }
-                                                    RowLayout {
-                                                        visible: (modelData.text !== undefined && modelData.text !== "") || modelData.type === "question"
-                                                        Layout.fillWidth: true
-                                                        spacing: 8
-                                                        Label { Layout.fillWidth: true; text: T.authorName(modelData.by, workThreadPanel.summary === null ? null : workThreadPanel.summary.owner); color: Theme.t1; font.pixelSize: Theme.small; font.weight: Font.Medium }
-                                                        Label { text: T.sinceText(modelData.at, dashboard.now); color: Theme.t3; font.pixelSize: Theme.small }
-                                                    }
-                                                    Rectangle {
-                                                        visible: (modelData.text !== undefined && modelData.text !== "") || modelData.type === "question"
-                                                        Layout.fillWidth: true
-                                                        radius: Theme.radius(8)
-                                                        color: Theme.raise
-                                                        border.color: Theme.l2
-                                                        implicitHeight: entryContent.implicitHeight + 16
-                                                        ColumnLayout {
-                                                            id: entryContent
-                                                            anchors.fill: parent
-                                                            anchors.margins: 8
-                                                            Label {
-                                                                visible: modelData.type === "question"
-                                                                Layout.fillWidth: true
-                                                                text: modelData.questions === undefined ? "" : modelData.questions.map((question) => question.question).join("\n")
-                                                                color: Theme.t1
-                                                                font.pixelSize: Theme.body
-                                                                wrapMode: Text.Wrap
-                                                            }
-                                                            MarkdownText {
-                                                                visible: modelData.text !== undefined && modelData.text !== ""
-                                                                Layout.fillWidth: true
-                                                                markdown: modelData.text || ""
-                                                                knownIds: dashboard.knownIds
-                                                                fontSize: Theme.body
-                                                                onOpenThread: (threadId) => dashboard.openWorkThread(threadId)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.leftMargin: 12
-                                        Layout.rightMargin: 12
-                                        Layout.bottomMargin: 12
-                                        spacing: 4
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            AppArea {
-                                                Layout.fillWidth: true
-                                                Layout.preferredHeight: 56
-                                                placeholderText: "Reply in the thread…"
-                                                Accessible.name: "Write in the thread"
-                                                text: dashboard.workThreadReply
-                                                wrapMode: TextEdit.Wrap
-                                                onTextChanged: dashboard.workThreadReply = text
-                                            }
-                                            AppButton {
-                                                variant: "default"
-                                                text: "Send"
-                                                enabled: dashboard.workThreadReply.trim() !== ""
-                                                onClicked: dashboard.sendWorkThreadReply()
-                                            }
-                                        }
-                                        Label { visible: dashboard.workThreadProblem !== ""; Layout.fillWidth: true; text: dashboard.workThreadProblem; color: Theme.bad; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-                                    }
-                                }
-                                Label {
-                                    anchors.centerIn: parent
-                                    visible: dashboard.workThreadDetail === null && dashboard.selectedWorkThread === ""
-                                    text: "Pick a thread to read it here."
-                                    color: Theme.t3
-                                    font.pixelSize: Theme.body
-                                }
-                                Label {
-                                    anchors.centerIn: parent
-                                    visible: dashboard.workThreadDetail === null && dashboard.selectedWorkThread !== "" && dashboard.workThreadProblem === ""
-                                    text: "Reading the thread…"
-                                    WaitProbe { name: "dashboard: a thread"; screen: "dashboard"; waiting: dashboard.workThreadDetail === null && dashboard.selectedWorkThread !== "" && dashboard.workThreadProblem === "" }
-                                    color: Theme.t3
-                                    font.pixelSize: Theme.body
-                                }
-                                Label {
-                                    anchors.centerIn: parent
-                                    visible: dashboard.workThreadDetail === null && dashboard.workThreadProblem !== ""
-                                    text: dashboard.workThreadProblem
-                                    color: Theme.bad
-                                    font.pixelSize: Theme.body
-                                    wrapMode: Text.Wrap
-                                }
-                                }
+                            Layout.preferredHeight: implicitHeight
+                            session: dashboard.appSession
+                            folder: dashboard.folder
+                            onSaid: (text) => dashboard.said(text)
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.l2 }
                         SectionTitle { title: "Questions"; hint: "Chats omp stopped to ask you something. Answered here, the chat goes on." }

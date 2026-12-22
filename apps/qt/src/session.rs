@@ -137,8 +137,10 @@ pub mod qobject {
         #[qproperty(QString, queue)]
         /// Workbench's list (`WorkThreadList` JSON), empty until read.
         #[qproperty(QString, threads)]
-        /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown.
+        /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown: the side
+        /// panel's, and the dashboard's, which shows one of its own beside it.
         #[qproperty(QString, thread)]
+        #[qproperty(QString, dashboard_thread, cxx_name = "dashboardThread")]
         /// Why Workbench's list could not be read, empty when it was.
         #[qproperty(QString, threads_problem, cxx_name = "threadsProblem")]
         /// The search by meaning for the chat list's words (JSON `{query, kind, matches | message}`, `kind` one of
@@ -1226,10 +1228,11 @@ pub mod qobject {
         #[cxx_name = "setPlanMode"]
         fn set_plan_mode(self: Pin<&mut Session>, enabled: bool);
 
-        /// Shows one Workbench thread (`thread` holds it once read, then keeps it current); an empty id shows none.
+        /// Shows one Workbench thread in the side panel, or on the dashboard (`thread` or `dashboardThread` holds it once
+        /// read, then keeps it current); an empty id shows none.
         #[qinvokable]
         #[cxx_name = "showThread"]
-        fn show_thread(self: Pin<&mut Session>, id: &QString);
+        fn show_thread(self: Pin<&mut Session>, dashboard: bool, id: &QString);
 
         /// The person's side of Workbench (`A0.threads`): `method` with `args` (JSON). The result comes back as
         /// `threadsAnswered` with `tag`, a refusal as `threadsFailed`; a thread it changed shows at once.
@@ -1814,12 +1817,26 @@ struct Shared {
     next_card: AtomicU64,
 }
 
-/// Workbench as the window shows it: the list, and the thread shown with its id.
+/// A thread open in Workbench: its id ("" for none), and the thread once read.
+#[derive(Default)]
+struct OpenThread {
+    id: String,
+    thread: Option<Value>,
+}
+
+/// Where a thread is open: the side panel, or the dashboard.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Panel,
+    Dashboard,
+}
+const PLACES: [Place; 2] = [Place::Panel, Place::Dashboard];
+
+/// Workbench as the window shows it: the list, and the thread open in each place.
 #[derive(Default)]
 struct WorkbenchData {
     list: Option<Value>,
-    shown_id: String,
-    shown: Option<Value>,
+    open: [OpenThread; PLACES.len()],
     /// Every thread is read, not the start list (`needAllThreads`).
     all: bool,
     /// Threads read ahead with their chat (`preload_threads`), by id, as kept current since.
@@ -2441,6 +2458,7 @@ pub struct SessionRust {
     plan: QString,
     threads: QString,
     thread: QString,
+    dashboard_thread: QString,
     threads_problem: QString,
     meaning: QString,
     reading_older: bool,
@@ -2602,7 +2620,7 @@ enum Change {
     ChatList { folder: String, sections: String, chats: Option<String> },
     /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
     Threads(String),
-    Thread(String),
+    Thread(Place, String),
     ThreadsProblem(String),
     /// A Workbench call's result or refusal, with its tag.
     ThreadsAnswered(String, String),
@@ -2700,7 +2718,8 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     }
                 }
                 Change::Threads(list) => session.as_mut().set_threads(QString::from(list.as_str())),
-                Change::Thread(shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
+                Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
+                Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
                 Change::ThreadsAnswered(tag, result) => {
                     session.as_mut().threads_answered(QString::from(tag.as_str()), QString::from(result.as_str()))
@@ -3301,7 +3320,8 @@ async fn unpaired(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u
             Change::ServerHome(String::new()),
             Change::FolderNotice(String::new()),
             Change::Threads(String::new()),
-            Change::Thread(String::new()),
+            Change::Thread(Place::Panel, String::new()),
+            Change::Thread(Place::Dashboard, String::new()),
         ],
     );
 }
@@ -4454,7 +4474,7 @@ impl qobject::Session {
         shared.folder.send_replace(String::new());
         self.as_mut().server_added();
         runtime().spawn(async move {
-            apply(&qt, &generation, mine, vec![Change::Folder(String::new()), Change::Threads(String::new()), Change::Thread(String::new())]);
+            apply(&qt, &generation, mine, vec![Change::Folder(String::new()), Change::Threads(String::new()), Change::Thread(Place::Panel, String::new()), Change::Thread(Place::Dashboard, String::new())]);
             keep_and_connect(qt, shared, chats, generation, mine, saved).await;
         });
     }
@@ -4593,7 +4613,7 @@ impl qobject::Session {
                     saved.origin = server.origin;
                 }
             }
-            apply(&qt, &generation, mine, vec![Change::Folder(String::new()), Change::Threads(String::new()), Change::Thread(String::new())]);
+            apply(&qt, &generation, mine, vec![Change::Folder(String::new()), Change::Threads(String::new()), Change::Thread(Place::Panel, String::new()), Change::Thread(Place::Dashboard, String::new())]);
             keep_and_connect(qt, shared, chats, generation, mine, saved).await;
         });
     }
@@ -4657,7 +4677,8 @@ impl qobject::Session {
                 Change::ServerHome(String::new()),
                 Change::FolderNotice(String::new()),
                 Change::Threads(String::new()),
-                Change::Thread(String::new()),
+                Change::Thread(Place::Panel, String::new()),
+            Change::Thread(Place::Dashboard, String::new()),
             ];
             if let Ok(Err(error)) = result {
                 changes.push(Change::Problem(error.to_string()));
@@ -7215,7 +7236,8 @@ impl qobject::Session {
         });
     }
 
-    pub fn show_thread(self: Pin<&mut Self>, id: &QString) {
+    pub fn show_thread(self: Pin<&mut Self>, dashboard: bool, id: &QString) {
+        let place = if dashboard { Place::Dashboard } else { Place::Panel };
         let id = id.to_string();
         let shared = Arc::clone(&self.rust().shared);
         let connection = shared.connection();
@@ -7228,16 +7250,15 @@ impl qobject::Session {
             }
             let kept = workbench.kept.get(&id).cloned();
             let fresh = kept.is_some() && workbench.fresh.contains(&id);
-            workbench.shown_id = id.clone();
-            workbench.shown = kept;
+            workbench.open[place as usize] = OpenThread { id: id.clone(), thread: kept };
             fresh
         };
         let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
         let mine = generation.load(Ordering::SeqCst);
-        apply(&qt, &generation, mine, vec![Change::Thread(thread_shown(&shared))]);
+        apply(&qt, &generation, mine, vec![Change::Thread(place, thread_shown(&shared, place))]);
         let Some(connection) = connection else { return };
         if !id.is_empty() && !fresh && !outbox::is_stand_in(&id) {
-            runtime().spawn(async move { read_shown(&qt, &shared, &generation, mine, &connection).await });
+            runtime().spawn(async move { read_shown(&qt, &shared, &generation, mine, &connection, place).await });
         }
     }
 
@@ -7660,28 +7681,30 @@ impl qobject::Session {
         let shared = Arc::clone(&self.rust().shared);
         let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
         let mine = generation.load(Ordering::SeqCst);
+        let Ok(args) = serde_json::from_str::<Value>(&args.to_string()) else {
+            return apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, "The request was not JSON.".into())]);
+        };
         // A picture sent from here shows from here, on its way and after.
         if method == "image" {
-            let name = serde_json::from_str::<Value>(&args.to_string()).ok().and_then(|args| args["name"].as_str().map(str::to_owned));
-            let shown = serde_json::from_str::<Value>(&thread_shown(&shared)).unwrap_or_default();
-            let own = name.and_then(|name| shared.outbox.lock().unwrap().picture(&shown, &name));
+            let name = args["name"].as_str().unwrap_or_default();
+            let own = PLACES.iter().find_map(|&place| {
+                let shown = serde_json::from_str::<Value>(&thread_shown(&shared, place)).ok()?;
+                shared.outbox.lock().unwrap().picture(&shown, name)
+            });
             if let Some(picture) = own {
                 return apply(&qt, &generation, mine, vec![Change::ThreadsAnswered(tag, picture.to_string())]);
             }
         }
-        let Ok(args) = serde_json::from_str::<Value>(&args.to_string()) else {
-            return apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, "The request was not JSON.".into())]);
-        };
-        let Some(connection) = shared.connection() else {
-            return apply(&qt, &generation, mine, vec![Change::ThreadsFailed(tag, "Not connected to the server.".into())]);
-        };
         runtime().spawn(async move {
             // A post (a thread opened, a message or an answer in one) goes until the server has it, and is timed; the rest
-            // are asked once, as before.
+            // wait for a link and go again when that is lost, as far as they may (`ask`).
             let answered = if matches!(method.as_str(), "open" | "message" | "answer") {
                 post_once(&shared, &method, args, None).await
             } else {
-                connection.call(threads::PORT, &method, args).await.map(|result| (result, Arc::clone(&connection))).map_err(|error| error.to_string())
+                match ask(&shared, threads::PORT, &method, args).await {
+                    Ok(result) => shared.connection().map(|connection| (result, connection)).ok_or_else(|| "Not connected to the server.".to_owned()),
+                    Err(error) => Err(error.to_string()),
+                }
             };
             match answered {
                 Ok((result, connection)) => {
@@ -8795,7 +8818,9 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
         });
     }
     read_list(&qt, &shared, &generation, mine, &connection).await;
-    read_shown(&qt, &shared, &generation, mine, &connection).await;
+    for place in PLACES {
+        read_shown(&qt, &shared, &generation, mine, &connection, place).await;
+    }
     while let Some(event) = events.recv().await {
         if generation.load(Ordering::SeqCst) != mine {
             break;
@@ -8816,17 +8841,17 @@ fn list_shown(shared: &Shared) -> String {
     }
 }
 
-/// The thread shown, with the messages on their way into it; empty for none.
-fn thread_shown(shared: &Shared) -> String {
+/// The thread open in `place`, with the messages on their way into it; empty for none.
+fn thread_shown(shared: &Shared, place: Place) -> String {
     let workbench = shared.workbench.lock().unwrap();
     let outbox = shared.outbox.lock().unwrap();
-    let shown = outbox.with_messages(&workbench.shown_id, workbench.shown.as_ref());
-    shown.map(|thread| thread.to_string()).unwrap_or_default()
+    let open = &workbench.open[place as usize];
+    outbox.with_messages(&open.id, open.thread.as_ref()).map(|thread| thread.to_string()).unwrap_or_default()
 }
 
 /// Shows what is on its way to Workbench, or no longer is.
 fn show_posts(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) {
-    let mut changes = vec![Change::Thread(thread_shown(shared))];
+    let mut changes: Vec<Change> = PLACES.iter().map(|&place| Change::Thread(place, thread_shown(shared, place))).collect();
     // Before the list is read once there is nothing to add to: it says that it is loading.
     let list = list_shown(shared);
     if !list.is_empty() {
@@ -8886,9 +8911,8 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
             // The thread opened under its stand-in goes on as it was, and one not opened yet opens with no read.
             let read = Outbox::opened(&post, &summary);
             workbench.kept.entry(thread.clone()).or_insert(read.clone());
-            if workbench.shown_id == post.id {
-                workbench.shown_id.clone_from(&thread);
-                workbench.shown = Some(read);
+            for open in workbench.open.iter_mut().filter(|open| open.id == post.id) {
+                *open = OpenThread { id: thread.clone(), thread: Some(read.clone()) };
             }
         }
         let change = json!({ "id": summary["id"], "at": summary["updatedAt"], "summary": summary });
@@ -8918,25 +8942,30 @@ async fn take_change(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
         Some(_) => apply(qt, generation, mine, vec![Change::Threads(list_shown(shared))]),
         None => read_list(qt, shared, generation, mine, connection).await,
     }
-    let shown = {
-        let mut workbench = shared.workbench.lock().unwrap();
-        if workbench.shown_id.is_empty() || change["id"].as_str() != Some(workbench.shown_id.as_str()) {
-            return;
-        }
-        // Read ahead and current, the change is in the kept thread already.
-        let next = if workbench.fresh.contains(&workbench.shown_id) {
-            workbench.kept.get(&workbench.shown_id).cloned()
-        } else {
-            threads::after_change(workbench.shown.as_ref(), change)
+    for place in PLACES {
+        let placed = {
+            let mut workbench = shared.workbench.lock().unwrap();
+            let open = &workbench.open[place as usize];
+            if open.id.is_empty() || change["id"].as_str() != Some(open.id.as_str()) {
+                continue;
+            }
+            // Read ahead and current, the change is in the kept thread already.
+            let next = if workbench.fresh.contains(&open.id) {
+                workbench.kept.get(&open.id).cloned()
+            } else {
+                threads::after_change(open.thread.as_ref(), change)
+            };
+            let placed = next.is_some();
+            if placed {
+                workbench.open[place as usize].thread = next;
+            }
+            placed
         };
-        if let Some(next) = &next {
-            workbench.shown = Some(next.clone());
+        if placed {
+            apply(qt, generation, mine, vec![Change::Thread(place, thread_shown(shared, place))]);
+        } else {
+            read_shown(qt, shared, generation, mine, connection, place).await;
         }
-        next
-    };
-    match shown {
-        Some(_) => apply(qt, generation, mine, vec![Change::Thread(thread_shown(shared))]),
-        None => read_shown(qt, shared, generation, mine, connection).await,
     }
 }
 
@@ -8959,20 +8988,20 @@ async fn read_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: 
     }
 }
 
-/// Reads the thread shown, if any; a thread no longer shown when the read comes back is dropped.
-async fn read_shown(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection) {
-    let id = shared.workbench.lock().unwrap().shown_id.clone();
+/// Reads the thread open in `place`, if any; one no longer open there when the read comes back is dropped.
+async fn read_shown(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, place: Place) {
+    let id = shared.workbench.lock().unwrap().open[place as usize].id.clone();
     if id.is_empty() {
         return;
     }
     let Ok(thread) = threads::read(connection, &id).await else { return };
     let mut workbench = shared.workbench.lock().unwrap();
-    if workbench.shown_id != id {
+    if workbench.open[place as usize].id != id {
         return;
     }
-    workbench.shown = Some(thread);
+    workbench.open[place as usize].thread = Some(thread);
     drop(workbench);
-    apply(qt, generation, mine, vec![Change::Thread(thread_shown(shared))]);
+    apply(qt, generation, mine, vec![Change::Thread(place, thread_shown(shared, place))]);
 }
 
 /// Keeps the open chat's model line once its model and thinking level are both in (`kept::MODEL_LINES`).

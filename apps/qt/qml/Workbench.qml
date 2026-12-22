@@ -21,32 +21,38 @@ FocusScope {
 
     /** The chat you are in: the Workbench is its. */
     readonly property string here: session.chatId
-    readonly property var list: {
-        try {
-            return session.threads === "" ? null : JSON.parse(session.threads)
-        } catch (error) {
-            return null
+    Bench {
+        id: shared
+        session: wb.session
+        here: wb.here
+        folder: wb.folder
+        onOpenThread: (id) => wb.openThread(id)
+        onBack: wb.back()
+        onSaid: (text) => wb.said(text)
+        /** The server has a post: the thread that was open under its stand-in goes on as the server's. */
+        onPosted: (id, thread, ms) => {
+            if (wb.view.kind === "thread" && wb.view.id === id) {
+                wb.setView({ kind: "thread", id: thread })
+            } else if (id === wb.justSent && ms <= 1500 && wb.view.kind === "list" && compose.text === "") {
+                // Not over the next message being typed: its last letters would land in the thread that opens.
+                wb.opened(thread)
+            }
+            if (id === wb.justSent) wb.justSent = ""
         }
     }
-    readonly property var all: list ? list.threads : []
-    /** Every thread's id, for linking ids written in texts (`T.linkThreadIds`). */
-    readonly property string threadIds: T.threadIds(session.threads)
-    readonly property var knownIds: T.knownIds(threadIds)
+    Connections {
+        target: Boxes
+        function onCameBack(from, text, problem) {
+            if (from.startsWith("reply:")) return
+            if (from === "compose:" + wb.here) compose.show(text)
+            wb.messageProblem = problem
+        }
+    }
+    readonly property var list: shared.list
+    readonly property var all: shared.all
+    readonly property var knownIds: shared.knownIds
     readonly property var own: all.filter((thread) => thread.owner === here)
-    readonly property var shown: {
-        try {
-            return session.thread === "" ? null : JSON.parse(session.thread)
-        } catch (error) {
-            return null
-        }
-    }
-    readonly property var chatAsks: {
-        try {
-            return JSON.parse(session.asks || "[]")
-        } catch (error) {
-            return []
-        }
-    }
+    readonly property var chatAsks: shared.chatAsks
     /** What of this chat waits on you (Workbench's button counts it), and its threads with news. */
     readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, chatAsks.length, all)
     readonly property int newCount: T.newIn(here === "" ? null : here, all)
@@ -54,61 +60,31 @@ FocusScope {
     // Where you are in each chat's Workbench, kept while the app runs.
     property var places: ({})
     property var view: ({ kind: "list" })
-    property string justOpened: ""
     property string filter: "Open"
     property string searchText: ""
     readonly property var query: T.parseQuery(searchText)
     readonly property bool searching: !T.emptyQuery(query)
-    property var found: null
-    property string foundFor: ""
-    readonly property var shownThreads: {
-        const matches = own.filter((thread) => T.matchesQuery(thread, query, foundFor === query.words ? found : null))
-        return T.nested(T.filtered(matches, filter))
-    }
-    readonly property var tabThreads: own.filter((thread) => T.matchesQuery(thread, query, foundFor === query.words ? found : null))
+    readonly property var tabThreads: own.filter((thread) => T.matchesQuery(thread, query, shared.foundIn(query.words)))
+    readonly property var shownThreads: T.nested(T.filtered(tabThreads, filter))
     // The app starts with open threads and recent closed ones: the Closed tab or a search reads every thread, once.
     onFilterChanged: if (filter === "Closed") session.needAllThreads()
     onSearchingChanged: if (searching) session.needAllThreads()
+    onQueryChanged: shared.search(query.words)
 
-    // What a send is doing, and what the server refused, in each place.
-    property string rowProblem: ""
     property string messageProblem: ""
     property bool newBusy: false
     property string newProblem: ""
-    property bool threadBusy: false
-    property string threadProblem: ""
-    property string askBusy: ""
-    property var askProblems: ({})
-    // The boxes' texts and a card's answers, by key, until sent; written down a moment after they change.
-    property var kept: JSON.parse(session.keptBoxes())
-    property var unwritten: ({})
-    Timer { id: writeBoxes; interval: 400; onTriggered: wb.writeKept() }
-    Component.onDestruction: writeKept()
-    function writeKept() {
-        const keys = Object.keys(unwritten)
-        unwritten = ({})
-        for (const key of keys) session.keepBox(key, kept[key] === undefined ? "" : JSON.stringify(kept[key]))
-    }
-    // The time, again each minute: rows that say how long ago something moved stay right.
-    property double now: Date.now()
-
-    /** What you wrote in a thread went: its box keeps what was typed meanwhile. */
-    signal replied(string id, string sent)
-
-    Timer { interval: 60000; running: true; repeat: true; onTriggered: wb.now = Date.now() }
-    onListChanged: now = Date.now()
 
     onHereChanged: {
         setShown(places[here] ?? { kind: "list" })
-        compose.show(keptValue("compose:" + here) ?? "")
-        rowProblem = ""
+        compose.show(shared.keptValue("compose:" + here) ?? "")
+        shared.rowProblem = ""
     }
 
     // —— Places ——
     function setShown(next) {
         view = next
-        session.showThread(next.kind === "thread" ? next.id : "")
-        threadProblem = ""
+        shared.show(next.kind === "thread" ? next.id : "")
     }
     function setView(next) {
         if (here !== "") {
@@ -116,23 +92,17 @@ FocusScope {
             places2[here] = next
             places = places2
         }
-        justOpened = ""
         setShown(next)
     }
     function openThread(id) { setView({ kind: "thread", id: id }) }
     function back() { setView({ kind: "list" }); listFocus.forceActiveFocus() }
-    // Workbench's keys (`wbkeys.mjs`, the web's): whether the keys are in a text field, which takes the letters.
-    function typing() {
-        const focused = wb.Window.activeFocusItem
-        return focused !== null && focused.cursorPosition !== undefined
-    }
     // The keys on the list's first thread, else its search (Alt+W, as the web's).
     function focusList() {
         if (here === "" || view.kind !== "list") return
         if (shownThreads.length > 0) {
             threadList.currentIndex = 0
             threadList.forceActiveFocus()
-        } else searchField.forceActiveFocus()
+        } else searchField.focusText()
     }
     // Up and Down (J and K): the keys to the next or previous thread, the first or last when none had them.
     function moveThrough(step) {
@@ -145,119 +115,9 @@ FocusScope {
     }
     function opened(id) {
         setView({ kind: "thread", id: id })
-        justOpened = id
         threadView.focusReply()
     }
 
-    // —— Kept texts ——
-    function keptValue(key) { return kept[key] }
-    function keep(key, value) {
-        if (kept[key] === value) return
-        const next = Object.assign({}, kept)
-        if (value === "" || value === undefined) delete next[key]
-        else next[key] = value
-        kept = next
-        unwritten[key] = true
-        writeBoxes.restart()
-    }
-
-    // —— Calls to the server: each with what to do on its answer and on a refusal ——
-    property int callCount: 0
-    property var pending: ({})
-    function call(method, args, done, failed) { calls([{ method: method, args: args }], done, failed) }
-    function calls(list, done, failed) {
-        callCount += 1
-        const tag = "wb" + callCount
-        pending[tag] = { list: list, at: 0, done: done, failed: failed, last: null }
-        step(tag)
-    }
-    function step(tag) {
-        const job = pending[tag]
-        if (job.at >= job.list.length) {
-            delete pending[tag]
-            if (job.done) job.done(job.last)
-            return
-        }
-        const one = job.list[job.at]
-        session.threadsCall(tag, one.method, JSON.stringify(one.args))
-    }
-    Connections {
-        target: wb.session
-        function onThreadsAnswered(tag, result) {
-            const job = wb.pending[tag]
-            if (job === undefined) return
-            job.at += 1
-            try {
-                job.last = JSON.parse(result)
-            } catch (error) {
-                job.last = null
-            }
-            wb.step(tag)
-        }
-        /** The server has a post: the thread that was open under its stand-in goes on as the server's. */
-        function onPosted(id, thread, ms) {
-            if (wb.view.kind === "thread" && wb.view.id === id) {
-                const written = wb.keptValue("reply:" + id)
-                if (written !== undefined) {
-                    wb.keep("reply:" + thread, written)
-                    wb.keep("reply:" + id, undefined)
-                }
-                wb.setView({ kind: "thread", id: thread })
-            } else if (id === wb.justSent && ms <= 1500 && wb.view.kind === "list" && compose.text === "") {
-                // Not over the next message being typed: its last letters would land in the thread that opens.
-                wb.opened(thread)
-            }
-            if (id === wb.justSent) wb.justSent = ""
-        }
-        /** One that did not go: its words are back in the box they came from, in front of what it holds now. */
-        function onPostFailed(from, words, why) {
-            const held = wb.keptValue(from) ?? ""
-            const text = held.trim() === "" ? words : words + "\n\n" + held
-            wb.keep(from, text)
-            if (from === "compose:" + wb.here) compose.show(text)
-            const problem = "Not sent: " + why.replace(/\.$/, "") + ". Your words are back in the box."
-            if (from.startsWith("reply:")) {
-                threadView.takeBack(from, text)
-                wb.threadProblem = problem
-            } else wb.messageProblem = problem
-        }
-        function onThreadsFailed(tag, words) {
-            const job = wb.pending[tag]
-            if (job === undefined) return
-            delete wb.pending[tag]
-            if (job.failed) job.failed(words)
-        }
-    }
-
-    /** A row's pin, rename, kind or close: a refusal is said above the list until the next one. */
-    function edit(method, args) {
-        rowProblem = ""
-        call(method, args, null, (words) => { wb.rowProblem = words })
-    }
-    /** The shown thread's state, title, kind or tags. */
-    function threadEdit(method, args) {
-        threadBusy = true
-        threadProblem = ""
-        call(method, args, () => { wb.threadBusy = false }, (words) => { wb.threadBusy = false; wb.threadProblem = words })
-    }
-    function reply(id, text, typed, images) {
-        threadProblem = ""
-        const args = images !== undefined && images.length > 0 ? { id: id, text: text, images: images } : { id: id, text: text }
-        session.post("message", JSON.stringify(args))
-        replied(id, typed)
-    }
-    function sendAnswers(ask, keptKey, list) {
-        askBusy = ask
-        const problems = Object.assign({}, askProblems)
-        delete problems[ask]
-        askProblems = problems
-        calls(list, () => { wb.askBusy = ""; wb.keep(keptKey, undefined) }, (words) => {
-            wb.askBusy = ""
-            const next = Object.assign({}, wb.askProblems)
-            next[ask] = words
-            wb.askProblems = next
-        })
-    }
     /** The thread just sent from the box, by the id it shows under: it opens by itself only when the server had it soon. */
     property string justSent: ""
     function openFromBox(text, images, typed) {
@@ -274,64 +134,22 @@ FocusScope {
         compose.clearSent(typed)
     }
     function openFromForm() {
-        const form = keptValue("new:" + here) ?? { title: "", kind: "new", text: "" }
+        const form = shared.keptValue("new:" + here) ?? { title: "", kind: "new", text: "" }
         if (form.title.trim() === "" || newBusy) return
         newBusy = true
         newProblem = ""
         const chat = here
-        call("open", { title: form.title.trim(), kind: form.kind, text: form.text.trim(), to: { kind: "chat", threadId: chat } },
+        shared.call("open", { title: form.title.trim(), kind: form.kind, text: form.text.trim(), to: { kind: "chat", threadId: chat } },
              (thread) => {
                  wb.newBusy = false
-                 wb.keep("new:" + chat, undefined)
+                 shared.keep("new:" + chat, undefined)
                  wb.opened(thread.id)
              },
              (words) => { wb.newBusy = false; wb.newProblem = words })
     }
     function changeForm(fields) {
-        const form = keptValue("new:" + here) ?? { title: "", kind: "new", text: "" }
-        keep("new:" + here, Object.assign({}, form, fields))
-    }
-
-    // The words search every entry on the server, a moment after the typing stops.
-    Timer {
-        id: searchTimer
-        interval: 200
-        onTriggered: {
-            const words = wb.query.words
-            if (words === "") return
-            wb.call("search", { query: words }, (result) => {
-                if (wb.query.words !== words) return
-                wb.found = new Set(result.ids)
-                wb.foundFor = words
-            }, null)
-        }
-    }
-    onQueryChanged: if (query.words !== foundFor) searchTimer.restart()
-
-    // Each kind's icon and each event's, the web's (`KIND_ICONS` and the timeline's in `WorkbenchPanel.tsx`): `Icon.qml`
-    // names; none for one the web does not know either.
-    function kindIcon(kind) {
-        return ({ "new": "circle-dashed", bug: "bug", feature: "sparkles", task: "list-checks",
-                  question: "message-circle-question-mark", briefing: "newspaper" })[kind] ?? ""
-    }
-    function eventIcon(icon) {
-        return ({ open: "circle-dot", closed: "circle-check", steps: "list-checks", link: "chevron-right", tag: "tag",
-                  title: "pencil" })[icon] ?? ""
-    }
-
-    /** What stops the chat until you answer, as above its message box and answered in either place. */
-    property Component stopsComponent: Component {
-        ColumnLayout {
-            spacing: 6
-            Label { text: "The chat waits for you"; color: Theme.warn; font.pixelSize: Theme.px(11); font.weight: Font.Medium }
-            AskCard {
-                Layout.fillWidth: true
-                request: wb.chatAsks.length > 0 ? wb.chatAsks[0] : ({ id: "", method: "", params: {}, title: "" })
-                waiting: Math.max(0, wb.chatAsks.length - 1)
-                maxHeight: 420
-                onAnswered: (answer) => wb.session.answer(request.id, JSON.stringify(answer))
-            }
-        }
+        const form = shared.keptValue("new:" + here) ?? { title: "", kind: "new", text: "" }
+        shared.keep("new:" + here, Object.assign({}, form, fields))
     }
 
     StackLayout {
@@ -354,12 +172,12 @@ FocusScope {
             id: listFocus
             // / searches, Alt+N opens a new thread, Up and Down (J, K) move through the threads; Enter opens one.
             Keys.onPressed: (event) => {
-                const action = WbKeys.listAction(WbKeys.pressOf(event.key, event.text, event.modifiers, wb.typing(),
-                                                                searchField.activeFocus))
+                const action = WbKeys.listAction(WbKeys.pressOf(event.key, event.text, event.modifiers, shared.typing(),
+                                                                searchField.typing))
                 if (action === null) return
                 event.accepted = true
                 if (action === "new") wb.setView({ kind: "new" })
-                else if (action === "search") searchField.forceActiveFocus()
+                else if (action === "search") searchField.focusText()
                 else wb.moveThrough(action === "next" ? 1 : -1)
             }
             // Alt+N as a shortcut of the window while the keys are in the list: in its search or its box, a key handler
@@ -398,103 +216,15 @@ FocusScope {
                         onClicked: wb.setView({ kind: "new" })
                     }
                 }
-                // The search: words, and filters typed among them (the Filter menu writes the same words).
-                RowLayout {
+                ThreadSearch {
+                    id: searchField
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
                     Layout.bottomMargin: 6
-                    spacing: 4
-                    TextField {
-                        id: searchField
-                        Layout.fillWidth: true
-                        implicitHeight: 32
-                        text: wb.searchText
-                        placeholderText: "Search, or kind:bug tag:ios"
-                        Accessible.name: "Search threads"
-                        color: Theme.t1
-                        placeholderTextColor: Theme.t3
-                        selectionColor: Theme.accentFill
-                        font.pixelSize: Theme.px(13)
-                        leftPadding: 28
-                        rightPadding: 28
-                        background: Rectangle { implicitHeight: 32; radius: Theme.radius(6); color: "transparent"; border.color: searchField.activeFocus ? Theme.accent : Theme.l3 }
-                        Icon {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
-                            shape: "search"
-                            size: 14
-                            color: Theme.t3
-                        }
-                        onTextEdited: wb.searchText = text
-                        Keys.onEscapePressed: (event) => {
-                            if (text === "") { event.accepted = false; return }
-                            event.accepted = true
-                            wb.searchText = ""
-                        }
-                        ToolButton {
-                            id: clearSearch
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: wb.searchText !== ""
-                            implicitWidth: 22
-                            implicitHeight: 22
-                            Accessible.name: "Clear the search"
-                            onClicked: wb.searchText = ""
-                            background: Rectangle { radius: Theme.radius(5); color: clearSearch.hovered ? Theme.l1 : "transparent" }
-                            contentItem: Item {
-                                Icon { anchors.centerIn: parent; shape: "x"; size: 14; color: clearSearch.hovered ? Theme.t1 : Theme.t3 }
-                            }
-                        }
-                    }
-                    PanelButton {
-                        shape: "list-filter"
-                        tip: "Filter"
-                        outlined: true
-                        implicitWidth: 32
-                        implicitHeight: 32
-                        onClicked: filterMenu.popup()
-                        AppMenu {
-                            id: filterMenu
-                            AppMenuItem {
-                                text: "Waiting on me"
-                                checkable: true
-                                checked: T.hasFilter(wb.searchText, "is:waiting")
-                                onTriggered: wb.searchText = T.toggleFilter(wb.searchText, "is:waiting")
-                            }
-                            AppMenuLine {}
-                            AppMenuTitle { text: "Kind" }
-                            Repeater {
-                                model: [["bug", "Bug"], ["feature", "Feature"], ["task", "Task"], ["question", "Question"], ["new", "New (not sorted)"]]
-                                AppMenuItem {
-                                    required property var modelData
-                                    text: modelData[1]
-                                    checkable: true
-                                    checked: T.hasFilter(wb.searchText, "kind:" + modelData[0])
-                                    onTriggered: wb.searchText = T.toggleFilter(wb.searchText, "kind:" + modelData[0])
-                                }
-                            }
-                            AppMenuLine {}
-                            AppMenuTitle { text: "Tags" }
-                            AppMenuTitle {
-                                text: "No tags yet: add one in a thread."
-                                font.weight: Font.Normal
-                                visible: T.tagsInUse(wb.own).length === 0
-                                height: visible ? implicitHeight : 0
-                            }
-                            Repeater {
-                                model: T.tagsInUse(wb.own)
-                                AppMenuItem {
-                                    required property string modelData
-                                    text: "#" + modelData
-                                    checkable: true
-                                    checked: T.hasFilter(wb.searchText, "tag:" + modelData)
-                                    onTriggered: wb.searchText = T.toggleFilter(wb.searchText, "tag:" + modelData)
-                                }
-                            }
-                        }
-                    }
+                    text: wb.searchText
+                    threads: wb.own
+                    onEdited: (text) => wb.searchText = text
                 }
                 ListView {
                     id: threadList
@@ -526,13 +256,13 @@ FocusScope {
                             Layout.bottomMargin: 6
                             active: wb.filter === "Open" && !wb.searching && wb.chatAsks.length > 0
                             visible: active
-                            sourceComponent: wb.stopsComponent
+                            sourceComponent: shared.stopsComponent
                         }
                         Label {
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
-                            visible: wb.rowProblem !== ""
-                            text: wb.rowProblem
+                            visible: shared.rowProblem !== ""
+                            text: shared.rowProblem
                             color: Theme.bad
                             font.pixelSize: Theme.px(11)
                             wrapMode: Text.Wrap
@@ -553,7 +283,7 @@ FocusScope {
                         required property var modelData
                         x: modelData.under ? 24 : 8
                         width: threadList.width - (modelData.under ? 32 : 16)
-                        bench: wb
+                        bench: shared
                         keyed: ListView.isCurrentItem && threadList.activeFocus
                         thread: modelData.thread
                         under: modelData.under
@@ -573,7 +303,7 @@ FocusScope {
                     hint: "Opens a thread"
                     sendLabel: "Open a thread for it"
                     problem: wb.messageProblem
-                    onWholeChanged: if (wb.here !== "") wb.keep("compose:" + wb.here, whole)
+                    onWholeChanged: if (wb.here !== "") shared.keep("compose:" + wb.here, whole)
                     onGoing: (text, images, typed) => wb.openFromBox(text, images, typed)
                 }
             }
@@ -582,14 +312,14 @@ FocusScope {
         // —— A thread ——
         ThreadView {
             id: threadView
-            bench: wb
+            bench: shared
             threadId: wb.view.kind === "thread" ? wb.view.id : ""
         }
 
         // —— New thread ——
         FocusScope {
             id: newForm
-            readonly property var form: wb.keptValue("new:" + wb.here) ?? { title: "", kind: "new", text: "" }
+            readonly property var form: shared.keptValue("new:" + wb.here) ?? { title: "", kind: "new", text: "" }
             Keys.onEscapePressed: wb.back()
             Keys.onPressed: (event) => {
                 if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
@@ -640,7 +370,7 @@ FocusScope {
                                 spacing: 6
                                 Icon {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    shape: wb.kindIcon(kindChip.modelData.kind)
+                                    shape: shared.kindIcon(kindChip.modelData.kind)
                                     size: 14
                                     color: kindChip.on ? Theme.t1 : Theme.t2
                                 }

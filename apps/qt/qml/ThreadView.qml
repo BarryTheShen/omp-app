@@ -15,6 +15,8 @@ FocusScope {
     id: view
     required property var bench
     required property string threadId
+    /** The list stands beside it (the dashboard): there is nowhere to go back to. */
+    property bool listBeside: false
 
     readonly property var read: {
         const shown = bench.shown
@@ -59,8 +61,15 @@ FocusScope {
     }
 
     function focusReply() { reply.focusText() }
-    /** A message that did not go is back in its box, `key`'s, which is this one while its thread shows. */
-    function takeBack(key, text) { if (key === replyKey) reply.show(text) }
+    // A message that did not go is back in its box: this one's while its thread shows.
+    Connections {
+        target: Boxes
+        function onCameBack(from, text, problem) {
+            if (from !== view.replyKey) return
+            reply.show(text)
+            view.bench.threadProblem = problem
+        }
+    }
     /** The thread is on its way to the server: it has nothing to rename, close or tag yet. */
     readonly property bool sending: summary !== null && summary.sending === true
     // Shown, read: what was new is not any more, on every device; a window in the background marks it once looked at.
@@ -189,7 +198,7 @@ FocusScope {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                PanelButton { shape: "arrow-left"; text: "Threads"; tip: "Threads"; onClicked: view.bench.back() }
+                PanelButton { visible: !view.listBeside; shape: "arrow-left"; text: "Threads"; tip: "Threads"; onClicked: view.bench.back() }
                 Item { Layout.fillWidth: true }
                 PanelButton {
                     visible: view.summary !== null && view.summary.owner !== null && view.summary.owner !== view.bench.here

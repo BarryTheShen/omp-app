@@ -1,0 +1,218 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "threads.mjs" as T
+
+// Every chat's Workbench on the dashboard, as the web's (`DashboardWorkbench.tsx`): on the left the threads of every
+// chat, under each chat's name, with the side panel's tabs and search and a chat to narrow it to; on the right the
+// thread picked, the side panel's own (`ThreadView`): its questions are answered and written in here as there. A wide
+// page never leaves its right half empty: without a pick it shows the list's first thread. A narrow one shows one at a
+// time: the list, then the thread with Threads to go back.
+Item {
+    id: every
+    required property var session
+    property string folder: ""
+    signal said(string text)
+
+    property string filter: "Open"
+    /** The chat it is narrowed to; "" for every chat. */
+    property string chat: ""
+    property string searchText: ""
+    property string picked: ""
+    readonly property var query: T.parseQuery(searchText)
+    readonly property bool searching: !T.emptyQuery(query)
+    readonly property bool wide: width >= Theme.px(896)
+    readonly property bool shownPicked: picked !== "" && shared.all.some((thread) => thread.id === picked)
+    readonly property string reading: shownPicked ? picked : wide ? firstThread : ""
+
+    /** Shows a thread, asked from elsewhere on the page (a briefing's link) or in a thread's text. */
+    function pick(id) { picked = id }
+
+    Bench {
+        id: shared
+        session: every.session
+        dashboard: true
+        folder: every.folder
+        onOpenThread: (id) => every.pick(id)
+        onBack: every.picked = ""
+        onSaid: (text) => every.said(text)
+        onPosted: (id, thread, ms) => { if (every.picked === id) every.pick(thread) }
+    }
+    onQueryChanged: shared.search(query.words)
+    onReadingChanged: shared.show(reading)
+    // Every chat's threads, closed ones too: the app's start list holds only open and recent closed ones.
+    Component.onCompleted: {
+        session.needAllThreads()
+        shared.show(reading)
+    }
+    Component.onDestruction: if (session) session.showThread(true, "")
+
+    readonly property var list: shared.list
+    readonly property var knownIds: shared.knownIds
+    readonly property var chats: shared.list !== null && shared.list.chats !== undefined ? shared.list.chats : []
+    function nameOf(owner) {
+        if (owner === null) return "No chat"
+        const one = chats.find((each) => each.threadId === owner)
+        return one === undefined || !one.title ? "A chat" : one.title
+    }
+    readonly property var owners: Array.from(new Set(shared.all.filter((thread) => thread.owner !== null).map((thread) => thread.owner)))
+    readonly property var ofChat: shared.all.filter((thread) => chat === "" || thread.owner === chat)
+    readonly property var mine: ofChat.filter((thread) => T.matchesQuery(thread, query, shared.foundIn(query.words)))
+    readonly property var groups: T.byChat(T.filtered(mine, filter))
+    readonly property string firstThread: groups.length > 0 ? groups[0].threads[0].id : ""
+    /** The list's rows: each chat's name, then its threads. */
+    readonly property var rows: groups.reduce((all, group) => all.concat([{ owner: group.owner, thread: null, under: false }],
+        T.nested(group.threads).map((one) => ({ owner: group.owner, thread: one.thread, under: one.under }))), [])
+    // The list keeps its place when a thread moves: a new list starts at its top.
+    onRowsChanged: {
+        const y = threads.contentY - threads.originY
+        threads.model = rows
+        threads.forceLayout()
+        threads.contentY = threads.originY + Math.max(0, Math.min(y, threads.contentHeight - threads.height))
+    }
+
+    /** A workspace of its own height, so a thread's head and its reply box are on the screen together. */
+    readonly property real paneHeight: Math.max(320, Math.min(Theme.px(736), (Window.height || 800) - Theme.px(96)))
+    implicitHeight: wide || shownPicked ? paneHeight : listColumn.implicitHeight
+
+    ColumnLayout {
+        id: listColumn
+        visible: every.wide || !every.shownPicked
+        width: every.wide ? Math.max(Theme.px(256), (every.width - 12) / 3) : every.width
+        height: every.height
+        spacing: 8
+        Flow {
+            Layout.fillWidth: true
+            spacing: 8
+            Row {
+                spacing: 4
+                Repeater {
+                    model: T.FILTERS
+                    PanelButton {
+                        required property string modelData
+                        text: T.tabName(modelData, every.mine)
+                        pressedLook: every.filter === modelData
+                        Accessible.role: Accessible.PageTab
+                        onClicked: every.filter = modelData
+                    }
+                }
+            }
+            AppSelect {
+                width: Math.min(192, listColumn.width)
+                model: ["Every chat"].concat(every.owners.map((owner) => every.nameOf(owner)))
+                currentIndex: every.owners.indexOf(every.chat) + 1
+                Accessible.name: "Chat"
+                onActivated: (index) => every.chat = index === 0 ? "" : every.owners[index - 1]
+            }
+        }
+        ThreadSearch {
+            Layout.fillWidth: true
+            text: every.searchText
+            threads: every.ofChat
+            onEdited: (text) => every.searchText = text
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 4
+            visible: shared.rowProblem !== ""
+            text: shared.rowProblem
+            color: Theme.bad
+            font.pixelSize: Theme.small
+            wrapMode: Text.Wrap
+        }
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 4
+            visible: every.groups.length === 0
+            WaitProbe { name: "dashboard: threads"; screen: "dashboard"; waiting: shared.list === null }
+            text: shared.list === null ? "Reading the threads…"
+                : every.searching ? "No " + (every.filter === "Open" ? "open" : "closed") + " thread matches."
+                : every.filter === "Open" ? "No open threads." : "No closed threads."
+            color: Theme.t3
+            font.pixelSize: Theme.body
+        }
+        ListView {
+            id: threads
+            Layout.fillWidth: true
+            Layout.fillHeight: every.wide
+            Layout.preferredHeight: every.wide ? -1 : Math.min(contentHeight, every.paneHeight)
+            clip: true
+            spacing: 2
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: AppScrollBar {}
+            delegate: Loader {
+                id: line
+                required property var modelData
+                required property int index
+                width: ListView.view.width
+                sourceComponent: modelData.thread === null ? chatLine : threadLine
+                Component {
+                    id: chatLine
+                    RowLayout {
+                        spacing: 8
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 4
+                            Layout.topMargin: line.index === 0 ? 0 : 6
+                            text: every.nameOf(line.modelData.owner)
+                            color: Theme.t2
+                            font.pixelSize: Theme.small
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                        }
+                        AppButton {
+                            Layout.topMargin: line.index === 0 ? 0 : 6
+                            visible: line.modelData.owner !== null
+                            size: "xs"
+                            variant: "ghost"
+                            text: "Open chat"
+                            onClicked: every.session.openChat(line.modelData.owner, "")
+                        }
+                    }
+                }
+                Component {
+                    id: threadLine
+                    Item {
+                        implicitHeight: row.implicitHeight
+                        ThreadRow {
+                            id: row
+                            x: line.modelData.under ? 16 : 0
+                            width: parent.width - x
+                            bench: shared
+                            thread: line.modelData.thread
+                            under: line.modelData.under
+                            reading: every.reading === line.modelData.thread.id
+                            subs: T.subsOf(shared.all, line.modelData.thread.id)
+                            partOf: T.titleOf(shared.all, line.modelData.thread.parent) ?? ""
+                            onOpened: every.pick(line.modelData.thread.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        visible: every.wide || every.shownPicked
+        x: every.wide ? listColumn.width + 12 : 0
+        width: every.width - x
+        height: every.paneHeight
+        radius: Theme.radius(8)
+        color: "transparent"
+        border.color: Theme.l2
+        ThreadView {
+            anchors.fill: parent
+            anchors.margins: 1
+            visible: every.reading !== ""
+            bench: shared
+            threadId: every.reading
+            listBeside: every.wide
+        }
+        Label {
+            anchors.centerIn: parent
+            visible: every.reading === ""
+            text: "Pick a thread to read it here."
+            color: Theme.t3
+            font.pixelSize: Theme.body
+        }
+    }
+}

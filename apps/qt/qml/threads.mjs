@@ -74,6 +74,17 @@ export function nested(threads) {
   return rows;
 }
 
+/** Every chat's threads by chat (`{owner, threads}`), in the list's order: a chat stands where its first thread does. */
+export function byChat(threads) {
+  const groups = [];
+  for (const thread of threads) {
+    const group = groups.find((one) => one.owner === thread.owner);
+    if (group === undefined) groups.push({ owner: thread.owner, threads: [thread] });
+    else group.threads.push(thread);
+  }
+  return groups;
+}
+
 /** A thread's sub-threads in the whole list, open or closed: how many there are and how many are closed. */
 export function subsOf(threads, id) {
   const subs = threads.filter((thread) => thread.parent === id);

@@ -170,6 +170,7 @@ ApplicationWindow {
         }
         if (next !== null) root.chatNames = next
     }
+    Binding { target: Boxes; property: "session"; value: session }
     onChatsChanged: noteChatNames(root.chats)
     // The older chats a search read are rows of the Chats section only (`older`), not of `chats`.
     function olderChats() {
@@ -1864,6 +1865,7 @@ ApplicationWindow {
                             appSession: session
                             folder: root.chatFolder
                             onWorkbenchWanted: root.panel = "workbench"
+                            onSaid: (text) => chatView.say(text)
                             Component.onCompleted: root.dashboardView = this
                             Component.onDestruction: if (root.dashboardView === this) root.dashboardView = null
                         }

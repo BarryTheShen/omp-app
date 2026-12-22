@@ -309,3 +309,14 @@ describe("thread ids in texts (as the iPhone's linkThreadIds and the web's Markd
     expect(qt.leftOf(null, "a")).toBe(0);
   });
 });
+
+test("every chat's threads stand under their chat, a chat where its first thread is", () => {
+  const thread = (id: string, owner: string | null) => ({ id, owner });
+  const [a, b, c, d] = [thread("1", "x"), thread("2", null), thread("3", "x"), thread("4", "y")];
+  expect(qt.byChat([a, b, c, d])).toEqual([
+    { owner: "x", threads: [a, c] },
+    { owner: null, threads: [b] },
+    { owner: "y", threads: [d] },
+  ]);
+  expect(qt.byChat([])).toEqual([]);
+});

@@ -1,0 +1,205 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "threads.mjs" as T
+
+// What Workbench does wherever it shows: the side panel (`Workbench.qml`, one chat's threads) and the dashboard
+// (`DashboardThreads.qml`, every chat's). It has the list and the open thread as the session follows them, and sends what
+// the person changes, writes or answers; what the boxes hold is `Boxes`'. A thread (`ThreadView`), a row (`ThreadRow`)
+// and an ask (`ThreadAsk`) work with this and look the same in both places.
+Item {
+    id: bench
+    visible: false
+    required property var session
+    /** Its thread is the dashboard's, open beside whatever the side panel shows. */
+    property bool dashboard: false
+    /** The chat whose Workbench it is; "" on the dashboard. */
+    property string here: ""
+    /** The chat's folder, which file links in threads open in. */
+    property string folder: ""
+    /** A thread's text or a menu asks for another thread, or to go back to the list: the place shows it. */
+    signal openThread(string id)
+    signal back()
+    /** Why a link in a thread did not open: the window says it. */
+    signal said(string text)
+    /** What you wrote in a thread went: its box keeps what was typed meanwhile. */
+    signal replied(string id, string sent)
+    /** The server has a post: `thread` is its thread, `id` the one it showed under until then. */
+    signal posted(string id, string thread, int ms)
+
+    readonly property var list: {
+        try {
+            return session.threads === "" ? null : JSON.parse(session.threads)
+        } catch (error) {
+            return null
+        }
+    }
+    readonly property var all: list ? list.threads : []
+    /** Every thread's id, for linking ids written in texts (`T.linkThreadIds`). */
+    readonly property string threadIds: T.threadIds(session.threads)
+    readonly property var knownIds: T.knownIds(threadIds)
+    readonly property string shownJson: dashboard ? session.dashboardThread : session.thread
+    readonly property var shown: {
+        try {
+            return shownJson === "" ? null : JSON.parse(shownJson)
+        } catch (error) {
+            return null
+        }
+    }
+    readonly property var chatAsks: {
+        if (dashboard) return []
+        try {
+            return JSON.parse(session.asks || "[]")
+        } catch (error) {
+            return []
+        }
+    }
+    /** Opens a thread in this place, or none (""). */
+    function show(id) {
+        session.showThread(dashboard, id)
+        threadProblem = ""
+    }
+
+    // The time, again each minute: rows that say how long ago something moved stay right.
+    property double now: Date.now()
+    Timer { interval: 60000; running: true; repeat: true; onTriggered: bench.now = Date.now() }
+    onListChanged: now = Date.now()
+
+    // What a send is doing, and what the server refused, in each place.
+    property string rowProblem: ""
+    property bool threadBusy: false
+    property string threadProblem: ""
+    property string askBusy: ""
+    property var askProblems: ({})
+
+    function keptValue(key) { return Boxes.kept[key] }
+    function keep(key, value) { Boxes.keep(key, value) }
+
+    // —— Calls to the server: each with what to do on its answer and on a refusal ——
+    readonly property string prefix: dashboard ? "db" : "wb"
+    property int callCount: 0
+    property var pending: ({})
+    function call(method, args, done, failed) { calls([{ method: method, args: args }], done, failed) }
+    function calls(list, done, failed) {
+        callCount += 1
+        const tag = prefix + callCount
+        pending[tag] = { list: list, at: 0, done: done, failed: failed, last: null }
+        step(tag)
+    }
+    function step(tag) {
+        const job = pending[tag]
+        if (job.at >= job.list.length) {
+            delete pending[tag]
+            if (job.done) job.done(job.last)
+            return
+        }
+        const one = job.list[job.at]
+        session.threadsCall(tag, one.method, JSON.stringify(one.args))
+    }
+    Connections {
+        target: bench.session
+        function onThreadsAnswered(tag, result) {
+            const job = bench.pending[tag]
+            if (job === undefined) return
+            job.at += 1
+            try {
+                job.last = JSON.parse(result)
+            } catch (error) {
+                job.last = null
+            }
+            bench.step(tag)
+        }
+        function onThreadsFailed(tag, words) {
+            const job = bench.pending[tag]
+            if (job === undefined) return
+            delete bench.pending[tag]
+            if (job.failed) job.failed(words)
+        }
+        function onPosted(id, thread, ms) { bench.posted(id, thread, ms) }
+    }
+
+    // The search's words look through every entry on the server, a moment after the typing stops.
+    property string wanted: ""
+    property var found: null
+    property string foundFor: ""
+    function search(words) {
+        wanted = words
+        if (words !== "" && words !== foundFor) searchSoon.restart()
+    }
+    /** The threads whose entries hold the words, or null while that is not known. */
+    function foundIn(words) { return foundFor === words ? found : null }
+    Timer {
+        id: searchSoon
+        interval: 200
+        onTriggered: {
+            const words = bench.wanted
+            if (words === "") return
+            bench.call("search", { query: words }, (result) => {
+                if (bench.wanted !== words) return
+                bench.found = new Set(result.ids)
+                bench.foundFor = words
+            }, null)
+        }
+    }
+
+    /** A row's pin, rename, kind or close: a refusal is said above the list until the next one. */
+    function edit(method, args) {
+        rowProblem = ""
+        call(method, args, null, (words) => { bench.rowProblem = words })
+    }
+    /** The open thread's state, title, kind or tags. */
+    function threadEdit(method, args) {
+        threadBusy = true
+        threadProblem = ""
+        call(method, args, () => { bench.threadBusy = false }, (words) => { bench.threadBusy = false; bench.threadProblem = words })
+    }
+    function reply(id, text, typed, images) {
+        threadProblem = ""
+        const args = images !== undefined && images.length > 0 ? { id: id, text: text, images: images } : { id: id, text: text }
+        session.post("message", JSON.stringify(args))
+        replied(id, typed)
+    }
+    function sendAnswers(ask, keptKey, list) {
+        askBusy = ask
+        const problems = Object.assign({}, askProblems)
+        delete problems[ask]
+        askProblems = problems
+        calls(list, () => { bench.askBusy = ""; bench.keep(keptKey, undefined) }, (words) => {
+            bench.askBusy = ""
+            const next = Object.assign({}, bench.askProblems)
+            next[ask] = words
+            bench.askProblems = next
+        })
+    }
+    /** Whether the keys are in a text field, which takes the letters (Workbench's keys, `wbkeys.mjs`). */
+    function typing() {
+        const focused = bench.Window.activeFocusItem
+        return focused !== null && focused.cursorPosition !== undefined
+    }
+
+    // Each kind's icon and each event's, the web's (`KIND_ICONS` and the timeline's in `WorkbenchPanel.tsx`): `Icon.qml`
+    // names; none for one the web does not know either.
+    function kindIcon(kind) {
+        return ({ "new": "circle-dashed", bug: "bug", feature: "sparkles", task: "list-checks",
+                  question: "message-circle-question-mark", briefing: "newspaper" })[kind] ?? ""
+    }
+    function eventIcon(icon) {
+        return ({ open: "circle-dot", closed: "circle-check", steps: "list-checks", link: "chevron-right", tag: "tag",
+                  title: "pencil" })[icon] ?? ""
+    }
+
+    /** What stops the chat until you answer, as above its message box and answered in either place. */
+    property Component stopsComponent: Component {
+        ColumnLayout {
+            spacing: 6
+            Label { text: "The chat waits for you"; color: Theme.warn; font.pixelSize: Theme.px(11); font.weight: Font.Medium }
+            AskCard {
+                Layout.fillWidth: true
+                request: bench.chatAsks.length > 0 ? bench.chatAsks[0] : ({ id: "", method: "", params: {}, title: "" })
+                waiting: Math.max(0, bench.chatAsks.length - 1)
+                maxHeight: 420
+                onAnswered: (answer) => bench.session.answer(request.id, JSON.stringify(answer))
+            }
+        }
+    }
+}

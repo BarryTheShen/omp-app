@@ -109,8 +109,16 @@ function inTypeScript(texts: ReadonlyMap<string, string>, port: string, method: 
   return false;
 }
 
-/** Whether the desktop app calls it: the method right after its port, by its id or the constant that holds it. */
+/**
+ * Whether the desktop app calls it: the method right after its port, by its id or the constant that holds it.
+ * Workbench's parts ask through their bench (`Bench.qml`), which names the port once.
+ */
 function inDesktop(texts: ReadonlyMap<string, string>, port: string, method: string): boolean {
+  if (port === "A0.threads") {
+    const asked = new RegExp(`\\b(?:call|edit|threadEdit|post)\\("${method}"|method: "${method}"`);
+    for (const [file, text] of texts)
+      if (/\/(?:Bench|Workbench|Thread\w+)\.qml$/.test(file) && asked.test(text)) return true;
+  }
   const names = [`"${port}"`];
   for (const text of texts.values())
     for (const [, name = ""] of text.matchAll(
