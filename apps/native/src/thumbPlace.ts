@@ -41,50 +41,78 @@ export function thumbPlace(input: ThumbInput): ThumbPlace {
   return { at: travel <= 0 ? 0 : clamp((older + input.top) / travel), size };
 }
 
-/**
- * Where each row starts, in entries from the first entry read, plus the end of the last row (one more than the rows):
- * from `rowEntryIndices`, with the rows that share an entry index (an entry and the tool groups or notices after it)
- * spread evenly up to the next entry's, so the starts only ever grow. The first row starts at the first entry: the
- * entries before it draw nothing (the session's own records), and counted above the screen they put the thumb of a
- * short chat at 76 % after a 6 pt scroll from the top (the phone's bar-jump reports, Dec 21–22).
- */
-export function rowEntryStarts(indices: readonly number[], entries: number): number[] {
-  const starts: number[] = [];
-  let from = 0;
-  while (from < indices.length) {
-    const at = from === 0 ? 0 : (indices[from] ?? 0);
-    let to = from + 1;
-    while (to < indices.length && indices[to] === at) to += 1;
-    const next = to < indices.length ? (indices[to] ?? at) : Math.max(entries, at);
-    for (let row = from; row < to; row += 1)
-      starts.push(at + ((next - at) * (row - from)) / (to - from));
-    from = to;
+/** A row of the list as the thumb counts it: one that draws a session entry holds it. */
+export interface CountedRow {
+  readonly kind: string;
+  readonly entry?: { readonly id: string };
+}
+
+/** Each entry's place among those read, by its id; counted anew only from where the entries changed. */
+export class EntryPlaces {
+  #entries: readonly { readonly id: string }[] = [];
+  readonly #places = new Map<string, number>();
+
+  of(entries: readonly { readonly id: string }[]): ReadonlyMap<string, number> {
+    if (entries !== this.#entries) {
+      let from = 0;
+      while (from < entries.length && entries[from] === this.#entries[from]) from += 1;
+      for (let at = from; at < entries.length; at += 1)
+        this.#places.set((entries[at] as { readonly id: string }).id, at);
+      this.#entries = entries;
+    }
+    return this.#places;
   }
-  starts.push(Math.max(entries, indices[indices.length - 1] ?? 0));
-  return starts;
 }
 
-/** A point `fraction` of the way down row `index`, in entries (`rowEntryStarts`). */
-export function entryAt(starts: readonly number[], index: number, fraction: number): number {
-  const start = starts[index] ?? 0;
-  return start + clamp(fraction) * ((starts[index + 1] ?? start) - start);
+/** The transcript as the thumb counts it: its rows, each entry's place (`EntryPlaces`), and how many are read. */
+export interface CountedRows {
+  readonly rows: readonly CountedRow[];
+  readonly places: ReadonlyMap<string, number>;
+  readonly entries: number;
+}
+
+const ownPlace = ({ rows, places }: CountedRows, index: number): number | undefined => {
+  const row = rows[index];
+  return row?.kind === "entry" && row.entry !== undefined ? places.get(row.entry.id) : undefined;
+};
+
+/**
+ * The place of the entry a row starts at: an entry's row its own; a row drawn from no single entry (a group of tool
+ * calls, a notice, the reply being written) that of the entry before it, so the places never go back.
+ */
+export function rowEntry(counted: CountedRows, index: number): number {
+  for (let row = Math.min(index, counted.rows.length - 1); row >= 0; row -= 1) {
+    const place = ownPlace(counted, row);
+    if (place !== undefined) return place;
+  }
+  return 0;
 }
 
 /**
- * For each row, the index of the entry it starts at among the entries read: an entry's row its own; a row drawn from
- * no single entry (a group of tool calls, a notice, the reply being written) the entry before it, so the indices never
- * go back.
+ * Where a row starts, in entries from the first entry read (past the last row: its end). Rows that share an entry (an
+ * entry and the tool groups or notices after it) are spread evenly up to the next entry's, so the starts only ever
+ * grow. The first row starts at the first entry: the entries before it draw nothing (the session's own records), and
+ * counted above the screen they put the thumb of a short chat at 76 % after a 6 pt scroll from the top (the phone's
+ * bar-jump reports, Dec 21–22).
+ *
+ * Counted for the row asked about alone, from its neighbours: the thumb moves with every scroll event, also the ones a
+ * reply makes as it grows, and every row's start was worked out for each.
  */
-export function rowEntryIndices(
-  rows: readonly { readonly kind: string; readonly entry?: { readonly id: string } }[],
-  entryIds: readonly string[],
-): number[] {
-  const at = new Map(entryIds.map((id, index) => [id, index]));
-  let last = 0;
-  return rows.map((row) => {
-    const index =
-      row.kind === "entry" && row.entry !== undefined ? at.get(row.entry.id) : undefined;
-    if (index !== undefined) last = index;
-    return last;
-  });
+function rowStart(counted: CountedRows, index: number): number {
+  const { rows, entries } = counted;
+  const place = rowEntry(counted, index);
+  if (index >= rows.length) return Math.max(entries, place);
+  let from = index;
+  while (from > 0 && rowEntry(counted, from - 1) === place) from -= 1;
+  let to = index + 1;
+  while (to < rows.length && (ownPlace(counted, to) ?? place) === place) to += 1;
+  const start = from === 0 ? 0 : place;
+  const next = to < rows.length ? rowEntry(counted, to) : Math.max(entries, place);
+  return start + ((next - start) * (index - from)) / (to - from);
+}
+
+/** A point `fraction` of the way down row `index`, in entries. */
+export function entryAt(counted: CountedRows, index: number, fraction: number): number {
+  const start = rowStart(counted, index);
+  return start + clamp(fraction) * (rowStart(counted, index + 1) - start);
 }

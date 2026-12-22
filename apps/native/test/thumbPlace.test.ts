@@ -1,11 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type CountedRow,
+  type CountedRows,
+  EntryPlaces,
   entryAt,
-  rowEntryIndices,
-  rowEntryStarts,
+  rowEntry,
   type ThumbInput,
   thumbPlace,
 } from "../src/thumbPlace";
+
+const entry = (place: number): CountedRow => ({ kind: "entry", entry: { id: `e${place}` } });
+/** Rows given as each one's entry (its place among `entries`), or null for one drawn from no single entry. */
+const counted = (rows: readonly (number | null)[], entries: number): CountedRows => ({
+  rows: rows.map((place) => (place === null ? { kind: "toolgroup" } : entry(place))),
+  places: new EntryPlaces().of(Array.from({ length: entries }, (_, at) => ({ id: `e${at}` }))),
+  entries,
+});
 
 const reading: ThumbInput = {
   top: 51,
@@ -56,7 +66,7 @@ describe("thumbPlace", () => {
   // A short chat of 12 entries whose rows are long replies (the phone's reports): each row 1 entry, rows 0–7 short
   // (100 pt), row 8 a reply of 2,000 pt, rows 9–11 short; a 700 pt screen.
   const heights = [100, 100, 100, 100, 100, 100, 100, 100, 2000, 100, 100, 100];
-  const starts = rowEntryStarts(
+  const each = counted(
     heights.map((_, index) => index),
     heights.length,
   );
@@ -66,7 +76,7 @@ describe("thumbPlace", () => {
       for (let row = 0; row < heights.length; row += 1) {
         const height = heights[row] ?? 0;
         if (y < rowTop + height || row === heights.length - 1) {
-          return entryAt(starts, row, (y - rowTop) / height);
+          return entryAt(each, row, (y - rowTop) / height);
         }
         rowTop += height;
       }
@@ -103,18 +113,26 @@ describe("thumbPlace", () => {
   });
 });
 
-describe("rowEntryStarts", () => {
+describe("where rows start, in entries", () => {
+  const starts = (of: CountedRows) => [
+    ...of.rows.map((_, index) => entryAt(of, index, 0)),
+    entryAt(of, of.rows.length - 1, 1),
+  ];
+
   test("rows sharing an entry are spread up to the next entry's, so the starts only grow", () => {
-    expect(rowEntryStarts([0, 0, 0, 2, 2], 3)).toEqual([0, 2 / 3, 4 / 3, 2, 2.5, 3]);
+    expect(starts(counted([0, null, null, 2, null], 3))).toEqual([0, 2 / 3, 4 / 3, 2, 2.5, 3]);
+    // A reply whose text stands on both sides of its tool calls: two rows of one entry.
+    expect(starts(counted([0, 1, null, 1, 2], 3))).toEqual([0, 1, 1 + 1 / 3, 1 + 2 / 3, 2, 3]);
+    expect(starts(counted([null, null], 4))).toEqual([0, 2, 4]);
   });
 
   test("entries before the first row draw nothing and belong to it: a short scroll from the top moves the thumb a little", () => {
     // The phone's report (Dec 22): 12 entries, the first row at entry 2, the screen 78 % of the chat; a 6 pt scroll
     // from the top put the thumb at 76 %.
-    const starts = rowEntryStarts([2, 6, 10], 12);
-    expect(starts[0]).toBe(0);
+    const of = counted([2, 6, 10], 12);
+    expect(entryAt(of, 0, 0)).toBe(0);
     const at = (fraction: number) => {
-      const top = entryAt(starts, 0, fraction);
+      const top = entryAt(of, 0, fraction);
       return thumbPlace({
         top,
         bottom: top + 0.78 * 12,
@@ -129,22 +147,27 @@ describe("rowEntryStarts", () => {
   });
 
   test("a row's two ends meet the rows beside it", () => {
-    const starts = rowEntryStarts([0, 0, 1, 3], 4);
-    expect(entryAt(starts, 0, 1)).toBe(entryAt(starts, 1, 0));
-    expect(entryAt(starts, 2, 1)).toBe(entryAt(starts, 3, 0));
-    expect(entryAt(starts, 3, 1)).toBe(4);
+    const of = counted([0, null, 1, 3], 4);
+    expect(entryAt(of, 0, 1)).toBe(entryAt(of, 1, 0));
+    expect(entryAt(of, 2, 1)).toBe(entryAt(of, 3, 0));
+    expect(entryAt(of, 3, 1)).toBe(4);
+  });
+
+  test("a row drawn from no single entry takes the entry before it, so the places never go back", () => {
+    const of = counted([null, 0, null, 2, null], 3);
+    expect(of.rows.map((_, index) => rowEntry(of, index))).toEqual([0, 0, 0, 2, 2]);
   });
 });
 
-describe("rowEntryIndices", () => {
-  test("a row drawn from no single entry takes the entry before it, so the indices never go back", () => {
-    const rows = [
-      { kind: "toolgroup" },
-      { kind: "entry", entry: { id: "a" } },
-      { kind: "toolgroup" },
-      { kind: "entry", entry: { id: "c" } },
-      { kind: "stream" },
-    ];
-    expect(rowEntryIndices(rows, ["a", "b", "c"])).toEqual([0, 0, 0, 2, 2]);
+describe("each entry's place", () => {
+  test("follows entries added at the end, read in above, and given their file's id", () => {
+    const places = new EntryPlaces();
+    const [a, b, live] = [{ id: "a" }, { id: "b" }, { id: "live-1" }];
+    const at = (entries: readonly { id: string }[], id: string) => places.of(entries).get(id);
+    expect(at([a, b], "b")).toBe(1);
+    expect(at([a, b, live], "live-1")).toBe(2);
+    expect(at([a, b, { id: "c" }], "c")).toBe(2);
+    expect(at([{ id: "z" }, a, b, { id: "c" }], "b")).toBe(2);
+    expect(at([{ id: "z" }, a, b, { id: "c" }], "z")).toBe(0);
   });
 });

@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-virtual";
 import { ArrowDown, LoaderCircle } from "lucide-react";
 import {
+  memo,
   type ReactNode,
   type RefObject,
   use,
@@ -38,10 +39,11 @@ import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
 import { MessageActions, userText } from "./MessageActions";
-import { buildRows, groupToolRuns, type TranscriptRow, toolResults, workingInGroup } from "./rows";
+import { type TranscriptRow, toolResults } from "./rows";
 import { NoticeRow, ShellBlock } from "./ShellBlock";
 import type { ChatSnapshot } from "./store";
 import { ToolGroup } from "./ToolGroup";
+import { readsSame, TranscriptRows } from "./transcriptRows";
 
 /**
  * A first guess at a row's height; every row is measured once drawn. A guess too large is harmless at the end, where the
@@ -673,10 +675,16 @@ export function TranscriptList({
     [lite, snapshot.notices],
   );
   const grouping = useGroupTools();
-  // Each group's key, by its calls, across draws: a group keeps its row as it grows at either end (`groupToolRuns`).
-  const groupKeys = useRef(new Map<string, string>()).current;
-  const rows = useMemo(() => {
-    const plain = buildRows({
+  // Only what is new is worked out, and a row that draws the same stays the object it was (`TranscriptRows`).
+  const [transcript] = useState(() => new TranscriptRows());
+  const rows = useMemo(
+    () =>
+      transcript.update(
+        { entries, stream, streamDone, activeTools, working, shell, notices, hasOlder },
+        grouping,
+      ),
+    [
+      transcript,
       entries,
       stream,
       streamDone,
@@ -685,20 +693,9 @@ export function TranscriptList({
       shell,
       notices,
       hasOlder,
-    });
-    return grouping ? workingInGroup(groupToolRuns(plain, groupKeys)) : plain;
-  }, [
-    entries,
-    stream,
-    streamDone,
-    activeTools,
-    working,
-    shell,
-    notices,
-    hasOlder,
-    grouping,
-    groupKeys,
-  ]);
+      grouping,
+    ],
+  );
   const results = useMemo(() => toolResults(entries, jobs), [entries, jobs]);
   const firstHeight = useFirstHeights(rows, measured);
   // A phone's screen is small: the chat starts right under its top bar (each row keeps its own 10 px).
@@ -1218,19 +1215,22 @@ export interface RowActions {
   readonly canEdit: boolean;
 }
 
-function RowView({
-  row,
-  results,
-  active,
-  actions,
-  host,
-}: {
+interface RowViewProps {
   readonly row: TranscriptRow;
   readonly results: ReadonlyMap<string, ToolResultMessage>;
   readonly active: ReadonlyMap<string, ActiveTool>;
   readonly actions: RowActions;
   readonly host: ToolRenderHost | undefined;
-}): ReactNode {
+}
+
+/** A row's view, drawn again only when the row or what it reads of its tool calls is another (`TranscriptRows`). */
+const RowView = memo(function RowView({
+  row,
+  results,
+  active,
+  actions,
+  host,
+}: RowViewProps): ReactNode {
   useRowDrawn();
   switch (row.kind) {
     case "entry": {
@@ -1332,4 +1332,14 @@ function RowView({
         </Row>
       );
   }
+}, sameView);
+
+function sameView(was: RowViewProps, now: RowViewProps): boolean {
+  return (
+    was.row === now.row &&
+    was.actions === now.actions &&
+    was.host === now.host &&
+    readsSame(now.row, was.results, now.results) &&
+    readsSame(now.row, was.active, now.active)
+  );
 }

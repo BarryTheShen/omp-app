@@ -33,13 +33,8 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  buildRows,
-  groupToolRuns,
-  type TranscriptRow,
-  toolResults,
-  workingInGroup,
-} from "../../ui/src/chat/rows";
+import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
+import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
 import {
   litOf,
   newIn,
@@ -90,7 +85,7 @@ import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext, useThreadLinks } from "./threadIds";
-import { entryAt, rowEntryIndices, rowEntryStarts, thumbPlace } from "./thumbPlace";
+import { type CountedRows, EntryPlaces, entryAt, rowEntry, thumbPlace } from "./thumbPlace";
 import { TourTarget, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
@@ -278,21 +273,19 @@ export function ChatScreen({
     dontContinue: () => chat.cancelContinue(),
     switchModel: () => setSheetAsked((asked) => asked + 1),
   };
-  // A group keeps the key it was first drawn under while it grows (rows.ts `groupToolRuns`). With grouping off
-  // (Settings → App → Look), each call is drawn in its reply, as the web's transcript does.
-  const groupKeys = useRef(new Map<string, string>()).current;
+  // Only what is new is worked out, and a row that draws the same stays the object it was, so its view is not drawn
+  // again (`TranscriptRows`). With grouping off (Settings → App → Look), each call is drawn in its reply, as the web's
+  // transcript does.
+  const [transcript] = useState(() => new TranscriptRows());
   const { groupTools } = useLookPrefs();
   const rows = useMemo(
     () =>
       timed(
         "worked out rows",
-        () => {
-          const plain = buildRows(snapshot);
-          return groupTools ? workingInGroup(groupToolRuns(plain, groupKeys)) : plain;
-        },
+        () => transcript.update(snapshot, groupTools),
         () => ({ n: snapshot.entries.length }),
       ),
-    [snapshot, groupKeys, groupTools],
+    [snapshot, transcript, groupTools],
   );
   useDrawn("chat");
   // What this chat keeps its person waiting for: nothing on screen yet, its newest messages still being read (a kept
@@ -632,18 +625,7 @@ export function ChatScreen({
   // row measured and each older window read in.
   const thumb = useRef<ChatThumbHandle>(null);
   const thumbOffset = useRef(0);
-  const rowEntries = useMemo(
-    () =>
-      rowEntryIndices(
-        rows,
-        snapshot.entries.map((entry) => entry.id),
-      ),
-    [rows, snapshot.entries],
-  );
-  const rowStarts = useMemo(
-    () => rowEntryStarts(rowEntries, snapshot.entries.length),
-    [rowEntries, snapshot.entries.length],
-  );
+  const [entryPlaces] = useState(() => new EntryPlaces());
   const placeThumb = (nativeEvent: {
     contentOffset: { y: number };
     contentSize: { height: number };
@@ -666,14 +648,18 @@ export function ChatScreen({
     const first = shown.getLayout(startIndex);
     const last = shown.getLayout(endIndex);
     const top = header + (first?.y ?? 0);
-    const firstEntry = rowEntries[startIndex] ?? 0;
+    const counted: CountedRows = {
+      rows,
+      places: entryPlaces.of(snapshot.entries),
+      entries: snapshot.entries.length,
+    };
     // How far down its row each edge of the screen is (0 to 1), so the thumb moves with the text inside a tall row.
     const through = (layout: typeof first, from: number, at: number) =>
       layout === undefined || layout.height <= 0 ? 0 : (at - from) / layout.height;
     thumb.current.place(
       thumbPlace({
-        top: entryAt(rowStarts, startIndex, through(first, top, offset)),
-        bottom: entryAt(rowStarts, endIndex, through(last, header + (last?.y ?? 0), offset + view)),
+        top: entryAt(counted, startIndex, through(first, top, offset)),
+        bottom: entryAt(counted, endIndex, through(last, header + (last?.y ?? 0), offset + view)),
         entries: snapshot.entries.length,
         olderEntries: older,
         atEnd: nativeEvent.contentSize.height - (offset + view) < 2,
@@ -687,7 +673,7 @@ export function ChatScreen({
         start: startIndex,
         end: endIndex,
         rows: rows.length,
-        first_entry: firstEntry,
+        first_entry: rowEntry(counted, startIndex),
         entries: snapshot.entries.length,
         older,
         offset,

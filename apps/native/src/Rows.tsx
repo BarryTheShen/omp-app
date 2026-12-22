@@ -30,6 +30,7 @@ import {
   type TranscriptRow,
 } from "../../ui/src/chat/rows";
 import type { ChatNotice } from "../../ui/src/chat/store";
+import { readsSame } from "../../ui/src/chat/transcriptRows";
 import { useRowDrawn } from "../../ui/src/perf/drawn";
 import {
   contentText,
@@ -1008,13 +1009,13 @@ function Group({
   );
 }
 
-export const RowView = memo(function RowView({
-  row,
-  results,
-}: {
-  row: TranscriptRow;
-  results: ReadonlyMap<string, ToolResultMessage>;
-}) {
+interface RowViewProps {
+  readonly row: TranscriptRow;
+  readonly results: ReadonlyMap<string, ToolResultMessage>;
+}
+
+/** A row's view, drawn again only when the row or a result it shows is another (`TranscriptRows`). */
+export const RowView = memo(function RowView({ row, results }: RowViewProps) {
   useRowDrawn();
   let body: React.ReactNode;
   switch (row.kind) {
@@ -1065,7 +1066,11 @@ export const RowView = memo(function RowView({
       break;
   }
   return <View style={styles.row}>{body}</View>;
-});
+}, sameView);
+
+function sameView(was: RowViewProps, now: RowViewProps): boolean {
+  return was.row === now.row && readsSame(now.row, was.results, now.results);
+}
 
 /**
  * What a built-in command printed, or omp's notification, as the web's notice row: in its level's colour, kept until ×
