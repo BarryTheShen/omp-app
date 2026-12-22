@@ -66,7 +66,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
-import { withRestored } from "../../chat/restored";
 import { postOnce } from "../../chat/sendOnce";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
@@ -83,7 +82,7 @@ import {
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
-import { useKeptText, useKeptValue } from "./kept";
+import { useKeptPictures, useKeptText, useKeptValue } from "./kept";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { ThreadTags } from "./ThreadTags";
@@ -432,7 +431,8 @@ export function WorkbenchPanel({
 
 /**
  * The message box at the foot of a chat's Workbench: what you type opens a thread of its own (a question, titled from
- * its first line) and the chat answers there, with no form to fill. Its text is kept until sent.
+ * its first line) and the chat answers there, with no form to fill. Its text is kept until sent. Once sent the box is
+ * yours again, for the next message too, while the one before is still on its way.
  */
 function WorkbenchMessage({
   client,
@@ -446,13 +446,27 @@ function WorkbenchMessage({
   readonly chat: ChatController | null;
   readonly onOpened: (id: WorkThreadId) => void;
 }): ReactNode {
-  const [text, setText] = useKeptText(client, `compose:${here}`);
-  // The box's text as it is now, for when a send comes back: what was typed meanwhile stays.
-  const latest = useRef(text);
-  latest.current = text;
-  const [busy, setBusy] = useState(false);
+  const [text, setText, giveBack] = useKeptText(client, `compose:${here}`);
+  const [images, setImages] = useKeptPictures<Attachment>(`compose:${here}`);
+  // The box as it is now, for when a send comes back: what was typed meanwhile stays.
+  const latest = useRef({ text, images });
+  latest.current = { text, images };
+  /** The sends under way. */
+  const sending = useRef(0);
+  const [opening, setOpening] = useState(0);
+  const countSends = (by: 1 | -1): void => {
+    sending.current += by;
+    setOpening(sending.current);
+  };
+  /** Whether this list is still what the panel shows. */
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const [problem, setProblem] = useState<string | null>(null);
-  const [images, setImages] = useState<readonly Attachment[]>([]);
   const send = (value: string, going: readonly Attachment[], typed: string): void => {
     // Images alone: the thread is named after them.
     const message =
@@ -460,16 +474,16 @@ function WorkbenchMessage({
       (going.length === 0
         ? null
         : { title: going.length === 1 ? "An image" : `${going.length} images`, text: "" });
-    if (message === null || busy) return;
-    setBusy(true);
+    if (message === null) return;
+    countSends(1);
     setProblem(null);
     // What is sent leaves the box at once, as the chat's box does: on a slow link the server's answer can take many
     // seconds, and a box still holding the message looked unsent (Dec 19, from China). One that fails comes back.
-    setText(afterSend(latest.current, typed));
+    setText(afterSend(latest.current.text, typed));
     // Every picture the box held goes with the send: those whose markers were deleted are dropped, as the chat's message
     // box drops them.
     const held = images;
-    setImages([]);
+    setImages(() => []);
     const trace = traceWorkbench(client, "workbench-open");
     timedSend(
       client,
@@ -489,15 +503,19 @@ function WorkbenchMessage({
     )
       .then((thread) => {
         trace.done({ images: going.length });
-        onOpened(thread.id);
+        // The new thread opens only when nothing else was done since: seconds after the send, on a slow link, it took the
+        // box away from under the next message being typed (Dec 22). Otherwise it is in the list.
+        const { text: typing, images: added } = latest.current;
+        if (shown.current && sending.current === 1 && typing.trim() === "" && added.length === 0)
+          onOpened(thread.id);
       })
       .catch((failure: unknown) => {
         trace.cancel();
-        setText(withRestored([typed], latest.current));
+        giveBack(typed, held.length);
         setImages((now) => [...held, ...now]);
         setProblem(failureText(failure));
       })
-      .finally(() => setBusy(false));
+      .finally(() => countSends(-1));
   };
   return (
     <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
@@ -508,10 +526,15 @@ function WorkbenchMessage({
         text={text}
         setText={setText}
         onSend={send}
-        busy={busy}
         sendLabel="Open a thread for it"
-        hint={busy ? "Opening a thread…" : "Opens a thread"}
-        images={{ list: images, set: setImages }}
+        hint={
+          opening === 0
+            ? "Opens a thread"
+            : opening === 1
+              ? "Opening a thread…"
+              : `Opening ${opening} threads…`
+        }
+        images={{ list: images, set: (next) => setImages(() => next) }}
         mentions={chat}
       />
       {problem !== null && (
@@ -971,8 +994,10 @@ export function ThreadView({
   useWaitProbe(client, "workbench: a thread", read === null, "workbench");
   // Its parent and its sub-threads, from the list every part of the page shares.
   const all = useWorkThreadList(client).list?.threads ?? [];
-  const [reply, setReply] = useKeptText(client, `reply:${id}`);
-  const [replyImages, setReplyImages] = useState<readonly Attachment[]>([]);
+  const [reply, setReply, giveReplyBack] = useKeptText(client, `reply:${id}`);
+  const [replyImages, setReplyImages] = useKeptPictures<Attachment>(`reply:${id}`);
+  /** The replies under way: the box is yours again meanwhile, for the next one too. */
+  const [replying, setReplying] = useState(0);
   const latestReply = useRef(reply);
   latestReply.current = reply;
   const [busy, setBusy] = useState(false);
@@ -1069,21 +1094,21 @@ export function ThreadView({
     setReplyImages((now) => now.filter((each) => !held.includes(each)));
     // What you wrote shows: the end comes into view, wherever you were reading.
     atEnd.current = true;
-    run(async () => {
-      try {
-        await timedSend(
-          client,
-          "workbench reply",
-          postOnce(client, (once) =>
-            client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going), ...once }),
-          ),
-        );
-      } catch (failure) {
-        setReply(withRestored([typed], latestReply.current));
+    setProblem(null);
+    setReplying((count) => count + 1);
+    timedSend(
+      client,
+      "workbench reply",
+      postOnce(client, (once) =>
+        client.port(WorkThreadsPort).message({ id, text, ...uploadsOf(going), ...once }),
+      ),
+    )
+      .catch((failure: unknown) => {
+        giveReplyBack(typed, held.length);
         setReplyImages((now) => [...held, ...now.filter((each) => !held.includes(each))]);
-        throw failure;
-      }
-    });
+        setProblem(failureText(failure));
+      })
+      .finally(() => setReplying((count) => count - 1));
   };
   return (
     <section
@@ -1401,9 +1426,8 @@ export function ThreadView({
           text={reply}
           setText={setReply}
           onSend={send}
-          busy={busy}
-          hint={busy ? "Sending…" : ""}
-          images={{ list: replyImages, set: setReplyImages }}
+          hint={replying > 0 ? "Sending…" : ""}
+          images={{ list: replyImages, set: (next) => setReplyImages(() => next) }}
           // A thread of the chat you are in: `@` offers that chat's files and extensions' rows.
           mentions={summary.owner !== null && summary.owner === chat?.threadId ? chat : null}
         />

@@ -22,7 +22,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Rect } from "react-native-svg";
-import { follow } from "../../ui/src/follow";
+import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { Icon, type IconName } from "./chrome";
 import { colors, translucent } from "./theme";
 import { type NativeVoice, voiceFor, voiceUsable } from "./voice";
@@ -48,19 +48,6 @@ export function VoiceHost({ client }: { client: AppClient }) {
   return null;
 }
 
-export function useSpeechSettings(client: AppClient): SpeechSettingsRead | null {
-  const [read, setRead] = useState<SpeechSettingsRead | null>(null);
-  useEffect(() => {
-    const stop = follow(client.subscribe(SpeechToTextPort, "settingsChanged"), setRead);
-    client
-      .port(SpeechToTextPort)
-      .settings({})
-      .then(setRead, () => undefined);
-    return stop;
-  }, [client]);
-  return read;
-}
-
 /** The microphone beside the box while voice input is on; Recent recordings are in ＋'s panel. */
 export function MicButton({
   client,
@@ -78,7 +65,7 @@ export function MicButton({
 }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
-  const usable = voiceUsable(useSpeechSettings(client));
+  const usable = voiceUsable(useVoiceSettings(client));
   if (!usable) return null;
   const busy = snapshot.phase !== "idle" && snapshot.phase !== "error";
   return (

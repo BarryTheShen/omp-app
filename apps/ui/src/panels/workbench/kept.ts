@@ -2,17 +2,24 @@ import type { AppClient } from "@omp-app/client";
 import type { WorkDraftKey } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChatDraft } from "../../chat/drafts";
+import { renumberImageMarkers } from "../../chat/imageMarkers";
+import { withRestored } from "../../chat/restored";
 
 /**
  * A Workbench box's text, kept as a chat's message box keeps its own (`ChatDraft`): in this browser at once and on the
  * server a moment later, so leaving the thread, closing the panel or reloading finds it again, and another window shows
  * what was typed there while its own box still shows the old text. `set("")` once it is sent. A key of null keeps
- * nothing (the box has no home yet). The text is "" until the kept one is read, and what was typed meanwhile wins.
+ * nothing (the box has no home yet). This device's copy shows at once, the server's in its place when it is another
+ * one; what was typed meanwhile wins.
+ *
+ * The third value puts a text whose send failed back, in front of what the box holds by then: also when the box went
+ * away meanwhile (another thread opened, the panel closed), when a plain `set` would lose it. With the pictures that come
+ * back with it (their count), the markers of what was typed since move up behind them.
  */
 export function useKeptText(
   client: AppClient,
   key: WorkDraftKey | null,
-): readonly [string, (text: string) => void] {
+): readonly [string, (text: string) => void, GiveBack] {
   const [held, setHeld] = useState<{ readonly key: WorkDraftKey | null; readonly text: string }>({
     key,
     text: "",
@@ -20,6 +27,8 @@ export function useKeptText(
   const draft = useRef<ChatDraft | null>(null);
   // Another box: its own text, read below (React's way of resetting state for a new prop).
   if (held.key !== key) setHeld({ key, text: "" });
+  const box = useRef(held);
+  box.current = held;
 
   useEffect(() => {
     if (key === null) return;
@@ -27,12 +36,18 @@ export function useKeptText(
     draft.current = kept;
     let stopFollowing: (() => void) | null = null;
     let gone = false;
-    void kept.load().then((text) => {
+    let shown = "";
+    const take = (before: string, next: string): void =>
+      setHeld((now) => (now.key === key && now.text === before ? { key, text: next } : now));
+    const show = (next: string): void => {
       if (gone) return;
-      setHeld((now) => (now.key === key && now.text === "" ? { key, text } : now));
-      stopFollowing = kept.follow((before, next) =>
-        setHeld((now) => (now.key === key && now.text === before ? { key, text: next } : now)),
-      );
+      take(shown, next);
+      shown = next;
+    };
+    void kept.load(show).then((text) => {
+      if (gone) return;
+      show(text);
+      stopFollowing = kept.follow(take);
     });
     return () => {
       gone = true;
@@ -49,7 +64,60 @@ export function useKeptText(
     },
     [key],
   );
-  return [held.key === key ? held.text : "", set] as const;
+  const giveBack = useCallback<GiveBack>(
+    (text, pictures = 0) => {
+      if (key === null) return;
+      if (draft.current !== null && box.current.key === key)
+        set(inFront(text, pictures, box.current.text));
+      else void keepBack(client, key, text, pictures);
+    },
+    [client, key, set],
+  );
+  return [held.key === key ? held.text : "", set, giveBack] as const;
+}
+
+/** Takes a failed send's text back, with how many pictures come back with it. */
+type GiveBack = (text: string, pictures?: number) => void;
+
+function inFront(text: string, pictures: number, held: string): string {
+  return withRestored(
+    [text],
+    renumberImageMarkers(held, (n) => n + pictures),
+  );
+}
+
+/** Puts `text` in front of what the box `key` keeps, while that box is not shown. */
+async function keepBack(
+  client: AppClient,
+  key: WorkDraftKey,
+  text: string,
+  pictures: number,
+): Promise<void> {
+  const kept = ChatDraft.forWork(client, key);
+  kept.change(inFront(text, pictures, await kept.load()));
+  kept.dispose();
+}
+
+const NONE: readonly never[] = [];
+
+/** Each box's pictures, by its key, while the app runs. */
+const PICTURES = new Map<WorkDraftKey, readonly unknown[]>();
+
+/** A box's pictures, which stay with it as its text does: opening a thread and coming back finds them again. */
+export function useKeptPictures<T>(
+  key: WorkDraftKey,
+): readonly [readonly T[], (change: (now: readonly T[]) => readonly T[]) => void] {
+  const [, redraw] = useState(0);
+  const change = useCallback(
+    (next: (now: readonly T[]) => readonly T[]) => {
+      const pictures = next((PICTURES.get(key) ?? NONE) as readonly T[]);
+      if (pictures.length === 0) PICTURES.delete(key);
+      else PICTURES.set(key, pictures);
+      redraw((count) => count + 1);
+    },
+    [key],
+  );
+  return [(PICTURES.get(key) ?? NONE) as readonly T[], change] as const;
 }
 
 /**

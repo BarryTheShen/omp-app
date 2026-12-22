@@ -151,12 +151,22 @@ export class ChatDraft {
     return new ChatDraft(client, { work: key });
   }
 
-  async load(): Promise<string> {
+  /**
+   * The text the box shows. `early` hears this device's copy as soon as it is read, before the app's copy answers: over a
+   * slow link that answer takes seconds, in which the box looked empty and typing in it wrote over the kept text (Dec 22).
+   */
+  async load(early?: (text: string) => void): Promise<string> {
     const loadScope = this.#loadScope;
+    const here = local()
+      .get(this.#loadKey)
+      .catch(() => undefined);
+    if (early !== undefined)
+      void here.then((raw) => {
+        const text = decodeKept(raw)?.text ?? "";
+        if (text !== "") early(text);
+      });
     const [raw, theirs] = await Promise.all([
-      local()
-        .get(this.#loadKey)
-        .catch(() => undefined),
+      here,
       loadScope === null
         ? null
         : this.#port()
@@ -172,7 +182,12 @@ export class ChatDraft {
     this.#text ??= kept;
     // Typed (or sent, which empties it) here while the app's copy was out of reach: it goes there now, so another
     // device, and this one's next open, do not find the older text.
-    if (fromHere && theirs !== null && kept !== (theirs.draft?.text ?? "") && this.#pending === null) {
+    if (
+      fromHere &&
+      theirs !== null &&
+      kept !== (theirs.draft?.text ?? "") &&
+      this.#pending === null
+    ) {
       this.#unsentHere = true;
       this.#queue(kept);
     }

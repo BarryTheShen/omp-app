@@ -208,7 +208,7 @@ export function WorkbenchScreen({
     words: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
-    if (chatId === null) return;
+    if (chatId === null) return undefined;
     const made = threadFromMessage(words);
     const title = made?.title ?? (images.length === 1 ? "An image" : `${images.length} images`);
     const summary = await timedSend(
@@ -227,7 +227,7 @@ export function WorkbenchScreen({
         }),
       ),
     );
-    onOpen(summary);
+    return () => onOpen(summary);
   };
 
   /** A row's change through the server; the list follows what the server kept, and a refusal is said. */

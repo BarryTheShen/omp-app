@@ -8,9 +8,15 @@
 import type { AppClient } from "@omp-app/client";
 import { AppFailure } from "@omp-app/contracts";
 
-/** How often a message is sent at most, and for how long after the press, before the failure stands. */
-export const SEND_TRIES = 4;
-export const SEND_WITHIN_MS = 3 * 60_000;
+/**
+ * For how long after the press a lost answer sends the message again before the failure stands. Three minutes were not
+ * enough: a link from China stalled for four and a half, the box said "Not sent" of a post the server had, and the person
+ * posted it again (Dec 22). The server knows the last few hundred ids, so a late repeat is still taken once; and the box
+ * is free meanwhile, so nobody waits for it.
+ */
+export const SEND_WITHIN_MS = 30 * 60_000;
+/** A link that is lost at once each time still ends it: far more tries than half an hour of drops needs. */
+export const SEND_TRIES = 100;
 
 /** A new message id (Hermes has no `crypto.randomUUID`). */
 export function newSendId(): string {

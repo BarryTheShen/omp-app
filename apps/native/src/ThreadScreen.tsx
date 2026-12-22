@@ -123,6 +123,7 @@ export function ThreadScreen({
           .message({ id, text, ...(images.length === 0 ? {} : { images }), ...once }),
       ),
     );
+    return undefined;
   };
   // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,
   // pictures and question cards measure taller than the list's first guess), until the person scrolls it themselves.

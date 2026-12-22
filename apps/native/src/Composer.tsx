@@ -58,6 +58,7 @@ import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { AddSecretSheet } from "./AddSecretSheet";
 import { AttachPanel } from "./AttachPanel";
 import {
@@ -91,7 +92,6 @@ import {
   RecordingKeys,
   RecordingLine,
   useRecordingHere,
-  useSpeechSettings,
   VoicePanel,
 } from "./VoiceControls";
 import { voiceUsable } from "./voice";
@@ -221,7 +221,7 @@ export function Composer({
   const [secret, setSecret] = useState(false);
   /** Recent recordings, from ＋'s panel while voice input is on. */
   const [recent, setRecent] = useState(false);
-  const voiceOn = voiceUsable(useSpeechSettings(client));
+  const voiceOn = voiceUsable(useVoiceSettings(client));
   /**
    * A saved secret's placeholder or a picture's marker, in the box where the caret is now: a picture comes seconds after
    * Photos was tapped (a large or iCloud one), and the box as it was then lost what was typed meanwhile (the simulator's
@@ -546,11 +546,19 @@ export function Composer({
       setText(next);
       setCaret(next.length);
     };
-    void chat.draft.load().then((kept) => {
+    // This phone's copy at once, then the server's in its place once it answers, if that is another one.
+    let shown = "";
+    const early = (kept: string) => {
+      if (!active || textNow.current !== "") return;
+      shown = kept;
+      take(kept);
+    };
+    void chat.draft.load(early).then((kept) => {
       if (!active) return;
       const typed = textNow.current;
-      if (typed === "") take(kept);
-      else {
+      if (typed === shown) {
+        if (kept !== shown || draftHolds.current === null) take(kept);
+      } else {
         draftHolds.current = typed;
         if (typed !== kept) chat.draft.change(typed);
       }

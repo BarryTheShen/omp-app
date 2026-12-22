@@ -52,7 +52,6 @@ export function WorkbenchBox({
   text,
   setText,
   onSend,
-  busy,
   sendLabel = "Send",
   hint = "",
   autoFocus = false,
@@ -66,7 +65,6 @@ export function WorkbenchBox({
   readonly setText: (text: string) => void;
   /** The text to send (its markers numbered as the pictures it takes), those pictures, and the text as it was typed. */
   readonly onSend: (text: string, images: readonly Attachment[], typed: string) => void;
-  readonly busy: boolean;
   readonly sendLabel?: string;
   /** A short word on the box's foot, left of its buttons (what Enter does, or that a send runs). */
   readonly hint?: string;
@@ -94,9 +92,11 @@ export function WorkbenchBox({
   /** Where the caret was last, so a selection snaps over a marker the way it moves. */
   const lastCaret = useRef<number | null>(null);
   const marksRef = useRef<HTMLDivElement>(null);
-  /** The text the box shows now: a picture read later puts its marker into what was typed meanwhile. */
+  /** The text and the pictures the box shows now: a picture read later goes into what was typed and added meanwhile. */
   const shown = useRef(text);
   shown.current = text;
+  const pickedNow = useRef(picked);
+  pickedNow.current = picked;
   /** Where the caret is, for the `@` menu. */
   const [caret, setCaret] = useState(0);
   /** What each mention's label in the box stands for (`mentionLabels.ts`): the link the text goes out with. */
@@ -114,7 +114,6 @@ export function WorkbenchBox({
     });
   };
   const send = (value: string): void => {
-    if (busy) return;
     // As the chat's message box sends (omp's rule): a picture whose marker was deleted stays behind, the others go
     // numbered 1..K in the text; a mention's label goes out as its link again.
     const compacted = compactImageMarkers(value, picked.length);
@@ -133,8 +132,8 @@ export function WorkbenchBox({
     const already = picked.reduce((sum, each) => sum + each.bytes, 0);
     const { added, others } = await readImages(files, already);
     if (added.length > 0) {
-      const first = picked.length + 1;
-      images.set([...picked, ...added]);
+      const first = pickedNow.current.length + 1;
+      images.set([...pickedNow.current, ...added]);
       const markers = added.map((picture, index) => imageMarker(first + index, picture.size));
       const now = shown.current;
       const start = box.current?.selectionStart ?? now.length;
@@ -466,7 +465,7 @@ export function WorkbenchBox({
                     size="icon-sm"
                     className="tablet:size-11"
                     aria-label={sendLabel}
-                    disabled={busy || (text.trim() === "" && picked.length === 0)}
+                    disabled={text.trim() === "" && picked.length === 0}
                     onClick={() => send(text)}
                   />
                 }
