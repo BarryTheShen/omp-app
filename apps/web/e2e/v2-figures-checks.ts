@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
 
 /**
@@ -22,6 +22,24 @@ const transcriptText = (page: Page) =>
       .map((body) => (body as HTMLElement).innerText)
       .join("\n"),
   );
+
+/**
+ * Brings `target` into view with the wheel, as a reader does. Playwright's own scrolling is a script's: a chat that
+ * follows its end takes that back, and the pointer then found nothing to point at (one run in three in WebKit).
+ */
+async function wheelTo(page: Page, target: Locator): Promise<void> {
+  const transcript = page.getByRole("region", { name: "Transcript" });
+  const view = await transcript.boundingBox();
+  if (view === null) throw new Error("The transcript is not on the page.");
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+  for (let turn = 0; turn < 60; turn++) {
+    const at = await target.boundingBox();
+    if (at !== null && at.y >= view.y && at.y + Math.min(at.height, 120) <= view.y + view.height)
+      return;
+    await page.mouse.wheel(0, at !== null && at.y >= view.y ? 200 : -200);
+    await page.waitForTimeout(60);
+  }
+}
 
 export function defineFigureChecks(engine: "chromium" | "webkit"): void {
   realTest.describe(`new UI figures in ${engine === "webkit" ? "WebKit" : "Chromium"}`, () => {
@@ -79,6 +97,7 @@ export function defineFigureChecks(engine: "chromium" | "webkit"): void {
 
         // The source is a click away, behind </>.
         const diagram = reply.locator('figure.vf[data-kind="mermaid"]');
+        await wheelTo(page, diagram);
         await diagram.hover();
         await diagram.getByRole("button", { name: "Show the source" }).click();
         await expect(diagram.locator(".vf-source code")).toContainText("flowchart TD");

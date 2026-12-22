@@ -312,6 +312,15 @@ realTest.describe("new UI: agent access to your computers (#20)", () => {
             transcript.locator(".tr-row--user", { hasText: "laptop's owner" }),
           ).toHaveCount(0);
           await page.screenshot({ path: realTest.info().outputPath("access-notice.png") });
+        } catch (failure) {
+          // One run in six on a busy machine never showed the notice: what the server did with it says where it went.
+          const about = /tasks\.|device_access|task_sent|omp\.|chat_session/;
+          const said = realApp
+            .log()
+            .split("\n")
+            .filter((line) => about.test(line));
+          console.log(`the server on the notice:\n${said.slice(-40).join("\n")}`);
+          throw failure;
         } finally {
           computer.close();
         }
