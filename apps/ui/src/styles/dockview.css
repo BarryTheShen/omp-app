@@ -4,8 +4,6 @@
  */
 .dockview-theme-omp {
   color-scheme: inherit;
-  /* Its layers (a divider is 99, a pane 997) stay among themselves: over the settings, a divider took their clicks. */
-  isolation: isolate;
   --dv-paneview-active-outline-color: var(--accent);
   --dv-tabs-and-actions-container-font-size: 12px;
   --dv-tabs-and-actions-container-height: 30px;
@@ -68,6 +66,14 @@
 /* A pane's title bar, shown between several panes: the title inset like the transcript, a line under it. */
 .dockview-theme-omp .dv-tabs-and-actions-container {
   border-bottom: 1px solid var(--l2);
+}
+
+/*
+ * dockview's dividers lie at 99, over the app's dialogs and menus (50): one behind the settings took the clicks meant for
+ * a switch above it. Still over the panes (1) and what lies on them.
+ */
+.dockview-theme-omp .dv-split-view-container > .dv-sash-container > .dv-sash {
+  z-index: 40;
 }
 
 /* dockview zeroes a full-width single tab's padding with a five-class rule; this one comes later and is as specific. */
