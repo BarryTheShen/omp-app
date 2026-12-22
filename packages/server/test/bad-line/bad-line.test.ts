@@ -121,7 +121,8 @@ describe("a bad line", () => {
     const until = Date.now() + 1_200;
     while (Date.now() < until) took.push((await ask(socket, 10)).ms);
     expect(took.filter((ms) => ms > 100).length).toBeGreaterThanOrEqual(2);
-    expect(took.filter((ms) => ms < 60).length).toBeGreaterThan(5);
+    // A slow computer fits only a few answers between two drops (Windows' runner: 3).
+    expect(took.filter((ms) => ms < 60).length).toBeGreaterThan(1);
   });
 
   test("a cut breaks every connection, and the next one works", async () => {

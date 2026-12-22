@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { EventsReport } from "@omp-app/contracts";
 import { Moments, momentsReport } from "./moments";
 
@@ -49,7 +50,7 @@ describe("the moments a person could notice", () => {
       ],
     });
     const told = await lines();
-    expect(written[0]?.file).toBe("/state/moments/2026-12-22.jsonl");
+    expect(written[0]?.file).toBe(join("/state/moments", "2026-12-22.jsonl"));
     expect(told).toEqual([
       {
         t: "2026-12-22T10:00:00.000Z",
