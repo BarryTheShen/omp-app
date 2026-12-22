@@ -1,10 +1,13 @@
 import type { AppClient } from "@omp-app/client";
-import { SharesPort, type SharesSettings } from "@omp-app/contracts";
+import { SharesPort, SharesSettings } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
+
+const kept = lastSeen("sharing", checkedBy(SharesSettings));
 
 /**
  * Whether a service a chat starts (a dev server on a port someone picked) is shared with the paired devices by itself.
@@ -12,7 +15,7 @@ const words = (failure: unknown): string =>
  * panel. Not shown by a server older than the setting.
  */
 export function SharingSection({ client }: { readonly client: AppClient }): ReactNode {
-  const [settings, setSettings] = useState<SharesSettings | null>(null);
+  const [settings, setSettings] = useLastSeen(kept);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -29,7 +32,7 @@ export function SharingSection({ client }: { readonly client: AppClient }): Reac
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setSettings]);
 
   if (settings === null) return null;
 

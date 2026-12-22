@@ -1,7 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   ChatSearchPort,
-  type ChatSearchState,
+  ChatSearchState,
   type ChatSearchTest,
   type SetChatSearchSettingsArgs,
 } from "@omp-app/contracts";
@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { indexWords, testWords } from "./searchWords";
 
 const words = (failure: unknown): string =>
@@ -17,14 +18,16 @@ const words = (failure: unknown): string =>
 /** While the index is brought up to date, the section reads how far it is this often. */
 const FOLLOW_MS = 5_000;
 
+const kept = lastSeen("search-by-meaning", checkedBy(ChatSearchState));
+
 /**
  * Settings → App → Search by meaning: on or off; the embedding service's address, model and key (kept on the server,
  * never shown again); Test; and how far the index of every chat's talk is.
  */
 export function SearchSection({ client }: { readonly client: AppClient }): ReactNode {
-  const [state, setState] = useState<ChatSearchState | null>(null);
-  const [address, setAddress] = useState("");
-  const [model, setModel] = useState("");
+  const [state, setState] = useLastSeen(kept);
+  const [address, setAddress] = useState(state?.settings.address ?? "");
+  const [model, setModel] = useState(state?.settings.model ?? "");
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -39,9 +42,11 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
       .then(
         (next) => {
           if (!alive) return;
+          const last = kept.get()?.settings;
           setState(next);
-          setAddress(next.settings.address);
-          setModel(next.settings.model);
+          // What was typed since the section opened stays.
+          setAddress((now) => (now === (last?.address ?? "") ? next.settings.address : now));
+          setModel((now) => (now === (last?.model ?? "") ? next.settings.model : now));
         },
         (failure: unknown) =>
           alive && setProblem(`Search by meaning could not be read: ${words(failure)}`),
@@ -49,7 +54,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setState]);
 
   // While search by meaning is on, how far the index is is read again until it is up to date.
   const following =
@@ -71,7 +76,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
       alive = false;
       clearInterval(timer);
     };
-  }, [client, following]);
+  }, [client, following, setState]);
 
   const save = (change: SetChatSearchSettingsArgs, failed: string): void => {
     setSaving(true);

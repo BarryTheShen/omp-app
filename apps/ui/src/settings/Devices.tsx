@@ -1,7 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
-  type DeviceOverview,
+  DeviceOverview,
   DevicesPort,
   formatPairingCode,
   type PairedDevice,
@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { DEVICE_KIND_WORDS } from "../pairing/deviceKinds";
 import { panelInside, panelWarning } from "../pairing/panelWords";
 import { Qr } from "../pairing/Qr";
@@ -31,12 +32,15 @@ const failureText = (failure: unknown): string =>
 
 const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
 
+/** The devices as this page listed them last. */
+const kept = lastSeen("devices", checkedBy(DeviceOverview));
+
 /**
  * Settings → App → Devices: the devices paired with the app (rename, remove), the requests waiting, and a one-time code
  * with its QR code for a new device.
  */
 export function Devices({ client }: { readonly client: AppClient }): ReactNode {
-  const [overview, setOverview] = useState<DeviceOverview | null>(null);
+  const [overview, setOverview] = useLastSeen(kept);
   const [older, setOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [code, setCode] = useState<PairingCode | null>(null);
@@ -57,7 +61,8 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
     client
       .subscribe(DevicesPort, "changed", {
         onEvent: (list) => {
-          if (alive) setOverview((now) => (now === null ? now : { ...now, ...list }));
+          const now = kept.get();
+          if (alive && now !== undefined) setOverview({ ...now, ...list });
         },
       })
       .then(
@@ -71,7 +76,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
       alive = false;
       stop?.();
     };
-  }, [client]);
+  }, [client, setOverview]);
 
   const act = (run: () => Promise<DeviceOverview>): void => {
     setProblem(null);

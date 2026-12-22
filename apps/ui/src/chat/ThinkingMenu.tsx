@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { type LastSeen, lastSeen } from "../lastSeen";
 import type { ChatController, ThinkingLevelName } from "./controller";
+import { keptModelLine } from "./keptModelLine";
 
 /** The levels a model offers, as this device saw them last. */
 const keptLevels = (model: string | undefined): LastSeen<readonly ThinkingLevelName[]> =>
@@ -42,8 +43,11 @@ export function ThinkingMenu({
     <DropdownMenu
       onOpenChange={(open) => {
         if (!open) return;
-        // The levels this device saw last for the model at once; the answer takes their place.
-        const kept = keptLevels(controller.store.getSnapshot().model?.id);
+        // The levels this device saw last for the model at once; the answer takes their place. A chat that has not said
+        // its model yet (just loaded) shows the one it had last, and these are that one's.
+        const model =
+          controller.store.getSnapshot().model ?? keptModelLine(controller.threadId)?.model;
+        const kept = keptLevels(model?.id);
         setLevels(kept.get() ?? null);
         controller.thinkingLevels().then(
           (next) => {
