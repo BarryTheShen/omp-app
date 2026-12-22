@@ -292,7 +292,7 @@ realTest.describe("Workbench", () => {
   realTest(
     "a reply leaves the thread's box as it is sent, while the server's answer is on its way, and comes back if the send fails",
     async ({ realApp }) => {
-      realApp.allowProblem(/link dropped/i);
+      realApp.allowProblem(/could not be kept/i);
       // The page's link holds the server's answer to a reply in a thread until `release`, or answers the next reply
       // itself with a failure (a slow link from China kept the sent reply in the box for as long as the answer took).
       let release: (() => void) | null = null;
@@ -312,10 +312,11 @@ realTest.describe("Workbench", () => {
               ) {
                 if (failNext) {
                   failNext = false;
+                  // Not a link lost before its answer: such a reply is sent again by itself (`postOnce`).
                   const error = {
-                    code: "unavailable",
-                    message: "The link dropped.",
-                    retryable: true,
+                    code: "internal",
+                    message: "The reply could not be kept.",
+                    retryable: false,
                   };
                   ws.send(JSON.stringify({ type: "result", id: frame.id, ok: false, error }));
                   return;

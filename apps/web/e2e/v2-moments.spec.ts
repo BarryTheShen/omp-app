@@ -78,11 +78,16 @@ realTest.describe("slow moments and whose they were", () => {
       await waitForModels(realApp, pingMs);
       const told = (): Moment | undefined =>
         kept(realApp).find((line) => line.ev === "moment" && line.name === "models: list");
-      await expect.poll(() => told()?.blame, { timeout: 30_000 }).toBe(blame);
+      await expect.poll(told, { timeout: 30_000 }).toBeDefined();
       const moment = told();
-      expect(moment?.why).toMatch(why);
+      // Compared whole, so a wrong verdict shows the recording it was made from.
+      expect(moment).toMatchObject({
+        blame,
+        why: expect.stringMatching(why),
+        noticed: true,
+        steps: expect.anything(),
+      });
       expect(moment?.why).toContain("get_model_menu");
-      expect(moment?.noticed).toBe(true);
       expect(moment?.ms).toBeGreaterThanOrEqual(HELD_MS - 300);
       // The page's build is named, so a page kept open since an older one reads as such.
       expect(moment?.app).toMatch(/\.js$/);

@@ -15,6 +15,7 @@ import {
 } from "@omp-app/contracts";
 import { windowCuts } from "../../ui/src/chat/windowCuts";
 import { type ChatCache, KEPT_BYTES, versionOf } from "./chatCache";
+import { openChats } from "./openChats";
 
 /** How often the app refreshes the kept chats while it is in front (the owner asked for about every 5 minutes). */
 export const REFRESH_MS = 5 * 60 * 1000;
@@ -60,6 +61,7 @@ export async function refreshChats(
   for (const session of chatsToKeep(listed.sessions, pins, options.limit ?? REFRESH_CHATS)) {
     if (options.deadline !== undefined && Date.now() > options.deadline) break;
     if (!cache.stale(session)) continue;
+    if ([...openChats(client)].some((chat) => chat.threadId === session.id)) continue;
     const kept = cache.window(session.id)?.window;
     const newest = client.hasCapability("host.window-since") ? kept?.entries.at(-1)?.id : undefined;
     const window = await client.port(SessionFileStore).readEntryWindow({

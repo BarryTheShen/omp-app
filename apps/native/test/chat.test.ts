@@ -473,6 +473,31 @@ describe("NativeChat", () => {
     ]);
   });
 
+  test("a link that comes back without the stream's history reads the file and state once, not once for each word of it", async () => {
+    const link = fakeLink({ opens: [opened("t-1")] });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    await chat.open();
+    const reads = () =>
+      [link.count("readEntryWindow"), link.count("get_state"), link.count("live_events")] as const;
+    const [windows, states, live] = reads();
+    const lost = { reason: "gap", stream: "A0.chatSession/event/t-1" } as never;
+    link.linkDrops();
+    link.linkBack();
+    // The stream's answer comes while the chat's view is being taken back.
+    link.resync(lost);
+    await settle();
+    await settle();
+    expect(reads()).toEqual([windows + 1, states + 1, live + 1]);
+    // A gap found later on the same link is read as ever.
+    link.resync(lost);
+    await settle();
+    expect(reads()).toEqual([windows + 2, states + 2, live + 2]);
+  });
+
   test("Edit reads the chat from the message it went back to, returns its text, and a new turn reads from the end again", async () => {
     const link = fakeLink({
       opens: [opened("t-1")],

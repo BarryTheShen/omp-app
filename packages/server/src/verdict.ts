@@ -41,8 +41,8 @@ const isWaiting = (step: MomentStep): boolean =>
   step.what.startsWith("waiting for ") && step.what !== "waiting for ping";
 
 /**
- * The pings that tell of the moment: those sent during it, else the last ones before it. One not back yet counts as soon
- * as it is late; before that it tells nothing.
+ * The pings that tell of the moment: those on their way during it, else the last ones before it. One not back yet counts
+ * as soon as it is late; before that it tells nothing.
  */
 function pingsOf(steps: readonly MomentStep[], total: number): MomentStep[] {
   const pings = steps.filter(
@@ -51,7 +51,7 @@ function pingsOf(steps: readonly MomentStep[], total: number): MomentStep[] {
       step.what === "ping lost" ||
       (step.what === "waiting for ping" && (step.took ?? 0) >= SLOW_PING_MS),
   );
-  const during = pings.filter((ping) => ping.at >= -100 && ping.at <= total);
+  const during = pings.filter((ping) => ping.at <= total && ping.at + (ping.took ?? 0) >= 0);
   return during.length > 0 ? during : pings.filter((ping) => ping.at >= -2_000 && ping.at < 0);
 }
 

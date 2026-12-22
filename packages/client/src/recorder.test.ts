@@ -42,6 +42,19 @@ describe("the app's recording around a moment", () => {
     ]);
   });
 
+  test("a recording too long keeps the pings, quick as they are: they say it was not the network", () => {
+    const at = stretch();
+    noteStep("ping", { took: 9 }, at + 100);
+    for (let n = 0; n < 2 * MOST_MOMENT_STEPS; n++)
+      noteStep(`answer A0.part${n}.read`, { took: 200 + n, ms: 3 }, at + 200 + n);
+    const steps = stepsAround(at, at + 2_000, [{ what: "ping", at: at + 1_900 }]);
+    expect(steps.length).toBe(MOST_MOMENT_STEPS);
+    expect(steps.filter((step) => step.what.includes("ping"))).toEqual([
+      { at: 100, what: "ping", took: 9 },
+      { at: 1_900, what: "waiting for ping", took: 100 },
+    ]);
+  });
+
   test("a recording too long keeps what the person did and what held the app or was waited for longest", () => {
     const at = stretch();
     noteStep("finger scrolls", {}, at + 1);

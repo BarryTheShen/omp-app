@@ -304,14 +304,22 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
   const { store } = context;
-  const stop = store.subscribe((summary, entry) =>
+  // For pages that keep the list (`since`): every change is counted, and each thread keeps the count of its last one. A
+  // stamp names this run of the server, so one of an earlier run asks for the whole list.
+  const run = crypto.randomUUID().slice(0, 8);
+  let changes = 0;
+  let briefingAt = 0;
+  const changedAt = new Map<WorkThreadId, number>();
+  const stop = store.subscribe((summary, entry) => {
+    changes += 1;
+    changedAt.set(summary.id, changes);
     context.publish(changed, {
       id: summary.id,
       at: now(),
       summary,
       ...(entry === undefined ? {} : { entry }),
-    }),
-  );
+    });
+  });
 
   const found = (id: unknown): WorkThreadSummary => {
     const summary = store.read(WorkThreadId.parse(id))?.summary;
@@ -446,6 +454,24 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     };
   };
   let listingRecent: Promise<WorkThreadList> | null = null;
+  /** The list for a page that keeps it: whole with a stamp, or only what changed since the stamp it asked with. */
+  const listSince = async (since: string, recent: boolean): Promise<WorkThreadList> => {
+    // Taken before the list is made: what changes meanwhile is sent once more next time, never missed.
+    const stamp = `${run}:${changes}`;
+    const [of, count] = since.split(":");
+    const whole = await handlers.list(recent ? { closed: "recent" } : {});
+    if (of !== run) return { ...whole, stamp };
+    const at = Number(count);
+    const { threads, mainChat, chats, briefing } = whole;
+    return {
+      threads: threads.filter((thread) => (changedAt.get(thread.id) ?? 0) > at),
+      mainChat,
+      ...(chats === undefined ? {} : { chats }),
+      ...(briefingAt > at && briefing !== undefined ? { briefing } : {}),
+      stamp,
+      since: "found",
+    };
+  };
 
   /**
    * Each post with a `sendId` and its answer (`host.threads-send-once`): a repeat of it (the app's link died before the
@@ -480,9 +506,14 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     list: (args: unknown, call?: Pick<PortHandlerContext, "client">): Promise<WorkThreadList> => {
       if (call?.client === GLANCE_CLIENT)
         return handlers.list({ closed: "recent" }).then((list) => glanceList(list));
-      const { owner, closed } = (args ?? {}) as { owner?: ThreadId; closed?: "recent" };
+      const { owner, closed, since } = (args ?? {}) as {
+        owner?: ThreadId;
+        closed?: "recent";
+        since?: string;
+      };
       const recent = closed === "recent";
       if (owner !== undefined) return makeList(owner, recent);
+      if (since !== undefined) return listSince(since, recent);
       // Pages that ask at once share one read of the list, and one of the recent list.
       if (recent) {
         listingRecent ??= makeList(undefined, true).finally(() => {
@@ -770,7 +801,11 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   return {
     registration: { port: WorkThreadsPort, context, handlers },
     stop,
-    refreshed: () => context.publish(changed, { id: null, at: now() }),
+    refreshed: () => {
+      changes += 1;
+      briefingAt = changes;
+      context.publish(changed, { id: null, at: now() });
+    },
     hook,
   };
 }

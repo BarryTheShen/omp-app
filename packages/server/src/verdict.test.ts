@@ -106,6 +106,15 @@ describe("whose a wait was", () => {
     expect(verdictOf(wait(2_500, steps(300)), server({ 7: 20 })).blame).toBe("design");
   });
 
+  test("a ping on its way since before the wait tells of it too", () => {
+    const steps = (ping: MomentStep): MomentStep[] => [answer(2_450), ping];
+    const from = (ping: MomentStep) => verdictOf(wait(2_500, steps(ping)), server({ 7: 20 }));
+    expect(from({ at: -3_500, what: "waiting for ping", took: 6_000 }).blame).toBe("network");
+    expect(from({ at: -3_500, what: "ping", took: 4_000 }).blame).toBe("network");
+    // One that was back long before says nothing of it.
+    expect(from({ at: -3_500, what: "ping", took: 900 }).blame).toBe("unexplained");
+  });
+
   test("one left without an answer names the call still out", () => {
     const verdict = verdictOf(
       wait(9_000, [

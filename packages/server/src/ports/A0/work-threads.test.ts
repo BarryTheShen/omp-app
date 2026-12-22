@@ -7,6 +7,7 @@ import {
   splitAppNotice,
   type TaskTarget,
   ThreadId,
+  type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { WorkThreadStore } from "../../threads/store";
@@ -69,7 +70,7 @@ async function setup(
     Promise.resolve().then(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
-  return { store, sent, events, call, hook: runtime.hook };
+  return { store, sent, events, call, hook: runtime.hook, refreshed: runtime.refreshed };
 }
 
 describe("a page's start list (closed: recent)", () => {
@@ -124,6 +125,64 @@ describe("a page's start list (closed: recent)", () => {
     });
     expect(recent.threads.map((one) => one.title)).toEqual(["Going"]);
     expect(recent.left).toEqual([{ owner: CHAT, ids: [done.id] }]);
+  });
+});
+
+describe("a list a page keeps (since)", () => {
+  test("a page that names its stamp gets only the threads that changed since; one of another run of the server gets them all", async () => {
+    const { store, call } = await setup({ titleOf: async (id) => `Chat ${id}` });
+    const open = (title: string) =>
+      call<WorkThreadSummary>("open", {
+        title,
+        kind: "task",
+        text: "What it is about",
+        to: { kind: "chat", threadId: CHAT },
+      });
+    const first = await open("First");
+    const second = await open("Second");
+    const list = (since?: string) =>
+      call<WorkThreadList>("list", {
+        closed: "recent",
+        ...(since === undefined ? {} : { since }),
+      });
+    // A page that does not ask with one gets no stamp: it is an older one.
+    expect("stamp" in (await list())).toBe(false);
+    const whole = await list("");
+    expect([whole.threads.length, whole.since]).toEqual([2, undefined]);
+    const nothing = await list(whole.stamp);
+    expect(nothing).toEqual({
+      threads: [],
+      mainChat: null,
+      chats: [{ threadId: CHAT, title: `Chat ${CHAT}`, folder: null }],
+      stamp: whole.stamp ?? "",
+      since: "found",
+    });
+    // Read, pinned or written in: each is a change of the thread's row.
+    await store.setPinned(second.id, true);
+    await call("setState", { id: first.id, state: "closed" });
+    const news = await list(nothing.stamp);
+    expect(new Map(news.threads.map((thread) => [thread.id, thread.state]))).toEqual(
+      new Map([
+        [first.id, "closed"],
+        [second.id, "open"],
+      ]),
+    );
+    expect((await list(news.stamp)).threads).toEqual([]);
+    const restarted = await list("0a1b2c3d:7");
+    expect([restarted.threads.length, restarted.since]).toEqual([2, undefined]);
+    expect(restarted.stamp).toBe(news.stamp as string);
+  });
+
+  test("a new briefing comes with it once", async () => {
+    const { store, call, refreshed } = await setup();
+    const since = async (stamp?: string) =>
+      call<WorkThreadList>("list", { closed: "recent", since: stamp ?? "" });
+    const { stamp } = await since();
+    await store.setBriefing({ at: 5, text: "Today" } as never);
+    refreshed();
+    const news = await since(stamp);
+    expect(news.briefing).toEqual({ at: 5, text: "Today" } as never);
+    expect("briefing" in (await since(news.stamp))).toBe(false);
   });
 });
 

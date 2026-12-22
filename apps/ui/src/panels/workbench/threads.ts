@@ -3,7 +3,7 @@ import {
   type ThreadId,
   type WorkThreadEntry,
   type WorkThreadId,
-  type WorkThreadList,
+  WorkThreadList,
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
@@ -11,8 +11,11 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ChatController } from "../../chat/controller";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
 import { follow } from "../../follow";
+import { checkedBy, lastSeen } from "../../lastSeen";
+import { whenLinkQuiet } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
 import { useWaiting } from "../../questions/waiting";
+import { slowLink } from "../../slowLink";
 
 /** Whether a thread waits on the person: it is open and holds a question with no answer. */
 export const waitsOnYou = (thread: WorkThreadSummary): boolean =>
@@ -228,16 +231,40 @@ export function withChange(list: WorkThreadList, change: ThreadChange): WorkThre
   if (change.id === null || summary === undefined) return null;
   const owner = summary.owner;
   if (owner !== null && !(list.chats ?? []).some((chat) => chat.threadId === owner)) return null;
-  const threads = [...list.threads.filter((thread) => thread.id !== summary.id), summary].sort(
+  return withThreads(list, [summary]);
+}
+
+/** The list with these threads as they are now, in the server's order: the latest entry first. */
+function withThreads(list: WorkThreadList, moved: readonly WorkThreadSummary[]): WorkThreadList {
+  const ids = new Set(moved.map((thread) => thread.id));
+  const threads = [...list.threads.filter((thread) => !ids.has(thread.id)), ...moved].sort(
     (left, right) => right.updatedAt - left.updatedAt || (right.id < left.id ? -1 : 1),
   );
   // A thread named only by id (closed long ago) that moved is listed whole from now on.
   const left = list.left?.map((group) => ({
     ...group,
-    ids: group.ids.filter((id) => id !== summary.id),
+    ids: group.ids.filter((id) => !ids.has(id)),
   }));
   return { ...list, threads, ...(left === undefined ? {} : { left }) };
 }
+
+/** The list this page kept with what the server says changed since its stamp (an answer with `since: "found"`). */
+export function withNews(list: WorkThreadList, news: WorkThreadList): WorkThreadList {
+  const { threads, since: _since, ...rest } = news;
+  return withThreads({ ...list, ...rest }, threads);
+}
+
+/** Workbench's list as this device showed it last: at once on a reload or a launch, while what changed is read. */
+const keptList = lastSeen<WorkThreadList>("workbench.list", checkedBy(WorkThreadList));
+/** A list that changes with every step of the agents is written at most this often. */
+const KEEP_EVERY_MS = 10_000;
+
+/**
+ * A link whose first answers are waited for (a welcome over half a second, or slow by `slowLink`), or one not welcomed
+ * yet (the phone's screens are up before it is): what a page can show without them waits until the chat's own are in.
+ */
+const farLink = (client: AppClient): boolean =>
+  client.welcomeMs === undefined || client.welcomeMs > 500 || slowLink(client);
 
 /**
  * One connection's list, shared by every part of the page that shows it (the rail's count, the panel, the dashboard's
@@ -245,6 +272,10 @@ export function withChange(list: WorkThreadList, change: ThreadChange): WorkThre
  * place from the thread's summary the server sends with it, and reads it again only when that cannot (`withChange`).
  * A change while a read runs asks for one more read after it, however many changes came; so a page sends at most one
  * list request at a time. Before this every change on any device read the whole list on every page.
+ *
+ * The device keeps the list (`keptList`): a start shows it at once and reads only what changed since (`since`), and on a
+ * far link only once the chat's own messages are in. The whole list went ahead of them at every start and return: 28 KB,
+ * compressed, over a second on the owner's links from China (Dec 22).
  */
 class SharedList {
   #state: ListState = { list: null, missing: false };
@@ -252,6 +283,9 @@ class SharedList {
   #reading = false;
   #again = false;
   #stop: (() => void) | null = null;
+  /** Lets go of a read that waits for the link to go quiet (`#readSoon`). */
+  #stopWait: (() => void) | undefined;
+  #keeping: ReturnType<typeof setTimeout> | undefined;
   /**
    * Every thread: a view that shows closed threads asked (`needAll`). Until then the list is a page's start list (open
    * threads, recent closed ones, the rest by id), and from then on whole, for as long as the page keeps the list.
@@ -280,12 +314,15 @@ class SharedList {
     this.#listeners.add(listener);
     if (this.#stop === null) {
       const stopChanged = follow(this.client.subscribe(WorkThreadsPort, "changed"), this.#heard);
-      const stopOutage = this.client.onOutage(this.#read);
+      const stopOutage = this.client.onOutage(this.#readSoon);
       this.#stop = () => {
         stopChanged();
         stopOutage();
+        this.#stopWait?.();
       };
-      this.#read();
+      const kept = this.owner === null && this.#state.list === null ? keptList.get() : undefined;
+      if (kept !== undefined) this.#set({ list: kept, missing: false });
+      this.#readSoon();
     }
     return () => {
       this.#listeners.delete(listener);
@@ -313,20 +350,43 @@ class SharedList {
     else this.#set({ list: moved, missing: false });
   };
 
+  /** Reads the list at once, or, where one shows already and the link is far, once the chat's own reads are through. */
+  readonly #readSoon = (): void => {
+    this.#stopWait?.();
+    this.#stopWait = undefined;
+    if (this.#state.list === null || !farLink(this.client)) this.#read();
+    else this.#stopWait = whenLinkQuiet(this.client, this.#read);
+  };
+
   readonly #read = (): void => {
     if (this.#reading) {
       this.#again = true;
       return;
     }
     this.#reading = true;
+    const held = this.#state.list;
+    // Only what changed since the list held, unless every thread is wanted and it names some only by id.
+    const since =
+      this.owner !== null || !this.client.hasCapability("host.threads-since")
+        ? undefined
+        : held === null || (this.#all && held.left !== undefined)
+          ? ""
+          : (held.stamp ?? "");
     this.client
       .port(WorkThreadsPort)
       .list({
         ...(this.owner === null ? {} : { owner: this.owner }),
         ...(this.#all ? {} : { closed: "recent" as const }),
+        ...(since === undefined ? {} : { since }),
       })
       .then(
-        (list) => this.#set({ list, missing: false }),
+        (list) => {
+          const shown = this.#state.list;
+          this.#set({
+            list: list.since === "found" && shown !== null ? withNews(shown, list) : list,
+            missing: false,
+          });
+        },
         () => this.#set({ list: this.#state.list, missing: true }),
       )
       .finally(() => {
@@ -339,7 +399,18 @@ class SharedList {
 
   #set(state: ListState): void {
     this.#state = state;
+    this.#keep();
     for (const listener of this.#listeners) listener();
+  }
+
+  /** Keeps the list for the next start: the start list only, as every thread is several times its size. */
+  #keep(): void {
+    if (this.owner !== null || this.#keeping !== undefined) return;
+    this.#keeping = setTimeout(() => {
+      this.#keeping = undefined;
+      const { list } = this.#state;
+      if (list?.left !== undefined) keptList.set(list);
+    }, KEEP_EVERY_MS);
   }
 }
 

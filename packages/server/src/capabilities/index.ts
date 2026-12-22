@@ -69,6 +69,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.status",
   /** `A0.threads.glance`: the widget's and watch's Workbench view in one small answer. */
   "host.threads-glance",
+  /** `A0.threads.list` with `since` brings only the threads that changed since the list a page kept. */
+  "host.threads-since",
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",

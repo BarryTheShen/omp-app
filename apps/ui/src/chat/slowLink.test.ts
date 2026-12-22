@@ -1,6 +1,6 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
 import { describe, expect, test } from "vitest";
-import { slowLink } from "./controller";
+import { slowLink } from "../slowLink";
 import { keptTail } from "./store";
 
 describe("a slow link reads small windows", () => {

@@ -432,6 +432,13 @@ export const WorkThreadList = z.strictObject({
   left: z
     .array(z.strictObject({ owner: ThreadId.nullable(), ids: z.array(WorkThreadId) }))
     .optional(),
+  /** What a page that keeps the list asks with next time (`since`); only in an answer to one that asked with it. */
+  stamp: z.string().optional(),
+  /**
+   * Only what changed since the stamp asked with: `threads` holds the threads that changed, `briefing` is there when it
+   * is new, `left` never; `chats` and `mainChat` are whole. Absent: the whole list.
+   */
+  since: z.literal("found").optional(),
 });
 export type WorkThreadList = z.infer<typeof WorkThreadList>;
 
@@ -477,6 +484,13 @@ export const WorkThreadsPort = definePort({
          * of open ones; the other closed ones only by id in `left`. Absent: every thread.
          */
         closed: z.literal("recent").optional(),
+        /**
+         * The `stamp` of the list the page kept (`host.threads-since`): only what changed since is sent, while this run
+         * of the server knows the stamp, else the whole list. Empty: none is kept yet, and the answer brings one. The
+         * whole list was 28 KB, compressed, at every start and every return of the owner's phone (Dec 22). Not with
+         * `owner`.
+         */
+        since: z.string().max(80).optional(),
       }),
       result: WorkThreadList,
     },

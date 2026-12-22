@@ -15,7 +15,12 @@ type Size = "docked" | "folded" | "full";
  * opens over the whole chat; a question that arrives while it is folded unfolds it. Nothing in the full app.
  */
 export function LiteQuestions({ controller }: { readonly controller: ChatController }): ReactNode {
-  const lite = use(LiteContext);
+  // Its own part, so the full app, which shows nothing here, does not read the chat's threads for it: 58 KB ahead of
+  // every chat's own messages (a reload from China, Dec 22).
+  return use(LiteContext) === null ? null : <ThreadQuestions controller={controller} />;
+}
+
+function ThreadQuestions({ controller }: { readonly controller: ChatController }): ReactNode {
   const { list } = useChatThreadList(controller.client, controller.threadId);
   const mine = (list?.threads ?? []).filter(
     (thread) =>
@@ -29,7 +34,7 @@ export function LiteQuestions({ controller }: { readonly controller: ChatControl
     before.current = open;
   }, [open]);
 
-  if (lite === null || open === 0) return null;
+  if (open === 0) return null;
   const counted = open === 1 ? "1 question waits for you" : `${open} questions wait for you`;
 
   if (size === "folded")

@@ -80,6 +80,7 @@ import { stepDone } from "./appTimes";
 import type { ChatCache } from "./chatCache";
 import type { ChatHistory, KeptEntries } from "./chatHistory";
 import { linkSpeed } from "./linkSpeed";
+import { openChats } from "./openChats";
 
 /** A thinking level omp takes: `off`, then the model's own. */
 export type ThinkingLevelName = ChatHostMethodMap["set_thinking_level"]["params"]["level"];
@@ -201,6 +202,8 @@ export class NativeChat {
   #windowCause = "open";
   /** A re-take after the link came back that left a read undone, tried again once the link is quiet. */
   #stopRetakeRetry: (() => void) | undefined;
+  /** The link's return whose re-take (`#retake`) has still to read the chat's file and state; null with none. */
+  #retaking: symbol | null = null;
 
   /** What the phone keeps of the chat: its last entries, shown before the open answers, and its older parts. */
   readonly #windows: Pick<ChatCache, "window" | "keepShown" | "history"> | null;
@@ -212,6 +215,7 @@ export class NativeChat {
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
     this.#windows = windows;
+    openChats(client).add(this);
     // What the phone kept of this chat shows at once instead of a spinner (over a slow link the open takes seconds to
     // minutes); the server's window replaces it, keeping only kept entries older than its own first one.
     const kept = target.kind === "existing" ? windows?.window(target.threadId) : null;
@@ -246,10 +250,11 @@ export class NativeChat {
       if (!this.#live || this.#disposed || threadId === null) return;
       if (event.stream !== undefined && !event.stream.endsWith(`/${threadId}`)) return;
       this.#catchUpLive();
+      // The link just came back, and taking the chat's view back reads all of it in a moment: read here too, its newest
+      // messages came twice (31 KB each over the owner's phone link, Dec 22).
+      if (this.#retaking !== null) return;
       this.#refreshWindow("resync");
-      this.#readState()
-        .then(() => stepDone("chat_read"))
-        .catch(() => undefined);
+      this.#readState().catch(() => undefined);
       this.#followAgents(threadId).catch(() => undefined);
     });
   }
@@ -1277,6 +1282,7 @@ export class NativeChat {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    openChats(this.client).delete(this);
     this.#stopFirstAhead?.();
     this.#stopAheadWait?.();
     this.#stopRetakeRetry?.();
@@ -1661,6 +1667,8 @@ export class NativeChat {
       if (!away || this.#disposed || !this.#live || threadId === null) return;
       away = false;
       const started = performance.now();
+      const retaking = Symbol("retaking");
+      this.#retaking = retaking;
       void this.#chat()
         .open({ threadId })
         .then(() => {
@@ -1676,6 +1684,10 @@ export class NativeChat {
             this.#trace(["chat-retake", "open-failed"], {
               open_ms: Math.round(performance.now() - started),
             });
+        })
+        .finally(() => {
+          // Not a later return's: the link may have dropped and come back meanwhile.
+          if (this.#retaking === retaking) this.#retaking = null;
         });
     });
   }
@@ -1686,7 +1698,7 @@ export class NativeChat {
     const rows = this.store.getSnapshot().entries.length;
     const [window, state] = await Promise.allSettled([
       this.#readWindow(retry ? "retake-retry" : "reconnect"),
-      this.#readState(),
+      this.#readState().then(() => stepDone("chat_read")),
     ]);
     if (this.#disposed) return;
     const failed = [

@@ -11,6 +11,7 @@ import {
   SessionPinStore,
   type ThreadId,
 } from "@omp-app/contracts";
+import { openChats } from "../src/openChats";
 import { files } from "./fakeFiles";
 
 const { chatCache, forgetLoadedChatCache } = await import("../src/chatCache");
@@ -115,6 +116,23 @@ describe("background refresh of kept chats", () => {
     server.reads.length = 0;
     expect(await refreshChats(server.client, cache, FOLDER)).toBe(1);
     expect(server.reads).toEqual(["/s/2.jsonl"]);
+  });
+
+  test("a chat open on the same connection is left to itself, and read again once it closed", async () => {
+    const state = {
+      sessions: [session(1, "2026-12-19T01:00:00Z"), session(2, "2026-12-19T02:00:00Z")],
+      pins: [],
+    };
+    const server = fakeServer(state);
+    const cache = chatCache(SERVER);
+    // A new chat on screen has no id yet, and is no chat of the list.
+    const onScreen = { threadId: "chat-2" };
+    openChats(server.client).add(onScreen).add({ threadId: null });
+    expect(await refreshChats(server.client, cache, FOLDER)).toBe(1);
+    expect(server.reads).toEqual(["/s/1.jsonl"]);
+    openChats(server.client).delete(onScreen);
+    expect(await refreshChats(server.client, cache, FOLDER)).toBe(1);
+    expect(server.reads).toEqual(["/s/1.jsonl", "/s/2.jsonl"]);
   });
 
   test("a kept chat that went on is read from its newest kept entry, and what is new joins it", async () => {

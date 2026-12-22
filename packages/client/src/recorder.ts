@@ -84,10 +84,13 @@ export function notePlace(now: { readonly screen?: string; readonly chat?: strin
   };
 }
 
-/** What tells most stays when a recording is too long: what the person did, then what held the app or was waited for. */
+/**
+ * What tells most stays when a recording is too long: what the person did and what became of the link, the pings beside
+ * it, the quick ones too (they say it was not the network), then what held the app or was waited for.
+ */
 const weight = (step: Step): number =>
-  step.ms === undefined && step.took === undefined
-    ? Number.POSITIVE_INFINITY
+  (step.ms === undefined && step.took === undefined) || /^(ping|waiting for ping)/.test(step.what)
+    ? Number.MAX_SAFE_INTEGER
     : 10 * (step.ms ?? 0) + (step.took ?? 0);
 
 /** The recording from a few seconds before `from` to `until`, its times from `from`. `waiting`: steps not over yet. */
