@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { extensionIdForPath } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/extension-files";
+import { installRelayExtension } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/installs";
 import { startRelayServer } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
 import { EdgeRelay } from "../browser/edge-relay";
 import { openDevicePairing } from "../devices";
@@ -149,11 +151,23 @@ test("omp-app relay links the relay omp 19.1's native host serves on its compute
   cleanup.push(() => app.stop());
   await relay.ensure();
 
-  // The browser's computer: omp 19.1.1's own relay server, as its native host runs it, with the browser's extension.
-  const browserRelay = startRelayServer({ port: 0, group: false });
+  // The browser's computer: omp's own relay server, as its native host runs it, with the browser's extension. Since omp
+  // 19.8.9 the relay admits only an extension installed through omp (its id in omp's install registry): the test installs
+  // one in its own folder, with a registry and default folder of its own and no relay asked to reload.
+  const installs = {
+    registryFile: join(folder, "relay-installs.json"),
+    defaultDir: join(folder, "relay-default"),
+    relayUrl: null,
+  };
+  const installed = await installRelayExtension(join(folder, "relay-extension"), installs);
+  const browserRelay = startRelayServer({
+    port: 0,
+    group: false,
+    installRegistryFile: installs.registryFile,
+  });
   cleanup.push(() => browserRelay.stop());
   const extension = new WebSocket(`ws://127.0.0.1:${browserRelay.port}/ext`, {
-    headers: { Origin: EXTENSION },
+    headers: { Origin: `chrome-extension://${extensionIdForPath(installed)}` },
   } as unknown as string[]);
   await new Promise((opened) => {
     extension.onopen = opened;

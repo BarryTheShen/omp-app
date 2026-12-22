@@ -56,7 +56,10 @@ import {
   listLogoutAccounts,
   logoutCredential,
 } from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/logout";
-import type { SlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
+import type {
+  SlashCommandHostFeature,
+  SlashCommandRuntime,
+} from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import { USER_TODO_EDIT_CUSTOM_TYPE } from "@oh-my-pi/pi-coding-agent/tools/todo";
 import { calculateTokensPerSecond } from "@oh-my-pi/pi-coding-agent/utils/token-rate";
@@ -151,6 +154,13 @@ export interface ChatLoopOptions {
  * sign-in that waits for the browser must not hold up the chat, and a host tool's progress must reach its call while
  * other work runs.
  */
+/** The text-mode features omp's builtins may need that this host runs (`buildAvailableSlashCommands`). */
+const HOST_COMMAND_FEATURES: Readonly<Record<SlashCommandHostFeature, boolean>> = {
+  plan: true,
+  goal: true,
+  loop: false,
+};
+
 const BACKGROUND_METHODS: ReadonlySet<ChatHostMethod> = new Set([
   "bash",
   "python",
@@ -307,9 +317,10 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   const live = new LiveVoice(session, emit);
 
   // omp lists only commands with a text-mode handler; its `/pause` has the terminal's pause screen only, and the app
-  // serves it here (`pause`, `resume`, a typed `/pause` in `admitPrompt`).
+  // serves it here (`pause`, `resume`, a typed `/pause` in `admitPrompt`). The host runs plan mode and goals itself
+  // but no loop (omp's `/loop` handler needs the host's `runLoopCommand`), so `/loop` is left out (omp 19.8.9).
   const listCommands = async (): Promise<readonly ChatHostCommand[]> => [
-    ...(await buildAvailableSlashCommands(session)),
+    ...(await buildAvailableSlashCommands(session, HOST_COMMAND_FEATURES)),
     PAUSE_COMMAND,
   ];
   const emitAvailableCommands = async (): Promise<void> => {

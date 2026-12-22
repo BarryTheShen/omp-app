@@ -284,14 +284,14 @@ jobs:
           done' >>apps/native/sim-check/load.log 2>&1 &
 
       # The test server's chats run on the chat host as an install's do: compiled by the Bun omp needs (>= 1.4.4).
-      - name: Build the chat host with Bun 1.4.5
+      - name: Build the chat host with Bun 1.5.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/chat-host-bun"
           cd "$RUNNER_TEMP/chat-host-bun"
-          gh release download bun-v1.4.5 --repo oven-sh/bun --pattern bun-darwin-aarch64.zip --pattern SHASUMS256.txt
+          gh release download bun-v1.5.0 --repo oven-sh/bun --pattern bun-darwin-aarch64.zip --pattern SHASUMS256.txt
           grep ' bun-darwin-aarch64.zip$' SHASUMS256.txt | shasum -a 256 -c -
           unzip -q bun-darwin-aarch64.zip
           cd "$GITHUB_WORKSPACE"
