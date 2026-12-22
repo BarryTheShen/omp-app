@@ -31,9 +31,10 @@ appId: app.ompapp.native
     end: 50%, 32%
     duration: 500
 - tapOn: "Save quick prompts"
-- extendedWaitUntil:
-    visible: "Your chats run on omp .*|This server found no omp to run."
-    timeout: 20000
+- scrollUntilVisible:
+    element: "Your chats run on omp .*|This server found no omp to run."
+    direction: DOWN
+    timeout: 60000
 - scrollUntilVisible:
     element: "Pair a new device"
     direction: DOWN
