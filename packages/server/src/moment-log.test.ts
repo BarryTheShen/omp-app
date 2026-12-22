@@ -92,6 +92,34 @@ describe("the slow moments read back", () => {
     );
   });
 
+  test("something that moved is one kind, whatever the app added about it, and is found by that name", async () => {
+    const moved = (at: string, name: string) => ({
+      ...wait(at, name, 0, "app"),
+      type: "jump",
+      px: 40,
+    });
+    await logOf(
+      {
+        "2026-12-22": [
+          use("2026-12-22T09:00:00.000Z", 5),
+          moved("2026-12-22T09:01:00.000Z", "message box (chat, keyboard opening at 33)"),
+          moved("2026-12-22T09:02:00.000Z", "message box (thread, keyboard closed at 0)"),
+          // Left before it was there: a wait of its own.
+          wait("2026-12-22T09:03:00.000Z", "usage: this chat (left)", 4_000, "network"),
+        ],
+      },
+      async (log) => {
+        const { kinds } = await log.summary({ days: 7, timeZone: "UTC" });
+        expect(kinds.map(({ name, count }) => [name, count])).toEqual([
+          ["message box moved", 2],
+          ["usage: this chat (left)", 1],
+        ]);
+        const told = await log.recent({ device: "iphone", name: "message box moved", limit: 5 });
+        expect(told).toHaveLength(2);
+      },
+    );
+  });
+
   test("days are the person's own, and versions come in the order they were used", async () => {
     await logOf(
       {
