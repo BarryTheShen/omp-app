@@ -347,11 +347,16 @@ pub fn keep_width(path: &Path, column: &str, px: Option<f64>) {
 }
 
 /// The chats kept on this computer (`chats/<id>.json`, newest first in `chats/order.json`): each one's last window as the
-/// server sent it, shown at once when the chat opens again, before the server answers (the phone's `chatCache.ts`, the
-/// web's browser copy). Over a slow link that answer takes seconds; the copy shows in milliseconds.
+/// server sent it, shown at once when the chat opens, before the server answers (the phone's `chatCache.ts`, the web's
+/// browser copy). Over a slow link that answer takes seconds; the copy shows in milliseconds. A chat on screen keeps its
+/// own; `current` keeps the others'.
 pub const CHATS: &str = "chats";
 /// At most this many chats are kept; the one kept longest ago goes first.
 pub const KEPT_CHATS: usize = 24;
+/// The most of a chat's newest entries kept.
+const CHAT_BYTES: usize = 1024 * 1024;
+/// One copy, and the order of them all, is written at a time: the open chats and `current` write theirs beside each other.
+static KEEPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// A chat's file in `dir`; none for an id that is no plain file name (letters, digits, hyphens).
 fn chat_file(dir: &Path, thread_id: &str) -> Option<PathBuf> {
@@ -366,8 +371,26 @@ pub fn kept_chat(dir: &Path, thread_id: &str) -> Option<(Vec<Value>, bool)> {
     (!entries.is_empty()).then(|| (entries, kept["hasOlder"] == true))
 }
 
-/// The newest of `entries` that fit `bytes` (at least one), and whether any were left out: what is kept for a chat's next
-/// open, which grows with each window read after the last (`since`) and would otherwise hold all the chat ever showed.
+/// Where a chat's copy ends: its newest entry, and what the chat list said of its file when it was read; none when the
+/// chat kept it itself while it was open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptEnd {
+    pub newest: String,
+    pub version: Option<String>,
+}
+
+/// Where the copy of `thread_id` in `dir` ends; none when nothing is kept.
+pub fn kept_end(dir: &Path, thread_id: &str) -> Option<KeptEnd> {
+    end_of(&read(&chat_file(dir, thread_id)?))
+}
+
+fn end_of(kept: &Value) -> Option<KeptEnd> {
+    let newest = kept["entries"].as_array()?.last()?["id"].as_str()?.to_owned();
+    Some(KeptEnd { newest, version: kept["version"].as_str().map(str::to_owned) })
+}
+
+/// The newest of `entries` that fit `bytes` (at least one), and whether any were left out: a chat's copy grows with each
+/// window read after the last (`since`) and would otherwise hold all the chat ever showed.
 pub fn kept_tail(entries: &[&Value], bytes: usize) -> (Vec<Value>, bool) {
     let mut used = 0;
     let mut from = entries.len();
@@ -382,10 +405,36 @@ pub fn kept_tail(entries: &[&Value], bytes: usize) -> (Vec<Value>, bool) {
     (entries[from..].iter().map(|entry| (*entry).clone()).collect(), from > 0)
 }
 
-/// Keeps `thread_id`'s window in `dir` as the newest, and lets the chats kept longest ago go past `KEPT_CHATS`.
-pub fn keep_chat(dir: &Path, thread_id: &str, entries: &[Value], has_older: bool) {
+/// Keeps the newest of `thread_id`'s `entries` in `dir`, as the chat kept last, and lets the chats kept longest ago go past
+/// `KEPT_CHATS`. `version`: what the chat list said of its file when they were read, if that is known (`KeptEnd`).
+pub fn keep_chat(dir: &Path, thread_id: &str, entries: &[Value], has_older: bool, version: Option<&str>) {
+    let _one = KEEPING.lock().unwrap();
+    keep_alone(dir, thread_id, entries, has_older, version);
+}
+
+/// Adds what `thread_id`'s file has after `after` to its copy, when the copy still ends there: a chat opened meanwhile
+/// has kept its own.
+pub fn extend_chat(dir: &Path, thread_id: &str, after: &str, entries: Vec<Value>, version: Option<&str>) {
+    let _one = KEEPING.lock().unwrap();
     let Some(file) = chat_file(dir, thread_id) else { return };
-    write(&file, &json!({ "entries": entries, "hasOlder": has_older }));
+    let mut kept = read(&file);
+    let Some(end) = end_of(&kept).filter(|end| end.newest == after) else { return };
+    if entries.is_empty() && end.version.as_deref() == version {
+        return;
+    }
+    let has_older = kept["hasOlder"] == true;
+    let Value::Array(mut held) = kept["entries"].take() else { return };
+    held.extend(entries);
+    keep_alone(dir, thread_id, &held, has_older, version);
+}
+
+fn keep_alone(dir: &Path, thread_id: &str, entries: &[Value], has_older: bool, version: Option<&str>) {
+    let Some(file) = chat_file(dir, thread_id) else { return };
+    let (entries, left_out) = kept_tail(&entries.iter().collect::<Vec<_>>(), CHAT_BYTES);
+    if entries.is_empty() {
+        return;
+    }
+    write(&file, &json!({ "entries": entries, "hasOlder": has_older || left_out, "version": version }));
     let order_file = dir.join("order.json");
     let mut order: Vec<String> = read(&order_file)
         .as_array()
@@ -440,14 +489,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(kept_chat(&dir, "t-1"), None);
         let entries = vec![json!({ "id": "e1", "type": "message" })];
-        keep_chat(&dir, "t-1", &entries, true);
+        keep_chat(&dir, "t-1", &entries, true, None);
         assert_eq!(kept_chat(&dir, "t-1"), Some((entries.clone(), true)));
         // Not a file name: nothing kept, nothing read.
-        keep_chat(&dir, "../escape", &entries, false);
+        keep_chat(&dir, "../escape", &entries, false, None);
         assert_eq!(kept_chat(&dir, "../escape"), None);
         assert!(!dir.join("../escape.json").exists());
         for n in 2..=KEPT_CHATS + 2 {
-            keep_chat(&dir, &format!("t-{n}"), &entries, false);
+            keep_chat(&dir, &format!("t-{n}"), &entries, false, None);
         }
         // t-1 and t-2 were kept longest ago; t-3 is still kept, and t-1 kept again comes back as the newest.
         assert_eq!(kept_chat(&dir, "t-1"), None);
@@ -457,7 +506,7 @@ mod tests {
             entry.as_ref().is_ok_and(|entry| entry.file_name() != "order.json")
         });
         assert_eq!(files.count(), KEPT_CHATS);
-        keep_chat(&dir, "t-1", &entries, false);
+        keep_chat(&dir, "t-1", &entries, false, None);
         assert!(kept_chat(&dir, "t-1").is_some());
         assert_eq!(kept_chat(&dir, "t-3"), None);
         std::fs::remove_dir_all(&dir).unwrap();

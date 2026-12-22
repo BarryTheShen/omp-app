@@ -206,3 +206,17 @@ fn a_chat_just_started_shows_its_first_message_until_its_file_is_written() {
     assert_eq!(row(&chats, "b")["title"], "Read the logs");
     assert!(!chats.name_starting(&json!([])));
 }
+
+#[test]
+fn the_chats_kept_current_here_are_the_running_then_the_pinned_then_the_newest() {
+    let mut chats = list(vec![session("newest", "A", false), session("next", "B", false), session("runs", "C", true), session("pinned", "D", false)]);
+    chats.read_pins(&json!({ "pins": [{ "sessionId": "pinned" }], "revision": "r" }));
+    chats.read_running(&json!({ "chats": [
+        running("elsewhere", "/home/u/other", "working"),
+        running("idle elsewhere", "/home/u/other", "idle"),
+        running("runs", FOLDER, "working"),
+    ] }));
+    let ids = |limit: usize| chats.to_keep(limit).into_iter().map(|chat| chat.id).collect::<Vec<_>>();
+    assert_eq!(ids(8), strs(&["runs", "elsewhere", "pinned", "newest", "next"]));
+    assert_eq!(ids(3), strs(&["runs", "elsewhere", "pinned"]));
+}

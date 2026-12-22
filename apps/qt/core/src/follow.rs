@@ -26,7 +26,7 @@ const OUTPUT_BYTES: u64 = 2 * 1024;
 /// open reads first, and the others.
 const FIRST_LIGHT_WINDOW_BYTES: u64 = 128 * 1024;
 const LIGHT_WINDOW_BYTES: u64 = 256 * 1024;
-const SESSION_FILES: &str = "A1.sessionFileStore";
+pub(crate) const SESSION_FILES: &str = "A1.sessionFileStore";
 const CHAT: &str = "A0.chatSession";
 
 /// The chat's event stream.
@@ -64,16 +64,32 @@ enum EndRead {
 /// read again after a turn then costs what is new, not its whole window (5-20 s over the owner's links from China).
 async fn read_end(connection: &Connection, session_file: &str, since: Option<&str>, budget: u64) -> Result<EndRead, CallError> {
     let since = since.filter(|_| connection.has_capability("host.window-since"));
-    let mut args = window_args(connection, session_file, budget);
-    if let Some(since) = since {
-        args["since"] = json!(since);
-    }
-    let window = connection.call(SESSION_FILES, "readEntryWindow", args).await?;
+    let window = connection.call(SESSION_FILES, "readEntryWindow", since_args(connection, session_file, since, budget)).await?;
     let entries = window["entries"].as_array().cloned().unwrap_or_default();
     if since.is_some() && window["since"] == "found" {
         return Ok(EndRead::After(entries));
     }
     Ok(EndRead::Whole(entries, window["hasOlder"].as_bool().unwrap_or(false)))
+}
+
+/// The arguments of a read from the file's end, after `since` when one is given.
+fn since_args(connection: &Connection, session_file: &str, since: Option<&str>, budget: u64) -> Value {
+    let mut args = window_args(connection, session_file, budget);
+    if let Some(since) = since {
+        args["since"] = json!(since);
+    }
+    args
+}
+
+/// A chat's window as an open reads it first, or what came after `since`: for its copy on this computer (`current`).
+pub(crate) fn end_args(connection: &Connection, session_file: &str, since: Option<&str>) -> Value {
+    since_args(connection, session_file, since, first_bytes(connection))
+}
+
+/// One read of `end_args`: the server's answer as it came.
+pub(crate) async fn read_after(connection: &Connection, session_file: &str, since: Option<&str>) -> Result<Value, CallError> {
+    let since = since.filter(|_| connection.has_capability("host.window-since"));
+    connection.call(SESSION_FILES, "readEntryWindow", end_args(connection, session_file, since)).await
 }
 
 /// Reads the newest entries into `state`: only what is after the newest file entry it shows when it can, else the

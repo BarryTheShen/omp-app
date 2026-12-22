@@ -1583,6 +1583,7 @@ use omp_core::client::{
     SPARE_AFTER, SPARE_BEFORE_DEAD, WELCOME_WITHIN,
 };
 use omp_core::config::{self, ConfigView, ConfigWrite};
+use omp_core::current;
 use omp_core::download;
 use omp_core::files;
 use omp_core::save::{self, Saved};
@@ -2937,16 +2938,85 @@ async fn read_agents(
     Ok((live["subagents"].as_array().cloned().unwrap_or_default(), ended))
 }
 
-/// Keeps what the chat shows of its file for its next open (the newest 1 MB of its file entries), written off the
-/// chat's own task.
+/// Keeps what the chat shows of its file for its next open, written off the chat's own task.
 fn keep_shown(dir: Option<&std::path::Path>, thread_id: &str, state: &ChatState) {
     let Some(dir) = dir else { return };
-    let (entries, left_out) = omp_core::kept::kept_tail(&state.file_entries(), 1024 * 1024);
+    let entries: Vec<Value> = state.file_entries().into_iter().cloned().collect();
     if entries.is_empty() {
         return;
     }
-    let (dir, id, has_older) = (dir.to_owned(), thread_id.to_owned(), state.has_older() || left_out);
-    runtime().spawn_blocking(move || omp_core::kept::keep_chat(&dir, &id, &entries, has_older));
+    let (dir, id, has_older) = (dir.to_owned(), thread_id.to_owned(), state.has_older());
+    runtime().spawn_blocking(move || omp_core::kept::keep_chat(&dir, &id, &entries, has_older, None));
+}
+
+/// What the chat list's task tells the one that keeps the other chats' copies current (`keep_current`).
+enum FileNews {
+    Grown(current::Chat),
+    Gone(String),
+    /// The list came, or a turn ended: the chats it names are looked at soon.
+    Listed,
+}
+
+/// How often the chats whose files grew are brought up to date, while the window is in front and while it is not.
+const GROWN_EVERY: Duration = Duration::from_secs(15);
+const GROWN_AT_REST: Duration = Duration::from_secs(60);
+/// The list's chats are looked at this long after the list came or a turn ended, and this often.
+const LISTED_AFTER: Duration = Duration::from_secs(3);
+const LISTED_EVERY: Duration = Duration::from_secs(5 * 60);
+
+/// Keeps the copies of the chats that are not on screen current (`omp_core::current`), over one connection.
+async fn keep_current(
+    shared: Arc<Shared>,
+    generation: Arc<AtomicU64>,
+    mine: u64,
+    connection: Arc<Connection>,
+    mut news: tokio::sync::mpsc::UnboundedReceiver<FileNews>,
+) {
+    let Some(dir) = kept::state_file(kept::CHATS) else { return };
+    let on_screen = |id: &str| {
+        shared.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.thread_id == id) || {
+            let layout = active_layout(&shared.tabs.lock().unwrap());
+            layout.panes().iter().any(|pane| layout.chat_of(pane).is_some_and(|chat| chat.thread_id == id))
+        }
+    };
+    let mut grown: HashMap<String, current::Chat> = HashMap::new();
+    let mut grown_at = std::time::Instant::now();
+    let mut listed_at = std::time::Instant::now() + LISTED_AFTER;
+    let mut look = tokio::time::interval(Duration::from_secs(1));
+    look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = connection.wait_ended() => return,
+            told = news.recv() => match told {
+                Some(FileNews::Grown(chat)) => {
+                    grown.insert(chat.id.clone(), chat);
+                }
+                Some(FileNews::Gone(id)) => {
+                    grown.remove(&id);
+                }
+                Some(FileNews::Listed) => listed_at = listed_at.min(std::time::Instant::now() + LISTED_AFTER),
+                None => return,
+            },
+            _ = look.tick() => {
+                if generation.load(Ordering::SeqCst) != mine {
+                    return;
+                }
+                if std::time::Instant::now() >= listed_at {
+                    listed_at = std::time::Instant::now() + LISTED_EVERY;
+                    let chats = shared.list.lock().unwrap().to_keep(current::LISTED);
+                    let _ = current::refresh_listed(&connection, &dir, &chats, &on_screen).await;
+                }
+                let every = if shared.window_active.load(Ordering::SeqCst) { GROWN_EVERY } else { GROWN_AT_REST };
+                if !grown.is_empty() && grown_at.elapsed() >= every {
+                    grown_at = std::time::Instant::now();
+                    let asked = std::mem::take(&mut grown).into_values().collect();
+                    for chat in current::refresh_grown(&connection, &dir, asked, &on_screen).await {
+                        grown.insert(chat.id.clone(), chat);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The open chat's rows as the list draws them: each as `[key, its JSON]`. The list compares those strings with what it
@@ -8502,6 +8572,8 @@ async fn follow_chat_list(
     read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
     name_starting(&qt, &shared, &generation, mine, &connection);
     keep_new_chat_ready(&connection, &folder);
+    let (keeper, news) = tokio::sync::mpsc::unbounded_channel();
+    runtime().spawn(keep_current(Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection), news));
     // On a server with the status hub (`host.status`) the running chats come pushed, as the app scope's `running`
     // section: no read of the list after each change (88 reads a day on the owner's desktop, Dec 20). Followed from the
     // stream's start and read once; the stream's events up to the read's seq are in what it read.
@@ -8568,13 +8640,24 @@ async fn follow_chat_list(
                 reread = None;
                 read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
                 keep_new_chat_ready(&connection, &folder);
+                let _ = keeper.send(FileNews::Listed);
             }
             Some(event) = files.recv() => {
+                if let (Some(id), Some(file)) = (event.payload["id"].as_str(), event.payload["sessionFile"].as_str()) {
+                    let _ = keeper.send(if event.payload["kind"] == "removed" {
+                        FileNews::Gone(id.to_owned())
+                    } else {
+                        FileNews::Grown(current::Chat { id: id.to_owned(), file: file.to_owned(), version: None })
+                    });
+                }
                 if ours(&event.payload) {
                     reread = Some(tokio::time::Instant::now() + SETTLE);
                 }
             }
             Some(event) = turns.recv() => {
+                if event.payload["busy"] == false {
+                    let _ = keeper.send(FileNews::Listed);
+                }
                 if ours(&event.payload) {
                     if let (Some(id), Some(busy)) = (event.payload["id"].as_str(), event.payload["busy"].as_bool()) {
                         shared.list.lock().unwrap().running_changed(id, busy);

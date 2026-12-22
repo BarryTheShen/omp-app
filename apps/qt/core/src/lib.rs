@@ -19,6 +19,7 @@ pub mod chat_list;
 pub mod chat_link;
 pub mod client;
 pub mod config;
+pub mod current;
 pub mod details;
 pub mod download;
 pub mod drafts;

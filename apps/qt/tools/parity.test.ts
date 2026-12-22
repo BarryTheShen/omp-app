@@ -74,7 +74,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
   },
   "A1.sessionFileStore.readEntryWindows": {
     web: "Not built: a page keeps the chats it is not showing current one read at a time.",
-    desktop: "Not built: a chat not on the screen is read when it is opened.",
   },
   "A1.sessionFileStore.readSessionRow": {
     phone: "It names an older chat from the search that found it.",
@@ -97,7 +96,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
   "host.window-thinking-cut": { desktop: LIGHT },
   "host.windows-batch": {
     web: "Not built: a page keeps the chats it is not showing current one read at a time.",
-    desktop: "Not built: a chat not on the screen is read when it is opened.",
   },
 };
 

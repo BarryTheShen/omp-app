@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::current::Chat;
+
 /// A chat with its file in the folder, as `A1.sessionFileStore.listSessions` gives it.
 #[derive(Debug, Clone, PartialEq)]
 struct Saved {
@@ -17,6 +19,8 @@ struct Saved {
     title: String,
     session_file: String,
     cwd: String,
+    /// When its file was written and its size, as the list said: another one, and its copy here is behind (`current`).
+    version: String,
 }
 
 /// A chat whose process runs on the server now, from any folder (`A0.runningChats.list`).
@@ -107,7 +111,35 @@ impl ChatList {
             title: title_of(session),
             session_file: session["sessionFile"].as_str()?.to_owned(),
             cwd: session["cwd"].as_str().unwrap_or(&self.folder).to_owned(),
+            version: format!("{}|{}", session["updatedAt"].as_str().unwrap_or_default(), session["sizeBytes"]),
         })
+    }
+
+    /// The chats to keep current here while others are on screen (`current`), `limit` in all: those a turn runs in, in
+    /// any folder, then the pinned, then the newest.
+    pub fn to_keep(&self, limit: usize) -> Vec<Chat> {
+        let elsewhere = self
+            .on_server
+            .iter()
+            .filter(|chat| chat.state == "working" && !self.saved.iter().any(|saved| saved.id == chat.id))
+            .filter_map(|chat| Some(Chat { id: chat.id.clone(), file: chat.session_file.clone()?, version: None }));
+        let here = self.saved.iter().map(|chat| Chat {
+            id: chat.id.clone(),
+            file: chat.session_file.clone(),
+            version: Some(chat.version.clone()),
+        });
+        let mut chats: Vec<Chat> = here.chain(elsewhere).collect();
+        chats.sort_by_key(|chat| {
+            if chat.version.is_none() || self.running.contains(&chat.id) {
+                0
+            } else if self.pins.contains(&chat.id) {
+                1
+            } else {
+                2
+            }
+        });
+        chats.truncate(limit);
+        chats
     }
 
     /// `listSessions`' answer: the saved chats, the ones starting, and which run a turn.
