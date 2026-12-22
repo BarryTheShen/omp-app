@@ -1,10 +1,13 @@
 import type { MomentsSummary } from "@omp-app/contracts";
+import * as contracts from "@omp-app/contracts";
 import { describe, expect, it } from "vitest";
 import {
   against,
   amountWords,
+  asked,
   dayWords,
   deviceWords,
+  kindWords,
   rateOf,
   rateWords,
   speedBars,
@@ -14,6 +17,7 @@ import {
   together,
   usedWords,
   versionWords,
+  whyWords,
 } from "./speed";
 
 const used = (minutes: number, moments: number) => ({
@@ -122,5 +126,49 @@ describe("slow moments in a minute of use", () => {
     expect(stepWords({ at: 0, what: "tap" })).toBe("You tapped");
     expect(stepWords({ at: 0, what: "something new" })).toBe("Something new");
     expect([-1_240, 20, 2_900].map(stepTime)).toEqual(["-1.2 s", "0 s", "+2.9 s"]);
+  });
+
+  it("why one came reads in plain words, whatever the server names", () => {
+    expect(whyWords("as drew chat, drew chat, drew chat")).toBe("While drawing the chat");
+    expect(
+      whyWords("as newest messages landed (48), older messages landed (585), screen Chat + chats"),
+    ).toBe(
+      "While taking in the newest messages, taking in older messages, opening the Chat + chats screen",
+    );
+    expect(whyWords("waited on A0.app.appUpdates while a ping beside it took 291 ms")).toBe(
+      "Waited on the app's own state while a test signal took 291 ms",
+    );
+    expect(
+      whyWords(
+        "the link was down 4.0 s; a ping beside it took 1.9 s, 2 of 3 pings lost; waited on A1.sessionFileStore.readEntryWindow (31 KB) (relay tok)",
+      ),
+    ).toBe(
+      "The connection was gone for 4.0 s; a test signal took 1.9 s, 2 of 3 test signals were lost; waited on the chat's messages (31 KB) (relay tok)",
+    );
+    expect(whyWords("only drew chat list 22 ms, drew transcript 13 ms recorded")).toBe(
+      "Only drawing the chat list 22 ms, drawing the messages 13 ms recorded",
+    );
+    expect(whyWords("only news A0.chatSession.event:message_update 2 ms recorded")).toBe(
+      "Only news of what happens in the chat 2 ms recorded",
+    );
+    expect(whyWords("the server worked 1.1 s on subscribe A0.todos.changed")).toBe(
+      "The server worked 1.1 s on the to-do list",
+    );
+    expect(whyWords("nothing recorded near it")).toBe("Nothing recorded near it");
+  });
+
+  it("every call of the app has a name its person knows", () => {
+    const ports = Object.values(contracts).flatMap((each) =>
+      typeof each === "object" && each !== null && "methods" in each && "name" in each
+        ? [String(each.name)]
+        : [],
+    );
+    expect(ports.length).toBeGreaterThan(30);
+    expect(ports.filter((port) => asked(`${port}.list`).startsWith("A"))).toEqual([]);
+  });
+
+  it("a wait the person left before it ended says so", () => {
+    expect(kindWords("usage: this chat (left)")).toBe("Usage: this chat, left before it was there");
+    expect(kindWords("held")).toBe("Froze for a moment");
   });
 });

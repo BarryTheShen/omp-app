@@ -21,6 +21,7 @@ import {
   timeWords,
   useRecentMoments,
   useSpeed,
+  whyWords,
 } from "../../../ui/src/dashboard/speed";
 import { Icon } from "../chrome";
 import { Segments } from "../settings/app/kit";
@@ -251,7 +252,7 @@ function Told({ told }: { told: MomentTold }) {
           <Text style={[kit.note, kit.grow]}>{timeWords(told.at)}</Text>
           <Text style={kit.text}>{amountWords(told.amount, told.unit)}</Text>
         </View>
-        <Text style={kit.muted}>{kindWords(told.why)}</Text>
+        <Text style={kit.muted}>{whyWords(told.why)}</Text>
       </Pressable>
       {open
         ? told.steps.map((step, index) => (

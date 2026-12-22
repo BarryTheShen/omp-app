@@ -63,7 +63,8 @@ const isNoticed = (line: Line): boolean => line.ev === "moment" && line.noticed 
 function whatOf(line: Line): { name: string; unit: "ms" | "pt"; amount: number } {
   const event = line as unknown as Parameters<typeof momentName>[0];
   return {
-    name: momentName(event),
+    // One kind whatever its details: "message box (chat, keyboard opening at 33) moved" is the message box that moved.
+    name: momentName(event).replace(/ \((?!left\))[^()]*\)/g, ""),
     unit: event.type === "jump" ? "pt" : "ms",
     amount: amountOf(event),
   };

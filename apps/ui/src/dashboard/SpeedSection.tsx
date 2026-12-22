@@ -19,6 +19,7 @@ import {
   timeWords,
   useRecentMoments,
   useSpeed,
+  whyWords,
 } from "./speed";
 import { useSeen } from "./useSeen";
 
@@ -130,7 +131,7 @@ function Told({ told }: { readonly told: MomentTold }): ReactNode {
         <span className="w-12 shrink-0 text-t1 tabular-nums">
           {amountWords(told.amount, told.unit)}
         </span>
-        <span className="min-w-0 flex-1 text-t2">{kindWords(told.why)}</span>
+        <span className="min-w-0 flex-1 text-t2">{whyWords(told.why)}</span>
       </summary>
       <ol aria-label="What happened" className="flex flex-col gap-0.5 pb-2 pl-4.5 text-xs">
         {told.steps.map((step, index) => (
