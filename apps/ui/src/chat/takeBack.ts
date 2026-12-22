@@ -1,3 +1,4 @@
+import { splitAppNotice } from "@omp-app/contracts";
 import { useEffect, useRef } from "react";
 import type { ChatQueue, GoingMessage } from "./store";
 
@@ -8,12 +9,15 @@ interface Waiting {
   readonly queue: QueueName;
 }
 
-/** The message queued last, for Alt+Up: one still on its way is newer than those omp has. */
+/**
+ * The person's message queued last, for Alt+Up: one still on its way is newer than those omp has. A notice that waits
+ * there (a thread's news, a wake-up) is not theirs to take into the box.
+ */
 export function lastQueued(queue: ChatQueue, going: readonly GoingMessage[]): Waiting | null {
   const sent = going.at(-1);
   if (sent !== undefined) return { message: sent.text, queue: sent.queue };
   for (const name of ["followUp", "steering"] as const) {
-    const message = queue[name].at(-1);
+    const message = queue[name].findLast((each) => splitAppNotice(each) === null);
     if (message !== undefined) return { message, queue: name };
   }
   return null;
