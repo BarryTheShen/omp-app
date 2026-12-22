@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  AppFailure,
   type ThreadId,
   type WorkThreadEntry,
   type WorkThreadId,
@@ -258,6 +259,38 @@ export function withNews(list: WorkThreadList, news: WorkThreadList): WorkThread
 
 /** Workbench's list as this device showed it last: at once on a reload or a launch, while what changed is read. */
 const keptList = lastSeen<WorkThreadList>("workbench.list", checkedBy(WorkThreadList));
+/** The newest closed threads a start's list names whole. */
+const START_CLOSED = 60;
+
+/**
+ * The list as a page's start holds it (`closed: "recent"`): of one that names every thread whole, several times the
+ * size, the older closed ones by their id alone.
+ */
+export function startList(list: WorkThreadList): WorkThreadList {
+  if (list.left !== undefined) return list;
+  const open = new Set(
+    list.threads.flatMap((thread) =>
+      thread.state === "closed"
+        ? []
+        : [thread.id, ...(thread.parent == null ? [] : [thread.parent])],
+    ),
+  );
+  let closed = 0;
+  const whole: WorkThreadSummary[] = [];
+  const left = new Map<ThreadId | null, WorkThreadId[]>();
+  for (const thread of list.threads) {
+    const near = open.has(thread.id) || (thread.parent != null && open.has(thread.parent));
+    if (!near) closed += 1;
+    if (near || closed <= START_CLOSED) whole.push(thread);
+    else left.set(thread.owner, [...(left.get(thread.owner) ?? []), thread.id]);
+  }
+  return {
+    ...list,
+    threads: whole,
+    left: [...left].map(([owner, ids]) => ({ owner, ids })),
+  };
+}
+
 /** A list that changes with every step of the agents is written at most this often. */
 const KEEP_EVERY_MS = 10_000;
 
@@ -290,6 +323,8 @@ class SharedList {
   /** Lets go of a read that waits for the link to go quiet (`#readSoon`). */
   #stopWait: (() => void) | undefined;
   #keeping: ReturnType<typeof setTimeout> | undefined;
+  /** This page has written the list once. */
+  #kept = false;
   /**
    * Every thread: a view that shows closed threads asked (`needAll`). Until then the list is a page's start list (open
    * threads, recent closed ones, the rest by id), and from then on whole, for as long as the page keeps the list.
@@ -421,14 +456,20 @@ class SharedList {
     for (const listener of this.#listeners) listener();
   };
 
-  /** Keeps the list for the next start: the start list only, as every thread is several times its size. */
+  /** Keeps the list for the next start: the first one at once, as the page may be loaded again any time. */
   #keep(): void {
     if (this.owner !== null || this.#keeping !== undefined) return;
-    this.#keeping = setTimeout(() => {
-      this.#keeping = undefined;
-      const { list } = this.#state;
-      if (list?.left !== undefined) keptList.set(list);
-    }, KEEP_EVERY_MS);
+    const { list } = this.#state;
+    this.#keeping = setTimeout(
+      () => {
+        this.#keeping = undefined;
+        const now = this.#state.list;
+        if (now === null) return;
+        this.#kept = true;
+        keptList.set(startList(now));
+      },
+      this.#kept || list === null ? KEEP_EVERY_MS : 0,
+    );
   }
 }
 
@@ -622,6 +663,62 @@ export function setThreadKeep(keep: ThreadKeep | null): void {
   threadKeep = keep;
 }
 
+/** Where the threads opened here last are kept, whatever chat they are of, beside each chat's open ones. */
+const OPENED = "opened" as ThreadId;
+const OPENED_KEPT = 20;
+/** A thread opened here, or changed while it is open, is written at most this often. */
+const KEEP_OPENED_MS = 2_000;
+/** Each connection's reads of what the device kept, by chat. */
+const LOADED = new WeakMap<AppClient, Map<ThreadId, Promise<void>>>();
+/** The threads opened last, newest first: this page's, then those the device kept from before. */
+const OPENED_HERE = new WeakMap<AppClient, { ids: readonly WorkThreadId[]; saving: boolean }>();
+
+function openedHere(client: AppClient): { ids: readonly WorkThreadId[]; saving: boolean } {
+  const opened = OPENED_HERE.get(client) ?? { ids: [], saving: false };
+  OPENED_HERE.set(client, opened);
+  return opened;
+}
+
+/**
+ * Takes what the device kept of one chat's threads (or of those opened last) into this page, once per connection: they
+ * open at once, also while the link is not up yet, or dead.
+ */
+export function loadKeptThreads(client: AppClient, owner: ThreadId = OPENED): Promise<void> {
+  const loads = LOADED.get(client) ?? new Map<ThreadId, Promise<void>>();
+  LOADED.set(client, loads);
+  const known = loads.get(owner);
+  if (known !== undefined) return known;
+  const load = (async () => {
+    const reads = (await threadKeep?.load(owner).catch(() => [])) ?? [];
+    for (const read of reads)
+      if (keptThreadRead(client, read.summary.id) === null)
+        keepThreadRead(client, read.summary.id, read);
+    if (owner !== OPENED) return;
+    const opened = openedHere(client);
+    opened.ids = [...new Set([...opened.ids, ...reads.map((read) => read.summary.id)])];
+  })();
+  loads.set(owner, load);
+  return load;
+}
+
+/** Keeps a thread opened here on the device for the next launch. */
+export function keepOpenedThread(client: AppClient, id: WorkThreadId): void {
+  const opened = openedHere(client);
+  opened.ids = [id, ...opened.ids.filter((other) => other !== id)];
+  if (threadKeep === null || opened.saving) return;
+  opened.saving = true;
+  setTimeout(() => {
+    opened.saving = false;
+    void loadKeptThreads(client).then(() => {
+      opened.ids = opened.ids.slice(0, OPENED_KEPT);
+      threadKeep?.save(
+        OPENED,
+        opened.ids.flatMap((each) => keptThreadRead(client, each) ?? []),
+      );
+    });
+  }, KEEP_OPENED_MS);
+}
+
 /** Each connection's preloaded chats, with what follows their changes. */
 const PRELOADED = new WeakMap<AppClient, Map<ThreadId, Promise<void>>>();
 
@@ -673,10 +770,7 @@ export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<
   const running = chats.get(owner);
   if (running !== undefined) return running;
   const reading = (async () => {
-    const kept = await threadKeep?.load(owner).catch(() => []);
-    for (const read of kept ?? [])
-      if (keptThreadRead(client, read.summary.id) === null)
-        keepThreadRead(client, read.summary.id, read);
+    await loadKeptThreads(client, owner);
     const have: Record<string, number> = Object.fromEntries(
       ownedReads(client, owner).map((read) => [read.summary.id, read.entries.length]),
     );
@@ -701,9 +795,17 @@ export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<
 
 /**
  * Reads the chat's open threads ahead (`preloadOpenThreads`) once the chat is live: its own window and setup go first on
- * the link, the threads right after.
+ * the link, the threads right after. Those the device kept are there from the start, whatever the link does.
  */
 export function usePreloadThreads(client: AppClient, chat: ChatController | null): void {
+  const named = useSyncExternalStore(
+    chat?.store.subscribe ?? followNothing,
+    () => chat?.threadId ?? null,
+  );
+  useEffect(() => {
+    void loadKeptThreads(client);
+    if (named !== null) void loadKeptThreads(client, named);
+  }, [client, named]);
   const live = useSyncExternalStore(
     chat?.store.subscribe ?? followNothing,
     () => chat?.store.getSnapshot().phase === "live",
@@ -778,7 +880,18 @@ export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead |
       shown = next;
       keepThreadRead(client, id, next);
       setRead(next);
+      if (next !== null) keepOpenedThread(client, id);
     };
+    // Opened before the page had what the device kept of it (a reload with the thread open).
+    if (shown === null)
+      void loadKeptThreads(client).then(() => {
+        const kept = keptThreadRead(client, id);
+        if (active && shown === null && kept !== null) {
+          shown = kept;
+          setRead(kept);
+        }
+      });
+    else keepOpenedThread(client, id);
     const trace = traceWorkbench(client, "workbench-thread");
     const cached = shown === null ? 0 : 1;
     let timed = false;
@@ -797,7 +910,10 @@ export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead |
               trace.done({ read_ms: readMs, cached, entries: thread.entries.length }),
             );
           },
-          () => show(null),
+          (failure: unknown) => {
+            // Gone from the server. Any other failure says nothing about what is shown.
+            if (failure instanceof AppFailure && failure.appError.code === "not_found") show(null);
+          },
         );
     };
     // A thread read ahead and kept current opens as it is: no read over the link.

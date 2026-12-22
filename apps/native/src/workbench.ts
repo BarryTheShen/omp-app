@@ -15,6 +15,7 @@ import { isStandIn } from "../../ui/src/panels/workbench/outbox";
 import {
   afterChange,
   freshThreadRead,
+  keepOpenedThread,
   keepThreadRead,
   keptThreadRead,
   useRealThreadId,
@@ -109,6 +110,7 @@ export function useThread(
     setSummary(kept?.summary ?? null);
     setEntries(kept?.entries ?? []);
     let shown = kept;
+    keepOpenedThread(client, id);
     const markSeen = (): void => {
       seen.current?.();
       seen.current = noteSeen(client, id);
@@ -141,6 +143,7 @@ export function useThread(
         }
         shown = next;
         keepThreadRead(client, id, next);
+        keepOpenedThread(client, id);
         setSummary(next.summary);
         setEntries(next.entries);
         if (next.entries.length > (kept?.entries.length ?? 0)) markSeen();

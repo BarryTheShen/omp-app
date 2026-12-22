@@ -37,6 +37,7 @@ import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
 import {
   litOf,
+  loadKeptThreads,
   newIn,
   preloadOpenThreads,
   useWorkThreadList,
@@ -240,6 +241,12 @@ export function ChatScreen({
   const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
   useEffect(() => chat.noteShown(snapshot), [chat, snapshot]);
   useEffect(() => chat.shown.start(() => AppState.currentState === "active"), [chat]);
+  // Its threads the phone kept are there from the start, whatever the link does.
+  const named = chat.threadId;
+  useEffect(() => {
+    void loadKeptThreads(client);
+    if (named !== null) void loadKeptThreads(client, named);
+  }, [client, named]);
   // Once the chat is live, its open threads are read and kept current, so any of them opens at once.
   const liveOwner = snapshot.phase === "live" ? chat.threadId : null;
   useEffect(() => {

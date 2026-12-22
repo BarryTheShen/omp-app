@@ -3,6 +3,7 @@ import { APP_RELEASES, AppPort, type AppUpdates, isNewerRelease } from "@omp-app
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { desktopBridge } from "../desktop/bridge";
+import { lastSeen, useLastSeen } from "../lastSeen";
 import { serverUpdate, versionWords } from "./appUpdates";
 
 /** How often an update under way is read again. */
@@ -19,6 +20,11 @@ const dayOf = (at: string): string =>
 const timeOf = (at: string): string =>
   new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
+/** The release the server ran when this device last heard. */
+const keptServerVersion = lastSeen<string>("server-version", (stored) =>
+  typeof stored === "string" ? stored : undefined,
+);
+
 /**
  * The release the server runs, and in the desktop window, the desktop app's own (its pages come from the server, so the
  * two can differ); null until known, and the desktop's stays null outside the window or in a desktop app without the
@@ -28,7 +34,7 @@ export function useAppVersions(client: AppClient): {
   readonly server: string | null;
   readonly desktop: string | null;
 } {
-  const [server, setServer] = useState<string | null>(null);
+  const [server, setServer] = useLastSeen(keptServerVersion);
   const [desktop, setDesktop] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -48,7 +54,7 @@ export function useAppVersions(client: AppClient): {
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setServer]);
   return { server, desktop };
 }
 

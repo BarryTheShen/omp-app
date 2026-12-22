@@ -1,23 +1,38 @@
 import type { AppClient } from "@omp-app/client";
 import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { keepLastSeenIn } from "../../lastSeen";
 import {
   afterChange,
   afterSend,
   filtered,
   freshThreadRead,
+  keepOpenedThread,
+  keepThreadRead,
   keptThreadRead,
   leftOf,
+  loadKeptThreads,
   nested,
   preloadOpenThreads,
   setThreadKeep,
   sharedListOf,
   sinceText,
+  startList,
   subsOf,
   tabName,
   threadFromMessage,
   withChange,
 } from "./threads";
+
+/** Each test has a device of its own, with nothing kept on it. */
+beforeEach(() => {
+  const items = new Map<string, string>();
+  keepLastSeenIn({
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, value),
+    removeItem: (key) => void items.delete(key),
+  });
+});
 
 /** A thread's summary as the server sends it, with what a test sets. */
 const summary = (
@@ -176,6 +191,12 @@ describe("a page's Workbench list", () => {
 
 describe("the list this device keeps", () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** What the next page starts from: one whose server has not answered yet. */
+  function sharedListKept(): WorkThreadList | null {
+    const shared = sharedListOf(page(true).client);
+    shared.subscribe(() => undefined)();
+    return shared.getSnapshot().list;
+  }
   /** A page on a server that sends what changed since a stamp; `far`: a link whose first answers are waited for. */
   function page(far: boolean) {
     const asked: unknown[] = [];
@@ -276,6 +297,67 @@ describe("the list this device keeps", () => {
     }
   });
 
+  test("is kept as soon as it is read, and also once a view has asked for every thread", async () => {
+    vi.useFakeTimers();
+    try {
+      const first = page(false);
+      const shared = sharedListOf(first.client);
+      const stop = shared.subscribe(() => undefined);
+      first.answers[0]?.({
+        threads: [summary({ id: "one" })],
+        mainChat: null,
+        left: [],
+        stamp: "s:1",
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      const kept = () => ids(sharedListKept());
+      expect(kept()).toEqual(["one"]);
+      shared.needAll();
+      first.answers[1]?.({
+        threads: [summary({ id: "two" }), summary({ id: "one" })],
+        mainChat: null,
+        stamp: "s:2",
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(kept()).toEqual(["two", "one"]);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("of every thread, a start's list names the old closed ones by id, but one beside an open one whole", () => {
+    const closed = Array.from({ length: 62 }, (_, place) =>
+      summary({
+        id: `closed-${place}`,
+        state: "closed",
+        owner: (place === 60 ? null : "chat-a") as never,
+      }),
+    );
+    const list: WorkThreadList = {
+      threads: [
+        summary({ id: "open", parent: "parent" as never }),
+        ...closed,
+        summary({ id: "parent", state: "closed" }),
+        summary({ id: "sub", state: "closed", parent: "open" as never }),
+      ],
+      mainChat: null,
+    };
+    const start = startList(list);
+    expect(ids(start)).toEqual([
+      "open",
+      ...closed.slice(0, 60).map((thread) => thread.id as string),
+      "parent",
+      "sub",
+    ]);
+    expect(start.left).toEqual([
+      { owner: null, ids: ["closed-60"] },
+      { owner: "chat-a", ids: ["closed-61"] },
+    ]);
+    // One that is a start's list already stays as it is.
+    expect(startList(start)).toBe(start);
+  });
+
   test("a view that wants every thread is not given what changed since a list of some", async () => {
     const { client, asked, answers } = page(false);
     const shared = sharedListOf(client);
@@ -315,6 +397,39 @@ describe("a chat's open threads read ahead", () => {
     expect(
       afterChange(shown, { id: "t" as never, summary: summary({ id: "t", entries: 2 }) }),
     ).toBeNull();
+  });
+
+  test("a thread opened here, whatever chat it is of, is there on the next start, before the link is up", async () => {
+    vi.useFakeTimers();
+    try {
+      const device = new Map<string, readonly ReturnType<typeof read>[]>();
+      setThreadKeep({
+        load: async (owner) => (device.get(owner) ?? []) as never,
+        save: (owner, reads) => void device.set(owner, structuredClone(reads) as never),
+      });
+      const page = () => ({ onOutage: () => () => undefined }) as unknown as AppClient;
+      const open = async (client: AppClient, id: string) => {
+        keepThreadRead(client, id as never, read(id, ["e1"]) as never);
+        keepOpenedThread(client, id as never);
+        await vi.advanceTimersByTimeAsync(2_000);
+      };
+      await open(page(), "elsewhere");
+      const next = page();
+      await loadKeptThreads(next);
+      expect(keptThreadRead(next, "elsewhere" as never)?.entries).toHaveLength(1);
+      // Not known to be current: it shows, and is read again.
+      expect(freshThreadRead(next, "elsewhere" as never)).toBe(false);
+      // Those opened before stay when another is opened.
+      await open(next, "another");
+      const last = page();
+      await loadKeptThreads(last);
+      expect(
+        ["elsewhere", "another"].map((id) => keptThreadRead(last, id as never) !== null),
+      ).toEqual([true, true]);
+    } finally {
+      setThreadKeep(null);
+      vi.useRealTimers();
+    }
   });
 
   test("sends what the device kept as `have`, keeps what comes, marks them current, and applies their changes", async () => {

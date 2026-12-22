@@ -26,7 +26,7 @@ import type { ChatController, ChatUsage } from "../../chat/controller";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../chat/usagePause";
 import { useLimits } from "../../dashboard/limits";
 import { follow } from "../../follow";
-import { lastSeen } from "../../lastSeen";
+import { ownLastSeenOf } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { usePhone } from "../../phone";
 import { useStatusSection } from "../../status/useStatus";
@@ -47,11 +47,11 @@ const BUDGET_DEFAULT_PERCENT = 40;
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** A chat's numbers as the panel showed them last, for this page: a panel opened during a turn shows them. */
-const keptUsage = (threadId: string) => lastSeen<ChatUsage>(`usage:${threadId}`);
+/** A chat's numbers as the panel showed them last: a panel opened during a turn shows them. */
+const keptUsage = ownLastSeenOf<ChatUsage>("usage", 50);
 
 /** A chat's whole history (by its file) as the panel showed it last. */
-const keptWhole = (file: string) => lastSeen<WholeChat>(`usage-whole:${file}`);
+const keptWhole = ownLastSeenOf<WholeChat>("usage-whole", 50);
 
 const FILL: Record<LimitTone, string> = {
   normal: "bg-accent-ink",

@@ -994,6 +994,9 @@ export function ThreadView({
   useWaitProbe(client, "workbench: a thread", read === null, "workbench");
   // Its parent and its sub-threads, from the list every part of the page shares.
   const all = useWorkThreadList(client).list?.threads ?? [];
+  // Until it is read, its head shows as the list has it.
+  const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
+  const thread = read ?? (listed === undefined ? null : { summary: listed, entries: [] });
   const replyBox = `reply:${opened}` as const;
   const [reply, setReply, giveReplyBack] = useKeptText(client, replyBox);
   const [replyImages, setReplyImages] = useKeptPictures<Attachment>(replyBox);
@@ -1014,7 +1017,7 @@ export function ThreadView({
   // Opened from the list with the keys (Enter on a row), the keys would fall to the page as the row goes: the thread
   // takes them, so R and Esc work at once. Keys held elsewhere (the chat's box, a reply box opened for you) stay there.
   const section = useRef<HTMLElement>(null);
-  const shown = read !== null;
+  const shown = thread !== null;
   useEffect(() => {
     const active = document.activeElement;
     if (shown && !focusReply && (active === null || active === document.body))
@@ -1074,7 +1077,7 @@ export function ThreadView({
       <span className="max-sm:hidden">Threads</span>
     </Button>
   );
-  if (read === null)
+  if (thread === null)
     return (
       // The button at its own width, at the left, as the thread's head places it: a column stretched it across.
       <div className="flex flex-col items-start gap-2 px-2 py-1.5">
@@ -1082,7 +1085,7 @@ export function ThreadView({
         <p className="px-1 text-sm text-t3">Reading the thread…</p>
       </div>
     );
-  const { summary, entries } = read;
+  const { summary, entries } = thread;
   const asks = asksIn(entries);
   const send = (value: string, going: readonly Attachment[], typed: string): void => {
     const text = value.trim();
@@ -1403,6 +1406,7 @@ export function ThreadView({
         )}
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
+            {read === null && <li className="text-sm text-t3">Reading the thread…</li>}
             {/* Answers and their sending show in their ask's card, not as rows of their own. */}
             {entries
               .filter((entry) => entry.type !== "answer" && entry.type !== "sent")

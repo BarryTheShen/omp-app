@@ -8,6 +8,7 @@
 import type { FileSearchCandidate } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
+import { keepFiles, keptCommands, keptFiles } from "../../ui/src/chat/keptMenus";
 import { askedAs, type ExtensionAnswer, offeredRows } from "../../ui/src/chat/triggers";
 import { type MenuRow, menuRows, type Trigger, triggerAt } from "./boxMenu";
 import type { NativeChat } from "./chat";
@@ -56,7 +57,12 @@ export function useBoxMenu(
   if (dismissed !== null && triggerId !== dismissed) setDismissed(null);
   const trigger = live !== null && triggerId !== dismissed ? live : null;
 
-  const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(null);
+  const folder = chat?.folder ?? null;
+  const [commands, setCommands] = useState<readonly ChatHostCommand[] | null>(() =>
+    folder === null ? null : (keptCommands(folder).get() ?? null),
+  );
+  /** This box has read omp's commands: until then the menu shows the folder's list from last time. */
+  const [read, setRead] = useState(false);
   const [files, setFiles] = useState<{
     readonly start: number;
     readonly query: string;
@@ -64,18 +70,22 @@ export function useBoxMenu(
   } | null>(null);
   const [extension, setExtension] = useState<ExtensionAnswer | null>(null);
 
-  const wantsCommands = trigger?.kind === "command" && commands === null;
+  const wantsCommands = trigger?.kind === "command" && !read;
   useEffect(() => {
     if (!wantsCommands || chat === null) return;
     let alive = true;
-    chat.commands().then(
-      (list) => alive && setCommands(list),
-      () => alive && setCommands([]),
-    );
+    chat
+      .commands()
+      .then((list) => {
+        if (folder !== null) keptCommands(folder).set(list);
+        if (alive) setCommands(list);
+      })
+      .catch(() => alive && setCommands((shown) => shown ?? []))
+      .finally(() => alive && setRead(true));
     return () => {
       alive = false;
     };
-  }, [chat, wantsCommands]);
+  }, [chat, folder, wantsCommands]);
 
   const mention = trigger?.kind === "file" ? trigger : null;
   const mentionStart = mention?.start ?? null;
@@ -86,7 +96,10 @@ export function useBoxMenu(
     let alive = true;
     const soon = setTimeout(() => {
       chat.searchFiles(fileQuery).then(
-        (results) => alive && setFiles({ start: mentionStart, query: fileQuery, found: results }),
+        (results) => {
+          if (folder !== null) keepFiles(folder, fileQuery, results);
+          if (alive) setFiles({ start: mentionStart, query: fileQuery, found: results });
+        },
         () => alive && setFiles({ start: mentionStart, query: fileQuery, found: [] }),
       );
     }, SEARCH_PAUSE_MS);
@@ -94,7 +107,7 @@ export function useBoxMenu(
       alive = false;
       clearTimeout(soon);
     };
-  }, [chat, fileQuery, mentionStart]);
+  }, [chat, folder, fileQuery, mentionStart]);
 
   // Extensions are asked about words with spaces in their quoted form, as omp's terminal asks them.
   const asked = mention === null ? null : askedAs(text, caret, mention);
@@ -122,11 +135,17 @@ export function useBoxMenu(
     };
   }, [chat, askedText, askedCaret, mentionStart, text, caret]);
 
-  // Words with spaces list only their own mention's files; a word or a name in quotes, the latest found.
+  // Words with spaces list only their own mention's files; a word or a name in quotes, the latest found, and with none
+  // found yet, those of the last bare `@` that match.
+  const word = mention !== null && mention.form !== "spaced";
   const ownFiles =
-    mention !== null && (mention.form !== "spaced" || files?.start === mention.start)
-      ? (files?.found ?? [])
-      : [];
+    mention === null
+      ? []
+      : files !== null && (word || files.start === mention.start)
+        ? files.found
+        : word && folder !== null
+          ? keptFiles(folder, mention.query.trim())
+          : [];
   const rows =
     trigger === null
       ? []

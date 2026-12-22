@@ -24,18 +24,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ChatController } from "../chat/controller";
-import { lastSeen } from "../lastSeen";
+import { ownLastSeen } from "../lastSeen";
 import { SignInProgress } from "./SignInProgress";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** omp's providers and who is signed in, as this page listed them last. */
-const lastProviders = lastSeen<readonly LoginProvider[]>("login-providers");
+/** omp's providers and who is signed in, as this device listed them last. */
+const lastProviders = ownLastSeen<readonly LoginProvider[]>("login-providers");
 
-/** A provider's accounts as this page listed them last: they show at once, and omp's answer replaces them. */
+/** A provider's accounts as this device listed them last: they show at once, and omp's answer replaces them. */
 const lastAccounts = (providerId: string) =>
-  lastSeen<ProviderAccounts>(`login-accounts:${providerId}`);
+  ownLastSeen<ProviderAccounts>(`login-accounts:${providerId}`);
 
 /** Where a provider's sign-in comes from when it is no stored account, and where to sign out of it. */
 function sourceWords(source: ProviderAuthSource): string {

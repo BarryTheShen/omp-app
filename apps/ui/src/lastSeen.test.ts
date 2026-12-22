@@ -10,14 +10,19 @@ function storage(refuse = false) {
       if (refuse) throw new Error("QuotaExceededError");
       items.set(key, value);
     },
+    removeItem: (key: string) => void items.delete(key),
   };
 }
 
 /** The module as a page loads it: a fresh import is a reload, with nothing kept in memory. */
 async function load() {
-  vi.resetModules();
-  return (await import("./lastSeen")).lastSeen;
+  return (await reload()).lastSeen;
 }
+
+const reload = async () => {
+  vi.resetModules();
+  return import("./lastSeen");
+};
 
 const numbers = (stored: unknown) =>
   Array.isArray(stored) && stored.every((each) => typeof each === "number")
@@ -45,6 +50,31 @@ describe("lastSeen", () => {
     expect(lastSeen<string>("hub").get()).toBe("roles");
     expect(localStorage.getItem("omp-app.ui.last.hub")).toBeNull();
     expect((await load())<string>("hub").get()).toBeUndefined();
+  });
+
+  test("a value no schema describes is read back after a reload, and not by the next version of the app", async () => {
+    const first = await reload();
+    first.lastSeenVersion("build-1");
+    first.ownLastSeen<string[]>("commands").set(["/compact"]);
+    const same = await reload();
+    same.lastSeenVersion("build-1");
+    expect(same.ownLastSeen("commands").get()).toEqual(["/compact"]);
+    const next = await reload();
+    next.lastSeenVersion("build-2");
+    expect(next.ownLastSeen("commands").get()).toBeUndefined();
+  });
+
+  test("of one value a chat, the device keeps those of the chats shown last", async () => {
+    const { ownLastSeenOf } = await reload();
+    const usage = ownLastSeenOf<number>("usage", 2);
+    usage("a").set(1);
+    usage("b").set(2);
+    usage("a").set(3);
+    usage("c").set(4);
+    const again = (await reload()).ownLastSeenOf<number>("usage", 2);
+    expect(["a", "b", "c"].map((id) => again(id).get())).toEqual([3, undefined, 4]);
+    // Nothing of the one let go stays behind in the storage.
+    expect(localStorage.getItem("omp-app.ui.last.usage:b")).toBeNull();
   });
 
   test("a storage that refuses the write leaves the value in the page", async () => {

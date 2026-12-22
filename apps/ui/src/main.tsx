@@ -10,6 +10,7 @@ import "./styles/index.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { App } from "./App";
 import { writeClipboard } from "./clipboard";
+import { lastSeenVersion } from "./lastSeen";
 import { embed, showReference } from "./lite/embed";
 import { applyHostLook, BROWSER_CHECKS, hostLook } from "./lite/hostLook";
 import { isLiteView, liteThemeMode } from "./lite/lite";
@@ -29,6 +30,8 @@ import { FIGURE_DRAWING } from "./visuals/drawing";
 
 // From here on the page's errors go to the app's debug log; those before the connection wait for it (`App`).
 installPageErrorReporting();
+// This file's name holds a hash of what is in it: another one for each build.
+lastSeenVersion(import.meta.url);
 // The service worker's word that the server serves a newer page than the one it answered this load with.
 listenForPageChanges();
 registerWorker();

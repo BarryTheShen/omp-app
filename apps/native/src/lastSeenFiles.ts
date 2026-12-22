@@ -20,5 +20,9 @@ export function lastSeenFiles(origin: string): LastSeenStorage {
       if (!kept.exists) kept.create({ intermediates: true });
       file(key).write(value);
     },
+    removeItem: (key) => {
+      const on = file(key);
+      if (on.exists) on.delete();
+    },
   };
 }

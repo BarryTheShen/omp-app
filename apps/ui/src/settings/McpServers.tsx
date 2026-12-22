@@ -20,10 +20,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import type { ChatController } from "../chat/controller";
-import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { type McpSave, McpServerEditor } from "./McpServerEditor";
 import { reachWords } from "./mcpForm";
+import { keepMcpServers, lastMcpServers } from "./mcpKept";
 import {
   commandable,
   MCP_KIND_WORDS as KIND_WORDS,
@@ -49,9 +49,6 @@ const STATUS: Readonly<
   disabled: { words: MCP_STATUS_WORDS.disabled, dot: "bg-t4" },
 };
 
-/** A folder's servers as this page read them last. Kept no longer than the page: a server's settings may hold its key. */
-const keptServers = (folder: FolderPath) => lastSeen<readonly McpConfigServer[]>(`mcp:${folder}`);
-
 /**
  * omp's MCP servers in Settings → Tools (#16): every server in your MCP file and this folder's, each with how omp
  * reaches it, where it is kept, its state in the open chat, an on/off switch, Test, Sign in again (an address that signs
@@ -71,7 +68,10 @@ export function McpServers({
   readonly folder: FolderPath;
   readonly controller: ChatController | null;
 }): ReactNode {
-  const [servers, setServers] = useState(() => keptServers(folder).get() ?? null);
+  const [last] = useState(() => lastMcpServers(folder));
+  const [servers, setServers] = useState(last.servers);
+  /** This page has read the list: what it shows may be changed. */
+  const [whole, setWhole] = useState(last.whole);
   const [live, setLive] = useState<readonly McpCommandServerSummary[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -95,8 +95,9 @@ export function McpServers({
       .servers({ folder })
       .then(
         ({ servers: read }) => {
-          keptServers(folder).set(read);
+          keepMcpServers(folder, read);
           setServers(read);
+          setWhole(true);
         },
         (failure: unknown) => {
           setServers((shown) => shown ?? []);
@@ -124,6 +125,9 @@ export function McpServers({
     );
     await read();
   };
+
+  /** No row takes a press: one of them acts, or what they show is from last time. */
+  const held = busy !== null || !whole;
 
   const act = async (key: string, run: () => Promise<string>): Promise<void> => {
     setBusy(key);
@@ -262,7 +266,7 @@ export function McpServers({
                     aria-label={`${server.name} on`}
                     className="mt-1"
                     checked={on}
-                    disabled={busy !== null}
+                    disabled={held}
                     onCheckedChange={(next) =>
                       void act(key, async () => {
                         await client.port(McpConfigPort).setEnabled({
@@ -282,7 +286,7 @@ export function McpServers({
                       size="sm"
                       variant="ghost"
                       className={TOUCH}
-                      disabled={busy !== null}
+                      disabled={held}
                       onClick={() => test(key, server.name, server.scope)}
                     >
                       {busy === key ? "Testing…" : "Test"}
@@ -306,7 +310,7 @@ export function McpServers({
                     size="sm"
                     variant="ghost"
                     className={TOUCH}
-                    disabled={busy !== null}
+                    disabled={held}
                     onClick={() => openEditor(server)}
                   >
                     Edit
@@ -315,7 +319,7 @@ export function McpServers({
                     size="sm"
                     variant="ghost"
                     className={`text-bad-ink ${TOUCH}`}
-                    disabled={busy !== null}
+                    disabled={held}
                     onClick={() => setRemoving(server)}
                   >
                     Remove
@@ -355,7 +359,7 @@ export function McpServers({
                   aria-label={`${server.name} on`}
                   className="mt-1"
                   checked={server.enabled}
-                  disabled={busy !== null}
+                  disabled={held}
                   onCheckedChange={(next) =>
                     void act(key, async () => {
                       await client.port(McpConfigPort).setEnabled({

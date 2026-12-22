@@ -69,7 +69,7 @@ import { type BtwRecord, BtwStore, withBtwCommand } from "../btw/btw";
 import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
-import { lastSeen } from "../lastSeen";
+import { ownLastSeenOf } from "../lastSeen";
 import { whenLinkQuiet } from "../linkQuiet";
 import { embed } from "../lite/embed";
 import { isLiteView, pageHost } from "../lite/lite";
@@ -141,8 +141,8 @@ export function firstWindowBytes(
     : FIRST_WINDOW_BYTES;
 }
 
-/** A chat's side questions as the panel showed them last, for this page: shown at once while omp's are read (#2785). */
-const keptBtw = (threadId: string) => lastSeen<readonly BtwRecord[]>(`btw:${threadId}`);
+/** A chat's side questions as the panel showed them last: shown at once while omp's are read (#2785). */
+const keptBtw = ownLastSeenOf<readonly BtwRecord[]>("btw", 20);
 /** An older window, read as the reader nears the top: a phone's as small as its first, for the same reason (#2768). */
 const OLDER_WINDOW_BYTES = 1024 * 1024;
 /** The same as light (`windowCuts`): a few hundred entries, as many as 1 MB held before. */

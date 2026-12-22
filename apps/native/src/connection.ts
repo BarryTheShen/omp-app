@@ -6,7 +6,7 @@ import { type AppClient, createAppClient, type WebSocketLike } from "@omp-app/cl
 import { LIGHT_WANTS, PING_PATH } from "@omp-app/contracts";
 import * as Updates from "expo-updates";
 import { inflateSync, strFromU8 } from "fflate";
-import { keepLastSeenIn } from "../../ui/src/lastSeen";
+import { keepLastSeenIn, lastSeenVersion } from "../../ui/src/lastSeen";
 import { keepServerCan, keptServerCan } from "../../ui/src/serverCan";
 import { lastSeenFiles } from "./lastSeenFiles";
 import type { SavedServer } from "./saved";
@@ -18,6 +18,9 @@ type NativeWebSocket = new (
   protocols: readonly string[] | undefined,
   options: { headers: Record<string, string> },
 ) => WebSocketLike;
+
+// An update downloaded has an id; the app as it was built has none, and is told from the next one by when that was.
+lastSeenVersion(Updates.updateId ?? String(Updates.createdAt?.getTime() ?? ""));
 
 let connectedOrigin = "";
 

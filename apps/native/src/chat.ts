@@ -338,6 +338,11 @@ export class NativeChat {
     );
   }
 
+  /** The folder the chat works in; null when the app does not know it. */
+  get folder(): FolderPath | null {
+    return this.target.folder;
+  }
+
   /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
   get threadId(): ThreadId | null {
     return this.#threadId;

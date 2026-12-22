@@ -1,8 +1,9 @@
 /**
  * What a view showed last, so it shows that at once when it opens again (in another pane, for a new chat, the panel
- * shown again) while it asks for the current one, which then replaces it. A view that passes `check` also keeps it on
- * this device (the browser's storage, the phone app's files), so a reload or a launch shows it at once too; what is kept
- * goes through `check` before it is used, since an older version of the app may have written it.
+ * shown again) while it asks for the current one, which then replaces it. It is kept on this device (the browser's
+ * storage, the phone app's files), so a reload or a launch shows it at once too, on a dead line as well. An older version
+ * of the app may have written what is there: it goes through `check` before it is used (`lastSeen`), or, for what no
+ * schema describes, is read back only by the version that wrote it (`ownLastSeen`).
  */
 import { useCallback, useState } from "react";
 
@@ -13,6 +14,7 @@ const memory = new Map<string, unknown>();
 export interface LastSeenStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 }
 
 let given: LastSeenStorage | null = null;
@@ -57,6 +59,58 @@ export function lastSeen<T>(key: string, check?: (stored: unknown) => T | undefi
       }
     },
   };
+}
+
+/** This version of the app, as `ownLastSeen` marks what it keeps. */
+let version = "";
+
+/** Tells which version of the app this is: something that is another for each build of it. */
+export function lastSeenVersion(id: string): void {
+  version = id;
+}
+
+/** A value that only this version of the app reads back: its types are then the ones it was written with. */
+export function ownLastSeen<T>(key: string): LastSeen<T> {
+  const kept = lastSeen<{ readonly by: string; readonly value: T }>(key, (stored) => {
+    const read = stored as { readonly by?: unknown; readonly value: T } | null;
+    return read?.by === version ? { by: version, value: read.value } : undefined;
+  });
+  return { get: () => kept.get()?.value, set: (value) => kept.set({ by: version, value }) };
+}
+
+/**
+ * One such value for each of many (every chat's, say): the device keeps those of the `most` shown last, so that they do
+ * not fill its storage.
+ */
+export function ownLastSeenOf<T>(family: string, most: number): (id: string) => LastSeen<T> {
+  const order = lastSeen<readonly string[]>(`${family}*`, (stored) =>
+    Array.isArray(stored) && stored.every((id) => typeof id === "string")
+      ? (stored as readonly string[])
+      : undefined,
+  );
+  return (id) => {
+    const kept = ownLastSeen<T>(`${family}:${id}`);
+    return {
+      get: kept.get,
+      set: (value) => {
+        kept.set(value);
+        const ids = order.get() ?? [];
+        if (ids[0] === id) return;
+        const next = [id, ...ids.filter((other) => other !== id)];
+        for (const gone of next.splice(most)) forget(`${family}:${gone}`);
+        order.set(next);
+      },
+    };
+  };
+}
+
+function forget(key: string): void {
+  memory.delete(key);
+  try {
+    storage().removeItem(STORAGE_PREFIX + key);
+  } catch {
+    // A storage that is blocked holds nothing of it.
+  }
 }
 
 /** A value of the contracts' `schema`, as `lastSeen`'s check. */
