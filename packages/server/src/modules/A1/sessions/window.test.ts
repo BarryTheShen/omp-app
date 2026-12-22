@@ -127,6 +127,52 @@ describe("session entry windows", () => {
     }
   });
 
+  test("goes on from where omp is after an entry written beside its branch, not from that entry", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "beside.jsonl");
+      // omp writes what a title cost under the entry the title was asked at, after the reply that came meanwhile.
+      const cost = (id: string, activeLeafId: string | null): string =>
+        JSON.stringify({ type: "model_usage", id, parentId: "u1", purpose: "title", activeLeafId });
+      const lines = [header("s"), message("u1", null, "asked"), message("a1", "u1", "answered")];
+      const write = (...more: string[]) => writeFile(file, `${[...lines, ...more].join("\n")}\n`);
+
+      await write(cost("c1", "a1"));
+      const latest = await readEntryWindow(file, {});
+      expect(latest).toMatchObject({ leafId: "a1", fileLastId: "c1" });
+      expect(ids(latest.entries)).toEqual(["u1", "a1"]);
+      // A device that has the reply is told there is nothing after it, and the leaf omp names reads the same.
+      expect(await readEntryWindow(file, { since: EntryId.parse("a1") })).toMatchObject({
+        since: "found",
+        entries: [],
+      });
+      const named = await readEntryWindow(file, {
+        leafId: EntryId.parse("a1"),
+        since: EntryId.parse("u1"),
+      });
+      expect(named.since).toBe("found");
+      expect(ids(named.entries)).toEqual(["a1"]);
+      // Older windows go through the file's index, which says the same.
+      expect((await indexSessionFile(file)).leafId).toBe(EntryId.parse("a1"));
+      const older = await readEntryWindow(file, { before: EntryId.parse("a1") });
+      expect(ids(older.entries)).toEqual(["u1"]);
+
+      // The next message goes on from the reply.
+      await write(cost("c1", "a1"), message("u2", "a1", "asked again"));
+      expect(ids((await readEntryWindow(file, {})).entries)).toEqual(["u1", "a1", "u2"]);
+      expect((await indexSessionFile(file)).leafId).toBe(EntryId.parse("u2"));
+
+      // omp was at no entry (the chat rewound to its start), or at one it has taken back since: then the last entry that
+      // names itself is where it goes on.
+      await write(cost("c2", null));
+      expect(await readEntryWindow(file, {})).toMatchObject({ leafId: null, entries: [] });
+      await write(cost("c3", "gone"));
+      expect(ids((await readEntryWindow(file, {})).entries)).toEqual(["u1", "a1"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("walks through compaction entries as part of the branch", async () => {
     const root = await makeTempRoot();
     try {

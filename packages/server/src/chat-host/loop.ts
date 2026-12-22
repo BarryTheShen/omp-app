@@ -1442,15 +1442,19 @@ function modelsMatch(
 }
 
 /**
- * Where omp continues: its leaf, and whether that is the file's last entry. An Edit moves the leaf back in omp's memory
- * only (the file gets nothing until the next turn writes on from it), so a window reads the file at the leaf.
+ * Where omp continues: its leaf, and whether the file's end says the same. An Edit moves the leaf back in omp's memory
+ * only (the file gets nothing until the next turn writes on from it), so a window reads the file at the leaf. An entry
+ * written beside the branch (`activeLeafId`: a title's cost after the reply) names the leaf itself, and a window from
+ * the file's end reads on from there (`sessions/window.ts`).
  */
 function leafState(session: AgentSession): {
   readonly leafId: string | null;
   readonly leafAtEnd: boolean;
 } {
   const leafId = session.sessionManager.getLeafId();
-  return { leafId, leafAtEnd: leafId === (session.sessionManager.getEntries().at(-1)?.id ?? null) };
+  const last = session.sessionManager.getEntries().at(-1);
+  const end = last?.activeLeafId === undefined ? last?.id : last.activeLeafId;
+  return { leafId, leafAtEnd: leafId === (end ?? null) };
 }
 
 /** The chat's state, as omp's session reports it (the fields of omp's own `get_state`, `rpc-mode.ts:2064-2107`). */

@@ -322,7 +322,7 @@ export interface ChatHostState {
    * update found the chat running).
    */
   readonly leafId?: LeafId;
-  /** The leaf is the file's last entry: false after an Edit moved it back, until the next turn writes on from it. */
+  /** The file's end says the same leaf: false after an Edit moved it back, until the next turn writes on from it. */
   readonly leafAtEnd?: boolean;
 }
 
