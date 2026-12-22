@@ -5,6 +5,7 @@
 //! a refusal (not paired, or a revoked key: pair again) or a lost link (try again, `backoff.rs`).
 
 use crate::origin::socket_url;
+use crate::owed::{Look, Owed};
 use crate::protocol::{
     LIGHT_WANTS,
     is_device_key, AppError, ClientFrame, ClientInfo, Event, ServerFrame, Welcome, APP_PROTOCOL,
@@ -44,6 +45,9 @@ pub const SPARE_BEFORE_DEAD: Duration = Duration::from_secs(4);
 /// A silent link whose spare is not welcomed is kept until this many times `BEAT_SILENT_TOO_LONG`: on a bad link both stall
 /// alike, and a link dropped then lost the replies still on it for a new one no faster.
 pub const SILENT_KEPT_TIMES: u32 = 3;
+/// A spare not welcomed after this long gets another beside it: a handshake's first packet that a dead line lost is sent
+/// again only after 1, 3, 7 and 15 s, however soon the line is back.
+pub const SPARE_AGAIN_AFTER: Duration = Duration::from_secs(3);
 /// A try not welcomed after this long (or its usual time, when longer) gets a spare beside it: on a lossy link a lost
 /// handshake packet costs a resend of a second or more, which the spare's own handshake skips.
 pub const SPARE_AFTER: Duration = Duration::from_millis(1_500);
@@ -91,8 +95,8 @@ struct Shared {
     /// The newest small answers' round trips (`Shared::take`), at most `ROUND_TRIP_SAMPLES`: their median is how slow
     /// the link usually is (`Shared::usual_round_trip`).
     round_trips: Mutex<VecDeque<Duration>>,
-    /// When each call went out, for the link's speed (`kb_per_second`).
-    sent: Mutex<HashMap<String, std::time::Instant>>,
+    /// When each call went out, for the link's speed (`kb_per_second`), and what may not have got there (`owed.rs`).
+    owed: Mutex<Owed>,
     /// Large answers' sizes over their times since their calls went out, averaged (the web client's `kbPerSecond`).
     kb_per_second: Mutex<Option<f64>>,
 }
@@ -130,7 +134,7 @@ impl Shared {
         });
         // Dropping the senders fails every waiting call and ends every subscription.
         self.waiting.lock().unwrap().clear();
-        self.sent.lock().unwrap().clear();
+        self.owed.lock().unwrap().clear();
         self.streams.lock().unwrap().clear();
     }
 }
@@ -322,7 +326,7 @@ impl Connection {
             ended,
             heard,
             round_trips: Mutex::default(),
-            sent: Mutex::default(),
+            owed: Mutex::default(),
             kb_per_second: Mutex::default(),
         });
         let (out, mut outgoing) = mpsc::unbounded_channel::<Message>();
@@ -393,10 +397,14 @@ impl Connection {
     }
 
     fn send(&self, frame: &ClientFrame) -> Result<(), Ended> {
+        self.send_text(frame.to_text())
+    }
+
+    fn send_text(&self, text: String) -> Result<(), Ended> {
         if let Some(why) = self.ended() {
             return Err(why);
         }
-        self.out.send(Message::text(frame.to_text())).map_err(|_| self.ended().unwrap_or(Ended::Closed))
+        self.out.send(Message::text(text)).map_err(|_| self.ended().unwrap_or(Ended::Closed))
     }
 
     /// Why the connection ended; None while it is up.
@@ -463,11 +471,12 @@ impl Connection {
         let id = self.id();
         let (done, result) = oneshot::channel();
         self.shared.waiting.lock().unwrap().insert(id.clone(), done);
-        self.shared.sent.lock().unwrap().insert(id.clone(), std::time::Instant::now());
-        let frame = ClientFrame::Call { id: id.clone(), port: port.into(), method: method.into(), args };
-        if let Err(why) = self.send(&frame) {
+        let repeats = args["sendId"].is_string() || crate::again::asked_again(port, method, args["method"].as_str());
+        let text = ClientFrame::Call { id: id.clone(), port: port.into(), method: method.into(), args }.to_text();
+        self.shared.owed.lock().unwrap().went(&id, std::time::Instant::now(), text.len(), repeats);
+        if let Err(why) = self.send_text(text) {
             self.shared.waiting.lock().unwrap().remove(&id);
-            self.shared.sent.lock().unwrap().remove(&id);
+            self.shared.owed.lock().unwrap().forget(&id);
             return Err(CallError::Ended(why));
         }
         match result.await {
@@ -572,6 +581,22 @@ impl Connection {
         }
     }
 
+    /// Whether what was asked on the link gets there (`owed.rs`), looked at each second: a link that owes an answer too
+    /// long is asked at once (its answer tells), and one that does not answer is to be replaced.
+    pub fn look_at_owed(self: &Arc<Self>) -> Look {
+        let usual = self.shared.usual_round_trip().unwrap_or_default();
+        let mut owed = self.shared.owed.lock().unwrap();
+        let now = std::time::Instant::now();
+        let look = owed.look(now, usual);
+        if look == Look::AskLink {
+            owed.asks_link(now);
+            drop(owed);
+            let link = Arc::clone(self);
+            tokio::spawn(async move { link.call_once("A0.app", "health", serde_json::json!({})).await });
+        }
+        look
+    }
+
     /// Closes the connection; waiting calls fail with `Closed`.
     pub fn close(&self) {
         let _ = self.out.send(Message::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
@@ -607,13 +632,14 @@ impl Shared {
     fn take(&self, frame: ServerFrame, chars: usize) {
         match frame {
             ServerFrame::Result { id, outcome } => {
-                if let Some(sent) = self.sent.lock().unwrap().remove(&id) {
+                let took = self.owed.lock().unwrap().answered(&id, std::time::Instant::now());
+                if let Some(took) = took {
                     if chars >= SPEED_SAMPLE_CHARS {
-                        let sample = chars as f64 / 1024.0 / sent.elapsed().as_secs_f64().max(0.001);
+                        let sample = chars as f64 / 1024.0 / took.whole.as_secs_f64().max(0.001);
                         let mut speed = self.kb_per_second.lock().unwrap();
                         *speed = Some(speed.map_or(sample, |now| now + (sample - now) * 0.3));
-                    } else if chars <= DELAY_SAMPLE_CHARS {
-                        self.note_round_trip(sent.elapsed());
+                    } else if chars <= DELAY_SAMPLE_CHARS && took.usual {
+                        self.note_round_trip(took.whole);
                     }
                 }
                 if let Some(stream) = self.catching_up.lock().unwrap().remove(&id) {

@@ -1586,7 +1586,7 @@ use omp_core::chat_hub::{ChatHub, Panel, Start};
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{
     CallError, Connection, Ended, BEAT_SILENT_TOO_LONG, HISTORY_LOST, LONGEST_WELCOME_WITHIN, QUIET_BEFORE_CHECK, SILENT_KEPT_TIMES,
-    SPARE_AFTER, SPARE_BEFORE_DEAD, WELCOME_WITHIN,
+    SPARE_AFTER, SPARE_AGAIN_AFTER, SPARE_BEFORE_DEAD, WELCOME_WITHIN,
 };
 use omp_core::config::{self, ConfigView, ConfigWrite};
 use omp_core::current;
@@ -1596,6 +1596,7 @@ use omp_core::save::{self, Saved};
 use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf};
 use omp_core::outbox::{self, Outbox, Outgoing};
+use omp_core::owed::Look;
 use omp_core::times::SendLost;
 use omp_core::sending::Sending;
 use omp_core::highlight;
@@ -3202,66 +3203,70 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         let checking = Arc::new(AtomicBool::new(false));
         // How long the link had been quiet when a check got no answer (0: none did): the link then ends as `no-answer`.
         let unanswered = Arc::new(AtomicU64::new(0));
-        // A server that beats: silence alone says the link is dead, and a spare is made ready before it is taken so.
+        // A server that beats: silence alone says the link is dead, and a spare is made ready before it is taken so. So
+        // does something asked on it that shows no sign of having got there, whatever still comes from it (`owed.rs`).
         let beats = connection.has_capability("host.link-beat");
         let mut spare: Option<tokio::task::JoinHandle<Result<Connection, Ended>>> = None;
         let ended = loop {
             tokio::select! {
                 why = connection.wait_ended() => break Some(why),
-                () = tokio::time::sleep(Duration::from_secs(1)) => {
-                    if !current() {
-                        connection.close();
-                        break None;
-                    }
-                    if beats {
-                        let quiet = connection.quiet();
-                        if quiet + SPARE_BEFORE_DEAD < BEAT_SILENT_TOO_LONG {
-                            // The link spoke again: its spare is not needed.
-                            if let Some(handle) = spare.take() {
-                                let_go_of_spare(handle).await;
-                            }
-                            if let Some(unneeded) = ready.take() {
-                                unneeded.close();
-                            }
-                            continue;
-                        }
-                        if spare.is_none() && ready.is_none() {
-                            let (origin, key) = (saved.origin.clone(), saved.key.clone());
-                            spare = Some(runtime().spawn(async move { Connection::open(&origin, &key, me(), within).await }));
-                        }
-                        if spare.as_ref().is_some_and(|handle| handle.is_finished()) {
-                            // Welcomed, it waits ready; failed, another is opened at the next look.
-                            if let Some(Ok(Ok(connection))) = match spare.take() {
-                                Some(handle) => Some(handle.await),
-                                None => None,
-                            } {
-                                ready = Some(connection);
-                            }
-                        }
-                        if quiet >= BEAT_SILENT_TOO_LONG && ready.is_some() {
-                            unanswered.store((quiet.as_millis() as u64).max(1), Ordering::SeqCst);
-                            connection.close();
-                            break Some(Ended::Lost("The link stopped answering; a spare took its place.".to_owned()));
-                        }
-                        if quiet >= BEAT_SILENT_TOO_LONG * SILENT_KEPT_TIMES {
-                            unanswered.store((quiet.as_millis() as u64).max(1), Ordering::SeqCst);
-                            connection.close();
-                            break Some(Ended::Lost("The link stopped answering.".to_owned()));
-                        }
-                        continue;
-                    }
-                    if connection.quiet() >= QUIET_BEFORE_CHECK && !checking.swap(true, Ordering::SeqCst) {
-                        let (link, checking, unanswered) =
-                            (Arc::clone(&connection), Arc::clone(&checking), Arc::clone(&unanswered));
-                        runtime().spawn(async move {
-                            let alive = link.check(link.check_within()).await;
-                            if !alive {
-                                unanswered.store((link.quiet().as_millis() as u64).max(1), Ordering::SeqCst);
-                            }
-                            checking.store(false, Ordering::SeqCst);
-                        });
+                opened = async { spare.as_mut().expect("polled only while one is on its way").await }, if spare.is_some() => {
+                    spare = None;
+                    // Welcomed, it waits ready; failed, another is opened at the next look.
+                    match opened {
+                        Ok(Ok(welcomed)) => ready = Some(welcomed),
+                        _ => continue,
                     }
                 }
+                () = tokio::time::sleep(Duration::from_secs(1)) => {}
+            }
+            if !current() {
+                connection.close();
+                break None;
+            }
+            if beats {
+                let quiet = connection.quiet();
+                let owed = connection.look_at_owed();
+                let silent = quiet + SPARE_BEFORE_DEAD >= BEAT_SILENT_TOO_LONG;
+                if !silent && owed == Look::Nothing {
+                    // The link brings what is sent on it, both ways: its spare is not needed.
+                    if let Some(handle) = spare.take() {
+                        let_go_of_spare(handle).await;
+                    }
+                    if let Some(unneeded) = ready.take() {
+                        unneeded.close();
+                    }
+                    continue;
+                }
+                let unheard = owed == Look::Unanswered;
+                if (silent || unheard) && spare.is_none() && ready.is_none() {
+                    let (origin, key) = (saved.origin.clone(), saved.key.clone());
+                    spare = Some(runtime().spawn(async move {
+                        Connection::open_racing(&origin, &key, me(), within, SPARE_AGAIN_AFTER).await
+                    }));
+                }
+                if ready.is_some() && (unheard || quiet >= BEAT_SILENT_TOO_LONG) {
+                    unanswered.store((quiet.as_millis() as u64).max(1), Ordering::SeqCst);
+                    connection.close();
+                    break Some(Ended::Lost("The link stopped answering; a spare took its place.".to_owned()));
+                }
+                if quiet >= BEAT_SILENT_TOO_LONG * SILENT_KEPT_TIMES {
+                    unanswered.store((quiet.as_millis() as u64).max(1), Ordering::SeqCst);
+                    connection.close();
+                    break Some(Ended::Lost("The link stopped answering.".to_owned()));
+                }
+                continue;
+            }
+            if connection.quiet() >= QUIET_BEFORE_CHECK && !checking.swap(true, Ordering::SeqCst) {
+                let (link, checking, unanswered) =
+                    (Arc::clone(&connection), Arc::clone(&checking), Arc::clone(&unanswered));
+                runtime().spawn(async move {
+                    let alive = link.check(link.check_within()).await;
+                    if !alive {
+                        unanswered.store((link.quiet().as_millis() as u64).max(1), Ordering::SeqCst);
+                    }
+                    checking.store(false, Ordering::SeqCst);
+                });
             }
         };
         if let Some(handle) = spare.take() {
