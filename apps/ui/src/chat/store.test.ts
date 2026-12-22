@@ -233,6 +233,60 @@ describe("ChatStore", () => {
     expect(entries[0]).toMatchObject({ message: user });
   });
 
+  test("a message the server does not have after a second is said to be sending, until it has it", () => {
+    const store = new ChatStore();
+    const label = () => store.getSnapshot().activity?.label;
+    store.sendStarted("hi", []);
+    // On a good line the server has it before anything is said.
+    expect(label()).toBe("Working");
+    vi.advanceTimersByTime(1_000);
+    expect(label()).toBe("Sending");
+    // The link is back and omp's state read before the message got there says that nothing runs.
+    store.setState(
+      { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never,
+      store.activityMark,
+    );
+    expect(label()).toBe("Sending");
+    store.sentTaken();
+    expect(label()).toBe("Working");
+  });
+
+  test("a message into a running reply shows in the queue from Send on, once, also when the answer comes first", () => {
+    const store = new ChatStore();
+    const going = () => store.getSnapshot().going.map(({ text }) => text);
+    const queued = (steering: readonly string[]) =>
+      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered: 0 }));
+    store.addGoing({ sendId: "s1", text: "also this", images: [], queue: "steering" });
+    store.addGoing({ sendId: "s2", text: "and that", images: [], queue: "steering" });
+    expect(going()).toEqual(["also this", "and that"]);
+    // Answered, it stays until omp's own list has it.
+    store.goingAnswered("s1");
+    expect(going()).toEqual(["also this", "and that"]);
+    queued(["also this"]);
+    expect(going()).toEqual(["and that"]);
+    expect(store.getSnapshot().queue.steering).toEqual(["also this"]);
+    // omp took it into the reply without queueing it.
+    store.goingAnswered("s2");
+    vi.advanceTimersByTime(5_000);
+    expect(going()).toEqual([]);
+    // One that did not go leaves at once: its words are the box's again.
+    store.addGoing({ sendId: "s3", text: "not this", images: [], queue: "followUp" });
+    store.goingAnswered("s3", true);
+    expect(going()).toEqual([]);
+  });
+
+  test("a message that did not go is given to the box with why, and to nobody while no box is there", () => {
+    const store = new ChatStore();
+    expect(store.giveBack({ text: "hi", images: [] }, "no")).toBe(false);
+    const back: unknown[] = [];
+    store.onSendDropped((sent) => back.push(sent));
+    expect(store.giveBack({ text: "hi", images: [] }, "the chat is gone")).toBe(true);
+    expect(back).toEqual([{ text: "hi", images: [] }]);
+    expect(store.getSnapshot().notices.map(({ text }) => text)).toEqual([
+      "Not sent: the chat is gone",
+    ]);
+  });
+
   test("a message whose prompt never reached the model leaves the chat, and the chat stops working (#2828)", () => {
     const store = new ChatStore();
     store.sendStarted("hi", []);

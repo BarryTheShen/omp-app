@@ -8,7 +8,6 @@ import { APP_ROOT, expect, realTest } from "./real-omp";
  * The lite view in another site's panel, where the browser keeps no cookie of the app: the panel pairs once and is
  * signed in after that with the key its host keeps.
  */
-const ready = /^(Fake Model|Message omp)/;
 
 /** Ends the host page's server and its open connections, so a repeat of the test can take its port again. */
 async function stop(server: Server): Promise<void> {
@@ -128,7 +127,7 @@ realTest.describe("new UI lite view in another site's panel, its key kept by its
 
         // Paired: the host got the key, and the panel loads signed in with it.
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         const keys = await host.evaluate(
           () => (window as unknown as { credentials: string[] }).credentials,
         );
@@ -143,7 +142,7 @@ realTest.describe("new UI lite view in another site's panel, its key kept by its
         const sockets: string[] = [];
         host.on("websocket", (socket) => sockets.push(socket.url()));
         await host.reload();
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await expect(pairing).toHaveCount(0);
         expect(sockets.length).toBeGreaterThan(0);
         expect(
@@ -203,7 +202,7 @@ realTest.describe("new UI lite view in another site's panel, its key kept by its
         await expect(prompt).toContainText(`${inside} This app has not paired before.`);
         await prompt.getByRole("button", { name: "Allow" }).click();
         const box = panel.getByRole("textbox", { name: "Message" });
-        await expect(box).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
         // Settings → Devices shows the app under the device that paired from it.
         await owner.getByRole("button", { name: "Settings", exact: true }).click();

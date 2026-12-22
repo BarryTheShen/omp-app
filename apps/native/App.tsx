@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, AppState, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { deliverUnsent } from "../ui/src/chat/deliverUnsent";
 import { resumed, stepDone, timeWith } from "./src/appTimes";
 import { lookForBundleUpdate } from "./src/bundleUpdates";
+import { NativeChat } from "./src/chat";
 import { connect } from "./src/connection";
 import { crumb, reportWith } from "./src/diagnostics";
 import { watchLink } from "./src/linkWatch";
@@ -134,6 +136,23 @@ function Connected({
 
   // The link checked when the app comes back to the front and every 30 s while it is there (`linkWatch.ts`).
   useEffect(() => (client === null ? undefined : watchLink(client)), [client]);
+  // Messages the app was ended on before the server had them, in chats no screen shows now.
+  useEffect(
+    () =>
+      client === null
+        ? undefined
+        : deliverUnsent(
+            client,
+            (left) =>
+              new NativeChat(
+                client,
+                "threadId" in left
+                  ? { kind: "existing", threadId: left.threadId, folder: null }
+                  : { kind: "new", folder: left.folder },
+              ),
+          ),
+    [client],
+  );
   // The look every device shares picks the theme; a new one shows after a reload (`useThemeSync`).
   useThemeSync(client, server.origin);
 

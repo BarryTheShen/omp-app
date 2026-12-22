@@ -550,7 +550,7 @@ export function Navigator({
                               if (text === "") drafts.delete(current.key);
                               else drafts.set(current.key, text);
                             }}
-                            onGone={(unsent) => startNew(unsent ?? drafts.get(current.key) ?? "")}
+                            onGone={() => startNew(drafts.get(current.key) ?? "")}
                             onDetails={setDetailsOpen}
                           />
                         )

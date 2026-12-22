@@ -48,7 +48,7 @@ realTest(
     testInfo.setTimeout(240_000);
     const page = await openApp(realApp, { uploads: false });
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
     // The paperclip, on a computer too: its picker takes any kind of file.
     await expect(page.getByRole("button", { name: "Attach files" })).toBeVisible();
@@ -97,7 +97,7 @@ realTest(
     const slow = { uploads: false };
     const page = await openApp(realApp, slow);
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
     // Three chunks, each held back: the upload takes over a second.
     slow.uploads = true;
@@ -134,7 +134,7 @@ realTest(
     testInfo.setTimeout(240_000);
     const page = await openApp(realApp, { uploads: false });
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     const paste = (parts: {
       readonly file: { readonly name: string; readonly type: string; readonly text: string };
       readonly uriList: string;

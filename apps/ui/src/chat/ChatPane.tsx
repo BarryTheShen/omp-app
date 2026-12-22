@@ -341,7 +341,8 @@ export function ChatPane({
         working={snapshot.working}
         pausedAt={snapshot.pausedAt}
         held={snapshot.held}
-        disabled={snapshot.phase !== "live"}
+        starting={snapshot.phase !== "live" && !controller.takesEarly}
+        live={snapshot.phase === "live"}
         closed={snapshot.phase === "ended"}
         model={model ?? kept?.model ?? null}
         role={model !== null ? role : (kept?.role ?? role)}
@@ -350,6 +351,7 @@ export function ChatPane({
         onRoleTrackDone={hideRoleTrack}
         thinkingLevel={thinkingLevel ?? kept?.thinkingLevel ?? null}
         queue={snapshot.queue}
+        going={snapshot.going}
         activity={snapshot.activity}
         modelPickerOpen={modelPickerOpen}
         onModelPickerOpenChange={setModelPickerOpen}

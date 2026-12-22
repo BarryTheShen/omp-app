@@ -27,7 +27,7 @@ realTest.describe("new UI Agent Hub", () => {
 
   async function newChat(page: Page): Promise<void> {
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   }
 
   realTest(
@@ -95,7 +95,7 @@ realTest.describe("new UI Agent Hub", () => {
       await page.close();
       await realApp.restartServer();
       const again = await realApp.open({ path: "/", context });
-      await expect(box(again)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(again)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // omp's roster starts empty after the restart; the subagent's transcript beside the chat brings it back.
       await again.getByRole("button", { name: "1 agent", exact: true }).click({ timeout: 60_000 });
       const hub = hubOf(again);
@@ -260,7 +260,7 @@ realTest.describe("new UI Agent Hub", () => {
       });
       // A phone opens in a new chat.
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", /^Fake Model/, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("spawn_steerable_subagent");
       await page.getByRole("button", { name: "Send" }).tap();
       // With agents, the top bar's details button says so and opens the details at Agents.

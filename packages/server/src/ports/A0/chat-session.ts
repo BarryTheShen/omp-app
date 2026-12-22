@@ -1419,8 +1419,9 @@ export class ChatSessionPortRuntime {
   request(args: ChatRequestArgs, call: PortHandlerContext): Promise<unknown> {
     const sendId = args.sendId;
     if (sendId === undefined) return this.#requestNow(args, call);
-    const key = `${args.threadId}\u0000${sendId}`;
-    const known = this.#sends.get(key);
+    // By its id alone: a new chat's own id changes as its first reply starts, and a page loaded again sends the message
+    // on under the new one.
+    const known = this.#sends.get(sendId);
     if (known !== undefined) {
       this.#context.logger?.info("chat_session.send_repeated", {
         threadId: args.threadId,
@@ -1430,14 +1431,14 @@ export class ChatSessionPortRuntime {
       return known;
     }
     const answer = this.#requestNow(args, call);
-    this.#sends.set(key, answer);
+    this.#sends.set(sendId, answer);
     while (this.#sends.size > REMEMBERED_SENDS) {
       const oldest = this.#sends.keys().next();
       if (oldest.done) break;
       this.#sends.delete(oldest.value);
     }
     answer.catch(() => {
-      if (this.#sends.get(key) === answer) this.#sends.delete(key);
+      if (this.#sends.get(sendId) === answer) this.#sends.delete(sendId);
     });
     return answer;
   }

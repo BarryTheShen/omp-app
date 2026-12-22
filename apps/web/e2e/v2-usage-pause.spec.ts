@@ -67,7 +67,7 @@ realTest.describe("new UI: pausing a chat at its usage limit", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("hello");
       await box.press("Enter");
       await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 90_000 });

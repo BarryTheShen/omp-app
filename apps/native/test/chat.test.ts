@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AppClient, ConnectionStateEvent, ResyncEvent } from "@omp-app/client";
 import { AppFailure, ChatSessionPort, lightEntry, SessionFileStore } from "@omp-app/contracts";
+import { keepDraftsIn } from "../../ui/src/chat/drafts";
 import { NativeChat } from "../src/chat";
 
 const IDLE = {
@@ -190,6 +191,20 @@ const opened = (threadId: string) => async () => ({
   sessionFile: `/chats/${threadId}.jsonl`,
 });
 const settle = () => new Promise((done) => setTimeout(done, 0));
+/** The phone's own files, empty: what a chat has on its way is kept there. */
+function keepInMemory(): void {
+  const kept = new Map<string, string>();
+  keepDraftsIn({
+    get: async (key) => kept.get(key),
+    set: async (key, text) => void kept.set(key, text),
+    del: async (key) => void kept.delete(key),
+  });
+}
+/** The messages a chat shows, as they were sent. */
+const texts = (chat: NativeChat): unknown[] =>
+  chat.store
+    .getSnapshot()
+    .entries.map((entry) => (entry as { message?: { content?: unknown } }).message?.content);
 
 describe("NativeChat", () => {
   describe("on a server that takes a chat's requests beside its open (host.open-early)", () => {
@@ -417,7 +432,8 @@ describe("NativeChat", () => {
     expect(chat.store.getSnapshot().phase).toBe("live");
   });
 
-  test("a message into a new, empty chat the server lost starts a new chat with the message, without an error", async () => {
+  test("a message into a new, empty chat the server lost is sent by the new chat in its place, without an error", async () => {
+    keepInMemory();
     const link = fakeLink({
       opens: [opened("t-lost")],
       prompt: async () => {
@@ -425,11 +441,37 @@ describe("NativeChat", () => {
       },
     });
     const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
-    const gone: (string | null)[] = [];
-    chat.onGone((unsent) => gone.push(unsent));
+    let gone = 0;
+    chat.onGone(() => (gone += 1));
     await chat.open();
     await chat.send("are you there?");
-    expect(gone).toEqual(["are you there?"]);
+    expect(gone).toBe(1);
+
+    const other = fakeLink({ opens: [opened("t-new")] });
+    const next = new NativeChat(other.client, { kind: "new", folder: "/work" as never });
+    await next.open();
+    await next.whenSent();
+    expect(texts(next)).toEqual(["are you there?"]);
+    expect(other.count("prompt")).toBe(1);
+  });
+
+  test("a message into a listed chat shows from the press on, before the server has it, and goes on after a relaunch", async () => {
+    keepInMemory();
+    const listed = { kind: "existing", threadId: "t-1" as never, folder: null } as const;
+    const link = fakeLink({ opens: [opened("t-1")], prompt: () => new Promise(() => {}) });
+    const chat = new NativeChat(link.client, listed);
+    await chat.open();
+    void chat.send("hello");
+    expect(texts(chat)).toEqual(["hello"]);
+    await settle();
+
+    // iOS ended the app before the server's answer: the next run has it on its way again.
+    const again = fakeLink({ opens: [opened("t-1")] });
+    const next = new NativeChat(again.client, listed);
+    await next.open();
+    await next.whenSent();
+    expect(texts(next)).toEqual(["hello"]);
+    expect(again.count("prompt")).toBe(1);
   });
 
   test("a new, empty chat the server lost while the link was down is reported gone when the link is back", async () => {
@@ -442,14 +484,14 @@ describe("NativeChat", () => {
       ],
     });
     const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
-    const gone: (string | null)[] = [];
-    chat.onGone((unsent) => gone.push(unsent));
+    let gone = 0;
+    chat.onGone(() => (gone += 1));
     await chat.open();
     link.linkDrops();
     link.linkBack();
     await settle();
     await settle();
-    expect(gone).toEqual([null]);
+    expect(gone).toBe(1);
   });
 
   test("a resync of this chat's stream reads its file and state again; another chat's resync does not", async () => {

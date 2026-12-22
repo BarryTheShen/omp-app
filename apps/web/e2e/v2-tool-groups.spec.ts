@@ -60,7 +60,7 @@ realTest.describe("new UI: grouped tool calls", () => {
       const transcript = page.getByRole("region", { name: "Transcript" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("long_loop");
       await box.press("Enter");
 

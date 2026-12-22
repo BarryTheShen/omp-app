@@ -49,7 +49,7 @@ realTest.describe("new UI: Enter on a tablet", () => {
         .getByRole("button", { name: "Seeded chat 1" })
         .tap({ timeout: 120_000 });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
 

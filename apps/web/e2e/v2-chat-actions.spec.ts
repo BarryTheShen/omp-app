@@ -86,7 +86,7 @@ realTest.describe("new UI chat rename and delete", () => {
       const page = await realApp.open({ path: "/" });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
       const box = boxes(page);
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("你好");
       // Safari's confirming Enter comes after the composition ended, with the key code 229.
       await box.evaluate((element) => {
@@ -178,7 +178,7 @@ realTest.describe("new UI chat rename and delete", () => {
     async ({ realApp }) => {
       const first = await realApp.open({ path: "/" });
       await chats(first).getByRole("button", { name: "Seeded chat 1" }).click();
-      await expect(boxes(first)).toHaveAttribute("placeholder", "Message omp", {
+      await expect(boxes(first)).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       // Its window closes: this tab no longer shows the chat (a chat picked from the list now opens in a workspace of
@@ -209,7 +209,7 @@ realTest.describe("new UI chat rename and delete", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
-      await expect(boxes(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(boxes(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await boxes(page).fill("stream_steady");
       await boxes(page).press("Enter");
       await expect(

@@ -73,8 +73,8 @@ realTest.describe("provider accounts", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
 

@@ -211,8 +211,8 @@ export function defineScrollChecks(engine: string): void {
         timeout: 90_000,
       });
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         {
           timeout: 120_000,
         },

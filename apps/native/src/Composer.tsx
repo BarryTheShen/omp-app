@@ -52,7 +52,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
-import type { ChatModel, ChatQueue } from "../../ui/src/chat/store";
+import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
@@ -158,11 +158,18 @@ export interface Refill {
 
 let attachments = 0;
 const nextKey = () => `attached-${++attachments}`;
+/** A message's picture, a chip of the box again. */
+const pictureChip = (image: ChatHostImage): Attached => ({
+  kind: "image",
+  key: nextKey(),
+  picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
+});
 export function Composer({
   client,
   chat,
   working,
   queue,
+  going,
   draft,
   onDraft,
   model,
@@ -181,6 +188,7 @@ export function Composer({
   chat: NativeChat;
   working: boolean;
   queue: ChatQueue;
+  going: readonly GoingMessage[];
   /** What was typed in this chat before (the box starts with it). */
   draft: string;
   onDraft: (text: string) => void;
@@ -363,15 +371,7 @@ export function Composer({
       return;
     }
     setText(refill.text);
-    setAttached(
-      refill.images.map(
-        (image): Attached => ({
-          kind: "image",
-          key: nextKey(),
-          picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
-        }),
-      ),
-    );
+    setAttached(refill.images.map(pictureChip));
   }, [refill]);
   const insets = useSafeAreaInsets();
   // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
@@ -579,7 +579,11 @@ export function Composer({
   }, [chat, text]);
   // A message Stop took back before omp started its turn (or one omp refused) comes back into the box.
   useEffect(
-    () => chat.store.onSendDropped((sent) => setText((current) => joined(sent.text, current))),
+    () =>
+      chat.store.onSendDropped((sent) => {
+        setText((current) => joined(sent.text, current));
+        setAttached((current) => [...sent.images.map(pictureChip), ...current]);
+      }),
     [chat],
   );
 
@@ -731,8 +735,6 @@ export function Composer({
     const message = withAttached(expandMentions(compacted.text, taken), files);
     try {
       await recordedSend(chat, mode, () => chat.send(message, mode, images));
-      // Held at omp's pause, the message is not in the chat yet: the paused row says it waits.
-      if (pausedAt !== null) chat.store.holdMessage(message);
     } catch (error) {
       setText((current) => joined(value, current));
       setAttached((current) => [...items, ...current]);
@@ -780,7 +782,7 @@ export function Composer({
         <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
       )}
       {pills}
-      <QueueRows queue={queue} onEdit={takeBack} />
+      <QueueRows queue={queue} going={going} onEdit={takeBack} />
       {problem === null ? null : (
         <Text style={styles.problem}>
           {problem}

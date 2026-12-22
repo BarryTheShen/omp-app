@@ -12,7 +12,7 @@ realTest.describe("new UI plan mode and goal mode", () => {
 
   async function newChat(page: Page): Promise<void> {
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   }
 
   // Exact: after approval, the plan file's write card ("write local://fix-the-login-plan.md") also says "plan".
@@ -232,7 +232,7 @@ realTest.describe("new UI plan mode and goal mode", () => {
         .getByRole("button", { name: /count_reply shared/ })
         .first()
         .click();
-      await expect(box(second)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(second)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await planOn(first);
       await expect(on(second)).toBeVisible({ timeout: 5_000 });
       await on(second).click();

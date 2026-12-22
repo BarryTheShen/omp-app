@@ -104,7 +104,9 @@ realTest.describe("new UI settings", () => {
       await search.fill("voice input");
       await search.press("Enter");
       await expect(search).toHaveValue("");
-      await expect(sheet(page).getByRole("region", { name: "Voice input settings" })).toBeInViewport();
+      await expect(
+        sheet(page).getByRole("region", { name: "Voice input settings" }),
+      ).toBeInViewport();
       await page.keyboard.press("Control+Comma");
       await expect(sheet(page)).toHaveCount(0);
 
@@ -326,8 +328,8 @@ realTest.describe("new UI settings", () => {
 
     await startNewChat(page);
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-      "placeholder",
-      "Message omp",
+      "data-live",
+      "true",
       { timeout: 120_000 },
     );
     await openSettings(page);

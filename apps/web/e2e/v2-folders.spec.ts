@@ -41,7 +41,7 @@ realTest.describe("new UI folder switch", () => {
 
       // New chat starts in the folder shown, and its first reply puts it in that folder's list.
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // The new chat's first screen names where omp will work.
       await expect(page.getByRole("main").getByText(new RegExp(`/${other}$`))).toBeVisible();
       await box(page).fill("in the other folder");

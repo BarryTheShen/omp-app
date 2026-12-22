@@ -22,7 +22,7 @@ realTest.describe("questions that wait for you", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("ask_user");
       await box(page).press("Enter");
       const inChat = page.getByRole("dialog", { name: "Questions from omp" });
@@ -50,7 +50,7 @@ realTest.describe("questions that wait for you", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("ask_user");
       await box(page).press("Enter");
       await expect(page.getByRole("dialog", { name: "Questions from omp" })).toBeVisible({
@@ -73,7 +73,7 @@ realTest.describe("questions that wait for you", () => {
     "in the lite view, the questions of the chat's threads show above the message box: folded to one line, over the whole chat, and answered there",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/lite" });
-      await expect(box(page)).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box(page)).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       await box(page).fill(

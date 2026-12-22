@@ -18,7 +18,7 @@ realTest.describe("new UI palette", () => {
 
   async function newChat(page: Page): Promise<void> {
     await startNewChat(page);
-    await expect(box(page).first()).toHaveAttribute("placeholder", "Message omp", {
+    await expect(box(page).first()).toHaveAttribute("data-live", "true", {
       timeout: 120_000,
     });
   }

@@ -81,7 +81,7 @@ realTest.describe("new UI in the desktop window", () => {
   async function newChat(page: Page) {
     await startNewChat(page);
     const box = page.getByRole("textbox", { name: "Message" });
-    await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     return box;
   }
 

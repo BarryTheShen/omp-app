@@ -80,7 +80,7 @@ realTest.describe("new UI message box", () => {
       const png =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
       await box(page).fill("stream_steady");
       await box(page).press("Enter");
@@ -130,7 +130,7 @@ realTest.describe("new UI message box", () => {
       testInfo.setTimeout(180_000);
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 
       // A click lists the levels omp offers for the model, the current one checked; one pick sets another (#2837).
       const thinking = page.getByRole("button", { name: /^Thinking: / });
@@ -170,7 +170,7 @@ realTest.describe("new UI message box", () => {
       testInfo.setTimeout(240_000);
       const first = await realApp.open({ path: "/" });
       await startNewChat(first);
-      await expect(box(first)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(first)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(first).fill("slow_tool 30");
       await box(first).press("Enter");
       await expect(first.getByRole("button", { name: "Stop" })).toBeVisible({ timeout: 60_000 });
@@ -191,7 +191,7 @@ realTest.describe("new UI message box", () => {
       await chats(second)
         .getByRole("button", { name: /^slow_tool 30/ })
         .click();
-      await expect(box(second)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(second)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await expect(second.getByRole("button", { name: "Stop" })).toBeVisible({ timeout: 30_000 });
       await box(second).fill("steer from the other page");
       await box(second).press("Enter");
@@ -223,7 +223,7 @@ realTest.describe("new UI message box", () => {
       });
       const stop = page.getByRole("button", { name: "Stop" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("slow_tool 3");
       await box(page).press("Enter");
       await expect(stop).toBeVisible({ timeout: 60_000 });
@@ -252,7 +252,7 @@ realTest.describe("new UI message box", () => {
       // Some text right after the click, before the box says "Message omp", and more once it does.
       await startNewChat(page);
       await box(page).fill("half a thought");
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("half a thought, finished");
       // The app's copy is written once typing pauses.
       await page.waitForTimeout(1_500);
@@ -268,7 +268,7 @@ realTest.describe("new UI message box", () => {
       await expect(box(again)).toHaveValue("half a thought, finished", { timeout: 60_000 });
 
       // Sent, the text does not come back.
-      await expect(box(again)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(again)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(again).press("Enter");
       await expect(again.getByText("pong", { exact: true })).toBeVisible({ timeout: 90_000 });
       await again.waitForTimeout(1_500);
@@ -336,13 +336,9 @@ realTest.describe("new UI message box", () => {
       await page.keyboard.press("Control+t");
       await expect(tabs).toHaveCount(2);
       await startNewChat(page);
-      await expect(box(page).filter({ visible: true })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
-        {
-          timeout: 120_000,
-        },
-      );
+      await expect(box(page).filter({ visible: true })).toHaveAttribute("data-live", "true", {
+        timeout: 120_000,
+      });
       await box(page).filter({ visible: true }).fill("in a tab");
       await page.waitForTimeout(1_500);
       const both = await newChatKeys(page);
@@ -383,7 +379,7 @@ realTest.describe("new UI message box", () => {
       const page = await realApp.open({ path: "/" });
       const context = page.context();
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("typed just before a crash");
       // The app's copy is written 0.8 s after typing pauses; a crash before then leaves only this browser's copy.
       await page.waitForTimeout(200);

@@ -167,8 +167,8 @@ export function ChatScreen({
   /** What was typed in this chat before, and where what is typed now is kept. */
   draft: string;
   onDraft: (text: string) => void;
-  /** The server lost this new, empty chat (it restarted): a new one takes its place, `unsent` in its box. */
-  onGone: (unsent: string | null) => void;
+  /** The server lost this new, empty chat (it restarted): a new one takes its place. */
+  onGone: () => void;
   /**
    * Whether the details panel is open (or being swiped in): the chats drawer's swipe is off meanwhile, so a swipe right
    * on the dimmed strip beside the panel closes the panel instead of opening the chats (test iPhone, 2026-12-02).
@@ -195,7 +195,7 @@ export function ChatScreen({
   const reportGone = useRef(onGone);
   reportGone.current = onGone;
   useEffect(() => {
-    const stopGone = chat.onGone((unsent) => reportGone.current(unsent));
+    const stopGone = chat.onGone(() => reportGone.current());
     const stopMoved = chat.onMoved((threadId) => reportThread.current(threadId));
     return () => {
       stopGone();
@@ -1085,6 +1085,7 @@ export function ChatScreen({
                                       chat={chat}
                                       working={snapshot.working}
                                       queue={snapshot.queue}
+                                      going={snapshot.going}
                                       draft={draft}
                                       onDraft={onDraft}
                                       model={snapshot.model}

@@ -191,7 +191,7 @@ realTest.describe("new UI: a chat that could not open", () => {
       const composer = box(page);
       const transcript = page.getByRole("region", { name: "Transcript" });
       const edit = page.getByRole("button", { name: "Edit this message" });
-      await expect(composer).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(composer).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await composer.fill("first question");
       await composer.press("Enter");
       await expect(transcript.getByText("pong")).toHaveCount(1, { timeout: 60_000 });

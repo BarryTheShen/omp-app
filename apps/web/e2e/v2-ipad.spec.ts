@@ -34,7 +34,7 @@ realTest.describe("new UI on a tablet", () => {
     });
     const page = await realApp.open({ path: "/", context });
     await chats(page).getByRole("button", { name: "Seeded chat 1" }).tap({ timeout: 120_000 });
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     return { page, context };
   }
 
@@ -184,7 +184,7 @@ realTest.describe("new UI on a tablet", () => {
       });
       const page = await realApp.open({ path: "/", context });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click({ timeout: 120_000 });
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await page.keyboard.press("Meta+t");
       await expect(page.locator("[data-tab]")).toHaveCount(2);
       await page.keyboard.press("Meta+Slash");
@@ -194,7 +194,7 @@ realTest.describe("new UI on a tablet", () => {
 
       const linux = await realApp.open({ path: "/" });
       await chats(linux).getByRole("button", { name: "Seeded chat 1" }).click({ timeout: 120_000 });
-      await expect(box(linux)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(linux)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await linux.keyboard.press("Meta+t");
       await linux.waitForTimeout(500);
       await expect(linux.locator("[data-tab]")).toHaveCount(1);
@@ -214,7 +214,7 @@ realTest.describe("new UI on a tablet", () => {
       const page = await realApp.open({ path: "/", context });
       // A chat started here (a tap on a list row would mark the chat as shown for a phone layout already).
       await page.getByRole("button", { name: "New chat" }).first().tap({ timeout: 120_000 });
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("stream_steady");
       await box(page).press("Enter");
       const transcript = page.getByRole("region", { name: "Transcript" });
@@ -245,7 +245,7 @@ realTest.describe("new UI on a tablet", () => {
       });
       const page = await realApp.open({ path: "/", context });
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).tap({ timeout: 120_000 });
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // What the page does while iOS's keyboard (209 pt sideways) covers it: it takes the visible height (viewport.ts).
       await page.evaluate(() =>
         document.documentElement.style.setProperty("--app-height", "193px"),

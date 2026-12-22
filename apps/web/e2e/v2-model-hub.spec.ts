@@ -10,7 +10,7 @@ realTest.describe("new UI model hub, palette and tour", () => {
   realTest("the palette opens the Models dialog", async ({ realApp }) => {
     const page = await realApp.open({ path: "/" });
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     await page.keyboard.press("Control+k");
     const search = page
       .getByRole("dialog", { name: "Palette", exact: true })
@@ -29,7 +29,7 @@ realTest.describe("new UI model hub, palette and tour", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       const menu = page.locator("[data-tour='model-menu']");
 
       await box(page).press("Alt+p");
@@ -69,7 +69,7 @@ realTest.describe("new UI model hub, palette and tour", () => {
       // The tour opens a new workspace with a new chat, so what it has you try touches none of your chats.
       await expect(heading).toHaveText("Models");
       const shown = box(page).filter({ visible: true });
-      await expect(shown).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(shown).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await shown.press("Alt+m");
       await expect(hub(page)).toBeVisible();
       await expect(heading).toHaveText("Each role's model");
@@ -89,7 +89,7 @@ realTest.describe("new UI model hub, palette and tour", () => {
         hasTouch: true,
       });
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box(page)).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       await page.getByRole("button", { name: "More" }).tap();

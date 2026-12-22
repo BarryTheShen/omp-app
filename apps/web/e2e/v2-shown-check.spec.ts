@@ -16,7 +16,7 @@ realTest.describe("a chat that fell behind", () => {
   realTest("shows what it missed by itself, without a reload", async ({ realApp }) => {
     const writing = await realApp.open({ path: "/" });
     await startNewChat(writing);
-    await expect(box(writing)).toHaveAttribute("placeholder", "Message omp", {
+    await expect(box(writing)).toHaveAttribute("data-live", "true", {
       timeout: 120_000,
     });
     await box(writing).fill("first");
@@ -31,7 +31,7 @@ realTest.describe("a chat that fell behind", () => {
       .getByRole("button", { name: /first/ })
       .first()
       .click();
-    await expect(box(watching)).toHaveAttribute("placeholder", "Message omp", {
+    await expect(box(watching)).toHaveAttribute("data-live", "true", {
       timeout: 120_000,
     });
     await expect(transcript(watching).getByText("pong")).toBeVisible({ timeout: 90_000 });

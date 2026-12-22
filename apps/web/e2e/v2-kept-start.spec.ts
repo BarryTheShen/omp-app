@@ -1,0 +1,223 @@
+import type { Page } from "@playwright/test";
+import { expect, realTest } from "./real-omp";
+
+/**
+ * The page without its link (`apps/ui`): a reload shows what this browser kept before the server answers, and what is
+ * sent meanwhile, or was on its way when the page ended, goes once the link is there, one time.
+ */
+realTest.describe("new UI before its link is up", () => {
+  realTest.setTimeout(180_000);
+  realTest.use({ seedSessions: 2 });
+
+  interface Link {
+    /**
+     * Nothing gets through either way: an open link dies without closing, for good, and one opened meanwhile never
+     * answers.
+     */
+    dead: boolean;
+    /** The server turns every new link away: this device is not paired (any more). */
+    unpaired: boolean;
+  }
+
+  /** The page's link, which a test cuts. */
+  async function linkOf(page: Page): Promise<Link> {
+    const link: Link = { dead: false, unpaired: false };
+    await page.routeWebSocket(/\/ws/, (ws) => {
+      if (link.unpaired) {
+        void ws.close({ code: 4401, reason: "not paired" });
+        return;
+      }
+      if (link.dead) return;
+      let died = false;
+      const works = () => {
+        died = died || link.dead;
+        return !died;
+      };
+      const server = ws.connectToServer();
+      ws.onMessage((message) => {
+        if (works()) server.send(message);
+      });
+      server.onMessage((message) => {
+        if (works()) ws.send(message);
+      });
+    });
+    return link;
+  }
+
+  const chats = (page: Page) => page.getByRole("navigation", { name: "Chats" });
+  const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
+  const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
+  const live = async (page: Page, timeout = 60_000) =>
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout });
+  const send = async (page: Page, text: string) => {
+    await box(page).fill(text);
+    await box(page).press("Enter");
+    // The box is free and the message there from the press on.
+    await expect(box(page)).toHaveValue("", { timeout: 1_000 });
+  };
+  const said = (page: Page, text: string) => transcript(page).getByText(text, { exact: true });
+
+  async function openSeeded(page: Page): Promise<void> {
+    await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
+    await expect(transcript(page).getByText("Seeded chat 1")).toBeVisible({ timeout: 60_000 });
+    await live(page);
+  }
+
+  realTest(
+    "a reload shows the kept chats and messages while no server answers; a message sent then goes once it does",
+    async ({ realApp }) => {
+      let link!: Link;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: async (target) => {
+          link = await linkOf(target);
+        },
+      });
+      await openSeeded(page);
+
+      link.dead = true;
+      await page.reload();
+      await expect(chats(page).getByRole("button", { name: "Seeded chat 2" })).toBeVisible({
+        timeout: 3_000,
+      });
+      await expect(transcript(page).getByText("Seeded chat 1")).toBeVisible({ timeout: 3_000 });
+      await send(page, "hello");
+      await expect(said(page, "hello")).toBeVisible({ timeout: 1_000 });
+      await expect(page.getByText(/^Sending/)).toBeVisible({ timeout: 3_000 });
+      await expect(page.getByText("Connecting to the app…")).toBeVisible({ timeout: 10_000 });
+
+      link.dead = false;
+      await expect(said(page, "pong")).toBeVisible({ timeout: 60_000 });
+      await expect(said(page, "hello")).toHaveCount(1);
+      await expect(page.getByText(/^Sending/)).toHaveCount(0);
+      await expect(page.getByText("Connecting to the app…")).toHaveCount(0);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a message on its way when the page is reloaded is still sent, once",
+    async ({ realApp }) => {
+      let link!: Link;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: async (target) => {
+          link = await linkOf(target);
+        },
+      });
+      await openSeeded(page);
+
+      link.dead = true;
+      await send(page, "hello");
+      await expect(said(page, "hello")).toBeVisible({ timeout: 1_000 });
+      link.dead = false;
+      await page.reload();
+      await expect(said(page, "pong")).toBeVisible({ timeout: 60_000 });
+      await expect(said(page, "hello")).toHaveCount(1);
+
+      // The server has it: the next reload sends nothing again.
+      await page.reload();
+      await live(page);
+      await page.waitForTimeout(1_500);
+      await expect(said(page, "hello")).toHaveCount(1);
+      await expect(said(page, "pong")).toHaveCount(1);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a message on its way in a chat no pane shows after the reload is sent all the same",
+    async ({ realApp }) => {
+      let link!: Link;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: async (target) => {
+          link = await linkOf(target);
+        },
+      });
+      await openSeeded(page);
+      link.dead = true;
+      await send(page, "hello");
+      await page.waitForTimeout(500);
+      // The page ends on it, and the next one opens on another chat, over a minute later.
+      await page.evaluate(async () => {
+        localStorage.setItem("omp-app-test:closed", "1");
+        const opened = await new Promise<IDBDatabase>((resolve, reject) => {
+          const asked = indexedDB.open("omp-app-ui");
+          asked.onsuccess = () => resolve(asked.result);
+          asked.onerror = () => reject(asked.error);
+        });
+        const drafts = opened.transaction("drafts", "readwrite").objectStore("drafts");
+        const kept = await new Promise<string>((resolve) => {
+          const asked = drafts.get("chat-outbox");
+          asked.onsuccess = () => resolve(asked.result as string);
+        });
+        const earlier = JSON.parse(kept, (key, value) => (key === "at" ? value - 120_000 : value));
+        drafts.put(JSON.stringify(earlier), "chat-outbox");
+        for (const key of Object.keys(localStorage))
+          if (/layout|workspaces/i.test(key)) localStorage.removeItem(key);
+      });
+      link.dead = false;
+      await page.reload();
+      await expect(chats(page).getByRole("button", { name: "Seeded chat 2" })).toBeVisible();
+      await chats(page).getByRole("button", { name: "Seeded chat 2" }).click();
+      await live(page);
+      // Sent behind the scenes; the chat, opened after that, has it with its answer.
+      await page.waitForTimeout(12_000);
+      await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
+      await expect(said(page, "pong")).toBeVisible({ timeout: 30_000 });
+      await expect(said(page, "hello")).toHaveCount(1);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a message into a running reply shows in the queue while nothing gets through, and joins the reply once it does",
+    async ({ realApp }) => {
+      let link!: Link;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: async (target) => {
+          link = await linkOf(target);
+        },
+      });
+      await openSeeded(page);
+      await send(page, "stream_steady");
+      await expect(transcript(page).getByText(/Steady line 3\b/)).toBeVisible({ timeout: 60_000 });
+
+      link.dead = true;
+      await send(page, "count_reply also");
+      const queued = page.getByRole("list", { name: "Queued messages" });
+      await expect(queued.getByText("count_reply also")).toBeVisible({ timeout: 1_000 });
+      await expect(queued.getByText("Sending…")).toBeVisible({ timeout: 3_000 });
+      link.dead = false;
+      // The page finds its link dead and opens another; the message is there once, whichever way omp takes it in.
+      await expect(queued.getByText("Sending…")).toHaveCount(0, { timeout: 60_000 });
+      await expect(transcript(page).getByText(/count-\d+ also/)).toBeVisible({ timeout: 90_000 });
+      await expect(said(page, "count_reply also")).toHaveCount(1);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a browser the server no longer knows shows the pairing page in place of what it kept, from then on at once",
+    async ({ realApp }) => {
+      let link!: Link;
+      const page = await realApp.open({
+        path: "/",
+        beforeLoad: async (target) => {
+          link = await linkOf(target);
+        },
+      });
+      await openSeeded(page);
+      link.unpaired = true;
+      await page.reload();
+      await expect(chats(page)).toHaveCount(0, { timeout: 10_000 });
+      await expect(page.getByText(/pair/i).first()).toBeVisible();
+      await page.reload();
+      await expect(page.getByText(/pair/i).first()).toBeVisible();
+      await expect(chats(page)).toHaveCount(0);
+      await expect(page.getByText("Seeded chat 1")).toHaveCount(0);
+    },
+  );
+});

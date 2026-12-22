@@ -7,18 +7,26 @@ import { attachedSummary, splitAppNotice } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { pauseClock } from "../../ui/src/chat/pauseClock";
-import type { ChatQueue } from "../../ui/src/chat/store";
+import type { ChatQueue, GoingMessage } from "../../ui/src/chat/store";
+import { useLate } from "../../ui/src/late";
 import { Icon } from "./chrome";
 import { colors } from "./theme";
 
 /** The rows shown; the rest are counted. */
 const SHOWN = 3;
 
+/** A message still on its way into the queue says so once that takes longer than on a good line. */
+function Sending() {
+  return useLate() ? <Text style={styles.kind}>Sending…</Text> : null;
+}
+
 export function QueueRows({
   queue,
+  going,
   onEdit,
 }: {
   queue: ChatQueue;
+  going: readonly GoingMessage[];
   onEdit: (message: string, queue: "steering" | "followUp") => void;
 }) {
   const items = [
@@ -26,11 +34,19 @@ export function QueueRows({
       message,
       queue: "steering" as const,
       pictures: queue.images.steering[index]?.length ?? 0,
+      going: false,
     })),
     ...queue.followUp.map((message, index) => ({
       message,
       queue: "followUp" as const,
       pictures: queue.images.followUp[index]?.length ?? 0,
+      going: false,
+    })),
+    ...going.map(({ text, queue, images }) => ({
+      message: text,
+      queue,
+      pictures: images.length,
+      going: true,
     })),
   ];
   if (items.length === 0) return null;
@@ -56,7 +72,8 @@ export function QueueRows({
               {words}
               {item.pictures > 0 ? `  · ${item.pictures} 🖼` : ""}
             </Text>
-            {notice === null ? (
+            {item.going ? <Sending /> : null}
+            {notice === null && !item.going ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Edit queued message: ${words}`}

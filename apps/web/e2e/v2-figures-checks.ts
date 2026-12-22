@@ -30,7 +30,7 @@ export function defineFigureChecks(engine: "chromium" | "webkit"): void {
       async ({ realApp }) => {
         const page = await realApp.open({ path: "/" });
         await startNewChat(page);
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box(page).fill("stream_figures");
         await box(page).press("Enter");
 

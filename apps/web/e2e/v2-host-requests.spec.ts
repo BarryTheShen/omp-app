@@ -15,8 +15,8 @@ realTest.describe("new UI approvals and questions", () => {
     const page = await realApp.open({ path: "/" });
     await startNewChat(page);
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-      "placeholder",
-      /^Message /,
+      "data-live",
+      "true",
       { timeout: 120_000 },
     );
     return page;
@@ -334,7 +334,7 @@ realTest.describe("new UI approvals and questions", () => {
       });
       const page = await realApp.open({ path: "/", context });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       await box.fill("ask_three");
@@ -370,7 +370,7 @@ realTest.describe("new UI approvals and questions", () => {
       });
       const page = await realApp.open({ path: "/", context });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       await box.fill("ask_long_word");

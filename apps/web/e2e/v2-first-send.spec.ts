@@ -45,9 +45,9 @@ async function slowMemoryChat(realApp: RealApp): Promise<{ page: Page; close: ()
     const box = page.getByRole("textbox", { name: "Message" }).first();
     // The new chat kept ready since the server started predates the setting: the one after it has the memory server.
     await startNewChat(page);
-    await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     await startNewChat(page);
-    await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     return { page, close };
   } catch (failure) {
     close();

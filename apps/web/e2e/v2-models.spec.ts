@@ -17,7 +17,7 @@ realTest.describe("new UI role models", () => {
 
   async function newChat(page: Page): Promise<void> {
     await startNewChat(page);
-    await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   }
 
   realTest(
@@ -129,8 +129,8 @@ realTest.describe("new UI role models", () => {
       const chipIn = (pane: typeof left) => pane.getByRole("button", { name: /^Model: / });
       const thinkingIn = (pane: typeof left) => pane.getByRole("button", { name: /^Thinking: / });
       await expect(right.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
 

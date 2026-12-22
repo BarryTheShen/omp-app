@@ -16,7 +16,7 @@ const names = async (page: Page, name: string): Promise<string[]> =>
 
 async function newChat(page: Page): Promise<void> {
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
 }
 
 /**

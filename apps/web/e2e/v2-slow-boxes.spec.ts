@@ -21,7 +21,7 @@ const row = (page: Page, title: string) =>
 /** A new chat with its Workbench open. */
 async function openWorkbench(page: Page): Promise<void> {
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   await box(page).fill("hello");
   await box(page).press("Enter");
   await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });

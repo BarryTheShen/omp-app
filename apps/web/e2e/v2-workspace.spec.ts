@@ -19,7 +19,7 @@ realTest.describe("new UI workspace", () => {
   const opened = async (page: Page, count: number) => {
     await expect(boxes(page)).toHaveCount(count, { timeout: 60_000 });
     for (let index = 0; index < count; index += 1)
-      await expect(boxes(page).nth(index)).toHaveAttribute("placeholder", "Message omp", {
+      await expect(boxes(page).nth(index)).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
   };
@@ -93,15 +93,15 @@ realTest.describe("new UI workspace", () => {
       await expect(workspaces(page)).toHaveCount(2);
       await startNewChat(page);
       await expect(shown(page).getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
 
       await page.reload();
       await expect(shown(page).getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
       // Out of sight, the first workspace's chat has not opened: its transcript draws nothing of it yet (the list and
@@ -198,11 +198,9 @@ realTest.describe("new UI workspace", () => {
       await expect(boxes(page).filter({ visible: true })).toHaveCount(0);
       await expect(blankNewChat(page)).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(boxes(page).filter({ visible: true })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
-        { timeout: 120_000 },
-      );
+      await expect(boxes(page).filter({ visible: true })).toHaveAttribute("data-live", "true", {
+        timeout: 120_000,
+      });
       await boxes(page).filter({ visible: true }).fill("count_reply parser");
       await boxes(page).filter({ visible: true }).press("Enter");
       await expect(workspaces(page).nth(1)).toHaveText("count_reply parser", { timeout: 60_000 });
@@ -440,7 +438,7 @@ realTest.describe("new UI workspace", () => {
       );
       await expect(boxes(page)).toHaveCount(1);
       // A phone's box names the model once the chat is open (V193).
-      await expect(boxes(page)).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(boxes(page)).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       expect(realApp.problems).toEqual([]);
@@ -455,7 +453,7 @@ realTest.describe("new UI workspace", () => {
         // The chat, not the list: a new one, ready to type.
         await expect(chats(page)).toBeHidden();
         await expect(boxes(page)).toHaveCount(1, { timeout: 60_000 });
-        await expect(boxes(page)).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+        await expect(boxes(page)).toHaveAttribute("data-live", "true", {
           timeout: 120_000,
         });
         await expect(welcome).toBeVisible();
@@ -472,7 +470,7 @@ realTest.describe("new UI workspace", () => {
           localStorage.setItem("omp-app:last-up", String(Date.now() - 2 * 60 * 60 * 1000)),
         );
         await page.reload();
-        await expect(boxes(page)).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+        await expect(boxes(page)).toHaveAttribute("data-live", "true", {
           timeout: 120_000,
         });
         await expect(welcome).toBeVisible();

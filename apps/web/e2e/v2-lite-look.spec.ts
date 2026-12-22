@@ -42,7 +42,7 @@ const style = (page: Page, selector: string, property: string) =>
 /** The lite view at `look`, in the page `realApp.open` signed in (the launch token stays with the tab). */
 async function openLite(page: Page, look: Readonly<Record<string, string>>): Promise<void> {
   await page.goto(new URL(address("/lite", look), page.url()).toString());
-  await expect(box(page)).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+  await expect(box(page)).toHaveAttribute("data-live", "true", {
     timeout: 120_000,
   });
 }

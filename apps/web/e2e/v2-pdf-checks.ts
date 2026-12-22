@@ -110,8 +110,8 @@ export function definePdfChecks(engine: "chromium" | "webkit"): void {
         const page = await realApp.open({ path: "/" });
         await startNewChat(page);
         await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-          "placeholder",
-          "Message omp",
+          "data-live",
+          "true",
           { timeout: 120_000 },
         );
         await page.getByRole("button", { name: "Files", exact: true }).click();
@@ -136,8 +136,8 @@ export function definePdfChecks(engine: "chromium" | "webkit"): void {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-        "placeholder",
-        "Message omp",
+        "data-live",
+        "true",
         { timeout: 120_000 },
       );
       await page.getByRole("button", { name: "Files", exact: true }).click();
@@ -189,8 +189,8 @@ export function definePdfChecks(engine: "chromium" | "webkit"): void {
         });
         await startNewChat(page);
         await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-          "placeholder",
-          "Message omp",
+          "data-live",
+          "true",
           { timeout: 120_000 },
         );
         await page.getByRole("button", { name: "Files", exact: true }).click();
@@ -221,8 +221,8 @@ export function definePdfChecks(engine: "chromium" | "webkit"): void {
         const page = await realApp.open({ path: "/" });
         await startNewChat(page);
         await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-          "placeholder",
-          "Message omp",
+          "data-live",
+          "true",
           { timeout: 120_000 },
         );
         await page.getByRole("button", { name: "Files", exact: true }).click();
@@ -273,8 +273,8 @@ export function definePdfChecks(engine: "chromium" | "webkit"): void {
           const page = await realApp.open({ path: "/", context });
           await startNewChat(page);
           await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-            "placeholder",
-            "Message omp",
+            "data-live",
+            "true",
             { timeout: 120_000 },
           );
           await page.getByRole("button", { name: "Files", exact: true }).click();

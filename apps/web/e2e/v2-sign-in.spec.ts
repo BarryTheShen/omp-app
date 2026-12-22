@@ -48,8 +48,8 @@ realTest.describe("new UI: signing in to a provider", () => {
   async function startSignIn(page: Page, provider: string): Promise<void> {
     await startNewChat(page);
     await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
-      "placeholder",
-      "Message omp",
+      "data-live",
+      "true",
       {
         timeout: 120_000,
       },

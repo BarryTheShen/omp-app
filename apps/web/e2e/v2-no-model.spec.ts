@@ -14,7 +14,7 @@ realTest(
     const page = await realApp.open({ path: "/" });
     await startNewChat(page);
     const box = page.getByRole("textbox", { name: "Message" });
-    await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 90_000 });
+    await expect(box).toHaveAttribute("data-live", "true", { timeout: 90_000 });
     await box.fill("hello");
     await box.press("Enter");
     const hint = page.getByText(/No model is set up yet\. Sign in to a provider under Settings/);

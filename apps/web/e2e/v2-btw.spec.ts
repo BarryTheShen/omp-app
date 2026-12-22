@@ -23,7 +23,7 @@ realTest.describe("new UI side questions tour", () => {
       // The tour opens a new workspace with a new chat, so what it has you try touches none of your chats.
       await expect(heading).toHaveText("Ask on the side");
       const shown = box(page).filter({ visible: true });
-      await expect(shown).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(shown).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await shown.fill("/btw");
       await shown.press("Enter");
       await expect(shown).toHaveValue("/btw ");

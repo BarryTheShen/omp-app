@@ -8,8 +8,6 @@ import { expect, realTest, startNewChat } from "./real-omp";
 realTest.describe("new UI on a phone", () => {
   realTest.setTimeout(240_000);
   const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
-  /** The box once the chat is open: on a phone it names the model and its level; before omp names one, "Message omp". */
-  const ready = /^(Fake Model|Message omp)/;
   /** ⚡ beside Send: it opens the quick prompts in the keyboard's place. */
   const zap = (page: Page) =>
     page.locator("[data-tour='message-box']").getByRole("button", { name: "Quick prompts" });
@@ -51,7 +49,7 @@ realTest.describe("new UI on a phone", () => {
       hasTouch: true,
     });
     const page = await realApp.open({ path: "/", context });
-    await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
     return { page, context };
   }
 
@@ -205,7 +203,7 @@ realTest.describe("new UI on a phone", () => {
       for (const style of ["tern", "paper", "console", "blocks", "glass", "roomy"]) {
         await page.evaluate((value) => localStorage.setItem("omp-app.ui.style", value), style);
         await page.reload();
-        await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         // A style's spacing made them 11 of its steps: 53 pt in Roomy, which squeezed the text and grew the box.
         const form = page.locator("[data-tour='message-box']");
         for (const name of ["More", "Quick prompts", "Send"]) {
@@ -353,7 +351,7 @@ realTest.describe("new UI on a phone", () => {
         hasTouch: true,
       });
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       const topBar = page.locator('[data-tour="phone-top-bar"]');
       // Nothing kept yet: the top bar has ⓘ.
       await expect(topBar.getByRole("button", { name: "Details", exact: true })).toBeVisible();
@@ -639,7 +637,7 @@ realTest.describe("new UI on a phone", () => {
       await sheet.getByRole("button", { name: "Done" }).tap();
 
       await page.getByRole("button", { name: "New chat" }).first().tap();
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await page.getByRole("button", { name: "Details" }).tap();
       const details = page.getByRole("region", { name: "Chat details" });
       for (const panel of ["Progress", "Files"]) {
@@ -736,7 +734,7 @@ realTest.describe("new UI on a phone", () => {
           .getByText("Seeded chat 1", { exact: true });
         await expect(message).toBeVisible({ timeout: 60_000 });
         // Edit is offered once the chat's omp is ready and idle.
-        await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         // No small buttons under it on a phone.
         await expect(page.getByRole("button", { name: "Copy this message" })).toHaveCount(0);
         await message.dispatchEvent("pointerdown", { pointerType: "touch", isPrimary: true });
@@ -979,7 +977,7 @@ realTest.describe("new UI on a phone", () => {
       await expect(field).toHaveValue("Ship it\nLooks good");
       await page.keyboard.press("Escape");
       await list.getByRole("button", { name: "New chat" }).tap();
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await zap(page).tap();
       const panel = page.getByRole("region", { name: "Quick prompts" });
       await expect(panel.getByRole("listitem")).toHaveText(["Ship it", "Looks good"]);
@@ -1067,7 +1065,7 @@ realTest.describe("new UI on a phone", () => {
       });
       const page = await realApp.open({ path: "/", context });
       await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       for (const panes of [2, 3]) {
         await page.keyboard.press("Control+Shift+O");
         // The split is a blank window with the caret on its New chat.
@@ -1076,7 +1074,7 @@ realTest.describe("new UI on a phone", () => {
       }
       await expect(box(page)).toHaveCount(3);
       for (const each of await box(page).all())
-        await expect(each).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+        await expect(each).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await page.waitForTimeout(1_000);
 
       // The same browser as a phone: it comes back with its panes, but only the chat in front opens. Counted from the
@@ -1090,7 +1088,7 @@ realTest.describe("new UI on a phone", () => {
       );
       await page.setViewportSize({ width: 390, height: 844 });
       await page.reload();
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await page.waitForTimeout(3_000);
       expect(opens).toBe(1);
       expect(realApp.problems).toEqual([]);
@@ -1132,7 +1130,7 @@ realTest.describe("new UI on a phone", () => {
         });
       });
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("count_reply first");
       await page.getByRole("button", { name: "Send" }).tap();
       await expect(page.getByText("count-1 first")).toBeVisible({ timeout: 60_000 });
@@ -1194,7 +1192,7 @@ realTest.describe("new UI on a phone", () => {
         });
       });
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await expect.poll(() => links[0]?.dead ?? false, { timeout: 30_000 }).toBe(true);
 
       await page.evaluate(() =>
@@ -1214,7 +1212,7 @@ realTest.describe("new UI on a phone", () => {
   );
 
   realTest(
-    "a message typed while the chat opens is sent by Send once the chat is open, as Enter does on a computer",
+    "a message sent while the chat opens shows at once and leaves the box free; it goes once the chat is open",
     async ({ realApp, browser }) => {
       const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
@@ -1231,17 +1229,16 @@ realTest.describe("new UI on a phone", () => {
         server.onMessage((message) => socket.send(message));
       });
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", "Opening the chat…", {
-        timeout: 60_000,
-      });
+      await expect(box(page)).toHaveAttribute("data-live", "false", { timeout: 60_000 });
       await box(page).fill("count_reply early");
       // Tapped at once: before the chat is open, which the button does not wait for.
       await page.getByRole("button", { name: "Send" }).tap({ force: true });
-      await expect(
-        page.getByRole("status").filter({ hasText: "Sends once the chat is open" }),
-      ).toBeVisible();
+      await expect(box(page)).toHaveValue("", { timeout: 1_000 });
+      await expect(page.getByText("count_reply early", { exact: true })).toBeVisible({
+        timeout: 1_000,
+      });
+      await expect(box(page)).toHaveAttribute("data-live", "false");
       await expect(page.getByText(/count-\d+ early/)).toBeVisible({ timeout: 60_000 });
-      await expect(box(page)).toHaveValue("");
       expect(realApp.problems).toEqual([]);
       await context.close();
     },
@@ -1266,7 +1263,7 @@ realTest.describe("new UI on a phone", () => {
         };
       });
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // A new build goes live: the app's page names another entry script.
       await page.route(/\/$/, async (route) => {
         const response = await route.fetch();
@@ -1321,7 +1318,7 @@ realTest.describe("new UI on a phone", () => {
         };
       });
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("count_reply kept");
       await page.getByRole("button", { name: "Send" }).tap();
       const reply = page.getByRole("region", { name: "Transcript" }).getByText(/count-\d+ kept/);
@@ -1347,19 +1344,19 @@ realTest.describe("new UI on a phone", () => {
       await page.unroute(/\/$/);
       await banner.getByRole("button", { name: "Reload" }).tap();
       await expect(reply).toBeVisible({ timeout: 120_000 });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 60_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
 
       // Opened again by itself within the hour (iOS reloads a Home Screen app it put away): back to the same chat.
       await page.reload();
       await expect(reply).toBeVisible({ timeout: 120_000 });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 60_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
 
       // Opened again two hours after the app was last up: a new chat, as a launch.
       await context.addInitScript(() =>
         localStorage.setItem("omp-app:last-up", String(Date.now() - 2 * 60 * 60 * 1000)),
       );
       await page.reload();
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await expect(reply).toHaveCount(0);
       await context.close();
     },
@@ -1373,7 +1370,7 @@ realTest.describe("new UI on a phone", () => {
         hasTouch: true,
       });
       const page = await realApp.open({ path: "/", context });
-      await expect(box(page)).toHaveAttribute("placeholder", ready, { timeout: 120_000 });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // On a phone What's new is in Settings → App, reached from the list.
       await page.getByRole("button", { name: "Chats", exact: true }).tap();
       await page

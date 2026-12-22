@@ -77,7 +77,7 @@ realTest.describe("new UI notifications through Bark", () => {
 
         // A reply that ends while no page shows its chat.
         await startNewChat(page);
-        await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
         await box(page).fill("stream_steady bark test");
         await box(page).press("Enter");
         await expect(page.getByRole("button", { name: "Stop" })).toBeVisible({ timeout: 60_000 });

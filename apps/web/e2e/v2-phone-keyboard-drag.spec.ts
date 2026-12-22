@@ -90,7 +90,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       const context = await phoneWithKeyboard(browser);
       const page = await realApp.open({ path: "/", context });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
@@ -139,7 +139,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       const context = await phoneWithKeyboard(browser);
       const page = await realApp.open({ path: "/", context });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       await box.fill("checkbox_ask_two");
@@ -178,7 +178,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       const context = await phoneWithKeyboard(browser);
       const page = await realApp.open({ path: "/", context });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       const said = page.getByRole("region", { name: "Transcript" });
@@ -237,7 +237,7 @@ realTest.describe("new UI on a phone, drags with the keyboard up", () => {
       const context = await phoneWithKeyboard(browser);
       const page = await realApp.open({ path: "/", context });
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", /^(Fake Model|Message omp)/, {
+      await expect(box).toHaveAttribute("data-live", "true", {
         timeout: 120_000,
       });
       await box.fill("checkbox_ask_two");

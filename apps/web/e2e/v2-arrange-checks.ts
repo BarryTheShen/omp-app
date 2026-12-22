@@ -79,7 +79,7 @@ export function defineArrangeChecks(engine: "chromium" | "webkit"): void {
         async ({ realApp }) => {
           const page = await realApp.open({ path: "/" });
           await row(page, 1).click();
-          await expect(boxes(page)).toHaveAttribute("placeholder", "Message omp", {
+          await expect(boxes(page)).toHaveAttribute("data-live", "true", {
             timeout: 120_000,
           });
 
@@ -166,7 +166,7 @@ export function defineArrangeChecks(engine: "chromium" | "webkit"): void {
         async ({ realApp }) => {
           const page = await realApp.open({ path: "/" });
           await row(page, 1).click();
-          await expect(boxes(page)).toHaveAttribute("placeholder", "Message omp", {
+          await expect(boxes(page)).toHaveAttribute("data-live", "true", {
             timeout: 120_000,
           });
 

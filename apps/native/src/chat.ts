@@ -65,7 +65,9 @@ import {
 import { endedAgent } from "../../ui/src/agents/endedAgent";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
+import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
+import { MessageSender, OpensAgain } from "../../ui/src/chat/sender";
 import { sendOnce } from "../../ui/src/chat/sendOnce";
 import { ShownSaid } from "../../ui/src/chat/shownReport";
 import {
@@ -76,12 +78,12 @@ import {
   toChatModel,
 } from "../../ui/src/chat/store";
 import type { ShellRun } from "../../ui/src/chat/triggers";
+import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "../../ui/src/chat/unsent";
 import { readStep } from "../../ui/src/chat/wholeStep";
 import { windowCuts } from "../../ui/src/chat/windowCuts";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
-import { timedSend } from "../../ui/src/perf/sends";
 import { timedWait } from "../../ui/src/perf/waits";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
@@ -144,6 +146,9 @@ export type ChatTarget =
 const operationId = (): string =>
   `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
+/** The phone shows one new chat at a time, and a relaunch finds what it had on its way under the same name. */
+const NEW_CHAT = newChatHome("phone");
+
 export class NativeChat {
   readonly store = new ChatStore();
   /**
@@ -156,6 +161,9 @@ export class NativeChat {
   /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
+  readonly #sender: MessageSender;
+  /** Messages sent into a new chat that has no id yet. */
+  readonly #awaitingId: { resolve(): void; reject(failure: unknown): void }[] = [];
   #sessionFile: string | null = null;
   #subscription: AppClientSubscription<ChatSessionEvent> | null = null;
   #live = false;
@@ -190,7 +198,7 @@ export class NativeChat {
   /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
   readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
   #stopFirstAhead: (() => void) | undefined;
-  readonly #gone = new Set<(unsent: string | null) => void>();
+  readonly #gone = new Set<() => void>();
   readonly #moved = new Set<(threadId: ThreadId) => void>();
   /**
    * When the open started (the screen made for the tap; a retry starts again), and when each of its steps ended (ms
@@ -239,6 +247,7 @@ export class NativeChat {
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
         : ChatDraft.forNewChat(client, "phone");
+    this.#sender = this.#newSender();
     this.#stopLinkWatch = this.#holdAcrossLinks();
     // The owner saw his newest messages vanish after coming back to the app (2026-12-22): a window that takes the
     // newest rows off the screen says so, with what read it and why.
@@ -300,10 +309,10 @@ export class NativeChat {
 
   /**
    * Hears that this new chat no longer exists on the server (it had no message yet when the server restarted, so it has
-   * no file to come back from): the screen starts a new one in its place, with `unsent` (the message that found it
-   * gone, if one did) in its box. Returns what stops it.
+   * no file to come back from): the screen starts a new one in its place, which sends what this one had on its way.
+   * Returns what stops it.
    */
-  onGone(listener: (unsent: string | null) => void): () => void {
+  onGone(listener: () => void): () => void {
     this.#gone.add(listener);
     return () => this.#gone.delete(listener);
   }
@@ -321,7 +330,7 @@ export class NativeChat {
   #lostEmpty(failure: unknown): boolean {
     return (
       this.target.kind === "new" &&
-      this.store.getSnapshot().entries.length === 0 &&
+      !this.store.hasMessages &&
       failure instanceof AppFailure &&
       failure.appError.code === "not_found"
     );
@@ -337,7 +346,10 @@ export class NativeChat {
    * held, so it can be tried again.
    */
   open(): Promise<void> {
+    this.#sender.resume();
     this.#opening = this.#open().catch(async (failure: unknown) => {
+      // The screen opens it again once the link is back, and its messages go then.
+      if (!lostWithTheLink(failure)) this.#idKnown(failure);
       this.#dropEarly();
       const subscription = this.#subscription;
       this.#subscription = null;
@@ -383,7 +395,11 @@ export class NativeChat {
     this.#viewHeld = true;
     this.#threadId = opened.threadId;
     notePlace({ chat: opened.threadId });
-    if (this.target.kind === "new") this.draft.keepFor(opened.threadId);
+    if (this.target.kind === "new") {
+      this.draft.keepFor(opened.threadId);
+      unsentMessages.move(NEW_CHAT, threadHome(opened.threadId));
+    }
+    this.#idKnown();
     this.#mark("open_ms");
     if (this.#disposed) return this.#release();
     if (reading !== undefined && opened.sessionFile === early) await reading;
@@ -453,84 +469,89 @@ export class NativeChat {
   }
 
   /**
-   * Sends a message, as the web app does: to an idle chat it starts a reply (shown at once, before omp starts it); while
-   * the chat works it goes into the running reply (`steer`) or waits for its end (`followUp`, the box's Queue). Pictures
-   * go to the model with it. Sent while a new chat's omp still starts (which can take many seconds), it shows at once
-   * too, and goes again if it fails or starts no reply.
+   * Sends a message, as the web app does (`MessageSender`): it shows from the press on, in a chat still opening and on a
+   * dead link too, and is kept on the phone until the server has it, also when iOS ends the app meanwhile. To an idle
+   * chat it starts a reply; while the chat works it goes into the running reply (`steer`) or waits for its end
+   * (`followUp`, the box's Queue). Pictures go to the model with it.
    */
   async send(
     text: string,
     mode: "steer" | "followUp" = "steer",
     images: readonly ChatHostImage[] = [],
   ): Promise<void> {
-    const early =
-      this.#threadId === null && this.#opening !== undefined && !this.store.getSnapshot().working;
-    if (early) this.store.sendStarted(text, images);
-    try {
-      // From the press until omp took it (or it failed, or never came back): the lost-send alarm, as the web's.
-      await timedSend(this.client, "chat message", this.#sendOpen(text, mode, images, early));
-    } catch (failure) {
-      if (early) this.store.takeBackSent();
-      throw failure;
-    }
+    await this.#sender.send(text, mode === "followUp" ? "followUp" : "auto", images);
     // Sent: the chat is its own now, and the next new chat starts with an empty box.
     if (this.target.kind === "new") this.draft.leaveNewChatKey();
   }
 
-  async #sendOpen(
-    text: string,
-    mode: "steer" | "followUp",
-    images: readonly ChatHostImage[],
-    shown: boolean,
-  ): Promise<void> {
-    await this.#whenOpen();
-    const message = { text, ...(images.length > 0 ? { images: [...images] } : {}) };
-    if (!shown && this.store.getSnapshot().working) {
-      await this.#request("prompt", { ...message, streamingBehavior: mode });
-      return;
+  /** Once nothing of this chat is on its way any more. */
+  whenSent(): Promise<void> {
+    return this.#sender.whenSent();
+  }
+
+  /** Where what this chat has on its way is kept: the phone shows one new chat at a time. */
+  get #home(): UnsentHome {
+    return this.#threadId === null ? NEW_CHAT : threadHome(this.#threadId);
+  }
+
+  #newSender(): MessageSender {
+    const chat = this;
+    return new MessageSender({
+      client: this.client,
+      store: this.store,
+      folder: this.target.folder,
+      get home() {
+        return chat.#home;
+      },
+      get disposed() {
+        return chat.#disposed;
+      },
+      whenTaken: () => this.#whenTaken(),
+      prompt: (message, sendId) => this.#request("prompt", message, sendId),
+      bringBack: (failure) => this.#bringBack(failure),
+    });
+  }
+
+  /**
+   * Waits until the server takes this chat's messages: a listed chat's from the first moment (they wait for its open
+   * there), a new one's once it has its id. A link lost under the open only delays that: the screen opens it again.
+   */
+  #whenTaken(): Promise<void> {
+    if (this.#threadId !== null) return Promise.resolve();
+    return new Promise((resolve, reject) => this.#awaitingId.push({ resolve, reject }));
+  }
+
+  /** The chat has its id, or never will (`failure`). */
+  #idKnown(failure?: unknown): void {
+    for (const { resolve, reject } of this.#awaitingId.splice(0))
+      if (failure === undefined) resolve();
+      else reject(failure);
+  }
+
+  /** A new chat takes this lost one's place on the screen, with what this one had on its way. */
+  #giveWay(): void {
+    unsentMessages.move(this.#home, NEW_CHAT);
+    for (const listener of [...this.#gone]) listener();
+  }
+
+  /** The chat's omp ended (idle, or the server restarted): opened again, the message goes to the new omp. */
+  async #bringBack(failure: AppFailure): Promise<boolean> {
+    // A new chat with nothing in it that the server lost: it restarted.
+    if (this.#lostEmpty(failure)) {
+      this.#giveWay();
+      throw new OpensAgain();
     }
-    const prompt = async (): Promise<void> => {
-      const asked = this.store.activityMark.turn;
-      const answer = await this.#request("prompt", message);
-      // Shown already: it stays when a reply follows; a command that took it starts none.
-      if (shown) {
-        if (!answer.resultFollows) this.store.takeBackSent();
-        return;
-      }
-      if (
-        answer.resultFollows &&
-        this.store.activityMark.turn === asked &&
-        this.store.getSnapshot().pausedAt === null
-      )
-        this.store.sendStarted(text, images);
-    };
+    const threadId = this.#threadId;
+    if (threadId === null) return false;
     try {
-      await prompt();
-    } catch (failure) {
-      if (!(failure instanceof AppFailure)) throw failure;
-      if (failure.appError.code === "agent_busy") {
-        // A reply this app did not see start runs: the message joins it.
-        if (shown) this.store.takeBackSent();
-        this.store.markWorking();
-        await this.#request("prompt", { ...message, streamingBehavior: mode });
-        return;
-      }
-      // A new chat with nothing in it that the server lost (it restarted): a new one takes its place on the screen,
-      // with this message in its box.
-      if (this.#lostEmpty(failure)) {
-        if (shown) this.store.takeBackSent();
-        for (const listener of [...this.#gone]) listener(text);
-        return;
-      }
-      // The chat's omp ended (idle, or the server restarted): opened again, the message goes to the new omp.
-      const gone = failure.appError.code === "not_found" || failure.appError.code === "omp_exited";
-      if (!gone || this.#threadId === null) throw failure;
-      await this.#chat().open({ threadId: this.#threadId });
-      this.#viewHeld = true;
-      // A new view holds no subagent subscription, and a new omp a new roster.
-      this.#followAgents(this.#threadId).catch(() => undefined);
-      await prompt();
+      await this.#chat().open({ threadId });
+    } catch {
+      return false;
     }
+    this.#viewHeld = true;
+    // A new view holds no subagent subscription, and a new omp a new roster.
+    this.#followAgents(threadId).catch(() => undefined);
+    return true;
   }
 
   /** The chat's own folder on the server (omp's `local://`), where a message's files are uploaded. */
@@ -1342,6 +1363,8 @@ export class NativeChat {
 
   async dispose(): Promise<void> {
     this.#disposed = true;
+    this.#sender.dispose();
+    this.#idKnown(new OpensAgain());
     openChats(this.client).delete(this);
     this.#stopFirstAhead?.();
     this.#stopAheadWait?.();
@@ -1496,18 +1519,24 @@ export class NativeChat {
   #request<M extends ChatHostMethod>(
     method: M,
     params: ChatHostMethodMap[M]["params"],
+    sendId?: string,
   ): Promise<ChatHostMethodMap[M]["result"]> {
     const threadId = this.#threadId;
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
     if (method !== "prompt") return this.#chat().request({ threadId, method, params });
     // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
-    return sendOnce(this.client, (sendId) =>
-      this.#chat().request({
-        threadId,
-        method,
-        params,
-        ...(sendId === undefined ? {} : { sendId }),
-      }),
+    return sendOnce(
+      this.client,
+      (once) =>
+        this.#chat().request({
+          threadId,
+          method,
+          params,
+          ...(once === undefined ? {} : { sendId: once }),
+        }),
+      Date.now,
+      "host.send-once",
+      sendId,
     );
   }
 
@@ -1675,6 +1704,8 @@ export class NativeChat {
 
   #onEvent(payload: ChatSessionEvent): void {
     if (payload.kind === "moved") {
+      if (this.#threadId !== null)
+        unsentMessages.move(threadHome(this.#threadId), threadHome(payload.threadId));
       this.#threadId = payload.threadId;
       this.draft.keepFor(payload.threadId);
       this.#sessionFile = payload.sessionFile;
@@ -1739,7 +1770,7 @@ export class NativeChat {
           return this.#retake(Math.round(performance.now() - started));
         })
         .catch((failure: unknown) => {
-          if (this.#lostEmpty(failure)) for (const listener of [...this.#gone]) listener(null);
+          if (this.#lostEmpty(failure)) this.#giveWay();
           else
             this.#trace(["chat-retake", "open-failed"], {
               open_ms: Math.round(performance.now() - started),

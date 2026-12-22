@@ -56,7 +56,7 @@ async function waitForModels(app: RealApp, pingMs: number): Promise<void> {
     },
   });
   await startNewChat(page);
-  await expect(box(page)).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+  await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
   await chip(page).click();
   await expect(page.getByText("Loading models…")).toBeVisible();
   // The model in use is a row before the list is there: what ends the wait is the list.

@@ -18,7 +18,7 @@ realTest.describe("new UI: continuing after a usage limit", () => {
       const list = page.getByRole("navigation", { name: "Chats" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill(`usage_limit_after_job t${Date.now().toString(36)}`);
       await box.press("Enter");
       await expect(page.getByText("background job started")).toBeVisible({ timeout: 60_000 });
@@ -48,7 +48,7 @@ realTest.describe("new UI: continuing after a usage limit", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill(`usage_limit_twice t${Date.now().toString(36)}`);
       await box.press("Enter");
 
@@ -75,7 +75,7 @@ realTest.describe("new UI: continuing after a usage limit", () => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
       const box = page.getByRole("textbox", { name: "Message" });
-      await expect(box).toHaveAttribute("placeholder", "Message omp", { timeout: 120_000 });
+      await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill(`usage_limit_job_running t${Date.now().toString(36)}`);
       await box.press("Enter");
 
