@@ -398,6 +398,17 @@ pub enum Delivery {
     FollowUp,
 }
 
+impl Delivery {
+    /// The queue of omp's it goes into; None for one that begins a reply.
+    pub fn queue(self) -> Option<&'static str> {
+        match self {
+            Delivery::Prompt => None,
+            Delivery::Steer => Some("steering"),
+            Delivery::FollowUp => Some("followUp"),
+        }
+    }
+}
+
 /// How often a message is sent at most after its answer was lost with the link, and for how long after the press
 /// (`host.send-once`, the web app's `sendOnce`).
 /// Three minutes were not enough: a link from China stalled for four and a half, the box said "Not sent" of a post the
@@ -478,8 +489,9 @@ pub async fn take_queued(
     Ok(Some(back))
 }
 
-/// omp's queue from a `queue_update` event, as the box shows it: `{steering, followUp}`, the steering messages already
-/// sent into the reply left out (as the web's `takeBackable`). None for any other event.
+/// omp's queue from a `queue_update` event, as the box shows it: `{steering, followUp}`, and `images` when any has some
+/// (each queue's messages' pictures, in their order), the steering messages already sent into the reply left out (as the
+/// web's `takeBackable`). None for any other event.
 pub fn queue_of(payload: &Value) -> Option<Value> {
     let event = &payload["event"];
     (payload["kind"] == "event" && event["type"] == "queue_update").then(|| takeable(event))
@@ -495,7 +507,13 @@ fn takeable(queue: &Value) -> Value {
     let texts = |key: &str| -> Vec<Value> { queue[key].as_array().cloned().unwrap_or_default() };
     let live = queue["liveSteered"].as_u64().unwrap_or(0) as usize;
     let steering: Vec<Value> = texts("steering").into_iter().skip(live).collect();
-    json!({ "steering": steering, "followUp": texts("followUp") })
+    let mut shown = json!({ "steering": steering, "followUp": texts("followUp") });
+    if queue["images"].is_object() {
+        let images = |key: &str| queue["images"][key].as_array().cloned().unwrap_or_default();
+        let steering: Vec<Value> = images("steering").into_iter().skip(live).collect();
+        shown["images"] = json!({ "steering": steering, "followUp": images("followUp") });
+    }
+    shown
 }
 
 /// Lets the chat's view go, as a closed pane does.
@@ -576,6 +594,12 @@ mod tests {
         } });
         assert_eq!(queue_of(&update), Some(json!({ "steering": ["b"], "followUp": ["c"] })));
         assert_eq!(queue_of(&json!({ "kind": "event", "event": { "type": "agent_end" } })), None);
+        // Their pictures stay each with its message.
+        let pictured = json!({ "kind": "event", "event": {
+            "type": "queue_update", "steering": ["a", "b"], "followUp": ["c"], "liveSteered": 1,
+            "images": { "steering": [["of a"], ["of b"]], "followUp": [[]] }
+        } });
+        assert_eq!(queue_of(&pictured).unwrap()["images"], json!({ "steering": [["of b"]], "followUp": [[]] }));
         // The same as a chat's state tells it, for one opened with messages waiting, or with none any more.
         let state = |queue: Value| json!({ "isStreaming": true, "queuedMessages": queue });
         assert_eq!(

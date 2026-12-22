@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import * as files from "../../../packages/contracts/src/core/attached-files";
 import * as context from "../../../packages/contracts/src/core/host-context";
 import * as mentions from "../../../packages/contracts/src/core/mentions";
 import * as attach from "../qml/attach.mjs";
@@ -80,6 +81,23 @@ describe("a sent message's tags, as the web transcript reads them", () => {
     }
     expect(qt.describeHostContext({ kind: "file", title: "app.ts", uri: "src/app.ts#L3-7" })).toBe("Lines 3–7 of app.ts");
     expect(qt.describeHostContext({ kind: "page", title: "Docs", selection: "x" })).toBe("A selection on Docs");
+  });
+
+  test("a waiting message in one line: its words and its files' names, without what an app sent with it", () => {
+    const sent = [
+      { name: "a b.txt", size: "1.2 KB" },
+      { name: "b.pdf", size: "3 MB" },
+    ];
+    const looking = { kind: "file", title: "app.ts", uri: "/w/app.ts" } as context.HostContext;
+    for (const message of [
+      "just words",
+      "",
+      files.withAttached("see these", sent),
+      files.withAttached("", sent.slice(1)),
+      context.withHostContext("Fix this", "vscode", looking),
+      context.withHostContext(files.withAttached("Fix this", sent), "vscode", looking),
+    ])
+      expect(qt.sentSummary(message, attach.splitAttached)).toBe(files.attachedSummary(message));
   });
 
   test("a sent message reads as its typed text, its tags and its files", () => {

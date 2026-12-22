@@ -31,7 +31,7 @@ fn text_of(content: &Value) -> String {
 
 /// The pictures a message carries, as the files the list shows them from (`pictures::saved`), in their order: the web
 /// transcript draws them under the bubble, each captioned with its number (`SentImages`).
-fn pictures_of(content: &Value) -> Vec<String> {
+pub fn pictures_of(content: &Value) -> Vec<String> {
     content
         .as_array()
         .into_iter()

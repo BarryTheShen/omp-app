@@ -21,6 +21,9 @@ pub struct Sending {
     pub after: f64,
     /// omp took it: its turn brings the message back.
     pub taken: bool,
+    /// The queue it goes into (`steering`, `followUp`) when a reply runs: it stands over the box (`queued.rs`), not in
+    /// the chat.
+    pub queue: Option<&'static str>,
     /// Its rows as the list takes them: `["key","row"]`, a comma between two.
     pub rows: String,
 }
@@ -73,7 +76,7 @@ mod tests {
     use super::*;
 
     fn message(rows: &str) -> Sending {
-        Sending { id: 1, thread_id: "a".into(), text: "hi".into(), images: Vec::new(), after: 5.0, taken: false, rows: rows.into() }
+        Sending { id: 1, thread_id: "a".into(), text: "hi".into(), images: Vec::new(), after: 5.0, taken: false, queue: None, rows: rows.into() }
     }
 
     #[test]

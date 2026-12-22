@@ -246,17 +246,11 @@ Rectangle {
     // ...as a follow-up (Ctrl+Enter) or not.
     property bool waitingFollowUp: false
     onUploadingChanged: if (!uploading && waitingToSend) sendMessage(waitingFollowUp)
-    // What omp has queued, in its order: the steering messages, then the follow-ups (`session.queue`).
-    readonly property var queuedRows: {
-        try {
-            if (session.queue === "") return []
-            const queue = JSON.parse(session.queue)
-            return queue.steering.map((text) => ({ text: text, queue: "steering" }))
-                .concat(queue.followUp.map((text) => ({ text: text, queue: "followUp" })))
-        } catch (error) {
-            return []
-        }
-    }
+    // What waits for the reply: the steering messages omp has queued, its follow-ups, then those on their way there
+    // (`session.queue`: `{message, queue, notice, pictures, going}` each).
+    readonly property var queuedRows: session && session.queue !== "" ? JSON.parse(session.queue) : []
+    /** Takes a waiting message back into the box; one still on its way as soon as omp has it. */
+    function takeQueued(row) { session.takeQueued(row.message, row.queue, box.text) }
     // What the box itself says went wrong (a file too large), over the chat's problem.
     property string boxProblem: ""
     // A `/btw` question on its way, as the box held it when sent: once omp took it, only that leaves the box.
@@ -1193,54 +1187,92 @@ Rectangle {
                 current: view.session.role
             }
 
-            // What omp has queued: each message as "Steer" or "Follow-up" with its text, and ✎ to take it back into the
-            // box (the web box's queued list). Alt+Up takes the last one back.
-            Rectangle {
+            // What waits for the reply, a pill each as the web's (`QueuedMessages.tsx`): "Steer" or "Follow-up" with its text
+            // and pictures, and ✎ to take it back into the box. One still on its way says so once that takes longer than on
+            // a good line. A notice (something other than the person sent it) says that and has no ✎. Alt+Up takes the last
+            // one back.
+            ColumnLayout {
                 Layout.fillWidth: true
+                Layout.bottomMargin: 4
                 visible: view.queuedRows.length > 0
-                implicitHeight: queuedColumn.implicitHeight + 8
-                radius: Theme.radius(8)
-                color: Theme.raise
-                border.color: Theme.l2
+                spacing: 4
                 Accessible.role: Accessible.List
                 Accessible.name: "Queued messages"
-                ColumnLayout {
-                    id: queuedColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 4
-                    spacing: 2
-                    Repeater {
-                        model: view.queuedRows
-                        delegate: RowLayout {
-                            id: queuedRow
-                            required property var modelData
-                            Layout.fillWidth: true
+                Repeater {
+                    model: view.queuedRows
+                    delegate: Rectangle {
+                        id: queuedRow
+                        required property var modelData
+                        readonly property bool isNotice: modelData.notice !== null
+                        property bool late: false
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        radius: Theme.radius(8)
+                        color: Theme.raise
+                        border.color: Theme.l2
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: queuedText.text
+                        Timer { interval: 1000; running: queuedRow.modelData.going; onTriggered: queuedRow.late = true }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 4
                             spacing: 8
                             Label {
-                                text: queuedRow.modelData.queue === "steering" ? "Steer" : "Follow-up"
+                                text: queuedRow.isNotice ? "Notice" : queuedRow.modelData.queue === "steering" ? "Steer" : "Follow-up"
                                 color: Theme.t3
-                                font.pixelSize: Theme.px(12)
-                                Layout.leftMargin: 6
+                                font.pixelSize: Theme.small
                             }
                             Label {
+                                id: queuedText
                                 Layout.fillWidth: true
-                                text: queuedRow.modelData.text
+                                text: queuedRow.isNotice ? queuedRow.modelData.notice : Sent.sentSummary(queuedRow.modelData.message, Attach.splitAttached)
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
                                 color: Theme.t1
-                                font.pixelSize: Theme.px(13)
+                                font.pixelSize: Theme.small
+                            }
+                            Repeater {
+                                model: queuedRow.modelData.pictures
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    required property int index
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    radius: Theme.radius(2)
+                                    color: "transparent"
+                                    border.color: Theme.l2
+                                    clip: true
+                                    Image {
+                                        anchors.fill: parent
+                                        anchors.margins: 1
+                                        source: parent.modelData
+                                        sourceSize.width: 48
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        Accessible.role: Accessible.Graphic
+                                        Accessible.name: "Image " + (parent.index + 1)
+                                    }
+                                }
+                            }
+                            Label {
+                                visible: queuedRow.modelData.going && queuedRow.late
+                                Layout.rightMargin: 8
+                                text: "Sending…"
+                                color: Theme.t3
+                                font.pixelSize: Theme.small
                             }
                             ToolButton {
                                 id: takeQueued
+                                visible: !queuedRow.isNotice
                                 Accessible.name: "Edit queued message"
                                 ToolTip.visible: hovered
                                 ToolTip.text: "Back into the box"
-                                onClicked: view.session.takeQueued(queuedRow.modelData.text, queuedRow.modelData.queue, box.text)
+                                onClicked: view.takeQueued(queuedRow.modelData)
                                 // Its own quiet look (the style's grey square hid the pencil, round 24), as the web's ghost icon button.
-                                implicitWidth: 26
-                                implicitHeight: 26
+                                implicitWidth: 24
+                                implicitHeight: 24
                                 background: Rectangle { radius: Theme.radius(6); color: takeQueued.hovered ? Theme.l1 : "transparent" }
                                 contentItem: Item {
                                     Icon { anchors.centerIn: parent; shape: "pencil"; size: 12; color: takeQueued.hovered ? Theme.t1 : Theme.t3 }
@@ -1482,9 +1514,9 @@ Rectangle {
                                     view.session.send("/retry", false)
                                     event.accepted = true
                                 } else if (event.key === Qt.Key_Up && alt && !modified && !shift && view.queuedRows.length > 0) {
-                                    // Alt+Up: the last queued message back into the box.
-                                    const last = view.queuedRows[view.queuedRows.length - 1]
-                                    view.session.takeQueued(last.text, last.queue, box.text)
+                                    // Alt+Up: the last of the person's own waiting messages back into the box.
+                                    const mine = view.queuedRows.filter((row) => row.notice === null)
+                                    if (mine.length > 0) view.takeQueued(mine[mine.length - 1])
                                     event.accepted = true
                                 } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !modified && !alt && !shift) {
                                     event.accepted = view.browse(event.key === Qt.Key_Up ? -1 : 1)

@@ -49,6 +49,7 @@ pub mod protocol;
 pub mod rows;
 pub mod inbox;
 pub mod qr;
+pub mod queued;
 pub mod save;
 pub mod sending;
 pub mod times;

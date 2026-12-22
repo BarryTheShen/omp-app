@@ -133,7 +133,8 @@ pub mod qobject {
         #[qproperty(QString, plan_problem, cxx_name = "planProblem")]
         /// The extension widgets next to the message box, as JSON in the order they were set.
         #[qproperty(QString, widgets)]
-        /// The messages omp has queued in the open chat (JSON `{steering, followUp}` of texts), empty with none.
+        /// The messages that wait for the open chat's reply, and those on their way there (JSON, `queued::rows`), empty
+        /// with none.
         #[qproperty(QString, queue)]
         /// Workbench's list (`WorkThreadList` JSON), empty until read.
         #[qproperty(QString, threads)]
@@ -1800,6 +1801,8 @@ struct Shared {
     /// The messages on their way into a chat, shown in it from the press on (`Session::show_rows`).
     sending: Mutex<Vec<Sending>>,
     next_sending: AtomicU64,
+    /// The message asked back into the box while it is on its way.
+    wanted_back: Mutex<Option<WantedBack>>,
     /// The open chat's draft, and the number of the box's latest switch (a draft task of an earlier chat tells nothing).
     draft: Mutex<Option<drafts::DraftHandle>>,
     draft_generation: AtomicU64,
@@ -2156,6 +2159,14 @@ struct Message {
 async fn send_shown(qt: Qt, shared: Arc<Shared>, thread_id: String, message: Message) {
     let Message { id, text, images, delivery } = message;
     let sent = send_once(&shared, &thread_id, &text, &images, delivery).await;
+    // Asked back while it was on its way: it is in omp's queue now.
+    let wanted = {
+        let mut wanted = shared.wanted_back.lock().unwrap();
+        if wanted.as_ref().is_some_and(|one| one.id == id) { wanted.take() } else { None }
+    };
+    if let (Some(wanted), Ok(_)) = (wanted, &sent) {
+        take_back(&qt, &shared, &thread_id, &text, wanted).await;
+    }
     if delivery == follow::Delivery::Prompt && sent.as_ref().is_ok_and(|answer| answer["resultFollows"] == true) {
         if let Some(sending) = shared.sending.lock().unwrap().iter_mut().find(|sending| sending.id == id) {
             sending.taken = true;
@@ -2165,6 +2176,36 @@ async fn send_shown(qt: Qt, shared: Arc<Shared>, thread_id: String, message: Mes
     }
     tell_chat(&shared, &thread_id, Command::NoTurn);
     take_off(&qt, &shared, id, sent.err());
+}
+
+/// A message asked back into the box while it was still on its way (`Session::take_queued`).
+struct WantedBack {
+    /// Its `Sending`'s.
+    id: u64,
+    queue: String,
+    /// What the box held then, and the chat it was open in (`chats`' count).
+    current: String,
+    chats: Arc<AtomicU64>,
+    mine: u64,
+}
+
+/// Takes a message out of omp's queue and puts it back into the box, over what the box held.
+async fn take_back(qt: &Qt, shared: &Arc<Shared>, thread_id: &str, message: &str, wanted: WantedBack) {
+    let WantedBack { queue, current, chats, mine, .. } = wanted;
+    let Some(connection) = shared.connection() else { return };
+    match follow::take_queued(&connection, thread_id, message, &queue).await {
+        Ok(Some(message)) => {
+            let back = json!(given_back(&[message])).to_string();
+            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                if chats.load(Ordering::SeqCst) == mine {
+                    session.restored(QString::from(back.as_str()), QString::from(current.as_str()));
+                }
+            });
+        }
+        // omp delivered it meanwhile: nothing to take back.
+        Ok(None) => {}
+        Err(error) => apply_chat(qt, &chats, mine, vec![ChatChange::Problem(format!("Not taken back: {error}"))]),
+    }
 }
 
 /// Tells the open chat something, when it is still the one meant.
@@ -2190,6 +2231,7 @@ fn take_off(qt: &Qt, shared: &Arc<Shared>, id: u64, failure: Option<String>) {
     };
     let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
         session.as_mut().show_rows();
+        session.as_mut().show_queue();
         let Some(failure) = failure else { return };
         let why = failure.trim_end_matches('.');
         if session.chat_id().to_string() == sending.thread_id {
@@ -2445,6 +2487,9 @@ pub struct SessionRust {
     transcript: QString,
     /// The open chat's rows (JSON) without the messages on their way into it, which `transcript` has too (`show_rows`).
     rows: String,
+    /// What omp has queued in the open chat (`follow::queue_of`), without the messages on their way there, which `queue`
+    /// has too (`show_queue`).
+    omp_queue: Value,
     chat_state: QString,
     fresh: bool,
     chat_problem: QString,
@@ -2688,7 +2733,7 @@ enum ChatChange {
     Widgets(String),
     Plan(String),
     /// omp's queue (JSON `{steering, followUp}`).
-    Queue(String),
+    Queue(Value),
     /// The working line and the toast (JSON, `chatStatus`).
     Status(String),
     /// What the side panels show (JSON, `chatDetails`).
@@ -2813,7 +2858,10 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                 ChatChange::PlanContent(content) => session.as_mut().set_plan_content(QString::from(content.as_str())),
                 ChatChange::PlanProblem(problem) => session.as_mut().set_plan_problem(QString::from(problem.as_str())),
                 ChatChange::Widgets(widgets) => session.as_mut().set_widgets(QString::from(widgets.as_str())),
-                ChatChange::Queue(queue) => session.as_mut().set_queue(QString::from(queue.as_str())),
+                ChatChange::Queue(queue) => {
+                    session.as_mut().rust_mut().omp_queue = queue;
+                    session.as_mut().show_queue();
+                }
                 ChatChange::Status(status) => session.as_mut().set_chat_status(QString::from(status.as_str())),
                 ChatChange::Details(details) => session.as_mut().set_chat_details(QString::from(details.as_str())),
                 ChatChange::SideQuestions(view) => session.as_mut().set_side_questions(QString::from(view.as_str())),
@@ -3678,7 +3726,7 @@ fn follow_chat(
         // A chat opened while it works, is paused or compacting: its line says so before any event does.
         state.set_state_flags(&omp_state, asked_turns);
         if let Some(queue) = queue.or_else(|| follow::queue_of_state(&omp_state)) {
-            apply_chat(&qt, &chats, mine, vec![ChatChange::Queue(queue.to_string())]);
+            apply_chat(&qt, &chats, mine, vec![ChatChange::Queue(queue)]);
         }
         // What the side panels show: the todo list from omp's state, the goal, the subagents.
         details.read_state(&omp_state);
@@ -3991,7 +4039,7 @@ fn follow_chat(
                         });
                     }
                     if let Some(queue) = follow::queue_of(&event.payload) {
-                        apply_chat(&qt, &chats, mine, vec![ChatChange::Queue(queue.to_string())]);
+                        apply_chat(&qt, &chats, mine, vec![ChatChange::Queue(queue)]);
                     }
                     if models::changes_plan(&event.payload) {
                         let (qt, chats) = (qt.clone(), Arc::clone(&chats));
@@ -4890,7 +4938,8 @@ impl qobject::Session {
         self.as_mut().set_roles(QString::from("[]"));
         self.as_mut().set_plan(QString::default());
         self.as_mut().set_commands(QString::default());
-        self.as_mut().set_queue(QString::default());
+        self.as_mut().rust_mut().omp_queue = Value::Null;
+        self.as_mut().show_queue();
     }
 
     pub fn send(self: Pin<&mut Self>, text: &QString, follow_up: bool) {
@@ -4902,25 +4951,18 @@ impl qobject::Session {
         let (shared, chats) = self.handles();
         let open = shared.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone());
         let Some(thread_id) = open.filter(|id| !id.is_empty()) else { return };
-        let qt = self.qt_thread();
         let mine = chats.load(Ordering::SeqCst);
-        runtime().spawn(async move {
-            let Some(connection) = shared.connection() else { return };
-            match follow::take_queued(&connection, &thread_id, &message, &queue).await {
-                Ok(Some(message)) => {
-                    let back = json!(given_back(&[message])).to_string();
-                    let still = Arc::clone(&chats);
-                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
-                        if still.load(Ordering::SeqCst) == mine {
-                            session.restored(QString::from(back.as_str()), QString::from(current.as_str()));
-                        }
-                    });
-                }
-                // omp delivered it meanwhile: nothing to take back.
-                Ok(None) => {}
-                Err(error) => apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Not taken back: {error}"))]),
-            }
-        });
+        // One still on its way is taken once omp has it (`send_shown`).
+        let on_its_way = shared.sending.lock().unwrap().iter().rev()
+            .find(|sending| sending.thread_id == thread_id && sending.queue == Some(queue.as_str()) && sending.text == message)
+            .map(|sending| sending.id);
+        let wanted = WantedBack { id: on_its_way.unwrap_or_default(), queue, current, chats, mine };
+        if on_its_way.is_some() {
+            *shared.wanted_back.lock().unwrap() = Some(wanted);
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move { take_back(&qt, &shared, &thread_id, &message, wanted).await });
     }
 
     /// Sends `text` with `images` (omp's image blocks) to the open chat, a new chat when none is open, as a follow-up
@@ -4971,7 +5013,8 @@ impl qobject::Session {
         let paused =
             serde_json::from_str::<Value>(&self.chat_status().to_string()).is_ok_and(|status| !status["pausedAt"].is_null());
         let at = now();
-        let rows = if paused {
+        let queue = delivery.queue().filter(|_| !paused);
+        let rows = if paused || queue.is_some() {
             String::new()
         } else {
             let mut one = ChatState::new(now);
@@ -4989,10 +5032,23 @@ impl qobject::Session {
             // server's may be a minute apart.
             after: (at - 60_000) as f64,
             taken: false,
+            queue,
             rows,
         });
         self.as_mut().show_rows();
+        self.as_mut().show_queue();
         Message { id, text, images, delivery }
+    }
+
+    /// What waits over the box: omp's queue, with the messages on their way into it.
+    fn show_queue(self: Pin<&mut Self>) {
+        let chat = self.chat_id().to_string();
+        let shown = {
+            let rust = self.rust();
+            let sending = rust.shared.sending.lock().unwrap();
+            omp_core::queued::rows(&rust.omp_queue, sending.iter().filter(|sending| sending.thread_id == chat))
+        };
+        self.set_queue(QString::from(shown.as_str()));
     }
 
     /// The open chat's rows as the list draws them, with the messages on their way into it.

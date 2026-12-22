@@ -154,3 +154,11 @@ export function readSent(message, splitAttached) {
     const attached = splitAttached(split.text)
     return { text: attached.text, context: split.context, mentions: split.mentions, files: attached.files }
 }
+
+/** One line for a message in a list (one that waits): its text, and its files' names; never what an app sent with it. */
+export function sentSummary(message, splitAttached) {
+    const read = splitAttached(splitHostContext(message).text)
+    if (read.files.length === 0) return read.text
+    const names = read.files.map((file) => file.name).join(", ")
+    return read.text === "" ? names : `${read.text} (+ ${names})`
+}
