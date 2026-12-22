@@ -1065,19 +1065,27 @@ export class ChatSessionPortRuntime {
     return opening;
   }
 
-  /** A request for a chat whose open is still under way waits until the chat is held (or its open failed). */
+  /** Whether the chat can be asked: held, and its host has said hello. */
+  #canBeAsked(threadId: ThreadId): boolean {
+    const entry = this.#entryOrUndefined(threadId);
+    return entry !== undefined && !this.#awaitingHello.has(entry);
+  }
+
+  /**
+   * A request for a chat whose open is still under way waits until its host can be asked (or the open failed). One that
+   * came while the host was starting was refused ("omp has not been started"), and a message queued for the chat was lost
+   * with it (Dec 22: an access notice, in one run of ten).
+   */
   async #whenOpened(threadId: ThreadId): Promise<void> {
     const pending = this.#opening.get(threadId);
-    if (pending !== undefined && this.#entryOrUndefined(threadId) === undefined) await pending;
+    if (pending !== undefined && !this.#canBeAsked(threadId)) await pending;
   }
 
   /** `answer()` once the open of the chat `args` names is through; at once when none is under way. */
   #afterOpen<T>(args: unknown, answer: () => T): T | Promise<T> {
     const { threadId } = args as { threadId: ThreadId };
     const pending = this.#opening.get(threadId);
-    return pending === undefined || this.#entryOrUndefined(threadId) !== undefined
-      ? answer()
-      : pending.then(answer);
+    return pending === undefined || this.#canBeAsked(threadId) ? answer() : pending.then(answer);
   }
 
   async #openNow(args: OpenThreadArgs, call: PortHandlerContext): Promise<ChatOpenResult> {
@@ -2617,6 +2625,7 @@ export class ChatSessionPortRuntime {
     let threadId =
       target.kind === "chat" ? (this.#aliases.get(target.threadId) ?? target.threadId) : null;
     let opened = false;
+    if (threadId !== null) await this.#whenOpened(threadId);
     try {
       if (target.kind === "new") {
         threadId = (await this.open({ folderPath: target.folder, start: "new" }, call)).threadId;
@@ -2637,8 +2646,12 @@ export class ChatSessionPortRuntime {
       if (this.#usagePause?.isHeld(threadId) === true) return { outcome: "held" };
       if (this.#pausedOrWished(entry.bootstrap.threadId)) return { outcome: "paused" };
       await this.#ensureRunning(entry);
-      const state = await entry.client.request("get_state", {});
-      if (state.isCompacting) return { outcome: "busy" };
+      const state = await entry.client.request("get_state", {}).catch((failure: unknown) => {
+        // Nothing was sent yet: a chat whose host just ended gets the message at the next look, from a new one.
+        if (failure instanceof ChatHostRequestError && failure.code === "closed") return null;
+        throw failure;
+      });
+      if (state === null || state.isCompacting) return { outcome: "busy" };
       if (state.isStreaming && options.steer !== true) return { outcome: "busy" };
       // Looked at again with nothing awaited before the send: a hold or a pause that came while the chat opened.
       if (this.#updateHold?.held() === true) return { outcome: "held" };
