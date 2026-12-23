@@ -130,7 +130,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await other.keyboard.type("Half a ");
       await expect(row(/^Newer one, Open$/)).toBeVisible();
       await box(page).fill(
-        `call_tool thread_reply ${JSON.stringify({ id: ids[0], text: "Moved on" })}`,
+        `call_tool thread_update ${JSON.stringify({ id: ids[0], text: "Moved on" })}`,
       );
       await box(page).press("Enter");
       await expect(row(/^Older one/)).toContainText("Moved on", { timeout: 60_000 });
