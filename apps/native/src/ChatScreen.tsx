@@ -64,6 +64,7 @@ import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
 import { InViewContext, useChatPart, useCovered } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
+import { useLatest } from "./latest";
 import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
@@ -771,12 +772,15 @@ export function ChatScreen({
     workList,
     onOpenThread,
   );
-  const detailsBadge =
-    workLit === "waits"
-      ? ({ kind: "waits", count: workWaiting } as const)
-      : workLit === "news"
-        ? ({ kind: "news" } as const)
-        : null;
+  const detailsBadge = useMemo(
+    () =>
+      workLit === "waits"
+        ? ({ kind: "waits", count: workWaiting } as const)
+        : workLit === "news"
+          ? ({ kind: "news" } as const)
+          : null,
+    [workLit, workWaiting],
+  );
   const agentLinks = useMemo(
     () => ({
       ids: agentIds,
@@ -798,6 +802,34 @@ export function ChatScreen({
   const stopShell = (): void => {
     chat.stopShell().catch(() => undefined);
   };
+
+  // What the parts below are handed stays the same from one piece of a reply to the next, so that only the transcript is
+  // drawn for each: the box, the buttons over the chat and the details follow what they show themselves.
+  const drawRow = useCallback(
+    ({ item }: { readonly item: TranscriptRow }) => <RowView row={item} results={results} />,
+    [results],
+  );
+  const keepTyped = useLatest(onDraft);
+  const showChats = useLatest(onMenu);
+  const startNew = useLatest(onNew);
+  const showRoles = useLatest(onRoles);
+  const showThread = useLatest(onOpenThread);
+  const showFile = useLatest(onOpenFile);
+  const showOtherChat = useLatest(onOpenChat);
+  const showDetails = useLatest(() => setDetails(firstTab));
+  const shutDetails = useCallback(() => setDetails(null), []);
+  const showQuestions = useCallback(() => setDetails("questions"), []);
+  const pills = useMemo(
+    () => (
+      <ChatPills
+        phases={snapshot.todos}
+        agents={snapshot.agents}
+        onTodos={() => setDetails("progress")}
+        onAgents={() => setDetails("agents")}
+      />
+    ),
+    [snapshot.todos, snapshot.agents],
+  );
 
   return (
     <SelectTextContext.Provider value={setSelecting}>
@@ -853,9 +885,7 @@ export function ChatScreen({
                                           data={rows}
                                           keyExtractor={(row) => row.key}
                                           getItemType={(row) => row.kind}
-                                          renderItem={({ item }) => (
-                                            <RowView row={item} results={results} />
-                                          )}
+                                          renderItem={drawRow}
                                           initialScrollIndex={
                                             rows.length > 0 ? rows.length - 1 : undefined
                                           }
@@ -1018,7 +1048,7 @@ export function ChatScreen({
                                     <RoundButton
                                       icon="line.3.horizontal"
                                       label="Chats"
-                                      onPress={onMenu}
+                                      onPress={showChats}
                                     />
                                   </TourTarget>
                                   <TourTarget name="chat-menu" style={styles.chipPress}>
@@ -1074,7 +1104,7 @@ export function ChatScreen({
                                       <RoundButton
                                         icon="sidebar.right"
                                         label="Details"
-                                        onPress={() => setDetails(firstTab)}
+                                        onPress={showDetails}
                                         badge={detailsBadge}
                                       />
                                     </TourTarget>
@@ -1082,7 +1112,7 @@ export function ChatScreen({
                                       <RoundButton
                                         icon="square.and.pencil"
                                         label="New chat"
-                                        onPress={onNew}
+                                        onPress={startNew}
                                       />
                                     </TourTarget>
                                   </View>
@@ -1134,7 +1164,7 @@ export function ChatScreen({
                                       going={snapshot.going}
                                       stopping={snapshot.stopping}
                                       draft={draft}
-                                      onDraft={onDraft}
+                                      onDraft={keepTyped}
                                       onSending={sending}
                                       model={snapshot.model}
                                       thinking={snapshot.thinkingLevel}
@@ -1144,16 +1174,9 @@ export function ChatScreen({
                                       pausedAt={snapshot.pausedAt}
                                       held={snapshot.held}
                                       sent={sent}
-                                      onBtw={() => setDetails("questions")}
-                                      onRoles={onRoles}
-                                      pills={
-                                        <ChatPills
-                                          phases={snapshot.todos}
-                                          agents={snapshot.agents}
-                                          onTodos={() => setDetails("progress")}
-                                          onAgents={() => setDetails("agents")}
-                                        />
-                                      }
+                                      onBtw={showQuestions}
+                                      onRoles={showRoles}
+                                      pills={pills}
                                     />
                                   </TourTarget>
                                 </View>
@@ -1177,13 +1200,14 @@ export function ChatScreen({
                 <DetailsPanel
                   client={client}
                   chat={chat}
+                  threadId={here}
                   folder={target.folder}
                   tab={details ?? firstTab}
                   onTab={setDetails}
-                  onClose={() => setDetails(null)}
-                  onOpenThread={onOpenThread}
-                  onOpenFile={onOpenFile}
-                  onOpenChat={onOpenChat}
+                  onClose={shutDetails}
+                  onOpenThread={showThread}
+                  onOpenFile={showFile}
+                  onOpenChat={showOtherChat}
                   agentAsk={agentAsk}
                 />
               </InViewContext.Provider>

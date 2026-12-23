@@ -18,7 +18,7 @@ import {
 } from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -131,7 +131,7 @@ export interface Mention {
   readonly n: number;
 }
 
-export function Composer({
+export const Composer = memo(function Composer({
   client,
   chat,
   title,
@@ -1070,7 +1070,7 @@ export function Composer({
       />
     </Animated.View>
   );
-}
+});
 
 /** The room between the box's rows (`wrap`'s gap); a panel in the keyboard's place cancels it above itself. */
 const ROW_GAP = 4;

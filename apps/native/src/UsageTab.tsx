@@ -13,7 +13,7 @@ import {
   type UsageLimitWindow,
   type UsageSharesResult,
 } from "@omp-app/contracts";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
 import { useLimits } from "../../ui/src/dashboard/limits";
@@ -29,6 +29,7 @@ import {
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useStatusSection } from "../../ui/src/status/useStatus";
 import type { NativeChat } from "./chat";
+import { InViewContext, useChatPart } from "./inView";
 import { statusKeep } from "./statusKeep";
 import { colors } from "./theme";
 import { keepUsage, keptUsage } from "./usageCache";
@@ -119,10 +120,13 @@ export function Bar({ percent, tone }: { percent: number; tone: "normal" | "warn
  * every 10 s while a turn runs, and when the turn ends or the model changes.
  */
 function ChatUsageSection({ chat }: { chat: NativeChat }) {
-  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
-  const live = snapshot.phase === "live";
-  const working = snapshot.working;
-  const model = snapshot.model === null ? "" : `${snapshot.model.provider}/${snapshot.model.id}`;
+  // Out of view nothing is read; the numbers are read again as it is shown.
+  const inView = useContext(InViewContext);
+  const live = useChatPart(chat.store, ({ phase }) => phase === "live") && inView;
+  const working = useChatPart(chat.store, ({ working }) => working);
+  const model = useChatPart(chat.store, ({ model }) =>
+    model === null ? "" : `${model.provider}/${model.id}`,
+  );
   // The numbers kept from the last read show at once; omp's answer replaces them.
   const [usage, setUsage] = useState<ChatUsage | null>(() =>
     chat.threadId === null ? null : keptUsage<ChatUsage>(chat.threadId),
@@ -252,11 +256,12 @@ function useWholeChat(
   file: string | undefined,
   working: boolean,
 ): WholeChat | undefined {
+  const inView = useContext(InViewContext);
   const [read, setRead] = useState<{ readonly file: string; readonly whole: WholeChat } | null>(
     null,
   );
   useEffect(() => {
-    if (file === undefined || file === "") return;
+    if (!inView || file === undefined || file === "") return;
     let alive = true;
     let reading = false;
     let again: ReturnType<typeof setTimeout> | undefined;
@@ -287,7 +292,7 @@ function useWholeChat(
       clearInterval(timer);
       clearTimeout(again);
     };
-  }, [chat, file, working]);
+  }, [chat, file, working, inView]);
   return read !== null && read.file === file ? read.whole : undefined;
 }
 
@@ -371,10 +376,7 @@ function PercentSetting({
 }
 
 function UsagePauseSection({ chat }: { chat: NativeChat }) {
-  const usagePause = useSyncExternalStore(
-    chat.store.subscribe,
-    () => chat.store.getSnapshot().usagePause,
-  );
+  const usagePause = useChatPart(chat.store, ({ usagePause }) => usagePause);
   const saved = chat.threadId !== null;
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -437,10 +439,9 @@ function UsagePauseSection({ chat }: { chat: NativeChat }) {
 }
 
 function UsageBudgetSection({ chat }: { chat: NativeChat }) {
-  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
   const saved = chat.threadId !== null;
-  const provider = snapshot.model?.provider ?? null;
-  const hold = snapshot.usagePause?.hold ?? null;
+  const provider = useChatPart(chat.store, ({ model }) => model?.provider ?? null);
+  const hold = useChatPart(chat.store, ({ usagePause }) => usagePause?.hold ?? null);
   const [shares, setShares] = useState<UsageSharesResult | null>(null);
   const [budget, setBudget] = useState<number | null | undefined>(undefined);
   const [draft, setDraft] = useState<string | null>(null);
