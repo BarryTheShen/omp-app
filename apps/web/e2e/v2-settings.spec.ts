@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
-import { drawnAfterClick } from "./timing";
+import { framesAfterClick } from "./timing";
 
 /**
  * The new UI's settings (`apps/ui`, under `/v2/`) on real omp: omp's own settings by tab, search, each kind of control
@@ -46,15 +46,15 @@ realTest.describe("new UI settings", () => {
           .toBe(true);
       await expect(sheet(page)).toHaveCount(0);
       // A page whose first draw waits for its code shows no sooner than 300 ms after the click (React holds content
-      // that was loading that long after its empty fallback); drawn at once, it takes about 50 ms.
-      const settingsDrawn = drawnAfterClick(page, 'nav[aria-label="Settings sections"] button');
+      // that was loading that long after its empty fallback): the click itself draws one whose code is there.
+      const settingsDrawn = framesAfterClick(page, 'nav[aria-label="Settings sections"] button');
       await openSettings(page);
-      expect(await settingsDrawn).toBeLessThan(250);
+      expect(await settingsDrawn).toBe(0);
       await page.keyboard.press("Escape");
       await expect(sheet(page)).toBeHidden();
-      const dashboardDrawn = drawnAfterClick(page, '[data-tour="dashboard"]');
+      const dashboardDrawn = framesAfterClick(page, '[data-tour="dashboard"]');
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-      expect(await dashboardDrawn).toBeLessThan(250);
+      expect(await dashboardDrawn).toBe(0);
       await expect(
         page.locator('[data-tour="dashboard"]').getByRole("heading", { name: "Dashboard" }),
       ).toBeVisible();
