@@ -10,7 +10,7 @@ import {
 import "./fakeFiles";
 import "./fakeReactNative";
 
-const { writeBytes } = await import("../src/fileTransfer");
+const { readFile, writeBytes } = await import("../src/fileTransfer");
 
 const failure = (code: "not_found" | "conflict" | "permission") =>
   new AppFailure({ code, message: code, retryable: false });
@@ -105,4 +105,22 @@ test("a file that appeared there meanwhile is a conflict still", async () => {
   const { state, send } = server();
   state.file = { size: 1, hash: "other" };
   expect(await send()).toEqual({ kind: "conflict" });
+});
+
+test("a file read piece by piece joins to the base64 of the whole", async () => {
+  const data = Uint8Array.from({ length: 1_300_001 }, (_, at) => (at * 31) % 256);
+  const port = {
+    read: async ({ offset, length }: { offset: number; length: number }) => ({
+      bytes: Buffer.from(data.subarray(offset, offset + length)).toString("base64"),
+      size: data.length,
+      modifiedMs: 1,
+    }),
+  };
+  const client = { port: () => port } as unknown as AppClient;
+  const path = "a.bin" as WorkspaceRelativePath;
+  const file = await readFile(client, "/work" as FolderPath, path);
+  expect(file.pieces.length).toBeGreaterThan(2);
+  expect(file).toMatchObject({ read: data.length, size: data.length });
+  expect(file.pieces.join("")).toBe(Buffer.from(data).toString("base64"));
+  expect(await readFile(client, "/work" as FolderPath, path, 1_000)).toMatchObject({ read: 1_000 });
 });

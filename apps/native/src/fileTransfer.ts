@@ -16,34 +16,41 @@ import {
 import { File, Paths } from "expo-file-system";
 import { Share } from "react-native";
 import { SEND_TRIES, SEND_WITHIN_MS } from "../../ui/src/chat/sendOnce";
-import { fromBase64, toBase64 } from "./utf8";
+import { toBase64 } from "./utf8";
 
 /** How many times a read starts again because the file changed while it was read. */
 const RESTARTS = 3;
 
-export interface ReadBytes {
-  readonly bytes: Uint8Array;
-  /** The file's whole size (more than `bytes` holds when only its start was read). */
+/** A file as the server sent it. */
+export interface ReadFile {
+  /** Its bytes in base64, one piece after the other; joined they are the base64 of the whole. */
+  readonly pieces: readonly string[];
+  /** The bytes read, and the file's whole size (more when only its start was read). */
+  readonly read: number;
   readonly size: number;
-  readonly modifiedMs: number;
 }
 
-/** The file's bytes, or its first `limit` bytes. */
-export async function readBytes(
+/** A piece's bytes: a number that base64 writes without padding, so the pieces can be joined as they are. */
+const PIECE_BYTES = MAX_FILE_CHUNK_BYTES - (MAX_FILE_CHUNK_BYTES % 3);
+const bytesIn = (base64: string): number =>
+  (base64.length / 4) * 3 - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
+
+/** The file, or its first `limit` bytes. */
+export async function readFile(
   client: AppClient,
   folder: FolderPath,
   path: WorkspaceRelativePath,
   limit = Number.POSITIVE_INFINITY,
-): Promise<ReadBytes> {
+): Promise<ReadFile> {
   const files = client.port(WorkspaceFilesPort);
   for (let attempt = 0; attempt <= RESTARTS; attempt++) {
-    const chunks: Uint8Array[] = [];
+    const pieces: string[] = [];
     let offset = 0;
     let size = -1;
     let modifiedMs = -1;
     let changed = false;
     for (;;) {
-      const length = Math.max(1, Math.min(MAX_FILE_CHUNK_BYTES, limit - offset));
+      const length = Math.max(1, Math.min(PIECE_BYTES, limit - offset));
       const read = await files.read({ folder, path, offset, length });
       if (size === -1) {
         size = read.size;
@@ -52,19 +59,12 @@ export async function readBytes(
         changed = true;
         break;
       }
-      const bytes = fromBase64(read.bytes);
-      chunks.push(bytes);
-      offset += bytes.length;
-      if (bytes.length === 0 || offset >= Math.min(size, limit)) break;
+      const got = bytesIn(read.bytes);
+      if (got > 0) pieces.push(read.bytes);
+      offset += got;
+      if (got === 0 || offset >= Math.min(size, limit)) break;
     }
-    if (changed) continue;
-    const all = new Uint8Array(offset);
-    let at = 0;
-    for (const chunk of chunks) {
-      all.set(chunk, at);
-      at += chunk.length;
-    }
-    return { bytes: all, size, modifiedMs };
+    if (!changed) return { pieces, read: offset, size };
   }
   throw new Error("The file kept changing while it was read.");
 }
@@ -191,11 +191,10 @@ export async function sendFile(
 }
 
 /** The iOS share sheet for a file's bytes (Save to Files, AirDrop, another app; Quick Look shows it at the top). */
-export async function shareBytes(name: string, bytes: Uint8Array): Promise<void> {
+export async function shareBase64(name: string, bytes: string): Promise<void> {
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
-  file.create();
-  file.write(bytes);
+  await file.write(bytes, { encoding: "base64" });
   await Share.share({ url: file.uri });
 }
 
@@ -221,9 +220,9 @@ export async function downloadToShare(
   } catch (failure) {
     if (!(failure instanceof AppFailure && failure.appError.message.startsWith("Unknown method ")))
       throw failure;
-    const read = await readBytes(client, folder, path);
+    const { pieces } = await readFile(client, folder, path);
     if (signal.aborted) return;
-    await shareBytes(path.split("/").at(-1) ?? path, read.bytes);
+    await shareBase64(path.split("/").at(-1) ?? path, pieces.join(""));
     return;
   }
   const file = new File(Paths.cache, link.name);

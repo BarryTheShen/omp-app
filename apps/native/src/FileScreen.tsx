@@ -16,8 +16,7 @@ import {
 } from "@omp-app/contracts";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
-import { FlashList } from "@shopify/flash-list";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -37,17 +36,14 @@ import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/p
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { sizeText } from "./attachments";
+import { CodeView } from "./CodeView";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
-import { failureText, readBytes, writeBytes } from "./fileTransfer";
+import { failureText, readFile, writeBytes } from "./fileTransfer";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
 import { Md } from "./Rows";
-import { codeLines, languageOf, type SyntaxRole } from "./syntax";
 import { colors, webLook } from "./theme";
-import { decodeUtf8, encodeUtf8, toBase64 } from "./utf8";
-
-/** Lines per block of a long text, so a 2 MB file scrolls as a list. */
-const BLOCK_LINES = 200;
+import { decodeText, encodeUtf8 } from "./utf8";
 
 type Shown =
   | { readonly kind: "loading" }
@@ -121,19 +117,19 @@ export function FileScreen({
         let image: string | null = null;
         let partial = false;
         if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
-          const bytes = await readBytes(
+          const file = await readFile(
             client,
             folder,
             path,
             choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
           );
-          partial = bytes.bytes.length < bytes.size;
-          read = decodeUtf8(bytes.bytes, partial);
+          partial = file.read < file.size;
+          read = decodeText(file.pieces, partial);
           if (read === null)
             choice = { kind: "other", editable: false, partial: false, sniff: false };
         } else if (choice.kind === "image") {
-          const bytes = await readBytes(client, folder, path);
-          image = `data:${stat.mediaType};base64,${toBase64(bytes.bytes)}`;
+          const { pieces } = await readFile(client, folder, path);
+          image = `data:${stat.mediaType};base64,${pieces.join("")}`;
         }
         setShown({ kind: "open", stat, choice, text: read, image, partial });
         setBase(stat.hash);
@@ -250,7 +246,7 @@ export function FileScreen({
       let hash: string | null = null;
       try {
         hash = (await client.port(WorkspaceFilesPort).stat({ folder, path })).hash;
-        disk = decodeUtf8((await readBytes(client, folder, path)).bytes) ?? "";
+        disk = decodeText((await readFile(client, folder, path)).pieces) ?? "";
       } catch (failure) {
         if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
           throw failure;
@@ -453,79 +449,6 @@ export function FileScreen({
         )}
       </Modal>
     </KeyboardAvoidingView>
-  );
-}
-
-/** A run's colour: the theme's code colour for its role, the text's own when the theme has none (an older kept theme). */
-function runColor(role: SyntaxRole | null): string {
-  if (role === null) return colors.text;
-  const name =
-    role === "addition" ? "--ok-ink" : role === "deletion" ? "--bad-ink" : `--syn-${role}`;
-  const value = webLook()[name];
-  return value !== undefined && /^(#|rgb)/.test(value) ? value : colors.text;
-}
-
-/**
- * Text in a fixed-width face, in blocks of lines so a long file scrolls as a list; unwrapped, it scrolls sideways.
- * Code is coloured as in the web app (`syntax.ts`), the whole file at once, so a comment or string over several lines
- * keeps its colour across blocks.
- */
-function CodeView({ text, wrap, name }: { text: string; wrap: boolean; name: string }) {
-  const runs = useMemo(() => codeLines(text, languageOf(name)), [text, name]);
-  const lines = runs ?? text.split("\n");
-  const blocks: { readonly at: number; readonly text: string | null }[] = [];
-  for (let at = 0; at < lines.length; at += BLOCK_LINES)
-    blocks.push({
-      at,
-      text: runs === null ? (lines as string[]).slice(at, at + BLOCK_LINES).join("\n") : null,
-    });
-  const block = (each: { readonly at: number; readonly text: string | null }) => (
-    <Text selectable style={styles.code}>
-      {each.text ??
-        (runs ?? []).slice(each.at, each.at + BLOCK_LINES).map((line, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the lines are the block's in order
-          <Text key={index}>
-            {index > 0 ? "\n" : ""}
-            {line.map((run, at) => (
-              <Text
-                // biome-ignore lint/suspicious/noArrayIndexKey: the runs are the line's in order
-                key={at}
-                style={{
-                  color: runColor(run.role),
-                  fontStyle: run.italic ? "italic" : "normal",
-                  fontWeight: run.bold ? "600" : "normal",
-                }}
-              >
-                {run.text}
-              </Text>
-            ))}
-          </Text>
-        ))}
-    </Text>
-  );
-  if (wrap)
-    return (
-      <FlashList
-        automaticallyAdjustsScrollIndicatorInsets={false}
-        data={blocks}
-        keyExtractor={(each) => String(each.at)}
-        renderItem={({ item }) => block(item)}
-        contentContainerStyle={styles.page}
-      />
-    );
-  return (
-    <ScrollView
-      automaticallyAdjustsScrollIndicatorInsets={false}
-      contentContainerStyle={styles.page}
-    >
-      <ScrollView automaticallyAdjustsScrollIndicatorInsets={false} horizontal>
-        <View>
-          {blocks.map((each) => (
-            <View key={each.at}>{block(each)}</View>
-          ))}
-        </View>
-      </ScrollView>
-    </ScrollView>
   );
 }
 

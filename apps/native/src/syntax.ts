@@ -26,8 +26,8 @@ export interface CodeRun {
   readonly bold: boolean;
 }
 
-/** Longer code shows in one colour: highlighting it all at once would hold the screen. */
-export const HIGHLIGHT_MAX_CHARS = 200_000;
+/** Longer code (a block of long lines) shows in one colour: highlighting it would hold the screen. */
+export const HIGHLIGHT_MAX_CHARS = 40_000;
 
 const ROLES: readonly (readonly [SyntaxRole, readonly string[]])[] = [
   ["keyword", ["keyword", "doctag", "template-tag", "selector-tag", "name", "meta"]],
@@ -121,4 +121,30 @@ export function codeLines(code: string, language: string): CodeRun[][] | null {
     }
   }
   return lines;
+}
+
+/** Lines per block of a long text, about: it is drawn, and coloured, block by block. */
+const BLOCK_LINES = 120;
+/** How far past that a better place to part is looked for. */
+const LOOK_LINES = 60;
+
+/**
+ * A text in blocks of lines. Each is coloured by itself as it is drawn, so they part where code does: at a line that
+ * begins at the margin after an empty one, which is seldom inside a comment or a string of several lines.
+ */
+export function textBlocks(text: string): readonly string[] {
+  const lines = text.split("\n");
+  const blocks: string[] = [];
+  for (let from = 0; from < lines.length; ) {
+    let to = from + BLOCK_LINES;
+    if (lines.length - to < LOOK_LINES) to = lines.length;
+    for (let at = to; at < Math.min(lines.length, to + LOOK_LINES); at++)
+      if (lines[at - 1] === "" && /^\S/.test(lines[at] ?? "")) {
+        to = at;
+        break;
+      }
+    blocks.push(lines.slice(from, to).join("\n"));
+    from = to;
+  }
+  return blocks;
 }

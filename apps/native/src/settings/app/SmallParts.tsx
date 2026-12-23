@@ -10,11 +10,11 @@ import { promptsFrom, STARTING_PROMPTS } from "../../../../ui/src/chat/quickProm
 import { debugLogFailureText } from "../../../../ui/src/debugLogWords";
 import { setBoxJumpsOn, useBoxJumpsOn } from "../../boxJumpsSwitch";
 import { Button, kit } from "../../dashboard/kit";
-import { shareBytes } from "../../fileTransfer";
+import { shareBase64 } from "../../fileTransfer";
 import { setQuickPrompts, useQuickPrompts } from "../../quickPrompts";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
-import { encodeUtf8 } from "../../utf8";
+import { encodeUtf8, toBase64 } from "../../utf8";
 import { failureWords, Line } from "./kit";
 
 /** The prompts ⚡ offers above the keyboard, one a line, kept on this phone. */
@@ -146,7 +146,7 @@ export function DebugPart({ client }: { client: AppClient }) {
     client
       .port(AppPort)
       .debugReport({})
-      .then((report) => shareBytes(report.fileName, encodeUtf8(report.text)))
+      .then((report) => shareBase64(report.fileName, toBase64(encodeUtf8(report.text))))
       .then(
         () => setSaving({ kind: "idle" }),
         (failure: unknown) =>
