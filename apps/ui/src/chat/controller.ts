@@ -95,7 +95,7 @@ import {
   openFailureText,
 } from "./openFailure";
 import { MessageSender, OpensAgain, stopReply } from "./sender";
-import { sendOnce } from "./sendOnce";
+import { SENT_ONCE, sendOnce } from "./sendOnce";
 import { ShownSaid } from "./shownReport";
 import {
   type ChatModel,
@@ -2166,8 +2166,8 @@ export class ChatController {
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
     // The port's generic client types `request` as unknown; `ChatSessionClient` types it by method.
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
-    if (method !== "prompt") return chat.request({ threadId, method, params });
-    // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
+    if (!SENT_ONCE.has(method)) return chat.request({ threadId, method, params });
+    // Sent again with its id after a link lost before the answer, taken once (`sendOnce`).
     return sendOnce(
       this.client,
       (once) =>

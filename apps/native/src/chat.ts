@@ -69,7 +69,7 @@ import { ChatDraft } from "../../ui/src/chat/drafts";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
-import { sendOnce } from "../../ui/src/chat/sendOnce";
+import { SENT_ONCE, sendOnce } from "../../ui/src/chat/sendOnce";
 import { ShownSaid } from "../../ui/src/chat/shownReport";
 import {
   type ChatModel,
@@ -1529,8 +1529,8 @@ export class NativeChat {
   ): Promise<ChatHostMethodMap[M]["result"]> {
     const threadId = this.#threadId;
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
-    if (method !== "prompt") return this.#chat().request({ threadId, method, params });
-    // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
+    if (!SENT_ONCE.has(method)) return this.#chat().request({ threadId, method, params });
+    // Sent again with its id after a link lost before the answer, taken once (`sendOnce`).
     return sendOnce(
       this.client,
       (once) =>

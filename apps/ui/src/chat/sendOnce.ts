@@ -6,6 +6,7 @@
  * holds for a Workbench post (`host.threads-send-once`): one was posted three times from China the same day.
  */
 import { type AppClient, LinkLost } from "@omp-app/client";
+import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
 
 /**
  * For how long after the press a lost answer sends the message again before the failure stands. Three minutes were not
@@ -16,6 +17,17 @@ import { type AppClient, LinkLost } from "@omp-app/client";
 export const SEND_WITHIN_MS = 30 * 60_000;
 /** A link that is lost at once each time still ends it: far more tries than half an hour of drops needs. */
 export const SEND_TRIES = 100;
+
+/**
+ * What a chat asks omp that goes with an id of its own, so a lost answer is asked for again (`sendOnce`): a message; and
+ * what takes a message out of the chat and hands it back in its answer (Edit, a queued message taken back), which was
+ * nowhere any more when the link dropped before that answer.
+ */
+export const SENT_ONCE: ReadonlySet<ChatHostMethod> = new Set<ChatHostMethod>([
+  "prompt",
+  "navigate_tree",
+  "remove_queued_message",
+]);
 
 /** A new message id (Hermes has no `crypto.randomUUID`). */
 export function newSendId(): string {
