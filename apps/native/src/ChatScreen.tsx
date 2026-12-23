@@ -15,7 +15,7 @@ import {
 } from "@omp-app/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -34,6 +34,7 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
+import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
 import {
   litOf,
@@ -61,6 +62,7 @@ import { DetailsPanel } from "./DetailsPanel";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
+import { InViewContext, useChatPart, useCovered } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
 import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
@@ -117,6 +119,8 @@ const JUMPED_MS = 800;
  */
 const PLACE_WINDOWS = 10;
 const PLACE_WITHIN_MS = 5_000;
+
+const whole = (snapshot: ChatSnapshot): ChatSnapshot => snapshot;
 
 /** The day a chat began, as the web's transcript says it above its first entry. */
 const START_DATE = new Intl.DateTimeFormat("en", {
@@ -251,9 +255,13 @@ export function ChatScreen({
   }, [client, failure]);
   const retry = () => setAttempt((count) => count + 1);
 
-  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  const covered = useCovered();
+  const snapshot = useChatPart(chat.store, whole, !covered);
   useEffect(() => chat.noteShown(snapshot), [chat, snapshot]);
-  useEffect(() => chat.shown.start(() => AppState.currentState === "active"), [chat]);
+  useEffect(
+    () => (covered ? undefined : chat.shown.start(() => AppState.currentState === "active")),
+    [chat, covered],
+  );
   // Its threads the phone kept are there from the start, whatever the link does.
   const named = chat.threadId;
   useEffect(() => {
@@ -309,10 +317,16 @@ export function ChatScreen({
   // What this chat keeps its person waiting for: nothing on screen yet, its newest messages still being read (a kept
   // copy shows meanwhile), an older window at the top they scrolled to.
   const [atTop, setAtTop] = useState(false);
-  const opening = target.kind === "existing" && snapshot.phase === "connecting" && problem === null;
+  const opening =
+    !covered && target.kind === "existing" && snapshot.phase === "connecting" && problem === null;
   useWaitProbe(client, "chat: first messages", opening && rows.length === 0, "chat");
   useWaitProbe(client, "chat: newest messages", opening && rows.length > 0, "chat");
-  useWaitProbe(client, "chat: older messages", atTop && snapshot.olderLoad === "loading", "chat");
+  useWaitProbe(
+    client,
+    "chat: older messages",
+    !covered && atTop && snapshot.olderLoad === "loading",
+    "chat",
+  );
   /** The rows as last drawn, for work that runs after a render (a place put back by timer). */
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
@@ -1159,18 +1173,20 @@ export function ChatScreen({
               onClose={() => setDetails(null)}
               closeLabel="Back to the chat"
             >
-              <DetailsPanel
-                client={client}
-                chat={chat}
-                folder={target.folder}
-                tab={details ?? firstTab}
-                onTab={setDetails}
-                onClose={() => setDetails(null)}
-                onOpenThread={onOpenThread}
-                onOpenFile={onOpenFile}
-                onOpenChat={onOpenChat}
-                agentAsk={agentAsk}
-              />
+              <InViewContext.Provider value={!covered}>
+                <DetailsPanel
+                  client={client}
+                  chat={chat}
+                  folder={target.folder}
+                  tab={details ?? firstTab}
+                  onTab={setDetails}
+                  onClose={() => setDetails(null)}
+                  onOpenThread={onOpenThread}
+                  onOpenFile={onOpenFile}
+                  onOpenChat={onOpenChat}
+                  agentAsk={agentAsk}
+                />
+              </InViewContext.Provider>
             </RightPanel>
             <PopMenu
               open={menuOpen}
