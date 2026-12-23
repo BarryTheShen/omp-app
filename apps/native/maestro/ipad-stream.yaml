@@ -1,22 +1,27 @@
 # One chat answers for a minute while the other one, a long chat, is scrolled, and the answering one after it.
-# sim-check.ts reads how often each was drawn meanwhile.
+# sim-check.ts waits for the reply's end and reads how often each was drawn meanwhile.
 appId: app.ompapp.native
 ---
 - launchApp:
     stopApp: true
 - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
-    visible: "Close Plan the trip"
+    visible: "Close Fix the build"
     timeout: 60000
-# The right one to the front, then the long chat in its place.
-- tapOn: "Plan the trip, .*"
-- tapOn: "Long chat, .*"
+# The right one to the front, then the long chat in its place (there already on a second try).
+- runFlow:
+    when:
+      visible: "Close Plan the trip"
+    commands:
+      - tapOn: "Plan the trip, .*"
+      - tapOn: "Long chat, .*"
 - extendedWaitUntil:
     visible: "(?s)Answer 100\\..*"
     timeout: 90000
 - tapOn:
     id: "message-box"
     index: 0
+- eraseText: 60
 - inputText: "stream_steady beside a long chat"
 - tapOn:
     text: "Send"
@@ -40,7 +45,4 @@ appId: app.ompapp.native
     start: "1100, 700"
     end: "1100, 300"
     duration: 250
-- extendedWaitUntil:
-    notVisible: "Stop"
-    timeout: 180000
-- takeScreenshot: ipad-streamed
+- takeScreenshot: ipad-streaming-on

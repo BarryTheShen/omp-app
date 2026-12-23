@@ -1,5 +1,7 @@
 # Started again, the two chats are there side by side. A message goes from each one's own box; only the box being typed in
 # goes up with the keyboard. sim-check.ts reads on the server that each message reached its own chat.
+# Maestro counts what matches from the top of the screen, then from the left: with the keyboard up, the box typed in and
+# its Send are the first.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -12,6 +14,7 @@ appId: app.ompapp.native
 - tapOn:
     id: "message-box"
     index: 0
+- eraseText: 60
 - inputText: "hello from the left chat"
 - waitForAnimationToEnd
 - takeScreenshot: ipad-typing-left
@@ -28,12 +31,13 @@ appId: app.ompapp.native
 - tapOn:
     id: "message-box"
     index: 1
+- eraseText: 60
 - inputText: "hello from the right chat"
 - waitForAnimationToEnd
 - takeScreenshot: ipad-typing-right
 - tapOn:
     text: "Send"
-    index: 1
+    index: 0
 - extendedWaitUntil:
     visible: "hello from the right chat"
     timeout: 20000

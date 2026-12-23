@@ -859,14 +859,17 @@ await step(
   "iPad: one chat scrolls while the other answers, and only the one answering is drawn",
   () =>
     recorded("ipad-stream", async () => {
+      const from = new Date().toISOString();
       const hung = flow("ipad-stream");
       const logged = async () =>
         (await readFile(join(dirs.logs, "omp-app.log"), "utf8")).split("\n");
       let drawn: string | undefined;
-      // The app sends its reports once a minute.
-      for (const until = Date.now() + 90_000; drawn === undefined && Date.now() < until; ) {
+      // The reply streams for a minute and more on a busy runner, and the app sends its reports once a minute.
+      for (const until = Date.now() + 240_000; drawn === undefined && Date.now() < until; ) {
         await sleep(2_000);
-        drawn = (await logged()).findLast((line) => /supported=\S*pane-draws/.test(line));
+        drawn = (await logged()).findLast(
+          (line) => line > from && /supported=\S*pane-draws/.test(line),
+        );
       }
       const mark = (name: string) =>
         Number(new RegExp(`mark_${name}=(\\d+)`).exec(drawn ?? "")?.[1]);

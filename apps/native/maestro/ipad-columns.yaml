@@ -53,9 +53,9 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - takeScreenshot: ipad-attach
 - tapOn: "Close attach"
-# The keyboard is back with the box: a tap in the chat puts it away.
+# The keyboard is back with the box: a tap in the empty room beside the rows puts it away.
 - tapOn:
-    point: "50%,30%"
+    point: "8%,40%"
 - waitForAnimationToEnd
 - tapOn: "Show the chat list"
 - extendedWaitUntil:
