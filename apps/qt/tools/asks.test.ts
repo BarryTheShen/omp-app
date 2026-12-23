@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as web from "../../ui/src/chat/asks";
+import * as webForm from "../../ui/src/chat/form-answer";
 import * as qt from "../qml/asks.mjs";
 
 // The desktop app's question card follows the web app's rules: each function of `qml/asks.mjs` gives what the web
@@ -57,5 +58,41 @@ describe("omp's questions as the web app's card asks them", () => {
 
   test("the countdown", () => {
     for (const seconds of [0, 5, 59, 60, 61, 600, 3599]) expect(qt.clock(seconds)).toBe(web.clock(seconds));
+  });
+});
+
+const option = (text, checked = false, disabled = false) => ({ label: [{ text }], checked, disabled });
+const choice = (extra) => ({
+  kind: "choice", question: "", multi: false, select: false, other: true, label: [], required: true,
+  options: [option("A", true), option("B", true), option("C", false, true)], ...extra,
+});
+const text = (extra) => ({
+  kind: "text", question: "", type: "text", multiline: false, label: [], value: "x", placeholder: "", required: false, rows: 1, ...extra,
+});
+
+describe("omp's form as the web app's card fills, checks and answers it", () => {
+  const choices = [choice({}), choice({ multi: true }), choice({ multi: true, other: false }), choice({ required: false }), choice({ multi: true, options: [option("A")] })];
+  const texts = [
+    text({}), text({ required: true }), text({ type: "number", min: 1, max: 8 }), text({ type: "range" }), text({ minLength: 3, maxLength: 5 }),
+    text({ type: "email" }), text({ type: "url" }), text({ pattern: "[a-z]+" }), text({ pattern: "(" }), text({ pattern: "a{40}|b{40}|c{40}|d{40}|e{40}" }),
+  ];
+  const typed = ["", "  ", "many", "0", "3", "9", "abc", "abcdef", "abc1", "me", "me@here.org", "here.org", "https://here.org/a?b#c", "http://", "https:// x", "https://me:pw@here.org:80", "mailto:me@here.org", "http:here"];
+
+  test("what the fields open with, and each check", () => {
+    const fields = [...choices, ...texts];
+    expect(qt.initialValues(fields)).toEqual(webForm.initialValues({ sections: [], fields }));
+    for (const field of choices)
+      for (const value of [{ checked: [], other: undefined }, { checked: [2], other: " " }, { checked: [], other: "own" }, { checked: [0], other: undefined }])
+        expect(qt.fieldError(field, value)).toBe(webForm.fieldError(field, value));
+    for (const field of texts)
+      for (const words of typed) expect([field, words, qt.fieldError(field, { text: words })]).toEqual([field, words, webForm.fieldError(field, { text: words })]);
+  });
+
+  test("what Submit sends, with a deck's verdicts", () => {
+    const fields = [choice({}), choice({ other: false }), text({})];
+    const values = [{ checked: [], other: "own" }, { checked: [1], other: "gone" }, { text: "words" }];
+    const card = { name: "", question: "", blocks: [], yes: "Yes", no: "No" };
+    for (const cards of [[], [card, card, card]])
+      expect(qt.formAnswer(fields, values, cards, [true, false])).toEqual(webForm.formAnswer({ sections: [], fields, cards }, values, [true, false]));
   });
 });

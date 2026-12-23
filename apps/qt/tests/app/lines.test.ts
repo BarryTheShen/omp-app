@@ -3,6 +3,7 @@ import { faults } from "./audit";
 import { keep, STILL_MS } from "./desktop";
 import { type Feature, OPENED, SENT } from "./features";
 import { close, LINES, type LineName, type OverLine, overLine } from "./line";
+import { until } from "./server";
 
 /**
  * Every feature on bad lines, beside a chat that pours out text, as the web suite does it (`apps/web/bad-lines`): it shows
@@ -162,7 +163,13 @@ for (const name of (["none", ...Object.keys(LINES)] as (LineName | "none")[]).fi
               limits.sent * PATIENCE,
             );
             over.push(...(await judge(sent.name, "sent", took, limits.sent)));
-            await Bun.sleep(1_000);
+            // omp writes its file a moment after it answers; a second copy would come soon after the first.
+            await until(
+              "it in omp's file",
+              async () => (await sent.arrived(up(), text)) > 0,
+              15_000,
+            ).catch(() => undefined);
+            await Bun.sleep(1_500);
             const times = await sent.arrived(up(), text);
             if (times !== 1) over.push(`arrived ${times} times`);
           } catch (failure) {
@@ -171,9 +178,10 @@ for (const name of (["none", ...Object.keys(LINES)] as (LineName | "none")[]).fi
             else await up().app.start();
             over.push(String(failure).split("\n")[0] ?? "");
           } finally {
-            await sent
-              .after?.(up())
-              .catch((failure) => over.push(`after: ${String(failure).split("\n")[0]}`));
+            await sent.after?.(up()).catch(async (failure) => {
+              await keep(up().app, `${name}, ${sent.name}, after`);
+              over.push(`after: ${String(failure).split("\n")[0]}`);
+            });
           }
           expect(over).toEqual([]);
         }, 240_000);

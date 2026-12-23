@@ -19,8 +19,11 @@ pub mod ffi {
         /// Watches the app's windows and writes probe lines to the log: clicks with the control's name, key chords,
         /// focus, and the display server and scale at start. After the application is made. `step` hears what the
         /// person did, `moment` of a slow one (its kind, its fields as a JSON object, how many ms ago it began), `used`
-        /// how long the app was used.
-        fn install_probes(step: fn(&str), moment: fn(&str, &str, f64), used: fn(f64));
+        /// how long the app was used; `settle_files` waits for the app's own files, before a signal ends it.
+        fn install_probes(step: fn(&str), moment: fn(&str, &str, f64), used: fn(f64), settle_files: fn());
+
+        /// Waits until every line said so far is in the file: before the app ends.
+        fn settle_app_log();
 
         /// Writes one probe line (`omp_core::probe`'s sink): its kind and its fields as a JSON object.
         fn log_probe(kind: &str, fields: &str);
@@ -70,5 +73,6 @@ pub fn install_probes() {
             recorder::event(moment, from);
         },
         |ms| recorder::used(ms),
+        || omp_core::kept::settle(),
     );
 }

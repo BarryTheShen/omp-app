@@ -23,7 +23,9 @@ RowLayout {
     Accessible.role: Accessible.PageTabList
     Accessible.name: "Workspaces"
 
+    /** Its name, else its first chat's title, as the list's rows say it (`workspaceItems` in `main.qml`). */
     function labelOf(tab) {
+        if (tab.title || tab.firstTitle) return tab.title || tab.firstTitle
         if (tab.active && openTitle !== "") return openTitle
         const chat = tab.firstThreadId ? chats.find((each) => each.id === tab.firstThreadId) : undefined
         return chat !== undefined && chat.title ? chat.title : "New workspace"

@@ -56,6 +56,13 @@ Flickable {
 
     /** Shows a list of new rows: from row `index` on, or its end when that is none. */
     function show(index) {
+        // Made in a part of the window that is still being put together, a little at a time: its rows come with it.
+        if (count > 0 && rows.itemAt(count - 1) === null) {
+            later.index = index
+            later.restart()
+            return
+        }
+        later.stop()
         placed = true
         atOnce = true
         counted = count
@@ -75,8 +82,15 @@ Flickable {
         hold()
         Qt.callLater(grow)
     }
+    Timer {
+        id: later
+        property int index: -1
+        interval: 16
+        onTriggered: list.show(index)
+    }
     /** Lets the rows go, for others in their place. */
     function clear() {
+        later.stop()
         placed = false
         building = false
         anchor = null

@@ -4,7 +4,8 @@
 //!
 //! Each is sent by one sender at a time: it is `Held` while its chat opens, `Going` once a window sends it, and `Left` when
 //! that window let its chat go, closed, or belonged to an earlier run of the app. The ones left are sent apart from any
-//! window (`session.rs` `send_left`), under the same id, which the server takes once.
+//! window (`session.rs` `send_left`), under the same id, which the server takes once. One that could not go, or was taken
+//! back, while no window showed its chat waits here too (`Back`), with its pictures, for that chat's box to show.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -29,6 +30,8 @@ enum With {
     Going,
     /// Nobody has it: the next one to look sends it.
     Left,
+    /// It goes to no chat any more, but into its chat's box when that shows next.
+    Back,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,17 +101,26 @@ impl Messages {
     /// With what an earlier run of the app still had on its way.
     pub fn kept_in(file: Option<PathBuf>) -> Messages {
         let kept = file.as_deref().map(kept::read).unwrap_or(Value::Null);
-        let messages = kept.as_array().into_iter().flatten().filter_map(Unsent::of).map(|one| (one, With::Left)).collect();
+        let with = |kept: &Value| if kept["back"] == true { With::Back } else { With::Left };
+        let messages =
+            kept.as_array().into_iter().flatten().filter_map(|kept| Some((Unsent::of(kept)?, with(kept)))).collect();
         Messages { state: Mutex::new(State { messages }), file: Mutex::new(file), left: Notify::new() }
     }
 
-    /// Writes what is on its way now: from a thread that may wait for the disk.
+    /// Writes what is on its way now.
     pub fn save(&self) {
         let file = self.file.lock().unwrap();
         let Some(file) = file.as_deref() else { return };
-        let held: Vec<Value> = self.state.lock().unwrap().messages.iter().map(|(one, _)| one.json()).collect();
+        let json = |(one, with): &(Unsent, With)| {
+            let mut kept = one.json();
+            if *with == With::Back {
+                kept["back"] = json!(true);
+            }
+            kept
+        };
+        let held: Vec<Value> = self.state.lock().unwrap().messages.iter().map(json).collect();
         if held.is_empty() {
-            let _ = std::fs::remove_file(file);
+            kept::forget(file);
         } else {
             kept::write(file, &Value::from(held));
         }
@@ -185,6 +197,21 @@ impl Messages {
         chats
     }
 
+    /// `message` is for its chat's box, which no window shows now.
+    pub fn keep_back(&self, message: Unsent) {
+        self.state.lock().unwrap().messages.push((message, With::Back));
+    }
+
+    /// Takes what waits for the box of `chat` (none: of a new chat), which shows now, in the order it came back.
+    pub fn back_for(&self, same: impl Fn(&str) -> bool, chat: Option<&str>) -> Vec<Unsent> {
+        let mut state = self.state.lock().unwrap();
+        let (back, others): (Vec<_>, Vec<_>) = std::mem::take(&mut state.messages)
+            .into_iter()
+            .partition(|(one, with)| *with == With::Back && same(&one.server) && one.thread_id() == chat);
+        state.messages = others;
+        back.into_iter().map(|(one, _)| one).collect()
+    }
+
     /// Told when some are left.
     pub fn left(&self) -> tokio::sync::futures::Notified<'_> {
         self.left.notified()
@@ -241,6 +268,27 @@ mod tests {
     }
 
     #[test]
+    fn what_came_back_waits_for_its_own_chats_box_and_is_sent_by_nobody() {
+        let dir = std::env::temp_dir().join(format!("unsent-back-{}", std::process::id()));
+        let file = dir.join(FILE);
+        let messages = Messages::kept_in(Some(file.clone()));
+        messages.keep_back(message("a", "t1"));
+        messages.keep_back(message("b", &new_chat("2")));
+        messages.keep_back(message("c", "t1"));
+        messages.save();
+        // Also after a restart of the app.
+        let next = Messages::kept_in(Some(file.clone()));
+        assert!(next.take_left(|_| true).is_empty());
+        assert!(next.back_for(|_| true, Some("t2")).is_empty());
+        assert!(next.back_for(|server| server == "https://other", Some("t1")).is_empty());
+        let ids = |back: Vec<Unsent>| back.into_iter().map(|one| one.send_id).collect::<Vec<_>>();
+        assert_eq!(ids(next.back_for(|_| true, Some("t1"))), ["a", "c"]);
+        assert_eq!(ids(next.back_for(|_| true, None)), ["b"]);
+        assert!(next.back_for(|_| true, Some("t1")).is_empty(), "each once");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn the_next_run_of_the_app_finds_what_was_on_its_way() {
         let dir = std::env::temp_dir().join(format!("unsent-{}", std::process::id()));
         let file = dir.join(FILE);
@@ -255,6 +303,7 @@ mod tests {
         next.done("a");
         next.done("b");
         next.save();
+        kept::settle();
         assert!(!file.exists());
         let _ = std::fs::remove_dir_all(dir);
     }

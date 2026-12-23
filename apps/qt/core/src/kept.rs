@@ -1,9 +1,13 @@
 //! What the app keeps on this computer between launches (the chat list's folded sections, the Files panel's expanded
 //! directories and its preview's height, the window's zoom): small JSON files in the user's state folder, each written
-//! whole and moved into place, so a crash leaves the old file or the new one.
+//! whole and moved into place, so a crash leaves the old file or the new one. One thread of their own writes them, in the
+//! order they were given: nobody waits for the disk.
 
 use serde_json::{json, Map, Value};
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, LazyLock, Mutex};
+use std::time::Duration;
 
 /// `name` in the app's state folder (`$XDG_STATE_HOME/omp-desktop`, else `~/.local/state/omp-desktop`).
 pub fn state_file(name: &str) -> Option<PathBuf> {
@@ -14,19 +18,111 @@ pub fn state_file(name: &str) -> Option<PathBuf> {
     Some(base.join("omp-desktop").join(name))
 }
 
-/// The JSON kept in `path`; null when it is missing or not JSON.
-pub fn read(path: &Path) -> Value {
-    std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+/// What the files hold next, until it is on the disk. The window's thread writes many of them (a workspace changed, a model
+/// line, a draft's place) and stood still for up to 0.7 s while other programs kept the disk busy (Dec 23).
+#[derive(Default)]
+struct Next {
+    /// Each file's text, or `None` for one that goes, and which of its writes that is.
+    files: HashMap<PathBuf, (u64, Option<String>)>,
+    order: VecDeque<PathBuf>,
+    count: u64,
+}
+struct Writer {
+    next: Mutex<Next>,
+    more: Condvar,
+    done: Condvar,
+}
+static WRITER: LazyLock<&'static Writer> = LazyLock::new(|| {
+    let writer: &'static Writer =
+        Box::leak(Box::new(Writer { next: Mutex::default(), more: Condvar::new(), done: Condvar::new() }));
+    std::thread::Builder::new().name("kept files".into()).spawn(|| writer.run()).expect("a thread for the kept files");
+    writer
+});
+
+impl Writer {
+    fn run(&self) {
+        loop {
+            let (path, turn, text) = {
+                let mut next = self.more.wait_while(self.next.lock().unwrap(), |next| next.order.is_empty()).unwrap();
+                let Some(path) = next.order.pop_front() else { continue };
+                let Some((turn, text)) = next.files.get(&path).cloned() else { continue };
+                (path, turn, text)
+            };
+            put_on_disk(&path, text.as_deref());
+            let mut next = self.next.lock().unwrap();
+            // Written again meanwhile: that one is still to come.
+            if next.files.get(&path).is_some_and(|(now, _)| *now == turn) {
+                next.files.remove(&path);
+            }
+            if next.files.is_empty() {
+                self.done.notify_all();
+            }
+        }
+    }
+
+    fn give(&self, path: &Path, text: Option<String>) {
+        let mut next = self.next.lock().unwrap();
+        next.count += 1;
+        let turn = next.count;
+        next.files.insert(path.to_owned(), (turn, text));
+        if !next.order.iter().any(|one| one == path) {
+            next.order.push_back(path.to_owned());
+        }
+        self.more.notify_one();
+    }
 }
 
-/// Keeps `value` in `path`; a failure leaves the old file (what is shown stays until the app quits).
-pub fn write(path: &Path, value: &Value) {
+/// A failure leaves the old file (what is shown stays until the app quits).
+fn put_on_disk(path: &Path, text: Option<&str>) {
+    let Some(text) = text else {
+        let _ = std::fs::remove_file(path);
+        return;
+    };
     let partial = path.with_extension("partial");
     let _ = path
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&partial, value.to_string()))
+        .and_then(|()| std::fs::write(&partial, text))
         .and_then(|()| std::fs::rename(&partial, path));
+}
+
+/// The text kept in `path`: what it is about to hold, else what is on the disk.
+fn text_of(path: &Path) -> Option<String> {
+    // The disk is read with the lock let go: the window's thread takes it to give a file to be written.
+    let coming = WRITER.next.lock().unwrap().files.get(path).map(|(_, text)| text.clone());
+    coming.unwrap_or_else(|| std::fs::read_to_string(path).ok())
+}
+
+/// The JSON kept in `path`; null when it is missing or not JSON.
+pub fn read(path: &Path) -> Value {
+    text_of(path).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+}
+
+/// Keeps `value` in `path`.
+pub fn write(path: &Path, value: &Value) {
+    write_text(path, value.to_string());
+}
+
+/// Keeps `text` in `path`.
+pub fn write_text(path: &Path, text: String) {
+    WRITER.give(path, Some(text));
+}
+
+/// Nothing is kept in `path` any more.
+pub fn forget(path: &Path) {
+    WRITER.give(path, None);
+}
+
+/// Whether anything is kept in `path`.
+pub fn holds(path: &Path) -> bool {
+    let coming = WRITER.next.lock().unwrap().files.get(path).map(|(_, text)| text.is_some());
+    coming.unwrap_or_else(|| path.exists())
+}
+
+/// Waits until all of it is on the disk, for two seconds at most: before the app ends.
+pub fn settle() {
+    let next = WRITER.next.lock().unwrap();
+    let _ = WRITER.done.wait_timeout_while(next, Duration::from_secs(2), |next| !next.files.is_empty());
 }
 
 /// The box's model line as each chat last showed it whole: `{thread: {model, thinking, role}}`.
@@ -84,7 +180,7 @@ pub const BOXES: &str = "workbench-boxes.json";
 /// a card's answers and the New thread form as JSON.
 pub fn take_boxes(path: &Path) -> Vec<(String, String)> {
     let kept = read(path);
-    let _ = std::fs::remove_file(path);
+    forget(path);
     let boxes = kept.as_object().into_iter().flatten();
     boxes.map(|(name, held)| (name.clone(), held.as_str().map_or_else(|| held.to_string(), str::to_owned))).collect()
 }
@@ -258,6 +354,7 @@ fn completed_tours_are_kept_and_not_duplicated() {
     assert!(!tour_done(&path, "other"));
     assert_eq!(read(&path)["done"].as_array().unwrap().len(), 2);
     assert_eq!(read(&path)["offered"].as_array().unwrap().len(), 1);
+    settle();
     std::fs::remove_dir_all(&dir).unwrap();
 }
 /// The last setup plan, kept so the changes can be undone on this computer.
@@ -276,7 +373,7 @@ pub fn keep_setup_record(path: &Path, value: &Value) {
 
 /// Forgets the setup plan once it has been undone.
 pub fn clear_setup_record(path: &Path) {
-    let _ = std::fs::remove_file(path);
+    forget(path);
 }
 
 #[cfg(test)]
@@ -291,7 +388,8 @@ fn setup_record_is_kept_until_cleared() {
     assert_eq!(setup_record(&path), Some(record));
     clear_setup_record(&path);
     assert_eq!(setup_record(&path), None);
-    std::fs::remove_dir_all(&dir).unwrap();
+    settle();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The window's zoom kept last time; none before the first change (which level is allowed is the window's: `zoom.mjs`).
@@ -432,7 +530,7 @@ fn keep_alone(dir: &Path, thread_id: &str, entries: &[Value], has_older: bool, v
     order.insert(0, thread_id.to_owned());
     for old in order.split_off(KEPT_CHATS.min(order.len())) {
         if let Some(path) = chat_file(dir, &old) {
-            let _ = std::fs::remove_file(path);
+            forget(&path);
         }
     }
     write(&order_file, &json!(order));
@@ -465,12 +563,32 @@ pub fn keep_unsaved(file: &Path, folder: &str, path: &str, text: &str, hash: Opt
 
 /// Forgets unsaved edits: saved, dropped, or the same as the file again.
 pub fn forget_unsaved(file: &Path) {
-    let _ = std::fs::remove_file(file);
+    forget(file);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_reads_as_it_was_written_last_before_and_after_it_is_on_the_disk() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-writer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (one, two) = (dir.join("one.json"), dir.join("two.json"));
+        for n in 0..200 {
+            write(&one, &json!(n));
+            assert_eq!(read(&one), json!(n));
+        }
+        write(&two, &json!("here"));
+        assert!(holds(&two));
+        forget(&two);
+        assert!(!holds(&two));
+        assert_eq!(read(&two), Value::Null);
+        settle();
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "199");
+        assert!(!two.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_chats_window_is_kept_for_its_next_open_and_the_oldest_go_past_the_limit() {
@@ -491,6 +609,7 @@ mod tests {
         assert_eq!(kept_chat(&dir, "t-1"), None);
         assert_eq!(kept_chat(&dir, "t-2"), None);
         assert!(kept_chat(&dir, "t-3").is_some());
+        settle();
         let files = std::fs::read_dir(&dir).unwrap().filter(|entry| {
             entry.as_ref().is_ok_and(|entry| entry.file_name() != "order.json")
         });
@@ -498,6 +617,7 @@ mod tests {
         keep_chat(&dir, "t-1", &entries, false, None);
         assert!(kept_chat(&dir, "t-1").is_some());
         assert_eq!(kept_chat(&dir, "t-3"), None);
+        settle();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -514,6 +634,7 @@ mod tests {
         assert_eq!(folder(&path).as_deref(), Some("C:\\"));
         keep_folder(&path, None);
         assert_eq!(folder(&path), None);
+        settle();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -528,6 +649,7 @@ mod tests {
         taken.sort();
         assert_eq!(taken, [("new:c1".to_owned(), r#"{"title":"A bug"}"#.to_owned()), ("reply:t1".to_owned(), "half a sentence".to_owned())]);
         assert_eq!(take_boxes(&path), []);
+        settle();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -546,10 +668,12 @@ mod tests {
         keep_expanded(&path, "/a", &[]);
         assert!(expanded(&path, "/a").is_empty());
         assert_eq!(expanded(&path, "/b"), vec!["docs"]);
+        settle();
         std::fs::write(&path, "not json").unwrap();
         assert!(expanded(&path, "/b").is_empty());
         keep_expanded(&path, "/b", &["x".into()]);
         assert_eq!(expanded(&path, "/b"), vec!["x"]);
+        settle();
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -562,10 +686,12 @@ mod tests {
         assert_eq!(zoom(&path), Some(1.25));
         keep_zoom(&path, 1.0);
         assert_eq!(zoom(&path), Some(1.0));
+        settle();
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(zoom(&path), None);
         keep_zoom(&path, 0.9);
         assert_eq!(zoom(&path), Some(0.9));
+        settle();
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -581,6 +707,7 @@ mod tests {
         keep_width(&path, "list", None);
         assert_eq!((width(&path, "list"), width(&path, "panel")), (None, Some(420.0)));
         assert_eq!(zoom(&path), Some(1.1));
+        settle();
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -595,12 +722,15 @@ mod tests {
         keep_close_after(&path, Some(168));
         assert_eq!(close_after(&path), Some(168));
 
+        settle();
         std::fs::write(&path, r#"{"closeAfter":"24"}"#).unwrap();
         assert_eq!(close_after(&path), Some(24));
         keep_close_after(&path, None);
         assert_eq!(close_after(&path), None);
+        settle();
         std::fs::write(&path, r#"{"closeAfter":7}"#).unwrap();
         assert_eq!(close_after(&path), Some(12));
+        settle();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -618,6 +748,7 @@ mod tests {
         keep_look(&path, "global", None);
         assert_eq!(look_scope(&path), "global");
         assert_eq!(device_look(&path), Some(own));
+        settle();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -641,6 +772,7 @@ mod tests {
         assert_eq!(model_line(&path, "t1"), None);
         assert_eq!(model_line(&path, "u0000"), Some(line("Opus")));
         assert_eq!(model_line(&path, &format!("u{:04}", MODEL_LINES_KEPT - 1)), Some(line("Opus")));
+        settle();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

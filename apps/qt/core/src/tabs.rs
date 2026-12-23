@@ -114,12 +114,6 @@ impl WorkspaceTabs {
         if tabs.is_empty() {
             return Self::initial();
         }
-        // New workspaces after a restore take ids past the kept ones.
-        for tab in &tabs {
-            if let Some(n) = tab.id.strip_prefix("workspace-").and_then(|n| n.parse::<u64>().ok()) {
-                NEXT_TAB.fetch_max(n + 1, Ordering::Relaxed);
-            }
-        }
         let active = value
             .get("active")
             .and_then(serde_json::Value::as_str)
@@ -139,6 +133,12 @@ impl WorkspaceTabs {
             .collect::<Vec<_>>();
         if closed.len() > MAX_CLOSED {
             closed.drain(..closed.len() - MAX_CLOSED);
+        }
+        // New workspaces after a restore take ids past the kept ones, a closed one's too: it may be opened again.
+        for tab in tabs.iter().chain(closed.iter().map(|closed| &closed.tab)) {
+            if let Some(n) = tab.id.strip_prefix("workspace-").and_then(|n| n.parse::<u64>().ok()) {
+                NEXT_TAB.fetch_max(n + 1, Ordering::Relaxed);
+            }
         }
         Self {
             tabs,
@@ -437,6 +437,13 @@ mod tests {
         assert_eq!(added.tabs.len(), 2);
         assert_ne!(added.tabs[1].id, "workspace-40");
         assert_eq!(added.active, added.tabs[1].id);
+        // Nor does it take the id of one closed before the restart, which may be opened again.
+        let kept = r#"{"tabs":[{"id":"workspace-40","title":null,"layout":null}],"active":"workspace-40",
+            "closed":[{"index":1,"tab":{"id":"workspace-9000","title":null,"layout":null}}]}"#;
+        let added = WorkspaceTabs::load(kept).insert(WorkspaceTab::blank(), "workspace-40", true);
+        assert_ne!(added.tabs[1].id, "workspace-9000");
+        let number = added.tabs[1].id.trim_start_matches("workspace-").parse::<u64>().unwrap();
+        assert!(number > 9000, "{number}");
     }
 
     use super::*;

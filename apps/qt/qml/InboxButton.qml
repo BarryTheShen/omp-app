@@ -9,8 +9,6 @@ import "inbox.mjs" as I
 ToolButton {
     id: bell
     required property var appSession
-    // The session a row opens its chat in: the focused pane's, as the chat list opens there (#14).
-    property var openIn: appSession
     readonly property var rows: I.inboxRows(appSession.inbox)
     readonly property bool waiting: rows.some((row) => row.state === "waiting")
     readonly property bool settled: rows.some((row) => row.state !== "waiting")
@@ -123,7 +121,7 @@ ToolButton {
                     Accessible.name: rowItem.modelData.title + ", " + I.SAID[rowItem.modelData.state]
                     onClicked: {
                         inboxPopup.close()
-                        bell.openIn.openChat(rowItem.modelData.threadId, rowItem.modelData.sessionFile)
+                        bell.Window.window.openChat(rowItem.modelData.threadId, rowItem.modelData.sessionFile)
                     }
                     background: Rectangle {
                         radius: Theme.radius(6)

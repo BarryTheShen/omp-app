@@ -41,8 +41,14 @@ pub fn retry_after(failures: u32) -> Duration {
 /// from China, until the link gave up (Dec 20).
 pub const MAX_SERVER_TEXT: usize = 500_000;
 
-/// Where a new chat's text is kept on this computer until the chat has an id.
+/// Where a new chat's text is kept on this computer until the chat has an id: each window's new chat under its own pane
+/// (`new_chat_key`), and one of no pane under this.
 pub const NEW_CHAT_KEY: &str = "new-chat";
+
+/// Where the new chat of the window `pane` keeps its text: two new chats side by side showed each other's words (Dec 23).
+pub fn new_chat_key(pane: &str) -> String {
+    if pane.is_empty() { NEW_CHAT_KEY.to_owned() } else { format!("{NEW_CHAT_KEY}:{pane}") }
+}
 
 /// Whose text it is: a chat's box, or one of Workbench's (`WorkDraftKey`: `compose:<chat>`, `new:<chat>`,
 /// `reply:<thread>`, `answers:<thread>:<ask>`).
@@ -103,8 +109,8 @@ fn decode(raw: String) -> Kept {
 }
 
 /// This computer's copy of each draft: a file per key, in a folder per server (a new chat's key is the same on every
-/// server). What this run of the app kept last stands in memory over the files, so a box left and opened again at once
-/// never reads a file its last text has not reached.
+/// server). What this run of the app kept last stands in memory over the files, which are written behind it (`kept.rs`):
+/// a box left and opened again at once never reads a file its last text has not reached, and nobody waits for the disk.
 pub struct LocalDrafts {
     dir: PathBuf,
 }
@@ -143,34 +149,43 @@ impl LocalDrafts {
         std::fs::read_to_string(path).ok().map(decode)
     }
 
-    /// `kept` is the copy under `key` from now on, before its file is written (`set`): for the window's own thread, which
-    /// waits for no disk.
-    pub fn note(&self, key: &str, kept: Kept) {
-        LATEST.lock().unwrap().insert(self.path(key), Some(kept));
+    /// Keeps `kept` under `key` (none: nothing any more) while the copy there is one `still` says so of. The file follows in
+    /// the order of these changes.
+    fn change(&self, key: &str, kept: Option<Kept>, still: impl FnOnce(Option<&Kept>) -> bool) {
+        let path = self.path(key);
+        // What a file holds is in memory from its first look on, read before the others are held up.
+        let known = LATEST.lock().unwrap().contains_key(&path);
+        let on_disk = if known { None } else { self.get(key) };
+        let mut latest = LATEST.lock().unwrap();
+        let now = latest.entry(path.clone()).or_insert(on_disk);
+        if !still(now.as_ref()) {
+            return;
+        }
+        match &kept {
+            Some(kept) => crate::kept::write_text(&path, encode(kept)),
+            None => crate::kept::forget(&path),
+        }
+        *now = kept;
     }
 
     /// Keeps `kept` under `key`; a failure leaves the file as it was (the server's copy still gets the text).
     pub fn set(&self, key: &str, kept: Kept) {
-        let path = self.path(key);
-        let partial = path.with_extension("partial");
-        let text = encode(&kept);
-        self.note(key, kept);
-        let _ = std::fs::create_dir_all(&self.dir)
-            .and_then(|()| std::fs::write(&partial, text))
-            .and_then(|()| std::fs::rename(&partial, &path));
+        self.change(key, Some(kept), |_| true);
+    }
+
+    /// As `set`, unless something else was kept there since `before` was.
+    pub fn follow(&self, key: &str, before: &str, kept: Kept) {
+        self.change(key, Some(kept), |now| now.map_or("", |now| now.text.as_str()) == before);
     }
 
     /// The server's copy has `text` now: a copy here that still holds it is marked written.
     pub fn written(&self, key: &str, text: &str) {
-        if self.get(key).is_some_and(|kept| kept.unsent && kept.text == text) {
-            self.set(key, Kept { text: text.to_owned(), unsent: false });
-        }
+        let kept = Kept { text: text.to_owned(), unsent: false };
+        self.change(key, Some(kept), |now| now.is_some_and(|now| now.unsent && now.text == text));
     }
 
     pub fn remove(&self, key: &str) {
-        let path = self.path(key);
-        let _ = std::fs::remove_file(&path);
-        LATEST.lock().unwrap().insert(path, None);
+        self.change(key, None, |_| true);
     }
 }
 
@@ -226,7 +241,7 @@ pub struct Loaded {
 /// One draft: where it is kept, the server's revision, and what waits to be written.
 #[derive(Debug)]
 pub struct DraftState {
-    /// Where this computer keeps the text: `new-chat` for a new chat, and each id the chat has had.
+    /// Where this computer keeps the text: a new chat's key (`new_chat_key`), and each id the chat has had.
     keys: Vec<String>,
     /// Whose copy on the server it is; none for a new chat without an id yet.
     home: Option<Home>,
@@ -261,10 +276,10 @@ impl DraftState {
         }
     }
 
-    /// The draft of a new chat, kept on this computer until the chat has an id.
-    pub fn for_new_chat() -> Self {
+    /// The draft of a new chat, kept on this computer under `key` until the chat has an id.
+    pub fn for_new_chat(key: String) -> Self {
         DraftState {
-            keys: vec![NEW_CHAT_KEY.to_owned()],
+            keys: vec![key],
             home: None,
             load_from_server: false,
             ..Self::new(Home::Chat(String::new()))
@@ -324,31 +339,26 @@ impl DraftState {
     }
 
     /// The chat has this id now (omp opened it): from here the text is kept under it too and written there. Answers
-    /// what to keep under it now; none when the chat had this id already or nothing was typed.
-    pub fn keep_for(&mut self, thread_id: &str) -> Option<Kept> {
+    /// whether there is one to write; not when the chat had this id already or nothing was typed.
+    pub fn keep_for(&mut self, thread_id: &str) -> bool {
         if self.keys.iter().any(|key| key == thread_id) {
-            return None;
+            return false;
         }
         self.keys.push(thread_id.to_owned());
         self.home = Some(Home::Chat(thread_id.to_owned()));
         self.revision = None;
         self.known = true;
-        let text = self.text.clone()?;
-        self.pending = Some(text.clone());
-        self.waiting = true;
-        // An empty box is nothing the server's copy could lack.
-        let unsent = !text.is_empty();
-        Some(Kept { text, unsent })
+        self.pending.clone_from(&self.text);
+        self.waiting = self.text.is_some();
+        self.waiting
     }
 
-    /// The new chat has an id and its box is empty (its text was sent): the copy under `new-chat` goes, and what is typed
-    /// from here is no longer kept there, where the next new chat would find it. Answers the key to forget.
-    pub fn leave_new_chat(&mut self) -> Option<&'static str> {
-        let leaves = self.keys.len() > 1 && self.keys[0] == NEW_CHAT_KEY && self.text.as_deref() == Some("");
-        if leaves {
+    /// The new chat has an id and its box is empty (its text was sent): what is typed from here is no longer kept under
+    /// the new chat's key, where the next new chat would find it.
+    pub fn leave_new_chat(&mut self) {
+        if self.keys.len() > 1 && self.keys[0].starts_with(NEW_CHAT_KEY) && self.text.as_deref() == Some("") {
             self.keys.remove(0);
         }
-        leaves.then_some(NEW_CHAT_KEY)
     }
 
     /// Whether a write waits for typing to pause.
@@ -592,22 +602,24 @@ mod tests {
 
     #[test]
     fn a_new_chat_keeps_its_text_here_then_under_its_id_once_it_has_one() {
-        let mut draft = DraftState::for_new_chat();
-        assert_eq!((draft.load_key(), draft.load_home()), (NEW_CHAT_KEY, None));
+        let key = new_chat_key("pane-2");
+        assert_ne!(key, new_chat_key("pane-3"));
+        let mut draft = DraftState::for_new_chat(key.clone());
+        assert_eq!((draft.load_key(), draft.load_home()), (key.as_str(), None));
         assert_eq!(draft.loaded(unsent("half a thought"), None).text, "half a thought");
         draft.change("half a thought, more");
         assert_eq!(draft.take_write(), None, "no server copy before the chat has an id");
-        assert_eq!(draft.keep_for(THREAD), unsent("half a thought, more"));
-        assert_eq!(draft.keys(), [NEW_CHAT_KEY.to_owned(), THREAD.to_owned()]);
+        assert!(draft.keep_for(THREAD));
+        assert_eq!(draft.keys(), [key.clone(), THREAD.to_owned()]);
         let write = draft.take_write().expect("written under its id");
         assert_eq!((&write.home, write.text.as_str()), (&Home::Chat(THREAD.into()), "half a thought, more"));
-        assert_eq!(draft.keep_for(THREAD), None, "the same id again changes nothing");
+        assert!(!draft.keep_for(THREAD), "the same id again changes nothing");
         // Sent: the box is empty, and what is typed here from now on is this chat's alone.
-        assert_eq!(draft.leave_new_chat(), None, "text still in the box is kept under both");
+        draft.leave_new_chat();
+        assert_eq!(draft.keys(), [key.clone(), THREAD.to_owned()], "text still in the box is kept under both");
         draft.change("");
-        assert_eq!(draft.leave_new_chat(), Some(NEW_CHAT_KEY));
+        draft.leave_new_chat();
         assert_eq!(draft.keys(), [THREAD.to_owned()]);
-        assert_eq!(draft.leave_new_chat(), None);
     }
 
     #[test]
@@ -652,6 +664,7 @@ mod tests {
         local.set("work:reply:mx1", Kept { text: "half".into(), unsent: true });
         // As the next run of the app reads them: from the files alone.
         let fresh = |key: &str| {
+            crate::kept::settle();
             LATEST.lock().unwrap().remove(&local.path(key));
             local.get(key)
         };
@@ -666,9 +679,12 @@ mod tests {
         // A copy from before the mark is the bare text.
         std::fs::write(folder.join("old"), "{ \"not\": \"ours\" }").unwrap();
         assert_eq!(local.get("old"), written("{ \"not\": \"ours\" }"));
-        // What was typed a moment ago is there before its file is.
-        local.note(THREAD, Kept { text: "typed on".into(), unsent: true });
+        // What another device wrote takes the place of the copy it was written over, not of what was typed since.
+        local.set(THREAD, Kept { text: "typed on".into(), unsent: true });
+        local.follow(THREAD, "kept\nacross a quit", Kept { text: "theirs".into(), unsent: false });
         assert_eq!(local.get(THREAD), unsent("typed on"));
+        local.follow(THREAD, "typed on", Kept { text: "theirs".into(), unsent: false });
+        assert_eq!(fresh(THREAD), written("theirs"));
         local.remove(THREAD);
         assert_eq!((local.get(THREAD), fresh(THREAD)), (None, None));
         assert_eq!(file_name("https://server.example:4451"), "https___server.example_4451");

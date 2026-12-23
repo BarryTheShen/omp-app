@@ -5,12 +5,20 @@ import QtQuick
  * `cut` is the entry's id, empty once it is whole. A read the link lost is asked again when the row is drawn anew.
  */
 QtObject {
+    id: whole
     property string cut: ""
     property bool open: false
     property var session
     readonly property bool reading: open && cut !== ""
+    /** It could not be read. */
+    property bool unread: false
+    readonly property Connections told: Connections {
+        target: whole.reading ? whole.session : null
+        function onStepUnread(id) { if (id === whole.cut) whole.unread = true }
+    }
 
     function read() {
+        unread = false
         if (reading && session) session.readEntry(cut)
     }
     onReadingChanged: read()

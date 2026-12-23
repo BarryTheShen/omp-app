@@ -72,11 +72,14 @@ FocusScope {
     readonly property bool sending: summary !== null && summary.sending === true
     // Shown, read: what was new is not any more, on every device; a window in the background marks it once looked at.
     function markSeen() {
+        // The Workbench stays made behind another panel, its thread open: nobody sees it there.
+        if (!view.visible) return
         if (summary === null || summary.heardAt == null || summary.heardAt <= (summary.seenAt ?? 0)) return
         if (Qt.application.state !== Qt.ApplicationActive) return
         bench.call("seen", { id: threadId, at: summary.heardAt })
     }
     onSummaryChanged: markSeen()
+    onVisibleChanged: markSeen()
     Connections {
         target: Qt.application
         function onStateChanged() { view.markSeen() }
@@ -239,7 +242,7 @@ FocusScope {
                     visible: view.summary !== null && view.summary.owner !== null && view.summary.owner !== view.bench.here
                     words: Theme.t2
                     text: "Open its chat"
-                    onClicked: view.bench.session.openChat(view.summary.owner, "")
+                    onClicked: view.Window.window.openChat(view.summary.owner, "")
                 }
                 PanelButton {
                     visible: view.summary !== null
@@ -366,19 +369,17 @@ FocusScope {
                         text: view.summary ? T.kindLabel(view.summary.kind) : ""
                         trailing: enabled ? "chevron-down" : ""
                         tip: "Kind: " + text
-                        onClicked: kindMenu.popup()
-                        AppMenu {
+                        property var menu: null
+                        onClicked: {
+                            if (menu === null) menu = kindMenu.createObject(this)
+                            menu.popup()
+                        }
+                        Component {
                             id: kindMenu
-                            Repeater {
-                                model: T.SORTED_KINDS
-                                AppMenuItem {
-                                    required property string modelData
-                                    text: T.kindLabel(modelData)
-                                    shape: view.bench.kindIcon(modelData)
-                                    checkable: true
-                                    checked: view.summary !== null && view.summary.kind === modelData
-                                    onTriggered: if (modelData !== view.summary.kind) view.bench.threadEdit("setKind", { id: view.threadId, kind: modelData })
-                                }
+                            KindMenu {
+                                kind: view.summary?.kind ?? ""
+                                bench: view.bench
+                                onPicked: (kind) => view.bench.threadEdit("setKind", { id: view.threadId, kind: kind })
                             }
                         }
                     }
@@ -471,6 +472,7 @@ FocusScope {
                                     font.pixelSize: Theme.px(12)
                                     background: Rectangle { implicitHeight: 26; radius: Theme.radius(6); color: Theme.panel; border.color: Theme.l3 }
                                     Keys.onReturnPressed: tagPopup.add(text.trim() === "" && tagPopup.choices.length > 0 ? tagPopup.choices[0] : text)
+                                    Keys.onEnterPressed: tagPopup.add(text.trim() === "" && tagPopup.choices.length > 0 ? tagPopup.choices[0] : text)
                                 }
                                 Label {
                                     Layout.fillWidth: true
@@ -617,7 +619,7 @@ FocusScope {
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
-                    active: view.summary !== null && view.summary.owner === view.bench.here && view.bench.chatAsks.length > 0
+                    active: view.summary !== null && view.summary.owner === view.bench.here && view.bench.stops > 0
                     visible: active
                     sourceComponent: view.bench.stopsComponent
                 }
@@ -763,7 +765,14 @@ FocusScope {
                                                 height: implicitHeight * fit
                                                 source: typeof entryPicture.url === "string" ? entryPicture.url : ""
                                                 asynchronous: true
-                                                Accessible.name: "Image " + (entryPicture.index + 1) + " of " + entryItem.entry.images.length
+                                                Accessible.name: "Open image " + (entryPicture.index + 1) + " of " + entryItem.entry.images.length + " full size"
+                                            }
+                                            // At its own size in the system's viewer, as a step's picture opens: at 160 px a
+                                            // screenshot's words could not be read.
+                                            HoverHandler { enabled: entryPicture.ready; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler {
+                                                enabled: entryPicture.ready
+                                                onTapped: Qt.openUrlExternally(view.bench.session.savedPicture(entryPicture.url))
                                             }
                                             Label {
                                                 anchors.centerIn: parent
@@ -799,6 +808,8 @@ FocusScope {
             Layout.fillWidth: true
             Layout.margins: 8
             session: view.bench.session
+            keptKey: view.replyKey
+            mentions: view.summary !== null && view.summary.owner !== null && view.summary.owner === view.bench.here ? view.bench.chat : null
             label: "Write in the thread"
             placeholder: "Reply in the thread…"
             problem: view.bench.threadProblem

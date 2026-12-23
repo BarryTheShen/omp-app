@@ -14,6 +14,10 @@ import "threads.mjs" as T
 ColumnLayout {
     id: threadBox
     required property var session
+    /** What the box is for: its pictures are kept under it (`Boxes`). */
+    property string keptKey: ""
+    /** The session of the chat it writes to, whose folder's files `@` offers; null where there is no such chat. */
+    property var mentions: session
     property alias text: area.text
     /** The text with each mention as its link: what is kept of it until it goes (`Workbench.qml`). */
     readonly property string whole: pointers.expanded(area.text)
@@ -51,11 +55,11 @@ ColumnLayout {
     // The `@` menu: the folder's files and omp's extensions' rows.
     BoxMenu {
         id: menu
-        session: threadBox.session
+        session: threadBox.mentions || threadBox.session
         box: area
         pointers: pointers
         name: "thread"
-        listening: area.activeFocus
+        listening: area.activeFocus && threadBox.mentions !== null
     }
 
     readonly property var voiceSettings: session.speechSettings === "" ? null : JSON.parse(session.speechSettings).settings
@@ -124,6 +128,7 @@ ColumnLayout {
                     session: threadBox.session
                     chatView: threadBox
                     box: area
+                    place: threadBox.keptKey
                     sendText: (text) => threadBox.going(text, [], "")
                 }
             }
@@ -178,6 +183,7 @@ ColumnLayout {
                 Layout.leftMargin: 4
                 session: threadBox.session
                 box: area
+                keptKey: threadBox.keptKey
             }
             RowLayout {
                 Layout.fillWidth: true

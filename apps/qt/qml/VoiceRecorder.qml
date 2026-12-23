@@ -12,7 +12,7 @@ Item {
     visible: ready || phase !== "idle"
     // Nothing above the box while idle: the mic sits beside Send (`ChatView`), as the web's; the recorder's own strip
     // shows while it records or reviews. Kept visible (its Alt+V shortcut works) at no height.
-    implicitHeight: phase === "idle" ? 0 : 112
+    implicitHeight: phase !== "idle" ? 112 : notice !== "" ? noticeRow.implicitHeight : 0
     focus: phase !== "idle"
     Keys.onPressed: (event) => {
         if (event.key === Qt.Key_Escape) {
@@ -32,6 +32,27 @@ Item {
     required property var box
     /** Sends a recording's words at once (Send now): into the chat, unless the box is a thread's. */
     property var sendText: (text) => session.send(text, false)
+    /** Which box this is now: a recording's text goes only into the box it was started in. */
+    property string place: session.chatId
+    property string startedIn: ""
+    /** Another chat came while a chat without an id yet had the recording. */
+    property bool moved: false
+    readonly property bool atHome: startedIn === "" ? !moved : place === startedIn
+    /** Where a text went that has no box any more, said until the next recording. */
+    property string notice: ""
+    /** Parts of this recording still on this computer. */
+    readonly property int unsent: parts.jobs.length === 0 ? 0 : parts.waiting(recordingId)
+    VoiceParts {
+        id: parts
+        session: voice.session
+        onSent: (recording) => {
+            if (recording === voice.recordingId && voice.phase !== "idle") pollTimer.start()
+        }
+    }
+    Connections {
+        target: voice.session
+        function onChatSwitched() { voice.moved = true }
+    }
     // Voice input on and a server named (`session.speechSettings`, followed as the web's `useVoiceSettings`): the mic
     // shows as soon as Settings turns it on, in a chat already open.
     readonly property var settings: session.speechSettings === "" ? null : JSON.parse(session.speechSettings).settings
@@ -44,12 +65,15 @@ Item {
     property double startedAt: 0
     property int elapsedMs: 0
     property double recordedMs: 0
-    property double currentSegmentMs: 0
+    /** The length of the part being recorded. */
+    property double partMs: 0
     property var recordings: []
     property bool sendAfter: false
     property bool cancelAfter: false
+    /** The parts recorded so far; the next one's index. */
     property int pieceIndex: 0
-    property bool autoContinue: false
+    /** The recorder ends one part to begin the next: the microphone is off for that moment only. */
+    property bool cutting: false
     property string playbackUrl: ""
     property string playingId: ""
     property string audioProblem: ""
@@ -63,101 +87,107 @@ Item {
     function start() {
         if (!ready || phase !== "idle") return
         errorText = ""
+        notice = ""
+        transcript = ""
+        startedIn = place
+        moved = false
         phase = "starting"
         startedAt = Date.now()
         elapsedMs = 0
         recordedMs = 0
-        currentSegmentMs = 0
+        partMs = 0
         pieceIndex = 0
-        autoContinue = false
+        cutting = false
+        sendAfter = false
+        cancelAfter = false
         recordingId = "qt-" + startedAt.toString(36) + "-" + Math.floor(Math.random() * 0xFFFFFF).toString(36)
         outputUrl = session.voiceFileUrl()
         captureMade = true
         recorder.record()
     }
     function stop(send, cancel) {
-        if (cancel && phase === "review") {
-            phase = "idle"
-            sendAfter = false
-            cancelAfter = false
+        // Nothing records any more (it may still be on its way): the box is free at once, and what was said stays in
+        // Recent recordings, or goes there once the server can be reached.
+        if (cancel && (phase === "review" || phase === "error" || (phase === "sending" && outputUrl === ""))) {
+            leave()
             return
         }
-        if (cancel && phase === "error" && outputUrl === "") {
-            phase = "idle"
-            return
-        }
+        if (cancel && phase === "sending") cancelAfter = true
         if (phase !== "recording" && phase !== "paused" && phase !== "starting") return
         sendAfter = send
         cancelAfter = cancel
-        autoContinue = false
-        currentSegmentMs = recorder.duration
         phase = "sending"
+        if (recorder.recorderState === MediaRecorder.StoppedState) {
+            takePart()
+            finishParts()
+            return
+        }
+        partMs = recorder.duration
         recorder.stop()
+    }
+    function leave() {
+        phase = "idle"
+        sendAfter = false
+        cancelAfter = false
     }
     function pauseResume() {
         if (phase === "recording") {
-            recorder.pause()
+            if (!cutting && recorder.recorderState === MediaRecorder.RecordingState) recorder.pause()
             phase = "paused"
         } else if (phase === "paused") {
-            recorder.record()
             phase = "recording"
+            if (recorder.recorderState === MediaRecorder.StoppedState) openPart()
+            else recorder.record()
         }
     }
-    function upload() {
-        const encoded = session.voiceFileBase64(outputUrl)
-        if (encoded === "") {
-            session.removeVoiceFile(outputUrl)
-            outputUrl = ""
-            autoContinue = false
+    function openPart() {
+        if (phase !== "recording" || outputUrl !== "") return
+        outputUrl = session.voiceFileUrl()
+        recorder.record()
+    }
+    // The part just recorded goes to the server beside what is recorded next. One under 0.3 s (a click at Done) is left
+    // out, as on the web.
+    function takePart() {
+        const url = outputUrl
+        outputUrl = ""
+        recordedMs += partMs
+        elapsedMs = recordedMs
+        if (url !== "" && partMs >= 300 && session.voiceFileBase64(url) !== "") {
+            parts.add(recordingId, startedAt, pieceIndex, url)
+            pieceIndex += 1
+        } else if (url !== "") session.removeVoiceFile(url)
+        partMs = 0
+    }
+    // The recorder stopped: to begin the next part, for Done or Cancel, or by itself (the microphone went away), which
+    // pauses the recording.
+    function partStopped() {
+        if (phase !== "recording" && phase !== "paused" && phase !== "sending") return
+        if (phase === "recording" && !cutting) {
+            partMs = Math.max(partMs, recorder.duration)
+            phase = "paused"
+        }
+        takePart()
+        if (phase === "sending") finishParts()
+        else if (phase === "recording") Qt.callLater(openPart)
+        cutting = false
+    }
+    function finishParts() {
+        if (pieceIndex > 0) parts.finish(recordingId, pieceIndex)
+        if (cancelAfter || recordedMs < 300) leave()
+        else if (pieceIndex === 0) {
             phase = "error"
             errorText = "The microphone could not start."
-            return
-        }
-        const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0
-        const size = encoded.length / 4 * 3 - padding
-        const chunkChars = Math.floor(512 * 1024 / 3) * 4
-        function sendChunk(offset) {
-            const start = offset / 3 * 4
-            const data = encoded.slice(start, start + chunkChars)
-            const tail = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0
-            const length = data.length / 4 * 3 - tail
-            calls.call("A1.speechToText", "putPiece", {
-                recordingId: recordingId, startedAt: startedAt, index: pieceIndex, offset: offset, data: data, size: size
-            }, () => {
-                if (offset + length < size) {
-                    sendChunk(offset + length)
-                    return
-                }
-                if (autoContinue) {
-                    session.removeVoiceFile(outputUrl)
-                    recordedMs += currentSegmentMs
-                    currentSegmentMs = 0
-                    autoContinue = false
-                    pieceIndex += 1
-                    outputUrl = session.voiceFileUrl()
-                    phase = "starting"
-                    recorder.record()
-                    pollTimer.start()
-                    return
-                }
-                calls.call("A1.speechToText", "finish", { recordingId: recordingId, pieceCount: pieceIndex + 1 }, () => {
-                    session.removeVoiceFile(outputUrl)
-                    recordedMs += currentSegmentMs
-                    currentSegmentMs = 0
-                    elapsedMs = recordedMs
-                    pollTimer.start()
-                }, (failure) => { phase = "error"; errorText = failure })
-            }, (failure) => { phase = "error"; errorText = failure })
-        }
-        sendChunk(0)
+        } else pollTimer.start()
     }
     function pollTranscription() {
+        const asked = recordingId
         calls.call("A1.speechToText", "list", {}, (answer) => {
+            recordings = answer.recordings
+            if (asked !== recordingId || phase === "idle" || phase === "error" || phase === "review") return
             let found = null
             for (let i = 0; i < answer.recordings.length; i++)
                 if (answer.recordings[i].id === recordingId) found = answer.recordings[i]
-            recordings = answer.recordings
-            if (found === null || found.pieces.length < pieceIndex + 1) {
+            if (found === null || found.pieces.length < pieceIndex) {
                 pollTimer.start()
                 return
             }
@@ -169,38 +199,27 @@ Item {
                 if (piece.state === "stored" || piece.state === "transcribing") pending = true
                 if (piece.state === "failed") failed = true
             }
-            if (phase === "recording" || phase === "starting") {
-                pollTimer.start()
-                return
-            }
+            // A part more, or one whose text is not there yet: asked again (the next part's arrival asks too).
             if (pending) {
                 pollTimer.start()
                 return
             }
-            if (cancelAfter) {
-                phase = "idle"
-                cancelAfter = false
-                return
-            }
+            if (phase !== "sending" || outputUrl !== "") return
             if (failed) {
                 phase = "review"
                 errorText = "A part couldn't be transcribed. Retry it, or press Done to use the rest: the part stays in Recent recordings with its audio."
                 return
             }
             finishText(sendAfter)
-        }, () => { pollTimer.start() })
+        }, () => { if (phase !== "idle") pollTimer.start() })
     }
     function finishText(send) {
-        phase = "idle"
-        if (send && transcript !== "") sendText(transcript)
-        else if (transcript !== "") {
-            const start = Math.min(box.selectionStart, box.selectionEnd)
-            box.remove(start, Math.max(box.selectionStart, box.selectionEnd))
-            box.insert(start, transcript)
-            box.cursorPosition = start + transcript.length
-            box.forceActiveFocus()
-        }
-        sendAfter = false
+        leave()
+        if (transcript === "") return
+        // Its chat is not the one here any more: its words go into no other chat.
+        if (!atHome) notice = "The text of your recording is in Recent recordings: the chat it was for is not open here now."
+        else if (send) sendText(transcript)
+        else keepText(transcript)
     }
     function finish(send) {
         if (phase === "review") finishText(send)
@@ -334,12 +353,18 @@ Item {
                     audioChannelCount: 1
                     onRecorderStateChanged: {
                         if (recorderState === MediaRecorder.RecordingState && voice.phase === "starting") voice.phase = "recording"
-                        if (recorderState === MediaRecorder.StoppedState && voice.phase === "sending") voice.upload()
+                        // Cancelled before the microphone was on: it goes off again.
+                        else if (recorderState === MediaRecorder.RecordingState && voice.phase === "idle") stop()
+                        if (recorderState === MediaRecorder.StoppedState) voice.partStopped()
                     }
                     onErrorOccurred: (error, message) => {
                         voice.outputUrl = ""
+                        voice.cutting = false
+                        // Said before: those parts are a recording of their own, in Recent recordings.
+                        if (voice.pieceIndex > 0) parts.finish(voice.recordingId, voice.pieceIndex)
                         voice.phase = "error"
-                        voice.errorText = message === "" ? Voice.status("error", 0) : Voice.microphoneError(message)
+                        voice.errorText = (message === "" ? Voice.status("error", 0) : Voice.microphoneError(message))
+                            + (voice.pieceIndex > 0 ? " What you said before is in Recent recordings." : "")
                     }
                 }
             }
@@ -369,13 +394,14 @@ Item {
         repeat: true
         running: voice.phase === "recording"
         onTriggered: {
-            voice.elapsedMs = voice.recordedMs + recorder.duration
-            if (recorder.duration >= 30000) {
-                voice.autoContinue = voice.pieceIndex < 999
-                voice.currentSegmentMs = recorder.duration
-                voice.phase = "sending"
-                recorder.stop()
-            }
+            if (voice.cutting || recorder.recorderState !== MediaRecorder.RecordingState) return
+            voice.partMs = recorder.duration
+            voice.elapsedMs = voice.recordedMs + voice.partMs
+            if (voice.partMs < 30000) return
+            // A part every 30 s: it goes while the next one is recorded.
+            if (voice.pieceIndex < 999) voice.cutting = true
+            else voice.phase = "sending"
+            recorder.stop()
         }
     }
     Timer {
@@ -395,6 +421,22 @@ Item {
         recentDialog.open()
     }
 
+    RowLayout {
+        id: noticeRow
+        visible: voice.phase === "idle" && voice.notice !== ""
+        width: parent.width
+        spacing: 6
+        Label {
+            Layout.fillWidth: true
+            text: voice.notice
+            color: Theme.t2
+            font.pixelSize: Theme.small
+            wrapMode: Text.Wrap
+        }
+        SettingRow.Plain { text: "Recent"; onClicked: { voice.notice = ""; voice.openRecent() } }
+        RemoveButton { label: "Hide this note"; onClicked: voice.notice = "" }
+    }
+
     ColumnLayout {
         visible: voice.phase !== "idle"
         width: parent.width
@@ -403,7 +445,9 @@ Item {
             Layout.fillWidth: true
             text: voice.phase === "paused" ? "Paused: the microphone is off. Resume to go on in the same recording."
                 : voice.phase === "review" || voice.phase === "error" ? voice.errorText
-                : Voice.status(voice.phase, 0)
+                : voice.phase === "recording" && voice.unsent > 1
+                    ? voice.unsent + " parts saved on this device; they go when the connection is back"
+                : Voice.status(voice.phase, voice.unsent)
             color: voice.phase === "error" ? Theme.bad : Theme.t2
             wrapMode: Text.Wrap
         }
@@ -422,7 +466,6 @@ Item {
                 ToolTip.visible: hovered
                 ToolTip.delay: Theme.tipDelay
                 ToolTip.text: "Cancel (Esc): the recording stays in Recent recordings"
-                enabled: voice.phase !== "sending"
                 onClicked: voice.stop(false, true)
             }
             SettingRow.Plain {
@@ -442,13 +485,8 @@ Item {
                 text: "Try again"
                 visible: voice.phase === "error"
                 onClicked: {
-                    if (voice.outputUrl !== "") {
-                        voice.phase = "sending"
-                        voice.upload()
-                    } else {
-                        voice.phase = "idle"
-                        voice.start()
-                    }
+                    voice.leave()
+                    voice.start()
                 }
             }
         }
@@ -471,6 +509,15 @@ Item {
             visible: voice.audioProblem !== ""
             text: voice.audioProblem
             color: Theme.bad
+            wrapMode: Text.Wrap
+        }
+        Label {
+            readonly property int count: parts.jobs.length === 0 ? 0 : parts.waiting("")
+            Layout.fillWidth: true
+            visible: count > 0
+            text: (count === 1 ? "1 part is" : count + " parts are") + " still on this computer, and will be here once the server has " + (count === 1 ? "it." : "them.")
+            color: Theme.t2
+            font.pixelSize: Theme.small
             wrapMode: Text.Wrap
         }
         Label {

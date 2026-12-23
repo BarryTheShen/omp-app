@@ -42,7 +42,7 @@ ColumnLayout {
             }
         }
         AppSwitch {
-            checked: sharing.autoShare === true
+            on: sharing.autoShare === true
             enabled: !sharing.saving
             Accessible.name: "Share services that chats start"
             onToggled: {
@@ -55,7 +55,6 @@ ColumnLayout {
                 }, (words) => {
                     sharing.problem = "The switch was not saved: " + words
                     sharing.saving = false
-                    checked = sharing.autoShare === true
                 })
             }
         }

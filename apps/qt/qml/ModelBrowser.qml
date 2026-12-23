@@ -256,6 +256,7 @@ RowLayout {
             ScrollBar.vertical: AppScrollBar {}
             Keys.onLeftPressed: listsView.forceActiveFocus()
             Keys.onReturnPressed: if (currentIndex >= 0) browser.chosen = browser.owner.keyOf(browser.models[currentIndex])
+            Keys.onEnterPressed: if (currentIndex >= 0) browser.chosen = browser.owner.keyOf(browser.models[currentIndex])
             Keys.onSpacePressed: if (currentIndex >= 0) browser.chosen = browser.owner.keyOf(browser.models[currentIndex])
             delegate: Rectangle {
                 id: modelRow

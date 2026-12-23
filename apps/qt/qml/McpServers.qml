@@ -195,7 +195,7 @@ ColumnLayout {
                 }
                 AppSwitch {
                     Layout.alignment: Qt.AlignTop
-                    checked: row.modelData.on
+                    on: row.modelData.on
                     enabled: mcp.busy === ""
                     Accessible.name: row.modelData.server.name + " on"
                     onToggled: mcp.act(row.modelData.key, "setEnabled",

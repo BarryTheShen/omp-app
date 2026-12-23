@@ -21,6 +21,25 @@ pub struct ShellRun {
     pub truncated: bool,
     pub exclude_from_context: bool,
     pub running: bool,
+    /// The entry whose output the window brought cut to its head and tail: read whole for "Show all output".
+    pub cut_entry: Option<String>,
+}
+
+/// A command's output without its terminal colour and cursor codes (the web's `ANSI`: `ESC [ … letter`).
+fn without_codes(output: &str) -> String {
+    let mut parts = output.split("\u{1b}[");
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        // Its numbers and marks, then the one character that ends it.
+        match part.find(|c: char| !(' '..='?').contains(&c)) {
+            Some(end) if ('@'..='~').contains(&part[end..].chars().next().unwrap_or(' ')) => text.push_str(&part[end + 1..]),
+            _ => {
+                text.push_str("\u{1b}[");
+                text.push_str(part);
+            }
+        }
+    }
+    text
 }
 
 /// A tool omp runs now (`ActiveTool`), with what it has printed so far (`partial`: its last `partialResult` as text,
@@ -194,7 +213,8 @@ fn saved_shell_run(entry: &Value) -> Option<ShellRun> {
     Some(ShellRun {
         method,
         input: input.unwrap_or_default().to_owned(),
-        output: str_of(message, "output").unwrap_or_default().to_owned(),
+        output: without_codes(str_of(message, "output").unwrap_or_default()),
+        cut_entry: (message.get("outputCut") == Some(&Value::Bool(true))).then(|| str_of(entry, "id").map(str::to_owned)).flatten(),
         exit_code: message.get("exitCode").and_then(Value::as_f64).map(|code| code as i64),
         cancelled: message.get("cancelled") == Some(&Value::Bool(true)),
         truncated: message.get("truncated") == Some(&Value::Bool(true)),
@@ -360,6 +380,7 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
                 truncated: false,
                 exclude_from_context: *exclude_from_context,
                 running: true,
+                cut_entry: None,
             },
         });
     }

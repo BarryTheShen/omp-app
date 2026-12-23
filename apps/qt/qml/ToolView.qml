@@ -32,9 +32,16 @@ ColumnLayout {
     }
     onHasPartialChanged: syncPartial()
     // Open while its result or its arguments came cut (the window brings what its closed line shows): read them whole.
+    readonly property bool cut: open && !!call && !!call.result && call.result.cut === true
+    /** Its parts could not be read whole. */
+    property bool unread: false
     function readWholeIfCut() {
-        if (open && call && call.result && call.result.cut === true && holder && holder.session)
-            holder.session.readWhole(call.id)
+        unread = false
+        if (cut && holder && holder.session) holder.session.readWhole(call.id)
+    }
+    Connections {
+        target: tool.cut && tool.holder ? tool.holder.session : null
+        function onStepUnread(id) { if (id === tool.call.id) tool.unread = true }
     }
     onOpenChanged: readWholeIfCut()
     Component.onCompleted: {
@@ -103,6 +110,17 @@ ColumnLayout {
                     font.italic: true
                     font.pixelSize: Theme.px(11)
                     wrapMode: Text.Wrap
+                }
+                // It came as its closed line shows it: said until the rest is read, and when that could not be.
+                RowLayout {
+                    visible: tool.cut
+                    spacing: 8
+                    Label {
+                        text: tool.unread ? "Could not load this step." : "Reading…"
+                        color: Theme.t3
+                        font.pixelSize: Theme.px(12)
+                    }
+                    AppButton { visible: tool.unread; text: "Try again"; onClicked: tool.readWholeIfCut() }
                 }
                 // By index, not `modelData`: a Repeater turns a JS array's items into Qt values, whose nested arrays
                 // are no longer JS arrays (`Array.isArray` false), and the blocks' scripts would misread them.

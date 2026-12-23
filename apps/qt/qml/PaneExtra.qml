@@ -111,6 +111,7 @@ Item {
             Session {
                 id: own
                 property bool opened: false
+                homePane: pane.paneId
                 Component.onCompleted: own.startPane()
                 // Its chat opens as soon as the server is known: what this computer kept of it shows at once, and the open
                 // itself waits for the link (a start over a slow line showed nothing until it was up).
@@ -127,7 +128,7 @@ Item {
                 // round 19), and a chat opened before the link was up was never kept at all.
                 function keep() {
                     if (!own.opened) return
-                    const wanted = PaneKeep.keptChat(own.chatId, own.transcript)
+                    const wanted = own.fresh ? PaneKeep.keptChat(own.chatId, own.transcript) : own.chatId
                     // New chat asked for while the link was away left the window down as showing the chat before it, and a
                     // click on that one in the list then opened nothing.
                     if (wanted === null || wanted === pane.threadId || (wanted === "" && !own.fresh && own.state !== "connected")) return
@@ -151,6 +152,7 @@ Item {
                 anchors.fill: parent
                 session: own
                 chatFolder: own.chatFolder || pane.chatFolder
+                threadIds: pane.windowSession.threadIds
                 onOpenThread: (id) => pane.openThread(id)
                 onHubWanted: (role) => pane.hubWanted(role)
                 onSetupWanted: (text) => pane.setupWanted(text)

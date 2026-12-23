@@ -214,19 +214,17 @@ Rectangle {
             visible: row.canEdit
             shape: row.bench.kindIcon(row.thread.kind)
             tip: "Kind"
-            onClicked: kindMenu.popup()
-            AppMenu {
+            property var menu: null
+            onClicked: {
+                if (menu === null) menu = kindMenu.createObject(kindButton)
+                menu.popup()
+            }
+            Component {
                 id: kindMenu
-                Repeater {
-                    model: T.SORTED_KINDS
-                    AppMenuItem {
-                        required property string modelData
-                        text: T.kindLabel(modelData)
-                        shape: row.bench.kindIcon(modelData)
-                        checkable: true
-                        checked: row.thread.kind === modelData
-                        onTriggered: if (modelData !== row.thread.kind) row.bench.edit("setKind", { id: row.thread.id, kind: modelData })
-                    }
+                KindMenu {
+                    kind: row.thread.kind
+                    bench: row.bench
+                    onPicked: (kind) => row.bench.edit("setKind", { id: row.thread.id, kind: kind })
                 }
             }
         }

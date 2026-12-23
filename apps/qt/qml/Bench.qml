@@ -29,17 +29,28 @@ Item {
     /** The server has a post: `thread` is its thread, `id` the one it showed under until then. */
     signal posted(string id, string thread, int ms)
 
-    readonly property var list: {
+    /** The place shows: the list is read while it does, and once it shows again. */
+    property bool live: true
+    property var list: null
+    property bool stale: true
+    function readList() {
+        stale = !live
+        if (!live) return
         try {
-            return session.threads === "" ? null : JSON.parse(session.threads)
+            list = session.threads === "" ? null : JSON.parse(session.threads)
         } catch (error) {
-            return null
+            list = null
         }
+    }
+    onLiveChanged: if (stale) readList()
+    Component.onCompleted: readList()
+    Connections {
+        target: bench.session
+        function onThreadsChanged() { bench.readList() }
     }
     readonly property var all: list ? list.threads : []
     /** Every thread's id, for linking ids written in texts (`T.linkThreadIds`). */
-    readonly property string threadIds: T.threadIds(session.threads)
-    readonly property var knownIds: T.knownIds(threadIds)
+    readonly property var knownIds: T.knownIds(session.threadIds)
     readonly property string shownJson: dashboard ? session.dashboardThread : session.thread
     readonly property var shown: {
         try {
@@ -55,6 +66,25 @@ Item {
         } catch (error) {
             return []
         }
+    }
+    /** A plan that waits for you, as its chat shows it over the message box (`ChatView`); null for none. */
+    readonly property var plan: {
+        if (dashboard) return null
+        try {
+            const mode = JSON.parse(chat.plan || "null")
+            return mode !== null && mode.enabled === true && chat.proposal !== "" ? JSON.parse(chat.proposal) : null
+        } catch (error) {
+            return null
+        }
+    }
+    /** How many things stop the chat until you answer. */
+    readonly property int stops: chatAsks.length + (plan === null ? 0 : 1)
+    /** The request answered here, until its card goes: a second click sent the answer twice. */
+    property string answering: ""
+    onChatAsksChanged: answering = ""
+    Connections {
+        target: bench.chat
+        function onChatProblemChanged() { bench.answering = "" }
     }
     /** Opens a thread in this place, or none (""). */
     function show(id) {
@@ -195,10 +225,21 @@ Item {
             Label { text: "The chat waits for you"; color: Theme.warn; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
             AskCard {
                 Layout.fillWidth: true
+                visible: bench.chatAsks.length > 0
                 request: bench.chatAsks.length > 0 ? bench.chatAsks[0] : ({ id: "", method: "", params: {}, title: "" })
                 waiting: Math.max(0, bench.chatAsks.length - 1)
+                busy: bench.answering !== "" && bench.answering === request.id
                 maxHeight: 420
-                onAnswered: (answer) => bench.chat.answer(request.id, JSON.stringify(answer))
+                onAnswered: (answer) => {
+                    bench.answering = request.id
+                    bench.chat.answer(request.id, JSON.stringify(answer))
+                }
+            }
+            Loader {
+                Layout.fillWidth: true
+                active: bench.plan !== null
+                visible: active
+                sourceComponent: PlanProposal { session: bench.chat; proposal: bench.plan }
             }
         }
     }

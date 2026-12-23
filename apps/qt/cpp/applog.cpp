@@ -1,5 +1,6 @@
-// The app's own log (`src/applog.rs`): Qt's message handler, set before anything else runs, writes each message (QML's
-// errors and warnings among them) to the log file, one line each, and hands it on to the handler before it (stderr).
+// The app's own log (`src/applog.rs`): Qt's message handler, set before anything else runs, has each message (QML's errors
+// and warnings among them) written to the log file, one line each, and to stderr. A thread of its own writes them: the
+// window's thread, which says most of them, waited for the disk at each one while other programs kept it busy.
 // At 1 MiB the file starts again, the one before kept as `<file>.1`.
 #include "applog.h"
 
@@ -16,13 +17,86 @@
 #include <QString>
 #include <QtGlobal>
 
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <deque>
+#include <mutex>
+#include <thread>
+
 namespace {
 
 constexpr qint64 LOG_BYTES = 1024 * 1024;
 
 QString logPath;
-QMutex logLock;
-QtMessageHandler before = nullptr;
+
+/** The lines on their way: to the file, and as Qt shows them on stderr. Never taken down, as its thread outlives `main`. */
+struct Lines
+{
+    struct Line
+    {
+        QByteArray kept;
+        QByteArray shown;
+    };
+    std::mutex lock;
+    std::condition_variable more;
+    std::condition_variable none;
+    std::deque<Line> waiting;
+    bool writing = false;
+
+    void give(Line line)
+    {
+        std::lock_guard held(lock);
+        waiting.push_back(std::move(line));
+        more.notify_one();
+    }
+
+    /** Waits until all of them are written, for a second at most. */
+    void settle()
+    {
+        std::unique_lock held(lock);
+        none.wait_for(held, std::chrono::seconds(1), [this] { return waiting.empty() && !writing; });
+    }
+
+    void run()
+    {
+        for (;;) {
+            std::deque<Line> now;
+            {
+                std::unique_lock held(lock);
+                more.wait(held, [this] { return !waiting.empty(); });
+                now.swap(waiting);
+                writing = true;
+            }
+            QFile file(logPath);
+            if (file.size() > LOG_BYTES) {
+                QFile::remove(logPath + QStringLiteral(".1"));
+                QFile::rename(logPath, logPath + QStringLiteral(".1"));
+            }
+            if (file.open(QIODevice::Append | QIODevice::Text)) {
+                for (const Line &line : now)
+                    file.write(line.kept);
+                file.close();
+            }
+            for (const Line &line : now)
+                std::fwrite(line.shown.constData(), 1, static_cast<size_t>(line.shown.size()), stderr);
+            std::fflush(stderr);
+            std::lock_guard held(lock);
+            writing = false;
+            if (waiting.empty())
+                none.notify_all();
+        }
+    }
+};
+Lines &lines()
+{
+    static Lines *const all = [] {
+        auto *made = new Lines;
+        std::thread([made] { made->run(); }).detach();
+        return made;
+    }();
+    return *all;
+}
 
 const char *levelOf(QtMsgType type)
 {
@@ -43,26 +117,18 @@ const char *levelOf(QtMsgType type)
 
 void keep(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
-    {
-        QMutexLocker locked(&logLock);
-        QFile file(logPath);
-        if (file.size() > LOG_BYTES) {
-            QFile::remove(logPath + QStringLiteral(".1"));
-            QFile::rename(logPath, logPath + QStringLiteral(".1"));
-        }
-        if (file.open(QIODevice::Append | QIODevice::Text)) {
-            const QString category = context.category && qstrcmp(context.category, "default") != 0
-                ? QStringLiteral(" [%1]").arg(QString::fromUtf8(context.category))
-                : QString();
-            const QString line = QStringLiteral("%1 %2%3 %4\n")
-                                     .arg(QDateTime::currentDateTime().toString(Qt::ISODateWithMs),
-                                          QString::fromUtf8(levelOf(type)), category,
-                                          QString(message).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
-            file.write(line.toUtf8());
-        }
-    }
-    if (before)
-        before(type, context, message);
+    const QString category = context.category && qstrcmp(context.category, "default") != 0
+        ? QStringLiteral(" [%1]").arg(QString::fromUtf8(context.category))
+        : QString();
+    const QString line = QStringLiteral("%1 %2%3 %4\n")
+                             .arg(QDateTime::currentDateTime().toString(Qt::ISODateWithMs),
+                                  QString::fromUtf8(levelOf(type)), category,
+                                  QString(message).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+    const QString shown = qFormatLogMessage(type, context, message);
+    lines().give({line.toUtf8(), shown.isNull() ? QByteArray() : shown.toLocal8Bit() + '\n'});
+    // Qt ends the app after this one.
+    if (type == QtFatalMsg)
+        lines().settle();
 }
 
 } // namespace
@@ -75,7 +141,7 @@ void install_app_log(rust::Str path)
     sinceStart.start();
     logPath = QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size()));
     QDir().mkpath(QFileInfo(logPath).absolutePath());
-    before = qInstallMessageHandler(keep);
+    qInstallMessageHandler(keep);
 }
 
 // ---- Probes (thread "Desktop app: probes and logs"): what the person did, as lines in the same log ----------------
@@ -101,12 +167,14 @@ void install_app_log(rust::Str path)
 #include <QJsonArray>
 #include <QSet>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <cxxabi.h>
 #include <execinfo.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <thread>
 #include <unistd.h>
@@ -537,16 +605,36 @@ void *askedFrames[MOST_FRAMES];
 std::atomic<int> askedDepth{-1};
 /** A `freeze` line was written for the stall going on now: its `stall` line, once it ends, says so (`told`). */
 std::atomic<bool> freezeTold{false};
+/** Every place of each stall goes to the log (`stalled`), while one is looked for: with OMP_DESKTOP_STALLS=1. */
+const bool tellEach = qEnvironmentVariableIntValue("OMP_DESKTOP_STALLS") == 1;
 /** Whether the app is in use: the window is then watched closely, to see where even a short stall is. */
 std::atomic<bool> inUse{false};
-/** Where the window's thread was in the stall going on now, or in the one that just ended (`takeWhere`). */
+/**
+ * Where the window's thread was in the stall going on now, or in the one that just ended (`takeWhere`): looked at every
+ * 25 ms while it lasts, each place with how often it was seen there.
+ */
 QMutex whereLock;
-QJsonArray stalledAt;
+struct Place
+{
+    QJsonArray frames;
+    int seen = 0;
+};
+QList<Place> stalledAt;
 
-QJsonArray takeWhere()
+QList<Place> takeWhere()
 {
     QMutexLocker locked(&whereLock);
-    return std::exchange(stalledAt, QJsonArray());
+    QList<Place> places = std::exchange(stalledAt, QList<Place>());
+    std::stable_sort(places.begin(), places.end(), [](const Place &a, const Place &b) { return a.seen > b.seen; });
+    return places;
+}
+/** The newest frames of a place, few enough to read. */
+QJsonArray newest(const QJsonArray &frames, int most)
+{
+    QJsonArray some;
+    for (int at = 0; at < frames.size() && at < most; ++at)
+        some.append(frames.at(at));
+    return some;
 }
 
 void answerAsk(int)
@@ -613,24 +701,32 @@ void tellFreeze(qint64 waited, bool again)
 void watchWindow()
 {
     int told = 0;
-    bool looked = false;
+    int looks = 0;
+    qint64 stalled = 0;
     for (;;) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(inUse.load() ? 100 : 250));
+        std::this_thread::sleep_for(std::chrono::milliseconds(looks > 0 && looks < 40 ? 25 : inUse.load() ? 50 : 250));
         const qint64 tick = lastTick.load();
         const qint64 waited = monotonicMs() - tick;
-        if (waited < 180) {
-            looked = false;
+        // The next tick is due 100 ms after the last.
+        if (waited < 130) {
+            looks = 0;
             continue;
         }
-        if (!looked) {
-            looked = true;
-            QJsonArray where = askWhere();
-            while (where.size() > 8)
-                where.removeLast();
+        if (looks < 40) {
+            ++looks;
+            // The frames nearest to what it does; the event loop's own at the far end say nothing.
+            const QJsonArray where = newest(askWhere(), 24);
             // The tick came meanwhile: that was no longer the stall.
-            if (lastTick.load() == tick) {
+            if (lastTick.load() == tick && !where.isEmpty()) {
                 QMutexLocker locked(&whereLock);
-                stalledAt = where;
+                if (std::exchange(stalled, tick) != tick)
+                    stalledAt.clear();
+                const auto same = std::find_if(stalledAt.begin(), stalledAt.end(),
+                                               [&where](const Place &place) { return place.frames == where; });
+                if (same == stalledAt.end())
+                    stalledAt.append({where, 1});
+                else
+                    ++same->seen;
             }
         }
         if (waited < 2000) {
@@ -723,11 +819,17 @@ private:
             if (frozeTold)
                 fields.insert(QStringLiteral("told"), true);
             QJsonObject held{{QStringLiteral("ms"), waited}};
-            if (const QJsonArray where = takeWhere(); !where.isEmpty()) {
+            const QList<Place> places = takeWhere();
+            if (!places.isEmpty()) {
+                const QJsonArray where = newest(places.first().frames, 8);
                 fields.insert(QStringLiteral("where"), where);
                 held.insert(QStringLiteral("where"), where);
             }
             probe("stall", fields);
+            // All the places it was seen in, for finding what takes long (`stall` alone names one).
+            if (tellEach)
+                for (const Place &place : places)
+                    probe("stalled", {{QStringLiteral("seen"), place.seen}, {QStringLiteral("at"), place.frames}});
             moment(waited >= 2000 ? "freeze" : "hitch", held, waited);
         }
     }
@@ -743,15 +845,31 @@ private:
 
 #include <QQmlDebuggingEnabler>
 
-/** The run marker's path for the signal handler, which may only call `unlink` and `raise`. */
+/** The run marker's path for the signal handler, which may only call what is safe there (`unlink`, `write`, `raise`). */
 static char runningPath[4096];
+/** Where the handler puts its signal for the thread that ends the app (`endWhenTold`). */
+static int endPipe[2] = {-1, -1};
 
-/** Ended by the system (logout, shutdown, `kill`): no crash. The marker goes, then the signal ends the app as before. */
+/** Ended by the system (logout, shutdown, `kill`): no crash. The marker goes, then the app ends once its files are written. */
 static void endedBySignal(int signal)
 {
     unlink(runningPath);
+    if (write(endPipe[1], &signal, sizeof signal) == sizeof signal)
+        return;
     ::signal(signal, SIG_DFL);
     raise(signal);
+}
+
+/** Waits for the signal, then for what is still on its way to the disk, and ends the app with that signal. */
+static void endWhenTold(rust::Fn<void()> settleFiles)
+{
+    int signal = SIGTERM;
+    if (read(endPipe[0], &signal, sizeof signal) != sizeof signal)
+        return;
+    settleFiles();
+    lines().settle();
+    ::signal(signal, SIG_DFL);
+    kill(getpid(), signal);
 }
 
 /**
@@ -759,10 +877,12 @@ static void endedBySignal(int signal)
  * beside the log while the app runs, removed when it quits or the system ends it (SIGTERM, SIGHUP); still there at
  * start, a `crash` line says so.
  */
-static void watchForCrash(QGuiApplication *app)
+static void watchForCrash(QGuiApplication *app, rust::Fn<void()> settleFiles)
 {
     const QString marker = QFileInfo(logPath).dir().filePath(QStringLiteral("running"));
     qstrncpy(runningPath, QFile::encodeName(marker).constData(), sizeof runningPath);
+    if (pipe2(endPipe, O_CLOEXEC) == 0)
+        std::thread([settleFiles] { endWhenTold(settleFiles); }).detach();
     ::signal(SIGTERM, endedBySignal);
     ::signal(SIGHUP, endedBySignal);
     if (QFile::exists(marker)) {
@@ -779,8 +899,13 @@ static void watchForCrash(QGuiApplication *app)
     QObject::connect(app, &QCoreApplication::aboutToQuit, app, [marker] { QFile::remove(marker); });
 }
 
+void settle_app_log()
+{
+    lines().settle();
+}
+
 void install_probes(rust::Fn<void(rust::Str)> step, rust::Fn<void(rust::Str, rust::Str, double)> moment,
-                    rust::Fn<void(double)> used)
+                    rust::Fn<void(double)> used, rust::Fn<void()> settleFiles)
 {
     tellStep = step;
     tellMoment = moment;
@@ -788,7 +913,7 @@ void install_probes(rust::Fn<void(rust::Str)> step, rust::Fn<void(rust::Str, rus
     auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
     if (!app)
         return;
-    watchForCrash(app);
+    watchForCrash(app, settleFiles);
     app->installEventFilter(new Probes(app));
     new Stalls(app);
     startWatchdog();

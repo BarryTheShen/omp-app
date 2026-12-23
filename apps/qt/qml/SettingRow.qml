@@ -172,7 +172,12 @@ Item {
     Component {
         id: switchControl
         AppSwitch {
-            checked: row.value === true
+            id: valueSwitch
+            on: row.value === true
+            Connections {
+                target: row
+                function onProblemChanged() { if (row.problem !== "") valueSwitch.follow() }
+            }
             enabled: row.variable === ""
             Accessible.name: row.def.label
             onToggled: row.save(checked)

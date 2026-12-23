@@ -144,9 +144,9 @@ pub struct Transitions {
     pub done: Vec<Running>,
 }
 
-/// The changes from `before` to `after`. The open chat's own outcome comes from its events (`attention.rs`), so it is
-/// left out of `done`: `open` names it.
-pub fn transitions(before: &[Running], after: &[Running], open: Option<&str>) -> Transitions {
+/// The changes from `before` to `after`. The open chat's own outcome comes from its events (`attention.rs`), and the ones
+/// of the chats in the windows beside it are seen as they come, so these are left out of `done`: `open` names them.
+pub fn transitions(before: &[Running], after: &[Running], open: &[String]) -> Transitions {
     let state_in = |list: &[Running], id: &str| list.iter().find(|chat| chat.chat.thread_id == id).map(|chat| chat.state.clone());
     let mut changes = Transitions::default();
     for chat in after {
@@ -160,7 +160,7 @@ pub fn transitions(before: &[Running], after: &[Running], open: Option<&str>) ->
             changes.waiting.push((chat.chat.clone(), false));
         }
         let stopped = matches!(now.as_deref(), None | Some("idle"));
-        if chat.state == "working" && stopped && open != Some(chat.chat.thread_id.as_str()) {
+        if chat.state == "working" && stopped && !open.contains(&chat.chat.thread_id) {
             let latest = after.iter().find(|later| later.chat.thread_id == chat.chat.thread_id);
             changes.done.push(latest.unwrap_or(chat).clone());
         }
@@ -250,13 +250,13 @@ mod tests {
     fn the_running_chats_say_who_waits_and_whose_turn_ended_out_of_view() {
         let before = [running("a", "working"), running("b", "waiting"), running("c", "working"), running("o", "working")];
         let after = [running("a", "idle"), running("d", "waiting"), running("o", "idle")];
-        let changes = transitions(&before, &after, Some("o"));
+        let changes = transitions(&before, &after, &["o".to_owned()]);
         assert_eq!(changes.waiting, vec![(chat("d", "d"), true), (chat("b", "b"), false)]);
         // a went idle, c's process ended; o is the open chat, whose outcome its events tell.
         let done: Vec<&str> = changes.done.iter().map(|chat| chat.chat.thread_id.as_str()).collect();
         assert_eq!(done, ["a", "c"]);
         // Nothing changed: no rows, apart from those still waiting.
-        let same = transitions(&after, &after, None);
+        let same = transitions(&after, &after, &[]);
         assert_eq!(same.waiting, vec![(chat("d", "d"), true)]);
         assert!(same.done.is_empty());
     }

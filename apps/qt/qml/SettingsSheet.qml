@@ -26,8 +26,12 @@ Popup {
     // omp's settings list, read once.
     property var listed: null
     // The page's lines: a tab's head, its sections and rows, or a search's results. Rebuilt only when what shows
-    // changes, so a value written does not rebuild the rows (or move the page).
+    // changes, so a value written does not rebuild the rows (or move the page); the rows that stay keep their items.
     property var lines: []
+    function lineKey(line) {
+        const what = line.def ? line.def.key : line.tab ? line.tab.id || line.tab.label : line.id || line.text || ""
+        return line.kind + " " + what
+    }
     // What the last write came to: its row shows a failure.
     property var said: ({})
 
@@ -77,7 +81,8 @@ Popup {
         }
     }
 
-    function layout() {
+    /** `keep`: the same page with other rows (a setting shows or hides the ones that depend on it) stays where it is. */
+    function layout(keep) {
         if (!filled) return
         if (listed === null) { lines = []; return }
         const out = []
@@ -116,7 +121,7 @@ Popup {
             }
         }
         lines = out
-        page.positionViewAtBeginning()
+        if (keep !== true) page.positionViewAtBeginning()
         // Kept until the App page itself is laid out: the search clears first, then the page comes.
         if (goTo !== "" && needle === "" && tabId === "app") {
             const at = out.findIndex((each) => each.kind === goTo)
@@ -133,7 +138,7 @@ Popup {
     }
     onTabIdChanged: layout()
     onNeedleChanged: layout()
-    onShownKeysChanged: layout()
+    onShownKeysChanged: layout(true)
     onThisFolderChanged: follow()
     onFolderChanged: if (folder === "") thisFolder = false
     onOpened: {
@@ -382,7 +387,8 @@ Popup {
                 // The page's side margins: the list places its rows at its own left, so they come from here.
                 leftMargin: 20
                 rightMargin: 20
-                model: sheet.lines
+                KeyedRows { id: rows; view: page; keyOf: sheet.lineKey; items: sheet.lines }
+                model: rows.model
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: AppScrollBar {}
                 Accessible.role: Accessible.List
@@ -409,7 +415,8 @@ Popup {
                 footer: Item { width: page.width - 40; height: 32 }
                 delegate: Loader {
                             id: line
-                            required property var modelData
+                            required property string json
+                            readonly property var modelData: JSON.parse(json)
                             width: page.width - 40
                             sourceComponent: modelData.kind === "head" ? headLine : modelData.kind === "group" ? groupLine
                                            : modelData.kind === "found" ? foundLine : modelData.kind === "note" ? noteLine

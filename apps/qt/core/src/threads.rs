@@ -117,6 +117,23 @@ pub async fn read_open(connection: &Connection, owner: &str, have: &serde_json::
     connection.call(PORT, "readOpen", serde_json::json!({ "owner": owner, "have": have })).await
 }
 
+/// Every thread's id in the list, for the ids named in texts (`threads.mjs` `knownIds`): sorted, so the string stays the same
+/// while only the threads themselves change. Threads closed long ago, named by id alone in the start list, count too.
+pub fn ids(list: &Value) -> String {
+    let whole = list["threads"].as_array().into_iter().flatten().filter_map(|thread| thread["id"].as_str());
+    let left = list["left"].as_array().into_iter().flatten().filter_map(|group| group["ids"].as_array()).flatten();
+    let mut ids: Vec<&str> = whole.chain(left.filter_map(Value::as_str)).collect();
+    ids.sort_unstable();
+    ids.join(" ")
+}
+
+/// How many open threads wait on the person (`threads.mjs` `waitsOnYou`).
+pub fn waiting(list: &Value) -> i32 {
+    let threads = list["threads"].as_array().into_iter().flatten();
+    let count = threads.filter(|thread| thread["state"] == "open" && thread["unanswered"].as_i64().unwrap_or(0) > 0).count();
+    i32::try_from(count).unwrap_or(i32::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,6 +164,22 @@ mod tests {
         assert_eq!(after_change(Some(&shown), &older), None);
         let seen = json!({ "id": "t", "summary": { "id": "t", "entries": 1, "seenAt": 4 } });
         assert_eq!(after_change(Some(&shown), &seen).unwrap()["summary"]["seenAt"], 4);
+    }
+
+    #[test]
+    fn the_ids_are_every_threads_in_one_order_and_only_open_ones_with_a_question_wait() {
+        let list = |state: &str| json!({
+            "threads": [
+                { "id": "mxb", "state": state, "unanswered": 1 },
+                { "id": "mxa", "state": "closed", "unanswered": 2 },
+                { "id": "mxc", "state": "open", "unanswered": 0 },
+            ],
+            "left": [{ "owner": "a", "ids": ["mxold2", "mxold1"] }, { "owner": "b", "ids": [] }],
+        });
+        assert_eq!(ids(&list("open")), "mxa mxb mxc mxold1 mxold2");
+        assert_eq!(ids(&list("open")), ids(&list("closed")));
+        assert_eq!((waiting(&list("open")), waiting(&list("closed"))), (1, 0));
+        assert_eq!((ids(&Value::Null), waiting(&Value::Null)), (String::new(), 0));
     }
 
     #[test]

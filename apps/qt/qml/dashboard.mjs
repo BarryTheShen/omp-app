@@ -73,8 +73,32 @@ export function dashboardLabel(waiting) {
   return waiting > 0 ? `Dashboard, ${waiting} waiting for you` : "Dashboard";
 }
 
+/** The headings of notices from known sources (`core/src/notices.rs`); others read "Notice from <source>". */
+const NOTICE_HEADINGS = {
+  questions: "Your answers from Questions",
+  "issue-watch": "From the issue watcher",
+  wake: "Scheduled wake-up",
+  "agent-access": "Agent access",
+  thread: "From Workbench",
+  "chat-thread": "From another chat's agent",
+};
+const NOTICE = /^<app-notice source="([a-z][a-z0-9-]{0,31})">\n([^<]*\S[^<]*)\n<\/app-notice>$/;
+
+/**
+ * A task's message as its row says it: `{heading, text, source}`, a notice's heading over its own words (the web's
+ * `taskWords`); of the person's own words only `text`.
+ */
 export function taskWords(task) {
-  return task.text;
+  const notice = NOTICE.exec(task.text);
+  if (notice === null) return { heading: null, text: task.text, source: null };
+  const text = notice[2].replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+  return { heading: NOTICE_HEADINGS[notice[1]] ?? `Notice from ${notice[1]}`, text, source: notice[1] };
+}
+
+/** The message a notice from `source` is sent as (the contracts' `withAppNotice`). */
+export function asNotice(source, text) {
+  const body = text.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<app-notice source="${source}">\n${body}\n</app-notice>`;
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

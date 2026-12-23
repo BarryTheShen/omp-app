@@ -14,8 +14,20 @@ Flow {
     required property var session
     /** The box's text field: markers go in at its caret. */
     required property var box
+    /** What the box is for, as its text is kept (`Boxes`): its pictures are kept there too, and go with it. They stood in
+     *  the next thread's box, and were sent or lost there (Dec 23). */
+    property string keptKey: ""
     /** The box's pictures, in their markers' order: `{name, mimeType, data, bytes, width, height, thumb}`. */
     property var pictures: []
+    onKeptKeyChanged: {
+        problem = ""
+        pictures = Boxes.picturesOf(keptKey)
+    }
+    onPicturesChanged: Boxes.keepPictures(keptKey, pictures)
+    Connections {
+        target: Boxes
+        function onCameBack(from, text, problem) { if (from === pics.keptKey) pics.pictures = Boxes.picturesOf(from) }
+    }
     /** Why a picture was not added, until the next one is. */
     property string problem: ""
     readonly property int heldBytes: pictures.reduce((sum, picture) => sum + picture.bytes, 0)

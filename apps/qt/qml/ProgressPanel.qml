@@ -244,6 +244,7 @@ ScrollView {
                     if (event.modifiers & Qt.ShiftModifier) event.accepted = false
                     else goalDialog.submit()
                 }
+                Keys.onEnterPressed: goalDialog.submit()
                 // Tab goes on to the budget, as the web's textarea does (a goal's objective holds no tab).
                 Keys.onTabPressed: (event) => {
                     budget.forceActiveFocus()

@@ -99,7 +99,7 @@ ColumnLayout {
                     + " a newer omp is tested on its own. When it passes, the app moves to it " + omp.window + ", with every chat paused across the move")
             }
             AppSwitch {
-                checked: omp.updates !== null && omp.updates.enabled
+                on: omp.updates !== null && omp.updates.enabled
                 enabled: !omp.saving
                 Accessible.name: "Automatic omp updates"
                 onToggled: omp.save({ enabled: checked }, "The switch was not saved")

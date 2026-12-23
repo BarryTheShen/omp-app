@@ -26,6 +26,8 @@ pub struct Outgoing {
     /// Stands in for the thread's (or the entry's) id until the server has given it one.
     pub id: String,
     pub send_id: String,
+    /// The server it is for; empty in what an app before this one kept (the server shown then).
+    pub server: String,
     /// When it was sent, ms.
     pub at: u64,
     pub method: String,
@@ -38,6 +40,7 @@ impl Outgoing {
         Some(Outgoing {
             id: text("id")?,
             send_id: text("sendId")?,
+            server: text("server").unwrap_or_default(),
             at: kept["at"].as_u64()?,
             method: text("method")?,
             args: kept["args"].clone(),
@@ -45,7 +48,10 @@ impl Outgoing {
     }
 
     fn json(&self) -> Value {
-        json!({ "id": self.id, "sendId": self.send_id, "at": self.at, "method": self.method, "args": self.args })
+        json!({
+            "id": self.id, "sendId": self.send_id, "server": self.server, "at": self.at, "method": self.method,
+            "args": self.args,
+        })
     }
 
     fn text(&self) -> &str {
@@ -70,7 +76,8 @@ impl Outgoing {
         self.text()
     }
 
-    fn images(&self) -> &[Value] {
+    /// Its pictures, as omp's image blocks.
+    pub fn images(&self) -> &[Value] {
         self.args["images"].as_array().map_or(&[], Vec::as_slice)
     }
 
@@ -132,6 +139,8 @@ pub struct Outbox {
     arrived: HashMap<String, String>,
     /// The last posts with pictures that the server has: their entries come from it, the pictures are here.
     with_pictures: Vec<Outgoing>,
+    /// What waits for another server: kept in the file until the app shows that one.
+    elsewhere: Vec<Outgoing>,
     file: Option<PathBuf>,
 }
 
@@ -144,12 +153,15 @@ fn bytes_of(data: &str) -> usize {
 }
 
 impl Outbox {
-    /// What an earlier run still had on its way, shown again; those too old to go are returned.
-    pub fn resume(file: Option<PathBuf>, now: u64) -> (Outbox, Vec<Outgoing>) {
+    /// What an earlier run, or a window that closed, still had on its way to the server shown (`here`), shown again;
+    /// those too old to go are returned.
+    pub fn resume(file: Option<PathBuf>, here: impl Fn(&str) -> bool, now: u64) -> (Outbox, Vec<Outgoing>) {
         let kept = file.as_deref().map(kept::read).unwrap_or(Value::Null);
         let posts: Vec<Outgoing> = kept.as_array().into_iter().flatten().filter_map(Outgoing::of).collect();
+        let (posts, elsewhere): (Vec<Outgoing>, Vec<Outgoing>) =
+            posts.into_iter().partition(|post| post.server.is_empty() || here(&post.server));
         let (posts, late) = posts.into_iter().partition(|post| now.saturating_sub(post.at) <= KEPT_FOR_MS);
-        let outbox = Outbox { posts, file, ..Outbox::default() };
+        let outbox = Outbox { posts, elsewhere, file, ..Outbox::default() };
         outbox.save();
         (outbox, late)
     }
@@ -159,9 +171,9 @@ impl Outbox {
     }
 
     /// Shows a post from the press on, and keeps it until `done`.
-    pub fn add(&mut self, method: &str, args: Value, send_id: String, now: u64) -> Outgoing {
+    pub fn add(&mut self, server: &str, method: &str, args: Value, send_id: String, now: u64) -> Outgoing {
         let id = format!("{STAND_IN}{}", send_id.trim_start_matches("send-").replace('-', ""));
-        let post = Outgoing { id, send_id, at: now, method: method.to_owned(), args };
+        let post = Outgoing { id, send_id, server: server.to_owned(), at: now, method: method.to_owned(), args };
         self.posts.push(post.clone());
         self.save();
         post
@@ -238,10 +250,11 @@ impl Outbox {
 
     fn save(&self) {
         let Some(file) = &self.file else { return };
-        if self.posts.is_empty() {
-            let _ = std::fs::remove_file(file);
+        let kept: Vec<Value> = self.posts.iter().chain(&self.elsewhere).map(Outgoing::json).collect();
+        if kept.is_empty() {
+            kept::forget(file);
         } else {
-            kept::write(file, &Value::from(self.posts.iter().map(Outgoing::json).collect::<Vec<_>>()));
+            kept::write(file, &Value::from(kept));
         }
     }
 
@@ -304,7 +317,7 @@ pub fn file() -> Option<PathBuf> {
 
 /// Whether anything is kept in `file` (for a test).
 pub fn is_kept(file: &Path) -> bool {
-    file.exists()
+    kept::holds(file)
 }
 
 #[cfg(test)]
@@ -312,6 +325,7 @@ mod tests {
     use super::*;
 
     const HOUR: u64 = 60 * 60_000;
+    const HERE: &str = "https://here.test";
 
     fn open(text: &str) -> Value {
         json!({ "title": text, "text": text, "kind": "new", "to": { "kind": "chat", "threadId": "chat-1" } })
@@ -320,7 +334,7 @@ mod tests {
     #[test]
     fn a_new_thread_shows_from_the_press_on_and_leaves_as_the_servers_comes() {
         let mut outbox = Outbox::default();
-        let post = outbox.add("open", open("Menus are slow"), "send-1a-2b".into(), 10 * HOUR);
+        let post = outbox.add(HERE, "open", open("Menus are slow"), "send-1a-2b".into(), 10 * HOUR);
         assert!(is_stand_in(&post.id));
         let list = json!({ "threads": [{ "id": "t1", "title": "Older", "createdBy": { "kind": "person" }, "createdAt": HOUR }] });
         let shown = outbox.with_threads(&list);
@@ -328,7 +342,7 @@ mod tests {
         assert_eq!(shown["threads"][0]["sending"], true);
         assert_eq!(shown["threads"][1]["id"], "t1");
         // It opens too, and takes a message, both before the server knows the thread.
-        let reply = outbox.add("message", json!({ "id": post.id, "text": "and the list" }), "send-3".into(), 10 * HOUR + 5);
+        let reply = outbox.add(HERE, "message", json!({ "id": post.id, "text": "and the list" }), "send-3".into(), 10 * HOUR + 5);
         let thread = outbox.with_messages(&post.id, None).unwrap();
         assert_eq!(thread["entries"][0]["type"], "created");
         assert_eq!(thread["entries"][1]["text"], "and the list");
@@ -352,7 +366,7 @@ mod tests {
         let mut args = open("Look");
         args["images"] = json!([small]);
         let mut outbox = Outbox::default();
-        let post = outbox.add("open", args, "send-1".into(), HOUR);
+        let post = outbox.add(HERE, "open", args, "send-1".into(), HOUR);
         let shown = outbox.with_messages(&post.id, None).unwrap();
         let name = shown["entries"][0]["images"][0]["name"].as_str().unwrap().to_owned();
         assert_eq!(outbox.picture(&shown, &name), Some(small.clone()));
@@ -364,7 +378,7 @@ mod tests {
         // Two messages with the same words, a picture of another size each.
         for (at, image) in [&small, &large].into_iter().enumerate() {
             let args = json!({ "id": "t1", "text": "[Image #1]", "images": [image] });
-            let sent = outbox.add("message", args, format!("send-m{at}"), HOUR);
+            let sent = outbox.add(HERE, "message", args, format!("send-m{at}"), HOUR);
             outbox.done(&sent.id, None);
         }
         let theirs = |id: &str, bytes: u64| {
@@ -381,7 +395,7 @@ mod tests {
     #[test]
     fn a_thread_of_the_same_words_from_an_hour_ago_hides_nothing() {
         let mut outbox = Outbox::default();
-        outbox.add("open", open("Again"), "send-1".into(), 10 * HOUR);
+        outbox.add(HERE, "open", open("Again"), "send-1".into(), 10 * HOUR);
         let list = json!({ "threads": [{ "id": "t1", "title": "Again", "createdBy": { "kind": "person" }, "createdAt": 9 * HOUR }] });
         assert_eq!(outbox.with_threads(&list)["threads"].as_array().unwrap().len(), 2);
         assert_eq!(outbox.with_threads(&Value::Null)["threads"].as_array().unwrap().len(), 1);
@@ -391,14 +405,20 @@ mod tests {
     fn a_restart_goes_on_with_what_was_on_its_way_and_gives_an_old_one_back() {
         let folder = std::env::temp_dir().join(format!("omp-outbox-{}", std::process::id()));
         let file = folder.join(FILE);
-        let (mut outbox, late) = Outbox::resume(Some(file.clone()), HOUR);
+        let (mut outbox, late) = Outbox::resume(Some(file.clone()), |server| server == HERE, HOUR);
         assert!(late.is_empty());
-        outbox.add("open", open("First"), "send-1".into(), HOUR);
-        outbox.add("message", json!({ "id": "t9", "text": "Second" }), "send-2".into(), 20 * HOUR);
-        let (mut again, late) = Outbox::resume(Some(file.clone()), 30 * HOUR);
+        outbox.add(HERE, "open", open("First"), "send-1".into(), HOUR);
+        outbox.add(HERE, "message", json!({ "id": "t9", "text": "Second" }), "send-2".into(), 20 * HOUR);
+        let (mut again, late) = Outbox::resume(Some(file.clone()), |server| server == HERE, 30 * HOUR);
         assert_eq!(late.iter().map(|post| (post.from_box(), post.words())).collect::<Vec<_>>(), [("compose:chat-1".to_owned(), "First")]);
         assert_eq!(again.posts().len(), 1);
         assert_eq!((again.posts()[0].send_id.as_str(), again.posts()[0].from_box().as_str()), ("send-2", "reply:t9"));
+        // Another server shown sends none of them, and leaves them for theirs.
+        let (mut other, late) = Outbox::resume(Some(file.clone()), |server| server == "https://other.test", 30 * HOUR);
+        assert!(other.posts().is_empty() && late.is_empty());
+        let there = other.add("https://other.test", "open", open("There"), "send-3".into(), 30 * HOUR);
+        other.done(&there.id, None);
+        assert_eq!(Outbox::resume(Some(file.clone()), |server| server == HERE, 30 * HOUR).0.posts().len(), 1);
         let id = again.posts()[0].id.clone();
         again.done(&id, None);
         assert!(!is_kept(&file));

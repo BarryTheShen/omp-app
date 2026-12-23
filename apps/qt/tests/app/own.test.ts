@@ -92,6 +92,12 @@ check("the long chat opens at its end, full of its words", async (app) => {
   const chat = await app.transcript();
   await app.settle();
   expect(filled(await app.see(), chat)).toBeGreaterThan(0.15);
+  // The next older messages follow by themselves, as the view is taller than the newest ones.
+  await until(
+    "the messages above",
+    async () => (await app.all({ text: /^Loading earlier/, in: chat })).length === 0,
+    20_000,
+  );
 });
 
 check(

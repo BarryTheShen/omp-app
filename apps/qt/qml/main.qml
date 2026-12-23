@@ -12,7 +12,6 @@ import "panekeep.mjs" as PaneKeep
 import "triggers.mjs" as Triggers
 import "zoom.mjs" as Zoom
 import "dashboard.mjs" as Dash
-import "threads.mjs" as Threads
 import "panedrop.mjs" as PaneDrop
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
@@ -131,7 +130,7 @@ ApplicationWindow {
         pendingLink = null
         if (link.server !== session.server || !link.chat) return
         const row = root.chats.find((chat) => chat.id === link.chat)
-        session.openChat(link.chat, row && row.sessionFile ? row.sessionFile : "")
+        root.openChat(link.chat, row && row.sessionFile ? row.sessionFile : "")
     }
 
     readonly property bool paired: session.state !== "unpaired" && session.state !== "pairing"
@@ -161,7 +160,7 @@ ApplicationWindow {
         }
         if (next !== null) root.chatNames = next
     }
-    Binding { target: Boxes; property: "session"; value: session }
+    Component.onDestruction: Boxes.windowGone(session)
     onChatsChanged: noteChatNames(root.chats)
     // The older chats a search read are rows of the Chats section only (`older`), not of `chats`.
     function olderChats() {
@@ -235,8 +234,9 @@ ApplicationWindow {
         if (root.chatSession === session && paneArea.firstPane !== null && paneArea.firstPane.dashboard) session.newWorkspace()
         root.chatSession.newChat()
     }
-    /** A chat from the list, the palette or a search: the window that shows it comes to the front (one window shows
-     *  each chat, as the web's `openChat`); otherwise it opens in the window in use. It opened a second copy before. */
+    /** A chat from the list, the palette, a search, the bell, a thread, the dashboard or a link: the window that shows it
+     *  comes to the front (one window shows each chat, as the web's `openChat`); otherwise it opens in the window in use.
+     *  It opened a second copy before. */
     function openChat(id, file) {
         if (session.frontShownChat(id)) return
         // A window beside the first keeps the chat with its file at once: a chat opened by its id alone can fail to open
@@ -340,6 +340,7 @@ ApplicationWindow {
     onWidthChanged: Qt.callLater(applyZoom)
     onHeightChanged: Qt.callLater(applyZoom)
     Component.onCompleted: {
+        Boxes.windowMade(session)
         Qt.callLater(applyZoom)
         session.noteWindowActive(root.active)
     }
@@ -503,7 +504,7 @@ ApplicationWindow {
      */
     property bool dashboardAhead: false
     Timer {
-        interval: 4000
+        interval: 2000
         running: root.paired && session.state === "connected" && !root.dashboardAhead
         onTriggered: {
             root.dashboardAhead = true
@@ -1531,6 +1532,7 @@ ApplicationWindow {
                             ChatListRow {
                                 item: entry.modelData
                                 session: root.chatSession
+                                appSession: root.appSession
                                 // The window's chat under the dashboard is not the one in use (it does not show).
                                 covered: root.chatSession === root.appSession && paneArea.firstPane !== null && paneArea.firstPane.dashboard
                                 shown: root.paneThreads.indexOf(entry.modelData.id) !== -1
@@ -1542,6 +1544,7 @@ ApplicationWindow {
                                     if (drop !== null) root.dropChat(drop, entry.modelData)
                                 }
                                 onAskDelete: (item) => confirm.ask("delete", item)
+                                onActing: root.listSaid = null
                                 onAskStop: (item) => confirm.ask("stop", item)
                                 // Up from the first row goes back to the search.
                                 onStepFocus: (step) => {
@@ -1711,7 +1714,6 @@ ApplicationWindow {
                             objectName: "inbox-button"
                             id: inboxButton
                             appSession: root.appSession
-                            openIn: root.chatSession
                             enabled: root.paired
                         }
                         FootButton {
@@ -1848,36 +1850,37 @@ ApplicationWindow {
                             if (at < 0) paneModel.append(values)
                             else for (const key in values) paneModel.setProperty(at, key, values[key])
                         })
-                        // The window's own chat follows the first pane's; another workspace whose first pane has no chat shows a
-                        // blank window (a new chat asked for in the one before stays there).
-                        let tab = ""
-                        try { tab = (JSON.parse(session.workspaces || "[]").find((each) => each.active) || {}).id || "" } catch (error) { tab = "" }
-                        const otherTab = tab !== paneArea.shownTab
-                        paneArea.shownTab = tab
-                        // Its only window closed: another one, blank, stands in its place.
-                        const otherPane = firstPane !== null && firstPane.id !== paneArea.shownPane
-                        paneArea.shownPane = firstPane === null ? "" : firstPane.id
+                        // The window's own chat follows the first pane's; one that keeps no chat (another workspace's, or a
+                        // blank one in place of the only window closed) shows a blank window.
                         // Under the dashboard the window's chat does not show: it is left as it is (opening a chat there
                         // goes to a workspace of its own, `Session::open_chat`), and a chat the dashboard's pane was left
-                        // holding is not opened hidden under it.
+                        // holding is not opened hidden under it. The layout keeps no chat for a new one nothing was sent
+                        // in: it stays in the pane it was asked for in, and is there again when that pane is (it gave way
+                        // to a blank window, its words with it, at any change of the layout, Dec 23).
                         if (firstPane !== null && !firstPane.dashboard) {
-                            if ((firstPane.threadId || "") !== session.chatId) {
-                                if (firstPane.threadId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
-                                else session.blankChat()
-                            } else if (!firstPane.threadId && (otherTab || otherPane) && session.fresh) session.blankChat()
+                            const own = session.newChatIn
+                            const again = paneArea.newChats[firstPane.id] === true
+                            if (own !== "" && own !== firstPane.id) paneArea.newChats[own] = true
+                            delete paneArea.newChats[firstPane.id]
+                            if (firstPane.threadId) {
+                                if (firstPane.threadId !== session.chatId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
+                            } else if (own !== firstPane.id) {
+                                if (again) session.newChat()
+                                else if (session.chatId !== "" || session.fresh) session.blankChat()
+                            }
                         }
                         sessionsChanged++
                     }
-                    /** The workspace the panes show now, to tell a switch of workspace from a change inside one. */
-                    property string shownTab: ""
-                    /** The first of them, to tell a window closed from a chat changed in it. */
-                    property string shownPane: ""
+                    /** The panes left on a new chat nothing was sent in (`session.newChatIn`): it is there again with them. */
+                    property var newChats: ({})
+                    Binding { target: session; property: "homePane"; value: paneArea.firstPane === null ? "" : paneArea.firstPane.id }
                     ListModel { id: paneModel }
                     ListModel { id: handleModel }
-                    // The first pane keeps the window's chat once it has something in it (`PaneKeep.keptChat`).
+                    // The first pane keeps the window's chat: a new one once it has something in it (`PaneKeep.keptChat`), any
+                    // other from the click on.
                     function keepWindowChat() {
                         if (firstPane === null || firstPane.dashboard) return
-                        const wanted = PaneKeep.keptChat(session.chatId, session.transcript)
+                        const wanted = session.fresh ? PaneKeep.keptChat(session.chatId, session.transcript) : session.chatId
                         if (wanted !== null && wanted !== (firstPane.threadId || "")) session.setPaneChat(firstPane.id, wanted, "")
                     }
                     function syncHandles() {
@@ -1959,7 +1962,11 @@ ApplicationWindow {
                         active: wanted || root.dashboardAhead
                         // Opened before all of it is made: the rest of it at once.
                         asynchronous: !wanted
-                        onWantedChanged: tell()
+                        onWantedChanged: {
+                            // Opened sooner than that, it stays from then on.
+                            if (wanted) root.dashboardAhead = true
+                            tell()
+                        }
                         onLoaded: tell()
                         x: chatView.x
                         y: chatView.y
@@ -2151,7 +2158,7 @@ Rectangle {
                             current: root.chatSession.chatId
                             onOpenChat: (threadId) => {
                                 const row = root.chats.find((chat) => chat.id === threadId)
-                                root.appSession.openChat(threadId, row && row.sessionFile ? row.sessionFile : "")
+                                root.openChat(threadId, row && row.sessionFile ? row.sessionFile : "")
                             }
                         }
                         // The file viewer's place while Files does not show (the viewer is below).
@@ -2452,12 +2459,7 @@ Rectangle {
                 objectName: "dashboard-button"
                 property int questions: 0
                 property int due: 0
-                readonly property int threadsWaiting: {
-                    if (session.threads === "") return 0
-                    const listed = JSON.parse(session.threads)
-                    return (listed.threads || []).filter(Threads.waitsOnYou).length
-                }
-                readonly property int waiting: questions + due + threadsWaiting
+                readonly property int waiting: questions + due + session.threadsWaiting
                 readonly property PortCalls calls: PortCalls {}
                 function readQuestions() {
                     calls.call("A0.questions", "list", {}, (listed) => dashboardButton.questions = Dash.openQuestionsIn(listed), () => {})

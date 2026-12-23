@@ -428,6 +428,7 @@ Popup {
                 Keys.onUpPressed: hubDialog.step(-1)
                 Keys.onDownPressed: hubDialog.step(1)
                 Keys.onReturnPressed: modelsList.forceActiveFocus()
+                Keys.onEnterPressed: modelsList.forceActiveFocus()
                 Keys.onRightPressed: modelsList.forceActiveFocus()
                 Keys.onPressed: (event) => {
                     if (event.modifiers !== Qt.NoModifier) return
@@ -880,6 +881,7 @@ Popup {
                     ScrollBar.vertical: AppScrollBar {}
                     Keys.onLeftPressed: rolesList.forceActiveFocus()
                     Keys.onReturnPressed: if (currentIndex >= 0) hubDialog.assign(hubDialog.models[currentIndex])
+                    Keys.onEnterPressed: if (currentIndex >= 0) hubDialog.assign(hubDialog.models[currentIndex])
                     Keys.onSpacePressed: if (currentIndex >= 0) hubDialog.assign(hubDialog.models[currentIndex])
                     delegate: Rectangle {
                         id: modelRow

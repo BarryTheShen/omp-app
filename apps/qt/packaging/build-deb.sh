@@ -28,7 +28,12 @@ rm -rf "$CARGO_TARGET_DIR"/release/build/omp-desktop-* "$CARGO_TARGET_DIR"/relea
 OMP_DESKTOP_VERSION=$version cargo build --release
 
 root=$(mktemp -d)
+# The functions' names go beside the package, not in it: a halt the app logs by address (`stall`, `freeze`) is named with
+# them (`addr2line -Cfe`, or `nm`).
+mkdir -p /out
+cp "$CARGO_TARGET_DIR/release/omp-desktop" "/out/omp-desktop_${version}.names"
 install -Dm755 "$CARGO_TARGET_DIR/release/omp-desktop" "$root/usr/bin/omp-desktop"
+strip --strip-all "$root/usr/bin/omp-desktop"
 install -Dm644 packaging/omp-desktop.desktop "$root/usr/share/applications/omp-desktop.desktop"
 # The app's icon, as the launcher entry names it (`Icon=omp-desktop`): without it the app grid and the dock show a gear.
 install -Dm644 packaging/icons/omp-desktop.svg "$root/usr/share/icons/hicolor/scalable/apps/omp-desktop.svg"
@@ -52,7 +57,6 @@ Recommends: fcitx5-frontend-qt6, gnome-keyring | kwalletmanager, omp-app
 Description: omp app on Qt Quick
  omp app's desktop client drawn by Qt Quick; Qt's web view runs only a reply's interactive widgets.
 EOF
-mkdir -p /out
 dpkg-deb --root-owner-group --build "$root" "/out/omp-desktop_${version}_amd64.deb" >/dev/null
 ls -la "/out/omp-desktop_${version}_amd64.deb"
 grep '^Depends' "$root/DEBIAN/control"

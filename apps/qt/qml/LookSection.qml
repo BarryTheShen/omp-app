@@ -19,6 +19,12 @@ ColumnLayout {
         session.changeLook(JSON.stringify(Object.assign({}, look, patch)))
     }
     Component.onCompleted: Theme.everyFace = true
+    /** Why the server did not take the last change; the look it keeps shows again. */
+    property string problem: ""
+    Connections {
+        target: session
+        function onLookSaid(problem) { lookSection.problem = problem }
+    }
 
     spacing: 0
     Label {
@@ -29,6 +35,16 @@ ColumnLayout {
         font.pixelSize: Theme.small
         font.weight: Font.Medium
         Accessible.role: Accessible.Heading
+    }
+    Label {
+        Layout.fillWidth: true
+        Layout.bottomMargin: 8
+        visible: lookSection.problem !== ""
+        text: lookSection.problem
+        color: Theme.bad
+        font.pixelSize: Theme.small
+        wrapMode: Text.Wrap
+        Accessible.role: Accessible.AlertMessage
     }
     // Whose look (`LookScopeSwitch`): the switch, then what it covers.
     RowLayout {

@@ -34,11 +34,17 @@ Item {
     /** Undo of the last Delete: the trash id and the path it put back. */
     property string undoTrash: ""
     property string undoPath: ""
-    /** The uploads going now (`{id, name, directory, sent, total}`), and the files still to go, one after another. */
+    /** The uploads going now (`{id, folder, name, path, sent, total}`), and the files still to go, one after another. Each
+     *  keeps its folder: they go on while the panel shows another chat's. */
     property var uploads: []
     property var uploadQueue: []
-    /** The downloads going now (`{id, name, path, kind: "download", sent, total}`: `sent`, the bytes here so far). */
+    /** The downloads going now (`{id, folder, name, path, kind: "download", sent, total}`: `sent`, the bytes here so far). */
     property var downloads: []
+    /** The session the transfers go over, the same until all are done: the panel's own changes with the window in use. */
+    property QtObject transferSession: null
+    onTransferSessionChanged: if (transferSession === null) endTransfers()
+    /** What Undo is putting back: offered again when that fails. */
+    property var restoring: null
     property string uploadInto: ""
     /** The naming dialog's errand: `{kind: "file"|"folder", directory}` or `{kind: "rename", path}`. */
     property var naming: null
@@ -121,6 +127,21 @@ Item {
     }
     onFolderChanged: start()
     onShowIgnoredChanged: start()
+    // Another window is in use: its session follows the folder, and the last one's only its own open file.
+    property QtObject lastSession: null
+    onSessionChanged: {
+        if (lastSession !== null && lastSession !== session) lastSession.followFiles("")
+        lastSession = session
+        watchSoon.restart()
+    }
+    // Over a new link the server watches nothing yet, and what changed meanwhile was not told.
+    function startAgain() {
+        if (!shown || folder === "") return
+        session.followFilesAgain()
+        list("")
+        for (const directory of expanded) list(directory)
+        session.readGit(folder)
+    }
     onShownChanged: {
         if (shown) {
             start()
@@ -155,8 +176,40 @@ Item {
             panel.session.readGit(panel.folder)
         }
     }
+    // Their folder may not be the one shown any more: only what is said and listed depends on that.
+    Connections {
+        target: panel.transferSession
+        function onUploadSent(id, sent, total) {
+            panel.uploads = panel.uploads.map((row) => row.id === id ? Object.assign({}, row, { sent: sent, total: total }) : row)
+        }
+        function onDownloadGot(id, got, total) {
+            panel.downloads = panel.downloads.map((row) => row.id === id ? Object.assign({}, row, { sent: got, total: total }) : row)
+        }
+        function onFilesActed(action, folder, path, detail, code, message) {
+            const its = (row) => row.folder === folder && row.path === path
+            if (action === "download") {
+                const row = panel.downloads.find(its)
+                if (row === undefined) return
+                panel.downloads = panel.downloads.filter((each) => each !== row)
+                if (code === "cancelled") panel.say("Download of " + row.name + " cancelled")
+                else if (code !== "" || message !== "") panel.say("Could not download " + row.name + ": " + message)
+                else panel.say("Saved to " + detail)
+                panel.settleTransfers()
+            } else if (action === "upload") {
+                const row = panel.uploads.find(its)
+                if (row === undefined) return
+                panel.uploads = panel.uploads.filter((each) => each !== row)
+                // A cancelled upload says nothing; the others say why they failed.
+                if (code === "conflict") panel.say(row.name + " appeared there meanwhile: not uploaded.")
+                else if ((code !== "" || message !== "") && code !== "cancelled") panel.say("Could not upload " + row.name + ": " + message)
+                if (folder === panel.folder) panel.list(F.parentOf(path))
+                panel.nextUpload()
+            }
+        }
+    }
     Connections {
         target: panel.session
+        function onStateChanged() { if (panel.session.state === "connected") panel.startAgain() }
         function onFilesListed(folder, path, matching, result, code, message) {
             if (folder !== panel.folder) return
             // Asked again with another name to find since: the newer answer is the one to show.
@@ -186,18 +239,14 @@ Item {
             panel.pending = next
             relistSoon.restart()
         }
-        function onUploadSent(id, sent, total) {
-            panel.uploads = panel.uploads.map((row) => row.id === id ? Object.assign({}, row, { sent: sent, total: total }) : row)
-        }
-        function onDownloadGot(id, got, total) {
-            panel.downloads = panel.downloads.map((row) => row.id === id ? Object.assign({}, row, { sent: got, total: total }) : row)
-        }
-        // How a change asked here ended: the directories it touched are listed again, and a failure says why.
+        // How a change asked here ended: the directories it touched are listed again, and a failure says why. A failure has
+        // words and may have no code (a link lost on the way).
         function onFilesActed(action, folder, path, detail, code, message) {
             if (action !== "restore" && folder !== panel.folder) return
             const name = F.baseName(path)
+            const failed = code !== "" || message !== ""
             if (action === "mkdir" || action === "newfile") {
-                if (code !== "") {
+                if (failed) {
                     panel.say(code === "conflict" ? name + " is already there." : "Could not make " + name + ": " + message)
                     return
                 }
@@ -211,7 +260,7 @@ Item {
                 const next = Object.assign({}, panel.moves)
                 delete next[path]
                 panel.moves = next
-                if (code !== "") {
+                if (failed) {
                     panel.say(code === "conflict" ? F.baseName(to) + " is already there." : "Could not move " + name + ": " + message)
                     return
                 }
@@ -220,7 +269,7 @@ Item {
                 if (panel.open === path) panel.session.openFile(panel.folder, to)
                 panel.selected = to
             } else if (action === "trash") {
-                if (code !== "") {
+                if (failed) {
                     panel.say("Could not delete " + name + ": " + message)
                     return
                 }
@@ -230,27 +279,18 @@ Item {
                 panel.undoTrash = detail
                 panel.undoPath = path
             } else if (action === "restore") {
-                if (code !== "") {
+                const back = panel.restoring
+                panel.restoring = null
+                if (failed) {
                     panel.say("Could not put it back: " + message)
+                    if (back !== null) {
+                        panel.undoTrash = back.trash
+                        panel.undoPath = back.path
+                    }
                     return
                 }
                 panel.list(F.parentOf(detail))
                 panel.say("Put " + F.baseName(detail) + " back")
-            } else if (action === "download") {
-                panel.downloads = panel.downloads.filter((each) => each.path !== path)
-                if (code === "cancelled") panel.say("Download of " + name + " cancelled")
-                else if (code !== "" || message !== "") panel.say("Could not download " + name + ": " + message)
-                else panel.say("Saved to " + detail)
-            } else if (action === "upload") {
-                const row = panel.uploads.filter((each) => each.path === path)[0]
-                panel.uploads = panel.uploads.filter((each) => each.path !== path)
-                // A cancelled upload says nothing; the others say why they failed.
-                if (code !== "" && code !== "cancelled") {
-                    const shown = row === undefined ? name : row.name
-                    panel.say(code === "conflict" ? shown + " appeared there meanwhile: not uploaded." : "Could not upload " + shown + ": " + message)
-                }
-                panel.list(F.parentOf(path))
-                panel.nextUpload()
             }
         }
     }
@@ -270,8 +310,10 @@ Item {
         moves = next
         session.moveFile(folder, from, to)
     }
+    property string downloadFolder: ""
     property string downloadPath: ""
     function download(path) {
+        downloadFolder = folder
         downloadPath = path
         // The dialog opens with the name filled in (`selectedFile`; Qt 6 no longer takes `currentFile` for that).
         saveDialog.selectedFile = session.homeFolder() + "/" + encodeURIComponent(F.baseName(path))
@@ -294,8 +336,20 @@ Item {
     // Files to upload into `directory`, one after another, each asking Skip, Keep both or Replace when its name is
     // there already (as listed now); over 100 MB stays home.
     function upload(paths, directory) {
-        uploadQueue = uploadQueue.concat(paths.map((path) => ({ path: path, directory: directory })))
+        const into = folder
+        uploadQueue = uploadQueue.concat(paths.map((path) => ({ folder: into, path: path, directory: directory })))
         if (uploads.length === 0 && !collisionPopup.opened) nextUpload()
+    }
+    function settleTransfers() {
+        if (uploads.length === 0 && uploadQueue.length === 0 && downloads.length === 0) transferSession = null
+    }
+    // Their window was closed: they went with it, and what is still to go takes the window in use.
+    function endTransfers() {
+        const lost = uploads.concat(downloads).map((row) => row.name)
+        uploads = []
+        downloads = []
+        if (lost.length > 0) say("Stopped with its window: " + lost.join(", "))
+        if (uploadQueue.length > 0) Qt.callLater(nextUpload)
     }
     function nextUpload() {
         while (uploadQueue.length > 0) {
@@ -307,7 +361,8 @@ Item {
                 say(name + " is larger than 100 MB, so it was not uploaded.")
                 continue
             }
-            const taken = F.namesIn(listings, next.directory)
+            // Another chat's folder by now: its names are not known here, and one that is taken is refused, not replaced.
+            const taken = next.folder === folder ? F.namesIn(listings, next.directory) : []
             if (taken.indexOf(name) >= 0) {
                 collisionPopup.ask(next, name, taken)
                 return
@@ -315,11 +370,13 @@ Item {
             startUpload(next, name, false)
             return
         }
+        settleTransfers()
     }
     function startUpload(next, name, overwrite) {
         const path = F.childPath(next.directory, name)
-        const id = session.uploadFile(folder, path, next.path, overwrite)
-        uploads = uploads.concat([{ id: id, name: name, path: path, sent: 0, total: Math.max(0, session.localSize(next.path)) }])
+        if (transferSession === null) transferSession = session
+        const id = transferSession.uploadFile(next.folder, path, next.path, overwrite)
+        uploads = uploads.concat([{ id: id, folder: next.folder, name: name, path: path, sent: 0, total: Math.max(0, session.localSize(next.path)) }])
     }
 
     function toggle(path, to) {
@@ -546,7 +603,7 @@ Item {
                 }
                 PanelButton {
                     text: "Cancel"
-                    onClicked: panel.session.cancelTransfer(modelData.id)
+                    onClicked: panel.transferSession.cancelTransfer(modelData.id)
                 }
             }
         }
@@ -569,6 +626,7 @@ Item {
                 text: "Undo"
                 tip: "Put " + F.baseName(panel.undoPath) + " back"
                 onClicked: {
+                    panel.restoring = { trash: panel.undoTrash, path: panel.undoPath }
                     panel.session.restoreFile(panel.undoTrash)
                     panel.status = ""
                     panel.undoTrash = ""
@@ -700,8 +758,10 @@ Item {
                 }
                 ToolButton {
                     id: moreButton
+                    /** The row's menu, made with its first opening, as a chat row's: a folder's rows come at once. */
+                    property var menu: null
                     // Shown while the pointer is on the row or its menu is open (the web's opacity: it keeps its room).
-                    opacity: rowHover.hovered || rowMenu.visible || activeFocus ? 1 : 0
+                    opacity: rowHover.hovered || (menu !== null && menu.visible) || activeFocus ? 1 : 0
                     implicitWidth: 24
                     implicitHeight: 24
                     focusPolicy: Qt.NoFocus
@@ -710,28 +770,34 @@ Item {
                         Icon { anchors.centerIn: parent; shape: "ellipsis"; size: 14; color: moreButton.hovered ? Theme.t1 : Theme.t3 }
                     }
                     background: Rectangle { radius: Theme.radius(4); color: moreButton.hovered ? Theme.l2 : "transparent" }
-                    onClicked: rowMenu.popup(moreButton, 0, moreButton.height)
+                    onClicked: {
+                        if (menu === null) menu = rowMenuMaker.createObject(rowBox)
+                        menu.popup(moreButton, 0, moreButton.height)
+                    }
                 }
             }
-            AppMenu {
-                id: rowMenu
-                autoWidth: false
-                width: 192
-                readonly property string here: F.directoryOf(rowBox.info)
-                // One list, so the entries keep the web's order (two Repeaters in a Menu put theirs out of order).
-                Repeater {
-                    model: [
-                        { text: "New file", act: () => panel.startNaming({ kind: "file", directory: rowMenu.here }) },
-                        { text: "New folder", act: () => panel.startNaming({ kind: "folder", directory: rowMenu.here }) },
-                        { text: "Rename", act: () => panel.startNaming({ kind: "rename", path: rowBox.info.path }) },
-                        { text: "Delete", act: () => panel.trash(rowBox.info.path) },
-                        { separator: true, text: "", act: () => {} },
-                        { text: "Copy path", act: () => panel.copyText(rowBox.info.path) },
-                        { text: "Mention in chat", off: panel.session.chatId === "", act: () => panel.mention("@" + rowBox.info.path + " ") },
-                    ].concat(rowBox.directory ? [] : [{ text: "Download", act: () => panel.download(rowBox.info.path) }]).concat([
-                        { text: "Upload here", act: () => { panel.uploadInto = rowMenu.here; uploadDialog.open() } },
-                    ])
-                    delegate: FileMenuItem {}
+            Component {
+                id: rowMenuMaker
+                AppMenu {
+                    id: rowMenu
+                    autoWidth: false
+                    width: 192
+                    readonly property string here: F.directoryOf(rowBox.info)
+                    // One list, so the entries keep the web's order (two Repeaters in a Menu put theirs out of order).
+                    Repeater {
+                        model: [
+                            { text: "New file", act: () => panel.startNaming({ kind: "file", directory: rowMenu.here }) },
+                            { text: "New folder", act: () => panel.startNaming({ kind: "folder", directory: rowMenu.here }) },
+                            { text: "Rename", act: () => panel.startNaming({ kind: "rename", path: rowBox.info.path }) },
+                            { text: "Delete", act: () => panel.trash(rowBox.info.path) },
+                            { separator: true, text: "", act: () => {} },
+                            { text: "Copy path", act: () => panel.copyText(rowBox.info.path) },
+                            { text: "Mention in chat", off: panel.session.chatId === "", act: () => panel.mention("@" + rowBox.info.path + " ") },
+                        ].concat(rowBox.directory ? [] : [{ text: "Download", act: () => panel.download(rowBox.info.path) }]).concat([
+                            { text: "Upload here", act: () => { panel.uploadInto = rowMenu.here; uploadDialog.open() } },
+                        ])
+                        delegate: FileMenuItem {}
+                    }
                 }
             }
         }
@@ -861,8 +927,9 @@ Item {
         onAccepted: {
             const local = Attach.copiedPaths(String(selectedFile), "")[0]
             if (local === undefined) return
-            const id = panel.session.downloadFile(panel.folder, panel.downloadPath, local)
-            panel.downloads = panel.downloads.concat([{ id: id, name: F.baseName(panel.downloadPath), path: panel.downloadPath, kind: "download", sent: 0, total: 0 }])
+            if (panel.transferSession === null) panel.transferSession = panel.session
+            const id = panel.transferSession.downloadFile(panel.downloadFolder, panel.downloadPath, local)
+            panel.downloads = panel.downloads.concat([{ id: id, folder: panel.downloadFolder, name: F.baseName(panel.downloadPath), path: panel.downloadPath, kind: "download", sent: 0, total: 0 }])
         }
     }
 

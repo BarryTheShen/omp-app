@@ -19,7 +19,7 @@ Label {
     TapHandler {
         enabled: label.opens
         onTapped: {
-            if (label.link.kind === "chat") label.bench.session.openChat(label.link.threadId, "")
+            if (label.link.kind === "chat") label.Window.window.openChat(label.link.threadId, "")
             else if (label.link.kind === "thread") label.bench.openThread(label.link.id)
             else Qt.openUrlExternally(label.link.url)
         }

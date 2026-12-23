@@ -1,0 +1,182 @@
+import QtQuick
+import QtQuick.Controls
+import QtTest
+
+// `AskCard`: what is picked and typed stays through Esc, a new reading of the same request and the next question, and the
+// keyboard answers it all.
+Item {
+    id: window
+    width: 600
+    height: 900
+
+    property var request: ({ id: "", method: "", params: {}, title: "" })
+    property var sent: []
+
+    TextField { id: box; width: 200 }
+    AskCard {
+        id: card
+        y: 40
+        width: 600
+        maxHeight: 800
+        request: window.request
+        onAnswered: (answer) => window.sent = window.sent.concat([answer])
+    }
+
+    TestCase {
+        name: "AskCard"
+        when: windowShown
+
+        readonly property var colour: ({ id: "a", header: "Colour", question: "Which colour?", options: [{ label: "Red", preview: "a **red** one" }, { label: "Blue" }] })
+        readonly property var sizes: ({ id: "b", header: "Sizes", question: "Which sizes?", multi: true, options: [{ label: "S" }, { label: "M" }] })
+        readonly property var more: ({ id: "c", header: "More", question: "Anything else?", options: [{ label: "No" }, { label: "Yes" }] })
+
+        function ask(id, questions, timeout) {
+            window.request = { id: id, method: "ui.ask", title: "", params: { questions: questions, timeout: timeout } }
+        }
+        function find(name) { return findChild(card, name) }
+        function row(at) { return find("answer " + at) }
+        function button(text) {
+            const look = (item) => {
+                for (const child of item.children) {
+                    if (child.text === text && child.click !== undefined && child.visible) return child
+                    const found = look(child)
+                    if (found) return found
+                }
+                return null
+            }
+            return look(card)
+        }
+
+        function init() {
+            window.request = { id: "", method: "", params: {}, title: "" }
+            window.sent = []
+            wait(0)
+        }
+
+        function test_escInOtherKeepsTheAnswers() {
+            ask("1", [colour, sizes, more])
+            mouseClick(row(1))
+            tryVerify(() => row(0).activeFocus)
+            keyClick(Qt.Key_Space)
+            keyClick(Qt.Key_Return)
+            compare(row(0).label, "No")
+            mouseClick(row("other"))
+            verify(find("typed answer").activeFocus)
+            keyClick(Qt.Key_X)
+            keyClick(Qt.Key_Escape)
+            verify(!find("typed answer").visible)
+            verify(row("other").activeFocus)
+            compare(window.sent.length, 0)
+            keyClick(Qt.Key_N)
+            verify(find("answer note").activeFocus)
+            keyClick(Qt.Key_Escape)
+            compare(window.sent.length, 0)
+            keyClick(Qt.Key_Tab)
+            compare(find("review 0").text, "Blue")
+            compare(find("review 1").text, "S")
+            compare(find("review 2").text, "Unanswered")
+            keyClick(Qt.Key_Escape)
+            compare(window.sent, [{ cancelled: true }])
+        }
+
+        function test_theKeyboardAnswersAll() {
+            ask("1", [colour, sizes])
+            row(0).forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            verify(row(1).activeFocus && row(1).on)
+            keyClick(Qt.Key_N)
+            keyClick(Qt.Key_Y)
+            keyClick(Qt.Key_Return)
+            verify(row(1).activeFocus)
+            keyClick(Qt.Key_Return)
+            compare(row(0).label, "S")
+            keyClick(Qt.Key_Down)
+            verify(row(1).activeFocus && !row(1).on)
+            keyClick(Qt.Key_Space)
+            verify(row(1).on)
+            keyClick(Qt.Key_Backtab)
+            verify(row(1).on)
+            compare(row(1).label, "Blue")
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Tab)
+            compare(find("review 0").text, "Blue · note: y")
+            keyClick(Qt.Key_Enter)
+            compare(window.sent, [{ answers: [{ id: "a", selectedOptions: ["Blue"], note: "y" }, { id: "b", selectedOptions: ["M"] }] }])
+        }
+
+        function test_aLoneQuestionWithoutAnAnswerIsNotSentByEnter() {
+            ask("1", [colour])
+            row("other").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            verify(find("typed answer").activeFocus)
+            keyClick(Qt.Key_Return)
+            compare(window.sent, [])
+        }
+
+        function test_thePreviewFollowsTheHighlight() {
+            ask("1", [colour])
+            compare(find("preview").words, "a **red** one")
+            row(1).forceActiveFocus()
+            verify(!find("preview").visible)
+        }
+
+        // Read again with the same id, it keeps its answers and the keyboard; with another, it starts anew.
+        function test_eachRequestHasItsOwnAnswers() {
+            ask("1", [colour])
+            mouseClick(row(1))
+            ask("1", [colour])
+            verify(row(1).on && row(1).activeFocus)
+            ask("2", [Object.assign({}, more, { options: more.options })])
+            tryCompare(row(1), "label", "Yes")
+            verify(!row(1).on)
+        }
+
+        function test_theCountdownStartsAnewForEachQuestion() {
+            ask("1", [colour], 60000)
+            compare(card.secondsLeft, 60)
+            tryCompare(card, "secondsLeft", 58, 4000)
+            ask("2", [more], 30000)
+            compare(card.secondsLeft, 30)
+            ask("3", [more])
+            compare(card.secondsLeft, -1)
+        }
+
+        // The words being typed in the message box go on there.
+        function test_aTextQuestionLeavesTheKeyboardAlone() {
+            box.forceActiveFocus()
+            window.request = { id: "1", method: "ui.input", title: "Name?", params: { title: "Name?" } }
+            wait(0)
+            verify(box.activeFocus)
+            window.request = { id: "2", method: "ui.editor", title: "Text?", params: { title: "Text?" } }
+            wait(0)
+            verify(box.activeFocus)
+        }
+
+        // The dashboard gives the server's own request, whose title is in its params.
+        function test_theTitleOfARawRequest() {
+            window.request = { id: "1", method: "ui.confirm", params: { title: "Delete it?", message: "" } }
+            compare(card.title, "Delete it?")
+        }
+
+        function test_aFormsCardsAndChecks() {
+            const field = { kind: "text", question: "Workers", type: "number", multiline: false, label: [{ text: "Workers" }], value: "many", placeholder: "", required: true, min: 1, rows: 1 }
+            window.request = { id: "1", method: "ui.form", title: "", params: {
+                sections: [{ title: [], blocks: [{ kind: "field", index: 0 }, { kind: "mermaid", source: "graph TD" }] }],
+                fields: [field],
+                cards: [{ name: "x", question: "Keep it?", blocks: [], yes: "Keep", no: "Drop" }, { name: "y", question: "And this?", blocks: [], yes: "Yes", no: "No" }],
+            } }
+            wait(0)
+            mouseClick(find("card 0 yes"))
+            mouseClick(find("card 1 no"))
+            mouseClick(find("card 1 no"))
+            button("Submit").click()
+            compare(window.sent, [])
+            const number = find("field 0")
+            verify(number.activeFocus)
+            number.selectAll()
+            keyClick(Qt.Key_3)
+            keyClick(Qt.Key_Return)
+            compare(window.sent, [{ fields: [{ text: "3" }], cards: [true, null] }])
+        }
+    }
+}

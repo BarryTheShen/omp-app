@@ -17,8 +17,36 @@ Rectangle {
     property real maxHeight: 420
     signal answered(var answer)
 
-    readonly property string method: request.method
-    readonly property var params: request.params || ({})
+    // The request the card shows, taken once for each id: the same request read again (another one came beside it) leaves
+    // what is picked, typed and focused alone, and the next one starts with none of the last one's answers.
+    property var held: ({ id: "", method: "", params: {}, title: "" })
+    readonly property string requestId: request.id || ""
+    onRequestIdChanged: take()
+    Component.onCompleted: if (held.id !== requestId) take()
+    function take() {
+        held = request
+        secondsLeft = params.timeout ? Math.ceil(params.timeout / 1000) : -1
+        body.active = false
+        body.active = true
+    }
+    readonly property string method: held.method || ""
+    readonly property var params: held.params || ({})
+    /** The title omp gave: on the request as the chat reads it (`asks.rs`), in its params as the server sends it (dashboard). */
+    readonly property string title: held.title || params.title || ""
+    function send(answer) {
+        if (!busy) answered(answer)
+    }
+    // The keys of the questions and the form, from their rows and from the footer's buttons alike.
+    Keys.onPressed: (event) => {
+        if (!hidden && body.item !== null && body.item.key !== undefined) body.item.key(event)
+    }
+    /** Scrolls so far that all of `item` shows (a row or a field the keyboard went to). */
+    function bringIntoView(item) {
+        if (!item || !item.visible) return
+        const top = item.mapToItem(content, 0, 0).y
+        if (top < scroller.contentY) scroller.contentY = top
+        else if (top + item.height > scroller.contentY + scroller.height) scroller.contentY = top + item.height - scroller.height
+    }
     // omp's questions and its form fold to one line until you are ready (their Hide, Alt+H as the web's `askHide`):
     // the request that was hidden, so the next one opens unfolded.
     property string hiddenFor: ""
@@ -34,10 +62,10 @@ Rectangle {
     implicitHeight: hidden ? 44 : Math.min(maxHeight, content.implicitHeight + 28 + (footerBar.used ? footerBar.height + 11 : 0))
     clip: true
     Accessible.role: Accessible.Dialog
-    Accessible.name: method === "ui.ask" ? "Questions from omp" : (request.title || "")
+    Accessible.name: method === "ui.ask" ? "Questions from omp" : title
 
-    // omp's own countdown: it closes the dialog when it runs out.
-    property int secondsLeft: params.timeout ? Math.ceil(params.timeout / 1000) : -1
+    // omp's own countdown: it closes the dialog when it runs out. Set anew for each request (`take`).
+    property int secondsLeft: -1
     Timer {
         running: card.secondsLeft > 0
         interval: 1000
@@ -127,13 +155,14 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 visible: card.method !== "ui.ask" && card.method !== "ui.form"
-                text: card.request.title || ""
+                text: card.title
                 color: Theme.t1
                 font.pixelSize: Theme.body
                 font.weight: Font.Medium
                 wrapMode: Text.Wrap
             }
             Loader {
+                id: body
                 Layout.fillWidth: true
                 sourceComponent: {
                     switch (card.method) {
@@ -174,7 +203,7 @@ Rectangle {
             property bool full: false
             Rectangle {
                 Layout.fillWidth: true
-                visible: card.request.details !== "" || approval.full
+                visible: card.held.details !== "" || approval.full
                 implicitHeight: Math.min(224, details.implicitHeight + 20)
                 radius: Theme.radius(8)
                 color: Theme.codeBg
@@ -191,7 +220,7 @@ Rectangle {
                         readOnly: true
                         selectByMouse: true
                         wrapMode: Text.WrapAnywhere
-                        text: approval.full ? card.request.fullDetails : card.request.details
+                        text: approval.full ? card.held.fullDetails : card.held.details
                         color: Theme.t2
                         font.family: Theme.mono
                         font.pixelSize: Theme.px(12)
@@ -199,7 +228,7 @@ Rectangle {
                 }
             }
             AppButton {
-                visible: card.request.hasMore === true
+                visible: card.held.hasMore === true
                 variant: "link"
                 size: "xs"
                 text: approval.full ? "Show less" : "Show everything omp sent"
@@ -209,7 +238,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 8
                 Repeater {
-                    model: card.request.choices
+                    model: card.held.choices
                     delegate: CardButton {
                         required property var modelData
                         text: modelData.label
@@ -221,7 +250,7 @@ Rectangle {
             }
             Label {
                 Layout.fillWidth: true
-                text: "From the message box: Ctrl Enter " + (card.request.grants > 0 ? "approves once" : "approves")
+                text: "From the message box: Ctrl Enter " + (card.held.grants > 0 ? "approves once" : "approves")
                       + ", Esc denies."
                 color: Theme.t3
                 font.pixelSize: Theme.px(12)
@@ -236,8 +265,10 @@ Rectangle {
         ColumnLayout {
             spacing: 2
             Repeater {
+                id: picks
                 model: card.params.options
                 delegate: Rectangle {
+                    id: pick
                     required property var modelData
                     required property int index
                     readonly property var detail: (card.params.optionDetails || [])[index] || ({})
@@ -245,8 +276,18 @@ Rectangle {
                     implicitHeight: option.implicitHeight + 12
                     radius: Theme.radius(6)
                     color: optionHover.hovered ? Theme.l1 : "transparent"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.accent
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData
+                    // Buttons to the keyboard, as the web's: Tab and the arrows reach them, Space and Enter press them.
+                    activeFocusOnTab: true
+                    onActiveFocusChanged: if (activeFocus) card.bringIntoView(pick)
+                    Keys.onUpPressed: if (index > 0) picks.itemAt(index - 1).forceActiveFocus()
+                    Keys.onDownPressed: if (index < picks.count - 1) picks.itemAt(index + 1).forceActiveFocus()
+                    Keys.onSpacePressed: card.send({ value: modelData })
+                    Keys.onReturnPressed: card.send({ value: modelData })
+                    Keys.onEnterPressed: card.send({ value: modelData })
                     HoverHandler { id: optionHover }
                     TapHandler { enabled: !card.busy; onTapped: card.answered({ value: modelData }) }
                     ColumnLayout {
@@ -329,8 +370,8 @@ Rectangle {
                 placeholderTextColor: Theme.t3
                 font.pixelSize: Theme.px(13)
                 background: Rectangle { implicitHeight: 32; radius: Theme.radius(6); color: Theme.panel; border.color: line.activeFocus ? Theme.accent : Theme.l3 }
-                Component.onCompleted: forceActiveFocus()
-                onAccepted: if (!card.busy) card.answered({ value: text })
+                // Never takes the keyboard by itself: the words being typed in the message box would go to omp.
+                onAccepted: card.send({ value: text })
             }
             RowLayout {
                 spacing: 8
@@ -358,7 +399,6 @@ Rectangle {
                     color: Theme.t1
                     font.pixelSize: Theme.px(13)
                     background: Rectangle { radius: Theme.radius(6); color: Theme.panel; border.color: editor.activeFocus ? Theme.accent : Theme.l3 }
-                    Component.onCompleted: forceActiveFocus()
                 }
             }
             RowLayout {
@@ -375,10 +415,14 @@ Rectangle {
         FocusScope {
             id: ask
             implicitHeight: askColumn.implicitHeight
-            readonly property var questions: card.params.questions || []
+            // This request's for good: put away, it does not turn to the next one's while it goes.
+            property var questions: card.params.questions || []
+            Component.onCompleted: questions = questions
             readonly property int count: questions.length
             property int tab: 0
             property var chosen: questions.map(() => Asks.NOTHING_CHOSEN)
+            /** Each question's answer the keyboard or the mouse was on last: its preview shows. */
+            property var highlight: questions.map((question) => question.recommended ?? 0)
             readonly property var current: tab < count ? questions[tab] : undefined
             readonly property var step: Asks.goOnStep(questions, chosen, tab)
 
@@ -387,11 +431,48 @@ Rectangle {
                 all[index] = change(all[index] || Asks.NOTHING_CHOSEN)
                 chosen = all
             }
-            // A click on a single answer: chosen, and on to the next question or Review; never sent.
-            function clickChoice(label) {
+            function mark(at) {
+                if (highlight[tab] === at) return
+                const all = highlight.slice()
+                all[tab] = at
+                highlight = all
+            }
+            /** Shows a question (its last answer has the keyboard) or Review. */
+            function goTo(next) {
+                tab = next
+                if (next < count) focusRow(highlight[next] ?? 0)
+                else keysHome.forceActiveFocus()
+            }
+            function focusRow(at) {
+                const row = at < options.count ? options.itemAt(at) : otherRow
+                if (row) row.forceActiveFocus()
+            }
+            function focusedRow() {
+                for (let at = 0; at < options.count; at++) if (options.itemAt(at).activeFocus) return at
+                return otherRow.activeFocus ? options.count : -1
+            }
+            // An arrow among the answers: round marks go round and pick, tick boxes only move and stop at the ends.
+            function move(from, by) {
+                const rows = options.count + 1
+                const multi = current.multi === true
+                if (multi && (from + by < 0 || from + by >= rows)) return
+                const next = (from + by + rows) % rows
+                if (next === options.count && !multi) {
+                    openOther()
+                    return
+                }
+                focusRow(next)
+                if (!multi) choose(next)
+            }
+            function choose(at) {
+                const label = current.options[at].label
                 update(tab, (now) => ({ picked: [label], typed: undefined, note: now.note }))
-                if (tab < count - 1) tab += 1
-                else if (count > 1) tab = count
+                mark(at)
+            }
+            // A click on a single answer: chosen, and on to the next question or Review; never sent.
+            function clickChoice(at) {
+                choose(at)
+                if (count > 1) goTo(tab + 1)
             }
             function toggle(label) {
                 update(tab, (now) => ({
@@ -403,13 +484,67 @@ Rectangle {
             function openOther() {
                 const multi = current.multi === true
                 update(tab, (now) => ({ picked: multi ? now.picked : [], typed: now.typed ?? "", note: now.note }))
+                typed.forceActiveFocus()
+            }
+            function closeOther() {
+                update(tab, (now) => ({ picked: now.picked, typed: undefined, note: now.note }))
+                otherRow.forceActiveFocus()
+            }
+            function openNote() {
+                update(tab, (now) => ({ picked: now.picked, typed: now.typed, note: now.note ?? "" }))
+                note.forceActiveFocus()
+            }
+            /** Back from the note to the answers; an empty note goes, and `remove` takes any. */
+            function leaveNote(remove) {
+                if (remove || (chosen[tab].note ?? "").trim() === "")
+                    update(tab, (now) => ({ picked: now.picked, typed: now.typed, note: undefined }))
+                focusRow(highlight[tab] ?? 0)
+            }
+            /** Next, or Submit on the last question and on Review (Enter); a lone question without an answer stays. */
+            function primary() {
+                if (!step.last) goTo(tab + 1)
+                else if (Asks.canSubmitAsk(questions, chosen)) card.send(Asks.askAnswer(questions, chosen))
             }
             function goOn() {
-                if (step.label === "Skip" && step.last) card.answered({ cancelled: true })
-                else if (!step.last) tab += 1
-                else if (Asks.canSubmitAsk(questions, chosen)) card.answered(Asks.askAnswer(questions, chosen))
+                if (step.label === "Skip" && step.last) card.send({ cancelled: true })
+                else primary()
             }
-            Keys.onEscapePressed: card.answered({ cancelled: true })
+            function changeTab(by) {
+                if (count < 2 || tab + by < 0 || tab + by > count) return false
+                goTo(tab + by)
+                return true
+            }
+            // omp's keys, as the web's card has them: Enter chooses and goes on, Tab and Shift+Tab change question, N adds
+            // a note, Esc skips them all. The text boxes keep their own (they take them first).
+            function key(event) {
+                if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                if (event.key === Qt.Key_Escape) {
+                    event.accepted = true
+                    card.send({ cancelled: true })
+                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                    event.accepted = true
+                    if (event.isAutoRepeat) return
+                    const at = focusedRow()
+                    if (at >= 0 && current !== undefined && current.multi !== true) {
+                        if (at < options.count) choose(at)
+                        else if (chosen[tab].typed === undefined) {
+                            openOther()
+                            return
+                        }
+                    }
+                    primary()
+                } else if (event.key === Qt.Key_Tab && tab === count) {
+                    event.accepted = true
+                    goOnButton.forceActiveFocus(Qt.TabFocusReason)
+                } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                    event.accepted = changeTab(event.key === Qt.Key_Tab ? 1 : -1)
+                } else if (event.key === Qt.Key_N && !(event.modifiers & Qt.ShiftModifier) && current !== undefined) {
+                    event.accepted = true
+                    openNote()
+                }
+            }
+            // Has the keyboard while Review shows, which has no row of its own to give it to.
+            Item { id: keysHome }
 
             ColumnLayout {
                 id: askColumn
@@ -433,7 +568,7 @@ Rectangle {
                             Accessible.role: Accessible.PageTab
                             Accessible.name: modelData
                             HoverHandler { id: tabHover }
-                            TapHandler { onTapped: ask.tab = index }
+                            TapHandler { onTapped: ask.goTo(index) }
                             Row {
                                 id: tabRow
                                 anchors.centerIn: parent
@@ -476,29 +611,52 @@ Rectangle {
                         font.pixelSize: Theme.px(12)
                     }
                     Repeater {
+                        id: options
                         model: ask.current ? ask.current.options : []
                         delegate: ChoiceRow {
+                            id: answerRow
                             required property var modelData
                             required property int index
+                            objectName: "answer " + index
                             Layout.fillWidth: true
+                            keyed: true
+                            tabKey: ask.changeTab
                             multi: ask.current.multi === true
                             on: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).picked.includes(modelData.label)
                             label: modelData.label
                             recommended: ask.current.recommended === index
                             description: modelData.description || ""
-                            onPicked: multi ? ask.toggle(modelData.label) : ask.clickChoice(modelData.label)
+                            onStep: (by) => ask.move(index, by)
+                            onHoveredChanged: if (hovered) ask.mark(index)
+                            onActiveFocusChanged: if (activeFocus) {
+                                ask.mark(index)
+                                Qt.callLater(card.bringIntoView, answerRow)
+                            }
+                            onPicked: (byPointer) => {
+                                if (multi) ask.toggle(modelData.label)
+                                else if (byPointer) ask.clickChoice(index)
+                                else ask.choose(index)
+                            }
                         }
                     }
                     ChoiceRow {
+                        id: otherRow
+                        objectName: "answer other"
                         Layout.fillWidth: true
+                        keyed: true
+                        tabKey: ask.changeTab
                         multi: ask.current !== undefined && ask.current.multi === true
                         on: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).typed !== undefined
                         label: "Other…"
                         description: "Type your own answer"
-                        onPicked: on ? ask.update(ask.tab, (now) => ({ picked: now.picked, typed: undefined, note: now.note })) : ask.openOther()
+                        onStep: (by) => ask.move(options.count, by)
+                        onActiveFocusChanged: if (activeFocus) Qt.callLater(card.bringIntoView, otherRow)
+                        // A tick box is taken away again; a round mark stays, and its text has the keyboard.
+                        onPicked: on && multi ? ask.closeOther() : ask.openOther()
                     }
                     TextField {
                         id: typed
+                        objectName: "typed answer"
                         Layout.fillWidth: true
                         Layout.leftMargin: 26
                         visible: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).typed !== undefined
@@ -509,15 +667,53 @@ Rectangle {
                         placeholderTextColor: Theme.t3
                         font.pixelSize: Theme.px(13)
                         background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: typed.activeFocus ? Theme.accent : Theme.l3 }
-                        onVisibleChanged: if (visible) forceActiveFocus()
                         onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: text, note: now.note }))
-                        onAccepted: ask.goOn()
+                        onActiveFocusChanged: if (activeFocus) Qt.callLater(card.bringIntoView, typed)
+                        Keys.onReturnPressed: ask.primary()
+                        Keys.onEnterPressed: ask.primary()
+                        // Closes the box alone: the other questions' answers stay.
+                        Keys.onEscapePressed: ask.closeOther()
+                    }
+                    // The preview of the answer the keyboard or the mouse is on.
+                    Rectangle {
+                        id: preview
+                        objectName: "preview"
+                        readonly property string words: {
+                            const option = ask.current ? ask.current.options[ask.highlight[ask.tab] ?? 0] : undefined
+                            return option && option.preview ? option.preview.trim() : ""
+                        }
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        visible: words !== ""
+                        implicitHeight: Math.min(192, previewText.implicitHeight + 16)
+                        radius: Theme.radius(8)
+                        color: Theme.codeBg
+                        border.color: Theme.l2
+                        clip: true
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: "Preview"
+                        Flickable {
+                            SmoothScroll {}
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            contentHeight: previewText.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            clip: true
+                            ScrollBar.vertical: AppScrollBar { policy: ScrollBar.AsNeeded; width: 6 }
+                            MarkdownText {
+                                id: previewText
+                                width: parent.width
+                                markdown: preview.words
+                                fontSize: Theme.px(12)
+                            }
+                        }
                     }
                     RowLayout {
                         Layout.fillWidth: true
                         visible: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).note !== undefined
                         TextField {
                             id: note
+                            objectName: "answer note"
                             Layout.fillWidth: true
                             placeholderText: "A note the agent gets with your answer"
                             Accessible.name: "Note on your answer"
@@ -526,14 +722,18 @@ Rectangle {
                             placeholderTextColor: Theme.t3
                             font.pixelSize: Theme.px(13)
                             background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: note.activeFocus ? Theme.accent : Theme.l3 }
-                            onVisibleChanged: if (visible) forceActiveFocus()
                             onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: now.typed, note: text }))
+                            onActiveFocusChanged: if (activeFocus) Qt.callLater(card.bringIntoView, note)
+                            // Both go back to the answers; Enter there goes on.
+                            Keys.onReturnPressed: ask.leaveNote(false)
+                            Keys.onEnterPressed: ask.leaveNote(false)
+                            Keys.onEscapePressed: ask.leaveNote(false)
                         }
                         CardButton {
                             shape: "x"
                             variant: "ghost"
                             Accessible.name: "Remove the note"
-                            onClicked: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: now.typed, note: undefined }))
+                            onClicked: ask.leaveNote(true)
                         }
                     }
                 }
@@ -563,20 +763,22 @@ Rectangle {
                             radius: Theme.radius(6)
                             color: reviewHover.hovered ? Theme.l1 : "transparent"
                             HoverHandler { id: reviewHover }
-                            TapHandler { onTapped: ask.tab = index }
+                            TapHandler { onTapped: ask.goTo(index) }
                             RowLayout {
                                 id: reviewRow
                                 anchors.fill: parent
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
-                                Label { text: Asks.questionName(modelData, index); color: Theme.t2; font.pixelSize: Theme.px(13) }
+                                Label { Layout.alignment: Qt.AlignTop; text: Asks.questionName(modelData, index); color: Theme.t2; font.pixelSize: Theme.px(13) }
                                 Label {
+                                    objectName: "review " + index
                                     Layout.fillWidth: true
-                                    text: Asks.answerSummary(ask.chosen[index] || Asks.NOTHING_CHOSEN)
+                                    textFormat: Text.PlainText
+                                    text: Asks.reviewAnswer(ask.chosen[index] || Asks.NOTHING_CHOSEN)
                                     color: Asks.isAnswered(ask.chosen[index]) ? Theme.t1 : Theme.t3
                                     font.pixelSize: Theme.px(13)
                                     horizontalAlignment: Text.AlignRight
-                                    elide: Text.ElideRight
+                                    wrapMode: Text.Wrap
                                 }
                             }
                         }
@@ -614,9 +816,13 @@ Rectangle {
                         visible: ask.current !== undefined
                         text: "Note"
                         variant: "ghost"
-                        onClicked: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: now.typed, note: now.note ?? "" }))
+                        onClicked: ask.openNote()
+                        ToolTip.visible: hovered
+                        ToolTip.delay: Theme.tipDelay
+                        ToolTip.text: "Add a note to your answer  N"
                     }
                     CardButton {
+                        id: goOnButton
                         text: ask.step.label
                         variant: "primary"
                         enabled: !card.busy && !(ask.step.label === "Submit" && !Asks.canSubmitAsk(ask.questions, ask.chosen))
@@ -633,33 +839,74 @@ Rectangle {
         ColumnLayout {
             id: form
             spacing: 10
-            // Esc leaves the form unanswered, as in omp and the web (from any field of it).
-            Keys.onEscapePressed: if (!card.busy) card.answered({ cancelled: true })
-            readonly property var fields: card.params.fields || []
+            // This request's for good: put away, it does not turn to the next one's while it goes.
+            property var sections: card.params.sections || []
+            property var fields: card.params.fields || []
+            property var cards: card.params.cards || []
+            Component.onCompleted: {
+                sections = sections
+                fields = fields
+                cards = cards
+            }
             // Per field: a choice's ticked options and its Other… text, or a text field's text.
-            property var values: fields.map((field) => field.kind === "choice"
-                ? { checked: field.options.map((option, index) => option.checked ? index : -1).filter((index) => index >= 0), other: undefined }
-                : { text: field.value })
+            property var values: Asks.initialValues(fields)
+            /** Each yes/no card's verdict: true its yes side, false its no side, null none yet (skipped). */
+            property var verdicts: cards.map(() => null)
+            /** Per field what omp would refuse, from the last Submit; a field changed since has none until the next. */
+            property var errors: ({})
+            /** The field the keyboard goes to: the first that Submit found wrong. */
+            property int wanted: -1
             function set(index, value) {
                 const all = values.slice()
                 all[index] = value
                 values = all
+                if (errors[index] === undefined) return
+                const left = Object.assign({}, errors)
+                delete left[index]
+                errors = left
             }
-            function filled(index) {
-                const field = fields[index]
-                const value = values[index]
-                if (field.kind === "choice") return value.checked.length > 0 || (value.other ?? "").trim() !== ""
-                return value.text.trim() !== ""
+            function judge(index, side) {
+                const all = verdicts.slice()
+                all[index] = all[index] === side ? null : side
+                verdicts = all
             }
-            readonly property bool ready: fields.every((field, index) => !field.required || filled(index))
-            function answer() {
-                return { fields: values.map((value, index) => fields[index].kind === "choice"
-                    ? (value.other !== undefined ? { checked: value.checked, other: value.other } : { checked: value.checked })
-                    : { text: value.text }) }
+            function submit() {
+                if (card.busy) return
+                errors = Asks.formErrors(fields, values)
+                const wrong = Object.keys(errors).map(Number)
+                wanted = -1
+                if (wrong.length > 0) wanted = Math.min.apply(null, wrong)
+                else card.send(Asks.formAnswer(fields, values, cards, verdicts))
+            }
+            // Enter sends (Shift+Enter starts a new line in a longer box) and Esc leaves the form unanswered, from any field
+            // of it, as in omp and the web.
+            function key(event) {
+                if (event.key === Qt.Key_Escape) {
+                    event.accepted = true
+                    card.send({ cancelled: true })
+                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier)) {
+                    event.accepted = true
+                    if (!event.isAutoRepeat) submit()
+                }
+            }
+
+            // One block of a section or a card, by its kind.
+            Component {
+                id: anyBlock
+                Loader {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    property var block: modelData
+                    sourceComponent: modelData.kind === "field" ? (form.fields[modelData.index].kind === "choice" ? choiceField : textField)
+                                   : modelData.kind === "pre" || modelData.kind === "mermaid" ? preBlock
+                                   : modelData.kind === "image" ? imageBlock
+                                   : modelData.kind === "table" ? tableBlock
+                                   : textBlock
+                }
             }
 
             Repeater {
-                model: card.params.sections || []
+                model: form.sections
                 delegate: ColumnLayout {
                     required property var modelData
                     Layout.fillWidth: true
@@ -674,17 +921,55 @@ Rectangle {
                         font.weight: Font.Medium
                         wrapMode: Text.Wrap
                     }
-                    Repeater {
-                        model: modelData.blocks
-                        delegate: Loader {
-                            required property var modelData
+                    Repeater { model: modelData.blocks; delegate: anyBlock }
+                }
+            }
+            // omp's yes/no cards, all at once: a button for each side; the chosen side pressed again takes it back.
+            Repeater {
+                model: form.cards
+                delegate: Rectangle {
+                    id: deck
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    implicitHeight: deckColumn.implicitHeight + 20
+                    radius: Theme.radius(8)
+                    color: "transparent"
+                    border.color: Theme.l2
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: modelData.question
+                    ColumnLayout {
+                        id: deckColumn
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 10
+                        spacing: 8
+                        Label {
                             Layout.fillWidth: true
-                            property var block: modelData
-                            sourceComponent: modelData.kind === "field" ? (form.fields[modelData.index].kind === "choice" ? choiceField : textField)
-                                           : modelData.kind === "pre" ? preBlock
-                                           : modelData.kind === "image" ? imageBlock
-                                           : modelData.kind === "table" ? tableBlock
-                                           : textBlock
+                            text: deck.modelData.question
+                            textFormat: Text.PlainText
+                            color: Theme.t1
+                            font.pixelSize: Theme.body
+                            font.weight: Font.Medium
+                            wrapMode: Text.Wrap
+                        }
+                        Repeater { model: deck.modelData.blocks; delegate: anyBlock }
+                        Row {
+                            spacing: 8
+                            Repeater {
+                                model: [false, true]
+                                delegate: CardButton {
+                                    required property bool modelData
+                                    objectName: "card " + deck.index + (modelData ? " yes" : " no")
+                                    text: modelData ? deck.modelData.yes : deck.modelData.no
+                                    variant: form.verdicts[deck.index] === modelData ? "primary" : "outline"
+                                    enabled: !card.busy
+                                    Accessible.checkable: true
+                                    Accessible.checked: form.verdicts[deck.index] === modelData
+                                    onClicked: form.judge(deck.index, modelData)
+                                }
+                            }
                         }
                     }
                 }
@@ -725,7 +1010,15 @@ Rectangle {
                     ToolTip.delay: Theme.tipDelay
                     ToolTip.text: "Leave the questions unanswered  Esc"
                 }
-                CardButton { text: "Submit"; variant: "primary"; enabled: !card.busy && form.ready; onClicked: card.answered(form.answer()) }
+                CardButton {
+                    text: "Submit"
+                    variant: "primary"
+                    enabled: !card.busy
+                    onClicked: form.submit()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: Theme.tipDelay
+                    ToolTip.text: "Submit  Enter"
+                }
             }
 
             // Text and lists.
@@ -744,22 +1037,34 @@ Rectangle {
                     wrapMode: Text.Wrap
                 }
             }
+            // Preformatted text; a Mermaid diagram as its source, as omp and the web show one here.
             Component {
                 id: preBlock
-                Rectangle {
+                ColumnLayout {
                     readonly property var block: parent ? parent.block : ({})
-                    implicitHeight: pre.implicitHeight + 16
-                    radius: Theme.radius(6)
-                    color: Theme.codeBg
+                    spacing: 4
                     Label {
-                        id: pre
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        text: block.text
-                        color: Theme.t2
-                        font.family: Theme.mono
+                        visible: block.kind === "mermaid"
+                        text: "Diagram (Mermaid)"
+                        color: Theme.t3
                         font.pixelSize: Theme.px(12)
-                        wrapMode: Text.WrapAnywhere
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: pre.implicitHeight + 16
+                        radius: Theme.radius(6)
+                        color: Theme.codeBg
+                        Label {
+                            id: pre
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            text: (block.kind === "mermaid" ? block.source : block.text) || ""
+                            textFormat: Text.PlainText
+                            color: Theme.t2
+                            font.family: Theme.mono
+                            font.pixelSize: Theme.px(12)
+                            wrapMode: Text.WrapAnywhere
+                        }
                     }
                 }
             }
@@ -775,7 +1080,7 @@ Rectangle {
                         width: Math.min(parent.width, sourceSize.width)
                         fillMode: Image.PreserveAspectFit
                     }
-                    Label { id: alt; visible: block.src === null; text: block.alt; color: Theme.t3; font.pixelSize: Theme.px(12) }
+                    Label { id: alt; visible: block.src === null; text: "Picture not shown" + (block.alt ? ": " + block.alt : ""); color: Theme.t3; font.pixelSize: Theme.px(12) }
                 }
             }
             Component {
@@ -808,6 +1113,12 @@ Rectangle {
                     readonly property int index: block.index
                     readonly property var field: form.fields[index]
                     readonly property var value: form.values[index]
+                    readonly property int wanted: form.wanted
+                    onWantedChanged: if (wanted === index) {
+                        if (field.select) list.forceActiveFocus()
+                        else (options.count > 0 ? options.itemAt(0) : otherRow).forceActiveFocus()
+                        card.bringIntoView(choice)
+                    }
                     spacing: 2
                     // An arrow moves to the next answer that can be picked, round at the ends; for one answer it also
                     // picks it, as a radio group's arrows do on the web (tick boxes only move).
@@ -819,7 +1130,7 @@ Rectangle {
                             const next = rows[((from + by * tried) % rows.length + rows.length) % rows.length]
                             if (!next.enabled) continue
                             next.forceActiveFocus()
-                            if (!field.multi && !next.on) next.picked()
+                            if (!field.multi && !next.on) next.picked(false)
                             return
                         }
                     }
@@ -833,6 +1144,16 @@ Rectangle {
                         wrapMode: Text.Wrap
                     }
                     AppSelect {
+                        id: list
+                        // Its own Enter picks in its open menu and does nothing else.
+                        Keys.onReturnPressed: (event) => {
+                            event.accepted = !popup.visible
+                            if (event.accepted) form.submit()
+                        }
+                        Keys.onEnterPressed: (event) => {
+                            event.accepted = !popup.visible
+                            if (event.accepted) form.submit()
+                        }
                         Layout.fillWidth: true
                         visible: field.select
                         model: field.options.map((option) => card.plain(option.label)).concat(field.other ? ["Other…"] : [])
@@ -856,7 +1177,7 @@ Rectangle {
                             onPicked: {
                                 const now = form.values[fieldIndex]
                                 const checked = field.multi
-                                    ? (now.checked.includes(index) ? now.checked.filter((at) => at !== index) : now.checked.concat([index]))
+                                    ? (now.checked.includes(index) ? now.checked.filter((at) => at !== index) : now.checked.concat([index]).sort((a, b) => a - b))
                                     : [index]
                                 form.set(fieldIndex, { checked: checked, other: field.multi ? now.other : undefined })
                             }
@@ -888,15 +1209,22 @@ Rectangle {
                         background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: otherText.activeFocus ? Theme.accent : Theme.l3 }
                         onTextEdited: form.set(index, { checked: value.checked, other: text })
                     }
+                    FieldProblem { text: form.errors[index] || "" }
                 }
             }
             // A one-line box or a box of several lines.
             Component {
                 id: textField
                 ColumnLayout {
+                    id: textColumn
                     readonly property var block: parent ? parent.block : ({})
                     readonly property int index: block.index
                     readonly property var field: form.fields[index]
+                    readonly property int wanted: form.wanted
+                    onWantedChanged: if (wanted === index) {
+                        (field.multiline ? lines : oneLine).forceActiveFocus()
+                        card.bringIntoView(textColumn)
+                    }
                     spacing: 4
                     Label {
                         Layout.fillWidth: true
@@ -909,6 +1237,7 @@ Rectangle {
                     }
                     TextField {
                         id: oneLine
+                        objectName: "field " + index
                         Layout.fillWidth: true
                         visible: !field.multiline
                         placeholderText: field.placeholder
@@ -934,8 +1263,10 @@ Rectangle {
                         placeholderTextColor: Theme.t3
                         font.pixelSize: Theme.px(13)
                         background: Rectangle { radius: Theme.radius(6); color: Theme.panel; border.color: lines.activeFocus ? Theme.accent : Theme.l3 }
-                        onTextChanged: if (visible) form.set(index, { text: text })
+                        onTextChanged: if (visible && form.values[index].text !== text) form.set(index, { text: text })
+                        Keys.onPressed: (event) => form.key(event)
                     }
+                    FieldProblem { text: form.errors[index] || "" }
                 }
             }
         }
@@ -970,7 +1301,11 @@ Rectangle {
         /** Takes the keyboard as the web's radio and checkbox inputs do (omp's form): Tab reaches it, Space picks it, the
          *  arrows ask to move to the next answer (`step`). omp's questions keep their own keys (their highlight). */
         property bool keyed: false
-        signal picked()
+        /** What Tab (1) and Shift+Tab (-1) do here instead of leaving the row; false from it lets them leave. */
+        property var tabKey: null
+        readonly property alias hovered: rowHover.hovered
+        /** By a click, or by a key, which only picks. */
+        signal picked(bool byPointer)
         signal step(int by)
         implicitHeight: rowColumn.implicitHeight + 10
         radius: Theme.radius(6)
@@ -980,7 +1315,9 @@ Rectangle {
         opacity: enabled ? 1 : 0.5
         activeFocusOnTab: keyed && enabled
         Keys.enabled: keyed
-        Keys.onSpacePressed: row.picked()
+        Keys.onTabPressed: (event) => event.accepted = row.tabKey !== null && row.tabKey(1)
+        Keys.onBacktabPressed: (event) => event.accepted = row.tabKey !== null && row.tabKey(-1)
+        Keys.onSpacePressed: row.picked(false)
         Keys.onUpPressed: row.step(-1)
         Keys.onLeftPressed: row.step(-1)
         Keys.onDownPressed: row.step(1)
@@ -993,7 +1330,7 @@ Rectangle {
             enabled: row.enabled
             onTapped: {
                 if (row.keyed) row.forceActiveFocus()
-                row.picked()
+                row.picked(true)
             }
         }
         RowLayout {
@@ -1009,12 +1346,24 @@ Rectangle {
         }
     }
 
+    // What a form's field needs, under it.
+    component FieldProblem: Label {
+        Layout.fillWidth: true
+        visible: text !== ""
+        color: Theme.bad
+        font.pixelSize: Theme.px(12)
+        wrapMode: Text.Wrap
+    }
+
     // The card's buttons: the default, a secondary one, an outlined one (Deny), or a quiet one.
     component CardButton: Button {
         id: button
         property string variant: "secondary"
         /** An icon before the text, or alone (`Icon.qml`). */
         property string shape: ""
+        // Enter presses the button it is on, as Space does, and not the card's own.
+        Keys.onReturnPressed: button.click()
+        Keys.onEnterPressed: button.click()
         implicitHeight: 28
         leftPadding: 12
         rightPadding: 12

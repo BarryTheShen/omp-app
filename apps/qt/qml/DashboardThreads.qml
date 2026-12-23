@@ -24,7 +24,7 @@ Item {
     /** The page has room for the list and the thread side by side: 896 px of it, the web's `@4xl`. */
     property bool wide: false
     readonly property bool shownPicked: picked !== "" && shared.all.some((thread) => thread.id === picked)
-    readonly property string reading: shownPicked ? picked : wide ? firstThread : ""
+    readonly property string reading: !visible ? "" : shownPicked ? picked : wide ? firstThread : ""
 
     /** Shows a thread, asked from elsewhere on the page (a briefing's link) or in a thread's text. */
     function pick(id) { picked = id }
@@ -32,6 +32,7 @@ Item {
     Bench {
         id: shared
         session: every.session
+        live: every.visible
         dashboard: true
         folder: every.folder
         onOpenThread: (id) => every.pick(id)
@@ -41,9 +42,12 @@ Item {
     }
     onQueryChanged: shared.search(query.words)
     onReadingChanged: shared.show(reading)
-    // Every chat's threads, closed ones too: the app's start list holds only open and recent closed ones.
+    // Every chat's threads, closed ones too: the app's start list holds only open and recent closed ones. Once the page
+    // shows: it may be made ahead of that (`main.qml`).
+    function shows() { if (visible && session) session.needAllThreads() }
+    onVisibleChanged: shows()
     Component.onCompleted: {
-        session.needAllThreads()
+        shows()
         shared.show(reading)
     }
     Component.onDestruction: if (session) session.showThread(true, "")
@@ -171,7 +175,7 @@ Item {
                             variant: "ghost"
                             words: Theme.t3
                             text: "Open chat"
-                            onClicked: every.session.openChat(line.modelData.owner, "")
+                            onClicked: every.Window.window.openChat(line.modelData.owner, "")
                         }
                     }
                 }

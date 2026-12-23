@@ -422,13 +422,8 @@ describe("thread ids in texts (as the iPhone's linkThreadIds and the web's Markd
     );
   });
 
-  test("the known ids are Workbench's list; a thread link reads as its title", () => {
-    const listed = (state: string) =>
-      qt.threadIds(JSON.stringify({ threads: [{ id: "mxb", state }, { id: "mxa" }] }));
-    expect(qt.knownIds(listed("open"))).toEqual({ mxa: true, mxb: true });
-    // The same string while only the threads themselves change: nothing that names one is read again.
-    expect(listed("closed")).toBe(listed("open"));
-    expect(qt.threadIds("")).toBe("");
+  test("the known ids are the session's string of them; a thread link reads as its title", () => {
+    expect(qt.knownIds("mxa mxb")).toEqual({ mxa: true, mxb: true });
     expect(qt.knownIds("")).toBeNull();
     expect(qt.linkText({ kind: "thread", id: "mx7y5amsdbdvu2", title: "Gap check" })).toBe(
       "Gap check",
@@ -436,7 +431,7 @@ describe("thread ids in texts (as the iPhone's linkThreadIds and the web's Markd
     expect(qt.linkText({ kind: "thread", id: "mx7y5amsdbdvu2" })).toBe("Open the thread");
   });
 
-  test("threads closed long ago, named by id alone in the start list, are known and counted on their chat's Closed tab", () => {
+  test("threads closed long ago, named by id alone in the start list, are counted on their chat's Closed tab", () => {
     const list = {
       threads: [{ id: "mx7y5amsdbdvu2", owner: "a", state: "open" }],
       left: [
@@ -444,12 +439,6 @@ describe("thread ids in texts (as the iPhone's linkThreadIds and the web's Markd
         { owner: "b", ids: ["mxoldthree003"] },
       ],
     };
-    expect(qt.knownIds(qt.threadIds(JSON.stringify(list)))).toEqual({
-      mx7y5amsdbdvu2: true,
-      mxoldone0001: true,
-      mxoldtwo0002: true,
-      mxoldthree003: true,
-    });
     expect(qt.tabName("Closed", list.threads, qt.leftOf(list, "a"))).toBe("Closed 2");
     expect(qt.tabName("Open", list.threads, qt.leftOf(list, "a"))).toBe("Open 1");
     expect(qt.leftOf(list)).toBe(3);

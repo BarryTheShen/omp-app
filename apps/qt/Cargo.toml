@@ -23,4 +23,5 @@ cxx-qt-build = "0.10"
 [profile.release]
 lto = "thin"
 codegen-units = 4
-strip = true
+# The package's binary is stripped as it is packed (`packaging/build-deb.sh`), which keeps the names beside it.
+strip = false

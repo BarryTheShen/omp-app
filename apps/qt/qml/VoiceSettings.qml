@@ -73,7 +73,7 @@ ColumnLayout {
                 drafts = answer.settings.servers.map((server) => ({ id: server.id, serverName: server.name, url: server.url, api: server.api, model: server.model, hasKey: server.hasKey, key: "", removeKey: false }))
             said = ""
             failed = false
-        }, (failure) => { said = failure; failed = true })
+        }, (failure) => { said = failure; failed = true; voiceSwitch.follow() })
     }
     function editServer(index, field, value) {
         const next = drafts.slice()
@@ -183,8 +183,9 @@ ColumnLayout {
             }
         }
         AppSwitch {
+            id: voiceSwitch
             Accessible.name: "Voice input"
-            checked: voice.settings !== null && voice.settings.enabled
+            on: voice.settings !== null && voice.settings.enabled
             enabled: voice.settings !== null && (voice.settings.enabled || voice.drafts.length > 0)
             onToggled: voice.save({ enabled: checked })
         }

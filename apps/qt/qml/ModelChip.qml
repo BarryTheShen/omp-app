@@ -190,6 +190,7 @@ ToolButton {
                 Keys.onDownPressed: chip.cursorRow = Math.min(chip.pickable.length - 1, chip.cursorRow + 1)
                 Keys.onUpPressed: chip.cursorRow = Math.max(0, chip.cursorRow - 1)
                 Keys.onReturnPressed: chip.pick(chip.cursorItem)
+                Keys.onEnterPressed: chip.pick(chip.cursorItem)
                 Keys.onEscapePressed: popup.close()
                 // The menu keeps its Alt+H while a model is under the keys: the window's Alt+H (omp's questions) waits.
                 Keys.onShortcutOverride: (event) => {

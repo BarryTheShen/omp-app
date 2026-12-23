@@ -35,8 +35,8 @@ Rectangle {
      * Ctrl+K as its own (delete to the end of the line) before the window's shortcut sees it.
      */
     signal paletteWanted()
-    /** Every thread's id, for linking ids written in replies (`T.linkThreadIds`). */
-    readonly property string threadIds: T.threadIds(session.threads)
+    /** Every thread's id, for linking ids written in replies (`T.linkThreadIds`), from the session that follows them. */
+    property string threadIds: session.threadIds
     readonly property var knownIds: T.knownIds(threadIds)
     /** The open chat's folder, which its file links open in (the window knows it from the chat list). */
     property string chatFolder: ""
@@ -258,10 +258,19 @@ Rectangle {
     // (`session.queue`: `{message, queue, notice, pictures, going}` each).
     readonly property var queuedRows: session && session.queue !== "" ? JSON.parse(session.queue) : []
     /** Takes a waiting message back into the box; one still on its way as soon as omp has it. */
-    function takeQueued(row) { session.takeQueued(row.message, row.queue, box.text) }
+    function takeQueued(row) { session.takeQueued(row.message, row.queue) }
     // What the box itself says went wrong (a file too large), over the chat's problem.
     property string boxProblem: ""
-    readonly property string boxSays: boxProblem !== "" ? boxProblem : waitingToSend ? waitingWords : ""
+    /** Why the last read of older messages failed; it stands at the top of them, not over the box. */
+    property string olderProblem: ""
+    /** What went wrong, on a line of its own over the box until the next letter typed. */
+    readonly property string problem: boxProblem !== "" ? boxProblem
+        : session.chatState === "open" && session.chatProblem !== olderProblem ? session.chatProblem : ""
+    /** Messages come back into the box: what was said of them stands. */
+    property bool givingBack: false
+    /** A message just went: its button is not Stop yet, so a second click or Enter does not stop the reply asked for. */
+    readonly property bool justSent: justSentFor.running
+    Timer { id: justSentFor; interval: 800 }
     // A `/btw` question on its way, as the box held it when sent: once omp took it, only that leaves the box.
     property string btwSent: ""
     Connections {
@@ -270,6 +279,8 @@ Rectangle {
             if (!fromBox) return
             const sent = view.btwSent
             view.btwSent = ""
+            // Another chat opened since: its box holds none of it.
+            if (sent === "") return
             if (problem !== "") {
                 view.boxProblem = "Not asked: " + problem
                 return
@@ -423,6 +434,7 @@ Rectangle {
         }
         if (view.paused && run === null) view.heldMessages = view.heldMessages.concat([box.text])
         box.text = ""
+        justSentFor.restart()
         transcript.follow = true
     }
 
@@ -693,6 +705,7 @@ Rectangle {
         function onChatProblemChanged() {
             view.answering = ""
             view.editing = false
+            if (view.session.chatProblem.indexOf("Older messages:") === 0) view.olderProblem = view.session.chatProblem
         }
         // The box is a chat's own: it empties when another chat opens, then takes that chat's kept text, unless something
         // was typed first; a text another window saved, sent or cleared comes in while the box still shows the old one.
@@ -701,6 +714,10 @@ Rectangle {
             addSecret.close()
             view.setBox("")
             pointers.links = ({})
+            // What was asked in the chat left is not awaited here.
+            view.editing = false
+            view.btwSent = ""
+            view.olderProblem = ""
         }
         function onDraftLoaded(text) {
             if (box.text === "") view.setBox(text)
@@ -708,15 +725,16 @@ Rectangle {
         function onDraftFollowed(before, next) {
             if (pointers.expanded(box.text) === before) view.setBox(next)
         }
-        // A message that could not be sent (the link went down): its text is back in the box, after what was typed since.
-        function onNotSent(messages) { onRestored(messages, box.text) }
+        function onLoadingOlderChanged() { if (!view.session.loadingOlder) aboveSoon.restart() }
         function onCopyReady(text) { view.copyText(text) }
-        // Stop gave back the messages still queued, an Edit its message, or ✎ (Alt+Up) a queued one: their text is in
-        // the box again, and their pictures and files are its attachments again (each message's markers follow where its
-        // pictures land).
-        function onRestored(messages, current) {
+        // Stop gave back the messages still queued, an Edit its message, ✎ (Alt+Up) a queued one, or one could not be
+        // sent: their text is in the box again, and their pictures and files are its attachments again (each message's
+        // markers follow where its pictures land). They join what the box holds as they come: over a slow link that is
+        // seconds after the press, and what was typed meanwhile was gone (Dec 23).
+        function onRestored(messages) {
             view.editing = false
             const given = JSON.parse(messages)
+            if (given.length === 0) return
             const texts = []
             const files = []
             for (const message of given) {
@@ -726,9 +744,11 @@ Rectangle {
                 for (const file of part.files) files.push(file)
             }
             if (files.length > 0) view.session.holdFiles(JSON.stringify(files))
-            const text = view.session.restoredText(JSON.stringify(texts), current)
+            const text = view.session.restoredText(JSON.stringify(texts), box.text)
             const shown = pointers.learn({ text: text, caret: text.length })
+            view.givingBack = true
             box.text = shown.text
+            view.givingBack = false
             box.cursorPosition = shown.caret
             box.forceActiveFocus()
         }
@@ -750,6 +770,7 @@ Rectangle {
     }
     function askOlder() {
         olderComing = true
+        olderProblem = ""
         session.loadOlder()
     }
     function drawRows() {
@@ -757,7 +778,10 @@ Rectangle {
         drawnChat = session.chatId
         if (!session.loadingOlder) olderComing = false
         sync(session.transcript)
+        aboveSoon.start()
     }
+    // Once a window of older messages is drawn: whether the next one is wanted at once (`askAbove`).
+    Timer { id: aboveSoon; interval: 200; onTriggered: transcript.askAbove() }
     Connections {
         target: Motion
         function onScrollingChanged() { if (!Motion.scrolling && view.heldSince !== 0) view.drawRows() }
@@ -823,9 +847,13 @@ Rectangle {
                 view.placeBar()
                 if (!follow && !rewrapping)
                     readAt = view.onScreen()
-                if (contentY - originY < 400 && count > 0 && view.session.hasOlder && !view.session.loadingOlder)
-                    view.askOlder()
+                if (nearTop) view.askOlder()
             }
+            readonly property bool nearTop: contentY - originY < 400 && count > 0 && view.session.hasOlder && !view.session.loadingOlder
+            /** The next older messages again, when the last ones left the view near its top: a run of calls folds into the
+             *  row it joins and nothing moved, so "Loading earlier messages…" stood there for good (Dec 23). Not after
+             *  a read that failed: that one is the reader's to try again. */
+            function askAbove() { if (nearTop && view.olderProblem === "") view.askOlder() }
             onWidthChanged: {
                 if (follow || (readAt === null && !rewrapping))
                     return
@@ -931,7 +959,7 @@ Rectangle {
                     // each vsync even while this band is out of view above the rows (a long chat kept its older
                     // entries unread and drew 500 frames a second at idle on a software renderer, Dec 20).
                     BusyIndicator {
-                        visible: view.session.hasOlder || edge.opening
+                        visible: (view.session.hasOlder || edge.opening) && view.olderProblem === ""
                         // An open that waits for a link has nothing under way.
                         running: visible && (view.session.loadingOlder || (edge.opening && view.session.state === "connected"))
                         Layout.preferredWidth: 14
@@ -943,10 +971,16 @@ Rectangle {
                         waiting: view.session.loadingOlder && transcript.contentY - transcript.originY < 44
                     }
                     Label {
-                        text: view.session.hasOlder || edge.opening ? "Loading earlier messages…"
+                        text: view.olderProblem !== "" ? "Couldn't load earlier messages."
+                            : view.session.hasOlder || edge.opening ? "Loading earlier messages…"
                             : Inchat.beginningLine(view.firstBegan, view.beginning)
                         color: Theme.t3
                         font.pixelSize: Theme.px(12)
+                    }
+                    AppButton {
+                        visible: view.olderProblem !== ""
+                        text: "Try again"
+                        onClicked: view.askOlder()
                     }
                 }
             }
@@ -1316,6 +1350,21 @@ Rectangle {
                 details: view.chatDetails
                 onAgentsWanted: view.panelWanted("agents")
             }
+            // What went wrong has a line of its own, as wide as the box and wrapping (the web's): one cut off beside the
+            // box's tools could not be read.
+            Label {
+                objectName: "chat-problem"
+                Layout.fillWidth: true
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+                Layout.bottomMargin: 2
+                visible: view.problem !== ""
+                text: view.problem
+                textFormat: Text.PlainText
+                color: Theme.bad
+                font.pixelSize: Theme.px(12)
+                wrapMode: Text.Wrap
+            }
             ExtensionWidgets {
                 Layout.fillWidth: true
                 widgets: view.extensionWidgets
@@ -1323,7 +1372,7 @@ Rectangle {
             }
 
             // The message box as the web app's on a computer: the text, and under it a row with the chat's model and
-            // thinking level, what went wrong (its status), and Send at its end.
+            // thinking level, what a message waits for, and Send at its end.
             Rectangle {
                 // The tours' "message-box": the whole box, as the web's form carries `data-tour="message-box"`.
                 objectName: "message-box"
@@ -1483,6 +1532,10 @@ Rectangle {
                             // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
                             onTextChanged: {
                                 if (!view.settingDraft) view.session.draftChanged(pointers.expanded(text))
+                                if (!view.settingDraft && !view.givingBack && view.problem !== "") {
+                                    view.boxProblem = ""
+                                    view.session.chatProblem = ""
+                                }
                                 // Typing leaves the history where it is.
                                 if (!view.browsingSets) view.browsing = null
                             }
@@ -1559,7 +1612,9 @@ Rectangle {
                                     event.accepted = false
                                 }
                             }
-                            Keys.onReturnPressed: (event) => {
+                            Keys.onReturnPressed: (event) => entered(event)
+                            Keys.onEnterPressed: (event) => entered(event)
+                            function entered(event) {
                                 // Enter in the empty box of a paused chat goes on, as in omp.
                                 if (view.paused && box.text.trim() === "" && !view.holding && !boxMenu.open) {
                                     view.session.resumeChat()
@@ -1590,7 +1645,8 @@ Rectangle {
                                     box.insert(box.cursorPosition, "\n")
                                     return
                                 }
-                                sendButton.clicked()
+                                // In the empty box it does nothing: Stop is the button's own.
+                                if (!sendButton.stops) sendButton.clicked()
                             }
                             // Esc puts the menu away, else it denies the tool omp asks about. It never stops omp's
                             // reply: a stray Esc stopped chats; the Stop button does that.
@@ -1696,17 +1752,11 @@ Rectangle {
                         Label {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignRight
-                            visible: view.session.chatState === "open" || view.boxSays !== ""
-                            text: view.boxSays !== "" ? view.boxSays : view.session.chatProblem
-                            color: view.waitingToSend ? Theme.t3 : Theme.bad
+                            text: view.waitingToSend ? view.waitingWords : ""
+                            color: Theme.t3
                             font.pixelSize: Theme.px(12)
                             elide: Text.ElideRight
-                            ToolTip.visible: problemHover.hovered && truncated
-                            ToolTip.delay: Theme.tipDelay
-                            ToolTip.text: text
-                            HoverHandler { id: problemHover }
                         }
-                        Item { Layout.fillWidth: true; visible: view.session.chatState !== "open" && view.boxSays === "" }
 
                         // Queue for later, as the web box's clock beside the mic (`QueueLater.tsx`, #14): once words
                         // alone are typed in a chat that is open, the message becomes a task for this chat, sent as
@@ -1780,6 +1830,7 @@ Rectangle {
                                         if (event.modifiers & Qt.ShiftModifier) return
                                         laterPopup.queue()
                                     }
+                                    Keys.onEnterPressed: laterPopup.queue()
                                     Label { text: "Queue this message for later"; color: Theme.t1; font.pixelSize: Theme.px(13); font.weight: Font.Medium }
                                     ButtonGroup { id: laterGroup }
                                     AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "When this chat is free"; checked: laterPopup.when === "free"; onClicked: laterPopup.when = "free" }
@@ -1845,7 +1896,7 @@ Rectangle {
                         Button {
                             id: sendButton
                             objectName: "send-button"
-                            readonly property bool stops: view.session.working && box.text.trim() === "" && !view.holding
+                            readonly property bool stops: view.session.working && box.text.trim() === "" && !view.holding && !view.justSent
                             // The web's 28 px icon button (`icon-sm`): Send filled in the accent, half faded while there
                             // is nothing to send; Stop a secondary button with a filled square; Queue (omp works, words
                             // typed) an outline button with the accent's arrow.
@@ -1863,7 +1914,7 @@ Rectangle {
                             onClicked: {
                                 if (!enabled) return
                                 if (stops) {
-                                    if (!stopping) view.session.stop(box.text)
+                                    if (!stopping) view.session.stop()
                                     return
                                 }
                                 view.sendMessage()
@@ -1980,7 +2031,7 @@ Rectangle {
                     label: "Edit this message"
                     onClicked: {
                         view.editing = true
-                        view.session.edit(r.row.entryId, box.text)
+                        view.session.edit(r.row.entryId)
                     }
                 }
             }
@@ -2411,17 +2462,33 @@ Rectangle {
                         font.pixelSize: Theme.px(12)
                     }
                 }
-                Label {
+                // All of it, scrolled past 288 px (the web's `max-h-72`): its end, where a failing test says why, was
+                // cut off at 30 lines.
+                Flickable {
+                    id: shellOutput
                     Layout.fillWidth: true
-                    // Its trailing newline drew an empty line above the ending (the web's `trimEnd`).
-                    visible: text !== ""
-                    text: (r.row.output || "").replace(/\s+$/, "")
-                    color: Theme.t2
-                    font.family: Theme.mono
-                    font.pixelSize: Theme.px(12)
-                    wrapMode: Text.WrapAnywhere
-                    maximumLineCount: 30
-                    elide: Text.ElideRight
+                    visible: shellText.text !== ""
+                    implicitHeight: Math.min(288, shellText.implicitHeight)
+                    contentHeight: shellText.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentHeight > height
+                    clip: true
+                    SmoothScroll {}
+                    ScrollBar.vertical: AppScrollBar { policy: shellOutput.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                    TextEdit {
+                        id: shellText
+                        width: shellOutput.width
+                        // Its trailing newline drew an empty line above the ending (the web's `trimEnd`).
+                        text: (r.row.output || "").replace(/\s+$/, "")
+                        textFormat: TextEdit.PlainText
+                        readOnly: true
+                        selectByMouse: true
+                        color: Theme.t2
+                        selectionColor: Theme.accentFill
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(12)
+                        wrapMode: TextEdit.WrapAnywhere
+                    }
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -2436,6 +2503,14 @@ Rectangle {
                         color: parent.failed ? Theme.bad : Theme.t3
                         font.family: Theme.mono
                         font.pixelSize: Theme.px(12)
+                    }
+                    // The chat's windows bring a long output cut to its head and tail.
+                    WholeEntry { id: shellWhole; cut: r.row.cutEntry ?? ""; session: view.session }
+                    AppButton {
+                        visible: (r.row.cutEntry ?? "") !== ""
+                        text: shellWhole.unread ? "Could not read it: try again" : shellWhole.reading ? "Reading…" : "Show all output"
+                        enabled: !shellWhole.reading || shellWhole.unread
+                        onClicked: shellWhole.reading ? shellWhole.read() : shellWhole.open = true
                     }
                     Item { Layout.fillWidth: true }
                     // omp can stop a running `!` command; a `$` run has no stop in omp's host.

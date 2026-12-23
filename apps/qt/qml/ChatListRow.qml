@@ -12,11 +12,15 @@ Rectangle {
     objectName: row.item.mark === "paused" ? "paused" : ""
     required property var item
     property var session
+    /** The app's session: it changes the list, and says what came of it (a second window's told nobody). */
+    required property var appSession
     /** A window of this workspace shows the chat: a small dot after its title (the web's `open`). */
     property bool shown: false
     /** Delete and a running chat's Stop ask first: the window holds the dialogs. */
     signal askDelete(var item)
     signal askStop(var item)
+    /** Something is asked of the list now: what was said of the last one goes. */
+    signal acting()
     /** Opening the chat: the window decides where (`openChat` in `main.qml`: the window showing it comes to the front). */
     signal openWanted(string id, string sessionFile)
 
@@ -68,22 +72,23 @@ Rectangle {
     onItemChanged: if (pending !== "" && item.title === pending) pending = ""
     // Refused, or no server to ask: the old name is back (the list says why).
     Connections {
-        target: row.session
+        target: row.appSession
         enabled: row.pending !== ""
         function onListSaid(text, problem) { if (problem) row.pending = "" }
     }
 
     function act(action) {
-        if (action === "pin") session.setPinned(item.id, !item.pinned)
+        row.acting()
+        if (action === "pin") appSession.setPinned(item.id, !item.pinned)
         else if (action === "rename") {
             field.text = item.title
             renaming = true
             field.forceActiveFocus()
             field.selectAll()
         } else if (action === "stop") {
-            if (item.stop === "now") session.stopRunning(item.id)
+            if (item.stop === "now") appSession.stopRunning(item.id)
             else row.askStop(item)
-        } else if (action === "todo") session.addTodo(item.id, item.title)
+        } else if (action === "todo") appSession.addTodo(item.id, item.title)
         else if (action === "delete") row.askDelete(item)
     }
 
@@ -94,7 +99,8 @@ Rectangle {
         const typed = field.text.trim()
         if (save && typed !== "" && typed !== item.title) {
             pending = typed
-            session.renameChat(item.id, typed)
+            row.acting()
+            appSession.renameChat(item.id, typed)
         }
     }
 

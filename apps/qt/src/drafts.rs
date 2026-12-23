@@ -11,7 +11,9 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use omp_core::client::{CallError, Connection};
-use omp_core::drafts::{retry_after, DraftState, Home, Kept, LocalDrafts, Write, PORT, RETRIES, SERVER_DELAY};
+use omp_core::drafts::{
+    new_chat_key, retry_after, DraftState, Home, Kept, LocalDrafts, Write, NEW_CHAT_KEY, PORT, RETRIES, SERVER_DELAY,
+};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -31,6 +33,21 @@ enum DraftCommand {
 /// A box's draft task.
 pub(super) struct DraftHandle {
     commands: mpsc::UnboundedSender<DraftCommand>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// The window closes: each of its boxes writes what waits. Resolves once they have.
+pub(super) fn leave_all(shared: &Shared) -> impl std::future::Future<Output = ()> + Send + 'static {
+    let mut left: Vec<DraftHandle> = shared.draft.lock().unwrap().take().into_iter().collect();
+    left.extend(shared.boxes.lock().unwrap().drain().map(|(_, draft)| draft));
+    for draft in &left {
+        let _ = draft.commands.send(DraftCommand::Close);
+    }
+    async move {
+        for draft in left {
+            let _ = draft.task.await;
+        }
+    }
 }
 
 /// Whose box the task's texts go to: the chat's, while it is still that chat's (`draft_generation`), or one of
@@ -50,6 +67,17 @@ impl Holder {
                 let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.box_loaded(QString::from(key.as_str()), QString::from(text.as_str())));
             }
         }
+    }
+
+    /// What came back for the chat while no window showed it (`GivenBack::wait`) goes into its box, after its own text.
+    fn given_back(&self, qt: &Qt, shared: &Arc<Shared>, origin: &str) {
+        let Holder::Chat(mine) = *self else { return };
+        let origin = origin.to_owned();
+        tell_chat(qt, shared, mine, move |session| {
+            if let Some(back) = super::back_for_box(&origin, &session.chat_id().to_string()) {
+                session.restored(QString::from(back.as_str()));
+            }
+        });
     }
 
     /// The box takes `next` while it still holds `before`.
@@ -188,11 +216,24 @@ fn settle(state: &mut DraftState, local: Option<&LocalDrafts>, write: Write, wro
     }
 }
 
-/// Keeps `text` here under each key the draft has.
-fn keep_here(local: Option<&LocalDrafts>, state: &DraftState, text: &str, unsent: bool) {
+/// What an app before this one kept for every window's new chat goes to the first new chat since.
+fn take_old_new_chat(local: &LocalDrafts, key: &str) {
+    if key == NEW_CHAT_KEY || !key.starts_with(NEW_CHAT_KEY) || local.get(key).is_some() {
+        return;
+    }
+    let Some(old) = local.get(NEW_CHAT_KEY) else { return };
+    local.remove(NEW_CHAT_KEY);
+    if !old.text.is_empty() {
+        local.set(key, old);
+    }
+}
+
+/// Keeps the server's `text` here under each key the draft has, over `before`: what is typed is kept by the window
+/// itself, at once (`draft_changed`), and nothing older goes over it.
+fn follow_here(local: Option<&LocalDrafts>, state: &DraftState, before: &str, text: &str) {
     if let Some(local) = local {
         for key in state.keys() {
-            local.set(key, Kept { text: text.to_owned(), unsent });
+            local.follow(key, before, Kept { text: text.to_owned(), unsent: false });
         }
     }
 }
@@ -208,6 +249,9 @@ async fn run(
     let local = LocalDrafts::for_server(&origin);
     let local = local.as_ref();
     let mut linked = shared.linked.subscribe();
+    if let Some(local) = local {
+        take_old_new_chat(local, state.load_key());
+    }
     let kept_here = local.and_then(|local| local.get(state.load_key()));
     // This computer's copy at once: over a slow link the server's answer takes seconds, in which the box looked empty,
     // and what was typed in it wrote over the kept text.
@@ -215,6 +259,7 @@ async fn run(
     if !early.is_empty() {
         holder.loaded(&qt, &shared, early.clone());
     }
+    holder.given_back(&qt, &shared, &origin);
     let mut kept_here = Some(kept_here);
     // The server's copy on its way: the first read, then one after each new link.
     let mut reading: Option<Pin<Box<dyn std::future::Future<Output = Option<Value>> + Send>>> =
@@ -238,23 +283,15 @@ async fn run(
                 Some(DraftCommand::Change(text)) => {
                     typed = true;
                     state.change(&text);
-                    keep_here(local, &state, &text, true);
-                    if let (Some(key), Some(local)) = (state.leave_new_chat(), local) {
-                        local.remove(key);
-                    }
+                    state.leave_new_chat();
                     failures = 0;
                     due = Some(Instant::now() + SERVER_DELAY);
                 }
                 Some(DraftCommand::KeepFor(thread_id)) => {
-                    if let Some(kept) = state.keep_for(&thread_id) {
-                        if let Some(local) = local {
-                            local.set(&thread_id, kept);
-                        }
+                    if state.keep_for(&thread_id) {
                         due = Some(Instant::now() + SERVER_DELAY);
                     }
-                    if let (Some(key), Some(local)) = (state.leave_new_chat(), local) {
-                        local.remove(key);
-                    }
+                    state.leave_new_chat();
                     follow(&shared, &origin, &state, &mut followed);
                 }
                 Some(DraftCommand::Close) | None => {
@@ -275,7 +312,7 @@ async fn run(
                     let found = state.loaded(mine, theirs.as_ref());
                     if !typed {
                         if found.keep {
-                            keep_here(local, &state, &found.text, false);
+                            follow_here(local, &state, &early, &found.text);
                         }
                         if early.is_empty() {
                             holder.loaded(&qt, &shared, found.text);
@@ -290,7 +327,7 @@ async fn run(
                     // Read again over a new link: what changed there meanwhile was told to no one here.
                     let changed = json!({ "scope": home.scope(), "draft": theirs["draft"] });
                     if let Some((before, next)) = state.theirs(&changed) {
-                        keep_here(local, &state, &next, false);
+                        follow_here(local, &state, &before, &next);
                         holder.followed(&qt, &shared, before, next);
                     }
                 }
@@ -301,7 +338,7 @@ async fn run(
                         told = Some(changed["draft"]["revision"].as_str().map(str::to_owned));
                     }
                     if let Some((before, next)) = state.theirs(&changed) {
-                        keep_here(local, &state, &next, false);
+                        follow_here(local, &state, &before, &next);
                         holder.followed(&qt, &shared, before, next);
                     }
                 }
@@ -355,8 +392,8 @@ async fn run(
 
 fn start(qt: Qt, shared: Arc<Shared>, holder: Holder, origin: String, state: DraftState) -> DraftHandle {
     let (commands, receiver) = mpsc::unbounded_channel();
-    runtime().spawn(run(qt, shared, holder, origin, state, receiver));
-    DraftHandle { commands }
+    let task = runtime().spawn(run(qt, shared, holder, origin, state, receiver));
+    DraftHandle { commands, task }
 }
 
 /// The Workbench texts an older version kept in a file of their own, once a run: each goes on as this server's draft.
@@ -382,10 +419,12 @@ impl qobject::Session {
         if let Some(old) = shared.draft.lock().unwrap().take() {
             let _ = old.commands.send(DraftCommand::Close);
         }
-        let state = match thread_id {
-            Some(thread_id) => DraftState::new(Home::Chat(thread_id.to_owned())),
-            None => DraftState::for_new_chat(),
+        let new_chat = thread_id.is_none().then(|| new_chat_key(&self.home_pane().to_string()));
+        let state = match (thread_id, &new_chat) {
+            (Some(thread_id), _) => DraftState::new(Home::Chat(thread_id.to_owned())),
+            (None, key) => DraftState::for_new_chat(key.clone().unwrap_or_default()),
         };
+        *shared.new_chat_draft.lock().unwrap() = new_chat;
         let mine = shared.draft_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let draft = start(self.qt_thread(), Arc::clone(&shared), Holder::Chat(mine), self.server().to_string(), state);
         *shared.draft.lock().unwrap() = Some(draft);
@@ -393,9 +432,33 @@ impl qobject::Session {
 
     /// The new chat has its id now: its text is kept under it too.
     pub(super) fn keep_draft_for(&self, thread_id: &str) {
+        self.keep_new_chat_text(thread_id, None);
         if let Some(draft) = self.rust().shared.draft.lock().unwrap().as_ref() {
             let _ = draft.commands.send(DraftCommand::KeepFor(thread_id.to_owned()));
         }
+    }
+
+    /// A new chat has an id, and its box holds `text` (none: what it held). Its text stays under the new chat's key too,
+    /// for a start before anything was sent in it, until the box is emptied: what is typed from there is this chat's alone,
+    /// and the next new chat finds nothing of it.
+    fn keep_new_chat_text(&self, thread_id: &str, text: Option<&str>) {
+        let mut new_chat = self.rust().shared.new_chat_draft.lock().unwrap();
+        let (Some(key), Some(local)) = (new_chat.clone(), LocalDrafts::for_server(&self.server().to_string())) else { return };
+        let kept = text.map(|text| Kept { text: text.to_owned(), unsent: true }).or_else(|| local.get(&key));
+        let Some(kept) = kept else { return };
+        if kept.text.is_empty() {
+            local.remove(&key);
+            *new_chat = None;
+        } else {
+            local.set(&key, kept.clone());
+        }
+        local.set(thread_id, kept);
+    }
+
+    /// What the message box is kept under: its chat's id, or the new chat of this pane.
+    pub(super) fn box_key(&self) -> String {
+        let chat = self.chat_id().to_string();
+        if chat.is_empty() { new_chat_key(&self.home_pane().to_string()) } else { chat }
     }
 
     pub fn draft_changed(mut self: Pin<&mut Self>, text: &QString) {
@@ -405,11 +468,14 @@ impl qobject::Session {
         }
         if let Some(draft) = self.rust().shared.draft.lock().unwrap().as_ref() {
             let text = text.to_string();
-            // In memory at once: the chat left and opened again finds it, whatever its last task has written by then.
+            // At once: the chat left and opened again finds it, whatever its last task has come to by then. (That task kept
+            // it, a step behind the typing: the next new chat opened with part of the last one's words, Dec 23.)
             if let Some(local) = LocalDrafts::for_server(&self.server().to_string()) {
-                let chat = self.chat_id().to_string();
-                let key = if chat.is_empty() { omp_core::drafts::NEW_CHAT_KEY.to_owned() } else { chat };
-                local.note(&key, Kept { text: text.clone(), unsent: true });
+                local.set(&self.box_key(), Kept { text: text.clone(), unsent: true });
+            }
+            let chat = self.chat_id().to_string();
+            if !chat.is_empty() {
+                self.keep_new_chat_text(&chat, Some(&text));
             }
             let _ = draft.commands.send(DraftCommand::Change(text));
         }
@@ -440,7 +506,7 @@ impl qobject::Session {
         let text = text.to_string();
         let origin = self.server().to_string();
         if let Some(local) = LocalDrafts::for_server(&origin) {
-            local.note(&Home::Work(key.clone()).local_key(), Kept { text: text.clone(), unsent: true });
+            local.set(&Home::Work(key.clone()).local_key(), Kept { text: text.clone(), unsent: true });
         }
         let shared = Arc::clone(&self.rust().shared);
         if let Some(draft) = shared.boxes.lock().unwrap().get(&key) {

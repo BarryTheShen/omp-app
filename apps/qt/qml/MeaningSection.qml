@@ -87,7 +87,7 @@ ColumnLayout {
                 }
             }
             AppSwitch {
-                checked: meaning.settings !== undefined && meaning.settings.enabled
+                on: meaning.settings !== undefined && meaning.settings.enabled
                 enabled: meaning.settings !== undefined && !meaning.saving
                          && (meaning.settings.enabled || (meaning.settings.address !== "" && meaning.settings.model !== ""))
                 Accessible.name: "Search chats by meaning"

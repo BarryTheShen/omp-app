@@ -148,6 +148,7 @@ fn folded_sections_are_kept_in_a_file() {
     assert_eq!(toggle_folded(&path, "Chats"), vec!["Pinned".to_owned(), "Chats".to_owned()]);
     assert_eq!(toggle_folded(&path, "Pinned"), vec!["Chats".to_owned()]);
     assert_eq!(read_folded(&path), vec!["Chats".to_owned()]);
+    omp_core::kept::settle();
     std::fs::write(&path, "{not a list").unwrap();
     assert!(read_folded(&path).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();

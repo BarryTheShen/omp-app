@@ -84,6 +84,14 @@ Rectangle {
     property string sent: ""
     /** The file shown last, so a reload of the same file keeps the editor's state. */
     property string loadedPlace: ""
+    /** The file in the editor (`{folder, path, name}`), until another one or none takes its place. */
+    property var held: null
+    /** The file whose unsaved edits were put away as another one opened over them. */
+    property string putAway: ""
+    /** The file to come is being read. One that shows without that is another window's, read long ago. */
+    property bool read: false
+    /** The download under way: its folder and path. */
+    property string downloading: ""
     /** A reload after a change on disk says "Updated" once read. */
     property bool updatedOnLoad: false
     /** What is kept on this computer: the text last kept, and whether anything may be kept. */
@@ -179,14 +187,26 @@ Rectangle {
     // the bindings made from it (`ready`, `textual`, `place`) are not up to date yet while this runs.
     onFileChanged: {
         const shown = file
-        // Closed, or opened anew (read from the start, not reloaded in place): the next file shown starts fresh.
-        if (shown === null || shown.state === "reading") loadedPlace = ""
+        const at = shown === null ? "" : shown.folder + "\u0000" + shown.path
+        // Closed, or opened anew (read from the start, not reloaded in place): the next file shown starts fresh. The edits
+        // typed since the last keep are kept now, whatever opened over them (the tree, a link, another window's file).
+        if (shown === null || shown.state === "reading" || at !== loadedPlace) {
+            if (held !== null && mine !== baseText) {
+                if (mine !== keptText && session !== null) session.keepUnsaved(held.folder, held.path, mine, baseHash)
+                if (shown !== null && at !== loadedPlace) putAway = held.name
+            }
+            held = null
+            loadedPlace = ""
+        }
+        if (shown !== null && shown.state === "reading") read = true
         if (shown === null || shown.state !== "shown") return
-        const at = shown.folder + "\u0000" + shown.path
+        const stale = !read && at !== loadedPlace && shown.editable === true
+        read = false
         if (at !== loadedPlace) {
             editing = false
             rendered = true
-            status = ""
+            status = putAway === "" ? "" : "Your unsaved edits to " + putAway + " are kept: they come back when you open it."
+            putAway = ""
             busy = false
             saving = ""
         }
@@ -195,6 +215,7 @@ Rectangle {
         if ((shown.viewer !== "text" && shown.viewer !== "markdown" && shown.viewer !== "html") || typeof shown.text !== "string") return
         const kept = shown.unsaved ?? null
         const restore = kept !== null && shown.editable === true
+        held = { folder: shown.folder, path: shown.path, name: shown.name }
         baseText = shown.text
         baseHash = restore ? (kept.hash ?? "") : (shown.hash ?? "")
         setMine(restore ? kept.text : shown.text)
@@ -203,6 +224,11 @@ Rectangle {
         // Whatever was kept: the next tick keeps it again or forgets it.
         keptAny = true
         keptText = ""
+        // Another window's file as it was read back then: edits kept since are not in it, so it is read again with them.
+        if (stale) {
+            keptAny = false
+            session.reloadFile(false)
+        }
         if (updatedOnLoad) {
             updatedOnLoad = false
             status = "Updated"
@@ -320,6 +346,23 @@ Rectangle {
             viewer.baseText = diskText
             viewer.baseHash = hash
             viewer.status = outcome === "copied" ? "Saved yours as " + copy.slice(copy.lastIndexOf("/") + 1) : "Your edits were dropped"
+        }
+        // Over a new link: the file is watched again, and may have changed meanwhile.
+        function onStateChanged() {
+            if (viewer.file === null || viewer.session.state !== "connected") return
+            viewer.session.followFilesAgain()
+            if (viewer.ready) viewer.session.statFile(viewer.file.folder, viewer.file.path)
+        }
+        function onFilesActed(action, folder, path, detail, code, message) {
+            if (viewer.file === null || folder !== viewer.file.folder || path !== viewer.file.path) return
+            if (action === "reload") {
+                // What was read before still shows.
+                viewer.updatedOnLoad = false
+                viewer.status = "Could not read it again: " + message
+            } else if (action === "download" && viewer.downloading === viewer.place) {
+                viewer.downloading = ""
+                viewer.status = code === "" && message === "" ? "Saved to " + detail : "Could not download it: " + message
+            }
         }
         // A change on disk: an unedited file reloads in place; an edited one gets a banner. A disk holding what this
         // viewer last read or saved is no change: a save's own write is told too.
@@ -979,8 +1022,10 @@ Rectangle {
         currentFolder: viewer.session.homeFolder()
         onAccepted: {
             const local = Attach.copiedPaths(String(selectedFile), "")[0]
-            if (local !== undefined && viewer.file !== null)
-                viewer.session.downloadFile(viewer.file.folder, viewer.file.path, local)
+            if (local === undefined || viewer.file === null) return
+            viewer.downloading = viewer.place
+            viewer.status = "Downloading…"
+            viewer.session.downloadFile(viewer.file.folder, viewer.file.path, local)
         }
     }
 

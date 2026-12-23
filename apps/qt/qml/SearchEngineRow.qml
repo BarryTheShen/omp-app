@@ -50,6 +50,7 @@ ColumnLayout {
         Accessible.name: row.engine.name + ": " + Search.keyWords(row.engine)
             + (row.place === 0 ? ", searches first" : row.place > 0 ? ", " + (row.place + 1) + " in the order" : "")
         Keys.onReturnPressed: row.host.opened = row.open ? "" : row.engine.id
+        Keys.onEnterPressed: row.host.opened = row.open ? "" : row.engine.id
         Keys.onSpacePressed: row.host.opened = row.open ? "" : row.engine.id
         HoverHandler { id: rowHover }
         TapHandler { onTapped: row.host.opened = row.open ? "" : row.engine.id }

@@ -85,6 +85,9 @@ impl Held {
     }
 }
 
+/// The most chats whose attachments are kept while another one is in the window: the one left first goes first.
+const CHATS_HELD: usize = 12;
+
 /// A picture for a Workbench box: its bytes as the thread call takes them, its size for its marker, a thumbnail file.
 fn box_picture(name: String, picture: Picture) -> Value {
     let thumb = pictures::saved_url(&picture.mime, &picture.data).unwrap_or_default();
@@ -98,6 +101,15 @@ fn box_picture(name: String, picture: Picture) -> Value {
         "height": height,
         "thumb": thumb,
     })
+}
+
+/// The pictures of a Workbench post that did not go (omp's image blocks), as its box holds them again.
+pub(super) fn box_pictures(images: &[Value]) -> String {
+    let held = images.iter().enumerate().map(|(place, image)| {
+        let mime = image["mimeType"].as_str().unwrap_or("image/png");
+        box_picture(format!("image {}", place + 1), Picture::from_base64(mime, image["data"].as_str().unwrap_or_default()))
+    });
+    Value::Array(held.collect()).to_string()
 }
 
 /// Shows what the box holds now.
@@ -209,15 +221,42 @@ impl qobject::Session {
         self.set_attachments(QString::from(view.as_str()));
     }
 
-    /// Lets go of everything the box holds (the chat it was for is left): uploads stop.
-    pub(super) fn drop_attachments(self: Pin<&mut Self>) {
+    /// What the box holds is kept for the chat it was for (`key`), which is left: it is in the box again as that chat is
+    /// (`take_attachments`). The text stayed with its "[Image #1]" and the pictures were gone (Dec 23). An upload still
+    /// under way stops.
+    pub(super) fn leave_attachments(self: Pin<&mut Self>, key: String) {
         {
-            let mut held = self.rust().shared.held.lock().unwrap();
+            let shared = &self.rust().shared;
+            let mut held = shared.held.lock().unwrap();
             for file in &held.files {
                 file.cancelled.store(true, Ordering::SeqCst);
             }
-            held.pictures.clear();
-            held.files.clear();
+            let last_id = held.last_id;
+            let mut left = std::mem::replace(&mut *held, Held { last_id, ..Held::default() });
+            left.files.retain(|file| file.progress.is_none());
+            let mut kept = shared.held_for.lock().unwrap();
+            kept.retain(|(chat, _)| *chat != key);
+            if !left.pictures.is_empty() || !left.files.is_empty() {
+                kept.push((key, left));
+            }
+            let over = kept.len().saturating_sub(CHATS_HELD);
+            kept.drain(..over);
+        }
+        self.show_attachments();
+    }
+
+    /// The box is this chat's now: what it held for it is in it again.
+    pub(super) fn take_attachments(self: Pin<&mut Self>, key: &str) {
+        {
+            let shared = &self.rust().shared;
+            let mut kept = shared.held_for.lock().unwrap();
+            let Some(at) = kept.iter().position(|(chat, _)| chat == key) else { return };
+            let (_, back) = kept.remove(at);
+            let mut held = shared.held.lock().unwrap();
+            let last_id = held.last_id.max(back.last_id);
+            held.pictures.extend(back.pictures);
+            held.files.extend(back.files);
+            held.last_id = last_id;
         }
         self.show_attachments();
     }
@@ -346,6 +385,13 @@ impl qobject::Session {
     pub fn clipboard_files(&self) -> QString {
         let found = json!({ "uriList": clipboard::clipboard_uri_list(), "text": clipboard::clipboard_text() });
         QString::from(found.to_string().as_str())
+    }
+
+    pub fn saved_picture(&self, url: &QString) -> QString {
+        let url = url.to_string();
+        let parts = url.strip_prefix("data:").and_then(|rest| rest.split_once(";base64,"));
+        let saved = parts.and_then(|(mime, data)| pictures::saved_url(mime, data));
+        QString::from(saved.unwrap_or(url).as_str())
     }
 
     /// Pictures for a Workbench box (a thread's message carries them as `images`): each file at `paths` (JSON) read as

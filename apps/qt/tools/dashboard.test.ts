@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  asNotice,
   axisDollars,
   chartSpan,
   chartWindows,
@@ -227,7 +228,16 @@ test("the to-do list renders as Markdown with a heading and state details per li
 });
 
 test("dashboard task titles and task targets preserve their source words", () => {
-  expect(taskWords({ text: "Send the update" })).toBe("Send the update");
+  const plain = { heading: null, text: "Send the update", source: null };
+  expect(taskWords({ text: "Send the update" })).toEqual(plain);
+  const text = asNotice("wake", "If a < b & c > d, go on\nand say so");
+  expect(taskWords({ text })).toEqual({
+    heading: "Scheduled wake-up",
+    text: "If a < b & c > d, go on\nand say so",
+    source: "wake",
+  });
+  // The words of a person that only name the tag are theirs.
+  expect(taskWords({ text: `See ${text}` }).source).toBe(null);
 });
 
 test("a to-do's small words follow the web's row, an overdue day in the bad ink", () => {

@@ -1,0 +1,249 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { type Desktop, type Item, keep } from "./desktop";
+import { boxOf } from "./features";
+import { NAME_AT } from "./front";
+import { chatFiles, chatRow, close, FIRST, type OverLine, overLine } from "./line";
+import { type Server, until } from "./server";
+
+/**
+ * What is pressed and written while the line is away, or in the middle of something else, is neither lost nor done to
+ * another chat, and a window that closed is gone. Each of these went wrong, and none showed on a good line (Dec 23).
+ */
+let world: OverLine | undefined;
+beforeAll(async () => {
+  world = await overLine("none");
+}, 240_000);
+afterAll(async () => {
+  if (world !== undefined) await close(world);
+}, 60_000);
+
+const check = (name: string, run: (world: OverLine) => Promise<void>, withinMs = 120_000): void => {
+  test(
+    name,
+    async () => {
+      if (world === undefined) throw new Error("the app did not open");
+      const { app, line } = world;
+      if (app.ended !== undefined) await app.start();
+      const before = app.complaints().length;
+      try {
+        await run(world);
+        expect(app.complaints().slice(before)).toEqual([]);
+      } catch (failure) {
+        await keep(app, name).catch(() => undefined);
+        throw failure;
+      } finally {
+        line.recover();
+        line.become(CLEAR);
+      }
+    },
+    withinMs,
+  );
+};
+
+const CLEAR = { delayMs: 0, bytesPerSecond: 1e9 };
+const OFF = { name: /Connection: (?:Reconnecting|Disconnected)/ };
+const CONNECTED = { name: /Connection: Connected/ };
+const BOXES = { name: "Message", kind: "TextArea" };
+
+/** The line goes: what was open over it breaks, and nothing new gets through. */
+async function away({ app, line }: OverLine): Promise<void> {
+  line.die();
+  line.cut();
+  await app.one(OFF, 40_000);
+}
+async function back({ app, line }: OverLine): Promise<void> {
+  line.recover();
+  await app.one(CONNECTED, 60_000);
+}
+/** Writes in the message box of the window you are in, and Enter. */
+async function send(app: Desktop, words: string): Promise<void> {
+  await write(app, words);
+  app.key("Return");
+}
+async function write(app: Desktop, words: string): Promise<void> {
+  await app.press(await boxOf(app));
+  app.type(words);
+  await until(`"${words}" in the box`, async () => ((await boxOf(app)).text ?? "").endsWith(words));
+}
+async function open(app: Desktop, name: string, words: string): Promise<void> {
+  await app.press(chatRow(name));
+  await app.one({ kind: "Rich", text: words }, 20_000);
+}
+async function emptyBox(app: Desktop): Promise<void> {
+  await app.press(await boxOf(app));
+  app.key("ctrl+a", "BackSpace");
+  await until("an empty box", async () => (await boxOf(app)).text === "");
+}
+const leftBox = async (app: Desktop): Promise<Item | undefined> =>
+  (await app.all(BOXES)).sort((a, b) => a.x - b.x)[0];
+
+/** How many connections the app has to the server's address. */
+function links(server: Server): number {
+  const hex = NAME_AT.split(".").map((part) => Number(part).toString(16).padStart(2, "0"));
+  const far =
+    `${hex.reverse().join("")}:${server.door.toString(16).padStart(4, "0")}`.toUpperCase();
+  return readFileSync("/proc/net/tcp", "utf8")
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .filter((parts) => parts[2] === far && parts[3] === "01").length;
+}
+
+check("a command typed while the line is away runs once it is back", async (world) => {
+  const { app } = world;
+  await open(app, FIRST, "hello");
+  await away(world);
+  await send(app, "!echo it ran at last");
+  await Bun.sleep(1_000);
+  await back(world);
+  await app.one({ text: /^it ran at last$/ }, 40_000);
+});
+
+check(
+  "Edit pressed while the line is away gives the message back once it is there",
+  async (world) => {
+    const { app } = world;
+    await open(app, "Seeded chat 30", "Seeded chat 30");
+    await app.one(CONNECTED, 20_000);
+    await app.settle();
+    await away(world);
+    const said = await app.one({ kind: "Rich", text: "Seeded chat 30" });
+    app.move(said.x + said.w / 2, said.y + said.h / 2);
+    await app.press({ name: "Edit this message", at: -1 });
+    await Bun.sleep(1_000);
+    await back(world);
+    await until(
+      "the message in the box",
+      async () => (await boxOf(app)).text === "Seeded chat 30",
+      40_000,
+    );
+    await emptyBox(app);
+  },
+);
+
+check(
+  "messages written while the line is away arrive in the order they were written",
+  async (world) => {
+    const { app, server } = world;
+    await open(app, FIRST, "hello");
+    await away(world);
+    const words = ["the first of three", "the second of three", "the third of three"];
+    for (const one of words) await send(app, one);
+    await back(world);
+    const said = (): string =>
+      chatFiles(server)
+        .map(({ text }) => text)
+        .join("\n");
+    await until("all three", () => words.every((one) => said().includes(one)), 60_000);
+    const places = words.map((one) => said().indexOf(one));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    await app.one({ id: "send-button", name: "Send" }, 40_000);
+  },
+);
+
+check("Enter once more in the empty box does not stop the reply asked for", async ({ app }) => {
+  await app.newChat();
+  await app.say("stream_steady");
+  app.key("Return", "Return", "Return");
+  await app.one({ text: /Steady line 6:/ }, 20_000);
+  app.key("Return");
+  await app.one({ text: /Steady line 14:/ }, 20_000);
+  await app.press({ name: /^Stop/, at: -1 });
+  await app.one({ id: "send-button", name: "Send" });
+});
+
+check(
+  "what is typed after Stop stays when the queued messages come back",
+  async ({ app, line }) => {
+    await app.newChat();
+    await app.say("slow_tool");
+    await app.one({ name: /^Stop/, at: -1 });
+    await write(app, "it waits in line");
+    app.key("ctrl+Return");
+    await app.one({ name: "Queued messages" });
+    line.become({ delayMs: 1_200, bytesPerSecond: 1e9 });
+    await app.press({ name: /^Stop/, at: -1 });
+    await write(app, "typed since");
+    await until(
+      "both in the box",
+      async () => {
+        const text = (await boxOf(app)).text ?? "";
+        return text.includes("it waits in line") && text.includes("typed since");
+      },
+      40_000,
+    );
+    line.become(CLEAR);
+    await emptyBox(app);
+  },
+);
+
+check(
+  "a new chat and its words stay when the window is split, and over another workspace",
+  async ({ app }) => {
+    await app.newChat();
+    await write(app, "half a thought");
+    app.key("ctrl+shift+o");
+    await app.one({ text: /^Start a new chat, or open one/ });
+    expect((await leftBox(app))?.text).toBe("half a thought");
+    app.key("ctrl+shift+w");
+    await app.gone({ text: /^Start a new chat, or open one/ });
+    expect((await boxOf(app)).text).toBe("half a thought");
+    await app.press({ kind: "ToolButton", name: "New workspace" });
+    await app.one({ text: /^Start a new chat, or open one/ });
+    await app.press({ kind: "Rectangle", name: "New workspace", at: 0 });
+    await until(
+      "the words again",
+      async () => (await boxOf(app)).text === "half a thought",
+      20_000,
+    );
+    await emptyBox(app);
+  },
+);
+
+check("two new chats side by side have a box each", async ({ app }) => {
+  await app.newChat();
+  await write(app, "words on the left");
+  app.key("ctrl+shift+o");
+  await app.one({ text: /^Start a new chat, or open one/ });
+  app.key("ctrl+o");
+  await until("two boxes", async () => (await app.all(BOXES)).length === 2, 20_000);
+  await Bun.sleep(1_000);
+  expect((await boxOf(app)).text).toBe("");
+  await write(app, "words on the right");
+  expect((await leftBox(app))?.text).toBe("words on the left");
+  await emptyBox(app);
+  app.key("ctrl+shift+w");
+  await until("one window", async () => (await app.all(BOXES)).length === 1);
+  await emptyBox(app);
+});
+
+check("a picture in the box stays with its chat", async ({ app, server }) => {
+  await open(app, FIRST, "hello");
+  await app.copyPicture(server.root);
+  await app.press(await boxOf(app));
+  app.key("ctrl+v");
+  const chip = { name: /^Remove Image 1/ };
+  await app.one(chip, 20_000);
+  await open(app, "Seeded chat 29", "Seeded chat 29");
+  await app.gone(chip);
+  await open(app, FIRST, "hello");
+  await app.one(chip);
+  expect((await boxOf(app)).text).toContain("[Image #1");
+  await app.press(chip);
+  await emptyBox(app);
+});
+
+check("a window that closed lets its link to the server go", async ({ app, server }) => {
+  await open(app, FIRST, "hello");
+  await until("the first links", () => links(server) > 0);
+  await Bun.sleep(2_000);
+  const before = links(server);
+  for (const name of ["Seeded chat 28", "Seeded chat 27"]) {
+    app.key("ctrl+shift+o");
+    await app.one({ text: /^Start a new chat, or open one/ });
+    await open(app, name, name);
+    app.key("ctrl+shift+w");
+    await until("one window", async () => (await app.all(BOXES)).length === 1);
+  }
+  await until("their links gone", () => links(server) <= before, 15_000);
+});

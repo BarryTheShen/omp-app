@@ -58,7 +58,7 @@ FocusScope {
     readonly property var own: all.filter((thread) => thread.owner === here)
     readonly property var chatAsks: shared.chatAsks
     /** What of this chat waits on you (Workbench's button counts it), and its threads with news. */
-    readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, chatAsks.length, all)
+    readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, shared.stops, all)
     readonly property int newCount: T.newIn(here === "" ? null : here, all)
 
     // Where you are in each chat's Workbench, kept while the app runs.
@@ -68,8 +68,11 @@ FocusScope {
     property string searchText: ""
     readonly property var query: T.parseQuery(searchText)
     readonly property bool searching: !T.emptyQuery(query)
-    readonly property var tabThreads: own.filter((thread) => T.matchesQuery(thread, query, shared.foundIn(query.words)))
-    readonly property var shownThreads: T.nested(T.filtered(tabThreads, filter))
+    // The rows, made while the panel shows: behind another panel, or shut, they stay as they were until it shows again.
+    readonly property var tabThreads: visible ? own.filter((thread) => T.matchesQuery(thread, query, shared.foundIn(query.words))) : null
+    readonly property var nextThreads: tabThreads === null ? null : T.nested(T.filtered(tabThreads, filter))
+    property var shownThreads: []
+    onNextThreadsChanged: if (nextThreads !== null) shownThreads = nextThreads
     // The app starts with open threads and recent closed ones: the Closed tab or a search reads every thread, once.
     onFilterChanged: if (filter === "Closed") session.needAllThreads()
     onSearchingChanged: if (searching) session.needAllThreads()
@@ -212,7 +215,7 @@ FocusScope {
                         model: T.FILTERS
                         PanelButton {
                             required property string modelData
-                            text: T.tabName(modelData, wb.tabThreads, wb.searching ? 0 : T.leftOf(wb.list, wb.here))
+                            text: T.tabName(modelData, wb.tabThreads ?? [], wb.searching ? 0 : T.leftOf(wb.list, wb.here))
                             choice: true
                             pressedLook: wb.filter === modelData
                             Accessible.role: Accessible.PageTab
@@ -280,7 +283,7 @@ FocusScope {
                             Layout.leftMargin: 8
                             Layout.rightMargin: 8
                             Layout.bottomMargin: 6
-                            active: wb.filter === "Open" && !wb.searching && wb.chatAsks.length > 0
+                            active: wb.filter === "Open" && !wb.searching && shared.stops > 0
                             visible: active
                             sourceComponent: shared.stopsComponent
                         }
@@ -298,7 +301,7 @@ FocusScope {
                             id: noThreads
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
-                            visible: wb.shownThreads.length === 0 && !(wb.filter === "Open" && !wb.searching && wb.chatAsks.length > 0)
+                            visible: wb.shownThreads.length === 0 && !(wb.filter === "Open" && !wb.searching && shared.stops > 0)
                             WaitProbe { name: "workbench: list"; screen: "workbench"; waiting: wb.list === null }
                             text: wb.list === null ? "Reading the threads…"
                                 : wb.searching ? "No " + (wb.filter === "Open" ? "open" : "closed") + " thread matches."
@@ -328,6 +331,8 @@ FocusScope {
                     Layout.fillWidth: true
                     Layout.margins: 8
                     session: wb.session
+                    keptKey: wb.here === "" ? "" : "compose:" + wb.here
+                    mentions: wb.chat
                     label: "Message the Workbench"
                     placeholder: "Tell this chat what you want…"
                     hint: "Opens a thread"

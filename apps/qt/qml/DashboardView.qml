@@ -33,6 +33,10 @@ Item {
     property string taskAt: ""
     property string taskTarget: ""
     property string editingTask: ""
+    /** Where the notice being edited came from; "" for the person's own message. */
+    property string taskNotice: ""
+    readonly property var doneTasks: tasks === null ? [] : tasks.tasks.filter((task) => task.state !== "waiting")
+    property bool doneOpen: false
     property string taskProblem: ""
     property bool taskSaving: false
     property string todoDraft: ""
@@ -58,7 +62,7 @@ Item {
                 || item.list.toLowerCase().indexOf(needle) !== -1))
     }
     function undoTodo(change) {
-        calls.call("A0.todos", "undo", { change: change.id }, () => dashboard.read(), (words) => dashboard.problem = "Could not take it back: " + words)
+        calls.call("A0.todos", "undo", { change: change.id }, () => dashboard.done(), (words) => dashboard.problem = "Could not take it back: " + words)
     }
     function copyTodos() {
         todoClipboard.text = D.listMarkdown(shownTodos(), board === null ? ["To do"] : board.lists)
@@ -100,7 +104,18 @@ Item {
         showTab("workbench")
         everyThread.pick(threadId)
     }
+    /** Why the last press failed, until one works. */
     property string problem: ""
+    /** What the page's own reads could not read, until a round of them reads all of it. Each round wrote its failure in
+     *  `problem`, at the foot of the page, and it stood there for good. */
+    property string readProblem: ""
+    property int readRound: 0
+    property int failedRound: -1
+    /** A press worked: what it changed shows. */
+    function done() {
+        problem = ""
+        read()
+    }
     property int stamp: 0
     property var usageRules: null
     property var usageQueue: null
@@ -150,32 +165,53 @@ Item {
         }, failed)
     }
 
+    /** The questions omp asks that are answered here; the others need their chat. */
+    function askedHere(request) { return ["ui.ask", "ui.form", "ui.confirm", "ui.select"].includes(request.method) }
     function read() {
         dashboard.now = Date.now()
-        calls.call("A0.runningChats", "list", {}, (answer) => { dashboard.running = answer.chats; dashboard.runningReady = true; dashboard.stamp++ }, (words) => { dashboard.runningReady = true; dashboard.problem = words })
-        calls.call("A0.stats", "summary", { range: "24h" }, (answer) => { dashboard.stats = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.todos", "history", {}, (answer) => dashboard.todoChanges = answer.changes, (words) => dashboard.problem = words)
+        if (failedRound !== readRound) readProblem = ""
+        readRound += 1
+        const round = readRound
+        const failed = (words) => {
+            if (round !== dashboard.readRound) return
+            dashboard.failedRound = round
+            dashboard.readProblem = words
+        }
+        calls.call("A0.runningChats", "list", {}, (answer) => { dashboard.running = answer.chats; dashboard.runningReady = true; dashboard.stamp++ }, (words) => { dashboard.runningReady = true; failed(words) })
+        calls.call("A0.stats", "summary", { range: "24h" }, (answer) => { dashboard.stats = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.todos", "history", {}, (answer) => dashboard.todoChanges = answer.changes, failed)
         calls.call("A0.todos", "mirror", {}, (answer) => {
             dashboard.todoMirror = answer
+            // Not over what is being typed.
+            if (dashboard.mirrorOpen) return
             if (answer.address !== null) dashboard.mirrorAddress = answer.address
             if (answer.target !== null) dashboard.mirrorTarget = answer.target
-        }, (words) => dashboard.problem = words)
-        calls.call("A1.usageLimitStore", "history", {}, (answer) => { dashboard.history = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.chatSession", "runningModels", {}, (answer) => { dashboard.runningModels = answer.chats; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.stats", "summary", { range: "7d" }, (answer) => { dashboard.weekStats = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.chatSession", "usageShares", {}, (answer) => { dashboard.shares = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A1.usageLimitStore", "read", {}, (answer) => { dashboard.limits = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A1.usageLimitStore", "pace", {}, (answer) => { dashboard.usagePace = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.chatSession", "usageRules", {}, (answer) => { dashboard.usageRules = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.chatSession", "usageRuleScopes", {}, (answer) => { dashboard.usageScopes = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.chatSession", "usageQueue", {}, (answer) => { dashboard.usageQueue = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-        calls.call("A0.chatSession", "usageActivity", {}, (answer) => { dashboard.usageActivity = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+        }, failed)
+        calls.call("A1.usageLimitStore", "history", {}, (answer) => { dashboard.history = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.chatSession", "runningModels", {}, (answer) => { dashboard.runningModels = answer.chats; dashboard.stamp++ }, failed)
+        calls.call("A0.stats", "summary", { range: "7d" }, (answer) => {
+            dashboard.weekStats = answer
+            if (dashboard.statsRange === "7d") dashboard.statsDetail = answer
+            dashboard.stamp++
+        }, failed)
+        calls.call("A0.chatSession", "usageShares", {}, (answer) => { dashboard.shares = answer; dashboard.stamp++ }, failed)
+        calls.call("A1.usageLimitStore", "read", {}, (answer) => { dashboard.limits = answer; dashboard.stamp++ }, failed)
+        calls.call("A1.usageLimitStore", "pace", {}, (answer) => { dashboard.usagePace = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.chatSession", "usageRules", {}, (answer) => { dashboard.usageRules = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.chatSession", "usageRuleScopes", {}, (answer) => { dashboard.usageScopes = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.chatSession", "usageQueue", {}, (answer) => { dashboard.usageQueue = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.chatSession", "usageActivity", {}, (answer) => { dashboard.usageActivity = answer; dashboard.stamp++ }, failed)
     }
     function readStatsDetail() {
         const range = statsRange
+        // The overview's own week, read with the rest (`read`): not asked for twice.
+        if (range === "7d") {
+            if (weekStats !== null) statsDetail = weekStats
+            return
+        }
         calls.open("A0.stats", "summary", { range: range }, (answer) => {
             if (range !== dashboard.statsRange) return
             dashboard.statsDetail = answer
@@ -248,11 +284,11 @@ Item {
     }
     function saveTask() {
         if (taskSaving) return
-        const text = taskDraft.trim()
-        if (text === "") {
+        if (taskDraft.trim() === "") {
             taskProblem = "Write the message first."
             return
         }
+        const text = editingTask !== "" && taskNotice !== "" ? D.asNotice(taskNotice, taskDraft) : taskDraft.trim()
         const choice = D.taskChoices(running).find((each) => each.value === taskTarget)
         if (editingTask === "" && choice === undefined) {
             taskProblem = "Open a chat first: a task goes to a running chat, or a new chat in its folder."
@@ -359,12 +395,15 @@ Item {
     }
     Connections {
         target: dashboard.appSession
+        // The next round of reads says what one of these could not read.
         function onWaitingChanged() {
             if (!dashboard.visible) return
-            dashboard.calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-            dashboard.calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
-            dashboard.calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+            dashboard.calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, null)
+            dashboard.calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, null)
+            dashboard.calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, null)
         }
+        // Back after a time away: what could not be read is read now, not at the next half minute.
+        function onStateChanged() { if (dashboard.visible && dashboard.appSession.state === "connected" && dashboard.readProblem !== "") dashboard.read() }
     }
     Timer {
         interval: 60000
@@ -417,6 +456,23 @@ Item {
             }
         }
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+        // Over the page, in sight wherever it is scrolled: at its foot a refused press seemed to do nothing.
+        Label {
+            objectName: "dashboard-problem"
+            Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
+            visible: text !== ""
+            text: dashboard.problem !== "" ? dashboard.problem
+                : dashboard.readProblem !== "" ? "Not all of it could be read: " + dashboard.readProblem : ""
+            textFormat: Text.PlainText
+            color: Theme.bad
+            font.pixelSize: Theme.body
+            wrapMode: Text.Wrap
+            Accessible.role: Accessible.AlertMessage
+        }
         Flickable {
             id: scroll
             SmoothScroll {}
@@ -604,17 +660,22 @@ Item {
                                 font.pixelSize: Theme.body
                                 wrapMode: Text.Wrap
                             }
-                            Repeater {
-                                model: dashboard.questions === null ? [] : dashboard.questions.chats.filter((chat) => chat.requests.some((request) => request.method === "ui.ask" || request.method === "ui.form" || request.method === "ui.confirm" || request.method === "ui.select"))
+                            // Kept by chat and by question: each read of the list made every card anew, and answers half filled in
+                            // were gone every 30 seconds.
+                            KeyedRepeater {
+                                items: dashboard.questions === null ? [] : dashboard.questions.chats.filter((chat) => chat.requests.some(dashboard.askedHere))
+                                keyOf: (chat) => chat.threadId
                                 delegate: ColumnLayout {
                                     id: questionRow
-                                    required property var modelData
+                                    required property string json
+                                    readonly property var modelData: JSON.parse(json)
                                     Layout.fillWidth: true
                                     Label { text: questionRow.modelData.title || "A new chat"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium }
-                                    Repeater {
-                                        model: questionRow.modelData.requests.filter((request) => request.method === "ui.ask" || request.method === "ui.form" || request.method === "ui.confirm" || request.method === "ui.select")
+                                    KeyedRepeater {
+                                        items: questionRow.modelData.requests.filter(dashboard.askedHere)
                                         delegate: AskCard {
-                                            required property var modelData
+                                            required property string json
+                                            readonly property var modelData: JSON.parse(json)
                                             Layout.fillWidth: true
                                             request: modelData
                                             waiting: Math.max(0, D.openQuestionsIn({ chats: [questionRow.modelData] }) - 1)
@@ -622,12 +683,12 @@ Item {
                                                 "A0.chatSession",
                                                 "answer",
                                                 { threadId: questionRow.modelData.threadId, id: modelData.id, answer: answer },
-                                                () => dashboard.read(),
+                                                () => dashboard.done(),
                                                 (words) => dashboard.problem = words,
                                             )
                                         }
                                     }
-                                    SettingRow.Plain { text: "Open chat"; onClicked: dashboard.appSession.openChat(questionRow.modelData.threadId, "") }
+                                    SettingRow.Plain { text: "Open chat"; onClicked: dashboard.Window.window.openChat(questionRow.modelData.threadId, "") }
                                 }
                             }
                         }
@@ -729,7 +790,7 @@ Item {
                                         size: "sm"
                                         variant: "ghost"
                                         text: "Open"
-                                        onClicked: dashboard.appSession.openChat(modelData.threadId, modelData.sessionFile || "")
+                                        onClicked: dashboard.Window.window.openChat(modelData.threadId, modelData.sessionFile || "")
                                     }
                                 }
                             }
@@ -946,25 +1007,24 @@ Item {
                         }
                     }
                     KeyedRepeater {
-                        items: dashboard.tasks === null ? [] : dashboard.tasks.tasks
+                        items: dashboard.tasks === null ? [] : dashboard.tasks.tasks.filter((task) => task.state === "waiting")
                         delegate: ColumnLayout {
                             required property string json
                             readonly property var modelData: JSON.parse(json)
+                            readonly property var words: D.taskWords(modelData)
                             Layout.fillWidth: true
-                            Label { Layout.fillWidth: true; text: D.taskWords(modelData); color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
+                            Label { visible: words.heading !== null; text: words.heading ?? ""; color: Theme.t2; font.pixelSize: Theme.small; font.weight: Font.Medium }
+                            Label { Layout.fillWidth: true; text: words.text; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
                             Label {
                                 Layout.fillWidth: true
-                                text: modelData.state === "waiting"
-                                      ? D.targetWords(modelData, dashboard.running) + " · " + D.whenWords(modelData)
-                                      : D.taskStatusWords(modelData, dashboard.running)
-                                color: modelData.state === "failed" ? Theme.bad : Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap
+                                text: D.targetWords(modelData, dashboard.running) + " · " + D.whenWords(modelData)
+                                color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap
                             }
                             RowLayout {
-                                visible: modelData.state === "waiting"
                                 SettingRow.Plain {
                                     text: "Send now"
                                     enabled: modelData.when.kind !== "free"
-                                    onClicked: dashboard.calls.call("A0.tasks", "sendNow", { id: modelData.id }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                    onClicked: dashboard.calls.call("A0.tasks", "sendNow", { id: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
                                 }
                                 SettingRow.Plain {
                                     text: "Move up"
@@ -972,7 +1032,7 @@ Item {
                                     onClicked: {
                                         const pending = dashboard.tasks.tasks.filter((task) => task.state === "waiting")
                                         const at = pending.findIndex((task) => task.id === modelData.id)
-                                        if (at > 0) dashboard.calls.call("A0.tasks", "move", { id: modelData.id, before: pending[at - 1].id }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                        if (at > 0) dashboard.calls.call("A0.tasks", "move", { id: modelData.id, before: pending[at - 1].id }, () => dashboard.done(), (words) => dashboard.problem = words)
                                     }
                                 }
                                 SettingRow.Plain {
@@ -981,14 +1041,16 @@ Item {
                                     onClicked: {
                                         const pending = dashboard.tasks.tasks.filter((task) => task.state === "waiting")
                                         const at = pending.findIndex((task) => task.id === modelData.id)
-                                        if (at >= 0) dashboard.calls.call("A0.tasks", "move", { id: modelData.id, before: pending[at + 2] ? pending[at + 2].id : null }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                        if (at >= 0) dashboard.calls.call("A0.tasks", "move", { id: modelData.id, before: pending[at + 2] ? pending[at + 2].id : null }, () => dashboard.done(), (words) => dashboard.problem = words)
                                     }
                                 }
                                 SettingRow.Plain {
                                     text: "Edit task"
                                     onClicked: {
                                         dashboard.editingTask = modelData.id
-                                        dashboard.taskDraft = modelData.text
+                                        // A notice is edited as its words, and is a notice again as it is saved.
+                                        dashboard.taskNotice = words.source ?? ""
+                                        dashboard.taskDraft = words.text
                                         dashboard.taskWhen = modelData.when.kind
                                         dashboard.taskAt = D.localInput(modelData.when.kind === "at" ? modelData.when.at : modelData.after || D.inAnHour(Date.now()))
                                         dashboard.taskForm = true
@@ -996,13 +1058,40 @@ Item {
                                 }
                                 SettingRow.Plain {
                                     text: "Remove task"
-                                    onClicked: dashboard.calls.call("A0.tasks", "remove", { id: modelData.id }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                    onClicked: dashboard.calls.call("A0.tasks", "remove", { id: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
                                 }
+                            }
+                        }
+                    }
+                    // Those that went or could not, folded away as the web's.
+                    SettingRow.Plain {
+                        readonly property int count: dashboard.doneTasks.length
+                        visible: count > 0
+                        text: (dashboard.doneOpen ? "Hide sent and failed (" : "Sent and failed (") + count + ")"
+                        onClicked: dashboard.doneOpen = !dashboard.doneOpen
+                    }
+                    KeyedRepeater {
+                        items: dashboard.doneOpen ? dashboard.doneTasks : []
+                        delegate: RowLayout {
+                            required property string json
+                            readonly property var modelData: JSON.parse(json)
+                            readonly property var words: D.taskWords(modelData)
+                            Layout.fillWidth: true
+                            spacing: 8
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Label { Layout.fillWidth: true; text: (words.heading === null ? "" : words.heading + ": ") + words.text.replace(/\s+/g, " "); textFormat: Text.PlainText; color: Theme.t1; font.pixelSize: Theme.body; elide: Text.ElideRight; maximumLineCount: 1 }
+                                Label { Layout.fillWidth: true; text: D.taskStatusWords(modelData, dashboard.running); color: modelData.state === "failed" ? Theme.bad : Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
                             }
                             SettingRow.Plain {
                                 visible: modelData.state === "sent" && modelData.sentTo !== null
                                 text: "Open chat"
-                                onClicked: dashboard.appSession.openChat(modelData.sentTo, "")
+                                onClicked: dashboard.Window.window.openChat(modelData.sentTo, "")
+                            }
+                            SettingRow.Plain {
+                                text: "Remove task"
+                                onClicked: dashboard.calls.call("A0.tasks", "remove", { id: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
                             }
                         }
                     }
@@ -1142,19 +1231,19 @@ Item {
                                     last: index === oneList.held.items.length - 1
                                     draft: item !== null && dashboard.editingTodo === item.id ? dashboard.todoDraftOf : null
                                     onChange: (fields) => dashboard.calls.call("A0.todos", "update", Object.assign({ id: item.id }, fields),
-                                        () => dashboard.read(), (words) => dashboard.problem = "Could not change it: " + words)
+                                        () => dashboard.done(), (words) => dashboard.problem = "Could not change it: " + words)
                                     onMove: (step) => {
                                         const before = D.todoBefore(oneList.held.items, item, step)
                                         if (before !== undefined) dashboard.calls.call("A0.todos", "move", { id: item.id, before: before },
-                                            () => dashboard.read(), (words) => dashboard.problem = "Could not move it: " + words)
+                                            () => dashboard.done(), (words) => dashboard.problem = "Could not move it: " + words)
                                     }
                                     onRemove: dashboard.calls.call("A0.todos", "remove", { id: item.id },
-                                        () => dashboard.read(), (words) => dashboard.problem = "Could not remove it: " + words)
+                                        () => dashboard.done(), (words) => dashboard.problem = "Could not remove it: " + words)
                                     onEdit: (draft) => {
                                         dashboard.todoDraftOf = draft
                                         dashboard.editingTodo = draft === null ? "" : item.id
                                     }
-                                    onOpenChat: (threadId) => dashboard.appSession.openChat(threadId, "")
+                                    onOpenChat: (threadId) => dashboard.Window.window.openChat(threadId, "")
                                 }
                             }
                         }
@@ -1502,17 +1591,21 @@ Item {
                         SettingRow.Plain { text: "Edit"; onClicked: dashboard.editRule(modelData.rule) }
                         // On or off as the web's row, a switch: Basic's CheckBox drew a large white box here (round 12).
                         AppSwitch {
-                            checked: modelData.rule.enabled
+                            id: ruleSwitch
+                            on: modelData.rule.enabled
                             Accessible.name: modelData.rule.name + " on"
                             onToggled: {
                                 const rule = JSON.parse(JSON.stringify(modelData.rule))
                                 rule.enabled = checked
-                                dashboard.calls.call("A0.chatSession", "setUsageRule", rule, () => dashboard.read(), (words) => dashboard.problem = words)
+                                dashboard.calls.call("A0.chatSession", "setUsageRule", rule, () => dashboard.done(), (words) => {
+                                    dashboard.problem = words
+                                    ruleSwitch.follow()
+                                })
                             }
                         }
                         SettingRow.Plain {
                             text: "Remove"
-                            onClicked: dashboard.calls.call("A0.chatSession", "removeUsageRule", { id: modelData.rule.id }, () => dashboard.read(), (words) => dashboard.problem = words)
+                            onClicked: dashboard.calls.call("A0.chatSession", "removeUsageRule", { id: modelData.rule.id }, () => dashboard.done(), (words) => dashboard.problem = words)
                         }
                     }
                 }
@@ -1684,7 +1777,7 @@ Item {
                                 const ids = dashboard.usageQueue.chats.map((chat) => chat.id)
                                 const taken = ids.splice(index, 1)[0]
                                 ids.splice(index - 1, 0, taken)
-                                dashboard.calls.call("A0.chatSession", "orderUsageQueue", { threadIds: ids }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                dashboard.calls.call("A0.chatSession", "orderUsageQueue", { threadIds: ids }, () => dashboard.done(), (words) => dashboard.problem = words)
                             }
                         }
                         SettingRow.Plain {
@@ -1694,16 +1787,16 @@ Item {
                                 const ids = dashboard.usageQueue.chats.map((chat) => chat.id)
                                 const taken = ids.splice(index, 1)[0]
                                 ids.splice(index + 1, 0, taken)
-                                dashboard.calls.call("A0.chatSession", "orderUsageQueue", { threadIds: ids }, () => dashboard.read(), (words) => dashboard.problem = words)
+                                dashboard.calls.call("A0.chatSession", "orderUsageQueue", { threadIds: ids }, () => dashboard.done(), (words) => dashboard.problem = words)
                             }
                         }
                         SettingRow.Plain {
                             text: "Continue now"
-                            onClicked: dashboard.calls.call("A0.chatSession", "continueHeld", { threadId: modelData.id }, () => dashboard.read(), (words) => dashboard.problem = words)
+                            onClicked: dashboard.calls.call("A0.chatSession", "continueHeld", { threadId: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
                         }
                         SettingRow.Plain {
                             text: "Skip"
-                            onClicked: dashboard.calls.call("A0.chatSession", "skipHeld", { threadId: modelData.id }, () => dashboard.read(), (words) => dashboard.problem = words)
+                            onClicked: dashboard.calls.call("A0.chatSession", "skipHeld", { threadId: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
                         }
                     }
                 }
@@ -2022,7 +2115,6 @@ Item {
                 }
                 }
                 }
-                Label { visible: dashboard.problem !== ""; Layout.fillWidth: true; Layout.margins: 16; text: dashboard.problem; color: Theme.bad; font.pixelSize: Theme.body; wrapMode: Text.Wrap; Accessible.role: Accessible.AlertMessage }
                 Item { Layout.preferredHeight: 12 }
             }
         }

@@ -141,9 +141,26 @@ impl Shared {
         self.owed.lock().unwrap().clear();
         self.streams.lock().unwrap().clear();
     }
+
+    /// Resolves `LAST_WORDS` after the link ended: what was still to go out on it has gone by then, or never will (a
+    /// socket that takes nothing any more held its tasks for the quarter of an hour TCP goes on trying).
+    async fn over(&self) {
+        let mut ended = self.ended.subscribe();
+        while ended.borrow_and_update().is_none() {
+            if ended.changed().await.is_err() {
+                break;
+            }
+        }
+        tokio::time::sleep(LAST_WORDS).await;
+    }
 }
 
+/// How long what was sent on a link before it closed may take to go out.
+const LAST_WORDS: Duration = Duration::from_secs(10);
+
 pub struct Connection {
+    /// Tells this link from every other one of the app's.
+    number: u64,
     pub welcome: Welcome,
     /// From starting to connect to the server's welcome: the address's lookup, TCP, TLS and the handshake.
     welcome_took: Duration,
@@ -206,6 +223,12 @@ fn frame_text(message: Message) -> Result<String, String> {
         }
         _ => Err("not a frame".into()),
     }
+}
+
+/// A link that broke, in words for the person: the error's own name its library's pages. They are in the app's log.
+fn broke(error: &tokio_tungstenite::tungstenite::Error) -> Ended {
+    crate::probe::emit("link-broke", &serde_json::json!({ "error": error.to_string() }));
+    Ended::Lost("The connection broke.".into())
 }
 
 /// The reason a close frame gives: the server's codes for a refused device (`server.ts`), else a lost link.
@@ -294,10 +317,10 @@ impl Connection {
         };
         sink.send(Message::text(hello.to_text()))
             .await
-            .map_err(|error| Ended::Lost(error.to_string()))?;
+            .map_err(|error| broke(&error))?;
         let welcome = tokio::time::timeout(within, async {
             while let Some(message) = source.next().await {
-                match message.map_err(|error| Ended::Lost(error.to_string()))? {
+                match message.map_err(|error| broke(&error))? {
                     message @ (Message::Text(_) | Message::Binary(_)) => {
                         let text = frame_text(message).map_err(Ended::Protocol)?;
                         return match ServerFrame::parse(&text) {
@@ -337,10 +360,21 @@ impl Connection {
 
         let writer = Arc::clone(&shared);
         tokio::spawn(async move {
-            while let Some(message) = outgoing.recv().await {
-                let closing = matches!(message, Message::Close(_));
-                if let Err(error) = sink.send(message).await {
-                    writer.end(Ended::Lost(error.to_string()));
+            let over = writer.over();
+            tokio::pin!(over);
+            loop {
+                let sending = async {
+                    let Some(message) = outgoing.recv().await else { return None };
+                    let closing = matches!(message, Message::Close(_));
+                    Some((sink.send(message).await, closing))
+                };
+                let sent = tokio::select! {
+                    sent = sending => sent,
+                    () = &mut over => return,
+                };
+                let Some((sent, closing)) = sent else { return };
+                if let Err(error) = sent {
+                    writer.end(broke(&error));
                     return;
                 }
                 if closing {
@@ -353,12 +387,18 @@ impl Connection {
         let reader = Arc::clone(&shared);
         let origin = origin.to_owned();
         tokio::spawn(async move {
+            let over = reader.over();
+            tokio::pin!(over);
             let why = loop {
-                let Some(message) = source.next().await else {
+                let message = tokio::select! {
+                    message = source.next() => message,
+                    () = &mut over => return,
+                };
+                let Some(message) = message else {
                     break Ended::Lost("The connection ended.".into());
                 };
                 match message {
-                    Err(error) => break Ended::Lost(error.to_string()),
+                    Err(error) => break broke(&error),
                     Ok(Message::Close(Some(frame))) => break ended_by_close(frame.code.into(), &frame.reason, &origin),
                     Ok(Message::Close(None)) => break Ended::Lost("The server closed the connection.".into()),
                     Ok(message @ (Message::Text(_) | Message::Binary(_))) => {
@@ -377,7 +417,9 @@ impl Connection {
             reader.end(why);
         });
 
+        static NUMBERS: AtomicU64 = AtomicU64::new(1);
         Ok(Connection {
+            number: NUMBERS.fetch_add(1, Ordering::Relaxed),
             welcome,
             welcome_took,
             out,
@@ -394,6 +436,11 @@ impl Connection {
         let checks = self.shared.usual_round_trip().unwrap_or_default();
         let speed = self.shared.kb_per_second.lock().unwrap().unwrap_or(f64::INFINITY);
         self.welcome_took > Duration::from_millis(1_500) || checks > Duration::from_millis(400) || speed < SLOW_KB_PER_SECOND
+    }
+
+    /// This link's number: no other link of the app has it (a new link may well stand at a gone one's address). From 1.
+    pub fn number(&self) -> u64 {
+        self.number
     }
 
     fn id(&self) -> String {
@@ -605,12 +652,14 @@ impl Connection {
         look
     }
 
-    /// Closes the connection; waiting calls fail with `Closed`.
+    /// Closes the connection: what was sent on it still goes out (`over`), and waiting calls fail at once with `Closed`,
+    /// also when the socket takes nothing any more (a picture's message hung there behind the close for many minutes).
     pub fn close(&self) {
         let _ = self.out.send(Message::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
             code: CloseCode::Normal,
             reason: "closed".into(),
         })));
+        self.shared.end(Ended::Closed);
     }
 }
 

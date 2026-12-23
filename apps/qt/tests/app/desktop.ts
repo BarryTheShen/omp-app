@@ -152,6 +152,9 @@ export class Desktop {
         QT_QPA_PLATFORM: "xcb",
         QT_SCALE_FACTOR: String(this.scale),
         OMP_DESKTOP_ROBOT: socket,
+        OMP_DESKTOP_STALLS: "1",
+        // What Qt says of itself, such as `qt.qml.gc.statistics.debug=true` (each run of its garbage collector).
+        ...(process.env.OMP_TEST_QT_LOG ? { QT_LOGGING_RULES: process.env.OMP_TEST_QT_LOG } : {}),
       },
       stdio: ["ignore", log, log],
     });

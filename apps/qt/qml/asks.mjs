@@ -22,6 +22,12 @@ export function answerSummary(chosen) {
   return parts.length === 0 ? "Unanswered" : parts.join(", ");
 }
 
+/** A question's line in Review: its answer, and the note on it. */
+export function reviewAnswer(chosen) {
+  const note = chosen.note?.trim();
+  return answerSummary(chosen) + (note ? ` · note: ${note}` : "");
+}
+
 /** Review's first line: how many are unanswered, and the words after it. */
 export function reviewLine(questions, chosen) {
   const unanswered = questions.filter((_, index) => !isAnswered(chosen[index])).length;
@@ -63,6 +69,89 @@ export function goOnStep(questions, chosen, tab) {
   const last = tab === reviewTab || (reviewTab === null && tab === count - 1);
   const skips = tab < count && !isAnswered(chosen[tab]);
   return { label: skips ? "Skip" : last ? "Submit" : "Next", last };
+}
+
+// omp's form, as the web app's card fills, checks and answers it (`apps/ui/src/chat/form-answer.ts`).
+
+/** What each field holds when the form opens: the options it ticks and the text it fills in. */
+export function initialValues(fields) {
+  return fields.map((field) => {
+    if (field.kind === "text") return { text: field.value };
+    const checked = field.options.map((option, index) => (option.checked ? index : -1)).filter((index) => index >= 0);
+    // A round mark takes one: omp's value is the first ticked.
+    return { checked: field.multi ? checked : checked.slice(0, 1), other: undefined };
+  });
+}
+
+// Anchored as HTML anchors it; a pattern that is not valid checks nothing. Qt's engine has no `v` flag, so `u` stands in.
+function matchesPattern(pattern, text) {
+  for (const flags of ["v", "u"]) {
+    try {
+      return new RegExp(`^(?:${pattern})$`, flags).test(text);
+    } catch (error) {
+      // Not with this flag.
+    }
+  }
+  return true;
+}
+
+// Whether a text is a full address (`URL.canParse`, which Qt's engine has not): a scheme, and a host where the web's have one.
+function isAddress(text) {
+  const address = text.trim();
+  return /^(https?|wss?|ftp):/i.test(address)
+    ? /^[a-z]+:[/\\]*[^\s/\\?#:@<>^|%]+(:\d{0,5})?([/\\?#].*)?$/i.test(address.replace(/^([a-z]+:[/\\]*)[^/\\?#]*@/i, "$1"))
+    : /^[a-z][a-z0-9+.-]*:/i.test(address);
+}
+
+function textError(field, text) {
+  if (text.trim() === "") return field.required ? "Required" : undefined;
+  if (field.type === "number" || field.type === "range") {
+    const number = Number(text);
+    if (!Number.isFinite(number)) return "Enter a number";
+    if (field.min !== undefined && number < field.min) return `Must be at least ${field.min}`;
+    if (field.max !== undefined && number > field.max) return `Must be at most ${field.max}`;
+  }
+  if (field.minLength !== undefined && text.length < field.minLength) return `Needs at least ${field.minLength} characters`;
+  if (field.maxLength !== undefined && text.length > field.maxLength) return `At most ${field.maxLength} characters`;
+  if (field.type === "email" && !/^[^\s@]+@[^\s@]+$/.test(text)) return "Enter an email address";
+  if (field.type === "url" && !isAddress(text)) return "Enter a full URL";
+  if (field.pattern && !matchesPattern(field.pattern, text))
+    return `Must match ${field.pattern.length > 40 ? `${field.pattern.slice(0, 39)}…` : field.pattern}`;
+  return undefined;
+}
+
+/** Why a field's value is not an answer omp takes, in omp's words; undefined when it is. */
+export function fieldError(field, value) {
+  if (field.kind === "text") return textError(field, value.text);
+  const typed = field.other ? (value.other ?? "").trim() : "";
+  const answered = typed !== "" || value.checked.some((index) => field.options[index]?.disabled === false);
+  if (!field.required || answered) return undefined;
+  return field.multi && field.options.length > 1 ? "Select at least one" : "Required";
+}
+
+/** Each field's error by its index; empty when the form can be sent. */
+export function formErrors(fields, values) {
+  const errors = {};
+  fields.forEach((field, index) => {
+    const error = fieldError(field, values[index]);
+    if (error !== undefined) errors[index] = error;
+  });
+  return errors;
+}
+
+/** The form's answer: one entry per field, and each yes/no card's verdict (null: skipped) when it has cards. */
+export function formAnswer(fields, values, cards, verdicts) {
+  const answer = {
+    fields: fields.map((field, index) => {
+      const value = values[index];
+      if (field.kind === "text") return { text: value.text };
+      const choice = { checked: value.checked.slice() };
+      if (field.other && value.other !== undefined) choice.other = value.other;
+      return choice;
+    }),
+  };
+  if (cards.length > 0) answer.cards = cards.map((_, index) => verdicts[index] ?? null);
+  return answer;
 }
 
 /** Seconds as the countdown shows them: `m:ss`. */
