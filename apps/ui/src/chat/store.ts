@@ -500,7 +500,7 @@ function tailLost(
   return lost > 0 && newest(after) > newest(before) ? 0 : lost;
 }
 
-/** A message's role and time: how a message from the live stream is matched with the same message read from the file. */
+/** A message's key (`keyOfMessage`): how one from the live stream is matched with the same message read from the file. */
 const messageKey = (entry: SessionEntry): string | null =>
   entry.type === "message" ? keyOfMessage(entry.message) : null;
 
@@ -775,7 +775,7 @@ export class ChatStore {
   }
 
   /**
-   * The messages shown that came by events, newer than every message of `window` and not in it, oldest first. The
+   * The messages shown that came by events, not in `window` and none of its messages newer, oldest first. The
    * message shown since Send is not among them: it has its own place, below them.
    */
   #liveAfter(window: readonly SessionEntry[]): SessionEntry[] {
@@ -789,7 +789,7 @@ export class ChatStore {
         entry.id.startsWith(LIVE_ID) &&
         key !== null &&
         !held.has(key) &&
-        (timeOf(entry) ?? -Infinity) > newest
+        (timeOf(entry) ?? -Infinity) >= newest
       );
     });
   }

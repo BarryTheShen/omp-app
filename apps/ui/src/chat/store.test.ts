@@ -537,6 +537,27 @@ describe("ChatStore", () => {
     expect(toolResults(store.getSnapshot().entries).get("c1")?.isError).toBe(false);
   });
 
+  test("two calls that end in the same millisecond each show their result, and once when the file is read back", () => {
+    const store = new ChatStore();
+    const result = (toolCallId: string) => ({
+      role: "toolResult",
+      toolCallId,
+      toolName: "read",
+      content: [{ type: "text", text: toolCallId }],
+      isError: false,
+      timestamp: T + 1,
+    });
+    for (const id of ["c1", "c2"])
+      store.apply(event({ type: "message_end", messageId: id, message: result(id) }));
+    expect([...toolResults(store.getSnapshot().entries).keys()]).toEqual(["c1", "c2"]);
+    // The file has the first of them only yet.
+    store.setWindow([fileEntry("r1", result("c1"))], false, true);
+    expect(store.getSnapshot().entries.map((entry) => entry.id)).toEqual([
+      "r1",
+      expect.stringMatching(/^live-c2/),
+    ]);
+  });
+
   test("a command left running in the background reports on its call's card, never as a call still running (#2800)", () => {
     const store = new ChatStore();
     const calls = {
