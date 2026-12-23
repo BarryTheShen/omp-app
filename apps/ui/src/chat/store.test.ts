@@ -355,6 +355,45 @@ describe("ChatStore", () => {
     expect(going()).toEqual([]);
   });
 
+  test("the same words sent again before the turn's end was read back stay shown until omp has them", () => {
+    const store = new ChatStore();
+    const said = (id: string, content: string, timestamp: number) =>
+      fileEntry(id, { role: "user", content, timestamp });
+    const users = () =>
+      store
+        .getSnapshot()
+        .entries.filter((entry) => entry.type === "message" && entry.message.role === "user")
+        .length;
+    store.setWindow([said("u1", "hello", T - 9)], false, true);
+    store.sendStarted("continue", []);
+    store.apply(event({ type: "agent_start" }));
+    const first = { role: "user", content: "continue", timestamp: T };
+    store.apply(event({ type: "message_end", messageId: "m1", message: first }));
+    store.apply(event({ type: "agent_end", messages: [] }));
+    store.sendStarted("continue", []);
+    expect(users()).toBe(3);
+    // The first one's turn is read back from the file: it is no copy of the second.
+    store.extendWindow("u1", [said("u2", "continue", T)]);
+    expect(users()).toBe(3);
+    store.extendWindow("u2", [said("u3", "continue", T + 60_000)]);
+    expect(users()).toBe(3);
+  });
+
+  test("two messages with the same words into a running reply: each stays on its way until omp has it", () => {
+    const store = new ChatStore();
+    const going = () => store.getSnapshot().going.map(({ sendId }) => sendId);
+    const queued = (steering: readonly string[]) =>
+      store.apply(event({ type: "queue_update", steering, followUp: [], liveSteered: 0 }));
+    store.addGoing({ sendId: "s1", text: "ok", images: [], queue: "steering" });
+    store.addGoing({ sendId: "s2", text: "ok", images: [], queue: "steering" });
+    queued(["ok"]);
+    expect(going()).toEqual(["s2"]);
+    queued(["ok"]);
+    expect(going()).toEqual(["s2"]);
+    queued(["ok", "ok"]);
+    expect(going()).toEqual([]);
+  });
+
   test("a message that did not go is given to the box with why, and to nobody while no box is there", () => {
     const store = new ChatStore();
     expect(store.giveBack({ text: "hi", images: [] }, "no")).toBe(false);

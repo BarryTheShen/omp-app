@@ -574,6 +574,8 @@ export class ChatStore {
   #pendingAt = 0;
   /** The newest entry of the file shown when it was sent: a copy of it in the file comes after this one. */
   #pendingAfter: string | null = null;
+  /** The keys of all that was shown when it was sent: the same words said before, by an event only yet, are no copy of it. */
+  #pendingBeside: ReadonlySet<string> = new Set();
   /** Stop was pressed and the reply has not ended yet. */
   #stopping = false;
   #sayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -604,6 +606,8 @@ export class ChatStore {
   #model: ChatModel | null = null;
   #thinkingLevel: string | null = null;
   #queue: ChatQueue = NO_QUEUE;
+  /** The words of all in omp's queue as it was heard last, also those it took into the reply. */
+  #queued: readonly string[] = [];
   /** Notices a Stop took out of omp's queue, until the next reply takes them: they still wait, so the queue shows them. */
   #waitingNotices: readonly SentMessage[] = [];
   /** `#queue` with them. */
@@ -939,6 +943,7 @@ export class ChatStore {
     this.#dropPending();
     this.#pending = { entry, sent: { text, images } };
     this.#pendingAfter = this.newestFileId;
+    this.#pendingBeside = new Set(this.#keys);
     this.#pendingTaken = taken;
     this.#pendingAt = at;
     clearTimeout(this.#sayTimer);
@@ -966,6 +971,7 @@ export class ChatStore {
           entry.type === "message" &&
           entry.message.role === "user" &&
           (timeOf(entry) ?? 0) >= since &&
+          !this.#pendingBeside.has(messageKey(entry) ?? "") &&
           messageText(entry.message as unknown as SessionMessage) === pending.sent.text,
       );
   }
@@ -1003,18 +1009,32 @@ export class ChatStore {
   /** The server took it, or did not (`failed`). Taken, it stays until omp's queue or the chat has it, a moment later. */
   goingAnswered(sendId: string, failed = false): void {
     const over = (): void => {
-      if (this.#takeGoing((message) => message.sendId === sendId)) this.#publish();
+      const left = this.#going.filter((message) => message.sendId !== sendId);
+      if (left.length === this.#going.length) return;
+      this.#going = left;
+      this.#publish();
     };
     if (failed) over();
     else setTimeout(over, GOING_STAYS_MS);
   }
 
-  /** What waits in omp's queue now; a message there is on its way no more. */
+  /** What waits in omp's queue now; a message that came there is on its way no more. */
   #setQueue(queue: Parameters<typeof takeBackable>[0]): void {
     this.#queue = takeBackable(queue);
     this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
-    const queued = new Set([...queue.steering, ...queue.followUp]);
-    this.#takeGoing((going) => queued.has(going.text));
+    const before = [...this.#queued];
+    this.#queued = [...queue.steering, ...queue.followUp];
+    for (const text of this.#queued) {
+      const at = before.indexOf(text);
+      if (at === -1) this.#arrived(text);
+      else before.splice(at, 1);
+    }
+  }
+
+  /** omp has one message with these words: one of those on their way, as the same words may be sent twice. */
+  #arrived(text: string): void {
+    const sent = this.#going.find((going) => going.text === text);
+    if (sent !== undefined) this.#going = this.#going.filter((going) => going !== sent);
   }
 
   /** The notices that wait here for the next reply. */
@@ -1022,14 +1042,6 @@ export class ChatStore {
     this.#waitingNotices = notices;
     this.#shownQueue = withNotices(this.#queue, notices);
     this.#publish();
-  }
-
-  /** Takes the messages on their way that `gone` says; whether there were any. */
-  #takeGoing(gone: (message: GoingMessage) => boolean): boolean {
-    const left = this.#going.filter((message) => !gone(message));
-    if (left.length === this.#going.length) return false;
-    this.#going = left;
-    return true;
   }
 
   /** A message that did not go is given to the box, with why; false when no box is there to take it. */
@@ -1359,10 +1371,7 @@ export class ChatStore {
           (message.role === "custom" && message.attribution === "user")
         )
           this.#dropPending();
-        if (message.role === "user") {
-          const text = messageText(message);
-          this.#takeGoing((going) => going.text === text);
-        }
+        if (message.role === "user") this.#arrived(messageText(message));
         this.#append(message, event.messageId);
         if (message.role === "assistant") {
           this.#stream = null;
