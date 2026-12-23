@@ -244,6 +244,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 8
         text: session.updateProblem
+        font.family: Theme.sans
         readOnly: true
         selectByMouse: true
         wrapMode: TextEdit.Wrap

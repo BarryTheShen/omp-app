@@ -561,6 +561,7 @@ ColumnLayout {
             wrapMode: TextEdit.Wrap
             textFormat: TextEdit.MarkdownText
             text: parent ? parent.block.text : ""
+            font.family: Theme.sans
             color: Theme.t1
             font.pixelSize: Theme.px(13)
             selectionColor: Theme.accentFill

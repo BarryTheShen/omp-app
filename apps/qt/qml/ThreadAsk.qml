@@ -47,7 +47,7 @@ Rectangle {
         bench.sendAnswers(entry.id, keptKey, calls)
     }
 
-    implicitHeight: body.implicitHeight + 20
+    implicitHeight: body.implicitHeight + 22
     radius: Theme.radius(8)
     color: folded ? Theme.l1 : Theme.card
     border.color: folded ? Theme.over(Theme.l1, Theme.l2) : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.4)
@@ -55,10 +55,10 @@ Rectangle {
 
     ColumnLayout {
         id: body
-        x: 12
-        y: 10
-        width: parent.width - 24
-        spacing: 10
+        x: 13
+        y: 11
+        width: parent.width - 26
+        spacing: 12
 
         // Done: each question with what went to the chat, on a quiet card.
         RowLayout {
@@ -115,144 +115,89 @@ Rectangle {
                 readonly property bool choices: question.options.length > 0
                 readonly property bool otherOn: draft.typed !== undefined
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
                 Rectangle { Layout.fillWidth: true; visible: fields.index > 0; implicitHeight: 1; color: Theme.l2 }
                 RowLayout {
                     Layout.fillWidth: true
                     Label {
                         visible: fields.question.header !== undefined
                         text: fields.question.header ?? ""
+                        textFormat: Text.PlainText
                         color: Theme.accentInk
-                        font.pixelSize: Theme.px(12)
+                        font.pixelSize: Theme.small
                         leftPadding: 6
                         rightPadding: 6
                         topPadding: 2
                         bottomPadding: 2
-                        background: Rectangle { radius: 3; color: Theme.l2 }
+                        background: Rectangle { radius: Theme.radius(4); color: Theme.l2 }
                     }
                     Item { Layout.fillWidth: true }
-                    SmallButton {
+                    AppButton {
+                        size: "sm"
+                        variant: "ghost"
                         text: fields.draft.skipped ? "Answer" : "Skip"
                         onClicked: card.change(fields.question, { skipped: !fields.draft.skipped })
                     }
                 }
-                TextEdit {
-                    Layout.fillWidth: true
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: Text.Wrap
-                    textFormat: TextEdit.MarkdownText
-                    text: fields.question.question
-                    color: fields.draft.skipped ? Theme.t3 : Theme.t1
-                    font.pixelSize: Theme.px(13)
-                    selectionColor: Theme.accentFill
-                }
+                Words { markdown: fields.question.question; color: fields.draft.skipped ? Theme.t3 : Theme.t1; fontSize: Theme.body }
                 Label {
                     visible: fields.draft.skipped
                     text: "Skipped: nothing goes to omp for it."
                     color: Theme.t3
-                    font.pixelSize: Theme.px(12)
+                    font.pixelSize: Theme.small
                 }
                 Rectangle {
                     Layout.fillWidth: true
                     visible: !fields.draft.skipped && fields.question.context !== undefined
-                    implicitHeight: contextText.implicitHeight + 14
+                    implicitHeight: contextText.implicitHeight + 18
                     radius: Theme.radius(8)
                     color: Theme.l1
-                    border.color: Theme.l2
-                    TextEdit {
-                        id: contextText
-                        x: 10
-                        y: 7
-                        width: parent.width - 20
-                        readOnly: true
-                        selectByMouse: true
-                        wrapMode: Text.Wrap
-                        textFormat: TextEdit.MarkdownText
-                        text: fields.question.context ?? ""
-                        color: Theme.t2
-                        font.pixelSize: Theme.px(12)
-                    }
+                    border.color: Theme.over(Theme.l1, Theme.l2)
+                    Words { id: contextText; x: 13; y: 9; width: parent.width - 26; markdown: fields.question.context ?? ""; color: Theme.t2; fontSize: Theme.small }
                 }
                 Label {
                     visible: !fields.draft.skipped && !fields.choices
+                    Layout.bottomMargin: -6
                     text: "Your answer"
                     color: Theme.t2
-                    font.pixelSize: Theme.px(12)
+                    font.pixelSize: Theme.small
                     font.weight: Font.Medium
                 }
-                // The choices, then Other…: ticks for several, rounds for one.
-                Repeater {
-                    model: !fields.draft.skipped && fields.choices ? fields.question.options : []
-                    delegate: AbstractButton {
-                        id: choice
-                        required property var modelData
-                        required property int index
-                        readonly property bool other: T.isOtherLabel(modelData.label)
-                        readonly property bool on: fields.draft.picked.includes(modelData.label)
-                        visible: !other
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: other ? 0 : implicitHeight
-                        implicitHeight: choiceRow.implicitHeight + 4
-                        Accessible.role: fields.question.multi ? Accessible.CheckBox : Accessible.RadioButton
-                        Accessible.name: modelData.label
-                        Accessible.checked: on
-                        onClicked: {
-                            if (fields.question.multi) {
-                                const picked = on ? fields.draft.picked.filter((label) => label !== modelData.label) : fields.draft.picked.concat([modelData.label])
-                                card.change(fields.question, { picked: picked })
-                            } else card.change(fields.question, { picked: [modelData.label], typed: undefined })
-                        }
-                        contentItem: Item {}
-                        background: RowLayout {
-                            id: choiceRow
-                            width: choice.width
-                            spacing: 8
-                            Mark { Layout.alignment: Qt.AlignTop; round: !fields.question.multi; on: choice.on }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 1
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: choice.modelData.label + (fields.question.recommended === choice.index ? "   · Recommended" : "")
-                                    color: Theme.t1
-                                    font.pixelSize: Theme.px(13)
-                                    wrapMode: Text.Wrap
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    visible: choice.modelData.description !== undefined
-                                    text: choice.modelData.description ?? ""
-                                    color: Theme.t3
-                                    font.pixelSize: Theme.px(12)
-                                    wrapMode: Text.Wrap
-                                }
+                // The choices, then Other…: ticks for several, rings for one. A choice of the asker's that only says Other
+                // is this one, not drawn twice.
+                ColumnLayout {
+                    visible: !fields.draft.skipped && fields.choices
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Repeater {
+                        model: fields.choices ? fields.question.options : []
+                        delegate: PickRow {
+                            required property var modelData
+                            required property int index
+                            visible: !T.isOtherLabel(modelData.label)
+                            Layout.fillWidth: true
+                            several: fields.question.multi === true
+                            on: fields.draft.picked.includes(modelData.label)
+                            label: modelData.label
+                            detail: modelData.description ?? ""
+                            recommended: fields.question.recommended === index
+                            onClicked: {
+                                if (several) {
+                                    const picked = on ? fields.draft.picked.filter((one) => one !== modelData.label) : fields.draft.picked.concat([modelData.label])
+                                    card.change(fields.question, { picked: picked })
+                                } else card.change(fields.question, { picked: [modelData.label], typed: undefined })
                             }
                         }
                     }
-                }
-                AbstractButton {
-                    id: otherChoice
-                    visible: !fields.draft.skipped && fields.choices
-                    Layout.fillWidth: true
-                    implicitHeight: otherRow.implicitHeight + 4
-                    Accessible.role: fields.question.multi ? Accessible.CheckBox : Accessible.RadioButton
-                    Accessible.name: "Other…"
-                    Accessible.checked: fields.otherOn
-                    onClicked: {
-                        if (fields.question.multi) card.change(fields.question, { typed: fields.otherOn ? undefined : "" })
-                        else card.change(fields.question, { picked: [], typed: "" })
-                    }
-                    contentItem: Item {}
-                    background: RowLayout {
-                        id: otherRow
-                        width: otherChoice.width
-                        spacing: 8
-                        Mark { Layout.alignment: Qt.AlignTop; round: !fields.question.multi; on: fields.otherOn }
-                        ColumnLayout {
-                            spacing: 1
-                            Label { text: "Other…"; color: Theme.t1; font.pixelSize: Theme.px(13) }
-                            Label { text: "Write your own answer"; color: Theme.t3; font.pixelSize: Theme.px(12) }
+                    PickRow {
+                        Layout.fillWidth: true
+                        several: fields.question.multi === true
+                        on: fields.otherOn
+                        label: "Other…"
+                        detail: "Write your own answer"
+                        onClicked: {
+                            if (several) card.change(fields.question, { typed: on ? undefined : "" })
+                            else card.change(fields.question, { picked: [], typed: "" })
                         }
                     }
                 }
@@ -264,8 +209,10 @@ Rectangle {
                     onTextChanged: if (visible && text !== (fields.draft.typed ?? "")) card.change(fields.question, { typed: text })
                     onSendKeys: card.send()
                 }
-                SmallButton {
+                AppButton {
                     visible: !fields.draft.skipped && fields.draft.note === undefined
+                    size: "sm"
+                    variant: "ghost"
                     text: "Add a note"
                     onClicked: card.change(fields.question, { note: "" })
                 }
@@ -282,31 +229,19 @@ Rectangle {
         RowLayout {
             visible: card.folded === null
             spacing: 8
-            Button {
+            AppButton {
+                size: "sm"
+                variant: card.all ? "default" : "outline"
                 text: card.all ? "Send answers" : "Send " + card.ready.length + " answer" + (card.ready.length === 1 ? "" : "s") + " now"
                 enabled: !card.busy && card.ready.length > 0
                 onClicked: card.send()
-                contentItem: Label {
-                    text: parent.text
-                    color: card.all ? "#ffffff" : Theme.t1
-                    font.pixelSize: Theme.px(12)
-                    font.weight: Font.Medium
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    opacity: parent.enabled ? 1 : 0.5
-                }
-                background: Rectangle {
-                    implicitHeight: 28
-                    radius: Theme.radius(6)
-                    color: card.all ? Theme.accentFill : "transparent"
-                    border.color: card.all ? "transparent" : Theme.l3
-                }
             }
             Label {
                 visible: card.open.length > 1
                 text: card.ready.length + " of " + card.open.length + " answered"
                 color: Theme.t3
-                font.pixelSize: Theme.px(12)
+                font.pixelSize: Theme.small
+                font.features: ({ "tnum": 1 })
             }
         }
         Label {
@@ -314,47 +249,25 @@ Rectangle {
             visible: card.problem !== ""
             text: card.problem
             color: Theme.bad
-            font.pixelSize: Theme.px(12)
+            font.pixelSize: Theme.small
             wrapMode: Text.Wrap
         }
     }
 
-    // A tick box or a round, drawn in the theme.
-    component Mark: Rectangle {
-        property bool round: false
-        property bool on: false
-        implicitWidth: 16
-        implicitHeight: 16
-        Layout.topMargin: 1
-        radius: round ? 8 : 4
-        color: on ? Theme.accentFill : "transparent"
-        border.color: on ? Theme.accentFill : Theme.l4
-        Icon { anchors.centerIn: parent; visible: parent.on && !parent.round; shape: "check"; size: 14; color: "#ffffff" }
-        Rectangle {
-            anchors.centerIn: parent
-            visible: parent.on && parent.round
-            width: 7
-            height: 7
-            radius: 3.5
-            color: "#ffffff"
-        }
-    }
-    component SmallButton: ToolButton {
-        implicitHeight: 24
-        font.pixelSize: Theme.px(12)
-        contentItem: Label { text: parent.text; color: parent.hovered ? Theme.t1 : Theme.t2; font.pixelSize: Theme.px(12); verticalAlignment: Text.AlignVCenter }
-        background: Rectangle { radius: Theme.radius(5); color: parent.hovered ? Theme.l2 : "transparent" }
+    // The question's and its context's Markdown, their links as the thread's.
+    component Words: MarkdownText {
+        Layout.fillWidth: true
+        knownIds: card.bench.knownIds
+        folder: card.bench.folder
+        session: card.bench.session
+        onOpenThread: (id) => card.bench.openThread(id)
+        onSaid: (text) => card.bench.said(text)
     }
     // Several lines: Enter starts a line, Ctrl+Enter sends the answers.
-    component AnswerBox: TextArea {
+    component AnswerBox: AppArea {
         signal sendKeys()
         Layout.fillWidth: true
-        wrapMode: TextEdit.Wrap
-        color: Theme.t1
-        placeholderTextColor: Theme.t3
-        selectionColor: Theme.accentFill
-        font.pixelSize: Theme.px(13)
-        background: Rectangle { implicitHeight: 52; radius: Theme.radius(6); color: Theme.panel; border.color: parent.activeFocus ? Theme.accent : Theme.l3 }
+        Layout.minimumHeight: 64
         Keys.onPressed: (event) => {
             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
                 event.accepted = true

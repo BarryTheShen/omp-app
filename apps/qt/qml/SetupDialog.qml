@@ -258,43 +258,14 @@ Popup {
                 spacing: setup.question && setup.question.multi ? 10 : 8
                 Repeater {
                     model: setup.question ? setup.question.options : []
-                    delegate: AbstractButton {
-                        id: choice
+                    delegate: PickRow {
                         required property var modelData
-                        readonly property bool several: setup.question !== null && setup.question.multi === true
-                        readonly property bool on: setup.selected.indexOf(modelData.value) !== -1
                         Layout.fillWidth: true
-                        focusPolicy: Qt.TabFocus
-                        Accessible.role: several ? Accessible.CheckBox : Accessible.RadioButton
-                        Accessible.name: modelData.label
-                        Accessible.checked: on
+                        several: setup.question !== null && setup.question.multi === true
+                        on: setup.selected.indexOf(modelData.value) !== -1
+                        label: modelData.label
+                        detail: modelData.detail || ""
                         onClicked: setup.select(modelData.value)
-                        contentItem: RowLayout {
-                            spacing: 10
-                            CheckMark { visible: choice.several; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; ticked: choice.on; keyed: choice.visualFocus }
-                            RadioMark { visible: !choice.several; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; chosen: choice.on; keyed: choice.visualFocus }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-                                Label {
-                                    Layout.fillWidth: true
-                                    Layout.minimumHeight: Theme.px(18)
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: choice.modelData.label
-                                    color: Theme.t1
-                                    font.pixelSize: Theme.body
-                                    wrapMode: Text.Wrap
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    visible: text !== ""
-                                    text: choice.modelData.detail || ""
-                                    color: Theme.t3
-                                    font.pixelSize: Theme.small
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -345,53 +316,18 @@ Popup {
                 spacing: 8
                 Repeater {
                     model: setup.planRows
-                    delegate: AbstractButton {
-                        id: changeRow
+                    delegate: PickRow {
                         required property int index
                         required property var modelData
                         readonly property string named: Setup.settingName(modelData.key)
-                        readonly property string words: (named === modelData.key && modelData.label !== undefined ? "omp: " + modelData.label.toLowerCase() : named)
-                            + ": " + Setup.settingWords(modelData.key, modelData.from) + " → " + Setup.settingWords(modelData.key, modelData.to)
                         Layout.fillWidth: true
-                        focusPolicy: Qt.TabFocus
-                        Accessible.role: Accessible.CheckBox
-                        Accessible.name: words
-                        Accessible.checked: modelData.picked
+                        several: true
+                        on: modelData.picked
+                        label: (named === modelData.key && modelData.label !== undefined ? "omp: " + modelData.label.toLowerCase() : named)
+                            + ": " + Setup.settingWords(modelData.key, modelData.from) + " → " + Setup.settingWords(modelData.key, modelData.to)
+                        why: modelData.why ?? ""
+                        detail: modelData.where === "look" ? "In this app." : modelData.theirs ? "You set this yourself." : ""
                         onClicked: setup.toggleChange(index, !modelData.picked)
-                        contentItem: RowLayout {
-                            spacing: 10
-                            CheckMark { Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; ticked: changeRow.modelData.picked; keyed: changeRow.visualFocus }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 0
-                                Label {
-                                    Layout.fillWidth: true
-                                    Layout.minimumHeight: Theme.px(18)
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: changeRow.words
-                                    color: Theme.t1
-                                    font.pixelSize: Theme.body
-                                    wrapMode: Text.Wrap
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    visible: text !== ""
-                                    text: changeRow.modelData.why ?? ""
-                                    textFormat: Text.PlainText
-                                    color: Theme.t2
-                                    font.pixelSize: Theme.small
-                                    wrapMode: Text.Wrap
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    visible: text !== ""
-                                    text: changeRow.modelData.where === "look" ? "In this app." : changeRow.modelData.theirs ? "You set this yourself." : ""
-                                    color: Theme.t3
-                                    font.pixelSize: Theme.small
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-                        }
                     }
                 }
             }

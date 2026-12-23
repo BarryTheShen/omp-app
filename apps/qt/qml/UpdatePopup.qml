@@ -217,6 +217,7 @@ Rectangle {
             visible: card.session.updateProblem !== ""
             Layout.fillWidth: true
             text: card.session.updateProblem
+            font.family: Theme.sans
             readOnly: true
             selectByMouse: true
             wrapMode: TextEdit.Wrap

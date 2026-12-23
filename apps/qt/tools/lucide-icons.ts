@@ -136,7 +136,7 @@ export async function nodeOf(name: string): Promise<IconNode> {
 export async function svgFor(file: string): Promise<string> {
   if (file === WINDOW_CLOSE) {
     const tab = readFileSync(join(import.meta.dir, "../../ui/src/workspace/PaneTab.tsx"), "utf8");
-    const [, box, path] = /viewBox="([^"]+)"[^]*?<path d="([^"]+)"/.exec(tab) ?? [];
+    const [, box, path] = /viewBox="([^"]+)"[\s\S]*?<path d="([^"]+)"/.exec(tab) ?? [];
     return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="${box}" fill="#000000">\n  <path d="${path}"/>\n</svg>\n`;
   }
   const filled = file.endsWith("-filled");

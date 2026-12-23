@@ -20,6 +20,8 @@ fn main() {
         QmlFile::from("qml/TodoItem.qml"),
         QmlFile::from("qml/CheckMark.qml"),
         QmlFile::from("qml/RadioMark.qml"),
+        QmlFile::from("qml/PickRow.qml"),
+        QmlFile::from("qml/ChoiceWords.qml"),
         QmlFile::from("qml/BoxPill.qml"),
         QmlFile::from("qml/DialogTitle.qml"),
         QmlFile::from("qml/BoxPills.qml"),

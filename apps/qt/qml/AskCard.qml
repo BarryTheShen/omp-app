@@ -479,7 +479,8 @@ Rectangle {
                             Layout.fillWidth: true
                             multi: ask.current.multi === true
                             on: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).picked.includes(modelData.label)
-                            label: modelData.label + (ask.current.recommended === index ? "  (Recommended)" : "")
+                            label: modelData.label
+                            recommended: ask.current.recommended === index
                             description: modelData.description || ""
                             onPicked: multi ? ask.toggle(modelData.label) : ask.clickChoice(modelData.label)
                         }
@@ -961,6 +962,7 @@ Rectangle {
         property bool on: false
         property string label: ""
         property string description: ""
+        property bool recommended: false
         /** Takes the keyboard as the web's radio and checkbox inputs do (omp's form): Tab reaches it, Space picks it, the
          *  arrows ask to move to the next answer (`step`). omp's questions keep their own keys (their highlight). */
         property bool keyed: false
@@ -997,40 +999,9 @@ Rectangle {
             anchors.leftMargin: 6
             anchors.rightMargin: 6
             spacing: 8
-            // The web's checkbox (a box, its check when on) or radio (a ring, its dot when on).
-            Rectangle {
-                Layout.alignment: Qt.AlignTop
-                Layout.topMargin: 1
-                implicitWidth: Theme.px(16)
-                implicitHeight: Theme.px(16)
-                radius: row.multi ? Theme.px(4) : width / 2
-                color: row.multi && row.on ? Theme.accentFill : "transparent"
-                border.color: row.on ? Theme.accent : Theme.t3
-                border.width: 1
-                Icon { anchors.centerIn: parent; visible: row.multi && row.on; shape: "check"; size: 14; color: "#ffffff" }
-                Rectangle {
-                    anchors.centerIn: parent
-                    visible: !row.multi && row.on
-                    width: Theme.px(8)
-                    height: width
-                    radius: width / 2
-                    color: Theme.accent
-                }
-            }
-            ColumnLayout {
-                id: rowColumn
-                Layout.fillWidth: true
-                spacing: 2
-                Label { Layout.fillWidth: true; text: row.label; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
-                Label {
-                    Layout.fillWidth: true
-                    visible: row.description !== ""
-                    text: row.description
-                    color: Theme.t3
-                    font.pixelSize: Theme.px(12)
-                    wrapMode: Text.Wrap
-                }
-            }
+            CheckMark { visible: row.multi; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; ticked: row.on }
+            RadioMark { visible: !row.multi; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; chosen: row.on }
+            ChoiceWords { id: rowColumn; Layout.fillWidth: true; label: row.label; detail: row.description; recommended: row.recommended }
         }
     }
 

@@ -14,7 +14,10 @@ Item {
         tip.horizontalPadding = 12
         tip.verticalPadding = 6
         tip.background = face.createObject(maker, { tip: tip })
-        tip.contentItem = words.createObject(maker, { tip: tip })
+        // Out of this item again before the tooltip has it: a popup takes over only words that have no parent.
+        const said = words.createObject(maker, { tip: tip })
+        said.parent = null
+        tip.contentItem = said
         tip.contentWidth = Qt.binding(() => Math.min(Math.ceil(tip.contentItem.implicitWidth), 296))
         const beside = () => tip.parent["tipSide"] === "left"
         tip.x = Qt.binding(() => tip.parent === null ? 0

@@ -53,6 +53,7 @@ Rectangle {
             wrapMode: TextEdit.Wrap
             textFormat: TextEdit.PlainText
             text: strip.error
+            font.family: Theme.sans
             color: Theme.t1
             font.pixelSize: Theme.px(13)
             selectionColor: Theme.accentFill
