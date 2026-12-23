@@ -3,7 +3,7 @@
  * are the owner's phone's (Dec 22, 06:10:34): 312 pt into the 994 pt of room above the first row, four rows landed that
  * were taken for 747 pt and measured 2,798, and the text moved about 2,000 pt.
  */
-import { expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { createElement, useRef } from "react";
 // @ts-expect-error react-dom carries no types here; only the hook's first render is needed.
 import { renderToString } from "react-dom/server";
@@ -115,4 +115,139 @@ test("the row being read stays put when the room above the first row goes", asyn
   list.state.header = 158;
   list.commit();
   expect(list.onScreen("read")).toBeCloseTo(before);
+});
+
+/** A phone's screen and the room above the first row while older messages are left. */
+const VIEW = { width: 402, height: 874 };
+const ROOM = 994;
+
+/**
+ * FlashList's own manager and hook over a screen of ours: a pass draws the rows the manager asks for, measures them at
+ * their true height and corrects the place, as the list does after each layout. Thirty rows are read, `rest` points
+ * down; `land` puts twelve taller ones above them.
+ */
+async function realListAt(rest: number) {
+  const dist = "../node_modules/@shopify/flash-list/dist";
+  const { PlatformConfig } = await import(`${dist}/native/config/PlatformHelper.js`);
+  PlatformConfig.supportsOffsetCorrection = true;
+  const { RecyclerViewManager } = await import(`${dist}/recyclerview/RecyclerViewManager.js`);
+  const { useRecyclerViewController } = await import(
+    `${dist}/recyclerview/hooks/useRecyclerViewController.js`
+  );
+  let rows: Row[] = Array.from({ length: 30 }, (_, at) => ({
+    key: `r${at}`,
+    height: 45 + (at % 5) * 60,
+  }));
+  const props = () => ({
+    data: rows,
+    keyExtractor: (row: Row) => row.key,
+    renderItem: () => null,
+    maintainVisibleContentPosition: {},
+  });
+  const manager = new RecyclerViewManager(props());
+  let native = 0;
+  let hook: { applyOffsetCorrection: () => void; releaseHeldItem: () => void } | undefined;
+  const Probe = () => {
+    const anchor = useRef({
+      scrollBy: (by: number) => {
+        native += by;
+      },
+    });
+    hook = useRecyclerViewController(manager, null, useRef(null), anchor);
+    return null;
+  };
+  renderToString(createElement(Probe));
+  const drawn = (): number[] =>
+    Array.from(
+      manager.getRenderStack().values() as Iterable<{ index: number }>,
+      ({ index }) => index,
+    ).sort((a, b) => a - b);
+  /** One pass; true while the list has another one to do. */
+  const pass = (): boolean => {
+    manager.updateLayoutParams(VIEW, ROOM);
+    const before = drawn();
+    const measured = before.flatMap((index) => {
+      const row = rows[index];
+      return row === undefined
+        ? []
+        : [{ index, dimensions: { width: VIEW.width, height: row.height } }];
+    });
+    if (manager.modifyChildrenLayout(measured, rows.length)) return true;
+    hook?.applyOffsetCorrection();
+    return drawn().join() !== before.join();
+  };
+  /** Passes until none is left, `apart` ms between them; the scroll view tells its place in between, as iOS does. */
+  const settle = (apart: number): void => {
+    for (let left = 40; left > 0 && pass(); left--) {
+      jest.advanceTimersByTime(apart);
+      if (!manager.ignoreScrollEvents) manager.updateScrollOffset(native);
+    }
+  };
+  manager.updateLayoutParams(VIEW, ROOM);
+  manager.modifyChildrenLayout([], rows.length);
+  settle(0);
+  manager.isFirstPaintOnUiComplete = true;
+  native = rest;
+  manager.updateScrollOffset(rest);
+  settle(0);
+  return {
+    pass,
+    settle,
+    land: () => {
+      const older = Array.from({ length: 12 }, (_, at) => ({
+        key: `n${at}`,
+        height: 300 + (at % 4) * 400,
+      }));
+      rows = [...older, ...rows];
+      manager.updateProps(props());
+      manager.processDataUpdate();
+    },
+    /** A finger takes the list `by` points on. */
+    drag: (by: number) => {
+      hook?.releaseHeldItem();
+      native += by;
+      manager.updateScrollOffset(native);
+    },
+    /** The row at the top of the screen. */
+    first: (): string | undefined =>
+      rows[Math.max(0, manager.computeVisibleIndices().startIndex)]?.key,
+    onScreen: (key: string): number =>
+      ROOM + manager.getLayout(rows.findIndex((row) => row.key === key)).y - native,
+  };
+}
+
+describe("a busy phone, whose measuring passes come long after the rows landed", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  for (const [where, rest, key] of [
+    ["in the room above the first row", 312, "r0"],
+    ["further down", 1_200, "r3"],
+  ] as const)
+    for (const apart of [0, 60, 150, 400, 1_000])
+      test(`resting ${where}, ${apart} ms between passes: the text stays put`, async () => {
+        jest.useFakeTimers();
+        const list = await realListAt(rest);
+        const before = list.onScreen(key);
+        list.land();
+        list.settle(apart);
+        jest.advanceTimersByTime(1_000);
+        list.settle(apart);
+        expect(list.onScreen(key)).toBeCloseTo(before);
+      });
+
+  test("a finger that moves the list meanwhile ends the hold: the row it stops at is the one kept", async () => {
+    jest.useFakeTimers();
+    const list = await realListAt(1_200);
+    list.land();
+    for (let passes = 0; passes < 3; passes++) list.pass();
+    jest.advanceTimersByTime(150);
+    list.drag(-800);
+    list.pass();
+    const key = list.first() ?? "";
+    const before = list.onScreen(key);
+    list.settle(150);
+    expect(list.onScreen(key)).toBeCloseTo(before);
+  });
 });

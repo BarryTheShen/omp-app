@@ -8,5 +8,7 @@ mock.module("react-native", () => ({
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
   I18nManager: { isRTL: false },
   Linking: { openSettings: async () => undefined },
+  // An iPhone draws three pixels to a point.
+  PixelRatio: { getPixelSizeForLayoutSize: (points: number) => Math.round(points * 3) },
   Platform: { OS: "ios" },
 }));
