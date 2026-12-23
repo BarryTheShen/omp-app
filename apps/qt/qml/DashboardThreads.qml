@@ -24,7 +24,11 @@ Item {
     /** The page has room for the list and the thread side by side: 896 px of it, the web's `@4xl`. */
     property bool wide: false
     readonly property bool shownPicked: picked !== "" && shared.all.some((thread) => thread.id === picked)
-    readonly property string reading: !visible ? "" : shownPicked ? picked : wide ? firstThread : ""
+    readonly property string reading: !visible || turns < 2 ? "" : shownPicked ? picked : wide ? firstThread : ""
+    // Shown for the first time, the page comes first, then its list, then the thread beside that, each in a turn of the
+    // event loop of its own: together they held the window still for 0.4 s.
+    property int turns: 0
+    Timer { interval: 16; repeat: true; running: every.visible && every.turns < 2; onTriggered: every.turns += 1 }
 
     /** Shows a thread, asked from elsewhere on the page (a briefing's link) or in a thread's text. */
     function pick(id) { picked = id }
@@ -32,7 +36,7 @@ Item {
     Bench {
         id: shared
         session: every.session
-        live: every.visible
+        live: every.visible && every.turns > 0
         dashboard: true
         folder: every.folder
         onOpenThread: (id) => every.pick(id)
@@ -44,8 +48,9 @@ Item {
     onReadingChanged: shared.show(reading)
     // Every chat's threads, closed ones too: the app's start list holds only open and recent closed ones. Once the page
     // shows: it may be made ahead of that (`main.qml`).
-    function shows() { if (visible && session) session.needAllThreads() }
+    function shows() { if (visible && turns > 0 && session) session.needAllThreads() }
     onVisibleChanged: shows()
+    onTurnsChanged: if (turns === 1) shows()
     Component.onCompleted: {
         shows()
         shared.show(reading)

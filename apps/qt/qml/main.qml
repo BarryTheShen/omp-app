@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick as Quick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Shapes
@@ -28,22 +29,26 @@ ApplicationWindow {
     // The web's faces and body size for every control in the window and its popups (`Theme.sans`, `index.css`).
     font.family: Theme.sans
     font.pixelSize: Theme.body
-    palette.link: Theme.accentInk
-    palette.highlight: Theme.accentFill
-    palette.highlightedText: "#ffffff"
-    // What Qt draws of its own (a scroll view's bars, a spinner, a tooltip) in the theme: it drew them light.
-    palette.window: Theme.pop
-    palette.windowText: Theme.t1
-    palette.base: Theme.card
-    palette.alternateBase: Theme.card
-    palette.text: Theme.t1
-    palette.button: Theme.l1
-    palette.buttonText: Theme.t1
-    palette.light: Theme.l1
-    palette.midlight: Theme.l2
-    palette.mid: Theme.l3
-    palette.dark: Theme.t3
-    palette.placeholderText: Theme.t3
+    // What Qt draws of its own (links, a selection, a scroll view's bars, a spinner, a tooltip) in the theme: it drew them
+    // light. Set together: each colour set on its own went through every item of the window again, fourteen times a theme.
+    readonly property var ownColours: ({
+        link: Theme.accentInk, highlight: Theme.accentFill, highlightedText: "#ffffff",
+        window: Theme.pop, windowText: Theme.t1, base: Theme.card, alternateBase: Theme.card, text: Theme.t1,
+        button: Theme.l1, buttonText: Theme.t1, light: Theme.l1, midlight: Theme.l2, mid: Theme.l3, dark: Theme.t3,
+        placeholderText: Theme.t3
+    })
+    // (Qt's own type: `Palette.qml` here is the commands' list.)
+    Component { id: ownPalette; Quick.Palette {} }
+    property var painted: null
+    function paint() {
+        if (painted === ownColours) return
+        const made = ownPalette.createObject(root, ownColours)
+        // None for a window on its way out.
+        if (made === null) return
+        painted = ownColours
+        palette = made
+    }
+    onOwnColoursChanged: Qt.callLater(paint)
 
     SharedTip {}
 
@@ -353,6 +358,7 @@ ApplicationWindow {
     onWidthChanged: Qt.callLater(applyZoom)
     onHeightChanged: Qt.callLater(applyZoom)
     Component.onCompleted: {
+        paint()
         Boxes.windowMade(session)
         Qt.callLater(applyZoom)
         session.noteWindowActive(root.active)
@@ -527,8 +533,18 @@ ApplicationWindow {
     /** Ctrl+Shift+D, the rail's gauge, the palette: the dashboard's workspace (a new one named Dashboard if none). */
     function openDashboard(then) {
         session.openDashboard()
-        if (then) Qt.callLater(() => { if (root.dashboardView !== null) then(root.dashboardView) })
+        dashboardThen = then ?? null
+        Qt.callLater(dashboardIn)
     }
+    /** What the press that opened the dashboard wanted of it, for when it is made. */
+    property var dashboardThen: null
+    function dashboardIn() {
+        if (dashboardView === null || dashboardThen === null) return
+        const then = dashboardThen
+        dashboardThen = null
+        then(dashboardView)
+    }
+    onDashboardViewChanged: Qt.callLater(dashboardIn)
     /** The agent of a task's card, open in the Agents panel. */
     function showAgent(id) {
         panel = "agents"
@@ -1984,8 +2000,8 @@ ApplicationWindow {
                             else if (root.dashboardView === item) root.dashboardView = null
                         }
                         active: wanted || root.dashboardAhead
-                        // Opened before all of it is made: the rest of it at once.
-                        asynchronous: !wanted
+                        // Also when it is opened before all of it is made: the rest at once held the window still for 0.9 s.
+                        asynchronous: true
                         onWantedChanged: {
                             // Opened sooner than that, it stays from then on.
                             if (wanted) root.dashboardAhead = true
@@ -1997,6 +2013,18 @@ ApplicationWindow {
                         width: chatView.width
                         height: chatView.height
                         visible: wanted && chatView.place.shown
+                        WaitProbe {
+                            name: "dashboard: the page"
+                            screen: "dashboard"
+                            waiting: firstDashboard.visible && firstDashboard.item === null
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            visible: firstDashboard.item === null
+                            text: "Opening the dashboard…"
+                            color: Theme.t3
+                            font.pixelSize: Theme.small
+                        }
                         sourceComponent: DashboardView {
                             appSession: session
                             folder: root.chatFolder

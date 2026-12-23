@@ -1786,20 +1786,26 @@ enum FileRead {
     Behind(String),
 }
 
-/// Reads what opened cards wait for (`Command::Whole`, `Command::WholeEntry`) beside the chat.
+/// Reads what opened cards wait for (`Command::Whole`, `Command::WholeEntry`) beside the chat. Gives back those of which
+/// the chat does not know yet what was left out: they are asked for again as more of the chat is here.
 fn read_wholes(
     reads: &mut tokio::task::JoinSet<FileRead>,
     connection: &Arc<Connection>,
     file: &str,
     state: &ChatState,
     wholes: impl IntoIterator<Item = Command>,
-) {
+) -> Vec<Command> {
+    let mut unknown = Vec::new();
     for whole in wholes {
         let (asked, cuts) = match whole {
             Command::Whole(call_id) => (call_id.clone(), state.cut_parts(&call_id)),
             Command::WholeEntry(id) => (id.clone(), vec![CutResult::Entry(id)]),
             _ => continue,
         };
+        if cuts.is_empty() {
+            unknown.push(Command::Whole(asked));
+            continue;
+        }
         for cut in cuts {
             let (connection, file, asked) = (Arc::clone(connection), file.to_owned(), asked.clone());
             reads.spawn_on(
@@ -1811,6 +1817,7 @@ fn read_wholes(
             );
         }
     }
+    unknown
 }
 
 /// The file omp has written for a new chat. From the chat's state, not by opening the chat again: each open is a view the
@@ -1819,6 +1826,9 @@ async fn named(connection: Arc<Connection>, thread_id: String) -> FileRead {
     let state = models::chat_state(&connection, &thread_id).await;
     FileRead::Named(state.ok().and_then(|state| state["sessionFile"].as_str().map(str::to_owned)))
 }
+
+/// A new chat whose file is not named yet is asked for it again after this long.
+const NAMED_AGAIN: Duration = Duration::from_secs(1);
 
 /// How often the open chat says how far it is, and how long one found behind is not read again (the web's `ShownSaid`).
 const SAY_SHOWN_EVERY: Duration = Duration::from_secs(15);
@@ -4595,13 +4605,25 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         }
                     }
                     Some(Ok(FileRead::Entry(entry))) => dirty |= state.replace_entry(entry),
-                    Some(Ok(FileRead::Named(named))) => {
+                    Some(Ok(FileRead::Named(found))) => {
                         naming = false;
-                        newest_due |= named.is_some();
-                        file = named;
-                        // One that got no name is asked for again at the next turn's end: those opened wait for that.
+                        newest_due |= found.is_some();
+                        file = found;
+                        // One that got no name is asked for again at the next turn's end, and in a moment when an opened
+                        // step waits for it: there may be no next turn, and the step said "Reading…" for good.
                         if let Some(file) = &file {
-                            read_wholes(&mut reads, &connection, file, &state, std::mem::take(&mut wholes_wanted));
+                            let wanted = std::mem::take(&mut wholes_wanted);
+                            wholes_wanted = read_wholes(&mut reads, &connection, file, &state, wanted);
+                        } else if !wholes_wanted.is_empty() {
+                            naming = true;
+                            let (connection, thread_id) = (Arc::clone(&connection), thread_id.clone());
+                            reads.spawn_on(
+                                async move {
+                                    tokio::time::sleep(NAMED_AGAIN).await;
+                                    named(connection, thread_id).await
+                                },
+                                runtime().handle(),
+                            );
                         }
                     }
                     // Behind for longer than a slow link explains. One read again and still behind is not read again
@@ -4885,7 +4907,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         }
                         whole @ (Command::Whole(_) | Command::WholeEntry(_)) => {
                             match &file {
-                                Some(file) => read_wholes(&mut reads, &connection, file, &state, [whole]),
+                                Some(file) => wholes_wanted.extend(read_wholes(&mut reads, &connection, file, &state, [whole])),
                                 None => {
                                     wholes_wanted.push(whole);
                                     if !naming {
@@ -4978,6 +5000,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     }
                     if dirty {
                         dirty = false;
+                        if let (Some(file), false) = (&file, wholes_wanted.is_empty()) {
+                            let wanted = std::mem::take(&mut wholes_wanted);
+                            wholes_wanted = read_wholes(&mut reads, &connection, file, &state, wanted);
+                        }
                         let busy = state.snapshot().working;
                         working.store(busy, Ordering::SeqCst);
                         // The messages on their way that the chat holds now are drawn from it. One whose words an

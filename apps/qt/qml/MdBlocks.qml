@@ -302,7 +302,8 @@ ColumnLayout {
             function measure() {
                 const columns = cells.columns
                 const cell = []
-                for (const each of cells.children) if (each.wanted !== undefined) cell.push(each)
+                // (A cell on its way out, as the table's rows change, has no functions any more.)
+                for (const each of cells.children) if (each.wanted !== undefined && each.needed !== undefined) cell.push(each)
                 const widest = (of) => {
                     const out = Array(columns).fill(0)
                     for (const each of cell) out[each.column] = Math.max(out[each.column], of(each))

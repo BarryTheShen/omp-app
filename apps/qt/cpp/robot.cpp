@@ -32,7 +32,8 @@ namespace {
 QString kindOf(const QObject *object)
 {
     QString name = QString::fromUtf8(object->metaObject()->className());
-    name.remove(QRegularExpression(QStringLiteral("_QMLTYPE_\\d+$|_QML_\\d+$")));
+    static const QRegularExpression made(QStringLiteral("_QMLTYPE_\\d+$|_QML_\\d+$"));
+    name.remove(made);
     return name.startsWith(QStringLiteral("QQuick")) ? name.mid(6) : name;
 }
 
@@ -162,11 +163,13 @@ public:
                 }
             });
         });
-        // The longest wait between two turns of the event loop: how long the window stood still.
+        // The longest wait between two turns of the event loop: how long the window stood still, without the time the
+        // robot itself took to look at it (up to 60 ms in a large window full of a long chat).
         connect(&beat, &QTimer::timeout, this, [this] {
             const qint64 now = clock.elapsed();
-            longest = qMax(longest, now - turned);
+            longest = qMax(longest, now - turned - own);
             turned = now;
+            own = 0;
             for (QWindow *window : QGuiApplication::topLevelWindows()) {
                 auto *quick = qobject_cast<QQuickWindow *>(window);
                 if (quick == nullptr || watched.contains(quick))
@@ -192,6 +195,7 @@ private:
         }
         if (what != QLatin1String("see"))
             return {{"error", QStringLiteral("unknown: %1").arg(what)}};
+        const qint64 from = clock.elapsed();
         QJsonArray windows;
         for (QWindow *window : QGuiApplication::topLevelWindows()) {
             auto *quick = qobject_cast<QQuickWindow *>(window);
@@ -203,7 +207,8 @@ private:
                                        {"w", quick->width()}, {"h", quick->height()},
                                        {"active", quick->isActive()}, {"items", items}});
         }
-        return {{"windows", windows}};
+        own += clock.elapsed() - from;
+        return {{"windows", windows}, {"took", clock.elapsed() - from}};
     }
 
     QLocalServer server;
@@ -212,6 +217,7 @@ private:
     QList<QQuickWindow *> watched;
     qint64 turned = 0;
     qint64 longest = 0;
+    qint64 own = 0;
     qint64 drawn = 0;
     qint64 frames = 0;
 };

@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 
-// A list whose entries may be of any height and are never guessed at. What the view shows is built at once; the entries
-// after and before it follow one at a time between frames, and each stays once built. What the reader looks at keeps its
-// place while entries come, grow or go above it, and a view at the end stays there.
+// A list whose entries may be of any height and are never guessed at. What the view shows is built first, a part in each
+// turn of the event loop; the entries after and before it follow one at a time between frames, and each stays once built.
+// What the reader looks at keeps its place while entries come, grow or go above it, and a view at the end stays there.
 //
 // ListView guesses the height of what it has not built. In a thread (tables, questions with their answers: 40 px to
 // 2,000) its guess, the height it made of it and the place the view was put chased one another: an empty thread, or a
@@ -32,6 +32,11 @@ Flickable {
     property real past: 0
     property bool building: false
     property bool holding: false
+    /** What the view shows is still being built: how tall the entries built for it are together. */
+    property bool filling: false
+    property real tall: 0
+    // The entry it was opened on.
+    property int start: 0
     property int counted: 0
 
     clip: true
@@ -42,7 +47,8 @@ Flickable {
     Column {
         id: column
         width: list.width
-        Loader { id: head; width: parent.width }
+        // Out of sight until the entries under it are in: they come from the end up, and would push it up with each.
+        Loader { id: head; width: parent.width; opacity: list.filling && list.atEnd ? 0 : 1 }
         Column {
             id: body
             width: parent.width
@@ -64,24 +70,42 @@ Flickable {
         }
         later.stop()
         placed = true
-        atOnce = true
         counted = count
         atEnd = index < 0 || index >= count
-        // In this order: none is wanted in between.
-        first = atEnd ? count : index
+        // In this order: none is wanted in between. A few entries may have room in the view, which they then fill from its
+        // top; more are built from the end up.
+        start = index
+        first = !atEnd ? index : count > 6 ? count : 0
         last = first
-        let tall = 0
-        const build = (row) => { tall += rows.itemAt(row).height + spacing }
-        while (last < count && tall < height) { last += 1; build(last - 1) }
-        while (first > 0 && tall < height) { first -= 1; build(first) }
-        anchor = atEnd ? null : rows.itemAt(index)
+        anchor = null
         past = 0
+        tall = 0
+        fill()
+    }
+    // The next entries of what the view shows, for 40 ms: all of them at once held the window still for up to 0.3 s.
+    function fill() {
+        if (!placed) return
+        const began = Date.now()
+        atOnce = true
+        do {
+            const row = last < count ? last : first - 1
+            if (row < 0) break
+            if (last < count) last += 1
+            else first -= 1
+            tall += rows.itemAt(row).height + spacing
+        } while (tall < height && Date.now() - began < 40)
         atOnce = false
+        filling = tall < height && (last < count || first > 0)
+        if (!atEnd && anchor === null) anchor = rows.itemAt(start)
         body.forceLayout()
         column.forceLayout()
+        // From the end up, what is in stands at the foot of the view.
+        topMargin = filling && atEnd && last === count ? Math.max(0, height - contentHeight) : 0
         hold()
-        Qt.callLater(grow)
+        if (filling) more.start()
+        else Qt.callLater(grow)
     }
+    Timer { id: more; interval: 1; onTriggered: list.fill() }
     Timer {
         id: later
         property int index: -1
@@ -91,7 +115,9 @@ Flickable {
     /** Lets the rows go, for others in their place. */
     function clear() {
         later.stop()
+        more.stop()
         placed = false
+        filling = false
         building = false
         anchor = null
         last = 0
@@ -108,7 +134,7 @@ Flickable {
         hold()
     }
 
-    function most() { return Math.max(0, contentHeight - height) }
+    function most() { return Math.max(-topMargin, contentHeight - height) }
     function put(y) {
         if (y === contentY) return
         holding = true
@@ -135,7 +161,7 @@ Flickable {
 
     // One more row, on the side where fewer are built; none far from the view while the reader scrolls.
     function grow() {
-        while (placed && !building) {
+        while (placed && !filling && !building) {
             const after = last < count ? contentHeight - contentY - height : Infinity
             const before = first > 0 ? contentY : Infinity
             const near = Math.min(after, before)

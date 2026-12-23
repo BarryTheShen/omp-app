@@ -483,6 +483,10 @@ Rectangle {
     // an object on each call (three a row on each change, and one a row for the bar's tops after it).
     property var heldKeys: []
     property var heldJsons: []
+    // The rows of a chat just opened that wait to go in above those: a part of them in each turn of the event loop, from
+    // the end up (`fillUp`). All at once they held a wide window still for 0.3 s.
+    property var above: []
+    readonly property bool filling: above.length > 0
 
     // The rows (`[key, JSON]` each, `rows_json`), kept by key: a row whose JSON changed is set in place, a new key
     // inserted, a gone one removed. A key the list does not hold yet is inserted without a search, so a window of older
@@ -508,13 +512,21 @@ Rectangle {
         view.barTopsStale = true
         const keys = view.heldKeys
         const jsons = view.heldJsons
+        // More came before all of the chat was in: what waits goes on waiting, as it is now.
+        const first = view.filling ? rows.findIndex((row) => row[0] === keys[0]) : -1
+        view.above = first < 1 ? [] : rows.slice(0, first)
+        if (first > 0) rows = rows.slice(first)
         const held = new Set(keys)
-        // A chat just opened (or another in its place): its rows go in at once, one change for the list rather than one
-        // for each row, which held the window still for about half a second as a chat opened (round 28).
+        // A chat just opened (or another in its place).
         const fresh = rows.length > 0 && !rows.some((row) => held.has(row[0]))
         const firstBefore = keys.length > 0 ? keys[0] : null
         const anchor = transcript.follow || fresh ? null : onScreen()
         if (fresh) {
+            // Opened at its end, it begins with the last row. One that has room in the view goes in whole, and one come
+            // back to a place in it, which needs the rows around that.
+            const last = placeWanted !== null || fits(rows) ? 0 : rows.length - 1
+            view.above = rows.slice(0, last)
+            rows = rows.slice(last)
             rowsModel.clear()
             rowsModel.append(rows.map((row) => ({ key: row[0], json: row[1] })))
             keys.length = 0
@@ -523,6 +535,7 @@ Rectangle {
                 keys.push(row[0])
                 jsons.push(row[1])
             }
+            fillUp()
         }
         for (let at = 0; !fresh && at < rows.length; at++) {
             const key = rows[at][0]
@@ -549,7 +562,7 @@ Rectangle {
                 jsons.splice(at, 0, json)
             }
         }
-        if (keys.length > rows.length) {
+        if (!fresh && keys.length > rows.length) {
             rowsModel.remove(rows.length, keys.length - rows.length)
             keys.length = rows.length
             jsons.length = rows.length
@@ -572,6 +585,33 @@ Rectangle {
         const took = Date.now() - started
         if (took > 100) console.info("probe chat-sync " + JSON.stringify({ ms: took, rows: rows.length, fresh: fresh }))
     }
+    /** Whether all of `rows` have room in the view, by the heights known. */
+    function fits(rows) {
+        return rows.reduce((tall, row) => tall + (heights[row[0]] ?? 60), 0) < transcript.height
+    }
+    /** The next rows above those that are in, for 40 ms; once the view is full all of them, as the list builds what is out
+     *  of sight a little at a time itself. */
+    function fillUp() {
+        const began = Date.now()
+        while (filling && Date.now() - began < 40) {
+            const count = transcript.contentHeight >= transcript.height ? above.length : 1
+            const rows = above.slice(above.length - count)
+            above = above.slice(0, above.length - count)
+            rowsModel.insert(0, rows.map((row) => ({ key: row[0], json: row[1] })))
+            heldKeys.unshift(...rows.map((row) => row[0]))
+            heldJsons.unshift(...rows.map((row) => row[1]))
+            transcript.forceLayout()
+        }
+        barTopsStale = true
+        foot()
+        if (filling) fillSoon.start()
+    }
+    // While a chat just opened is put in from its end up, what is in stands at the foot of the view.
+    function foot() {
+        transcript.forceLayout()
+        transcript.topMargin = filling ? Math.max(0, transcript.height - transcript.contentHeight - transcript.bottomMargin) : 0
+    }
+    Timer { id: fillSoon; interval: 1; onTriggered: view.fillUp() }
     // Each chat's reading place while another is shown (`onScreen`'s anchor; none for a chat read at its end), and the
     // one the chat being opened goes back to.
     property var places: ({})
@@ -856,7 +896,7 @@ Rectangle {
                     readAt = view.onScreen()
                 if (nearTop) view.askOlder()
             }
-            readonly property bool nearTop: contentY - originY < 400 && count > 0 && view.session.hasOlder && !view.session.loadingOlder
+            readonly property bool nearTop: contentY - originY < 400 && count > 0 && !view.filling && view.session.hasOlder && !view.session.loadingOlder
             /** The next older messages again, when the last ones left the view near its top: a run of calls folds into the
              *  row it joins and nothing moved, so "Loading earlier messages…" stood there for good (Dec 23). Not after
              *  a read that failed: that one is the reader's to try again. */
@@ -953,14 +993,14 @@ Rectangle {
             header: Item {
                 width: ListView.view.width
                 // Under the band the web's list has 22 px of its own before the first message.
-                height: transcript.count > 0 ? 66 : 0
+                height: transcript.count > 0 && !view.filling ? 66 : 0
                 RowLayout {
                     id: edge
                     // A chat still opening shows what was just sent into it before its own messages are here.
                     readonly property bool opening: view.session.chatState === "opening" && view.session.chatId !== ""
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: (44 - height) / 2
-                    visible: transcript.count > 0
+                    visible: transcript.count > 0 && !view.filling
                     spacing: 8
                     // Turns only while a read of them is under way: a running animation makes the window draw a frame
                     // each vsync even while this band is out of view above the rows (a long chat kept its older
