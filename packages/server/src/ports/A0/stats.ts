@@ -23,11 +23,11 @@ const SYNC_MS = 60_000;
 
 /**
  * How long a read waits for a newer reading once the page has one. omp's watcher keeps that one current (`OmpStats`
- * starts it), so a reading usually ends within a moment; only a long one, such as a long chat read whole on a busy
- * computer, runs past this, and the read then answers with the reading before it rather than wait on. A turn's end reads
- * the chat's numbers once, so this leaves room for the reading of that turn.
+ * starts it), within seconds of what a chat wrote. The reading asked for goes over every chat: on a quiet computer it ends
+ * within this, so a turn's end finds that turn's numbers; while chats work it does not, however long it is waited for,
+ * and the read answers with the reading before it (each took the 10 s this was, once a minute, 2026-12-23).
  */
-const SYNC_HELD_MS = 10_000;
+const SYNC_HELD_MS = 1_500;
 
 /** How often it asks whether the page has. */
 const SYNC_POLL_MS = 50;

@@ -93,6 +93,22 @@ describe("each chat's part of its provider's 5-hour window (#14)", () => {
     expect(shares.shareOf(B)).toBe(5);
   });
 
+  test("a chat that got a new id takes its parts and what it spent since the last reading along", async () => {
+    const clock = { at: START };
+    const shares = await open(clock);
+    const next = "chat-a-moved" as ThreadId;
+    shares.onReading(read(10));
+    shares.onEvent(A, reply(3));
+    clock.at += 5 * MIN;
+    shares.onReading(read(20));
+    shares.onEvent(A, reply(1));
+    shares.move(A, next);
+    shares.onEvent(next, reply(1));
+    clock.at += 5 * MIN;
+    shares.onReading(read(30));
+    expect(parts(shares)).toEqual({ [next]: 20 });
+  });
+
   test("growth while no chat spent is outside the app; spend on another provider counts there only", async () => {
     const clock = { at: START };
     const shares = await open(clock);
