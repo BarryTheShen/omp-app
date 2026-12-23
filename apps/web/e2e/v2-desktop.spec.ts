@@ -456,13 +456,14 @@ realTest.describe("new UI in the desktop window", () => {
       };
       /** The address the desktop app gives its next window. */
       const asWindow = async (target: Page) => {
+        // The next window is another web view, with a session storage of its own.
+        await target.evaluate(() => sessionStorage.clear());
         await target.goto(`${new URL(target.url()).origin}/?window=window-2`);
         await expect(settingsButton(target)).toBeVisible({ timeout: 120_000 });
       };
 
       const page = await realApp.open({ path: "/", beforeLoad: fakeWindow });
       await expect.poll(async () => (await stored(page)).local).not.toBeNull();
-      expect((await stored(page)).session).toBeNull();
       const firstTabs = tabIds((await stored(page)).local);
 
       await asWindow(page);
@@ -476,11 +477,13 @@ realTest.describe("new UI in the desktop window", () => {
       await expect(settingsButton(page)).toBeVisible({ timeout: 120_000 });
       expect(tabIds((await stored(page)).session)).toEqual(own);
 
-      // A browser tab ignores the query: its tabs stay in localStorage.
+      // A browser tab ignores the query: its tabs are kept for the next start too.
       const browser = await realApp.open({ path: "/" });
       await asWindow(browser);
       await expect.poll(async () => (await stored(browser)).local).not.toBeNull();
-      expect((await stored(browser)).session).toBeNull();
+      expect(tabIds((await stored(browser)).local)).toEqual(
+        tabIds((await stored(browser)).session),
+      );
       expect(realApp.problems).toEqual([]);
     },
   );

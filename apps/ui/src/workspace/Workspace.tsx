@@ -87,19 +87,19 @@ import {
   goToTab,
   idleTabs,
   insertTab,
+  keepLayout,
   keepTab,
-  layoutStorage,
   loadTabs,
   moveTab,
   moveTabTo,
   nameAfterChat,
   pinTab,
   previewTab,
+  readLayout,
   renameTab,
   reopenTab,
   saveLayout,
   stepTab,
-  TABS_KEY,
   touchTabs,
   type WorkspaceTab,
   type WorkspaceTabs,
@@ -274,9 +274,7 @@ export function Workspace({
 }): ReactNode {
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
-  const [tabs, setTabs] = useState<WorkspaceTabs>(() =>
-    loadTabs(layoutStorage().getItem(TABS_KEY)),
-  );
+  const [tabs, setTabs] = useState<WorkspaceTabs>(() => loadTabs(readLayout()));
   const [renaming, setRenaming] = useState<string | null>(null);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -357,7 +355,7 @@ export function Workspace({
     return (last === undefined ? undefined : api.getPanel(last)) ?? api.panels.find(isChatPane);
   }, []);
 
-  useEffect(() => layoutStorage().setItem(TABS_KEY, JSON.stringify(tabs)), [tabs]);
+  useEffect(() => keepLayout(JSON.stringify(tabs)), [tabs]);
 
   // When each workspace was last in front: the one leaving the front and the one coming to it, now.
   const shownBefore = useRef<string | null>(null);

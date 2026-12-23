@@ -53,18 +53,33 @@ export const TABS_KEY = "omp-app.ui.workspace";
 const FIRST_WINDOW = "main";
 
 /**
- * Where this page keeps its tabs. A browser tab and the first desktop window keep them in localStorage, which the next
- * start restores. Any other desktop window, which the desktop app opens at an address with `?window=<label>`, keeps its
- * own in sessionStorage under the same key: a reload keeps them, closing the window drops them, and it starts with one
- * empty tab, so no window overwrites another's layout. A browser tab ignores the query.
+ * Where this page keeps its tabs: every place is written, and the first that holds any is read. A browser tab and the
+ * first desktop window keep them in sessionStorage, which a reload brings back as they were, and in localStorage, which a
+ * new window and the next start begin with: whatever window wrote last. With localStorage alone, two windows of the
+ * browser took each other's workspaces at every reload (until 2026-12-24). Any other desktop window, which the desktop app
+ * opens at an address with `?window=<label>`, has sessionStorage only: closing the window drops them, and it starts with
+ * one empty tab. A browser tab ignores the query.
  */
-export function layoutStorage(
+export function layoutStorages(
   inDesktopWindow: boolean = desktopBridge() !== null,
   search: string = window.location.search,
-): Storage {
+): readonly Storage[] {
   const label = new URLSearchParams(search).get("window");
   const another = label !== null && label !== "" && label !== FIRST_WINDOW;
-  return inDesktopWindow && another ? sessionStorage : localStorage;
+  return inDesktopWindow && another ? [sessionStorage] : [sessionStorage, localStorage];
+}
+
+/** The tabs this page had, or begins with; null when nothing is kept. */
+export function readLayout(places: readonly Storage[] = layoutStorages()): string | null {
+  for (const place of places) {
+    const kept = place.getItem(TABS_KEY);
+    if (kept !== null) return kept;
+  }
+  return null;
+}
+
+export function keepLayout(layout: string, places: readonly Storage[] = layoutStorages()): void {
+  for (const place of places) place.setItem(TABS_KEY, layout);
 }
 
 /** A new workspace: one blank window, no name yet. */
