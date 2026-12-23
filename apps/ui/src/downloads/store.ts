@@ -19,8 +19,8 @@ import { waitOnShow } from "../perf/waits";
  * - a browser downloads it with its own downloads list, which shows its progress and where it went. A small file, or one
  *   that is shown already, it saves from this page (`save`): a link's request opens a connection of its own, four round
  *   trips for a file of a few KB.
- * How long each took is told as a wait with the file's size (`files: a download`; `… (to the browser)` ends where the
- * browser's own list goes on).
+ * How long each took is told as a wait with the file's size (`files: a download`); not of one the browser goes on with,
+ * whose end the page does not hear.
  */
 export type DownloadState = "running" | "browser" | "saved" | "failed" | "cancelled";
 
