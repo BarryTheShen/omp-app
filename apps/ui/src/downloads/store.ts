@@ -19,8 +19,8 @@ import { waitOnShow } from "../perf/waits";
  * - a browser downloads it with its own downloads list, which shows its progress and where it went. A small file, or one
  *   that is shown already, it saves from this page (`save`): a link's request opens a connection of its own, four round
  *   trips for a file of a few KB.
- * How long each took is told as a wait with the file's size (`files: a download`); not of one the browser goes on with,
- * whose end the page does not hear.
+ * How long each took is told as a wait with the file's size (`files: a download`); without one, it is how long until the
+ * browser took the file over, whose end the page does not hear.
  */
 export type DownloadState = "running" | "browser" | "saved" | "failed" | "cancelled";
 
@@ -111,7 +111,7 @@ export class Downloads {
       );
       this.#runs.set(id, run);
       const end = await run.done;
-      wait.shown(link.size);
+      wait.shown(end.state === "browser" ? undefined : link.size);
       this.#update(id, { state: end.state, detail: end.detail, got: link.size });
       this.#later(id, end.state === "browser" ? BROWSER_MS : ENDED_MS);
     } catch (failure) {
