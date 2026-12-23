@@ -6,7 +6,8 @@
  */
 import type { AppClient } from "@omp-app/client";
 import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
-import { createContext, useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useEffect, useRef, useState } from "react";
+import { useKnownThreads } from "../../ui/src/panels/workbench/knownThreads";
 import { sharedListOf } from "../../ui/src/panels/workbench/threads";
 
 /** The ids of the threads the app knows, for the texts inside; null: no ids are linked. */
@@ -22,14 +23,11 @@ export function useThreadLinks(
   list: WorkThreadList | null,
   onOpenThread: (thread: WorkThreadSummary) => void,
 ): { readonly known: ReadonlySet<string>; readonly open: (id: string) => void } {
-  const known = useMemo(
-    () =>
-      new Set<string>([
-        ...(list?.threads ?? []).map((thread) => thread.id),
-        ...(list?.left ?? []).flatMap((group) => group.ids),
-      ]),
-    [list],
-  );
+  const known = useKnownThreads(list);
+  // Read when a link is pressed: the list is new with each thing an agent writes, and an `open` made anew with it had
+  // every text of the chat drawn again.
+  const listNow = useRef(list);
+  listNow.current = list;
   // A thread named by id alone, opened once every thread has been read.
   const [waiting, setWaiting] = useState<string | null>(null);
   useEffect(() => {
@@ -41,16 +39,17 @@ export function useThreadLinks(
   }, [list, waiting, onOpenThread]);
   const open = useCallback(
     (id: string) => {
-      const thread = list?.threads.find((one) => one.id === id);
+      const now = listNow.current;
+      const thread = now?.threads.find((one) => one.id === id);
       if (thread !== undefined) {
         onOpenThread(thread);
         return;
       }
-      if (!(list?.left ?? []).some((group) => group.ids.some((one) => one === id))) return;
+      if (!(now?.left ?? []).some((group) => group.ids.some((one) => one === id))) return;
       setWaiting(id);
       sharedListOf(client).needAll();
     },
-    [client, list, onOpenThread],
+    [client, onOpenThread],
   );
   return { known, open };
 }
