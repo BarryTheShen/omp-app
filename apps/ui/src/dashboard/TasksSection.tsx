@@ -57,15 +57,21 @@ function TaskLineText({ text }: { readonly text: string }): ReactNode {
   );
 }
 
+const labelled = (name: string | null): { label?: string } =>
+  name === null ? {} : { label: name };
+
 /** The form of a new task (its chat picked here) or of a waiting one (its message and when it goes). */
 function TaskForm({
   running,
   task,
+  left,
   onSave,
   onCancel,
 }: {
   readonly running: readonly RunningChat[];
   readonly task?: QueuedTask;
+  /** Why the task does not wait any more: what is written here can only go as a new one. */
+  readonly left?: string;
   readonly onSave: (args: {
     readonly text: string;
     readonly target: TaskTarget;
@@ -219,6 +225,7 @@ function TaskForm({
           rule. A chat's tasks go one at a time, in the order of this list.
         </p>
       </fieldset>
+      {left !== undefined && <p className="text-xs text-warn-ink">{left}</p>}
       {problem !== null && (
         <p role="alert" className="text-xs text-bad-ink">
           {problem}
@@ -226,7 +233,11 @@ function TaskForm({
       )}
       <div className="flex gap-2">
         <Button type="submit" disabled={saving}>
-          {task === undefined ? "Queue it" : "Save task"}
+          {left !== undefined
+            ? "Queue it as a new task"
+            : task === undefined
+              ? "Queue it"
+              : "Save task"}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
@@ -251,7 +262,8 @@ export function TasksSection({
 }): ReactNode {
   const { tasks, problem } = useTasks(client);
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
+  /** The task whose form is open, as it was then. */
+  const [editing, setEditing] = useState<QueuedTask | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const port = client.port(TasksPort);
   const act = (work: Promise<unknown>): void => {
@@ -263,26 +275,37 @@ export function TasksSection({
   if (tasks === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   const waiting = tasks.filter((task) => task.state === "waiting");
   const done = tasks.filter((task) => task.state !== "waiting");
+  // The form stays when its task goes out meanwhile: it went with what was written in it.
+  const gone = editing !== null && !waiting.some(({ id }) => id === editing.id) ? editing : null;
+  const rows = gone === null ? waiting : [...waiting, gone];
 
   return (
     <div className="flex flex-col gap-2">
-      {waiting.length === 0 && !adding && (
+      {rows.length === 0 && !adding && (
         <p className="text-[0.8125rem] text-t3">
           No task waits. A task is a message for a chat, sent as soon as the chat is free, after its
           window resets, or at a time.
         </p>
       )}
-      {waiting.length > 0 && (
+      {rows.length > 0 && (
         <ol aria-label="Waiting tasks" className="flex flex-col gap-2">
-          {waiting.map((task, index) =>
-            editing === task.id ? (
+          {rows.map((task, index) =>
+            editing?.id === task.id ? (
               <li key={task.id}>
                 <TaskForm
                   running={running}
                   task={task}
+                  {...(gone === null
+                    ? {}
+                    : {
+                        left: done.some(({ id }) => id === gone.id)
+                          ? "This task was sent meanwhile, as it was before."
+                          : "This task was removed meanwhile.",
+                      })}
                   onCancel={() => setEditing(null)}
-                  onSave={async ({ text, when }) => {
-                    await port.update({ id: task.id, text, when });
+                  onSave={async ({ text, target, name, when }) => {
+                    if (gone === null) await port.update({ id: task.id, text, when });
+                    else await port.add({ text, target, when, ...labelled(name) });
                     setEditing(null);
                   }}
                 />
@@ -332,7 +355,7 @@ export function TasksSection({
                     variant="ghost"
                     size="icon"
                     aria-label="Edit task"
-                    onClick={() => setEditing(task.id)}
+                    onClick={() => setEditing(task)}
                   >
                     <Pencil />
                   </Button>
@@ -355,7 +378,7 @@ export function TasksSection({
           running={running}
           onCancel={() => setAdding(false)}
           onSave={async ({ text, target, name, when }) => {
-            await port.add({ text, target, when, ...(name === null ? {} : { label: name }) });
+            await port.add({ text, target, when, ...labelled(name) });
             setAdding(false);
           }}
         />

@@ -25,6 +25,7 @@ import { useAddTodo } from "../../../ui/src/dashboard/addTodo";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   authorWords,
+  changedFields,
   changeWords,
   copyWords,
   dayWords,
@@ -34,6 +35,7 @@ import {
   type Show,
   shows,
   TODOS_LATER,
+  type TodoFields,
   todoTime,
   useTodos,
 } from "../../../ui/src/dashboard/todos";
@@ -386,15 +388,11 @@ function TodoEditor({
 }: {
   item: TodoItem;
   lists: readonly string[];
-  onSave: (fields: {
-    title: string;
-    notes: string;
-    list: string;
-    due: string | null;
-    state: TodoState;
-  }) => void;
+  /** What was changed here alone: the rest may have been changed by a chat meanwhile. */
+  onSave: (fields: Partial<TodoFields>) => void;
   onCancel: () => void;
 }) {
+  const [opened] = useState(item);
   const [title, setTitle] = useState(item.title);
   const [notes, setNotes] = useState(item.notes);
   const [list, setList] = useState(item.list);
@@ -457,13 +455,15 @@ function TodoEditor({
           primary
           disabled={title.trim() === "" || !dueOk}
           onPress={() =>
-            onSave({
-              title: title.trim(),
-              notes,
-              list: list.trim() === "" ? TODO_DEFAULT_LIST : list.trim(),
-              due: due.trim() === "" ? null : due.trim(),
-              state,
-            })
+            onSave(
+              changedFields(opened, {
+                title: title.trim(),
+                notes,
+                list: list.trim() === "" ? TODO_DEFAULT_LIST : list.trim(),
+                due: due.trim() === "" ? null : due.trim(),
+                state,
+              }),
+            )
           }
         />
         <Button label="Cancel" onPress={onCancel} />

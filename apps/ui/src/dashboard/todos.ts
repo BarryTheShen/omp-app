@@ -190,3 +190,32 @@ export function copyWords(mirror: TodoMirror): string {
     ? `Written at ${todoTime.format(last.at)}.`
     : `The last write failed at ${todoTime.format(last.at)}: ${last.problem ?? "no reason given"}.`;
 }
+
+/** What an item's editor holds. */
+export type TodoFields = Pick<TodoItem, "title" | "notes" | "list" | "due" | "state">;
+
+/**
+ * What was changed in an item's editor, against the item it opened with: all its fields were sent, and put back what a
+ * chat had changed meanwhile (an item ticked off was open again).
+ */
+export const changedFields = (opened: TodoFields, typed: TodoFields): Partial<TodoFields> =>
+  Object.fromEntries(
+    (["title", "notes", "list", "due", "state"] as const)
+      .filter((field) => typed[field] !== opened[field])
+      .map((field) => [field, typed[field]]),
+  );
+
+/**
+ * The items with the one being edited always among them, in the list it was opened in: one that a chat moved or removed
+ * meanwhile took its editor along, and what was typed.
+ */
+export function withEdited(
+  items: readonly TodoItem[],
+  opened: TodoItem | null,
+): readonly TodoItem[] {
+  if (opened === null) return items;
+  const { id, list } = opened;
+  return items.some((item) => item.id === id)
+    ? items.map((item) => (item.id === id ? { ...item, list } : item))
+    : [...items, opened];
+}
