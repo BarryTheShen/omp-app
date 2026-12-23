@@ -248,10 +248,12 @@ check(
       await app.say("spawn_foreground_intent 1");
       await app.one(SEND, 90_000);
       await Bun.sleep(after);
-      // The test's provider gives each call the same id, by which the app knows an open step.
-      const open = (await app.all(link)).length + (await app.all({ text: /^Reading…/ })).length > 0;
-      if (!open) await app.press({ kind: "Head", name: /^task / });
+      const head = { kind: "Head", name: /^task / };
+      await app.press(head);
       await app.one(link, 8_000);
+      // The test's provider gives each call the same id, by which the app knows an open step: closed again for the next.
+      await app.press(head);
+      await app.gone(link);
     }
   },
   240_000,

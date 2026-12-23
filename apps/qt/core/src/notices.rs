@@ -269,6 +269,7 @@ fn app_notice_heading(source: &str) -> Option<&'static str> {
         "agent-access" => "Agent access",
         "thread" => "From Workbench",
         "chat-thread" => "From another chat's agent",
+        "restart" => "omp was started again",
         _ => return None,
     })
 }

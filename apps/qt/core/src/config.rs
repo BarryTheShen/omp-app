@@ -52,6 +52,11 @@ impl ConfigView {
         self.entries.insert(key.to_owned(), change["entry"].clone());
     }
 
+    /// The scope as a read of it would answer now (`listed`), to be kept for the page's next opening.
+    pub fn answer(&self) -> Value {
+        json!({ "revision": self.revision, "entries": self.entries.values().collect::<Vec<_>>() })
+    }
+
     /// What the page reads: `{folder, loaded, problem, entries}`, the entries by key.
     pub fn json(&self) -> Value {
         json!({ "folder": self.folder, "loaded": self.loaded, "problem": self.problem, "entries": self.entries })
@@ -146,6 +151,10 @@ mod tests {
         // A change without its key or revision is not one.
         view.changed(&json!({ "entry": {} }));
         assert_eq!(view.revision.as_deref(), Some("r2"));
+        // Kept, it opens the page as it is now.
+        let mut next = ConfigView::new(None);
+        next.listed(&view.answer());
+        assert_eq!(next, view);
     }
 
     #[test]

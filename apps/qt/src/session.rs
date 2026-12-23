@@ -3384,7 +3384,12 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::PairingRequests(list) => session.as_mut().set_pairing_requests(QString::from(list.as_str())),
                 Change::PairingProblem(words) => session.as_mut().set_pairing_problem(QString::from(words.as_str())),
                 Change::AskDigits(digits) => session.as_mut().set_ask_digits(QString::from(digits.as_str())),
-                Change::Machines(list) => session.as_mut().set_machines(QString::from(list.as_str())),
+                Change::Machines(list) => {
+                    if let Ok(shown) = serde_json::from_str(&list) {
+                        session.last_shown().keep(MACHINES_SHOWN, &shown);
+                    }
+                    session.as_mut().set_machines(QString::from(list.as_str()));
+                }
                 Change::MachinesProblem(words) => session.as_mut().set_machines_problem(QString::from(words.as_str())),
                 Change::Look(look) => session.as_mut().set_look(QString::from(look.as_str())),
                 Change::LookScope(scope) => session.as_mut().set_look_scope(QString::from(scope)),
@@ -6786,6 +6791,7 @@ impl qobject::Session {
                     while let Some(event) = events.recv().await {
                         followed.lock().unwrap().changed(&event.payload);
                         show_config(&qt, &followed);
+                        keep_config(&followed, &server);
                     }
                 }
                 lost = Some(connection);
@@ -6820,6 +6826,7 @@ impl qobject::Session {
                 Ok(written) => {
                     view.lock().unwrap().changed(&written);
                     show_config(&qt, &view);
+                    keep_config(&view, &server);
                     json!({ "key": key, "text": "", "failed": false })
                 }
                 Err(error) => json!({ "key": key, "text": format!("Could not save it: {error}"), "failed": true }),
@@ -7737,6 +7744,9 @@ impl qobject::Session {
         }
         if let Some(speech) = last.get(SPEECH_SHOWN) {
             self.as_mut().set_speech_settings(speech);
+        }
+        if let Some(machines) = last.get(MACHINES_SHOWN) {
+            self.as_mut().set_machines(machines);
         }
     }
 
@@ -8936,6 +8946,7 @@ const USAGE_LIMITS: &str = "A1.usageLimitStore";
 const LIMITS_SHOWN: &str = "limits";
 const SECRETS_SHOWN: &str = "secrets";
 const SPEECH_SHOWN: &str = "speech";
+const MACHINES_SHOWN: &str = "computers";
 const THREADS_SHOWN: &str = "threads";
 /// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
@@ -9040,6 +9051,18 @@ async fn read_config(qt: &Qt, view: &Mutex<ConfigView>, shared: &Shared, server:
         Err(error) => view.lock().unwrap().failed(&format!("The settings could not be read: {error}")),
     }
     show_config(qt, view);
+}
+
+/// The settings as they are now are what the page shows first when it opens again. With only what was read kept, a switch
+/// changed since stood the old way until the server had answered.
+fn keep_config(view: &Mutex<ConfigView>, server: &str) {
+    let (asked, answer) = {
+        let view = view.lock().unwrap();
+        (json!({ "folder": view.folder }), view.answer())
+    };
+    if let Some(question) = answers::question(server, config::CONFIG_STORE, "list", &asked) {
+        ANSWERS.keep(&question, &answer.to_string());
+    }
 }
 
 fn show_config(qt: &Qt, view: &Mutex<ConfigView>) {

@@ -489,6 +489,9 @@ Rectangle {
     property var above: []
     /** The view of a chat just opened is not full yet. */
     property bool filling: false
+    /** The band over the first message has its room: set by what puts rows in, as a binding on the list's own count ran in
+     *  a circle now and then (the list counts while it makes room for the band). */
+    property bool banded: false
 
     // The rows (`[key, JSON]` each, `rows_json`), kept by key: a row whose JSON changed is set in place, a new key
     // inserted, a gone one removed. A key the list does not hold yet is inserted without a search, so a window of older
@@ -573,6 +576,7 @@ Rectangle {
             keys.length = rows.length
             jsons.length = rows.length
         }
+        view.banded = keys.length > 0 && !view.filling
         // Older rows went in front while the reader is up in the chat: the row they were reading stays where it was
         // (at the very top the list itself would show the new rows and push it down).
         if (anchor !== null && firstBefore !== null && keys.length > 0 && keys[0] !== firstBefore)
@@ -614,6 +618,7 @@ Rectangle {
         }
         barTopsStale = true
         if (above.length === 0 || transcript.contentHeight >= transcript.height) filling = false
+        banded = rowsModel.count > 0 && !filling
         foot()
         if (above.length > 0) fillSoon.start()
         else aboveNow.start()
@@ -1007,14 +1012,14 @@ Rectangle {
             header: Item {
                 width: ListView.view.width
                 // Under the band the web's list has 22 px of its own before the first message.
-                height: transcript.count > 0 && !view.filling ? 66 : 0
+                height: view.banded ? 66 : 0
                 RowLayout {
                     id: edge
                     // A chat still opening shows what was just sent into it before its own messages are here.
                     readonly property bool opening: view.session.chatState === "opening" && view.session.chatId !== ""
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: (44 - height) / 2
-                    visible: transcript.count > 0 && !view.filling
+                    visible: view.banded
                     spacing: 8
                     // Turns only while a read of them is under way: a running animation makes the window draw a frame
                     // each vsync even while this band is out of view above the rows (a long chat kept its older
