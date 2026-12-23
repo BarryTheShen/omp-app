@@ -26,6 +26,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ChatTarget } from "../chat/controller";
 import { writeClipboard } from "../clipboard";
 import { usePhone } from "../phone";
+import { useAddTodo } from "./addTodo";
 import { problemWords } from "./problems";
 import {
   authorWords,
@@ -393,6 +394,7 @@ export function TodoSection({
     return () => clearTimeout(timer);
   }, [copied]);
   const id = useId();
+  const { adding, add: addTodo, again, drop } = useAddTodo(client);
   const todos = client.port(TodosPort);
   const attempt = useCallback((work: Promise<unknown>, action: string): void => {
     setFailed(null);
@@ -413,13 +415,8 @@ export function TodoSection({
 
   const add = (event: FormEvent): void => {
     event.preventDefault();
-    const text = title.trim();
-    if (text === "") return;
-    const name = list.trim() === "" ? TODO_DEFAULT_LIST : list.trim();
-    attempt(
-      todos.add({ title: text, list: name }).then(() => setTitle("")),
-      "add it",
-    );
+    addTodo(title, list);
+    setTitle("");
   };
   /** Moves an item one place up or down among the items its list shows now. */
   const move = (item: TodoItem, inList: readonly TodoItem[], step: -1 | 1): void => {
@@ -459,6 +456,23 @@ export function TodoSection({
           Add
         </Button>
       </form>
+      {adding.map((todo) => (
+        <div key={todo.key} className="flex items-center gap-2 text-sm">
+          <span className={`min-w-0 flex-1 ${todo.problem === null ? "text-t3" : "text-bad-ink"}`}>
+            {todo.title}: {todo.problem ?? "adding…"}
+          </span>
+          {todo.problem !== null && (
+            <>
+              <Button type="button" size="sm" variant="outline" onClick={() => again(todo)}>
+                Add again
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => drop(todo)}>
+                Drop
+              </Button>
+            </>
+          )}
+        </div>
+      ))}
       <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup
           aria-label="Show"
