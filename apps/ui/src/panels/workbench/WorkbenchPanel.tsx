@@ -128,6 +128,8 @@ import {
   authorName,
   KINDS,
   kindLabel,
+  opensAt,
+  readingOrder,
   recordOf,
   SORTED_KINDS,
   STATE_LABELS,
@@ -1033,25 +1035,35 @@ export function ThreadView({
     if (shown && !focusReply && (active === null || active === document.body))
       section.current?.focus({ preventScroll: true });
   }, [shown, focusReply]);
-  // Opened, the thread shows what waits on you (its first unanswered ask), else its newest entry, as a chat opens at its
-  // end; a new entry while you read at the end keeps the end in view, and one while you read above moves nothing.
+  // Opened, a thread that waits on you shows the first words you have not read, else what it asks (`opensAt`); any other
+  // its newest entry, as a chat opens at its end. A new entry while you read at the end keeps the end in view, and one
+  // while you read above moves nothing.
   const timeline = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
   const atEnd = useRef(true);
+  /** You just wrote: your words come into view, over an ask that still waits under them and may fill the view. */
+  const wrote = useRef(false);
   const count = read?.entries.length ?? 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: placed as entries come, not as one of them changes
   useLayoutEffect(() => {
     const list = timeline.current;
-    if (list === null || count === 0) return;
+    if (list === null || read === null || count === 0) return;
+    const show = (entry: WorkThreadEntry): void => {
+      const top = list.querySelector(`[data-entry="${entry.id}"]`)?.getBoundingClientRect().top;
+      if (top !== undefined) list.scrollTop += top - list.getBoundingClientRect().top - 12;
+    };
+    const shown = readingOrder(read.entries);
     if (!placed.current) {
       placed.current = true;
-      const waiting = list.querySelector("[data-waiting]");
-      if (waiting !== null)
-        list.scrollTop +=
-          waiting.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
+      const from = opensAt(shown, asksIn(read.entries), read.summary.seenAt ?? 0);
+      if (from !== null) show(from);
       else list.scrollTop = list.scrollHeight;
       return;
     }
-    if (atEnd.current) list.scrollTop = list.scrollHeight;
+    const mine = wrote.current ? shown.findLast((entry) => entry.by.kind === "person") : undefined;
+    wrote.current = false;
+    if (mine !== undefined) show(mine);
+    else if (atEnd.current) list.scrollTop = list.scrollHeight;
   }, [count]);
   // Shown, the thread is read: what was new in it is not any more, on every device (the dot in the list and on
   // Workbench's button). A page in the background marks it once it is looked at.
@@ -1107,8 +1119,8 @@ export function ThreadView({
     // front of anything typed since.
     setReply(afterSend(latestReply.current, typed));
     setReplyImages((now) => now.filter((each) => !held.includes(each)));
-    // What you wrote shows: the end comes into view, wherever you were reading.
-    atEnd.current = true;
+    // What you wrote shows, wherever you were reading.
+    wrote.current = true;
     setProblem(null);
     setReplying((count) => count + 1);
     outboxOf(client)
@@ -1417,20 +1429,17 @@ export function ThreadView({
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
             {read === null && <li className="text-sm text-t3">Reading the thread…</li>}
-            {/* Answers and their sending show in their ask's card, not as rows of their own. */}
-            {entries
-              .filter((entry) => entry.type !== "answer" && entry.type !== "sent")
-              .map((entry) => (
-                <TimelineEntry
-                  key={entry.id}
-                  client={client}
-                  thread={id}
-                  entry={entry}
-                  ask={entry.type === "question" ? asks.get(entry.id) : undefined}
-                  openChat={openChat}
-                  owner={summary.owner}
-                />
-              ))}
+            {readingOrder(entries).map((entry) => (
+              <TimelineEntry
+                key={entry.id}
+                client={client}
+                thread={id}
+                entry={entry}
+                ask={entry.type === "question" ? asks.get(entry.id) : undefined}
+                openChat={openChat}
+                owner={summary.owner}
+              />
+            ))}
           </ol>
         </OwnerLinks>
       </div>
@@ -1552,7 +1561,7 @@ function TimelineEntry({
   if (event !== null) {
     const Icon = event.icon;
     return (
-      <li className="flex min-w-0 items-center gap-1.5 text-xs text-t3">
+      <li data-entry={entry.id} className="flex min-w-0 items-center gap-1.5 text-xs text-t3">
         <Icon aria-hidden className="size-3.5 shrink-0" />
         <span className="min-w-0 break-words">
           <span className="font-medium text-t2">{who}</span> {event.text}
@@ -1563,12 +1572,9 @@ function TimelineEntry({
       </li>
     );
   }
-  const waiting =
-    entry.type === "question" &&
-    entry.questions.some((question) => ask?.sent.has(question.id) !== true);
   const mine = entry.by.kind === "person";
   return (
-    <li className="flex flex-col gap-1" {...(waiting ? { "data-waiting": "" } : {})}>
+    <li data-entry={entry.id} className="flex flex-col gap-1">
       <span className="flex items-baseline gap-1.5 text-xs">
         <span className="font-medium text-t2">{who}</span>
         <time className="text-t3" title={WHEN.format(entry.at)}>

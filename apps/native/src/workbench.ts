@@ -35,6 +35,8 @@ export function useThread(
   readonly reread: () => Promise<void>;
   /** Why the thread could not be read, until a read works. */
   readonly problem: string | null;
+  /** It is as the server has it: read since it was opened here, or kept current before that. */
+  readonly current: boolean;
 } {
   // Opened while on its way to the server, it goes on under the id it got there.
   const id = useRealThreadId(client, opened);
@@ -45,6 +47,7 @@ export function useThread(
     () => keptThreadRead(client, id)?.entries ?? [],
   );
   const [problem, setProblem] = useState<string | null>(null);
+  const [current, setCurrent] = useState(false);
   /** The opening's first read, until it is timed: when it started, and whether the thread showed at once. */
   const timing = useRef<{ readonly started: number; readonly cached: number } | null>(null);
   /**
@@ -81,6 +84,7 @@ export function useThread(
     setProblem(null);
     setSummary(read.summary);
     setEntries(read.entries);
+    setCurrent(true);
     const timed = timing.current;
     if (timed !== null) {
       timing.current = null;
@@ -109,6 +113,7 @@ export function useThread(
     // Read ahead with its chat and kept current since (`preloadOpenThreads`): it shows as it is, with no read.
     if (kept !== null && freshThreadRead(client, id)) {
       timing.current = null;
+      setCurrent(true);
       seen.note();
     } else {
       timing.current = { started: performance.now(), cached: kept === null ? 0 : 1 };
@@ -122,10 +127,10 @@ export function useThread(
           return;
         }
         // The preload's follower may have applied it already; else the change's own entry is appended.
-        const current = keptThreadRead(client, id);
+        const ahead = keptThreadRead(client, id);
         const next =
-          current !== null && current !== shown && freshThreadRead(client, id)
-            ? current
+          ahead !== null && ahead !== shown && freshThreadRead(client, id)
+            ? ahead
             : afterChange(shown, change);
         if (next === null) {
           setSummary(change.summary);
@@ -150,5 +155,11 @@ export function useThread(
     [client, id, summary, entries],
   );
   const shown = useWithOnTheWay(client, id, read);
-  return { summary: shown?.summary ?? null, entries: shown?.entries ?? entries, reread, problem };
+  return {
+    summary: shown?.summary ?? null,
+    entries: shown?.entries ?? entries,
+    reread,
+    problem,
+    current,
+  };
 }

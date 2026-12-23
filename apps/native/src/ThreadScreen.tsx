@@ -34,7 +34,13 @@ import {
   useRealThreadId,
   useWorkThreadList,
 } from "../../ui/src/panels/workbench/threads";
-import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
+import {
+  asksIn,
+  authorName,
+  kindLabel,
+  opensAt,
+  readingOrder,
+} from "../../ui/src/panels/workbench/words";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
 import { useWaitProbe } from "../../ui/src/perf/waits";
@@ -82,7 +88,13 @@ export function ThreadScreen({
   // Opened while on its way to the server, it goes on under the id it got there, its reply box with it (`renameKept`).
   const id = useRealThreadId(client, opened);
   const replyBox = `reply:${id}` as const;
-  const { summary: readSummary, entries, reread, problem } = useThread(client, id, useIsFocused());
+  const {
+    summary: readSummary,
+    entries,
+    reread,
+    problem,
+    current,
+  } = useThread(client, id, useIsFocused());
   useDrawn("thread");
   // Every thread has its opening entry: with none, its first read is on its way.
   useWaitProbe(
@@ -120,7 +132,7 @@ export function ThreadScreen({
   for (const entry of entries)
     if (entry.type === "answer") answers.set(`${entry.ask}:${entry.questionId}`, entry);
   const asks = asksIn(entries);
-  const shown = entries.filter((entry) => entry.type !== "answer");
+  const shown = readingOrder(entries);
   const owner = summary?.owner ?? null;
   // A thread of the chat under it: `@` in its reply box offers that chat's files and extensions' rows.
   const focused = useFocusedChat();
@@ -130,20 +142,71 @@ export function ThreadScreen({
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
     // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
-    stayAtEnd.current = true;
+    stays.current = true;
+    standsOn.current = "mine";
     await outboxOf(client).send({ kind: "message", thread: id, text, images, box: replyBox });
     return undefined;
   };
-  // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,
-  // pictures and question cards measure taller than the list's first guess), until the person scrolls it themselves.
-  // `initialScrollIndex` alone lands part-way down: it is placed once, by estimated heights, and not at all when the
-  // entries come after the list's first layout.
+  // The thread opens on its latest entry, or while it waits on the person on the first words they have not read
+  // (`opensAt`), and stays there while its entries arrive and their heights settle (Markdown, pictures and question
+  // cards measure taller than the list's first guess), until the person scrolls it themselves. `initialScrollIndex` alone
+  // lands part-way down: it is placed once, by estimated heights, and not at all when the entries come after the list's
+  // first layout.
   const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
-  const stayAtEnd = useRef(true);
+  const stays = useRef(true);
+  /**
+   * What the thread stands on: an entry, its end, what the person wrote last, or the place it is at. Chosen once the
+   * thread is as the server has it.
+   */
+  const standsOn = useRef<WorkThreadEntry["id"] | "end" | "mine" | "here">("end");
+  const chosen = useRef(false);
+  if (!chosen.current && readSummary !== null && shown.length > 0) {
+    standsOn.current = opensAt(shown, asks, readSummary.seenAt ?? 0)?.id ?? "end";
+    chosen.current = current;
+  }
+  /** That entry's place in the list; -1: the end. The person's words are the end but for a question that waits under them. */
+  const standingAt = (): number =>
+    standsOn.current !== "mine"
+      ? shown.findIndex((entry) => entry.id === standsOn.current)
+      : shown.at(-1)?.type === "question"
+        ? shown.findLastIndex((entry) => entry.by.kind === "person")
+        : -1;
   /** From the reader's finger down until their scroll comes to rest. */
   const dragged = useRef(false);
-  const toEnd = () => {
-    if (stayAtEnd.current && shown.length > 0) listRef.current?.scrollToEnd({ animated: false });
+  const stand = () => {
+    const list = listRef.current;
+    if (!stays.current || standsOn.current === "here" || list === null || shown.length === 0)
+      return;
+    const at = standingAt();
+    const place = at === -1 ? undefined : list.getLayout(at);
+    if (place === undefined) {
+      list.scrollToEnd({ animated: false });
+      return;
+    }
+    const above = list.getFirstItemOffset();
+    const end = above + list.getChildContainerDimensions().height - list.getWindowSize().height;
+    list.scrollToOffset({
+      offset: Math.max(0, Math.min(end, above + place.y)),
+      animated: false,
+    });
+  };
+  /**
+   * The keyboard makes the list shorter, and iOS leaves its place: what stood right above the box went under. At its end
+   * the list stays there; standing on an entry it moves up as the keyboard does, and stays where that leaves it: a
+   * question's field one taps into is as a rule at the foot of the screen.
+   */
+  const height = useRef(0);
+  const resized = (now: number) => {
+    const shorter = height.current - now;
+    height.current = now;
+    if (!stays.current) return;
+    if (shorter > 0 && standingAt() !== -1) standsOn.current = "here";
+    if (standsOn.current !== "here") stand();
+    else if (listRef.current !== null)
+      listRef.current.scrollToOffset({
+        offset: Math.max(0, listRef.current.getAbsoluteLastScrollOffset() + shorter),
+        animated: false,
+      });
   };
 
   return (
@@ -164,14 +227,15 @@ export function ThreadScreen({
               data={shown}
               onScrollBeginDrag={() => {
                 dragged.current = true;
-                stayAtEnd.current = false;
+                stays.current = false;
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
                 if (!dragged.current) return;
                 const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
                 const below = contentSize.height - contentOffset.y - layoutMeasurement.height;
-                stayAtEnd.current = below < AT_END_WITHIN;
+                stays.current = below < AT_END_WITHIN;
+                standsOn.current = "end";
               }}
               onScrollEndDrag={({ nativeEvent }) => {
                 if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) dragged.current = false;
@@ -179,14 +243,19 @@ export function ThreadScreen({
               onMomentumScrollEnd={() => {
                 dragged.current = false;
               }}
-              onContentSizeChange={toEnd}
-              // The keyboard makes the list shorter, and iOS leaves its place: what stood right above the box went under.
-              onLayout={toEnd}
+              onContentSizeChange={stand}
+              onLayout={({ nativeEvent }) => resized(nativeEvent.layout.height)}
               keyExtractor={(entry) => entry.id}
               getItemType={(entry) => entry.type}
-              // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
-              // no gap above it (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
-              initialScrollIndex={shown.length > 0 ? shown.length - 1 : undefined}
+              // A thread shorter than the screen starts right under its head, as written, with no gap above it
+              // (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
+              initialScrollIndex={
+                shown.length === 0
+                  ? undefined
+                  : standingAt() === -1
+                    ? shown.length - 1
+                    : standingAt()
+              }
               maintainVisibleContentPosition={{
                 autoscrollToBottomThreshold: 0.1,
                 animateAutoScrollToBottom: false,
@@ -364,8 +433,6 @@ function EntryView({
         </View>
       );
     }
-    case "sent":
-      return <Text style={styles.line}>Answers sent to the chat</Text>;
     case "link":
       return (
         <View style={styles.linkLine}>
@@ -562,8 +629,8 @@ function QuestionView({
   return (
     <View style={styles.question}>
       {question.header === undefined ? null : <Text style={styles.meta}>{question.header}</Text>}
-      <Text style={styles.questionText}>{question.question}</Text>
       {question.context === undefined ? null : <Md text={question.context} selectable />}
+      <Text style={styles.questionText}>{question.question}</Text>
       {question.options.map((option) => {
         const on = picked.includes(option.label);
         return (

@@ -49,8 +49,8 @@ export const decided = (draft: Draft): boolean =>
   draft.skipped || draft.picked.length > 0 || (draft.typed ?? "").trim() !== "";
 
 /**
- * One question of a card: its header and Skip, the question, the agent's context, then the answer: choices with Other…,
- * or a box to write in; and a note. A skipped question shows only that it is skipped, with Answer to take it back. In
+ * One question of a card: its header and Skip, the agent's context, the question it leads to, then the answer: choices
+ * with Other…, or a box to write in; and a note. A skipped question shows only that it is skipped, with Answer to take it back. In
  * the panel (`onReadAll`), a question longer than about 12 lines, or one with a table, shows its start and Read all.
  */
 export function QuestionFields({
@@ -100,6 +100,14 @@ export function QuestionFields({
           {skipped ? "Answer" : "Skip"}
         </Button>
       </div>
+      {!skipped && record.context !== undefined && (
+        <section
+          aria-label="Context"
+          className="rounded-lg border border-l2 bg-l1 px-3 py-2 text-xs text-t2"
+        >
+          <Markdown text={record.context} />
+        </section>
+      )}
       <Clamped
         clamp={clamp}
         onReadAll={onReadAll ?? (() => undefined)}
@@ -111,14 +119,6 @@ export function QuestionFields({
         <p className="text-xs text-t3">Skipped: nothing goes to omp for it.</p>
       ) : (
         <>
-          {record.context !== undefined && (
-            <section
-              aria-label="Context"
-              className="rounded-lg border border-l2 bg-l1 px-3 py-2 text-xs text-t2"
-            >
-              <Markdown text={record.context} />
-            </section>
-          )}
           {!choices ? (
             <div className="flex flex-col gap-1">
               <label htmlFor={writtenId} className="text-xs font-medium text-t2">
