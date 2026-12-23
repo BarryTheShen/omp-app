@@ -17,7 +17,7 @@ import { whenLinkQuiet } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
 import { useWaiting } from "../../questions/waiting";
 import { slowLink } from "../../slowLink";
-import { keepBack } from "./kept";
+import { formBack, keepBack } from "./kept";
 import { entryOf, isStandIn, messagesOnTheWay, Outbox, threadsOnTheWay } from "./outbox";
 
 /** Whether a thread waits on the person: it is open and holds a question with no answer. */
@@ -481,7 +481,14 @@ export function outboxOf(client: AppClient): Outbox {
     outbox = new Outbox(client, {
       // The thread opened under its stand-in goes on as it was, with no read in between.
       opened: (summary, first) => keepThreadRead(client, summary.id, { summary, entries: [first] }),
-      failed: (box, text) => void keepBack(client, box, text),
+      failed: (post) =>
+        void (post.kind === "thread" && post.formKind !== undefined
+          ? formBack(client, post.box, {
+              title: post.title,
+              kind: post.formKind,
+              text: post.text,
+            })
+          : keepBack(client, post.box, post.text)),
     });
     OUTBOXES.set(client, outbox);
     void outbox.resume();

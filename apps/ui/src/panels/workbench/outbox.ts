@@ -12,6 +12,7 @@ import {
   WorkThreadId,
   type WorkThreadImage,
   type WorkThreadImageUpload,
+  type WorkThreadKind,
   type WorkThreadSummary,
   WorkThreadsPort,
   workThreadImageName,
@@ -26,11 +27,13 @@ interface PostCommon {
   /** The box it came from, which gets the words back when it fails after a restart of the app. */
   readonly box: WorkDraftKey;
 }
-/** A thread from the box: its title is the start of the message, and the chat that takes it names it. */
+/** A thread from the box, whose title is the start of the message, or from the New thread form. */
 export interface NewThreadPost extends PostCommon {
   readonly kind: "thread";
   readonly chat: ThreadId;
   readonly title: string;
+  /** The kind given in the form, as its title was; none for one from the box, which the chat that takes it names. */
+  readonly formKind?: WorkThreadKind;
 }
 export interface MessagePost extends PostCommon {
   readonly kind: "message";
@@ -94,7 +97,13 @@ export function entryOf(
   const head = { id, at, by: YOU, text: post.text, ...(images.length === 0 ? {} : { images }) };
   return post.kind === "message"
     ? { ...head, type: "message" }
-    : { ...head, type: "created", title: post.title, kind: "new", owner: post.chat };
+    : {
+        ...head,
+        type: "created",
+        title: post.title,
+        kind: post.formKind ?? "new",
+        owner: post.chat,
+      };
 }
 
 /** The thread a post will be, as the list shows it. */
@@ -103,7 +112,7 @@ export function threadOf(going: Outgoing & { readonly post: NewThreadPost }): Wo
   return {
     id,
     title: post.title,
-    kind: "new",
+    kind: post.formKind ?? "new",
     state: "open",
     owner: post.chat,
     createdAt: at,
@@ -114,7 +123,7 @@ export function threadOf(going: Outgoing & { readonly post: NewThreadPost }): Wo
     links: [],
     last: post.text === "" ? null : { type: "created", text: post.text, at },
     entries: 1,
-    named: "first-words",
+    ...(post.formKind === undefined ? { named: "first-words" } : {}),
   };
 }
 
@@ -241,7 +250,7 @@ export class Outbox {
 
   #return(going: Outgoing): void {
     this.#forget(going);
-    this.#on.failed(going.post.box, going.post.text);
+    this.#on.failed(going.post);
   }
 
   async #go(going: Outgoing): Promise<WorkThreadSummary> {
@@ -259,8 +268,8 @@ export class Outbox {
                 port.open({
                   title: post.title,
                   // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
-                  kind: "new",
-                  fromMessage: true,
+                  kind: post.formKind ?? "new",
+                  ...(post.formKind === undefined ? { fromMessage: true } : {}),
                   text: post.text,
                   to: { kind: "chat", threadId: post.chat },
                   ...images,
@@ -340,5 +349,5 @@ export interface OutboxHooks {
   /** A thread that was on its way is there now, with its first entry. */
   readonly opened: (thread: WorkThreadSummary, first: WorkThreadEntry) => void;
   /** A post of an earlier run did not go: its words go back into the box they came from. */
-  readonly failed: (box: WorkDraftKey, text: string) => void;
+  readonly failed: (post: Post) => void;
 }

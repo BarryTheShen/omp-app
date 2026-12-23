@@ -2,6 +2,7 @@
  * What Workbench keeps of a question card and of the New thread form until they are sent (`useKeptValue`): the web app
  * and the phone keep them under the same keys, in the same form, so what was begun on one goes on on the other.
  */
+import type { WorkThreadKind } from "@omp-app/contracts";
 
 /** One question's answer as the card holds it before it goes: the choices, the written answer, the note, or a skip. */
 export interface Draft {
@@ -37,7 +38,7 @@ export function keptDrafts(value: unknown): KeptDrafts | null {
 /** The New thread form, as it is kept until the thread opens. */
 export interface NewThreadForm {
   readonly title: string;
-  readonly kind: "new" | "bug" | "feature" | "task" | "question";
+  readonly kind: WorkThreadKind;
   readonly text: string;
 }
 export const EMPTY_FORM: NewThreadForm = { title: "", kind: "new", text: "" };
@@ -50,5 +51,19 @@ export function keptForm(value: unknown): NewThreadForm | null {
   if (typeof title !== "string" || typeof text !== "string" || typeof kind !== "string")
     return null;
   if (!FORM_KINDS.includes(kind)) return null;
-  return { title, kind: kind as NewThreadForm["kind"], text };
+  return { title, kind: kind as WorkThreadKind, text };
+}
+
+/** The kept form (`held`, as it is kept) with one that did not go back in it: in its place, or below one begun since. */
+export function withFormBack(held: string, back: NewThreadForm): string {
+  let since: NewThreadForm | null = null;
+  try {
+    since = held === "" ? null : keptForm(JSON.parse(held));
+  } catch {
+    // Not a form: nothing to go on with.
+  }
+  if (since === null || (since.title.trim() === "" && since.text.trim() === ""))
+    return JSON.stringify(back);
+  const words = [since.text, back.title, back.text].filter((part) => part.trim() !== "");
+  return JSON.stringify({ ...since, text: words.join("\n\n") });
 }

@@ -7,6 +7,7 @@ import {
   type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { describe, expect, test, vi } from "vitest";
+import { withFormBack } from "./keptForms";
 import {
   entryOf,
   isStandIn,
@@ -68,6 +69,33 @@ function setUp(kept = new Map<string, string>()) {
   return { outbox, asked, kept, on };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+describe("a thread sent from the New thread form", () => {
+  const form: NewThreadPost = { ...post, formKind: "bug", text: "", box: `new:${chat}` };
+
+  test("shows with its kind from the press on, and goes with the title and kind given", async () => {
+    const { outbox, asked } = setUp();
+    const sent = outbox.send(form);
+    const [shown] = threadsOnTheWay(outbox.getSnapshot(), chat, []);
+    expect(shown).toMatchObject({ title: form.title, kind: "bug" });
+    await settle();
+    expect(asked[0]?.args).toMatchObject({ title: form.title, kind: "bug", text: "" });
+    expect(asked[0]?.args).not.toHaveProperty("fromMessage");
+    asked[0]?.answer();
+    await sent;
+  });
+
+  test("one that did not go is the kept form again, or below what was begun since", () => {
+    const back = { title: "The menu is slow", kind: "bug", text: "On the phone." } as const;
+    expect(JSON.parse(withFormBack("", back))).toEqual(back);
+    const since = JSON.stringify({ title: "Another", kind: "new", text: "Its words" });
+    expect(JSON.parse(withFormBack(since, back))).toEqual({
+      title: "Another",
+      kind: "new",
+      text: "Its words\n\nThe menu is slow\n\nOn the phone.",
+    });
+  });
+});
 
 describe("a thread sent from the box", () => {
   test("is in the list from the press on, and leaves it to the server's own once that is there", async () => {
@@ -199,7 +227,7 @@ describe("after a reload", () => {
       new AppFailure({ code: "invalid_args", message: "Gone", retryable: false }),
     );
     await settle();
-    expect(refused.on.failed).toHaveBeenCalledWith(`compose:${chat}`, post.text);
+    expect(refused.on.failed).toHaveBeenCalledWith(post);
     expect(refused.kept.size).toBe(0);
 
     const [key, raw] = [...first.kept][0] as [string, string];
@@ -211,7 +239,7 @@ describe("after a reload", () => {
     await late.outbox.resume();
     await settle();
     expect(late.asked).toEqual([]);
-    expect(late.on.failed).toHaveBeenCalledWith(`compose:${chat}`, post.text);
+    expect(late.on.failed).toHaveBeenCalledWith(post);
   });
 });
 

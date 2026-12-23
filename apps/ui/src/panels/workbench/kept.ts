@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatDraft } from "../../chat/drafts";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
 import { withRestored } from "../../chat/restored";
+import { type NewThreadForm, withFormBack } from "./keptForms";
 
 /**
  * A Workbench box's text, kept as a chat's message box keeps its own (`ChatDraft`): in this browser at once and on the
@@ -97,6 +98,13 @@ export const keepBack = (
   text: string,
   pictures = 0,
 ): Promise<void> => changeKept(client, key, (held) => inFront(text, pictures, held));
+
+/** Puts a New thread form that did not go back where it is kept, for the next time it is opened. */
+export const formBack = (
+  client: AppClient,
+  key: WorkDraftKey,
+  form: NewThreadForm,
+): Promise<void> => changeKept(client, key, (held) => withFormBack(held, form));
 
 /** Changes what the box `key` keeps, while that box is not shown. */
 export async function changeKept(
