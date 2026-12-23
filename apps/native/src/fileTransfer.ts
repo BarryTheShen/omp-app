@@ -4,7 +4,7 @@
  * between chunks; written a chunk at a time, over the version read only (a hash check), which the server refuses as a
  * conflict when the file changed since.
  */
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, LinkLost } from "@omp-app/client";
 import {
   AppFailure,
   type FolderPath,
@@ -13,36 +13,44 @@ import {
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
-import { File, Paths } from "expo-file-system";
+import { File, FileMode, Paths } from "expo-file-system";
 import { Share } from "react-native";
-import { fromBase64, toBase64 } from "./utf8";
+import { SEND_TRIES, SEND_WITHIN_MS } from "../../ui/src/chat/sendOnce";
+import { toBase64 } from "./utf8";
 
 /** How many times a read starts again because the file changed while it was read. */
 const RESTARTS = 3;
 
-export interface ReadBytes {
-  readonly bytes: Uint8Array;
-  /** The file's whole size (more than `bytes` holds when only its start was read). */
+/** A file as the server sent it. */
+export interface ReadFile {
+  /** Its bytes in base64, one piece after the other; joined they are the base64 of the whole. */
+  readonly pieces: readonly string[];
+  /** The bytes read, and the file's whole size (more when only its start was read). */
+  readonly read: number;
   readonly size: number;
-  readonly modifiedMs: number;
 }
 
-/** The file's bytes, or its first `limit` bytes. */
-export async function readBytes(
+/** A piece's bytes: a number that base64 writes without padding, so the pieces can be joined as they are. */
+const PIECE_BYTES = MAX_FILE_CHUNK_BYTES - (MAX_FILE_CHUNK_BYTES % 3);
+const bytesIn = (base64: string): number =>
+  (base64.length / 4) * 3 - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
+
+/** The file, or its first `limit` bytes. */
+export async function readFile(
   client: AppClient,
   folder: FolderPath,
   path: WorkspaceRelativePath,
   limit = Number.POSITIVE_INFINITY,
-): Promise<ReadBytes> {
+): Promise<ReadFile> {
   const files = client.port(WorkspaceFilesPort);
   for (let attempt = 0; attempt <= RESTARTS; attempt++) {
-    const chunks: Uint8Array[] = [];
+    const pieces: string[] = [];
     let offset = 0;
     let size = -1;
     let modifiedMs = -1;
     let changed = false;
     for (;;) {
-      const length = Math.max(1, Math.min(MAX_FILE_CHUNK_BYTES, limit - offset));
+      const length = Math.max(1, Math.min(PIECE_BYTES, limit - offset));
       const read = await files.read({ folder, path, offset, length });
       if (size === -1) {
         size = read.size;
@@ -51,19 +59,12 @@ export async function readBytes(
         changed = true;
         break;
       }
-      const bytes = fromBase64(read.bytes);
-      chunks.push(bytes);
-      offset += bytes.length;
-      if (bytes.length === 0 || offset >= Math.min(size, limit)) break;
+      const got = bytesIn(read.bytes);
+      if (got > 0) pieces.push(read.bytes);
+      offset += got;
+      if (got === 0 || offset >= Math.min(size, limit)) break;
     }
-    if (changed) continue;
-    const all = new Uint8Array(offset);
-    let at = 0;
-    for (const chunk of chunks) {
-      all.set(chunk, at);
-      at += chunk.length;
-    }
-    return { bytes: all, size, modifiedMs };
+    if (!changed) return { pieces, read: offset, size };
   }
   throw new Error("The file kept changing while it was read.");
 }
@@ -72,35 +73,96 @@ export type Written =
   | { readonly kind: "saved"; readonly hash: string }
   | { readonly kind: "conflict" };
 
+/** An upload whose server let go of it (it was replaced, or the line was away for too long) begins anew this often. */
+const BEGINS = 5;
+
+/** A call made again while the line takes its answer away. */
+async function overDrops<T>(call: () => Promise<T>): Promise<T> {
+  const started = Date.now();
+  for (let tries = 1; ; tries++) {
+    try {
+      return await call();
+    } catch (failure) {
+      if (!(failure instanceof LinkLost)) throw tries > 1 ? new RefusedAgain(failure) : failure;
+      if (tries >= SEND_TRIES || Date.now() - started >= SEND_WITHIN_MS) throw failure;
+    }
+  }
+}
+
+/** What a call made again failed with: the one before it may be why. */
+class RefusedAgain extends Error {
+  constructor(readonly why: unknown) {
+    super(failureText(why));
+  }
+}
+
+const codeOf = (failure: unknown): string | null =>
+  failure instanceof AppFailure ? failure.appError.code : null;
+
+/**
+ * Sends `size` bytes as the file, `piece` by piece. A line that drops costs the piece that was on its way, not the
+ * upload: each is asked for again until its answer comes, and a server that knows the upload no more gets it anew.
+ */
+async function upload(
+  client: AppClient,
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  expected: string | null | undefined,
+  size: number,
+  piece: (offset: number, length: number) => Promise<Uint8Array>,
+  onProgress: (sent: number) => void,
+): Promise<Written> {
+  const files = client.port(WorkspaceFilesPort);
+  for (let begins = 1; ; begins++) {
+    let at: "begin" | "pieces" | "commit" = "begin";
+    try {
+      const { uploadId } = await overDrops(() =>
+        files.beginWrite({
+          folder,
+          path,
+          ...(expected === undefined ? {} : { expectedHash: expected }),
+        }),
+      );
+      at = "pieces";
+      for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
+        const bytes = await piece(offset, Math.min(MAX_FILE_CHUNK_BYTES, size - offset));
+        const encoded = toBase64(bytes);
+        await overDrops(() => files.writeChunk({ uploadId, offset, bytes: encoded }));
+        onProgress(offset + bytes.length);
+      }
+      at = "commit";
+      const { hash } = await overDrops(() => files.commit({ uploadId }));
+      return { kind: "saved", hash };
+    } catch (failure) {
+      const again = failure instanceof RefusedAgain;
+      const why = again ? failure.why : failure;
+      // The commit whose answer was lost may have been done by a server that was replaced since.
+      if (again && at === "commit" && codeOf(why) === "not_found") {
+        const there = await files.stat({ folder, path }).catch(() => null);
+        if (there !== null && there.size === size && there.hash !== null && there.hash !== expected)
+          return { kind: "saved", hash: there.hash };
+      }
+      if (codeOf(why) === "conflict") return { kind: "conflict" };
+      // Not known any more; or a piece the server has already, which one of before Dec 23 refuses.
+      const anew = codeOf(why) === "not_found" || (again && codeOf(why) === "invalid_args");
+      if (at === "begin" || !anew || begins >= BEGINS) throw why;
+    }
+  }
+}
+
 /**
  * Writes `bytes` as the file. `expected`: the hash of the version it replaces, null for a file that must not be there
  * yet, undefined to write over whatever is there.
  */
-export async function writeBytes(
+export function writeBytes(
   client: AppClient,
   folder: FolderPath,
   path: WorkspaceRelativePath,
   bytes: Uint8Array,
   expected?: string | null,
 ): Promise<Written> {
-  const files = client.port(WorkspaceFilesPort);
-  try {
-    const { uploadId } = await files.beginWrite({
-      folder,
-      path,
-      ...(expected === undefined ? {} : { expectedHash: expected }),
-    });
-    for (let offset = 0; offset < bytes.length; offset += MAX_FILE_CHUNK_BYTES) {
-      const chunk = bytes.subarray(offset, offset + MAX_FILE_CHUNK_BYTES);
-      await files.writeChunk({ uploadId, offset, bytes: toBase64(chunk) });
-    }
-    const { hash } = await files.commit({ uploadId });
-    return { kind: "saved", hash };
-  } catch (failure) {
-    if (failure instanceof AppFailure && failure.appError.code === "conflict")
-      return { kind: "conflict" };
-    throw failure;
-  }
+  const piece = async (offset: number, length: number) => bytes.subarray(offset, offset + length);
+  return upload(client, folder, path, expected, bytes.length, piece, () => undefined);
 }
 
 /**
@@ -115,40 +177,32 @@ export async function sendFile(
   expected: string | null | undefined,
   onProgress: (sent: number) => void,
 ): Promise<Written> {
-  const files = client.port(WorkspaceFilesPort);
   const handle = new File(file.uri).open();
   try {
-    const { uploadId } = await files.beginWrite({
-      folder,
-      path,
-      ...(expected === undefined ? {} : { expectedHash: expected }),
-    });
-    const size = handle.size ?? file.size;
-    for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
+    const piece = (offset: number, length: number) => {
       handle.offset = offset;
-      const bytes = await handle.readBytes(Math.min(MAX_FILE_CHUNK_BYTES, size - offset));
-      await files.writeChunk({ uploadId, offset, bytes: toBase64(bytes) });
-      onProgress(offset + bytes.length);
-    }
-    const { hash } = await files.commit({ uploadId });
-    return { kind: "saved", hash };
-  } catch (failure) {
-    if (failure instanceof AppFailure && failure.appError.code === "conflict")
-      return { kind: "conflict" };
-    throw failure;
+      return handle.readBytes(length);
+    };
+    const size = handle.size ?? file.size;
+    return await upload(client, folder, path, expected, size, piece, onProgress);
   } finally {
     handle.close();
   }
 }
 
 /** The iOS share sheet for a file's bytes (Save to Files, AirDrop, another app; Quick Look shows it at the top). */
-export async function shareBytes(name: string, bytes: Uint8Array): Promise<void> {
+export async function shareBase64(name: string, bytes: string): Promise<void> {
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
-  file.create();
-  file.write(bytes);
+  await file.write(bytes, { encoding: "base64" });
   await Share.share({ url: file.uri });
 }
+
+/** A part of a download: a minute or less on a thin line. */
+const PART_BYTES = 4 * 1024 * 1024;
+/** How often in a row one part is tried: over some three minutes without a line. */
+const PART_TRIES = 25;
+const CHANGED = "The file changed while it was downloaded.";
 
 /** Bytes on the phone so far, of the file's size. */
 export type DownloadProgress = (got: number, size: number) => void;
@@ -156,7 +210,8 @@ export type DownloadProgress = (got: number, size: number) => void;
 /**
  * A file of the chat's folder downloaded to the phone, then offered in the share sheet. The server streams it at a link
  * (`downloadLink`) and iOS downloads it itself, with its progress, so a file of any size never sits in the app's
- * memory; `signal` cancels it. A server older than links sends it in pieces, as before.
+ * memory; `signal` cancels it. It comes part by part, and a line that drops costs the part it was at: 100 MB from China
+ * hardly ever arrived in one go. A server older than links sends it in pieces, as before.
  */
 export async function downloadToShare(
   client: AppClient,
@@ -166,26 +221,71 @@ export async function downloadToShare(
   progress: DownloadProgress,
   signal: AbortSignal,
 ): Promise<void> {
+  const files = client.port(WorkspaceFilesPort);
   let link: WorkspaceDownloadLink;
   try {
-    link = await client.port(WorkspaceFilesPort).downloadLink({ folder, path });
+    link = await files.downloadLink({ folder, path });
   } catch (failure) {
     if (!(failure instanceof AppFailure && failure.appError.message.startsWith("Unknown method ")))
       throw failure;
-    const read = await readBytes(client, folder, path);
+    const { pieces } = await readFile(client, folder, path);
     if (signal.aborted) return;
-    await shareBytes(path.split("/").at(-1) ?? path, read.bytes);
+    await shareBase64(path.split("/").at(-1) ?? path, pieces.join(""));
     return;
   }
   const file = new File(Paths.cache, link.name);
   if (file.exists) file.delete();
-  progress(0, link.size);
-  await File.downloadFileAsync(`${origin}${link.path}`, file, {
-    idempotent: true,
-    signal,
-    onProgress: ({ bytesWritten }) => progress(bytesWritten, link.size),
-  });
+  file.create();
+  const { size } = link;
+  const handle = file.open(FileMode.ReadWrite);
+  // iOS fetches each part into a file of its own: one the line breaks off is not there at all.
+  const part = new File(Paths.cache, `${link.name}.part`);
+  try {
+    for (let start = 0, tries = 0; start < size; ) {
+      const length = Math.min(PART_BYTES, size - start);
+      progress(start, size);
+      try {
+        await File.downloadFileAsync(`${origin}${link.path}`, part, {
+          idempotent: true,
+          signal,
+          headers: { Range: `bytes=${start}-${start + length - 1}` },
+          onProgress: ({ bytesWritten }) => progress(start + bytesWritten, size),
+        });
+      } catch (failure) {
+        const refused = /status (\d+)/.exec(failureText(failure))?.[1];
+        if (signal.aborted || ++tries >= PART_TRIES) throw failure;
+        if (refused === "404") {
+          // Its link has run out (it works for ten minutes), or the server that made it was replaced: another one.
+          link = await files.downloadLink({ folder, path });
+          if (link.size !== size) throw new Error(CHANGED);
+        } else if (refused?.startsWith("4")) throw failure;
+        else await waited(Math.min(tries * 1_000, 10_000), signal);
+        continue;
+      }
+      const bytes = await part.bytes();
+      if (bytes.length !== length) throw new Error(CHANGED);
+      handle.offset = start;
+      await handle.writeBytes(bytes);
+      start += length;
+      tries = 0;
+    }
+    progress(size, size);
+  } finally {
+    handle.close();
+    if (part.exists) part.delete();
+  }
   await Share.share({ url: file.uri });
+}
+
+/** Resolves after `ms`, or at once when `signal` ends the wait. */
+function waited(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 /** The words of a failure, for a status line. */

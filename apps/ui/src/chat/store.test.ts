@@ -45,6 +45,51 @@ describe("ChatStore", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  describe("a reply whose end the link lost", () => {
+    const idle = { queuedMessages: { steering: [], followUp: [] }, isStreaming: false } as never;
+    const asked = fileEntry("u1", { role: "user", content: "go", timestamp: T - 1 });
+    const whole = fileEntry("a1", assistant([{ type: "text", text: "All of it" }]) as never);
+    const later = fileEntry("u2", { role: "user", content: "and then?", timestamp: T + 9 });
+    /** The chat as the link left it: half a reply shown, omp at work. */
+    const halfway = (): ChatStore => {
+      const store = new ChatStore();
+      store.setWindow([asked], false);
+      store.apply(event({ type: "agent_start" }));
+      const half = assistant([{ type: "text", text: "All" }]);
+      store.apply(event({ type: "message_start", messageId: "m1", message: half }));
+      return store;
+    };
+
+    test("the file's whole copy takes the half one's place, whichever of the file and omp's state comes first", () => {
+      const fileFirst = halfway();
+      fileFirst.setWindow([asked, whole], false, true);
+      expect(fileFirst.getSnapshot().stream).toBeNull();
+      const stateFirst = halfway();
+      stateFirst.setState(idle, stateFirst.activityMark);
+      // Until the file is read the half one stays, no longer as one being written: the text does not go and come back.
+      expect(stateFirst.getSnapshot().stream).not.toBeNull();
+      expect(stateFirst.getSnapshot().streamDone).toBe(true);
+      stateFirst.setWindow([asked, whole], false, true);
+      expect(stateFirst.getSnapshot().stream).toBeNull();
+    });
+
+    test("a window that begins after the reply takes it away once omp says it is idle", () => {
+      const store = halfway();
+      store.setWindow([later], true, true);
+      expect(store.getSnapshot().stream).not.toBeNull();
+      store.setState(idle, store.activityMark);
+      expect(store.getSnapshot().stream).toBeNull();
+    });
+
+    test("a reply still being written stays as it is through a read of the file and the state", () => {
+      const store = halfway();
+      store.setWindow([asked], false, true);
+      store.setState({ ...(idle as object), isStreaming: true } as never, store.activityMark);
+      expect(store.getSnapshot().stream).not.toBeNull();
+      expect(store.getSnapshot().streamDone).toBe(false);
+    });
+  });
+
   test("a reply streamed as deltas shows its text at the next frame, and its end commits it as an entry", () => {
     const store = new ChatStore();
     store.apply(event({ type: "message_start", messageId: "msg-1", message: assistant([]) }));
@@ -562,6 +607,18 @@ describe("ChatStore", () => {
     );
     expect(store.getSnapshot().entries.map((entry) => entry.id)).toEqual(["e1", "e2", "e3"]);
     expect(store.getSnapshot().hasOlder).toBe(false);
+  });
+
+  test("an older part kept with entries twice shows each once", () => {
+    const store = new ChatStore();
+    const said = (id: string, at: number) =>
+      fileEntry(id, { role: "user", content: id, timestamp: T + at });
+    store.setWindow([said("e4", 4)], true);
+    store.prependWindow(
+      [said("e1", 1), said("e2", 2), said("e3", 3), said("e2", 2), said("e3", 3)],
+      false,
+    );
+    expect(store.getSnapshot().entries.map((entry) => entry.id)).toEqual(["e1", "e2", "e3", "e4"]);
   });
 
   test("the read of an older window shows while under way and ends with its entries in front", () => {

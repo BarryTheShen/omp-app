@@ -60,6 +60,7 @@ import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
 import { startBackgroundCheck } from "./backgroundCheck";
+import { boxAttachments } from "./boxAttachments";
 import { ChatDrawer, SlidingChats } from "./ChatDrawer";
 import type { ChatHost } from "./ChatScreen";
 import { ChatWindow } from "./ChatWindow";
@@ -324,8 +325,6 @@ export function Navigator({
     readonly key: string;
     readonly ask: { readonly id: string; readonly at: number };
   } | null>(null);
-  /** The chat a recording was started in. */
-  const [recordingIn, setRecordingIn] = useState<string | null>(null);
   useWaitProbe(client, "app: the first chat", current === null && list.problem === null, "chat");
   // The inbox follows every running chat; the one on screen (in front) is the one being looked at. Another chat that
   // starts waiting for you, or ends its turn, also shows a banner while the app is open.
@@ -426,9 +425,11 @@ export function Navigator({
       const pane = chats.panes.find((each) => each.key === key);
       act({ type: "close", key });
       drafts.delete(key);
-      // As on the web: a new chat's text goes with its window, kept only for a start that opens the same one.
-      if (pane?.target.kind === "new" && pane.target.home !== undefined)
+      // As on the web: a new chat's text (and what is attached) goes with its window, kept only for a start that opens the same one.
+      if (pane?.target.kind === "new" && pane.target.home !== undefined) {
         void forgetNewChatDraft(pane.target.home);
+        boxAttachments.change(pane.target.home, () => []);
+      }
     },
     named: (key, threadId) => act({ type: "named", key, threadId }),
     lost: (key) => {
@@ -475,7 +476,6 @@ export function Navigator({
       if (agent !== undefined) setAgentAsk({ key, ask: { id: agent, at: Date.now() } });
       setLayout((was) => withPanel(was, true));
     },
-    recording: setRecordingIn,
   });
   useEffect(() => {
     if (columns.panel > 0) rememberDetailsTab(panelTab);
@@ -631,9 +631,6 @@ export function Navigator({
   useEffect(() => {
     if (wide && drawerOpen) nav.dispatch(DrawerActions.closeDrawer());
   }, [wide, drawerOpen, nav]);
-  const voicePane = chats.panes.some((pane) => pane.key === recordingIn)
-    ? recordingIn
-    : (current?.key ?? null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `arrangement` holds every number the lines come from
   const lines = useMemo((): readonly ColumnLine[] => {
@@ -890,7 +887,6 @@ export function Navigator({
                                       front={pane.key === current.key}
                                       several={shown.length > 1}
                                       listButton={wide && columns.list === 0 && place?.left === 0}
-                                      voiceHere={pane.key === voicePane}
                                       onTouch={touch}
                                     />
                                   );

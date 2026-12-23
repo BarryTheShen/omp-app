@@ -10,11 +10,12 @@ import type {
   WorkspaceRelativePath,
   WorkThreadSummary,
 } from "@omp-app/contracts";
-import { useMemo } from "react";
+import { type ComponentProps, useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import type { NativeChat } from "./chat";
 import { DetailsPanel } from "./DetailsPanel";
 import { useFocusedChat } from "./focusedChat";
+import { useChatPart } from "./inView";
 import { KeyboardArea } from "./KeyboardArea";
 import type { DetailsTab } from "./panelTabs";
 import { type PanePlace, PanePlaceContext } from "./panePlace";
@@ -30,6 +31,15 @@ function keyOf(chat: NativeChat): string {
     keys.set(chat, key);
   }
   return key;
+}
+
+/** The chat's details; a new chat gets its id while they are open. */
+function ChatDetails({
+  chat,
+  ...panel
+}: Omit<ComponentProps<typeof DetailsPanel>, "threadId" | "folder">) {
+  const threadId = useChatPart(chat.store, () => chat.threadId);
+  return <DetailsPanel {...panel} chat={chat} threadId={threadId} folder={chat.folder} />;
 }
 
 export function SidePanel({
@@ -64,11 +74,10 @@ export function SidePanel({
         {chat === null ? (
           <View style={styles.fill} />
         ) : (
-          <DetailsPanel
+          <ChatDetails
             key={keyOf(chat)}
             client={client}
             chat={chat}
-            folder={chat.folder}
             tab={tab}
             onTab={onTab}
             onClose={onClose}

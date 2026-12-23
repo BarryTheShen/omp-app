@@ -6,6 +6,7 @@ import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
   AppFailure,
   CapabilityMap,
+  chatSessionEventStream,
   FolderPath,
   RunningChatsPort,
   SessionFilePath,
@@ -584,13 +585,7 @@ export async function createCompositionServer(
   alertReportTimer.unref?.();
   // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
   const threadRelay: ThreadRelay = {
-    tell: async (threadId, text) => {
-      const target = { kind: "chat", threadId } as const;
-      const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true });
-      if (delivery.outcome === "sent") return;
-      if (delivery.outcome === "gone") throw new Error(delivery.problem);
-      await taskQueue.add({ text, target, label: "Workbench", when: { kind: "free" } });
-    },
+    tell: (threadId, text) => taskQueue.tell(threadId, text),
     known: async (threadId) =>
       a0Runtime.sessionFileOf(threadId) !== undefined ||
       (await sessionFileStore.findSession(threadId)) !== undefined,
@@ -622,16 +617,17 @@ export async function createCompositionServer(
     usageLimits: usageLimitStore,
     usagePace: () => usageReadings.pace(),
     todos: {
-      agentCall: async (chat, call) =>
-        answerAgentCall(todoStore, { ...chat, title: await chatTitle(chat.threadId) }, call),
+      agentCall: async (chat, call, name) =>
+        answerAgentCall(todoStore, { ...chat, title: await chatTitle(chat.threadId) }, call, name),
     },
     threads: {
-      agentCall: async (chat, call) =>
+      agentCall: async (chat, call, id) =>
         answerThreadCall(
           workThreadStore,
           { ...chat, title: await chatTitle(chat.threadId) },
           call,
           threadRelay,
+          id,
         ),
     },
     leaseProbe,
@@ -684,10 +680,12 @@ export async function createCompositionServer(
     ),
     features: new Set<string>(CHAT_HOST_FEATURES),
   };
+  const closing = new AbortController();
   if (detachedHosts) {
     const found = await adoptRunningHosts({
       hostsDir,
       protocol: CHAT_HOST_PROTOCOL_VERSION,
+      closing: closing.signal,
       adopt: (process, hello) =>
         a0Runtime.adopt(logOmpProcess(process, logger), hello, {
           restartWhenSettled: restartsWhenSettled(hello, own),
@@ -699,7 +697,7 @@ export async function createCompositionServer(
           error: error instanceof Error ? error.message : String(error),
         }),
     });
-    if (found.adopted + found.handedBack > 0) logger.info("omp.hosts_found", found);
+    if (found.adopted + found.handedBack + found.silent > 0) logger.info("omp.hosts_found", found);
   }
   const sessionFileStore = createServerSessionFileStore({
     sessionsRoot: join(agentDir, "sessions"),
@@ -968,6 +966,7 @@ export async function createCompositionServer(
     stats: ompStats,
     // Whether a chat's service is shared by itself (Settings → App → Sharing).
     settingsFile: join(appDataDir, "shares-settings.json"),
+    keptFile: join(appDataDir, "shares.json"),
     logger,
   });
   // The chats that run, from every folder, and an event each time that changes (D1).
@@ -1067,7 +1066,8 @@ export async function createCompositionServer(
   const taskQueue = new TaskQueue({
     now: Date.now,
     ...tasksFile(join(appDataDir, "tasks.json")),
-    deliver: (target, text, steer) => a0Runtime.tasks.deliver(target, text, { steer }),
+    deliver: (target, text, steer, images) =>
+      a0Runtime.tasks.deliver(target, text, { steer, images }),
     resetOf: (threadId) => a0Runtime.tasks.resetOf(threadId),
     changed: () => publish(TASKS_CHANGED, { at: Date.now() }),
     logger,
@@ -1112,13 +1112,15 @@ export async function createCompositionServer(
       const folder = FolderPath.safeParse(file?.cwd);
       return folder.success ? folder.data : null;
     },
-    deliver: async (target, text, images) => {
+    tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
+    start: async (folder, text, images) => {
+      const target = { kind: "new", folder } as const;
       const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true, images });
-      // A chat that cannot take it now gets the notice later from the queue: its words name where the images are kept.
       if (delivery.outcome === "sent") return delivery.threadId;
       if (delivery.outcome === "gone") throw new Error(delivery.problem);
+      // It starts later, from the queue: its words name where the images are kept.
       await taskQueue.add({ text, target, label: "Workbench", when: { kind: "free" } });
-      return target.kind === "chat" ? target.threadId : null;
+      return null;
     },
   });
   // The daily briefing at 09:00, the server's time, over every chat's threads, for the dashboard.
@@ -1251,6 +1253,11 @@ export async function createCompositionServer(
     file: join(appDataDir, "push.json"),
     log: (kind, fields) => logger.info(kind, fields),
   });
+  devices.store.onRemoved((deviceId) => {
+    push
+      .forget(deviceId)
+      .catch((error: unknown) => logger.warn("push.forget_failed", { message: String(error) }));
+  });
   // Pushed: a chat that starts waiting for you, or a turn that ends, while no page shows that chat.
   watchForPush({
     send: (message) => push.send(message),
@@ -1258,8 +1265,11 @@ export async function createCompositionServer(
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
     onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
-    // An app that goes on behind others shows the chat to nobody.
-    watchers: (threadId) => a0Runtime.views.watcherCount(threadId, (id) => resting.has(id)),
+    // An app that goes on behind others, or whose link is gone without a word, shows the chat to nobody.
+    watchers: (threadId) =>
+      a0Runtime.views.watcherCount(threadId, (id) => resting.has(id) || links.silent(id)),
+    newest: (threadId) => replay.latestSeq(chatSessionEventStream(threadId)),
+    shown: (threadId) => links.shownOf(threadId),
     titleOf: (threadId) =>
       runningChatTitle(threadId, {
         sessionFileOf: (id) => a0Runtime.sessionFileOf(id),
@@ -1303,7 +1313,7 @@ export async function createCompositionServer(
             new MomentLog({ dir: join(dirname(options.logger.path), "moments") }),
           ),
         ]),
-    createPushRegistration(push),
+    createPushRegistration(push, (connectionId) => devices.connections.deviceOf(connectionId)),
     browserRuntime.registration,
     chatSearch,
     ...createA1PortRegistrations(a1Context),
@@ -1371,6 +1381,7 @@ export async function createCompositionServer(
     remoteUrl: remote?.origin,
     async stop() {
       clearTimeout(statsEarly);
+      closing.abort();
       try {
         stats.stop();
         taskQueue.close();

@@ -23,11 +23,11 @@ const SYNC_MS = 60_000;
 
 /**
  * How long a read waits for a newer reading once the page has one. omp's watcher keeps that one current (`OmpStats`
- * starts it), so a reading usually ends within a moment; only a long one, such as a long chat read whole on a busy
- * computer, runs past this, and the read then answers with the reading before it rather than wait on. A turn's end reads
- * the chat's numbers once, so this leaves room for the reading of that turn.
+ * starts it), within seconds of what a chat wrote. The reading asked for goes over every chat: on a quiet computer it ends
+ * within this, so a turn's end finds that turn's numbers; while chats work it does not, however long it is waited for,
+ * and the read answers with the reading before it (each took the 10 s this was, once a minute, 2026-12-23).
  */
-const SYNC_HELD_MS = 10_000;
+const SYNC_HELD_MS = 1_500;
 
 /** How often it asks whether the page has. */
 const SYNC_POLL_MS = 50;
@@ -153,17 +153,44 @@ export function createStatsRegistration(context: StatsContext): PortRegistration
     });
     return reading;
   };
+  /**
+   * What `ask` reads once the page has read the chats, or after a while without that when it `holds` something: what the
+   * page knew before the app's server, and it, were replaced. Its first reading after a start took 19 s, and a chat's
+   * numbers came only then.
+   */
+  const answered = async <T>(
+    port: number,
+    ask: () => Promise<T>,
+    holds: (answer: T) => boolean,
+  ): Promise<T> => {
+    const readFirst = readChatsOnce(port);
+    const done = await Promise.race([
+      readFirst.then(() => true),
+      Bun.sleep(held).then(() => false),
+    ]);
+    // Not from sums it is still building.
+    if (!done && (await read(port, "/api/status", Status).catch(() => null))?.indexingHours === 0) {
+      const answer = await ask();
+      if (holds(answer)) return answer;
+    }
+    await readFirst;
+    return ask();
+  };
   const handlers = {
     summary: async (args: unknown): Promise<StatsSummary> => {
       const { range } = args as { range: StatsRange };
       try {
         const port = await context.stats.start();
-        await readChatsOnce(port);
         const query = `?range=${encodeURIComponent(range)}`;
-        const [overview, byModel] = await Promise.all([
-          read(port, `/api/stats/overview${query}`, Overview),
-          read(port, `/api/stats/models${query}`, ByModel),
-        ]);
+        const [overview, byModel] = await answered(
+          port,
+          () =>
+            Promise.all([
+              read(port, `/api/stats/overview${query}`, Overview),
+              read(port, `/api/stats/models${query}`, ByModel),
+            ]),
+          ([{ overall }]) => overall.totalRequests > 0,
+        );
         const { overall } = overview;
         return {
           range,
@@ -211,13 +238,14 @@ export function createStatsRegistration(context: StatsContext): PortRegistration
       const name = basename((args as { file: string }).file);
       try {
         const port = await context.stats.start();
-        await readChatsOnce(port);
-        const rows = await read(
+        const row = await answered(
           port,
-          `/api/sessions?limit=10&q=${encodeURIComponent(name)}`,
-          Sessions,
+          async () =>
+            (
+              await read(port, `/api/sessions?limit=10&q=${encodeURIComponent(name)}`, Sessions)
+            ).find((candidate) => basename(candidate.file) === name),
+          (found) => found !== undefined,
         );
-        const row = rows.find((candidate) => basename(candidate.file) === name);
         return {
           chat:
             row === undefined

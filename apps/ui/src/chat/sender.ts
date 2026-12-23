@@ -9,6 +9,7 @@ import {
   type ChatSessionClient,
   ChatSessionPort,
   type FolderPath,
+  splitAppNotice,
   type ThreadId,
 } from "@omp-app/contracts";
 import type { ChatHostImage, ChatHostMethodMap, QueuedMessage } from "@omp-app/contracts/chat-host";
@@ -50,38 +51,80 @@ export interface SendingChat {
 /** How long a Stop waits for its link: one that got through later would stop a reply begun since. */
 const STOP_WITHIN_MS = 60_000;
 
+/** How often, and how many times, a Stop given up looks whether the chat rests (`takenByLostStop`). */
+const LOST_STOP_EVERY_MS = 30_000;
+const LOST_STOP_LOOKS = 40;
+
 /**
  * Stops the chat's reply, which says so from the press on, and returns the messages omp took out of its queue. A Stop
- * whose answer the link lost goes again as the same one (`sendOnce`): the answer holds those messages.
+ * whose answer the link lost goes again as the same one (`sendOnce`): the answer holds those messages. One that was given
+ * up may have arrived all the same: what it took out comes to `late` then, once the link is back.
  */
 export async function stopReply(
   client: AppClient,
   store: ChatStore,
   threadId: ThreadId,
+  late: (messages: readonly QueuedMessage[]) => void,
 ): Promise<readonly QueuedMessage[]> {
   store.setStopping(true);
   const giveUp = new AbortController();
   const timer = setTimeout(() => giveUp.abort(), STOP_WITHIN_MS);
   const chat = client.port(ChatSessionPort) as ChatSessionClient;
-  try {
-    const restored = await sendOnce(client, (sendId) =>
-      chat.request(
-        {
-          threadId,
-          method: "abort_and_restore_queue",
-          params: {},
-          ...(sendId === undefined ? {} : { sendId }),
-        },
-        { signal: giveUp.signal },
-      ),
+  const stopId = newSendId();
+  const ask = async (signal?: AbortSignal): Promise<readonly QueuedMessage[]> => {
+    const restored = await sendOnce(
+      client,
+      (sendId) =>
+        chat.request(
+          {
+            threadId,
+            method: "abort_and_restore_queue",
+            params: {},
+            ...(sendId === undefined ? {} : { sendId }),
+          },
+          signal === undefined ? {} : { signal },
+        ),
+      Date.now,
+      "host.send-once",
+      stopId,
     );
     return [...restored.steering, ...restored.followUp];
+  };
+  try {
+    return await ask(giveUp.signal);
   } catch (failure) {
     store.setStopping(false);
-    throw giveUp.signal.aborted ? new Error("The app's server did not answer.") : failure;
+    if (!giveUp.signal.aborted) throw failure;
+    if (client.hasCapability("host.send-once"))
+      takenByLostStop(chat, store, threadId, ask).then(
+        (taken) => {
+          if (taken.length > 0) late(taken);
+        },
+        () => undefined,
+      );
+    throw new Error("The app's server did not answer.");
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * What a Stop that was given up took out of omp's queue, if it arrived: the same Stop asked for again gets its answer.
+ * Only while the chat rests, and no message sent here waits to go: had it not arrived, it would stop a reply begun since.
+ */
+async function takenByLostStop(
+  chat: ChatSessionClient,
+  store: ChatStore,
+  threadId: ThreadId,
+  ask: () => Promise<readonly QueuedMessage[]>,
+): Promise<readonly QueuedMessage[]> {
+  for (let looks = 0; looks < LOST_STOP_LOOKS; looks += 1) {
+    // Waits for the link by itself, and is asked again when it drops.
+    const { isStreaming } = await chat.request({ threadId, method: "get_state", params: {} });
+    if (!isStreaming && !store.pendingDraw.sending) return ask();
+    await new Promise((resolve) => setTimeout(resolve, LOST_STOP_EVERY_MS));
+  }
+  return [];
 }
 
 const errorText = (failure: unknown): string =>
@@ -92,6 +135,8 @@ export class MessageSender {
   /** The sends under way here, by id: one kept from before is not begun again beside its own. */
   readonly #onTheWay = new Map<string, Promise<void>>();
   #resuming: Promise<void> | null = null;
+  /** Notices a Stop took out of omp's queue, for the next reply (`afterStop`). */
+  #notices: readonly UnsentMessage[] = [];
   readonly #stopAttending: () => void;
 
   constructor(chat: SendingChat) {
@@ -121,6 +166,50 @@ export class MessageSender {
     this.#resuming = this.#resume();
   }
 
+  /**
+   * What a Stop took out of omp's queue: returns the person's own messages, for their box. The notices among them (a
+   * thread's news, a wake-up) are not theirs to send, and were lost. omp begins a reply for anything queued while it
+   * rests, which would undo the Stop, so they wait here, and on this device, for the next one (`replyBegan`).
+   */
+  afterStop(messages: readonly QueuedMessage[]): readonly QueuedMessage[] {
+    const { home, folder } = this.#chat;
+    const notices = messages
+      .filter(({ text }) => splitAppNotice(text) !== null)
+      .map(
+        ({ text, images = [] }): UnsentMessage => ({
+          sendId: newSendId(),
+          at: Date.now(),
+          text,
+          mode: "auto",
+          images,
+          folder,
+          withNextReply: true,
+        }),
+      );
+    if (notices.length === 0) return messages;
+    for (const notice of notices) unsentMessages.keep(home, notice);
+    this.#setNotices([...this.#notices, ...notices]);
+    return messages.filter(({ text }) => splitAppNotice(text) === null);
+  }
+
+  /** A reply of this chat began, whoever asked for it: the notices that waited for one go into it. */
+  replyBegan(): void {
+    const notices = this.#notices;
+    if (notices.length === 0) return;
+    this.#setNotices([]);
+    for (const notice of notices)
+      this.#deliver(notice).catch(() => {
+        // It waits for the reply after this one.
+        unsentMessages.keep(this.#chat.home, notice);
+        this.#setNotices([...this.#notices, notice]);
+      });
+  }
+
+  #setNotices(notices: readonly UnsentMessage[]): void {
+    this.#notices = notices;
+    this.#chat.store.setWaitingNotices(notices);
+  }
+
   /** Once nothing of the chat is on its way any more. */
   async whenSent(): Promise<void> {
     await this.#resuming;
@@ -132,9 +221,15 @@ export class MessageSender {
   }
 
   async #resume(): Promise<void> {
-    for (const message of await unsentMessages.of(this.#chat.home)) {
+    const kept = await unsentMessages.of(this.#chat.home);
+    if (this.#chat.disposed) return;
+    const waiting = kept.filter(
+      ({ sendId, withNextReply }) => withNextReply && !this.#onTheWay.has(sendId),
+    );
+    if (waiting.length > 0) this.#setNotices(waiting);
+    for (const message of kept) {
       if (this.#chat.disposed) return;
-      if (this.#onTheWay.has(message.sendId)) continue;
+      if (message.withNextReply || this.#onTheWay.has(message.sendId)) continue;
       if (Date.now() - message.at > UNSENT_FOR_MS) this.#giveBack(message, "it waited for a day");
       else
         this.#deliver(message).catch((failure: unknown) =>
@@ -188,12 +283,12 @@ export class MessageSender {
   }
 
   async #sendNow(
-    { sendId, at, text, mode, images }: UnsentMessage,
+    { sendId, at, text, mode, images, withNextReply }: UnsentMessage,
     joining: () => void,
   ): Promise<SendOutcome> {
     const chat = this.#chat;
     const { store } = chat;
-    const dressed = chat.dress?.(text) ?? { text };
+    const dressed = (withNextReply ? undefined : chat.dress?.(text)) ?? { text };
     const message: Prompt = {
       ...dressed,
       ...(images.length > 0 ? { images: [...images] } : {}),

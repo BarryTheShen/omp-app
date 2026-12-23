@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -173,7 +173,8 @@ export class SpeechRecordings {
       if (known !== undefined) return { received: known.size, complete: true };
       await fs.mkdir(this.#folder(args.recordingId), { recursive: true, mode: 0o700 });
       const part = `${this.#wav(args.recordingId, args.index)}.part`;
-      const handle = await fs.open(part, "a+");
+      // Not "a+": a write then goes to the end wherever it is meant for, and a part sent again stood twice.
+      const handle = await fs.open(part, constants.O_RDWR | constants.O_CREAT, 0o600);
       let received: number;
       try {
         const size = (await handle.stat()).size;
@@ -181,6 +182,7 @@ export class SpeechRecordings {
         if (args.offset > size) return { received: size, complete: false };
         await handle.write(bytes, 0, bytes.length, args.offset);
         received = Math.max(size, args.offset + bytes.length);
+        if (received >= args.size) await handle.truncate(args.size);
       } finally {
         await handle.close();
       }

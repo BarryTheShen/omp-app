@@ -26,6 +26,8 @@ const UNANSWERED_MS = 45_000;
 
 /** The chats' own events: the only traffic heavy enough to hold a link. */
 const CHAT_STREAMS = "A0.chatSession/event/";
+/** The pictures of the app's own browser: only the newest is worth anything. */
+const PICTURES = "A0.browser/frame/";
 
 export interface PacedLinkOptions {
   /** Writes a frame, which waited `waitedMs` for its turn, and answers its size; throws once the connection closed. */
@@ -33,6 +35,11 @@ export interface PacedLinkOptions {
   /** Sends a WebSocket ping carrying `id`, which every client answers by itself. */
   readonly ping: (id: string) => void;
   readonly now?: () => number;
+}
+
+interface Picture {
+  readonly frame: EventFrame;
+  readonly at: number;
 }
 
 interface Waiting {
@@ -78,7 +85,9 @@ export interface StreamPlace {
  * Here the answers of calls and small news (threads, drafts, statuses) go first, in their order. The chats' events, by
  * turns, go only while less is on its way than the link carries in its own round trip and `QUEUE_MS` more; the rest waits
  * on the server, where an answer can still pass it. One chat keeps its order, the answers that belong to it included
- * (`after`). Waiting increments of one reply go as one frame, and of a running tool's updates only the last.
+ * (`after`). Waiting increments of one reply go as one frame, and of a running tool's updates only the last. Of a page
+ * shown in the Browser panel only the newest picture waits, behind all of that: a moving page put five pictures a second
+ * into the line of the answers, and an answer took two minutes.
  *
  * What has arrived is known from pings, which travel in line with the frames and which browsers, phones and the desktop
  * app answer by themselves: no app has to know of it.
@@ -90,6 +99,8 @@ export class PacedLink {
   readonly #first: Waiting[] = [];
   /** The chats with something waiting, the one whose turn is next first. */
   readonly #chats = new Map<StreamKey, Waiting[]>();
+  /** Each page's newest picture that waits. */
+  readonly #pictures = new Map<StreamKey, Picture>();
   readonly #marks: Mark[] = [];
   /** The chats the client follows, and from which event on. */
   readonly #follows = new Map<StreamKey, number>();
@@ -132,6 +143,7 @@ export class PacedLink {
     const stream = after ?? (frame.type === "event" ? frame.stream : undefined);
     const waiting = { frame, at: this.#now() };
     if (stream?.startsWith(CHAT_STREAMS)) this.#queueForChat(stream, waiting);
+    else if (stream?.startsWith(PICTURES) && frame.type === "event") this.#showNext(stream, frame);
     else this.#first.push(waiting);
     this.#pump();
   }
@@ -143,6 +155,7 @@ export class PacedLink {
 
   /** The events that wait of `stream` are no longer wanted: its client stopped following it. Its answers still go. */
   drop(stream: StreamKey): void {
+    this.#pictures.delete(stream);
     this.#follows.delete(stream);
     this.#sentOf.delete(stream);
     this.#arrivedOf.delete(stream);
@@ -213,6 +226,7 @@ export class PacedLink {
     clearTimeout(this.#unanswered);
     this.#first.length = 0;
     this.#chats.clear();
+    this.#pictures.clear();
     this.#marks.length = 0;
   }
 
@@ -228,9 +242,20 @@ export class PacedLink {
 
   /** How it stands, for the log. */
   get state(): { readonly window: number; readonly onTheWay: number; readonly waiting: number } {
-    let waiting = this.#first.length;
+    let waiting = this.#first.length + this.#pictures.size;
     for (const queue of this.#chats.values()) waiting += queue.length;
     return { window: this.#window, onTheWay: this.#sent - this.#arrived, waiting };
+  }
+
+  /** A picture takes the place of the one before it that still waits, and says from which on it stands for all (`from`). */
+  #showNext(stream: StreamKey, frame: EventFrame): void {
+    const before = this.#pictures.get(stream);
+    this.#pictures.set(
+      stream,
+      before === undefined
+        ? { frame, at: this.#now() }
+        : { frame: { ...frame, from: before.frame.from ?? before.frame.seq }, at: before.at },
+    );
   }
 
   #queueForChat(stream: StreamKey, waiting: Waiting): void {
@@ -296,8 +321,17 @@ export class PacedLink {
       first !== undefined && this.#now() - Math.max(first.at, this.#chatAt) > STARVED_MS;
     const sooner = starved ? undefined : this.#first.shift();
     if (sooner !== undefined) return sooner;
-    if (stream === undefined || queue === undefined || first === undefined) return undefined;
     if (onTheWay >= this.#window && !starved) return undefined;
+    const [page, picture] = this.#pictures.entries().next().value ?? [];
+    if (
+      page !== undefined &&
+      picture !== undefined &&
+      (first === undefined || (!starved && this.#now() - picture.at > STARVED_MS))
+    ) {
+      this.#pictures.delete(page);
+      return picture;
+    }
+    if (stream === undefined || queue === undefined || first === undefined) return undefined;
     // The next chat's turn comes after this one.
     queue.shift();
     this.#chats.delete(stream);

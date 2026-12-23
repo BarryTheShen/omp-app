@@ -29,7 +29,6 @@ import {
   SharesPort,
   type StatsChat,
   StatsPort,
-  TasksPort,
   type TaskWhen,
   type ThreadId,
   type UsageBudgetsResult,
@@ -69,7 +68,7 @@ import { ChatDraft } from "../../ui/src/chat/drafts";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
-import { sendOnce } from "../../ui/src/chat/sendOnce";
+import { askOnce } from "../../ui/src/chat/sendOnce";
 import { ShownSaid } from "../../ui/src/chat/shownReport";
 import {
   type ChatModel,
@@ -82,12 +81,15 @@ import type { ShellRun } from "../../ui/src/chat/triggers";
 import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "../../ui/src/chat/unsent";
 import { readStep } from "../../ui/src/chat/wholeStep";
 import { windowCuts } from "../../ui/src/chat/windowCuts";
+import { addTask } from "../../ui/src/dashboard/addTask";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
 import { timedWait } from "../../ui/src/perf/waits";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
+import { boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
+import { backToBox } from "./boxBack";
 import type { ChatCache } from "./chatCache";
 import type { ChatHistory, KeptEntries } from "./chatHistory";
 import { linkSpeed } from "./linkSpeed";
@@ -144,19 +146,13 @@ export type ChatTarget =
   | {
       readonly kind: "new";
       readonly folder: FolderPath;
-      /** The name its text and messages are kept under until it has an id (`freeHome`); the phone's one without. */
+      /** The name its box and messages are kept under until it has an id (`freeHome`); the phone's one without. */
       readonly home?: string;
     };
 
 /** An id for one MCP command (Hermes has no `crypto.randomUUID`). */
 const operationId = (): string =>
   `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-
-/**
- * The phone shows one new chat at a time, and a relaunch finds what it had on its way under the same name. Chats side by
- * side each have a name of their own.
- */
-const NEW_CHAT = "phone";
 
 export class NativeChat {
   readonly store = new ChatStore();
@@ -167,6 +163,19 @@ export class NativeChat {
   olderCount: { readonly above: string; readonly entries: number } | null = null;
   /** What is typed in this chat's box, kept on the phone and on the server (the web's `ChatDraft`). */
   readonly draft: ChatDraft;
+  /**
+   * Where what is attached in this chat's box is kept (`boxAttachments`): under its id, and for a new chat, as its text,
+   * under one name until its first message is sent.
+   */
+  get box(): string {
+    return this.#box;
+  }
+  #box: string;
+  /**
+   * The name a new chat's text, attachments and messages are kept under until it has an id. The phone shows one new chat
+   * at a time, and a relaunch finds what it had under the same one; chats side by side each have their own (`freeHome`).
+   */
+  readonly #newBox: string;
   /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
@@ -255,7 +264,9 @@ export class NativeChat {
     this.draft =
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
-        : ChatDraft.forNewChat(client, target.home ?? NEW_CHAT);
+        : ChatDraft.forNewChat(client, target.home ?? NEW_CHAT_BOX);
+    this.#newBox = (target.kind === "new" ? target.home : undefined) ?? NEW_CHAT_BOX;
+    this.#box = target.kind === "existing" ? target.threadId : this.#newBox;
     this.#sender = this.#newSender();
     this.#stopLinkWatch = this.#holdAcrossLinks();
     // The owner saw his newest messages vanish after coming back to the app (2026-12-22): a window that takes the
@@ -304,6 +315,7 @@ export class NativeChat {
     if (this.#retaking !== null) return;
     this.#refreshWindow("resync");
     this.#readState().catch(() => undefined);
+    this.#readAsked(threadId).catch(() => undefined);
     this.#followAgents(threadId).catch(() => undefined);
   }
 
@@ -385,6 +397,7 @@ export class NativeChat {
     noteStep("opens chat");
     notePlace({ chat: this.target.kind === "existing" ? this.target.threadId : null });
     if (this.#opens++ > 0) this.#openedAt = performance.now();
+    else if (this.target.kind === "new") boxAttachments.beginNewChat(this.#newBox);
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
@@ -474,13 +487,28 @@ export class NativeChat {
     this.#followUsagePause();
     this.#followShares();
     this.#followAgents(opened.threadId).catch(() => undefined);
-    chat
-      .openRequests({ threadId: opened.threadId })
-      .then((open) => {
-        if (!this.#disposed)
-          this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest));
-      })
-      .catch(() => undefined);
+    this.#readRequests(opened.threadId).catch(() => undefined);
+  }
+
+  /** The questions omp waits on now, in place of the ones shown. */
+  async #readRequests(threadId: ThreadId): Promise<void> {
+    const shown = this.store.getSnapshot().requests;
+    const open = await this.#chat().openRequests({ threadId });
+    if (this.#disposed) return;
+    this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest), shown);
+  }
+
+  /**
+   * What only events told, and a time away may have lost: the questions omp waits on, plan mode and the goal. A question
+   * asked meanwhile showed nowhere in the chat while omp waited for it, and one answered on another device stayed, over
+   * the next one.
+   */
+  #readAsked(threadId: ThreadId): Promise<unknown> {
+    return Promise.all([
+      this.#readRequests(threadId),
+      this.#readPlanMode().catch(() => undefined),
+      this.#readGoal().catch(() => undefined),
+    ]);
   }
 
   /**
@@ -497,6 +525,15 @@ export class NativeChat {
     await this.#sender.send(text, mode === "followUp" ? "followUp" : "auto", images);
     // Sent: the chat is its own now, and the next new chat starts with an empty box.
     if (this.target.kind === "new") this.draft.leaveNewChatKey();
+    // (Left meanwhile, what is under the new chat's name is the next one's.)
+    if (!this.#disposed && this.#threadId !== null) this.#keepBoxUnder(this.#threadId);
+  }
+
+  #keepBoxUnder(threadId: ThreadId): void {
+    if (this.#box === threadId) return;
+    const before = this.#box;
+    this.#box = threadId;
+    boxAttachments.move(before, threadId);
   }
 
   /** Once nothing of this chat is on its way any more. */
@@ -506,7 +543,7 @@ export class NativeChat {
 
   /** Where a new chat keeps what it has on its way until it has an id. */
   get #newHome(): UnsentHome {
-    return newChatHome((this.target.kind === "new" ? this.target.home : undefined) ?? NEW_CHAT);
+    return newChatHome(this.#newBox);
   }
 
   /** Where what this chat has on its way is kept. */
@@ -603,7 +640,14 @@ export class NativeChat {
   /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */
   async stop(): Promise<readonly QueuedMessage[]> {
     await this.#whenOpen();
-    return this.#threadId === null ? [] : stopReply(this.client, this.store, this.#threadId);
+    if (this.#threadId === null) return [];
+    const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
+      const own = this.#sender.afterStop(messages);
+      if (own.length === 0) return;
+      void backToBox(this.client, this, own);
+      this.store.toast("What Stop had taken out of the queue is in the message box again.", "info");
+    });
+    return this.#sender.afterStop(taken);
   }
 
   /**
@@ -850,15 +894,23 @@ export class NativeChat {
   async queueTask(text: string, when: TaskWhen): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a first message, then queue more for later.");
-    await this.client.port(TasksPort).add({ text, target: { kind: "chat", threadId }, when });
+    await addTask(this.client, { text, target: { kind: "chat", threadId }, when });
   }
 
-  /** Answers a dialog omp waits on (a question, an approval); it leaves the chat's list of open ones at once. */
+  /**
+   * Answers a dialog omp waits on (a question, an approval); it leaves the chat's list of open ones at once. One that
+   * waits no longer (answered on another device, or its chat started again) goes too, and the chat says so.
+   */
   async answer(id: string, answer: HostDialogAnswer): Promise<void> {
     await this.#whenOpen();
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("The chat is not open yet.");
-    await this.#chat().answer({ threadId, id, answer });
+    try {
+      await this.#chat().answer({ threadId, id, answer });
+    } catch (failure) {
+      if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
+      this.store.toast("That question no longer waits for an answer.", "info");
+    }
     this.store.removeRequest(id);
   }
 
@@ -1542,19 +1594,10 @@ export class NativeChat {
   ): Promise<ChatHostMethodMap[M]["result"]> {
     const threadId = this.#threadId;
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
-    if (method !== "prompt") return this.#chat().request({ threadId, method, params });
-    // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
-    return sendOnce(
+    return askOnce(
       this.client,
-      (once) =>
-        this.#chat().request({
-          threadId,
-          method,
-          params,
-          ...(once === undefined ? {} : { sendId: once }),
-        }),
-      Date.now,
-      "host.send-once",
+      method,
+      (once) => this.#chat().request({ threadId, method, params, ...once }),
       sendId,
     );
   }
@@ -1727,6 +1770,7 @@ export class NativeChat {
         unsentMessages.move(threadHome(this.#threadId), threadHome(payload.threadId));
       this.#threadId = payload.threadId;
       this.draft.keepFor(payload.threadId);
+      if (this.#box !== this.#newBox) this.#keepBoxUnder(payload.threadId);
       this.#sessionFile = payload.sessionFile;
       this.btw.reset();
       for (const listener of [...this.#moved]) listener(payload.threadId);
@@ -1742,7 +1786,10 @@ export class NativeChat {
     if (payload.kind !== "event") return;
     // A new turn is written on from the branch's end, which makes it the file's last entry again. A replayed one is
     // history: where omp continues is what its state says at the open (a replayed turn's start undid an Edit's view).
-    if (this.#live && payload.event.type === "agent_start") this.#leaf = undefined;
+    if (this.#live && payload.event.type === "agent_start") {
+      this.#leaf = undefined;
+      this.#sender.replyBegan();
+    }
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     if (!this.#live) {
@@ -1786,7 +1833,7 @@ export class NativeChat {
           if (this.#disposed) return this.#release();
           this.store.setPhase("live");
           this.#followAgents(threadId).catch(() => undefined);
-          return this.#retake(Math.round(performance.now() - started));
+          return this.#retake(threadId, Math.round(performance.now() - started));
         })
         .catch((failure: unknown) => {
           if (this.#lostEmpty(failure)) this.#giveWay();
@@ -1802,18 +1849,23 @@ export class NativeChat {
     });
   }
 
-  /** Reads the window and the state after the view was taken back, reports it, and tries a failed read again. */
-  async #retake(openMs: number, retry = false): Promise<void> {
+  /**
+   * Reads the window, the state and what omp asks after the view was taken back, reports it, and tries a failed read
+   * again.
+   */
+  async #retake(threadId: ThreadId, openMs: number, retry = false): Promise<void> {
     const started = performance.now();
     const rows = this.store.getSnapshot().entries.length;
-    const [window, state] = await Promise.allSettled([
+    const [window, state, asked] = await Promise.allSettled([
       this.#readWindow(retry ? "retake-retry" : "reconnect"),
       this.#readState().then(() => stepDone("chat_read")),
+      this.#readAsked(threadId),
     ]);
     if (this.#disposed) return;
     const failed = [
       ...(window.status === "rejected" ? ["window-failed"] : []),
       ...(state.status === "rejected" ? ["state-failed"] : []),
+      ...(asked.status === "rejected" ? ["asked-failed"] : []),
     ];
     this.#trace(["chat-retake", ...(retry ? ["retry"] : []), ...failed], {
       open_ms: openMs,
@@ -1824,7 +1876,7 @@ export class NativeChat {
     if (failed.length === 0 || retry) return;
     this.#stopRetakeRetry?.();
     this.#stopRetakeRetry = whenLinkQuiet(this.client, () => {
-      void this.#retake(openMs, true);
+      void this.#retake(threadId, openMs, true);
     });
   }
 

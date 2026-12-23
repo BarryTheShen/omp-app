@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
   FileHash,
@@ -16,7 +16,9 @@ import {
   conflictFailure,
   folderRoot,
   invalidFailure,
+  linkTargetInside,
   notFoundFailure,
+  permissionFailure,
   resolveInside,
 } from "./paths";
 
@@ -43,6 +45,8 @@ interface Upload {
   readonly device: string;
   received: number;
   touchedMs: number;
+  /** What is done with it, one after the other: a call sent again may come while the first of it still runs. */
+  work: Promise<unknown>;
 }
 
 /**
@@ -54,6 +58,12 @@ interface Upload {
 export class WorkspaceWrites {
   readonly #deps: WorkspaceWritesDeps;
   readonly #uploads = new Map<WorkspaceFilesId, Upload>();
+  /** What a commit answered, kept as long as an idle upload: a page whose answer was lost with the line asks again. */
+  readonly #committed = new Map<
+    WorkspaceFilesId,
+    { readonly atMs: number; readonly done: Promise<{ hash: FileHash }> }
+  >();
+  #cleared: Promise<void> | undefined;
 
   constructor(deps: WorkspaceWritesDeps) {
     this.#deps = deps;
@@ -73,6 +83,9 @@ export class WorkspaceWrites {
     assertNotInGit(root, args.path, resolved);
     if (resolved.found?.isDirectory()) throw invalidFailure(`${args.path} is a directory.`);
     const uploadId = randomUUID() as WorkspaceFilesId;
+    // What an earlier server was still being sent when it ended is nobody's any more.
+    this.#cleared ??= rm(this.#uploadDir, { recursive: true, force: true });
+    await this.#cleared;
     await mkdir(this.#uploadDir, { recursive: true, mode: 0o700 });
     const file = join(this.#uploadDir, uploadId);
     await writeFile(file, new Uint8Array(), { mode: 0o600 });
@@ -84,41 +97,70 @@ export class WorkspaceWrites {
       device,
       received: 0,
       touchedMs: this.#deps.now(),
+      work: Promise.resolve(),
     });
     return { uploadId };
   }
 
   async writeChunk(args: WorkspaceWriteChunkArgs): Promise<{ received: number }> {
     const upload = this.#upload(args.uploadId);
-    if (args.offset !== upload.received) {
-      throw invalidFailure(
-        `The chunk starts at ${args.offset}; the upload has ${upload.received} bytes.`,
-      );
-    }
-    const bytes = Buffer.from(args.bytes, "base64");
-    if (upload.received + bytes.length > MAX_UPLOAD_BYTES) {
-      await this.#drop(args.uploadId);
-      throw invalidFailure("The file is larger than an upload takes (100 MiB).");
-    }
-    await appendFile(upload.file, bytes);
-    upload.received += bytes.length;
-    upload.touchedMs = this.#deps.now();
-    return { received: upload.received };
+    return await this.#inOrder(upload, async () => {
+      const bytes = Buffer.from(args.bytes, "base64");
+      upload.touchedMs = this.#deps.now();
+      // A chunk that is in already comes again when its answer was lost with the line.
+      if (args.offset + bytes.length <= upload.received) return { received: upload.received };
+      if (args.offset !== upload.received) {
+        throw invalidFailure(
+          `The chunk starts at ${args.offset}; the upload has ${upload.received} bytes.`,
+        );
+      }
+      if (upload.received + bytes.length > MAX_UPLOAD_BYTES) {
+        await this.#drop(args.uploadId);
+        throw invalidFailure("The file is larger than an upload takes (100 MiB).");
+      }
+      await appendFile(upload.file, bytes);
+      upload.received += bytes.length;
+      return { received: upload.received };
+    });
   }
 
   async commit(args: { readonly uploadId: WorkspaceFilesId }): Promise<{ hash: FileHash }> {
+    const before = this.#committed.get(args.uploadId);
+    if (before !== undefined) return await before.done;
     const upload = this.#upload(args.uploadId);
+    const done = this.#inOrder(upload, () => this.#put(args.uploadId, upload));
+    this.#committed.set(args.uploadId, { atMs: this.#deps.now(), done });
+    return await done;
+  }
+
+  #inOrder<T>(upload: Upload, work: () => Promise<T>): Promise<T> {
+    const done = upload.work.then(work);
+    upload.work = done.catch(() => undefined);
+    return done;
+  }
+
+  /** The file as it is now goes to its place, with the rights the one there has (a new one, those any new file gets). */
+  async #put(uploadId: WorkspaceFilesId, upload: Upload): Promise<{ hash: FileHash }> {
     try {
       // The path is taken again: its directory may have moved since the upload began.
       const root = await folderRoot(upload.folder);
       const resolved = await resolveInside(root, upload.path);
       assertNotInGit(root, upload.path, resolved);
       if (resolved.found?.isDirectory()) throw invalidFailure(`${upload.path} is a directory.`);
+      let { target, found } = resolved;
+      if (found?.isSymbolicLink()) {
+        // The file it leads to is written; the link stays one.
+        const real = await linkTargetInside(root, target);
+        if (real === null) throw permissionFailure(`${upload.path} leads outside the folder.`);
+        target = real;
+        found = await stat(real);
+      }
+      const mode = found === null ? 0o666 & ~process.umask() : found.mode & 0o7777;
       const content = await readFile(upload.file);
       const { hash } =
         upload.expectedHash === undefined
-          ? await writeFileAtomic(resolved.target, content)
-          : await compareAndSwapFile(resolved.target, content, upload.expectedHash);
+          ? await writeFileAtomic(target, content, { mode })
+          : await compareAndSwapFile(target, content, upload.expectedHash, { mode });
       this.#deps.log("workspace_files.write", {
         path: upload.path,
         bytes: String(content.length),
@@ -127,7 +169,7 @@ export class WorkspaceWrites {
       });
       return { hash: hash as FileHash };
     } finally {
-      await this.#drop(args.uploadId);
+      await this.#drop(uploadId);
     }
   }
 
@@ -166,6 +208,9 @@ export class WorkspaceWrites {
     const now = this.#deps.now();
     for (const [uploadId, upload] of [...this.#uploads]) {
       if (now - upload.touchedMs >= UPLOAD_IDLE_MS) await this.#drop(uploadId);
+    }
+    for (const [uploadId, { atMs }] of [...this.#committed]) {
+      if (now - atMs >= UPLOAD_IDLE_MS) this.#committed.delete(uploadId);
     }
   }
 

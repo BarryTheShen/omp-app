@@ -36,7 +36,8 @@ export function deliverUnsent(client: AppClient, chatIn: (left: LeftIn) => Opene
   const look = async (): Promise<void> => {
     for (const [key, messages] of Object.entries(await unsentMessages.all())) {
       const home = key as UnsentHome;
-      const due = (messages ?? []).find(({ at }) => {
+      const due = (messages ?? []).find(({ at, withNextReply }) => {
+        if (withNextReply) return false;
         const age = Date.now() - at;
         return age >= LEFT_TO_ITS_WINDOW_MS && age < UNSENT_FOR_MS;
       });

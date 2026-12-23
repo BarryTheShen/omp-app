@@ -125,6 +125,7 @@ import {
   startPrompt,
 } from "./prompt-results";
 import { readSearchEngines, removeSearchKey, setSearchKey, testSearch } from "./search-engines";
+import { type HostAnswer, SendOnce } from "./send-once";
 import type { ChatSession } from "./session-factory";
 import { SettleWatcher } from "./settle";
 import { SignIn } from "./sign-in";
@@ -246,11 +247,17 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   const emit = (event: ChatEvent): void => {
     if (writeMessage({ kind: "event", seq: seq + 1, event })) seq++;
   };
+  const write = (id: string, answer: HostAnswer): void => {
+    writeMessage({ kind: "response", id, ...answer });
+  };
+  const sends = new SendOnce(write);
   const respond = (id: string, result: unknown): void => {
-    writeMessage({ kind: "response", id, ok: true, result });
+    write(id, { ok: true, result });
+    sends.answered(id, { ok: true, result });
   };
   const respondError = (id: string, code: ChatHostErrorCode, message: string): void => {
-    writeMessage({ kind: "response", id, ok: false, error: { code, message } });
+    write(id, { ok: false, error: { code, message } });
+    sends.answered(id, { ok: false, error: { code, message } });
   };
 
   const events = new SessionEventStream(emit);
@@ -1306,7 +1313,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         respondError(id, "invalid_params", params.error.message);
         continue;
       }
-      track(runPrompt(id, params.value, sequence));
+      track(sends.take(id, params.value.sendId, () => runPrompt(id, params.value, sequence)));
       continue;
     }
     if (method === "steer" || method === "follow_up") {
@@ -1315,7 +1322,11 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         respondError(id, "invalid_params", params.error.message);
         continue;
       }
-      track(runQueuedInput(id, method, params.value, sequence));
+      track(
+        sends.take(id, params.value.sendId, () =>
+          runQueuedInput(id, method, params.value, sequence),
+        ),
+      );
       continue;
     }
     const params = parseChatHostParams(method, parsed.value.params);

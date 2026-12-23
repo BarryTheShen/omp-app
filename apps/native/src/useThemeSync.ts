@@ -3,7 +3,7 @@
  * its colours read from the web app's stylesheet on the server. A theme other than the one shown is kept, then shown by
  * reloading the app: at once when it is heard just after launch or the person picked it on this phone (Settings → App
  * → Look, which opens again after the reload), else the next time the app comes back to the front (a reload mid-use
- * would lose the reading place).
+ * would lose the reading place), and never while a file has unsaved changes.
  */
 import type { AppClient } from "@omp-app/client";
 import { AppLookStore, type AppLookValues } from "@omp-app/contracts";
@@ -11,6 +11,7 @@ import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
 import { Appearance, AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
+import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
 import { hasWebLook, takeWebLook } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
@@ -66,7 +67,8 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
         askedAt = 0;
         reopenLookAfterReload();
       }
-      if (asked || Date.now() - started < AT_LAUNCH_MS) await reloadAppAsync("The theme changed.");
+      if ((asked || Date.now() - started < AT_LAUNCH_MS) && !hasUnsaved())
+        await reloadAppAsync("The theme changed.");
       else waiting = true;
     };
     const take = (next: { look: AppLookValues }): void => {
@@ -86,7 +88,7 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       check().catch(() => undefined);
     });
     const front = AppState.addEventListener("change", (state) => {
-      if (state === "active" && waiting)
+      if (state === "active" && waiting && !hasUnsaved())
         reloadAppAsync("The theme changed.").catch(() => undefined);
     });
     return () => {

@@ -7,14 +7,20 @@ import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { FlashList } from "@shopify/flash-list";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { agentBoxes, useAgentBox } from "../../ui/src/agents/agentBox";
 import { useAgentLog } from "../../ui/src/agents/agentLog";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
+import { useLate } from "../../ui/src/late";
 import { fmtCost, fmtDuration, fmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { useWatched } from "./inView";
+import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { RowView } from "./Rows";
 import { colors } from "./theme";
 
@@ -36,7 +42,9 @@ export function AgentView({
   onBack: () => void;
 }) {
   const running = isRunning(agent);
-  const log = useAgentLog(chat.client, agent.sessionFile, running);
+  // Not looked at, it is not read on; shown again, it is read at once.
+  const watched = useWatched();
+  const log = useAgentLog(chat.client, agent.sessionFile, running && watched);
   const { entries, error, hasOlder, olderLoad } = log;
   const [transcript] = useState(() => new TranscriptRows());
   const snapshot = useMemo(
@@ -45,24 +53,27 @@ export function AgentView({
   );
   const rows = useMemo(() => transcript.update(snapshot, true), [snapshot, transcript]);
   const results = useMemo(() => toolResults(snapshot.entries, snapshot.jobs), [snapshot]);
-  const [draft, setDraft] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const boxKey = `${chat.threadId}:${agent.id}`;
+  const { draft, going, problem } = useAgentBox(boxKey);
+  const setProblem = (problem: string | null) => agentBoxes.change(boxKey, { problem });
+  const insets = useSafeAreaInsets();
+  // The panel ends above the home indicator: that is the room below it until it is measured.
+  const room = useRoomBelow(insets.bottom);
+  const keyboardRoom = useKeyboardRoom(insets.bottom, 4, room.below);
   const p = agent.progress;
   const contextPercent =
     p?.contextTokens !== undefined && p.contextWindow
       ? Math.min(100, (p.contextTokens / p.contextWindow) * 100)
       : null;
-  const send = () => {
-    const message = draft.trim();
-    if (message === "") return;
-    setProblem(null);
-    chat.steerSubagent(agent.id, message).then(
-      () => setDraft(""),
-      (failure: unknown) => setProblem(`Not sent: ${say(failure)}`),
-    );
-  };
+  const send = () =>
+    void agentBoxes.send(boxKey, (message) => chat.steerSubagent(agent.id, message));
   return (
-    <View style={styles.view} accessibilityLabel={agentName(agent)}>
+    <Animated.View
+      ref={room.ref}
+      onLayout={room.onLayout}
+      style={[styles.view, keyboardRoom.screenStyle]}
+      accessibilityLabel={agentName(agent)}
+    >
       <View style={styles.head}>
         <Pressable
           accessibilityRole="button"
@@ -154,32 +165,40 @@ export function AgentView({
         )}
       </View>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
-      {running ? (
-        <View style={styles.box}>
-          <TextInput
-            style={styles.input}
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={`Message ${agentName(agent)}…`}
-            placeholderTextColor={colors.muted}
-            accessibilityLabel={`Message ${agentName(agent)}`}
-            returnKeyType="send"
-            onSubmitEditing={send}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            disabled={draft.trim() === ""}
-            onPress={send}
-            hitSlop={8}
-            style={[styles.sendButton, draft.trim() === "" && styles.off]}
-          >
-            <Icon name="arrow.up" size={14} color={colors.onAccent} />
-          </Pressable>
-        </View>
+      {going.length === 0 ? null : <Going key={going.length} />}
+      {/* Words that did not go stay in reach when the agent has ended by then. */}
+      {running || draft !== "" ? (
+        <Animated.View style={keyboardRoom.homeStyle}>
+          <View style={styles.box}>
+            <TextInput
+              style={styles.input}
+              value={draft}
+              onChangeText={(draft) => agentBoxes.change(boxKey, { draft })}
+              placeholder={`Message ${agentName(agent)}…`}
+              placeholderTextColor={colors.muted}
+              accessibilityLabel={`Message ${agentName(agent)}`}
+              returnKeyType="send"
+              onSubmitEditing={send}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+              disabled={draft.trim() === ""}
+              onPress={send}
+              hitSlop={8}
+              style={[styles.sendButton, draft.trim() === "" && styles.off]}
+            >
+              <Icon name="arrow.up" size={14} color={colors.onAccent} />
+            </Pressable>
+          </View>
+        </Animated.View>
       ) : null}
-    </View>
+    </Animated.View>
   );
+}
+
+function Going() {
+  return useLate() ? <Text style={styles.stats}>Sending…</Text> : null;
 }
 
 const styles = StyleSheet.create({
@@ -209,7 +228,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginBottom: 24,
     paddingLeft: 14,
     paddingRight: 6,
     minHeight: 44,

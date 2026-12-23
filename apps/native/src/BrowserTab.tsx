@@ -26,6 +26,7 @@ import {
 } from "react-native";
 import { Icon, type IconName } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
+import { useWatched } from "./inView";
 import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
 import { colors } from "./theme";
 
@@ -336,8 +337,10 @@ function LiveView({
     (input: BrowserInput) => void client.port(BrowserPort).input({ id, input }).catch(onFail),
     [client, id, onFail],
   );
-  // Its frames, while the tab shows it.
+  // Its frames, while it is looked at; the last one stays meanwhile.
+  const watched = useWatched();
   useEffect(() => {
+    if (!watched) return;
     let live = true;
     let stop: (() => void) | null = null;
     client
@@ -351,7 +354,7 @@ function LiveView({
       live = false;
       stop?.();
     };
-  }, [client, id]);
+  }, [client, id, watched]);
   // The page is drawn at the view's size (the server takes 200 points at least).
   const sizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(sizeTimer.current), []);

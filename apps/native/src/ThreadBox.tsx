@@ -12,6 +12,7 @@ import type { AppClient } from "@omp-app/client";
 import type { WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
 import { useEffect, useRef, useState } from "react";
 import {
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -24,7 +25,7 @@ import {
 import Animated from "react-native-reanimated";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
-import { useKeptPictures, useKeptText } from "../../ui/src/panels/workbench/kept";
+import { changeKept, useKeptPictures, useKeptText } from "../../ui/src/panels/workbench/kept";
 import { markersFor, type PickedImage, pickImages } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { useBoxJumps } from "./boxJumps";
@@ -35,7 +36,13 @@ import { Icon } from "./chrome";
 import { spokenAt } from "./spoken";
 import { colors } from "./theme";
 import { useBoxMenu } from "./useBoxMenu";
-import { MicButton, RecordingKeys, RecordingLine, useRecordingHere } from "./VoiceControls";
+import {
+  MicButton,
+  RecordingElsewhere,
+  RecordingKeys,
+  RecordingLine,
+  useRecordingHere,
+} from "./VoiceControls";
 import { keptEdit, snappedSelection } from "./wholePointers";
 
 /** As the server takes them: at most 8 pictures, 10 MB in all. */
@@ -53,6 +60,7 @@ const bytesOf = (data: string): number => Math.floor((data.length * 3) / 4);
 export function ThreadBox({
   client,
   box,
+  place,
   label,
   placeholder,
   sendLabel,
@@ -65,6 +73,8 @@ export function ThreadBox({
   client: AppClient;
   /** Which box it is, in those reports. */
   box: "workbench" | "thread";
+  /** What it writes to, for other boxes while this one records: the thread's title, or Workbench. */
+  place: string;
   label: string;
   placeholder: string;
   sendLabel: string;
@@ -229,12 +239,32 @@ export function ThreadBox({
 
   // What voice input heard, at the caret; Send now sends it at once, through this render's `send` (the recording keeps
   // the handler it started with).
-  const recording = useRecordingHere(client, box);
+  const keptNow = useRef(kept);
+  keptNow.current = kept;
+  const placeNow = useRef(place);
+  placeNow.current = place;
+  const [voiceOwner] = useState(() => ({
+    key: () => keptNow.current,
+    get title() {
+      return placeNow.current;
+    },
+  }));
+  const recording = useRecordingHere(client, voiceOwner);
   // The text field's height, which the recording's words take while it records.
   const [fieldHeight, setFieldHeight] = useState(33);
   const sendLatest = useRef(send);
   sendLatest.current = send;
   const spoken = (words: string, andSend: boolean) => {
+    // Written out once this box is gone: after what is kept of it.
+    if (!here.current) {
+      void changeKept(client, keptNow.current, (held) => spokenAt(held, held.length, words).text);
+      if (andSend)
+        Alert.alert(
+          "Not sent",
+          `You left ${placeNow.current} before the recording was written out. Its words are in the box there.`,
+        );
+      return;
+    }
     const next = spokenAt(textNow.current, caretNow.current, words);
     setText(next.text);
     setCaret(next.caret);
@@ -253,6 +283,7 @@ export function ThreadBox({
           onDismiss={menu.dismiss}
         />
       )}
+      <RecordingElsewhere client={client} owner={voiceOwner} />
       {pictures.length === 0 ? null : (
         <ScrollView
           automaticallyAdjustsScrollIndicatorInsets={false}
@@ -286,10 +317,15 @@ export function ThreadBox({
         {recording ? (
           <>
             <View style={[styles.heard, { height: fieldHeight }]}>
-              <RecordingLine client={client} owner={box} textStyle={styles.input} />
+              <RecordingLine client={client} owner={voiceOwner} textStyle={styles.input} />
             </View>
             <View style={styles.bar}>
-              <RecordingKeys client={client} owner={box} onText={spoken} keyStyle={styles.key} />
+              <RecordingKeys
+                client={client}
+                owner={voiceOwner}
+                onText={spoken}
+                keyStyle={styles.key}
+              />
             </View>
           </>
         ) : (
@@ -360,7 +396,7 @@ export function ThreadBox({
               <View style={styles.right}>
                 <MicButton
                   client={client}
-                  owner={box}
+                  owner={voiceOwner}
                   onStart={() => {
                     jumps.tag("voice");
                     field.current?.blur();

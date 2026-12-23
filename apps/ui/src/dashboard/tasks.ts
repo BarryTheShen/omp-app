@@ -12,7 +12,7 @@ import {
   type TaskTarget,
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { follow } from "../follow";
+import { keepReading } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { describeNotice } from "../vendor/collab-web/lib/notices";
@@ -41,7 +41,7 @@ const kept = lastSeen<TaskListResult>("tasks", (stored) => {
   return parsed.success ? parsed.data : undefined;
 });
 
-/** The queue, read again each time the server says it changed. */
+/** The queue, read again each time the server says it changed and after an outage. */
 export function useTasks(client: AppClient): {
   readonly tasks: readonly QueuedTask[] | null;
   readonly problem: string | null;
@@ -65,8 +65,7 @@ export function useTasks(client: AppClient): {
             active && setProblem(problemWords(failure, TASKS_LATER, "read the tasks")),
         );
     };
-    read();
-    const stop = follow(client.subscribe(TasksPort, "changed"), read);
+    const stop = keepReading(client, TasksPort, read);
     return () => {
       active = false;
       stop();

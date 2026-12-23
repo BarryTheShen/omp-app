@@ -21,7 +21,6 @@ import {
   type SessionFilePath,
   SessionFileStore,
   SharesPort,
-  TasksPort,
   type TaskWhen,
   type ThreadId,
   type UsageBudgetsResult,
@@ -66,6 +65,7 @@ import {
 import { endedAgent } from "../agents/endedAgent";
 import { AgentHubState } from "../agents/hub-state";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../btw/btw";
+import { addTask } from "../dashboard/addTask";
 import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
@@ -95,7 +95,7 @@ import {
   openFailureText,
 } from "./openFailure";
 import { MessageSender, OpensAgain, stopReply } from "./sender";
-import { sendOnce } from "./sendOnce";
+import { askOnce } from "./sendOnce";
 import { ShownSaid } from "./shownReport";
 import {
   type ChatModel,
@@ -428,7 +428,10 @@ export class ChatController {
     this.#stopRelink = this.#holdAcrossLinks();
   }
 
-  /** Events of this chat were missed: its newest messages, its state and its agents are read again. */
+  /**
+   * Events of this chat were missed: its newest messages, its state, its agents and what omp asks are read again. A
+   * question asked meanwhile showed nowhere while omp waited for it, and one answered on another device stayed.
+   */
   #readAgain(instanceChanged: boolean): void {
     this.#catchUpLive();
     this.#refreshWindow("resync");
@@ -436,8 +439,10 @@ export class ChatController {
       async () => {
         if (instanceChanged) await this.#holdAgain();
         const threadId = this.#threadId;
-        if (threadId !== null && !this.#disposed)
-          await this.#followAgents(threadId).catch(() => undefined);
+        if (threadId === null || this.#disposed) return;
+        this.#readRequests(threadId).catch(() => undefined);
+        this.#readModes().catch(() => undefined);
+        await this.#followAgents(threadId).catch(() => undefined);
       },
       async (failure: unknown) => {
         if (this.#disposed || !notOpenOnServer(failure)) return;
@@ -738,12 +743,9 @@ export class ChatController {
     };
     // The dialogs the server still holds open, read once the subscription holds, so one opened since comes as an event
     // (a replayed history cannot tell open dialogs from answered ones). They come beside the box, not before it (#2768).
-    onTheLink(() => chat.openRequests({ threadId: opened.threadId }))
-      .then((open) => {
-        if (!this.#disposed)
-          this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest));
-      })
-      .catch(unshown("The questions waiting in this chat are not shown"));
+    onTheLink(() => this.#readRequests(opened.threadId)).catch(
+      unshown("The questions waiting in this chat are not shown"),
+    );
     // What the chat's extensions show beside the box (#2842): the server keeps the latest of each, and a change since the
     // read comes as an event, as the dialogs' do.
     onTheLink(() => chat.uiState({ threadId: opened.threadId }))
@@ -793,7 +795,15 @@ export class ChatController {
     this.#shareLinks.get(shareId)?.used();
   }
 
-  /** omp's plan mode and the chat's goal, as they are when the chat opens. */
+  /** The questions omp waits on now, in place of the ones shown. */
+  async #readRequests(threadId: ThreadId): Promise<void> {
+    const shown = this.store.getSnapshot().requests;
+    const open = await this.client.port(ChatSessionPort).openRequests({ threadId });
+    if (this.#disposed) return;
+    this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest), shown);
+  }
+
+  /** omp's plan mode and the chat's goal, as they are when the chat opens and after events were missed. */
   async #readModes(): Promise<void> {
     const switches = this.#planSwitches;
     const [plan, goal] = await Promise.all([
@@ -915,7 +925,7 @@ export class ChatController {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a first message, then queue more for later.");
     try {
-      await this.client.port(TasksPort).add({ text, target: { kind: "chat", threadId }, when });
+      await addTask(this.client, { text, target: { kind: "chat", threadId }, when });
     } catch (failure) {
       throw olderServer(failure, "queue messages for later");
     }
@@ -1273,7 +1283,11 @@ export class ChatController {
       supported: ["stop", ...clientTags()],
     });
     embed?.letGo(this);
-    return stopReply(this.client, this.store, this.#threadId);
+    const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
+      for (const { text, images = [] } of [...this.#sender.afterStop(messages)].reverse())
+        this.store.giveBack({ text, images }, "Stop had taken it out of the queue.");
+    });
+    return this.#sender.afterStop(taken);
   }
 
   /**
@@ -1766,7 +1780,10 @@ export class ChatController {
     }
   }
 
-  /** Answers a dialog omp waits on (an approval, a question). */
+  /**
+   * Answers a dialog omp waits on (an approval, a question). One that waits no longer (answered on another device, or its
+   * chat started again) goes as well, and the chat says so.
+   */
   async answer(id: string, answer: HostDialogAnswer): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("The chat is not open yet.");
@@ -1774,7 +1791,10 @@ export class ChatController {
       this.client,
       "chat answer",
       this.client.port(ChatSessionPort).answer({ threadId, id, answer }),
-    );
+    ).catch((failure: unknown) => {
+      if (!notOpenOnServer(failure)) throw failure;
+      this.store.toast("That question no longer waits for an answer.", "info");
+    });
     this.store.removeRequest(id);
   }
 
@@ -2166,14 +2186,10 @@ export class ChatController {
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
     // The port's generic client types `request` as unknown; `ChatSessionClient` types it by method.
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
-    if (method !== "prompt") return chat.request({ threadId, method, params });
-    // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
-    return sendOnce(
+    return askOnce(
       this.client,
-      (once) =>
-        chat.request({ threadId, method, params, ...(once === undefined ? {} : { sendId: once }) }),
-      Date.now,
-      "host.send-once",
+      method,
+      (once) => chat.request({ threadId, method, params, ...once }),
       sendId,
     );
   }
@@ -2258,7 +2274,10 @@ export class ChatController {
     // A new turn is written on from the branch's end, which makes it the file's last entry again. A replayed one is
     // history: where omp continues is what its state says at the open. A replayed turn's start moved the view back to the
     // file's end after an Edit, and the reloaded window showed the messages the Edit took back (mxws39o4drx5fu).
-    if (this.#live && payload.event.type === "agent_start") this.#leaf = undefined;
+    if (this.#live && payload.event.type === "agent_start") {
+      this.#leaf = undefined;
+      this.#sender.replyBegan();
+    }
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     // The server's replay at the open is history: the open reads the file's window before it, and omp's state, role and

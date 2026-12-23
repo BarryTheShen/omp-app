@@ -1,8 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import type { ThreadId } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../../logging/logger";
+import { readKept, writeKept } from "../../modules/A1/fs";
 import type { ProcessTimer } from "../../process/omp-process";
 
 /**
@@ -97,6 +96,19 @@ export class UsageResume {
     this.#drop(threadId, "cancelled");
   }
 
+  /** The chat goes on under another id: its retry and its count of them go with it. */
+  move(from: ThreadId, to: ThreadId): void {
+    const tries = this.#inRow.get(from);
+    this.#inRow.delete(from);
+    if (tries !== undefined) this.#inRow.set(to, tries);
+    const due = this.#due.get(from);
+    if (due === undefined) return;
+    this.#deps.timer.clearTimeout(due.handle);
+    this.#due.delete(from);
+    this.#notify(from, null);
+    this.#schedule(to, due.at, true);
+  }
+
   /** Whether the chat has a retry due: its omp is kept up until then. */
   isWaiting(threadId: ThreadId): boolean {
     return this.#due.has(threadId);
@@ -161,8 +173,8 @@ export class UsageResume {
 
   async #fire(threadId: ThreadId): Promise<void> {
     if (this.#closed || !this.#due.has(threadId)) return;
+    // On disk it stays due until it is known what came of it: a server that stops meanwhile finds it again.
     this.#due.delete(threadId);
-    this.#keep();
     this.#notify(threadId, null);
     const tries = this.#inRow.get(threadId) ?? 0;
     this.#inRow.set(threadId, tries + 1);
@@ -171,13 +183,15 @@ export class UsageResume {
       return undefined;
     });
     if (outcome !== undefined) this.#deps.logger?.info("usage_resume.fired", { threadId, outcome });
-    // Only a retry sent is a try of the three in a row.
-    if (outcome !== "sent") this.#inRow.set(threadId, tries);
+    if (this.#closed) return;
+    // Only a retry sent, or one that failed, is a try of the three in a row.
+    if (outcome !== "sent" && outcome !== undefined) this.#inRow.set(threadId, tries);
     // A turn runs now, or an omp update holds the app's continues: look again; a turn ending well drops the retry (#2781,
-    // 2026-11-01 19:31: dropped as busy, lost).
-    if (outcome === "busy" || outcome === "held") {
+    // 2026-11-01 19:31: dropped as busy, lost). One that failed (the chat's omp ended, or did not start) too: nothing else
+    // continues that chat (2026-12-23 06:01: it stayed stopped).
+    if (outcome === undefined || outcome === "busy" || outcome === "held")
       this.#schedule(threadId, this.#deps.now() + RESUME_RECHECK_MS, true);
-    }
+    if (!this.#due.has(threadId)) this.#keep();
   }
 
   #notify(threadId: ThreadId, continuesAt: number | null): void {
@@ -198,30 +212,16 @@ export class UsageResume {
 /** The schedule's file: `{ "version": 1, "chats": { "<thread id>": <epoch ms> } }`. */
 export function usageResumeFile(path: string): Pick<UsageResumeDeps, "load" | "save"> {
   return {
-    load: async () => {
-      let text: string;
-      try {
-        text = await readFile(path, "utf8");
-      } catch (failure) {
-        if ((failure as NodeJS.ErrnoException).code === "ENOENT") return new Map();
-        throw failure;
-      }
-      const saved = JSON.parse(text) as { readonly version?: unknown; readonly chats?: unknown };
-      const chats = saved.version === 1 && typeof saved.chats === "object" ? saved.chats : null;
-      const schedule = new Map<ThreadId, number>();
-      for (const [threadId, at] of Object.entries(chats ?? {})) {
-        if (typeof at === "number" && Number.isFinite(at)) schedule.set(threadId as ThreadId, at);
-      }
-      return schedule;
-    },
-    save: async (schedule) => {
-      await mkdir(dirname(path), { recursive: true });
-      const temporary = `${path}.${process.pid}.tmp`;
-      await writeFile(
-        temporary,
-        `${JSON.stringify({ version: 1, chats: Object.fromEntries(schedule) }, null, 2)}\n`,
-      );
-      await rename(temporary, path);
-    },
+    load: () =>
+      readKept(path, new Map<ThreadId, number>(), (kept) => {
+        const saved = kept as { readonly version?: unknown; readonly chats?: unknown };
+        const chats = saved.version === 1 && typeof saved.chats === "object" ? saved.chats : null;
+        const schedule = new Map<ThreadId, number>();
+        for (const [threadId, at] of Object.entries(chats ?? {})) {
+          if (typeof at === "number" && Number.isFinite(at)) schedule.set(threadId as ThreadId, at);
+        }
+        return schedule;
+      }),
+    save: (schedule) => writeKept(path, { version: 1, chats: Object.fromEntries(schedule) }),
   };
 }

@@ -15,12 +15,19 @@ import {
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { changeKept, useKeptValue } from "../../ui/src/panels/workbench/kept";
+import {
+  type Draft,
+  type KeptDrafts,
+  keptDrafts,
+  NO_DRAFTS,
+} from "../../ui/src/panels/workbench/keptForms";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   outboxOf,
@@ -47,6 +54,9 @@ import { useThread } from "./workbench";
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
 type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
 
+/** This near its end (points) the thread counts as read at its end. */
+const AT_END_WITHIN = 120;
+
 export function ThreadScreen({
   client,
   id: opened,
@@ -69,10 +79,10 @@ export function ThreadScreen({
   onOpenChat: (threadId: ThreadId) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
-  // Opened while on its way to the server, it goes on under the id it got there; its reply box keeps its text meanwhile.
+  // Opened while on its way to the server, it goes on under the id it got there, its reply box with it (`renameKept`).
   const id = useRealThreadId(client, opened);
-  const replyBox = `reply:${opened}` as const;
-  const { summary: readSummary, entries, reread, problem } = useThread(client, id);
+  const replyBox = `reply:${id}` as const;
+  const { summary: readSummary, entries, reread, problem } = useThread(client, id, useIsFocused());
   useDrawn("thread");
   // Every thread has its opening entry: with none, its first read is on its way.
   useWaitProbe(
@@ -120,6 +130,7 @@ export function ThreadScreen({
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
     // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
+    stayAtEnd.current = true;
     await outboxOf(client).send({ kind: "message", thread: id, text, images, box: replyBox });
     return undefined;
   };
@@ -129,6 +140,11 @@ export function ThreadScreen({
   // entries come after the list's first layout.
   const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
   const stayAtEnd = useRef(true);
+  /** From the reader's finger down until their scroll comes to rest. */
+  const dragged = useRef(false);
+  const toEnd = () => {
+    if (stayAtEnd.current && shown.length > 0) listRef.current?.scrollToEnd({ animated: false });
+  };
 
   return (
     <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
@@ -143,12 +159,25 @@ export function ThreadScreen({
               automaticallyAdjustsScrollIndicatorInsets={false}
               data={shown}
               onScrollBeginDrag={() => {
+                dragged.current = true;
                 stayAtEnd.current = false;
               }}
-              onContentSizeChange={() => {
-                if (stayAtEnd.current && shown.length > 0)
-                  listRef.current?.scrollToEnd({ animated: false });
+              // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
+              onScroll={({ nativeEvent }) => {
+                if (!dragged.current) return;
+                const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+                const below = contentSize.height - contentOffset.y - layoutMeasurement.height;
+                stayAtEnd.current = below < AT_END_WITHIN;
               }}
+              onScrollEndDrag={({ nativeEvent }) => {
+                if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) dragged.current = false;
+              }}
+              onMomentumScrollEnd={() => {
+                dragged.current = false;
+              }}
+              onContentSizeChange={toEnd}
+              // The keyboard makes the list shorter, and iOS leaves its place: what stood right above the box went under.
+              onLayout={toEnd}
               keyExtractor={(entry) => entry.id}
               getItemType={(entry) => entry.type}
               // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
@@ -188,6 +217,7 @@ export function ThreadScreen({
               <ThreadBox
                 client={client}
                 box="thread"
+                place={title ?? "the thread"}
                 label="Write in the thread"
                 placeholder="Reply in the thread…"
                 sendLabel="Send reply"
@@ -317,16 +347,7 @@ function EntryView({
       return (
         <View style={styles.entry}>
           {head}
-          {entry.questions.map((question) => (
-            <QuestionView
-              key={question.id}
-              client={client}
-              threadId={threadId}
-              ask={entry}
-              question={question}
-              answered={answers.get(`${entry.id}:${question.id}`)?.answer ?? null}
-            />
-          ))}
+          <AskQuestions client={client} threadId={threadId} ask={entry} answers={answers} />
           {waiting > 0 && ready > 0 ? (
             <SendNow
               client={client}
@@ -404,6 +425,63 @@ function SendNow({
   );
 }
 
+/**
+ * An ask's questions. What is picked and written in them is kept until it is sent, as the web's card keeps it and under
+ * its key: the list gives this view to another entry when it scrolls away, and the answers went with it, as they did when
+ * the thread was left or iOS ended the app.
+ */
+function AskQuestions({
+  client,
+  threadId,
+  ask,
+  answers,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  ask: QuestionEntry;
+  answers: ReadonlyMap<string, AnswerEntry>;
+}) {
+  const answered = (question: WorkThreadQuestion) =>
+    answers.get(`${ask.id}:${question.id}`)?.answer ?? null;
+  const waits = ask.questions.some((question) => answered(question) === null);
+  const key = waits ? (`answers:${threadId}:${ask.id}` as const) : null;
+  const [kept, keep, forget] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  const shown = useRef(key);
+  shown.current = key;
+  /** One question's answer is with the server: what was kept of it goes. */
+  const sent = (from: typeof key, question: string) => {
+    if (from === null) return;
+    const without = ({ [question]: _, ...rest }: KeptDrafts) => rest;
+    if (shown.current === from) {
+      const rest = without(kept);
+      if (Object.keys(rest).length === 0) forget();
+      else keep(rest);
+      return;
+    }
+    // The answer closed the card before its own call came back, or the view shows another entry by now.
+    void changeKept(client, from, (held) => {
+      if (held === "") return held;
+      const rest = without(keptDrafts(JSON.parse(held)) ?? NO_DRAFTS);
+      return Object.keys(rest).length === 0 ? "" : JSON.stringify(rest);
+    });
+  };
+  const sentNow = useRef(sent);
+  sentNow.current = sent;
+  return ask.questions.map((question) => (
+    <QuestionView
+      key={question.id}
+      client={client}
+      threadId={threadId}
+      ask={ask}
+      question={question}
+      answered={answered(question)}
+      draft={kept[question.id] ?? null}
+      onDraft={(draft) => keep({ ...kept, [question.id]: draft })}
+      onSent={() => sentNow.current(key, question.id)}
+    />
+  ));
+}
+
 /** A question of an ask: its answers to pick (or words of your own), Answer or Skip; once answered, what you said. */
 function QuestionView({
   client,
@@ -411,22 +489,36 @@ function QuestionView({
   ask,
   question,
   answered,
+  draft,
+  onDraft,
+  onSent,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
   ask: QuestionEntry;
   question: WorkThreadQuestion;
   answered: WorkThreadAnswer | null;
+  /** What was picked and written so far; null while nothing was, and the recommended choice stands. */
+  draft: Draft | null;
+  onDraft: (draft: Draft) => void;
+  /** The answer is with the server. */
+  onSent: () => void;
 }) {
+  const recommended =
+    question.recommended === undefined ? undefined : question.options[question.recommended];
+  const picked = draft?.picked ?? (recommended === undefined ? [] : [recommended.label]);
+  const typed = draft?.typed ?? "";
+  const note = draft?.note?.trim() ?? "";
+  const change = (next: Partial<Pick<Draft, "picked" | "typed">>) =>
+    onDraft({
+      picked,
+      typed: draft?.typed,
+      // Written in the web's card, which has a field for it.
+      note: draft?.note,
+      skipped: false,
+      ...next,
+    });
   // FlashList reuses this view for another question while scrolling: the state starts again for each question.
-  const [picked, setPicked] = useRecyclingState<readonly string[]>(
-    () =>
-      question.recommended === undefined
-        ? []
-        : [question.options[question.recommended]?.label ?? ""].filter((label) => label !== ""),
-    [ask.id, question.id],
-  );
-  const [typed, setTyped] = useRecyclingState("", [ask.id, question.id]);
   const [problem, setProblem] = useRecyclingState<string | null>(null, [ask.id, question.id]);
   const [sending, setSending] = useRecyclingState(false, [ask.id, question.id]);
 
@@ -441,6 +533,7 @@ function QuestionView({
           .port(WorkThreadsPort)
           .answer({ id: threadId, ask: ask.id, questionId: question.id, answer }),
       );
+      onSent();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {
@@ -476,13 +569,13 @@ function QuestionView({
             accessibilityLabel={option.label}
             accessibilityState={{ checked: on }}
             onPress={() =>
-              setPicked((current) =>
-                question.multi
-                  ? on
-                    ? current.filter((label) => label !== option.label)
-                    : [...current, option.label]
-                  : [option.label],
-              )
+              change({
+                picked: !question.multi
+                  ? [option.label]
+                  : on
+                    ? picked.filter((label) => label !== option.label)
+                    : [...picked, option.label],
+              })
             }
             style={[styles.option, on && styles.optionOn]}
           >
@@ -499,7 +592,10 @@ function QuestionView({
       <TextInput
         style={styles.input}
         value={typed}
-        onChangeText={setTyped}
+        // (Emptied, a question with choices has no written answer: the web's Other… is off.)
+        onChangeText={(words) =>
+          change({ typed: words === "" && question.options.length > 0 ? undefined : words })
+        }
         placeholder={question.options.length === 0 ? "Your answer" : "Other…"}
         placeholderTextColor={colors.muted}
         multiline
@@ -524,6 +620,7 @@ function QuestionView({
             void send({
               picked: [...picked],
               ...(typed.trim() === "" ? {} : { typed: typed.trim() }),
+              ...(note === "" ? {} : { note }),
               skipped: false,
             })
           }

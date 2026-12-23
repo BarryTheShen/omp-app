@@ -4,9 +4,15 @@
  */
 import { mock } from "bun:test";
 
+/** The addresses given to the share sheet. */
+export const shared: string[] = [];
+
 mock.module("react-native", () => ({
   AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
   I18nManager: { isRTL: false },
   Linking: { openSettings: async () => undefined },
+  // An iPhone draws three pixels to a point.
+  PixelRatio: { getPixelSizeForLayoutSize: (points: number) => Math.round(points * 3) },
   Platform: { OS: "ios" },
+  Share: { share: async ({ url }: { url: string }) => void shared.push(url) },
 }));

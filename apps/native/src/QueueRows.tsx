@@ -3,16 +3,17 @@
  * step, a follow-up after the turn; Edit takes one back into the box, pictures included; a notice is not yours to
  * take), and the paused row (how long, what waits, Resume).
  */
-import { attachedSummary, splitAppNotice } from "@omp-app/contracts";
+import { attachedSummary } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { pauseClock } from "../../ui/src/chat/pauseClock";
 import type { ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useLate } from "../../ui/src/late";
 import { Icon } from "./chrome";
+import { queuedMessages } from "./queued";
 import { colors } from "./theme";
 
-/** The rows shown; the rest are counted. */
+/** The rows shown until all are asked for; the rest are counted. */
 const SHOWN = 3;
 
 /** A message still on its way into the queue says so once that takes longer than on a good line. */
@@ -29,66 +30,61 @@ export function QueueRows({
   going: readonly GoingMessage[];
   onEdit: (message: string, queue: "steering" | "followUp") => void;
 }) {
-  const items = [
-    ...queue.steering.map((message, index) => ({
-      message,
-      queue: "steering" as const,
-      pictures: queue.images.steering[index]?.length ?? 0,
-      going: false,
-    })),
-    ...queue.followUp.map((message, index) => ({
-      message,
-      queue: "followUp" as const,
-      pictures: queue.images.followUp[index]?.length ?? 0,
-      going: false,
-    })),
-    ...going.map(({ text, queue, images }) => ({
-      message: text,
-      queue,
-      pictures: images.length,
-      going: true,
-    })),
-  ];
+  const items = queuedMessages(queue, going);
+  // All of them, in a box that scrolls once it is full.
+  const [all, setAll] = useState(false);
   if (items.length === 0) return null;
   return (
     <View style={styles.rows}>
       <Text style={styles.count}>
         {items.length} {items.length === 1 ? "message waits" : "messages wait"} for the reply's end
       </Text>
-      {items.slice(0, SHOWN).map((item, index) => {
-        const notice = splitAppNotice(item.message);
-        const words = notice !== null ? notice.text : attachedSummary(item.message);
-        return (
-          <View
-            // Two queued messages can have the same text; their order tells them apart.
-            // biome-ignore lint/suspicious/noArrayIndexKey: the queue's order is the identity omp gives them
-            key={`${item.queue}-${index}`}
-            style={styles.row}
-          >
-            <Text style={styles.kind}>
-              {notice !== null ? "Notice" : item.queue === "steering" ? "Steer" : "Follow-up"}
-            </Text>
-            <Text style={styles.words} numberOfLines={1}>
-              {words}
-              {item.pictures > 0 ? `  · ${item.pictures} 🖼` : ""}
-            </Text>
-            {item.going ? <Sending /> : null}
-            {notice === null ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Edit queued message: ${words}`}
-                onPress={() => onEdit(item.message, item.queue)}
-                hitSlop={8}
-                style={styles.edit}
-              >
-                <Icon name="pencil" size={13} color={colors.muted} />
-              </Pressable>
-            ) : null}
-          </View>
-        );
-      })}
+      <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
+        style={styles.list}
+        contentContainerStyle={styles.rows}
+        keyboardShouldPersistTaps="handled"
+      >
+        {(all ? items : items.slice(0, SHOWN)).map((item) => {
+          const words = item.notice !== null ? item.notice.text : attachedSummary(item.message);
+          return (
+            <View key={item.key} style={styles.row}>
+              <Text style={styles.kind}>
+                {item.notice !== null
+                  ? "Notice"
+                  : item.queue === "steering"
+                    ? "Steer"
+                    : "Follow-up"}
+              </Text>
+              <Text style={styles.words} numberOfLines={1}>
+                {words}
+                {item.pictures > 0 ? `  · ${item.pictures} 🖼` : ""}
+              </Text>
+              {item.going ? <Sending /> : null}
+              {item.notice === null ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit queued message: ${words}`}
+                  onPress={() => onEdit(item.message, item.queue)}
+                  hitSlop={8}
+                  style={styles.edit}
+                >
+                  <Icon name="pencil" size={13} color={colors.muted} />
+                </Pressable>
+              ) : null}
+            </View>
+          );
+        })}
+      </ScrollView>
       {items.length > SHOWN ? (
-        <Text style={styles.more}>and {items.length - SHOWN} more</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: all }}
+          onPress={() => setAll(!all)}
+          hitSlop={8}
+        >
+          <Text style={styles.more}>{all ? "Show fewer" : `and ${items.length - SHOWN} more`}</Text>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -148,6 +144,8 @@ export function PausedRow({
 
 const styles = StyleSheet.create({
   rows: { gap: 4 },
+  // About six rows; more than that scroll, so the chat stays in sight above them.
+  list: { flexGrow: 0, maxHeight: 220 },
   count: { alignSelf: "center", color: colors.muted, fontSize: 12 },
   row: {
     flexDirection: "row",

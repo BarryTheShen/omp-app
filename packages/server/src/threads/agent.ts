@@ -263,13 +263,16 @@ function linkOf(params: z.infer<typeof LinkParams>): unknown {
 
 /**
  * Answers a chat's `thread_*` call from Workbench. A thread an agent opens is its chat's; only that chat asks in it, so
- * the answers come back to the agent that asked. A subagent only reads. Every entry names the chat.
+ * the answers come back to the agent that asked. A subagent only reads. Every entry names the chat. `call` names the call
+ * the same after the server was replaced: the chat's host asks again what the server before could not answer any more, and
+ * what that one posted already is not posted twice.
  */
 export async function answerThreadCall(
   store: WorkThreadStore,
   chat: ThreadCallingChat,
   raw: unknown,
   relay?: ThreadRelay,
+  call?: string,
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -286,10 +289,14 @@ export async function answerThreadCall(
       throw new WorkThreadRefused(`There is no thread ${id}; thread_read lists them.`);
     return summary;
   };
-  const post = async (id: WorkThreadId, value: unknown): Promise<WorkThreadEntry> => {
+  /** One of the things this call does (its entry's type, which of several): the same name when it is asked again. */
+  const part = (name: string): string | undefined =>
+    call === undefined ? undefined : `${call}:${name}`;
+  const post = async (id: WorkThreadId, value: unknown, which = ""): Promise<WorkThreadEntry> => {
     const parsed = WorkThreadPost.safeParse(value);
     if (!parsed.success) throw new WorkThreadRefused(issues(parsed.error));
-    return (await store.post(thread(id).id, parsed.data, by)).entry;
+    const { data } = parsed;
+    return (await store.post(thread(id).id, data, by, [], part(data.type + which))).entry;
   };
   /** A reply's words, then what the thread still needs before anything else (`stillNeeds`). */
   const withNeeds = (text: string, id: WorkThreadId): ToolCallAnswer =>
@@ -297,10 +304,12 @@ export async function answerThreadCall(
   /**
    * In a thread one chat opened for another, what one of them posted reaches the other: the owner's updates, asks and
    * state go to the chat that opened it, the opener's updates to the owner. Never the person's words (the port sends those).
-   * A notice that cannot be handed over leaves the post in the thread.
+   * A notice that cannot be handed over leaves the post in the thread. `of`: the type of the entry it tells of.
    */
-  const relayPost = async (id: WorkThreadId, what: string): Promise<void> => {
+  const relayPost = async (id: WorkThreadId, of: string, what: string): Promise<void> => {
     if (relay === undefined) return;
+    const told = part(of);
+    if (told !== undefined && store.taken(told)?.told === true) return;
     const summary = thread(id);
     const first = store.read(id)?.entries[0];
     const opener = first?.type === "created" && first.by.kind === "chat" ? first.by.threadId : null;
@@ -314,6 +323,7 @@ export async function answerThreadCall(
         : `Thread ${id} "${summary.title}", which ${named(opener, await relay.titleOf(opener))} opened for this chat`;
     await relay
       .tell(to, withAppNotice(CHAT_THREAD_NOTICE_SOURCE, `${role}: ${what}`))
+      .then(() => (told === undefined ? undefined : store.told(told)))
       .catch(() => undefined);
   };
   try {
@@ -332,10 +342,13 @@ export async function answerThreadCall(
         if (other !== null && !(await relay?.known(other)))
           return refused(`There is no chat ${other}; thread_read lists the chats with their ids.`);
         const owner = other ?? chat.threadId;
-        const summary = await store.open({ ...opening, owner }, by).catch((error: unknown) => {
-          if (error instanceof z.ZodError) throw new WorkThreadRefused(issues(error));
-          throw error;
-        });
+        const opened = part("open");
+        const summary = await store
+          .open({ ...opening, owner }, by, [], opened)
+          .catch((error: unknown) => {
+            if (error instanceof z.ZodError) throw new WorkThreadRefused(issues(error));
+            throw error;
+          });
         if (tags !== undefined && tags.length > 0)
           await post(summary.id, { type: "tags", tags: [...new Set(tags)] });
         if (other === null || relay === undefined)
@@ -352,10 +365,12 @@ export async function answerThreadCall(
             `It is this chat's thread: do the work, post updates and the result in it (thread_update), ask the user there if you need them (thread_ask), and close it when done (thread_state). ${named(chat.threadId, chat.title)} hears of each update, question and close.`,
           ].join("\n"),
         );
-        const reached = await relay.tell(other, notice).then(
+        const told = opened !== undefined && store.taken(opened)?.told === true;
+        const reached = await (told ? Promise.resolve() : relay.tell(other, notice)).then(
           () => null,
           (error: unknown) => (error instanceof Error ? error.message : String(error)),
         );
+        if (reached === null && opened !== undefined) await store.told(opened);
         const otherName = named(other, await relay.titleOf(other));
         return said(
           reached === null
@@ -448,7 +463,7 @@ export async function answerThreadCall(
           ...(progress === undefined ? {} : { progress }),
         });
         if (typeof text === "string" && text.trim() !== "")
-          await relayPost(id, `it posted an update:\n\n${cut(text)}`);
+          await relayPost(id, "update", `it posted an update:\n\n${cut(text)}`);
         return withNeeds([`Posted ${entry.id} to thread ${id}.`, ...lines].join(" "), id);
       }
       case "thread_ask": {
@@ -473,6 +488,7 @@ export async function answerThreadCall(
         });
         await relayPost(
           summary.id,
+          "question",
           `it asks the user (ask ${entry.id}); the thread waits on their answer.`,
         );
         return withNeeds(
@@ -484,10 +500,13 @@ export async function answerThreadCall(
         const parsed = StateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
         const was = thread(parsed.data.id).state;
+        const set = part("state");
+        const again = set !== undefined && store.taken(set) !== null;
         await post(parsed.data.id, { type: "state", state: parsed.data.state });
-        if (was !== parsed.data.state)
+        if (was !== parsed.data.state || again)
           await relayPost(
             parsed.data.id,
+            "state",
             parsed.data.state === "closed"
               ? "it closed the thread (thread_read with its id has the whole timeline)."
               : "it opened the thread again.",
@@ -530,19 +549,32 @@ export async function answerThreadCall(
               );
               continue;
             }
-            await post(id, {
-              type: "answer",
-              ask: askId,
-              questionId: question.id,
-              // Withdrawn: no answer of the person's, the chat's reason in the note; answered: their words.
-              answer:
-                withdraw === true
-                  ? { picked: [], note: `${WORK_THREAD_WITHDRAWN} ${text}`, skipped: true }
-                  : { picked: [], typed: text, note: WORK_THREAD_ANSWERED_IN_CHAT, skipped: false },
-            });
+            await post(
+              id,
+              {
+                type: "answer",
+                ask: askId,
+                questionId: question.id,
+                // Withdrawn: no answer of the person's, the chat's reason in the note; answered: their words.
+                answer:
+                  withdraw === true
+                    ? { picked: [], note: `${WORK_THREAD_WITHDRAWN} ${text}`, skipped: true }
+                    : {
+                        picked: [],
+                        typed: text,
+                        note: WORK_THREAD_ANSWERED_IN_CHAT,
+                        skipped: false,
+                      },
+              },
+              `:${askId}:${question.id}`,
+            );
             resolved.push(`${question.id} of ask ${askId}`);
           }
-          await post(id, { type: "sent", ask: askId, questionIds: open.map((one) => one.id) });
+          await post(
+            id,
+            { type: "sent", ask: askId, questionIds: open.map((one) => one.id) },
+            askId,
+          );
         }
         if (resolved.length === 0 && given.length === 0)
           return said(`Thread ${id} has no questions still open.`);
@@ -577,8 +609,10 @@ export async function answerThreadCall(
         // One level: a sub-thread's pieces go under its own parent.
         const parent = from.parent ?? from.id;
         const opened: WorkThreadSummary[] = [];
-        for (const piece of parsed.data.pieces)
-          opened.push(await store.open({ ...piece, owner: chat.threadId, parent }, by));
+        for (const [at, piece] of parsed.data.pieces.entries())
+          opened.push(
+            await store.open({ ...piece, owner: chat.threadId, parent }, by, [], part(`open${at}`)),
+          );
         // The parent's note is read by the person: titles only. The chat gets the ids to post in each.
         const titles = opened.map((one) => `- ${one.title}`).join("\n");
         await post(parent, { type: "update", text: `Split into sub-threads:\n${titles}` });

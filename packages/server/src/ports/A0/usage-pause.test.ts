@@ -17,6 +17,7 @@ import {
   USAGE_PAUSE_AFTER_START_MS,
   USAGE_PAUSE_RESUME_GRACE_MS,
   USAGE_PAUSE_WINDOW_MS,
+  USAGE_RESUME_AGAIN_MS,
   type UsageBudget,
   UsagePause,
   type UsagePauseDeps,
@@ -403,6 +404,54 @@ describe("usage pause (#2781 part 3)", () => {
     // The moved chat is not paused in this fake: the reset sends nothing for it.
     await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS);
     expect(sent).toEqual(["pause A"]);
+  });
+
+  test("a held chat that got a new id continues when its window resets, as it would have under the old one", async () => {
+    const { timer, running, paused, sent, rule } = setup();
+    running.set(A, "anthropic");
+    await rule.setMark(A, FOLDER, 90);
+    await rule.onUsage(usage({ anthropic: { fiveHour: 91, resetsAt: timer.now + HOUR } }));
+
+    // omp moved the chat to a new file: the same process, paused as it was.
+    running.delete(A);
+    running.set(B, "anthropic");
+    paused.delete(A);
+    paused.add(B);
+    rule.move(A, B);
+    await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS + USAGE_CONTINUE_STAGGER_MS);
+    expect(sent).toEqual(["pause A", "resume B"]);
+    expect(rule.marksIn(FOLDER)).toMatchObject([{ id: B, hold: null }]);
+  });
+
+  test("a chat whose omp does not take its resume stays held and is tried again; the others go on meanwhile", async () => {
+    let refuses = true;
+    const resumed: string[] = [];
+    const { timer, running, paused, rule } = setup(undefined, undefined, {
+      resume: async (threadId) => {
+        if (threadId === A && refuses) return false;
+        paused.delete(threadId);
+        resumed.push(nameOf(threadId));
+        // Its host tells of it before it answers, as the real one does.
+        rule.onPauseChanged(threadId, null);
+        return true;
+      },
+    });
+    for (const chat of [A, B]) {
+      running.set(chat, "anthropic");
+      await rule.setMark(chat, FOLDER, 90);
+    }
+    await rule.onUsage(usage({ anthropic: { fiveHour: 91, resetsAt: timer.now + HOUR } }));
+    await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS + 2 * USAGE_CONTINUE_STAGGER_MS);
+    expect(resumed).toEqual(["B"]);
+    const holdOf = (id: ThreadId) => rule.marksIn(FOLDER).find((mark) => mark.id === id)?.hold;
+    expect(holdOf(A)).toBeDefined();
+    expect(holdOf(B)).toBeNull();
+
+    refuses = false;
+    await timer.advance(USAGE_RESUME_AGAIN_MS + USAGE_CONTINUE_STAGGER_MS);
+    expect(resumed).toEqual(["B", "A"]);
+    expect(holdOf(A)).toBeNull();
+    expect(rule.activity().map((entry) => entry.action)).not.toContain("resumed_by_hand");
   });
 
   test("marks and holds outlive a restart; a resume that fell due meanwhile runs once the hosts are back", async () => {

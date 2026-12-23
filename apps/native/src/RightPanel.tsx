@@ -4,7 +4,7 @@
  * button; a swipe right on it, a tap on the dimmed chat or its ✕ sends it back. It follows the finger on the UI thread
  * and settles open or shut by how far and how fast the swipe went, as the drawer does.
  */
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo } from "react";
 import { Pressable, StyleSheet, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -15,6 +15,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useLatest } from "./latest";
 import { RIGHT_EDGE, SCROLL_FIRST, SIDE_START } from "./sideSwipe";
 import { sideRule, useSideSwipeScroll, useSwipeTrack } from "./sideSwipeScroll";
 import { colors } from "./theme";
@@ -44,16 +45,6 @@ const settle = (to: number, ms: number) => {
   "worklet";
   return withTiming(to, { duration: ms, easing: Easing.out(Easing.cubic) });
 };
-
-/**
- * A function for a gesture's worklets that calls the newest `callback`: the gesture keeps one function, so a re-render
- * (the swipe's own `onOpen` makes one) never hands a running gesture new worklets.
- */
-function useLatest(callback: () => void): () => void {
-  const latest = useRef(callback);
-  latest.current = callback;
-  return useCallback(() => latest.current(), []);
-}
 
 /**
  * The panel's place and the chat's swipe. `onOpen` runs as the swipe starts (the panel's content is drawn from then),

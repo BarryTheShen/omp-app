@@ -24,6 +24,7 @@ import {
 import type { AnswersAfter } from "./answer-order";
 import { APP_UPDATES_PREFIX, appUpdatesRoute } from "./app-updates/route";
 import type { CarriedLink, CarryLink, RelayHost } from "./browser/edge-relay";
+import { HTTP_IDLE_SECONDS } from "./connection-rules";
 import {
   type DevicePairing,
   deviceCookie,
@@ -72,8 +73,6 @@ const deflatedByBrowserLink = (text: string): number =>
   text.length < DEFLATED_FRAME_MIN_BYTES
     ? Math.ceil(text.length / 12)
     : deflateRawSync(text).length;
-/** How long an HTTP connection may carry nothing before the server closes it (Bun allows at most 255 s). */
-export const HTTP_IDLE_SECONDS = 240;
 
 export interface AppServerOptions {
   readonly port?: number;
@@ -910,6 +909,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       },
       pong: (socket, data) => {
         const id = Buffer.from(data).toString();
+        options.links?.heard(socket.data.id);
         socket.data.link?.pong(id, socket.getBufferedAmount());
         socket.data.paced?.pong(id);
       },

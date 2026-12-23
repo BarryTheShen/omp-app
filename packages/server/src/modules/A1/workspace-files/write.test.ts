@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FileHash, FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
@@ -100,6 +112,61 @@ describe("the Files panel's writes (#2782)", () => {
     expect(await failureCode(writes.writeChunk({ uploadId, offset: 10, bytes: base64("x") }))).toBe(
       "invalid_args",
     );
+  });
+
+  test("a chunk or a commit sent again, as its answer was lost, answers the same and writes nothing twice", async () => {
+    const { uploadId } = await writes.beginWrite(
+      { folder, path: path("notes/a.md"), expectedHash: sha("first") },
+      "d",
+    );
+    const chunk = { uploadId, offset: 0, bytes: base64("abc") };
+    // The second may come while the first is still being written.
+    expect(await Promise.all([writes.writeChunk(chunk), writes.writeChunk(chunk)])).toEqual([
+      { received: 3 },
+      { received: 3 },
+    ]);
+    await writes.writeChunk({ uploadId, offset: 3, bytes: base64("def") });
+    const said = await writes.commit({ uploadId });
+    expect(said.hash).toBe(sha("abcdef"));
+    // Someone changes the file, then the page asks again what became of its save.
+    await writeFile(join(folder, "notes", "a.md"), "changed since");
+    expect(await writes.commit({ uploadId })).toEqual(said);
+    expect(await readFile(join(folder, "notes", "a.md"), "utf8")).toBe("changed since");
+    clock.now += UPLOAD_IDLE_MS;
+    await writes.dropIdle();
+    expect(await failureCode(writes.commit({ uploadId }))).toBe("not_found");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "a saved file keeps its rights, a new one gets a file's usual ones, and a link stays a link",
+    async () => {
+      const script = join(folder, "run.sh");
+      await writeFile(script, "echo one");
+      await chmod(script, 0o755);
+      await upload("run.sh", "echo two", sha("echo one"));
+      expect((await stat(script)).mode & 0o777).toBe(0o755);
+      await upload("new.txt", "hello", null);
+      expect((await stat(join(folder, "new.txt"))).mode & 0o777).toBe(0o666 & ~process.umask());
+      await symlink("notes/a.md", join(folder, "link.md"));
+      await upload("link.md", "through the link");
+      expect((await lstat(join(folder, "link.md"))).isSymbolicLink()).toBe(true);
+      expect(await readFile(join(folder, "notes", "a.md"), "utf8")).toBe("through the link");
+      await symlink(join(scratch, "outside.txt"), join(folder, "out.txt"));
+      await writeFile(join(scratch, "outside.txt"), "not theirs");
+      expect(await failureCode(upload("out.txt", "x"))).toBe("permission");
+      expect(await readFile(join(scratch, "outside.txt"), "utf8")).toBe("not theirs");
+    },
+  );
+
+  test("what an earlier server was still being sent goes with the next one's first upload", async () => {
+    const uploads = join(scratch, "data", "uploads");
+    await mkdir(uploads, { recursive: true });
+    await writeFile(join(uploads, "half"), "half of a big file");
+    const { uploadId } = await writes.beginWrite(
+      { folder, path: path("notes/d.md"), expectedHash: null },
+      "d",
+    );
+    expect(await readdir(uploads)).toEqual([uploadId]);
   });
 
   test("an upload left idle for ten minutes is dropped with its bytes", async () => {

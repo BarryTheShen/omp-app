@@ -9,9 +9,11 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import type { ChatController } from "../chat/controller";
 import { transcriptOnly } from "../chat/store";
 import { type RowActions, TranscriptList } from "../chat/TranscriptList";
+import { useLate } from "../late";
 import { AgentsPanel } from "../vendor/collab-web/components/agents/AgentsPanel";
 import { fmtCost, fmtDuration, fmtTokens } from "../vendor/collab-web/lib/format";
 import { WholeEntryContext, WholeStepContext } from "../vendor/collab-web/lib/whole";
+import { agentBoxes, useAgentBox } from "./agentBox";
 import { useAgentLog } from "./agentLog";
 import { useAgentOpenTrace } from "./openTrace";
 import { markRunTime, type RunTimeMark, runTimeAt } from "./runTime";
@@ -161,8 +163,9 @@ function AgentLog({
   useAgentOpenTrace(controller, log.loaded ? log.entries.length : null, running);
   const { entries, error } = log;
   const runTime = useRunTime(agent.progress?.durationMs, running);
-  const [draft, setDraft] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const boxKey = `${controller.threadId}:${agent.id}`;
+  const { draft, going, problem } = useAgentBox(boxKey);
+  const setProblem = (problem: string | null): void => agentBoxes.change(boxKey, { problem });
   const snapshot = useMemo(
     () => transcriptOnly(entries, running, { hasOlder: log.hasOlder, olderLoad: log.olderLoad }),
     [entries, running, log.hasOlder, log.olderLoad],
@@ -179,13 +182,7 @@ function AgentLog({
       ? Math.min(100, (p.contextTokens / p.contextWindow) * 100)
       : null;
   const send = (): void => {
-    const message = draft.trim();
-    if (message === "") return;
-    setProblem(null);
-    controller
-      .steerSubagent(agent.id, message)
-      .then(() => setDraft(""))
-      .catch((failure: unknown) => setProblem(`Not sent: ${errorText(failure)}`));
+    void agentBoxes.send(boxKey, (message) => controller.steerSubagent(agent.id, message));
   };
   return (
     <section
@@ -282,7 +279,9 @@ function AgentLog({
           {problem}
         </div>
       )}
-      {running && (
+      {going.length > 0 && <Going key={going.length} />}
+      {/* Words that did not go stay in reach when the agent has ended by then. */}
+      {(running || draft !== "") && (
         <form
           className="ag-chat"
           onSubmit={(event) => {
@@ -295,7 +294,7 @@ function AgentLog({
             aria-label={`Message ${nameOf(agent)}`}
             value={draft}
             placeholder={`Message ${nameOf(agent)}…`}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => agentBoxes.change(boxKey, { draft: event.target.value })}
           />
           <button
             type="submit"
@@ -309,6 +308,10 @@ function AgentLog({
       )}
     </section>
   );
+}
+
+function Going(): ReactNode {
+  return useLate() ? <div className="px-3 pb-1 text-t3 text-xs">Sending…</div> : null;
 }
 
 /**

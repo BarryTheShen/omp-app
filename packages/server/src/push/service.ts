@@ -31,6 +31,8 @@ const StoreFile = z.object({
       keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
       device: z.string().min(1),
       since: z.string().min(1),
+      /** The paired device that asked; none for the server's own computer, nor for one saved before Dec 23 2026. */
+      pairedId: z.string().min(1).optional(),
     }),
   ),
   /** The Bark server notifications also go to (an app with no pushes of its own); its keys never leave this file. */
@@ -159,12 +161,16 @@ export class PushService {
     return this.#change((store) => PushService.#listed(store));
   }
 
-  subscribe(device: PushSubscribeArgs): Promise<PushDevices> {
+  /** Notifications for a device; `pairedId` is the paired device that asks for them. */
+  subscribe(device: PushSubscribeArgs, pairedId?: string | null): Promise<PushDevices> {
     return this.#change(async (store) => {
       const others = store.devices.filter((each) => each.endpoint !== device.endpoint);
       const next: Store = {
         ...store,
-        devices: [...others, { ...device, since: this.#now().toISOString() }],
+        devices: [
+          ...others,
+          { ...device, since: this.#now().toISOString(), ...(pairedId ? { pairedId } : {}) },
+        ],
       };
       await this.#write(next);
       return PushService.#listed(next);
@@ -181,6 +187,14 @@ export class PushService {
       const next: Store = { ...store, devices: keep };
       if (keep.length !== store.devices.length) await this.#write(next);
       return PushService.#listed(next);
+    });
+  }
+
+  /** A paired device was removed: it gets no more notifications (a lost phone went on showing the chats' titles). */
+  forget(pairedId: string): Promise<void> {
+    return this.#change(async (store) => {
+      const devices = store.devices.filter((each) => each.pairedId !== pairedId);
+      if (devices.length !== store.devices.length) await this.#write({ ...store, devices });
     });
   }
 
@@ -279,14 +293,18 @@ export class PushService {
   }
 }
 
-export function createPushRegistration(push: PushService): PortRegistration {
+export function createPushRegistration(
+  push: PushService,
+  /** The paired device of a connection; null for the server's own computer. */
+  deviceOf: (connectionId: string) => string | null,
+): PortRegistration {
   const handlers = {
     key: async (_args: unknown, _call: PortHandlerContext) => ({
       publicKey: await push.publicKey(),
     }),
     devices: (_args: unknown, _call: PortHandlerContext) => push.devices(),
-    subscribe: (args: unknown, _call: PortHandlerContext) =>
-      push.subscribe(args as PushSubscribeArgs),
+    subscribe: (args: unknown, call: PortHandlerContext) =>
+      push.subscribe(args as PushSubscribeArgs, deviceOf(call.connectionId)),
     bark: (_args: unknown, _call: PortHandlerContext) => push.bark(),
     setBark: (args: unknown, _call: PortHandlerContext) => push.setBark(args as BarkSetArgs),
     removeBark: (_args: unknown, _call: PortHandlerContext) => push.removeBark(),

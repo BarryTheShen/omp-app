@@ -1,6 +1,5 @@
 import {
   type SentFile,
-  splitAppNotice,
   splitAttached,
   splitHostContext,
   type TaskWhen,
@@ -518,8 +517,7 @@ export const Composer = memo(function Composer({
 
   /**
    * Messages that came back to the box (Edit, Stop's queue, a queued message taken back, a message Stop dropped): their
-   * text joins what the box holds, and their pictures and files come back as attachments, not as text. A notice
-   * (`splitAppNotice`) that Stop took out of the queue does not: it is not yours to send again as your words.
+   * text joins what the box holds, and their pictures and files come back as attachments, not as text.
    */
   const restoreMessages = (
     messages: readonly { readonly text: string; readonly images?: readonly ChatHostImage[] }[],
@@ -531,7 +529,6 @@ export const Composer = memo(function Composer({
     const texts: string[] = [];
     const files: SentFile[] = [];
     for (const message of messages) {
-      if (splitAppNotice(message.text) !== null) continue;
       const part = splitAttached(splitHostContext(message.text).text);
       const places = (message.images ?? []).map((image) => {
         const at = held.findIndex((attachment) => attachment.image.data === image.data);

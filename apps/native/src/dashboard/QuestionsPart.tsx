@@ -64,6 +64,7 @@ export function QuestionsPart({
                 {chat.requests.filter(isOmpQuestion).map((request) => (
                   <QuestionCard
                     key={request.id}
+                    chat={chat.threadId}
                     request={request}
                     onAnswer={async (id, answer) => {
                       await client

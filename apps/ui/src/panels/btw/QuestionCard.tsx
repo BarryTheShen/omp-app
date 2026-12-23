@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { OptionText } from "../../chat/QuestionsDialog";
 import { Clamped } from "../../questions/Clamped";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
+import type { Draft } from "../workbench/keptForms";
 
 /** The radio value of Other…: no choice can have it, as the host refuses empty labels. */
 const OTHER = "\u0000other";
@@ -22,15 +23,6 @@ const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
 
 /** A question's name: its header, else its text. */
 const nameOf = (record: QuestionRecord): string => record.header ?? record.question;
-
-/** One question's answer as the card holds it before it goes: the choices, the written answer, the note, or a skip. */
-export interface Draft {
-  readonly picked: readonly string[];
-  /** The written answer: Other…'s, or the whole answer when there are no choices; undefined while Other… is off. */
-  readonly typed: string | undefined;
-  readonly note: string | undefined;
-  readonly skipped: boolean;
-}
 
 /** Where a question's answer starts: its waiting answer, else the recommended choice already picked. */
 export function draftOf(record: QuestionRecord, held: QuestionAnswer | null): Draft {

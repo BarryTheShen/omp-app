@@ -88,6 +88,8 @@ const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
   );
 
 let showIgnoredNow = false;
+/** How long after a letter in Find in Files the server is asked. */
+const TYPED_MS = 150;
 
 export function FilesScreen({
   client,
@@ -123,7 +125,11 @@ export function FilesScreen({
   const where = dir === "" ? "the folder" : dir;
   const typed = match.trim();
 
+  // Answers may come out of order: only the newest question's shows (the search for a first letter finds the most and
+  // may take the longest).
+  const asked = useRef(0);
   const read = useCallback(async (): Promise<void> => {
+    const mine = ++asked.current;
     try {
       const dirPath = dir === "" ? null : pathOf(dir);
       const listed = await client.port(WorkspaceFilesPort).list({
@@ -132,18 +138,22 @@ export function FilesScreen({
         showIgnored,
         ...(typed === "" ? {} : { match: typed }),
       });
+      if (mine !== asked.current) return;
       setEntries(listed.entries);
       setCounts({ truncated: listed.truncated, total: listed.total });
       setProblem(null);
     } catch (failure) {
+      if (mine !== asked.current) return;
       setProblem(`Could not list ${dir || "the folder"}: ${failureText(failure)}`);
     }
     gitMarks(client, folder).then(setGit, () => setGit(new Map()));
   }, [client, folder, dir, showIgnored, typed]);
 
+  // While a word is typed, once: a moment after its last letter.
   useEffect(() => {
-    void read();
-  }, [read]);
+    const timer = setTimeout(() => void read(), typed === "" ? 0 : TYPED_MS);
+    return () => clearTimeout(timer);
+  }, [read, typed]);
 
   // What changes in this folder (an agent writes, another device uploads) shows a moment later.
   const readNow = useRef(read);

@@ -294,25 +294,23 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
   useEffect(() => () => hub.want(hub, []), [hub]);
 
   // A change on disk refreshes the directory it is in, and the open file's viewer hears its own.
-  const refreshes = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const changed = useRef(new Set<string>());
+  const refresh = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef({ expanded, open, list, readGit });
   latest.current = { expanded, open, list, readGit };
   useEffect(
     () =>
       hub.listen((event: WorkspaceFileChanged) => {
         const now = latest.current;
-        const directory = parentOf(event.path);
-        if (directory === "" || now.expanded.has(directory)) {
-          const pending = refreshes.current.get(directory);
-          if (pending !== undefined) clearTimeout(pending);
-          refreshes.current.set(
-            directory,
-            setTimeout(() => {
-              refreshes.current.delete(directory);
-              void now.list(directory);
-              void now.readGit();
-            }, 150),
-          );
+        for (const directory of new Set([parentOf(event.path), event.path])) {
+          if (directory !== "" && !now.expanded.has(directory)) continue;
+          changed.current.add(directory);
+          clearTimeout(refresh.current);
+          refresh.current = setTimeout(() => {
+            for (const each of changed.current) void latest.current.list(each);
+            changed.current.clear();
+            void latest.current.readGit();
+          }, 150);
         }
         if (event.path === now.open) setChange({ change: event.change, at: Date.now() });
       }),

@@ -13,7 +13,7 @@ import type {
   WorkThreadSummary,
 } from "@omp-app/contracts";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -33,6 +33,7 @@ import { Icon, type IconName } from "./chrome";
 import { barOrder, keepBarOrder } from "./detailsTab";
 import { FilesScreen } from "./FilesScreen";
 import { GoalCard } from "./GoalCard";
+import { InViewContext, useChatPart } from "./inView";
 import { JobsTab } from "./JobsTab";
 import { PanelTabBar } from "./PanelTabBar";
 import { PortsTab } from "./PortsTab";
@@ -42,9 +43,10 @@ import { colors } from "./theme";
 import { UsageTab } from "./UsageTab";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
-export function DetailsPanel({
+export const DetailsPanel = memo(function DetailsPanel({
   client,
   chat,
+  threadId,
   folder,
   tab,
   onTab,
@@ -56,6 +58,8 @@ export function DetailsPanel({
 }: {
   client: AppClient;
   chat: NativeChat;
+  /** The chat's id: a new one gets it while the details are open. */
+  threadId: ThreadId | null;
   /** The chat's folder: the Files tab's. */
   folder: FolderPath | null;
   tab: DetailsTab;
@@ -77,9 +81,8 @@ export function DetailsPanel({
   }, [agentAsk]);
   // The folder the Files tab shows, in the chat's folder ("" for the folder itself).
   const [dir, setDir] = useState("");
-  const agents = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().agents);
+  const agents = useChatPart(chat.store, ({ agents }) => agents);
   const agent = tab === "agents" ? agents.find((each) => each.id === agentId) : undefined;
-  const threadId = chat.threadId;
   const [order, setOrder] = useState(barOrder);
   // The module open before this one: the title goes back to it. And every module opened, kept drawn.
   const [previous, setPrevious] = useState<DetailsTab | null>(null);
@@ -91,6 +94,9 @@ export function DetailsPanel({
     shown.current = tab;
     setVisited((before) => (before.has(tab) ? before : new Set([...before, tab])));
   }, [tab]);
+  const inView = useContext(InViewContext);
+  /** Each module as it was drawn last. */
+  const drawn = useRef(new Map<DetailsTab, ReactNode>()).current;
   // The scrolling body of each module that has one, to take it to its top when its tab is tapped again.
   const bodies = useRef(new Map<DetailsTab, ScrollViewInstance | null>()).current;
   const body = (id: DetailsTab, content: ReactNode): ReactNode => (
@@ -219,11 +225,17 @@ export function DetailsPanel({
         </Pressable>
       </View>
       <View style={styles.fill}>
-        {[...visited].map((id) => (
-          <View key={id} style={id === tab ? styles.fill : styles.hidden}>
-            {module(id)}
-          </View>
-        ))}
+        {[...visited].map((id) => {
+          // One not shown stays as it was, and hears nothing of the reply until it is shown again.
+          if (id === tab || !drawn.has(id)) drawn.set(id, module(id));
+          return (
+            <View key={id} style={id === tab ? styles.fill : styles.hidden}>
+              <InViewContext.Provider value={inView && id === tab}>
+                {drawn.get(id)}
+              </InViewContext.Provider>
+            </View>
+          );
+        })}
       </View>
       <PanelTabBar
         order={order}
@@ -237,7 +249,7 @@ export function DetailsPanel({
       />
     </View>
   );
-}
+});
 
 function Section({
   title,
@@ -271,12 +283,11 @@ const TODO: Record<
 };
 
 function Progress({ chat }: { chat: NativeChat }) {
-  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
-  const phases = snapshot.todos;
+  const phases = useChatPart(chat.store, ({ todos }) => todos);
+  const plan = useChatPart(chat.store, ({ planMode }) => planMode);
   const tasks = phases.flatMap((phase) => phase.tasks);
   const done = tasks.filter(finished).length;
   const now = currentTask(phases);
-  const plan = snapshot.planMode;
   return (
     <>
       <Section title="Goal">

@@ -17,15 +17,7 @@ import {
 } from "@omp-app/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -44,6 +36,7 @@ import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
+import type { ChatSnapshot } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
 import {
   litOf,
@@ -58,8 +51,9 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import { stepDone } from "./appTimes";
+import { backToBox } from "./boxBack";
 import { ChatPills } from "./ChatPills";
-import { Composer, type Refill } from "./Composer";
+import { Composer, type Mention } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat, SLOW_FILL_WINDOW_BYTES } from "./chat";
 import { chatActions } from "./chatActions";
 import { chatCache } from "./chatCache";
@@ -70,14 +64,17 @@ import { DetailsPanel } from "./DetailsPanel";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
+import { InViewContext, useChatPart, useCovered } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
 import { laidOutLately } from "./laidOut";
+import { useLatest } from "./latest";
 import { CHAT_HEAD, gutterOf } from "./layout";
 import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
 import { keepModelsOf } from "./modelCache";
+import { openAgain } from "./openAgain";
 import { PaneHead } from "./PaneHead";
 import { PlanCard } from "./PlanCard";
 import { PopMenu, type PopMenuItem } from "./PopMenu";
@@ -95,6 +92,13 @@ import {
   ShellStopContext,
 } from "./Rows";
 import { ReadingPlace } from "./readingPlace";
+import {
+  type KeptPlace,
+  keepReadingPlace,
+  placeIn,
+  readingPlaceOf,
+  rowOfPlace,
+} from "./readingPlaces";
 import { useScrollFrames } from "./scrollFrames";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { ToastLine } from "./ToastLine";
@@ -110,6 +114,7 @@ const FOLLOW_WITHIN = 0.1;
 const FOLLOW_AT_LEAST = 120;
 /** A row counts as on screen when any of it is: the first row peeking under the top bar still means room above it. */
 const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
+const AT_END = { toEnd: true } as const;
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
 /** The longest a chat that took another size is held at its place while its rows are laid out anew (`holdPlace`). */
@@ -117,13 +122,15 @@ const HOLD_MOST_MS = 3_000;
 /** "Jump to latest" is animated: its glide is over by then. */
 const JUMPED_MS = 800;
 /**
- * Each chat's reading place while the reader left it away from its end, as the web keeps it: the first row on screen
- * (its key) and how far down into it the screen's top was. Kept while the app runs; a chat left at its end has none.
- * A chat opens with only its newest window, so a place further up is reached by reading older windows, at most this
- * many; past that the chat opens at its end as before (live test, 2026-12-11: back at turn 40 after reading turn 20).
+ * A chat opens with only its newest window, so the place it was left at (`readingPlaces.ts`) is reached by reading older
+ * windows, at most this many; past that the chat opens at its end as before (live test, 2026-12-11: back at turn 40 after
+ * reading turn 20). What was read once is on the phone and there at once; a place that has to come over a slow line and
+ * is not there within this time is given up, as the person reads the chat's end by then.
  */
-const places = new Map<string, { readonly key: string; readonly into: number }>();
 const PLACE_WINDOWS = 10;
+const PLACE_WITHIN_MS = 5_000;
+
+const whole = (snapshot: ChatSnapshot): ChatSnapshot => snapshot;
 
 /** The day a chat began, as the web's transcript says it above its first entry. */
 const START_DATE = new Intl.DateTimeFormat("en", {
@@ -178,8 +185,6 @@ export interface ChatHost {
     key: string,
     ask: { readonly tab: DetailsTab; readonly agent?: string; readonly toggle?: true },
   ) => void;
-  /** A recording started in this chat's box: it stays in it. */
-  readonly recording: (key: string) => void;
 }
 
 export interface ChatScreenProps {
@@ -206,8 +211,8 @@ export interface ChatScreenProps {
   readonly several: boolean;
   /** The chat list is not beside the chats, and this chat, the leftmost, has the button that shows it. */
   readonly listButton: boolean;
-  /** Voice input's recording, if one runs, shows in this chat's box. */
-  readonly voiceHere: boolean;
+  /** Open, but not on the screen: the window has no room for it now. */
+  readonly away: boolean;
 }
 
 export const ChatScreen = memo(function ChatScreen({
@@ -223,7 +228,7 @@ export const ChatScreen = memo(function ChatScreen({
   front,
   several,
   listButton,
-  voiceHere,
+  away: offScreen,
 }: ChatScreenProps) {
   const chat = useMemo(
     () => new NativeChat(client, target, chatCache(serverOrigin())),
@@ -239,7 +244,14 @@ export const ChatScreen = memo(function ChatScreen({
   const topHeight = insets.top + (several ? CHAT_HEAD + 8 : 58);
   // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
   const keyboardRoom = useKeyboardRoom(insets.bottom, 0);
-  const [problem, setProblem] = useState<string | null>(null);
+  // Why the chat could not open, as it was said; null while it opens and once it is open.
+  const [failure, setFailure] = useState<{ readonly why: unknown } | null>(null);
+  const problem =
+    failure === null
+      ? null
+      : failure.why instanceof Error
+        ? failure.why.message
+        : String(failure.why);
   // Each try at opening the chat: a failed open is tried again when the link is back, or with Retry.
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -262,32 +274,35 @@ export const ChatScreen = memo(function ChatScreen({
     // Each Retry (or the link coming back after a failed open) is a new `attempt`.
     void attempt;
     let current = true;
-    setProblem(null);
+    setFailure(null);
     chat.open().then(
       () => {
         if (current && chat.threadId !== null) host.named(paneKey, chat.threadId);
         if (current) models.current?.warm();
       },
-      (error: unknown) => {
-        if (current) setProblem(error instanceof Error ? error.message : String(error));
+      (why: unknown) => {
+        if (current) setFailure({ why });
       },
     );
     return () => {
       current = false;
     };
   }, [chat, attempt, host, paneKey]);
-  const failed = problem !== null;
   useEffect(() => {
-    if (!failed) return;
-    return client.onConnectionState((event) => {
-      if (event.state === "open") setAttempt((count) => count + 1);
-    });
-  }, [client, failed]);
+    if (failure === null) return;
+    return openAgain(client, failure.why, () => setAttempt((count) => count + 1));
+  }, [client, failure]);
   const retry = () => setAttempt((count) => count + 1);
 
-  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+  // Under another screen, or with no room in the window: as it was seen last, until it is seen again.
+  const underAnother = useCovered();
+  const covered = underAnother || offScreen;
+  const snapshot = useChatPart(chat.store, whole, !covered);
   useEffect(() => chat.noteShown(snapshot), [chat, snapshot]);
-  useEffect(() => chat.shown.start(() => AppState.currentState === "active"), [chat]);
+  useEffect(
+    () => (covered ? undefined : chat.shown.start(() => AppState.currentState === "active")),
+    [chat, covered],
+  );
   // How often this chat is drawn, and the quiet ones beside it, while it answers (`paneDraws.ts`).
   useEffect(() => paneDraws.drew(paneKey));
   useEffect(() => () => paneDraws.left(paneKey), [paneKey]);
@@ -318,23 +333,19 @@ export const ChatScreen = memo(function ChatScreen({
     void preloadOpenThreads(client, liveOwner);
     return client.onOutage(() => void preloadOpenThreads(client, liveOwner));
   }, [client, liveOwner]);
-  // Edit: the chat goes back to just before the message, and its text and pictures go into the box (`refill`).
-  const [refill, setRefill] = useState<Refill | null>(null);
+  // Edit: the chat goes back to just before the message, and its text and pictures go into the box.
   const canEdit = !snapshot.working && snapshot.phase === "live";
   const edit = (entryId: string) => {
     chat.rewind(entryId).then(
-      (back) => {
-        if (back !== null)
-          setRefill((was) => ({ text: back.text, images: back.images, n: (was?.n ?? 0) + 1 }));
-      },
+      (back) => (back === null ? undefined : backToBox(client, chat, [back])),
       (error: unknown) =>
         Alert.alert("Could not edit it", error instanceof Error ? error.message : String(error)),
     );
   };
   // Mention in chat (Files): `@path ` goes into the box after what is typed.
+  const [mention, setMention] = useState<Mention | null>(null);
   const takeMention = useCallback(
-    (text: string) =>
-      setRefill((was) => ({ text, images: [], n: (was?.n ?? 0) + 1, append: true })),
+    (text: string) => setMention((was) => ({ text, n: (was?.n ?? 0) + 1 })),
     [],
   );
   useMentions(front ? takeMention : null);
@@ -364,10 +375,16 @@ export const ChatScreen = memo(function ChatScreen({
   // What this chat keeps its person waiting for: nothing on screen yet, its newest messages still being read (a kept
   // copy shows meanwhile), an older window at the top they scrolled to.
   const [atTop, setAtTop] = useState(false);
-  const opening = target.kind === "existing" && snapshot.phase === "connecting" && problem === null;
+  const opening =
+    !covered && target.kind === "existing" && snapshot.phase === "connecting" && problem === null;
   useWaitProbe(client, "chat: first messages", opening && rows.length === 0, "chat");
   useWaitProbe(client, "chat: newest messages", opening && rows.length > 0, "chat");
-  useWaitProbe(client, "chat: older messages", atTop && snapshot.olderLoad === "loading", "chat");
+  useWaitProbe(
+    client,
+    "chat: older messages",
+    !covered && atTop && snapshot.olderLoad === "loading",
+    "chat",
+  );
   /** The rows as last drawn, for work that runs after a render (a place put back by timer). */
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
@@ -397,10 +414,12 @@ export const ChatScreen = memo(function ChatScreen({
    * own scrolling and "jump to latest" change it: never the content growing, nor a scroll the app made itself.
    */
   const following = useRef(true);
-  /** The place this chat was left at (`places`), until it is put back or found out of reach. */
-  const placeId = target.kind === "existing" ? target.threadId : null;
-  const wantedPlace = useRef(placeId === null ? null : (places.get(placeId) ?? null));
+  /** The place this chat was left at (`readingPlaces.ts`), until it is put back or given up. */
+  const wantedPlace = useRef<KeptPlace | null | undefined>(undefined);
+  if (wantedPlace.current === undefined)
+    wantedPlace.current = target.kind === "existing" ? readingPlaceOf(target.threadId) : null;
   const placeWindows = useRef(0);
+  const laidOutAt = useRef(0);
   /** Whether FlashList has laid the rows out once (`onLoad`): a place is put back only then. */
   const [laidOut, setLaidOut] = useState(false);
   /** From the reader's finger down until their scroll comes to rest (its momentum included). */
@@ -434,14 +453,18 @@ export const ChatScreen = memo(function ChatScreen({
             if (row === undefined || layout === undefined) return null;
             return {
               key: row.key,
-              y: shown.getFirstItemOffset() + layout.y - metrics.current.offset,
+              y: shown.getFirstItemOffset() + layout.y - shown.getAbsoluteLastScrollOffset(),
             };
           },
           of: (key) => {
             const at = rowsNow.current.findIndex((row) => row.key === key);
             const layout = at < 0 ? undefined : list.current?.getLayout(at);
             if (list.current === null || layout === undefined) return null;
-            return list.current.getFirstItemOffset() + layout.y - metrics.current.offset;
+            return (
+              list.current.getFirstItemOffset() +
+              layout.y -
+              list.current.getAbsoluteLastScrollOffset()
+            );
           },
           below: () => contentHeight.current - metrics.current.offset - metrics.current.view,
           following: () => following.current,
@@ -528,14 +551,17 @@ export const ChatScreen = memo(function ChatScreen({
       Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
     scrollFrames.rested();
     reading.rests();
-    keepPlace(contentOffset.y);
+    keepPlace();
   };
-  /** Where the reader rests, for coming back (`places`): the first row on screen and how far into it the top is. */
-  const keepPlace = (offset: number) => {
-    if (placeId === null) return;
+  /** Where the reader rests, for coming back: the first row on screen and how far into it the top is. */
+  const keepPlace = () => {
+    // (A new chat has its id by the time there is something to read in it.)
+    const { threadId } = chat;
+    // Not where it was left yet: that place stays the one kept.
+    if (threadId === null || wantedPlace.current !== null) return;
     const shown = list.current;
     if (following.current) {
-      places.delete(placeId);
+      keepReadingPlace(threadId, null);
       return;
     }
     if (shown === null) return;
@@ -543,26 +569,36 @@ export const ChatScreen = memo(function ChatScreen({
     const row = rows[start];
     const layout = shown.getLayout(start);
     if (row === undefined || layout === undefined) return;
-    places.set(placeId, { key: row.key, into: offset - (shown.getFirstItemOffset() + layout.y) });
+    // Asked of the list: it hears no scroll event while it puts itself right after a landing, nor does this screen.
+    const offset = shown.getAbsoluteLastScrollOffset();
+    keepReadingPlace(threadId, placeIn(row, offset - (shown.getFirstItemOffset() + layout.y)));
   };
-  // Left at the end: no place to come back to.
-  useEffect(
-    () => () => {
-      if (placeId !== null && following.current) places.delete(placeId);
-    },
-    [placeId],
-  );
+  // As the app leaves the front (iOS may end it there) and as the chat is left: a reader who went to the end by a send or
+  // "jump to latest" has no place to come back to.
+  const keepPlaceNow = useRef(keepPlace);
+  keepPlaceNow.current = keepPlace;
+  useEffect(() => {
+    const watch = AppState.addEventListener("change", (state) => {
+      if (state !== "active") keepPlaceNow.current();
+    });
+    return () => {
+      watch.remove();
+      if (following.current && wantedPlace.current === null && chat.threadId !== null)
+        keepReadingPlace(chat.threadId, null);
+    };
+  }, [chat]);
   /**
    * Back in a chat left away from its end: older windows are read until the row it was left at is in, then the list
    * goes to it (FlashList's estimate first, then the row's laid-out place) and stays there without following.
    */
   useEffect(() => {
     const wanted = wantedPlace.current;
-    if (wanted === null || !laidOut || rows.length === 0) return;
-    const index = rows.findIndex((row) => row.key === wanted.key);
+    if (wanted == null || !laidOut || rows.length === 0) return;
+    const index = rowOfPlace(rows, wanted);
     if (index < 0) {
       if (snapshot.olderLoad === "loading") return;
       if (
+        Date.now() - laidOutAt.current < PLACE_WITHIN_MS &&
         snapshot.hasOlder &&
         snapshot.olderLoad === "idle" &&
         placeWindows.current < PLACE_WINDOWS
@@ -575,15 +611,18 @@ export const ChatScreen = memo(function ChatScreen({
       return;
     }
     wantedPlace.current = null;
+    // Come too late: the end is being read by now.
+    if (Date.now() - laidOutAt.current >= PLACE_WITHIN_MS) return;
     following.current = false;
-    // By key each time: a window read in above meanwhile (the list nears older rows) moves the row's index.
+    // Looked for each time: a window read in above meanwhile (the list nears older rows) moves the row's index.
     const put = () => {
       const shown = list.current;
-      const at = rowsNow.current.findIndex((row) => row.key === wanted.key);
+      const at = rowOfPlace(rowsNow.current, wanted);
       const layout = at < 0 ? undefined : shown?.getLayout(at);
       if (shown === null || shown === undefined || layout === undefined) return;
       (shown.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
-        y: shown.getFirstItemOffset() + layout.y + wanted.into,
+        // (A group of steps left open is folded again: no further than its end.)
+        y: shown.getFirstItemOffset() + layout.y + Math.min(wanted.into, layout.height),
         animated: false,
       });
     };
@@ -594,18 +633,27 @@ export const ChatScreen = memo(function ChatScreen({
     setTimeout(put, 320);
     setTimeout(() => reading.rests(), 320 + SETTLE_MS);
   }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat, reading]);
-  // A message of the reader's own (the newest one changed): back to following the end.
-  const newestOwn = useMemo(() => {
-    for (let at = snapshot.entries.length - 1; at >= 0; at--) {
-      const entry = snapshot.entries[at];
-      if (entry?.type === "message" && entry.message.role === "user") return entry.id;
-    }
-    return null;
-  }, [snapshot.entries]);
-  useEffect(() => {
-    if (newestOwn === null) return;
+  /** The place held while the chat takes another size (`holdPlace`), and until when. */
+  const placeKept = useRef<{ readonly key: string; readonly part: number } | null>(null);
+  const holding = useRef<{ until: number; timers: ReturnType<typeof setTimeout>[] }>({
+    until: 0,
+    timers: [],
+  });
+  const letPlaceGo = useCallback(() => {
+    for (const timer of holding.current.timers) clearTimeout(timer);
+    holding.current = { until: 0, timers: [] };
+    placeKept.current = null;
+  }, []);
+  /**
+   * A message sent from this box: back to following the end. Told by the send itself, never read off the entries: the
+   * newest of the reader's own changes its id when a turn's end reads the file, and notices and older windows bring
+   * others, each of which took the list to its end under someone reading further up.
+   */
+  const sending = useCallback(() => {
+    wantedPlace.current = null;
+    letPlaceGo();
     following.current = true;
-  }, [newestOwn]);
+  }, [letPlaceGo]);
   /**
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
    * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
@@ -639,26 +687,16 @@ export const ChatScreen = memo(function ChatScreen({
   const headRoom = topHeight + windowHeight;
   const drawnSize = useRef({ width, headRoom });
   const resizing = drawnSize.current.width !== width || drawnSize.current.headRoom !== headRoom;
-  const placeKept = useRef<{ readonly key: string; readonly part: number } | null>(null);
-  const holding = useRef<{ until: number; timers: ReturnType<typeof setTimeout>[] }>({
-    until: 0,
-    timers: [],
-  });
   if (resizing && placeKept.current === null && !following.current) {
     const shown = list.current;
     const at = shown?.computeVisibleIndices().startIndex ?? -1;
     const row = rowsNow.current[at];
     const layout = shown?.getLayout(at);
     if (shown !== null && row !== undefined && layout !== undefined && layout.height > 0) {
-      const into = metrics.current.offset - (shown.getFirstItemOffset() + layout.y);
+      const into = shown.getAbsoluteLastScrollOffset() - (shown.getFirstItemOffset() + layout.y);
       placeKept.current = { key: row.key, part: into / layout.height };
     }
   }
-  const letPlaceGo = useCallback(() => {
-    for (const timer of holding.current.timers) clearTimeout(timer);
-    holding.current = { until: 0, timers: [] };
-    placeKept.current = null;
-  }, []);
   /** Puts the list back at the kept place once it is quiet, and lets go of it then; each new layout starts this over. */
   const holdPlace = useCallback(() => {
     if (Date.now() > holding.current.until) return;
@@ -798,7 +836,6 @@ export const ChatScreen = memo(function ChatScreen({
   }, [boxHeight, pinEnd]);
   // The rows and the box keep the reading width in the middle of a wide chat.
   const gutter = wide ? gutterOf(width) : 0;
-  const reads = gutter === 0 ? undefined : { paddingHorizontal: gutter };
   // The chat's own scroll thumb (`chatThumb.tsx`): iOS's bar is off on the transcript, as its place jumped with each
   // row measured and each older window read in.
   const thumb = useRef<ChatThumbHandle>(null);
@@ -912,12 +949,15 @@ export const ChatScreen = memo(function ChatScreen({
     workList,
     openThread,
   );
-  const detailsBadge =
-    workLit === "waits"
-      ? ({ kind: "waits", count: workWaiting } as const)
-      : workLit === "news"
-        ? ({ kind: "news" } as const)
-        : null;
+  const detailsBadge = useMemo(
+    () =>
+      workLit === "waits"
+        ? ({ kind: "waits", count: workWaiting } as const)
+        : workLit === "news"
+          ? ({ kind: "news" } as const)
+          : null,
+    [workLit, workWaiting],
+  );
   const agentLinks = useMemo(
     () => ({
       ids: agentIds,
@@ -942,6 +982,33 @@ export const ChatScreen = memo(function ChatScreen({
     else if (rowNow() === undefined) showDetails(firstTab);
     else setMenuOpen(true);
   };
+
+  // What the parts below are handed stays the same from one piece of a reply to the next, so that only the transcript is
+  // drawn for each: the box, the buttons over the chat and the details follow what they show themselves.
+  const drawRow = useCallback(
+    ({ item }: { readonly item: TranscriptRow }) => (
+      <View style={gutter === 0 ? undefined : { paddingHorizontal: gutter }}>
+        <RowView row={item} results={results} />
+      </View>
+    ),
+    [results, gutter],
+  );
+  const [draft] = useState(() => host.draft(paneKey));
+  const keepTyped = useCallback((text: string) => host.keepDraft(paneKey, text), [host, paneKey]);
+  const pressDetails = useLatest(detailsButton);
+  const shutDetails = useCallback(() => setDetails(null), []);
+  const showQuestions = useCallback(() => showDetails("questions"), [showDetails]);
+  const pills = useMemo(
+    () => (
+      <ChatPills
+        phases={snapshot.todos}
+        agents={snapshot.agents}
+        onTodos={() => showDetails("progress")}
+        onAgents={() => showDetails("agents")}
+      />
+    ),
+    [snapshot.todos, snapshot.agents, showDetails],
+  );
 
   return (
     <SelectTextContext.Provider value={setSelecting}>
@@ -997,13 +1064,16 @@ export const ChatScreen = memo(function ChatScreen({
                                           data={rows}
                                           keyExtractor={(row) => row.key}
                                           getItemType={(row) => row.kind}
-                                          renderItem={({ item }) => (
-                                            <View style={reads}>
-                                              <RowView row={item} results={results} />
-                                            </View>
-                                          )}
+                                          renderItem={drawRow}
                                           initialScrollIndex={
                                             rows.length > 0 ? rows.length - 1 : undefined
+                                          }
+                                          initialScrollIndexParams={AT_END}
+                                          // A tap on the clock takes it to its top, as everywhere in iOS; not while the
+                                          // details lie over it, whose × is right under the clock (11,152 pt, Dec 23).
+                                          scrollsToTop={front && details === null}
+                                          onScrollToTop={({ nativeEvent }) =>
+                                            settledAt(nativeEvent)
                                           }
                                           maintainVisibleContentPosition={{
                                             startRenderingFromBottom: true,
@@ -1061,6 +1131,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           scrollEventThrottle={16}
                                           onScrollBeginDrag={() => {
                                             dragging.current = true;
+                                            wantedPlace.current = null;
                                             letPlaceGo();
                                             scrollFrames.began();
                                             reading.moves();
@@ -1083,6 +1154,7 @@ export const ChatScreen = memo(function ChatScreen({
                                             chat.noteDrawn(rows.length);
                                             stepDone("rows");
                                             pinEnd();
+                                            laidOutAt.current = Date.now();
                                             setLaidOut(true);
                                           }}
                                           ListHeaderComponent={
@@ -1142,6 +1214,7 @@ export const ChatScreen = memo(function ChatScreen({
                                     accessibilityLabel="Jump to latest"
                                     onPress={() => {
                                       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                      letPlaceGo();
                                       following.current = true;
                                       reading.moves();
                                       list.current?.scrollToEnd({ animated: true });
@@ -1242,7 +1315,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           <RoundButton
                                             icon="sidebar.right"
                                             label="Details"
-                                            onPress={detailsButton}
+                                            onPress={pressDetails}
                                             badge={detailsBadge}
                                           />
                                         </TourTarget>
@@ -1278,7 +1351,7 @@ export const ChatScreen = memo(function ChatScreen({
                                     />
                                   ) : snapshot.requests[0] === undefined ? null : (
                                     <QuestionCard
-                                      key={snapshot.requests[0].id}
+                                      chat={chat.threadId ?? ""}
                                       onAnswer={(id, answer) => chat.answer(id, answer)}
                                       request={snapshot.requests[0]}
                                     />
@@ -1298,33 +1371,26 @@ export const ChatScreen = memo(function ChatScreen({
                                     <Composer
                                       client={client}
                                       chat={chat}
+                                      title={title}
                                       working={snapshot.working}
                                       queue={snapshot.queue}
                                       going={snapshot.going}
                                       stopping={snapshot.stopping}
-                                      draft={host.draft(paneKey)}
-                                      onDraft={(text) => host.keepDraft(paneKey, text)}
+                                      draft={draft}
+                                      onDraft={keepTyped}
+                                      onSending={sending}
                                       model={snapshot.model}
                                       thinking={snapshot.thinkingLevel}
                                       planMode={snapshot.planMode}
-                                      refill={refill}
+                                      mention={mention}
                                       sheetAsked={sheetAsked}
                                       pausedAt={snapshot.pausedAt}
                                       held={snapshot.held}
                                       sent={sent}
-                                      onBtw={() => showDetails("questions")}
+                                      onBtw={showQuestions}
                                       onRoles={host.openRoles}
                                       gutter={gutter}
-                                      voiceHere={voiceHere}
-                                      onRecording={() => host.recording(paneKey)}
-                                      pills={
-                                        <ChatPills
-                                          phases={snapshot.todos}
-                                          agents={snapshot.agents}
-                                          onTodos={() => showDetails("progress")}
-                                          onAgents={() => showDetails("agents")}
-                                        />
-                                      }
+                                      pills={pills}
                                     />
                                   </TourTarget>
                                 </View>
@@ -1345,18 +1411,21 @@ export const ChatScreen = memo(function ChatScreen({
                 onClose={() => setDetails(null)}
                 closeLabel="Back to the chat"
               >
-                <DetailsPanel
-                  client={client}
-                  chat={chat}
-                  folder={target.folder}
-                  tab={details ?? firstTab}
-                  onTab={setDetails}
-                  onClose={() => setDetails(null)}
-                  onOpenThread={openThread}
-                  onOpenFile={host.openFile}
-                  onOpenChat={host.openChat}
-                  agentAsk={agentAsk}
-                />
+                <InViewContext.Provider value={!covered}>
+                  <DetailsPanel
+                    client={client}
+                    chat={chat}
+                    threadId={here}
+                    folder={target.folder}
+                    tab={details ?? firstTab}
+                    onTab={setDetails}
+                    onClose={shutDetails}
+                    onOpenThread={openThread}
+                    onOpenFile={host.openFile}
+                    onOpenChat={host.openChat}
+                    agentAsk={agentAsk}
+                  />
+                </InViewContext.Provider>
               </RightPanel>
             )}
             <PopMenu

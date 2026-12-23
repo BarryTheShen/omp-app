@@ -11,9 +11,8 @@ import type { OlderLoad } from "../chat/store";
 import { readStep } from "../chat/wholeStep";
 import { timedWait, useWaitProbe } from "../perf/waits";
 import type { ReadEntry, ReadStep } from "../vendor/collab-web/lib/whole";
+import { AgentLogReader, type LogPage, type LogPosition } from "./agentLogReader";
 
-/** How often a running subagent's transcript is read again. */
-const POLL_MS = 1200;
 /**
  * How much of a log's file one read takes when it opens, and again each time older lines are wanted: its newest part
  * first. A phone tester's log runs to megabytes; read whole, it came as one 4 MB message that froze the desktop window
@@ -38,20 +37,8 @@ export interface AgentLogRead {
   readonly wholeStep: ReadStep;
 }
 
-/** The part of a log held: its file, where the part starts and ends, and its entries. */
-interface LogPosition {
-  readonly file: string;
-  readonly start: number;
-  readonly nextByte: number;
-  readonly entries: readonly SessionEntry[];
-}
-
 /** One page of a subagent's transcript: what was written from `fromByte` on, or the part before `before`. */
-function readPage(
-  client: AppClient,
-  file: string,
-  read: { readonly fromByte: number } | { readonly before?: number },
-): Promise<SubagentReadResult> {
+function readPage(client: AppClient, file: string, read: LogPage): Promise<SubagentReadResult> {
   const light = client.hasCapability("host.window-light");
   return client.port(SessionFileStore).readSubagent({
     sessionFile: SessionFilePath.parse(file),
@@ -62,9 +49,8 @@ function readPage(
 
 /**
  * A subagent's transcript, newest part first, for the web's Agent Hub and the iPhone app's agent view: it opens on the
- * last part of the file, follows what is written after (again every {@link POLL_MS} while it runs, and once more when it
- * has stopped), and reads older parts as the reader comes near the top. One read at a time, in order. A file that was
- * replaced opens again on its newest part.
+ * last part of the file, follows what is written after (while it runs, and once more when it has stopped), and reads
+ * older parts as the reader comes near the top (`AgentLogReader`).
  */
 export function useAgentLog(
   client: AppClient,
@@ -80,92 +66,32 @@ export function useAgentLog(
   const [error, setError] = useState<string | null>(null);
   /** Where the lines read start (older reads end there) and end (new ones start there); null before the first read. */
   const read = useRef<LogPosition | null>(null);
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  const reader = useRef<AgentLogReader | null>(null);
   useWaitProbe(
     client,
     "agent: what it did",
     file !== undefined && !shown.loaded && error === null,
     "agents",
   );
-  const publish = useCallback((): void => {
-    const at = read.current;
-    if (at !== null)
-      setShown({ entries: at.entries, hasOlder: at.start > 0, olderLoad: "idle", loaded: true });
-  }, []);
-
   useEffect(() => {
     if (file === undefined) return;
-    let stopped = false;
-    const open = async (): Promise<void> => {
-      const page = await readPage(client, file, {});
-      if (stopped) return;
-      read.current = {
+    const reading = new AgentLogReader(
+      {
         file,
-        start: page.fromByte,
-        nextByte: page.nextByte,
-        entries: page.entries as unknown as readonly SessionEntry[],
-      };
-      setError(null);
-      publish();
-    };
-    const follow = async (): Promise<void> => {
-      for (;;) {
-        const at: LogPosition | null = read.current;
-        if (at === null || at.file !== file) return open();
-        const next = await readPage(client, file, { fromByte: at.nextByte });
-        if (stopped) return;
-        if (next.reset) return open();
-        const fresh = next.entries as unknown as readonly SessionEntry[];
-        read.current = {
-          ...at,
-          nextByte: next.nextByte,
-          entries: fresh.length > 0 ? [...at.entries, ...fresh] : at.entries,
-        };
-        if (fresh.length > 0) publish();
-        setError(null);
-        // What was written since comes in pages: the last one brings no more bytes.
-        if (next.nextByte <= next.fromByte) return;
-      }
-    };
-    const run = (): void => {
-      queue.current = queue.current
-        .then(() => (stopped ? undefined : follow()))
-        .catch((failure: unknown) => {
-          if (!stopped) setError(failure instanceof Error ? failure.message : String(failure));
-        });
-    };
-    run();
-    if (!running) {
-      return () => {
-        stopped = true;
-      };
-    }
-    const timer = setInterval(run, POLL_MS);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [client, file, running, publish]);
-
-  const loadOlder = useCallback((): void => {
-    if (file === undefined || read.current === null || read.current.start === 0) return;
-    setShown((now) => ({ ...now, olderLoad: "loading" }));
-    queue.current = queue.current
-      .then(async () => {
-        const at = read.current;
-        if (at === null || at.file !== file || at.start === 0) return;
-        const page = await readPage(client, file, { before: at.start });
-        const latest = read.current;
-        if (latest === null || latest.file !== file) return;
-        read.current = {
-          ...latest,
-          start: page.fromByte,
-          entries: [...(page.entries as unknown as readonly SessionEntry[]), ...latest.entries],
-        };
-        publish();
-      })
-      .catch(() => setShown((now) => ({ ...now, olderLoad: "failed" })));
-  }, [client, file, publish]);
+        page: (page) => readPage(client, file, page),
+        held: read,
+        shown: ({ entries, start }) =>
+          setShown({ entries, hasOlder: start > 0, olderLoad: "idle", loaded: true }),
+        failed: (why) =>
+          setError(why === null ? null : why instanceof Error ? why.message : String(why)),
+        older: (olderLoad) => setShown((now) => ({ ...now, olderLoad })),
+      },
+      running,
+    );
+    reader.current = reading;
+    return () => reading.stop();
+  }, [client, file, running]);
+  const loadOlder = useCallback(() => reader.current?.loadOlder(), []);
 
   const whole = useMemo(() => {
     /** Each entry read whole once; a read that failed is asked again. */

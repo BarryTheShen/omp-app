@@ -76,6 +76,7 @@ export class PairingDesk {
   readonly #asks = new Map<string, Ask>();
   readonly #bySecret = new Map<string, Ask>();
   readonly #listeners = new Set<() => void>();
+  readonly #given = new Map<string, Promise<unknown>>();
   readonly #now: () => number;
   readonly #randomBytes: (count: number) => Uint8Array;
   readonly #framedBefore: (framedBy: string) => string | null;
@@ -119,16 +120,37 @@ export class PairingDesk {
     };
   }
 
-  /** Where the asking device's request stands; an allowed or denied one is answered once, then it is gone. */
+  /**
+   * Where the asking device's request stands. An allowed one says so until the request's time is over, as an answer may be
+   * lost with the line and the device then asks again; a denied one says so once.
+   */
   claim(secret: string): ClaimResult {
     this.#prune();
     const ask = this.#bySecret.get(secret);
     if (ask === undefined) return { status: "expired" };
     if (ask.state === "waiting") return { status: "waiting" };
+    if (ask.state === "allowed")
+      return { status: "allowed", name: ask.name, kind: ask.kind, framing: ask.framing };
     this.#end(ask);
-    return ask.state === "allowed"
-      ? { status: "allowed", name: ask.name, kind: ask.kind, framing: ask.framing }
-      : { status: "denied" };
+    return { status: "denied" };
+  }
+
+  /**
+   * What a request or an entered code gave, the same again when the device asks again within the time of a request: before,
+   * a device whose answer was lost could not pair, and one nobody used stood in the list.
+   */
+  given<T>(key: string, make: () => Promise<T>): Promise<T> {
+    const before = this.#given.get(key) as Promise<T> | undefined;
+    if (before !== undefined) return before;
+    const made = make();
+    this.#given.set(key, made);
+    made.catch(() => this.#given.delete(key));
+    setTimeout(() => this.#given.delete(key), PAIRING_REQUEST_MS).unref();
+    return made;
+  }
+  /** Whether that is known already. */
+  has(key: string): boolean {
+    return this.#given.has(key);
   }
 
   /** A paired device allows a request; false when it has ended or was answered. */

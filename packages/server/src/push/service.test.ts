@@ -79,3 +79,24 @@ test("devices subscribe and leave; a push reaches each, and a device its push se
   expect((await service.unsubscribe({ id })).devices).toEqual([]);
   expect(JSON.parse(await readFile(file, "utf8")).devices).toEqual([]);
 });
+
+test("a removed device's notifications end; the others' go on, also those of a subscription from before devices were kept", async () => {
+  dir = await mkdtemp(join(tmpdir(), "omp-app-push-"));
+  const posted: string[] = [];
+  const service = new PushService({
+    file: join(dir, "push.json"),
+    fetch: async (url) => {
+      posted.push(url);
+      return new Response("", { status: 201 });
+    },
+  });
+  await service.subscribe(subscription("https://web.push.apple.com/lost", "iPhone"), "lost-phone");
+  await service.subscribe(subscription("https://web.push.apple.com/kept", "iPad"), "tablet");
+  await service.subscribe(subscription("https://web.push.apple.com/old", "Laptop"), null);
+  await service.forget("lost-phone");
+  await service.send({ title: "A question waits", body: "Fix the build" });
+  expect(posted.sort()).toEqual([
+    "https://web.push.apple.com/kept",
+    "https://web.push.apple.com/old",
+  ]);
+});

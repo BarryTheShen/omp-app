@@ -185,6 +185,43 @@ describe("what goes first", () => {
   });
 });
 
+test("a moving page in the Browser panel holds up nothing: only its newest picture waits, and none counts as lost", () => {
+  const PAGE = StreamKey.parse("A0.browser/frame/tab-1");
+  const on = line(100, 240);
+  let sentAt = 0;
+  let seq = 0;
+  for (let ms = 0; ms < 60_000; ms += 200) {
+    seq += 1;
+    on.link.send(event(PAGE, seq, { data: "z".repeat(60_000), width: 1, height: 1 }));
+    if (ms % 1_000 === 0) on.link.send(text(CHAT, ms / 1_000 + 1, 500));
+    if (ms === 40_000) {
+      sentAt = on.now();
+      on.link.send(answer("asked"));
+    }
+    on.run(200);
+  }
+  expect(tookOf(on, "asked", sentAt)).toBeLessThan(2_000);
+  const pictures = on.arrived.flatMap(({ frame }) =>
+    frame.type === "event" && frame.stream === PAGE ? [frame] : [],
+  );
+  // The link carries about one and a half a second of the five there are.
+  expect(pictures.length).toBeGreaterThan(40);
+  expect(seq - (pictures.at(-1)?.seq ?? 0)).toBeLessThan(15);
+  let last = 0;
+  for (const picture of pictures) {
+    expect(picture.from ?? picture.seq).toBe(last + 1);
+    last = picture.seq;
+  }
+  // The chat's own events went on meanwhile.
+  expect(
+    on.arrived.filter(({ frame }) => frame.type === "event" && frame.stream === CHAT).length,
+  ).toBeGreaterThan(50);
+  on.link.send(event(PAGE, seq + 1, { data: "z", width: 1, height: 1 }));
+  on.link.drop(PAGE);
+  on.run(10_000);
+  expect(on.link.state.waiting).toBe(0);
+});
+
 describe("what waits goes as one", () => {
   const events = (on: ReturnType<typeof line>) =>
     on.arrived.flatMap(({ frame }) => (frame.type === "event" ? [frame] : []));

@@ -1,17 +1,28 @@
 import { chartSize, estimateFigureHeight } from "@omp-app/visuals";
-import { useMemo, useState } from "react";
-import { View } from "react-native";
+import { useFlashListContext, useLayoutState } from "@shopify/flash-list";
+import { createContext, useContext, useMemo, useRef } from "react";
+import { View, type ViewInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import FigureDom from "./FigureDom";
+import { type FigureReport, figureId, figureRoom, hearFigure } from "./figureHeights";
 import { useRowsWidth } from "./panePlace";
 import type { ReplyPart } from "./replyParts";
 import { widgetTouch } from "./sideSwipeScroll";
 import { webLook } from "./theme";
 
+/** The key of the list's row a figure is drawn in. */
+export const RowKeyContext = createContext("");
+
+/** The chat's name and buttons float over this much of the list, under the status bar. */
+const TOP_BAR = 58;
+
 /**
  * A reply's figure or chart in the chat (`FigureDom`): the room it will take is held from the start (an estimate from
  * its source, the chart's proportions) and becomes the web view's own height once it has drawn, so the list does not
- * jump when it appears.
+ * jump when it appears. A figure drawn before has that height from the start (`figureHeights.ts`). One drawn for the
+ * first time may still turn out taller or shorter: where its top is off the screen already (it comes in from above, as
+ * the reader goes back), the text under it is what is read, and stays put.
  */
 export function FigureView({
   part,
@@ -21,7 +32,15 @@ export function FigureView({
   streaming: boolean;
 }) {
   const width = Math.max(200, useRowsWidth() - 32);
-  const [height, setHeight] = useState<number | null>(null);
+  const figure = figureId(part, width);
+  // The list lays out again in the same frame.
+  const [told, setTold] = useLayoutState<FigureReport | null>(null);
+  const list = useFlashListContext();
+  const row = useContext(RowKeyContext);
+  const insets = useSafeAreaInsets();
+  const place = useRef<ViewInstance>(null);
+  const shownFigure = useRef(figure);
+  shownFigure.current = figure;
   const reserved =
     part.kind === "chart"
       ? (() => {
@@ -29,7 +48,9 @@ export function FigureView({
           return Math.round((Math.min(width, size.width) * size.height) / size.width) + 8;
         })()
       : estimateFigureHeight(part.fence.kind, part.fence.body, width);
-  const shown = height ?? reserved;
+  const shown = figureRoom(figure, told, streaming, reserved);
+  const room = useRef(shown);
+  room.current = shown;
   // A touch on a widget is the widget's: the side swipes (chats list, details panel) leave it (`widgetTouch`). The
   // gesture never starts, so the widget's own page keeps every touch; worklets, as the swipes' own.
   const hold = useMemo(
@@ -46,20 +67,29 @@ export function FigureView({
         }),
     [],
   );
-  const figure = (
-    <View style={{ height: shown }}>
+  const drawing = (
+    <View ref={place} style={{ height: shown }}>
       <FigureDom
         {...(part.kind === "chart" ? { chart: part.chart } : { fence: part.fence })}
         streaming={streaming}
         look={webLook()}
-        onHeight={async (next) => setHeight(next)}
+        figure={figure}
+        onHeight={async (report) => {
+          if (!hearFigure(report, shownFigure.current)) return;
+          const grows = report.height - room.current;
+          room.current = report.height;
+          const top = place.current?.getBoundingClientRect().top;
+          if (grows !== 0 && top !== undefined && top < insets.top + TOP_BAR)
+            list?.getRef()?.holdBelow(row, grows);
+          setTold(report);
+        }}
         dom={{ scrollEnabled: false, containerStyle: { height: shown } }}
       />
     </View>
   );
   return part.kind === "figure" && part.fence.kind === "widget" ? (
-    <GestureDetector gesture={hold}>{figure}</GestureDetector>
+    <GestureDetector gesture={hold}>{drawing}</GestureDetector>
   ) : (
-    figure
+    drawing
   );
 }

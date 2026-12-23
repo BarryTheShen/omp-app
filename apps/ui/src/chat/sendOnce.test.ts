@@ -1,7 +1,7 @@
 import { LinkLost } from "@omp-app/client";
 import { AppFailure } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { postOnce, SEND_TRIES, SEND_WITHIN_MS, sendOnce } from "./sendOnce";
+import { postOnce, runOnce, SEND_TRIES, SEND_WITHIN_MS, sendOnce } from "./sendOnce";
 
 const lost = () => new LinkLost("Connection to the app server closed");
 const refused = () =>
@@ -99,5 +99,56 @@ describe("a Workbench post sent on a bad link", () => {
       }),
     ).rejects.toThrow("closed");
     expect(sent).toEqual([{}]);
+  });
+});
+
+describe("a command that outlives the link it was sent over", () => {
+  /** A link that is back a moment after each loss, to the server `servers` names next. */
+  const link = (servers: string[]) => {
+    const heard = new Set<(event: { state: string }) => void>();
+    const client = {
+      hasCapability: () => true,
+      instanceId: servers.shift(),
+      connectionState: "open",
+      onConnectionState: (listener: (event: { state: string }) => void) => {
+        heard.add(listener);
+        return () => heard.delete(listener);
+      },
+    };
+    const drop = () => {
+      client.connectionState = "reconnecting";
+      setTimeout(() => {
+        client.instanceId = servers.shift() ?? client.instanceId;
+        client.connectionState = "open";
+        for (const listener of [...heard]) listener({ state: "open" });
+      }, 0);
+      return lost();
+    };
+    return { client: client as never, drop };
+  };
+
+  test("its answer is asked for again once the link is back, as the same command", async () => {
+    const { client, drop } = link(["server-1"]);
+    const ids: (string | undefined)[] = [];
+    const answer = await runOnce(client, async (sendId) => {
+      ids.push(sendId);
+      if (ids.length < 4) throw drop();
+      return "done";
+    });
+    expect(answer).toBe("done");
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(1);
+  });
+
+  test("a server replaced meanwhile does not run it a second time", async () => {
+    const { client, drop } = link(["server-1", "server-2"]);
+    let runs = 0;
+    await expect(
+      runOnce(client, async () => {
+        runs += 1;
+        throw drop();
+      }),
+    ).rejects.toThrow("replaced");
+    expect(runs).toBe(1);
   });
 });

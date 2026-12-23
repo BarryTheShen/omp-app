@@ -254,6 +254,30 @@ describe("background refresh of kept chats", () => {
     expect([kept?.oldestId, kept?.hasOlder]).toEqual([first as never, false]);
   });
 
+  test("two reads of a chat at once keep what is new once, in its order", async () => {
+    const state = { sessions: [session(1, "2026-12-19T01:00:00Z")], pins: [], since: true };
+    const server = fakeServer(state);
+    const cache = chatCache(SERVER);
+    await refreshChats(server.client, cache, FOLDER);
+    state.sessions = [session(1, "2026-12-19T02:00:00Z")];
+    await Promise.all([
+      refreshChats(server.client, cache, FOLDER),
+      refreshChats(server.client, cache, FOLDER),
+    ]);
+    const first = "/s/1.jsonl#e";
+    expect(server.sinces).toEqual([undefined, first, first]);
+    const kept = () => cache.window("chat-1" as ThreadId)?.window.entries.map((entry) => entry.id);
+    expect(kept()).toEqual([first, `new after ${first}`]);
+    // The slower read went further: only what the copy lacks joins it.
+    const more = [{ id: `new after ${first}` }, { id: "newest" }];
+    await phoneCopies(server.client, cache).keep(
+      "chat-1" as ThreadId,
+      { entries: more, oldestId: null, hasOlder: true, since: "found" } as never,
+      undefined,
+    );
+    expect(kept()).toEqual([first, `new after ${first}`, "newest"]);
+  });
+
   test("it stops at its limit, and at its deadline", async () => {
     const sessions = Array.from({ length: 12 }, (_, n) =>
       session(n, `2026-12-19T${String(n).padStart(2, "0")}:00:00Z`),

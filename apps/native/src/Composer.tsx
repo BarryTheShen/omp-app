@@ -11,25 +11,18 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
-  type FolderPath,
   type TaskWhen,
   WorkspaceFilesPort,
   WorkspaceRelativePath,
   withAttached,
 } from "@omp-app/contracts";
-import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
+import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { memo, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
+  Alert,
   Image,
   Keyboard,
   Linking,
@@ -70,9 +63,12 @@ import {
   pickFiles,
   pickImages,
   sizeText,
-  uploadFile,
 } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
+import { type Attached, attachedKey, boxAttachments } from "./boxAttachments";
+import { backToBox, inFront, saidTo, showsBox } from "./boxBack";
+import { BoxDraft } from "./boxDraft";
+import { attachFiles, sendAttached } from "./boxFiles";
 import { useBoxJumps } from "./boxJumps";
 import { BoxMarks } from "./boxMarks";
 import { chooseRow, type MenuRow } from "./boxMenu";
@@ -91,8 +87,10 @@ import { useBoxMenu } from "./useBoxMenu";
 import {
   MicButton,
   RecentRecordings,
+  RecordingElsewhere,
   RecordingKeys,
   RecordingLine,
+  RecoveredRecording,
   useRecordingHere,
   VoicePanel,
 } from "./VoiceControls";
@@ -107,10 +105,6 @@ const INPUT_MIN = 24;
 const INPUT_MAX = 160;
 /** The ⚡ panel opens and closes in about the keyboard's time, easing out as it does. */
 const PANEL_TIMING = { duration: 250, easing: Easing.bezier(0.2, 0.8, 0.2, 1) } as const;
-
-/** `next` before `current` in the box, a blank line between. */
-const joined = (next: string, current: string): string =>
-  current === "" ? next : `${next}\n\n${current}`;
 
 /**
  * Sends through `chat`, with the flight recorder's lines for it (never the words): whether it starts a turn or goes
@@ -132,53 +126,27 @@ async function recordedSend(
   }
 }
 
-interface AttachedFile {
-  readonly kind: "file";
-  readonly key: string;
-  readonly folder: FolderPath;
-  /** The name in the chat's folder (another one when the folder held it). */
-  readonly name: string;
-  readonly size: number;
-  readonly sent: number;
-  readonly done: boolean;
-  readonly failed: string | null;
-}
-type Attached =
-  | { readonly kind: "image"; readonly key: string; readonly picked: PickedImage }
-  | AttachedFile;
-
-/**
- * What goes back into the box: an Edit's text and pictures (in place of what is there), or a mention from Files
- * (`append`: after what is typed). `n` counts them, each applied once.
- */
-export interface Refill {
+/** A mention from Files, which goes into the box after what is typed. `n` counts them, each applied once. */
+export interface Mention {
   readonly text: string;
-  readonly images: readonly ChatHostImage[];
   readonly n: number;
-  readonly append?: boolean;
 }
 
-let attachments = 0;
-const nextKey = () => `attached-${++attachments}`;
-/** A message's picture, a chip of the box again. */
-const pictureChip = (image: ChatHostImage): Attached => ({
-  kind: "image",
-  key: nextKey(),
-  picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
-});
-export function Composer({
+export const Composer = memo(function Composer({
   client,
   chat,
+  title,
   working,
   queue,
   going,
   stopping,
   draft,
   onDraft,
+  onSending,
   model,
   thinking,
   planMode,
-  refill,
+  mention,
   sheetAsked,
   pausedAt,
   held,
@@ -187,11 +155,11 @@ export function Composer({
   onRoles,
   pills,
   gutter,
-  voiceHere,
-  onRecording,
 }: {
   client: AppClient;
   chat: NativeChat;
+  /** The chat's name, for other boxes while this one records. */
+  title: string;
   working: boolean;
   queue: ChatQueue;
   going: readonly GoingMessage[];
@@ -200,11 +168,13 @@ export function Composer({
   /** What was typed in this chat before (the box starts with it). */
   draft: string;
   onDraft: (text: string) => void;
+  /** A message goes from this box now (typed, spoken or a quick prompt). */
+  onSending: () => void;
   /** The chat's model, thinking level and plan mode: the empty box names the first two, ＋ changes all three. */
   model: ChatModel | null;
   thinking: string | null;
   planMode: PlanModeStatus | null;
-  refill: Refill | null;
+  mention: Mention | null;
   /** Counts the asks to open the ＋ sheet from elsewhere (a failed request's Switch model); each opens it once. */
   sheetAsked: number;
   /** When omp's pause began (epoch ms), or null; what was sent while paused waits (`held`). */
@@ -221,8 +191,6 @@ export function Composer({
   /** The empty room at each side of the box in a wide chat: a panel in the keyboard's place fills it too. */
   gutter: number;
   /** A recording that runs shows here: of several chats' boxes, in the one it was started in. */
-  voiceHere: boolean;
-  onRecording: () => void;
 }) {
   const [sheet, setSheet] = useState(false);
   // The sheet opened from the model chip's All models…: straight on the model menu.
@@ -293,10 +261,18 @@ export function Composer({
   // (`panelStyle`); `shownPanel` is what it shows meanwhile.
   const [panel, setPanel] = useState<"quick" | "attach" | "voice" | null>(null);
   const shownPanel = useRef<"quick" | "attach" | "voice">("quick");
+  const titleNow = useRef(title);
+  titleNow.current = title;
   /** Whether the keyboard was up when recording began: it comes back when the recording ends. */
   const voiceFromKeyboard = useRef(false);
   // While this box records, it shows the recording in place of its text and keys (`RecordingLine`, `RecordingKeys`).
-  const recording = useRecordingHere(client, "chat") && voiceHere;
+  const [voiceOwner] = useState(() => ({
+    key: () => `chat:${chat.threadId ?? chat.box}`,
+    get title() {
+      return titleNow.current;
+    },
+  }));
+  const recording = useRecordingHere(client, voiceOwner);
   if (panel !== null) shownPanel.current = panel;
   const quick = panel === "quick";
   const [closing, setClosing] = useState(false);
@@ -357,6 +333,7 @@ export function Composer({
   function sendQuick(prompt: string) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setProblem(null);
+    onSending();
     recordedSend(chat, "steer", () => chat.send(prompt, "steer")).catch((error: unknown) =>
       setProblem(`Not sent: ${error instanceof Error ? error.message : String(error)}`),
     );
@@ -367,23 +344,36 @@ export function Composer({
     closePanel();
     box.current?.focus();
   }
-  const [attached, setAttached] = useState<readonly Attached[]>([]);
-  const attachedNow = useRef(attached);
-  attachedNow.current = attached;
-  // An Edit: the box holds the message again, its pictures as chips, ready to change and send.
+  // Kept with the text, while other chats are looked at and after iOS ended the app (`boxAttachments`).
+  const attached = useSyncExternalStore(boxAttachments.subscribe, () =>
+    boxAttachments.of(chat.box),
+  );
+  const setAttached = (next: (now: readonly Attached[]) => readonly Attached[]) =>
+    boxAttachments.change(chat.box, next);
+  // What comes back to the box (an Edit, a queued message, one that did not go) goes in front of what it holds.
+  const spokenNow = useRef<(words: string, send: boolean) => void>(() => undefined);
+  useEffect(
+    () =>
+      showsBox({
+        chat,
+        hear: (words, send) => spokenNow.current(words, send),
+        take: (message) => {
+          const back = inFront(message, textNow.current);
+          textNow.current = shortenMentions(back.text, 0, chat.draft.links).text;
+          setText(textNow.current);
+          boxAttachments.change(chat.box, (now) => [...back.attached, ...now]);
+        },
+      }),
+    [chat],
+  );
   const applied = useRef(0);
   useEffect(() => {
-    if (refill === null || refill.n === applied.current) return;
-    applied.current = refill.n;
-    if (refill.append === true) {
-      setText((was) =>
-        was === "" || /\s$/.test(was) ? `${was}${refill.text}` : `${was} ${refill.text}`,
-      );
-      return;
-    }
-    setText(refill.text);
-    setAttached(refill.images.map(pictureChip));
-  }, [refill]);
+    if (mention === null || mention.n === applied.current) return;
+    applied.current = mention.n;
+    setText((was) =>
+      was === "" || /\s$/.test(was) ? `${was}${mention.text}` : `${was} ${mention.text}`,
+    );
+  }, [mention]);
   const insets = useSafeAreaInsets();
   // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
   // plus 8 pt, with no step when the keyboard is announced (`keyboard.ts`).
@@ -448,7 +438,11 @@ export function Composer({
   const uploading = attached.some(
     (each) => each.kind === "file" && !each.done && each.failed === null,
   );
-  const typed = text.trim() !== "" || attached.length > 0;
+  /** Send now was pressed on a recording while a file is still on its way. */
+  const [sendsOnceThere, setSendsOnceThere] = useState(false);
+  // A file that did not get there is nothing to send.
+  const typed =
+    text.trim() !== "" || attached.some((each) => each.kind === "image" || each.failed === null);
 
   /**
    * A touch and hold on Send: while omp works, "After this reply" (omp's follow-up queue, the web's Ctrl+Enter); and
@@ -504,20 +498,7 @@ export function Composer({
   const takeBack = useTakeBack(queue, going, (message, queueName) => {
     setProblem(null);
     chat.takeQueued(message, queueName).then(
-      (back) => {
-        if (back === null) return;
-        setText((current) => shortenMentions(joined(back.text, current), 0, taken).text);
-        setAttached((current) => [
-          ...back.images.map(
-            (image): Attached => ({
-              kind: "image",
-              key: nextKey(),
-              picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
-            }),
-          ),
-          ...current,
-        ]);
-      },
+      (back) => (back === null ? undefined : backToBox(client, chat, [back])),
       (error: unknown) =>
         setProblem(
           `Could not take it back: ${error instanceof Error ? error.message : String(error)}`,
@@ -544,64 +525,33 @@ export function Composer({
   const keep = useRef(onDraft);
   keep.current = onDraft;
   useEffect(() => keep.current(text), [text]);
-  // The chat's kept text (on the phone and on the server, as the web's box keeps it) comes back when the chat opens,
-  // unless something is in the box already; from then on every change is kept, and a text another device saved, sent or
-  // cleared shows here while the box still shows what the draft held.
-  /** The text the draft holds; null until it has been read. */
-  const draftHolds = useRef<string | null>(null);
+  // The chat's kept text, on the phone and on the server (`BoxDraft`). What this box starts with is, in a chat that
+  // exists, a text its draft had before; a new chat's was given to it (`startNew`) and is kept from here on.
+  const boxDraft = useRef<BoxDraft | null>(null);
+  const startsWith = useRef(draft);
   useEffect(() => {
-    let active = true;
-    let stop: (() => void) | undefined;
-    const take = (next: string) => {
-      draftHolds.current = next;
-      setText(next);
-      setCaret(next.length);
-    };
-    // This phone's copy at once, then the server's in its place once it answers, if that is another one.
-    let shown = "";
-    const early = (kept: string) => {
-      if (!active || textNow.current !== "") return;
-      shown = kept;
-      take(kept);
-    };
-    void chat.draft.load(early).then((kept) => {
-      if (!active) return;
-      const typed = textNow.current;
-      if (typed === shown) {
-        if (kept !== shown || draftHolds.current === null) take(kept);
-      } else {
-        draftHolds.current = typed;
-        if (typed !== kept) chat.draft.change(typed);
-      }
-      stop = chat.draft.follow((before, next) => {
-        if (textNow.current === before) take(next);
-      });
-    });
-    return () => {
-      active = false;
-      draftHolds.current = null;
-      stop?.();
-    };
+    const kept = new BoxDraft(
+      chat.draft,
+      {
+        text: () => textNow.current,
+        take: (next) => {
+          textNow.current = next;
+          setText(next);
+          setCaret(next.length);
+        },
+      },
+      chat.threadId === null ? "" : startsWith.current,
+    );
+    boxDraft.current = kept;
+    return () => kept.stop();
   }, [chat]);
-  useEffect(() => {
-    if (draftHolds.current === null || draftHolds.current === text) return;
-    draftHolds.current = text;
-    chat.draft.change(text);
-  }, [chat, text]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another chat's draft reads its own text first
+  useEffect(() => boxDraft.current?.changed(text), [chat, text]);
   // A message Stop took back before omp started its turn (or one omp refused) comes back into the box.
   useEffect(
-    () =>
-      chat.store.onSendDropped((sent) => {
-        setText((current) => shortenMentions(joined(sent.text, current), 0, chat.draft.links).text);
-        setAttached((current) => [...sent.images.map(pictureChip), ...current]);
-      }),
-    [chat],
+    () => chat.store.onSendDropped((sent) => void backToBox(client, chat, [sent])),
+    [client, chat],
   );
-
-  const change = (key: string, next: Partial<AttachedFile>) =>
-    setAttached((list) =>
-      list.map((each) => (each.key === key && each.kind === "file" ? { ...each, ...next } : each)),
-    );
 
   /**
    * Photos go into the box as they are, each named at the caret by its marker (`[Image #N, WxH]`), as the web's box
@@ -610,9 +560,8 @@ export function Composer({
   /** Pictures into the box, each named at the caret by its marker; their keys there. */
   function addImages(images: PickedImage[]): string[] {
     if (images.length === 0) return [];
-    const first = attachedNow.current.filter((each) => each.kind === "image").length + 1;
-    const added = images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked }));
-    attachedNow.current = [...attachedNow.current, ...added];
+    const first = boxAttachments.of(chat.box).filter((each) => each.kind === "image").length + 1;
+    const added = images.map((picked): Attached => ({ kind: "image", key: attachedKey(), picked }));
     setAttached((list) => [...list, ...added]);
     insertAtCaret(
       markersFor(
@@ -633,35 +582,7 @@ export function Composer({
       }
       const files = await pickFiles();
       if (files.length === 0) return;
-      const folder = await chat.localFolder();
-      for (const file of files) {
-        const key = nextKey();
-        const reserved = new Set(
-          attachedNow.current.flatMap((each) => (each.kind === "file" ? [each.name] : [])),
-        );
-        setAttached((list) => [
-          ...list,
-          {
-            kind: "file",
-            key,
-            folder,
-            name: file.name,
-            size: file.size,
-            sent: 0,
-            done: false,
-            failed: null,
-          },
-        ]);
-        uploadFile(client, folder, file, {
-          reserved,
-          onName: (name) => change(key, { name }),
-          onProgress: (sent) => change(key, { sent }),
-        }).then(
-          () => change(key, { done: true }),
-          (error: unknown) =>
-            change(key, { failed: error instanceof Error ? error.message : String(error) }),
-        );
-      }
+      await attachFiles(client, chat, files);
     } catch (error) {
       const words = error instanceof Error ? error.message : String(error);
       setProblem(words);
@@ -686,7 +607,7 @@ export function Composer({
       });
     }
     setAttached((list) => list.filter((each) => each.key !== item.key));
-    if (item.kind === "file" && item.done)
+    if (item.kind === "file" && item.done && item.folder !== null)
       void client
         .port(WorkspaceFilesPort)
         .trash({ folder: item.folder, path: WorkspaceRelativePath.parse(item.name) })
@@ -697,7 +618,8 @@ export function Composer({
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     jumps.tag("send");
     const value = submittedText;
-    const items = attached;
+    // A file that did not get there stays in the box, to be tried again.
+    const items = attached.filter((each) => each.kind === "image" || each.failed === null);
     // As omp's terminal sends (`imageMarkers.ts`): a picture whose marker was deleted stays behind, the others go
     // numbered 1..K in the text.
     const pictures = items.flatMap((each) => (each.kind === "image" ? [each.picked.image] : []));
@@ -707,7 +629,7 @@ export function Composer({
       each.kind === "file" && each.done ? [{ name: each.name, size: sizeText(each.size) }] : [],
     );
     setText("");
-    setAttached([]);
+    setAttached((now) => now.filter((each) => !items.some(({ key }) => key === each.key)));
     setProblem(null);
     // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
     if (PAUSE_TEXT.test(value.trim()) && items.length === 0) {
@@ -726,7 +648,7 @@ export function Composer({
         chat.btw.reveal(record.id);
         onBtw();
       } catch (error) {
-        setText((current) => joined(value, current));
+        await backToBox(client, chat, [{ text: value }]);
         setProblem(error instanceof Error ? error.message : String(error));
       }
       return;
@@ -737,45 +659,58 @@ export function Composer({
       try {
         await chat.runShell(run);
       } catch (error) {
-        setText((current) => joined(value, current));
+        await backToBox(client, chat, [{ text: value }]);
         setProblem(error instanceof Error ? error.message : String(error));
       }
       return;
     }
     // The labels the box showed go out as their links again, which the extension reads.
     const message = withAttached(expandMentions(compacted.text, taken), files);
+    onSending();
     try {
       await recordedSend(chat, mode, () => chat.send(message, mode, images));
     } catch (error) {
-      setText((current) => joined(value, current));
-      setAttached((current) => [...items, ...current]);
+      await backToBox(client, chat, [{ text: value, attached: items }]);
       setProblem(error instanceof Error ? error.message : String(error));
     }
   }
 
-  // What voice input heard, put in the box at the caret; Send now sends it at once. The recording keeps the handler it
-  // started with, so it goes through a ref to this render's `send` and `working` (attachments added meanwhile go too).
-  const sendNow = useRef<(text: string) => void>(() => undefined);
-  sendNow.current = (value: string) => void send(working ? "followUp" : "steer", value);
-  const spoken = useCallback((words: string, andSend: boolean) => {
+  // What voice input heard, put in the box at the caret; Send now sends it at once, through this render's `send` and
+  // `working` (attachments added meanwhile go too).
+  spokenNow.current = (words, andSend) => {
     const next = spokenAt(textNow.current, caretNow.current, words);
     setText(next.text);
     setCaret(next.caret);
     setPlaceCaret({ start: next.caret, end: next.caret });
-    if (andSend) sendNow.current(next.text);
-  }, []);
+    if (andSend && uploading) setSendsOnceThere(true);
+    else if (andSend) void send(working ? "followUp" : "steer", next.text);
+  };
+  // Send now, with a file still on its way: the message waits for it, as the Send button does. It went without the file
+  // before, whose chip was gone with it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sends once, when the last file is there or has failed
+  useEffect(() => {
+    if (!sendsOnceThere || uploading) return;
+    setSendsOnceThere(false);
+    if (attached.some((each) => each.kind === "file" && each.failed !== null))
+      setProblem("Not sent yet: a file did not get there.");
+    else void send(working ? "followUp" : "steer");
+  }, [sendsOnceThere, uploading]);
+  // The recording keeps the handler it started with, and may be written out once this box is gone.
+  const spoken = (words: string, andSend: boolean) =>
+    void saidTo(client, chat, words, andSend).then((shown) => {
+      if (!shown && andSend)
+        Alert.alert(
+          "Not sent",
+          `You left ${titleNow.current} before the recording was written out. Its words are in the message box there.`,
+        );
+    });
 
   async function stop() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setProblem(null);
     try {
       const back = await chat.stop();
-      if (back.length > 0) {
-        const texts = back.map((queued) => queued.text);
-        setText((current) => [...texts, current].filter((part) => part !== "").join("\n\n"));
-        const pictures = back.flatMap((queued) => queued.images ?? []);
-        setAttached((current) => [...pictures.map(pictureChip), ...current]);
-      }
+      await backToBox(client, chat, back);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     }
@@ -797,6 +732,13 @@ export function Composer({
         <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
       )}
       {pills}
+      <RecordingElsewhere client={client} owner={voiceOwner} />
+      {sendsOnceThere ? (
+        <Text style={styles.waits} onPress={() => setSendsOnceThere(false)}>
+          Sends once the file is there. Tap to keep it in the box.
+        </Text>
+      ) : null}
+      <RecoveredRecording client={client} onText={(words) => spoken(words, false)} />
       <QueueRows queue={queue} going={going} onEdit={takeBack} />
       {problem === null ? null : (
         <Text style={styles.problem}>
@@ -836,7 +778,18 @@ export function Composer({
                     accessibilityLabel={`Image ${attached.slice(0, index + 1).filter((each) => each.kind === "image").length}`}
                   />
                 ) : (
-                  <View style={styles.fileChip}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      item.failed === null ? item.name : `${item.name} was not sent. Try again`
+                    }
+                    disabled={item.failed === null}
+                    onPress={() => {
+                      setProblem(null);
+                      void sendAttached(client, chat, item);
+                    }}
+                    style={styles.fileChip}
+                  >
                     <Text style={styles.fileName} numberOfLines={1}>
                       {item.name}
                     </Text>
@@ -845,12 +798,12 @@ export function Composer({
                       numberOfLines={1}
                     >
                       {item.failed !== null
-                        ? "Failed"
+                        ? "Not sent. Tap to try again"
                         : item.done
                           ? sizeText(item.size)
                           : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
                     </Text>
-                  </View>
+                  </Pressable>
                 )}
                 <Pressable
                   accessibilityRole="button"
@@ -878,7 +831,7 @@ export function Composer({
             {text === "" || text.endsWith("\n") ? `${text} ` : text}
           </Text>
           {recording ? (
-            <RecordingLine client={client} owner="chat" textStyle={styles.input} />
+            <RecordingLine client={client} owner={voiceOwner} textStyle={styles.input} />
           ) : (
             <>
               <BoxMarks
@@ -933,7 +886,12 @@ export function Composer({
         </Animated.View>
         {recording ? (
           <View style={styles.bar}>
-            <RecordingKeys client={client} owner="chat" onText={spoken} keyStyle={styles.button} />
+            <RecordingKeys
+              client={client}
+              owner={voiceOwner}
+              onText={spoken}
+              keyStyle={styles.button}
+            />
           </View>
         ) : (
           <View style={styles.bar}>
@@ -991,11 +949,10 @@ export function Composer({
             {voiceOn ? (
               <MicButton
                 client={client}
-                owner="chat"
+                owner={voiceOwner}
                 style={[styles.button, styles.idle]}
                 onStart={() => {
                   jumps.tag("voice");
-                  onRecording();
                   // The big voice display takes the keyboard's place, so the box stays where it is.
                   voiceFromKeyboard.current = Keyboard.isVisible();
                   Keyboard.dismiss();
@@ -1059,7 +1016,7 @@ export function Composer({
           ]}
         >
           {shownPanel.current === "voice" ? (
-            <VoicePanel client={client} owner="chat" />
+            <VoicePanel client={client} owner={voiceOwner} />
           ) : shownPanel.current === "quick" ? (
             <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
           ) : (
@@ -1067,7 +1024,7 @@ export function Composer({
               attachedKeys={new Set(attached.map((each) => each.key))}
               onPhoto={(picture) => addImages([picture])[0] ?? null}
               onRemove={(key) => {
-                const item = attachedNow.current.find((each) => each.key === key);
+                const item = boxAttachments.of(chat.box).find((each) => each.key === key);
                 if (item !== undefined) detach(item);
               }}
               onCamera={() => void attach("camera")}
@@ -1127,7 +1084,7 @@ export function Composer({
       />
     </Animated.View>
   );
-}
+});
 
 /** The room at each side of the box. */
 const BOX_SIDE = 10;
@@ -1143,6 +1100,7 @@ const styles = StyleSheet.create({
     marginTop: -ROW_GAP,
   },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 8 },
+  waits: { color: colors.muted, fontSize: 13, paddingHorizontal: 8 },
   problemAction: { color: colors.accent, fontWeight: "600" },
   card: {
     backgroundColor: colors.surface,

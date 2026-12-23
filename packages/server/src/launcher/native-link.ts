@@ -15,6 +15,8 @@ const LOOK_MS = 2_000;
 const FETCH_MS = 10_000;
 /** The pause before linking again after the app turned the link away or it dropped. */
 const RETRY_MS = 10_000;
+/** A link on which the app said nothing for this long, three of its beats, is gone. */
+const SILENT_MS = 45_000;
 
 export interface NativeLinkOptions {
   /** The app's `/browser-relay` address, as a `ws:`/`wss:` URL. */
@@ -26,6 +28,7 @@ export interface NativeLinkOptions {
   readonly say: (line: string) => void;
   /** The app answered 4401: this computer's device was removed. */
   readonly unpaired: () => void;
+  readonly silentMs?: number;
 }
 
 export interface NativeLink {
@@ -66,6 +69,22 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
     const control = options.connect(`${options.upstreamUrl}?link=relay`);
     const channels = new Set<WebSocket>();
     linked = { relay, control };
+    // The app says every 15 s that it is there. A laptop that slept or changed networks hears nothing more, and nothing
+    // closes the link here either: the browser stayed away from the chats until this was started again.
+    let heardAt: number | null = null;
+    const silence = setInterval(
+      () => {
+        if (heardAt === null || Date.now() - heardAt < (options.silentMs ?? SILENT_MS)) return;
+        gone();
+        control.close(1000);
+        for (const channel of channels) channel.close(1000);
+      },
+      (options.silentMs ?? SILENT_MS) / 9,
+    );
+    const gone = (): void => {
+      clearInterval(silence);
+      if (linked?.control === control) linked = null;
+    };
     control.onopen = () => {
       refused = "";
       options.say("This computer's browser is linked to the app.");
@@ -77,12 +96,15 @@ export function startNativeLink(options: NativeLinkOptions): NativeLink {
       } catch {
         return;
       }
+      // (An older app has no beat: its links are not timed.)
+      if (heardAt !== null || (message as { t?: unknown } | null)?.t === "beat")
+        heardAt = Date.now();
       if (!isToCarrier(message)) return;
       if (message.t === "http") void answer(control, relay, message);
       else open(relay, message, channels);
     };
     control.onclose = (event) => {
-      if (linked?.control === control) linked = null;
+      gone();
       if (event.code !== 1000) retryAt = Date.now() + RETRY_MS;
       for (const channel of channels) channel.close(1000);
       if (event.code === 4401) options.unpaired();

@@ -54,7 +54,7 @@ import type { ToolResultLike } from "../../ui/src/vendor/collab-web/tool-render/
 import { callSummary } from "./callSummary";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
-import { FigureView } from "./FigureView";
+import { FigureView, RowKeyContext } from "./FigureView";
 import { useFollowLink } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { bracketMath } from "./mathDelimiters";
@@ -909,17 +909,18 @@ function webColor(name: string, fallback: string): string {
  * calls inside it.
  */
 function Group({
+  id,
   items,
   busy,
   results,
 }: {
+  /** The row's key: the same while the run grows at either end, so what was opened in it stays open. */
+  id: string;
   items: readonly GroupItem[];
   busy: boolean;
   results: ReadonlyMap<string, ToolResultMessage>;
 }) {
-  const [open, setOpen] = useRecyclingState(false, [
-    items[0]?.kind === "call" ? items[0].id : items.length,
-  ]);
+  const [open, setOpen] = useRecyclingState(false, [id]);
   const toggled = useContext(ReaderToggleContext);
   const look = styleLook(useLookPrefs().style);
   const calls = items.filter((item) => item.kind === "call");
@@ -1045,7 +1046,7 @@ export const RowView = memo(function RowView({ row, results }: RowViewProps) {
       );
       break;
     case "toolgroup":
-      body = <Group items={row.items} busy={row.busy === true} results={results} />;
+      body = <Group id={row.key} items={row.items} busy={row.busy === true} results={results} />;
       break;
     case "working":
       // That omp works shows in the box (Pause and Stop); here only a spinner where its next words will come.
@@ -1066,7 +1067,11 @@ export const RowView = memo(function RowView({ row, results }: RowViewProps) {
       body = <ShellRow run={row.run} />;
       break;
   }
-  return <View style={styles.row}>{body}</View>;
+  return (
+    <RowKeyContext.Provider value={row.key}>
+      <View style={styles.row}>{body}</View>
+    </RowKeyContext.Provider>
+  );
 }, sameView);
 
 function sameView(was: RowViewProps, now: RowViewProps): boolean {

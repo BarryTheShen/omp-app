@@ -387,6 +387,30 @@ describe("atomic file locks", () => {
     }
   });
 
+  // Only Linux says which start of the computer this is.
+  test.skipIf(process.platform !== "linux")(
+    "a lock of a writer from before the computer started again, or one that says nobody, holds up no save",
+    async () => {
+      const directory = await makeTemporaryDirectory();
+      const path = join(directory, "draft.json");
+      let lock = "";
+      await writeFileAtomic(path, "first", {
+        beforeRename: async () => {
+          [lock = ""] = await lockFileNames(directory);
+        },
+      });
+      // Another program has the number by now: this test's parent, which runs.
+      await writeFile(join(directory, lock), `${process.ppid} an-earlier-start\n`);
+      await writeFileAtomic(path, "second");
+      await writeFile(join(directory, lock), "");
+      const past = new Date(Date.now() - 6_000);
+      await utimes(join(directory, lock), past, past);
+      await writeFileAtomic(path, "third");
+      expect(await readFile(path, "utf8")).toBe("third");
+      expect(await lockFileNames(directory)).toEqual([]);
+    },
+  );
+
   test("a sweep during this process's own save keeps the lock that save holds", async () => {
     const directory = await makeTemporaryDirectory();
     const path = join(directory, "draft.json");

@@ -44,6 +44,8 @@ export function Widget({
 }): ReactNode {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(reserved);
+  /** The widget told its height: until then the frame holds an estimate, and says that it is busy (`FigureDom`). */
+  const [sized, setSized] = useState(false);
   const wanted = libs?.join(",") ?? "";
   useEffect(() => {
     if (streaming) return;
@@ -59,6 +61,7 @@ export function Widget({
         });
       } else if (data.kind === "widget-height" && typeof data.height === "number") {
         setHeight(Math.min(800, Math.max(120, Math.ceil(data.height))));
+        setSized(true);
       }
     };
     window.addEventListener("message", onMessage);
@@ -91,6 +94,7 @@ export function Widget({
       sandbox="allow-scripts"
       srcDoc={BOOT}
       referrerPolicy="no-referrer"
+      aria-busy={sized ? undefined : "true"}
       style={{ height }}
     />
   );

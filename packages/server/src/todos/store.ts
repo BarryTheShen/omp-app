@@ -128,7 +128,10 @@ export class TodoStore {
     };
   }
 
-  add(args: AddTodoArgs, author: TodoAuthor): Promise<TodoItem> {
+  /** `id`: the item's own, for one that may be asked for twice (an agent's call after an update of the server). */
+  async add(args: AddTodoArgs, author: TodoAuthor, id?: string): Promise<TodoItem> {
+    const there = this.#saved.items.find((item) => item.id === id);
+    if (there !== undefined) return there;
     return this.#change(author, (items) => {
       if (items.length >= TODO_ITEMS_MAX) {
         throw new TodoRefused(
@@ -140,7 +143,7 @@ export class TodoStore {
       const at = this.#now();
       const state = args.state ?? "open";
       const item: TodoItem = {
-        id: this.#newId(),
+        id: id ?? this.#newId(),
         title: args.title,
         notes: args.notes ?? "",
         state,

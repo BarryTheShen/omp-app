@@ -40,7 +40,12 @@ export function phoneCopies(client: AppClient, cache: ChatCache): Copies {
       }
       const kept = cache.window(id)?.window;
       if (kept === undefined) return;
-      cache.keepShown(id, { ...kept, entries: [...kept.entries, ...window.entries] }, version);
+      // Another read of the chat, or the chat itself on screen for a moment, may have kept some of it meanwhile: only
+      // what comes after the last entry held already joins the copy.
+      const held = new Set(kept.entries.map((entry) => entry.id));
+      const joins = window.entries.findLastIndex((entry) => held.has(entry.id)) + 1;
+      const entries = [...kept.entries, ...window.entries.slice(joins)];
+      cache.keepShown(id, { ...kept, entries }, version);
     },
     onScreen: (id) => [...openChats(client)].some((chat) => chat.threadId === id),
   };

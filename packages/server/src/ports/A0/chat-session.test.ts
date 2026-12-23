@@ -15,6 +15,7 @@ import {
   RequestId,
   SessionFilePath,
   type StreamKey,
+  splitAppNotice,
   ThreadId,
   type UsageLimitsResult,
 } from "@omp-app/contracts";
@@ -268,6 +269,7 @@ class FakeChatHost implements OmpProcess {
           messageCount: 0,
           isStreaming: false,
           isSettled: true,
+          queuedMessages: { steering: [], followUp: [], liveSteered: 0 },
           ...this.extraState,
         };
       case "new_session":
@@ -3379,6 +3381,107 @@ describe("the chat session runtime: a chat's first message for other pages (#282
 
     await send("new_session", {});
     expect(await firstOf()).toEqual([]);
+  });
+});
+
+describe("the chat session runtime: a chat whose omp ended by itself", () => {
+  /** A chat one connection has open, on a timer the test fires. */
+  async function opened(configure: (process: FakeChatHost) => void = () => undefined) {
+    const created: FakeChatHost[] = [];
+    const timer = firingTimer();
+    const handlers = handlersFor({
+      ...context(created),
+      processRegistry: registryKeeping(created, configure),
+      usageResumeClock: { now: Date.now, timer },
+    });
+    await getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
+    const [first] = created;
+    if (first === undefined) throw new Error("missing fake host");
+    return { created, handlers, timer, first };
+  }
+
+  test("starts again, goes on with the reply it was cut off in, and gets what waited in its queue, in order", async () => {
+    const { created, handlers, timer, first } = await opened();
+    first.emitEvent({ type: "agent_start" });
+    const image = { type: "image", data: "AA==", mimeType: "image/png" };
+    first.emitEvent({
+      type: "queue_update",
+      steering: ["and the tests"],
+      followUp: ["then this picture", "then stop"],
+      liveSteered: 0,
+      images: { steering: [[]], followUp: [[image], []] },
+    });
+    first.crash();
+    await ticks();
+    expect(created).toHaveLength(1);
+
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 4);
+    const [word, ...queued] = paramsOf(created[1], "prompt");
+    expect(word?.streamingBehavior).toBe("steer");
+    expect(splitAppNotice(String(word?.text))).toMatchObject({
+      source: "restart",
+      text: expect.stringContaining("omp exited"),
+    });
+    expect(queued).toEqual([
+      { text: "and the tests", streamingBehavior: "steer" },
+      { text: "then this picture", images: [image], streamingBehavior: "followUp" },
+      { text: "then stop", streamingBehavior: "followUp" },
+    ]);
+
+    // It ends again soon after: started once more, but not told to go on once more.
+    created[1]?.emitEvent({ type: "agent_start" });
+    created[1]?.crash();
+    timer.fireAll();
+    await until(() => created.length === 3);
+    await getHandler(handlers, "request")(
+      request(authorityThread, "prompt", { text: "what happened?" }),
+      call("one"),
+    );
+    expect(paramsOf(created[2], "prompt")).toEqual([{ text: "what happened?" }]);
+  });
+
+  test("gets the waiting messages before a new one that is what starts it again, and none twice", async () => {
+    const { created, handlers, timer, first } = await opened();
+    first.emitEvent({ type: "queue_update", steering: [], followUp: ["first"], liveSteered: 0 });
+    first.crash();
+    await getHandler(handlers, "request")(
+      request(authorityThread, "prompt", { text: "second" }),
+      call("one"),
+    );
+    timer.fireAll();
+    await ticks();
+    expect(created).toHaveLength(2);
+    expect(paramsOf(created[1], "prompt")).toEqual([
+      { text: "first", streamingBehavior: "followUp" },
+      { text: "second" },
+    ]);
+  });
+
+  test("stays as it is when it did nothing and nobody has it open; one that does not start is tried three times", async () => {
+    const idle = await opened();
+    await getHandler(idle.handlers, "close")({ threadId: authorityThread }, call("one"));
+    idle.first.crash();
+    idle.timer.fireAll();
+    await ticks();
+    expect(idle.created).toHaveLength(1);
+
+    let starts = 0;
+    const failing = await opened((process) => {
+      starts += 1;
+      if (starts > 1)
+        process.startFailure = new AppFailure({
+          code: "omp_exited",
+          message: "Failed to start omp: no memory",
+          retryable: true,
+        });
+    });
+    failing.first.crash();
+    for (let round = 0; round < 6; round += 1) {
+      failing.timer.fireAll();
+      await ticks(30);
+    }
+    expect(failing.created).toHaveLength(4);
   });
 });
 

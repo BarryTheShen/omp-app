@@ -7,7 +7,9 @@
 import type { AppClient } from "@omp-app/client";
 import type { RunningChat, ThreadId } from "@omp-app/contracts";
 import { useEffect, useRef } from "react";
+import { AppState } from "react-native";
 import { type Inbox, type InboxChat, inbox } from "../../ui/src/inbox/inbox";
+import { keepKnownChats } from "./knownChats";
 
 /** What the feed knew of each running chat at the last list. */
 export type Known = ReadonlyMap<
@@ -72,6 +74,7 @@ export function useInboxFeed(
       banner.add(news.chat.threadId);
       told.current(news);
     });
+    if (AppState.currentState === "active") keepKnownChats(was.current);
     if (client !== null) traceChanges(client, before, was.current, currentId, banner);
   }, [client, running, currentId]);
   // Looking at a chat clears what it finished with.

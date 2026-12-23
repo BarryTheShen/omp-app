@@ -3,10 +3,19 @@
  * resyncs that went wrong on the phone, checked in milliseconds without a server, simulator or phone.
  */
 import { describe, expect, test } from "bun:test";
-import type { AppClient, ConnectionStateEvent, ResyncEvent } from "@omp-app/client";
+import {
+  type AppClient,
+  type ConnectionStateEvent,
+  LinkLost,
+  type ResyncEvent,
+} from "@omp-app/client";
 import { AppFailure, ChatSessionPort, lightEntry, SessionFileStore } from "@omp-app/contracts";
 import { keepDraftsIn } from "../../ui/src/chat/drafts";
-import { NativeChat } from "../src/chat";
+import type { NativeChat as Chat } from "../src/chat";
+import "./fakeFiles";
+
+const { NativeChat } = await import("../src/chat");
+type NativeChat = Chat;
 
 const IDLE = {
   queuedMessages: { steering: [], followUp: [] },
@@ -16,6 +25,9 @@ const IDLE = {
 
 const notFound = (what: string) =>
   new AppFailure({ code: "not_found", message: `${what} was not found`, retryable: false });
+
+/** One of omp's questions, as the server holds it. */
+const question = (id: string) => ({ id, method: "ui.confirm", params: { title: id } });
 
 interface Call {
   readonly what: string;
@@ -46,6 +58,13 @@ function fakeLink(options: {
   openEarly?: boolean;
   /** What `readEntryOutput` answers, by entry id. */
   wholeEntries?: Record<string, Record<string, unknown>>;
+  /**
+   * The server takes a request with an id once (`host.send-once`): each of these methods is done, its answer lost with
+   * the link the first time, and a repeat with the same id gets that answer. Without the id it finds nothing to do.
+   */
+  answerLost?: Record<string, { readonly done: unknown; readonly nothing: unknown }>;
+  /** The questions omp waits on now, by id (`openRequests`); an answer to any other finds nothing. */
+  waiting?: { ids: string[] };
 }) {
   let windowFailures = options.windowFailures ?? 0;
   const calls: Call[] = [];
@@ -68,13 +87,28 @@ function fakeLink(options: {
       return {};
     },
     setEventOptions: async () => ({}),
-    openRequests: async () => [],
+    openRequests: async () =>
+      (options.waiting?.ids ?? []).map((id, at) => ({ seq: at + 1, request: question(id) })),
     answer: async (args: Record<string, unknown>) => {
       calls.push({ what: "answer", args });
+      if (options.waiting?.ids.includes(String(args.id)) === false)
+        throw notFound("The waiting request");
       return {};
     },
-    request: async (args: { threadId: string; method: string; params: unknown }) => {
-      calls.push({ what: args.method, args: { threadId: args.threadId } });
+    request: async (args: {
+      threadId: string;
+      method: string;
+      params: unknown;
+      sendId?: string;
+    }) => {
+      const lost = options.answerLost?.[args.method];
+      const before = calls.filter((call) => call.what === args.method);
+      calls.push({ what: args.method, args: { threadId: args.threadId, sendId: args.sendId } });
+      if (lost !== undefined) {
+        if (before.length === 0) throw new LinkLost("Connection to the app server closed");
+        const repeat = args.sendId !== undefined && before[0]?.args.sendId === args.sendId;
+        return repeat ? lost.done : lost.nothing;
+      }
       if (args.method === "get_state") return IDLE;
       if (args.method === "navigate_tree") return options.navigate;
       if (args.method === "prompt")
@@ -88,6 +122,9 @@ function fakeLink(options: {
     noteSend: () => undefined,
     noteEvent: () => undefined,
     noteTrace: () => undefined,
+    // Never quiet: what a chat reads ahead then is not these tests', and its error fell on the test that ran by then.
+    callsWaiting: 0,
+    quietMs: () => 0,
     port: (port: unknown) => {
       if (port === ChatSessionPort) return chatPort;
       if (port === SessionFileStore)
@@ -144,7 +181,9 @@ function fakeLink(options: {
         },
       };
     },
-    hasCapability: (key: string) => key === "host.open-early" && options.openEarly === true,
+    hasCapability: (key: string) =>
+      (key === "host.open-early" && options.openEarly === true) ||
+      (key === "host.send-once" && options.answerLost !== undefined),
     onConnectionState: (listener: (event: ConnectionStateEvent) => void) => {
       states.add(listener);
       return () => states.delete(listener);
@@ -515,6 +554,56 @@ describe("NativeChat", () => {
     ]);
   });
 
+  describe("questions omp asks while the phone is away", () => {
+    const listed = { kind: "existing", threadId: "t-1" as never, folder: null } as const;
+    const shown = (chat: NativeChat) => chat.store.getSnapshot().requests.map(({ id }) => id);
+    const away: [string, (link: ReturnType<typeof fakeLink>) => void][] = [
+      [
+        "the link dropped",
+        (link) => {
+          link.linkDrops();
+          link.linkBack();
+        },
+      ],
+      [
+        "events were lost",
+        (link) => link.resync({ reason: "gap", stream: "A0.chatSession/event/t-1" } as never),
+      ],
+    ];
+    for (const [how, returns] of away)
+      test(`${how}: a question asked meanwhile shows, one answered elsewhere goes`, async () => {
+        const waiting = { ids: ["q-1"] };
+        const link = fakeLink({ opens: [opened("t-1")], waiting });
+        const chat = new NativeChat(link.client, listed);
+        await chat.open();
+        await settle();
+        expect(shown(chat)).toEqual(["q-1"]);
+        const modes = [link.count("get_plan_mode"), link.count("goal")];
+        waiting.ids = ["q-2"];
+        returns(link);
+        await settle();
+        await settle();
+        expect(shown(chat)).toEqual(["q-2"]);
+        expect([link.count("get_plan_mode"), link.count("goal")]).toEqual(
+          modes.map((count) => count + 1),
+        );
+        await chat.dispose();
+      });
+
+    test("an answer nothing waits for any more takes its card away", async () => {
+      const waiting = { ids: ["q-1", "q-2"] };
+      const link = fakeLink({ opens: [opened("t-1")], waiting });
+      const chat = new NativeChat(link.client, listed);
+      await chat.open();
+      await settle();
+      waiting.ids = ["q-2"];
+      await chat.answer("q-1", { kind: "answered" } as never);
+      expect(shown(chat)).toEqual(["q-2"]);
+      expect(chat.store.getSnapshot().toast?.text).toContain("no longer waits");
+      await chat.dispose();
+    });
+  });
+
   test("a link that comes back without the stream's history reads the file and state once, not once for each word of it", async () => {
     const link = fakeLink({ opens: [opened("t-1")] });
     const chat = new NativeChat(link.client, {
@@ -558,6 +647,45 @@ describe("NativeChat", () => {
     link.event({ type: "agent_end", messages: [] });
     await settle();
     expect(link.windowLeaves().at(-1)).toBeUndefined();
+  });
+
+  test("Edit gives the message back when the link drops before the answer", async () => {
+    const answer = { cancelled: false, leafId: "e1", editorText: "the words", editorImages: [] };
+    const link = fakeLink({
+      opens: [opened("t1")],
+      answerLost: { navigate_tree: { done: answer, nothing: { cancelled: true } } },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t1" as never,
+      folder: null,
+    });
+    await chat.open();
+    expect(await chat.rewind("e2")).toEqual({ text: "the words", images: [] });
+    await chat.dispose();
+  });
+
+  test("a queued message taken back comes back when the link drops before the answer", async () => {
+    const link = fakeLink({
+      opens: [opened("t1")],
+      answerLost: {
+        remove_queued_message: {
+          done: { removed: true, text: "wait for me" },
+          nothing: { removed: false },
+        },
+      },
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t1" as never,
+      folder: null,
+    });
+    await chat.open();
+    expect(await chat.takeQueued("wait for me", "steering")).toEqual({
+      text: "wait for me",
+      images: [],
+    });
+    await chat.dispose();
   });
 
   test("an Edit made in another window moves this chat to where omp continues", async () => {

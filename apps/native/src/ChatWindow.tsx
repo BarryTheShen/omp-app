@@ -13,7 +13,7 @@ import { type PanePlace, PanePlaceContext } from "./panePlace";
 /** Far enough to the left that no window shows it. */
 const OFF_SCREEN = -10_000;
 
-export interface ChatWindowProps extends ChatScreenProps {
+export interface ChatWindowProps extends Omit<ChatScreenProps, "away"> {
   /** Where it stands, from the left of the chats' room, and from the window's; null while it does not fit. */
   readonly left: number | null;
   readonly windowLeft: number;
@@ -49,7 +49,7 @@ export const ChatWindow = memo(function ChatWindow({
       }
     >
       <PanePlaceContext.Provider value={place}>
-        <ChatScreen {...screen} width={width} />
+        <ChatScreen {...screen} width={width} away={!shown} />
       </PanePlaceContext.Provider>
     </KeyboardArea>
   );

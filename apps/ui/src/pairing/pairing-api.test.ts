@@ -69,7 +69,14 @@ describe("the frame a pairing page tells the app", () => {
       { name: "Panel", kind: "browser", framed: true, framedBy: "vscode-webview://abc" },
       { name: "Panel", kind: "browser", framed: true },
       { name: "Page", kind: "browser" },
-      { code: "K7F3QX9M", name: "Panel", kind: "browser", keep: "host", framed: true },
+      {
+        code: "K7F3QX9M",
+        entryId: expect.stringMatching(/^[0-9a-f]{32}$/),
+        name: "Panel",
+        kind: "browser",
+        keep: "host",
+        framed: true,
+      },
     ]);
   });
 });

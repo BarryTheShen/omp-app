@@ -37,6 +37,7 @@ import {
   useSecondsLeft,
 } from "../../ui/src/chat/asks";
 import { signInHref } from "../../ui/src/chat/signInHref";
+import { CardContext, cardName, forgetCard, useCardField } from "./cardState";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
 import { colors } from "./theme";
@@ -44,6 +45,31 @@ import { colors } from "./theme";
 const spansText = (spans: readonly FormSpan[]): string => spans.map((span) => span.text).join("");
 
 export function QuestionCard({
+  chat,
+  request,
+  onAnswer,
+}: {
+  /** The chat that asks: what is filled in is kept for it (`cardState.ts`). */
+  chat: string;
+  request: HostDialogRequest;
+  /** Sends the answer to the chat's omp. */
+  onAnswer: (id: string, answer: HostDialogAnswer) => Promise<void>;
+}) {
+  const card = cardName(chat, request);
+  return (
+    <CardContext.Provider key={card} value={card}>
+      <Card
+        request={request}
+        onAnswer={async (id, answer) => {
+          await onAnswer(id, answer);
+          forgetCard(card);
+        }}
+      />
+    </CardContext.Provider>
+  );
+}
+
+function Card({
   request,
   onAnswer,
 }: {
@@ -165,18 +191,18 @@ function FormCard({
   onSubmit: (answer: HostDialogAnswer) => void;
   onSkip: () => void;
 }) {
-  const [checked, setChecked] = useState<readonly (readonly number[])[]>(() =>
+  const [checked, setChecked] = useCardField<readonly (readonly number[])[]>("checked", () =>
     form.fields.map((field) =>
       field.kind === "choice"
         ? field.options.flatMap((option, index) => (option.checked ? [index] : []))
         : [],
     ),
   );
-  const [texts, setTexts] = useState<readonly string[]>(() =>
+  const [texts, setTexts] = useCardField<readonly string[]>("texts", () =>
     form.fields.map((field) => (field.kind === "text" ? field.value : "")),
   );
   /** Each card's verdict: its yes side, its no side, or none yet (skipped, sends nothing). */
-  const [verdicts, setVerdicts] = useState<readonly (boolean | null)[]>(() =>
+  const [verdicts, setVerdicts] = useCardField<readonly (boolean | null)[]>("verdicts", () =>
     (form.cards ?? []).map(() => null),
   );
   const cards = form.cards ?? [];
@@ -449,8 +475,9 @@ function AskCard({
   const { questions } = dialog;
   const count = questions.length;
   const reviewTab = count > 1 ? count : null;
-  const [tab, setTab] = useState(0);
-  const [chosen, setChosen] = useState<readonly Chosen[]>(() =>
+  const [tab, showTab] = useCardField("tab", () => 0);
+  const setTab = (next: number) => showTab(() => next);
+  const [chosen, setChosen] = useCardField<readonly Chosen[]>("chosen", () =>
     questions.map(() => NOTHING_CHOSEN),
   );
   // The answer whose preview shows: the recommended one, then the one last tapped.
@@ -790,14 +817,15 @@ function TextAnswer({
   onSubmit: (value: string) => void;
   onSkip: () => void;
 }) {
-  const [value, setValue] = useState(prefill);
+  // A line omp asks for may be a key or a sign-in's code; a text in the editor is a text.
+  const [value, setValue] = useCardField("value", () => prefill, !multiline);
   return (
     <>
       <Text style={styles.title}>{title}</Text>
       <TextInput
         style={[styles.input, multiline && styles.inputTall]}
         value={value}
-        onChangeText={setValue}
+        onChangeText={(text) => setValue(() => text)}
         multiline={multiline}
         placeholder={placeholder}
         placeholderTextColor={colors.muted}

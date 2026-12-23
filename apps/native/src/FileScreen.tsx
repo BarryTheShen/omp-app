@@ -16,12 +16,12 @@ import {
 } from "@omp-app/contracts";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
-import { FlashList } from "@shopify/flash-list";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -37,17 +37,27 @@ import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/p
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { sizeText } from "./attachments";
+import { CodeView } from "./CodeView";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
-import { failureText, readBytes, writeBytes } from "./fileTransfer";
+import { dropEdit, type FileEdit, keepEdit, keptEdit, markUnsaved } from "./fileEdits";
+import { failureText, readFile, writeBytes } from "./fileTransfer";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
 import { Md } from "./Rows";
-import { codeLines, languageOf, type SyntaxRole } from "./syntax";
 import { colors, webLook } from "./theme";
-import { decodeUtf8, encodeUtf8, toBase64 } from "./utf8";
+import { decodeText, encodeUtf8 } from "./utf8";
 
-/** Lines per block of a long text, so a 2 MB file scrolls as a list. */
-const BLOCK_LINES = 200;
+/** How soon after a change to the text it is kept on the phone. */
+const KEEP_AFTER_MS = 600;
+/** A file that is not there any more, whose unsaved changes are. */
+const GONE: WorkspaceStatResult = {
+  kind: "file",
+  size: 0,
+  modifiedMs: 0,
+  hash: null,
+  mediaType: "text/plain",
+};
+const TEXT: ViewerChoice = chooseViewer("text/plain", 0);
 
 type Shown =
   | { readonly kind: "loading" }
@@ -107,6 +117,15 @@ export function FileScreen({
   const text = shown.kind === "open" ? shown.text : null;
   const dirty = draft !== null && draft !== text;
 
+  /** Changes the app was closed on go on: `onDisk` is the version there is now. */
+  const takeUp = useCallback((kept: FileEdit, onDisk: string | null) => {
+    setDraft(kept.text);
+    setBase(kept.base);
+    setChangedOnDisk(kept.base !== onDisk);
+    setStatus(
+      `Your changes of ${new Date(kept.at).toLocaleString()} are here again, not saved yet.`,
+    );
+  }, []);
   const load = useCallback(
     async (all = false): Promise<void> => {
       const files = client.port(WorkspaceFilesPort);
@@ -121,25 +140,46 @@ export function FileScreen({
         let image: string | null = null;
         let partial = false;
         if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
-          const bytes = await readBytes(
+          const file = await readFile(
             client,
             folder,
             path,
             choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
           );
-          partial = bytes.bytes.length < bytes.size;
-          read = decodeUtf8(bytes.bytes, partial);
+          partial = file.read < file.size;
+          read = decodeText(file.pieces, partial);
           if (read === null)
             choice = { kind: "other", editable: false, partial: false, sniff: false };
         } else if (choice.kind === "image") {
-          const bytes = await readBytes(client, folder, path);
-          image = `data:${stat.mediaType};base64,${toBase64(bytes.bytes)}`;
+          const { pieces } = await readFile(client, folder, path);
+          image = `data:${stat.mediaType};base64,${pieces.join("")}`;
         }
+        const kept = read !== null && choice.editable ? await keptEdit(folder, path) : null;
         setShown({ kind: "open", stat, choice, text: read, image, partial });
-        setBase(stat.hash);
         setDeleted(false);
-        setChangedOnDisk(false);
+        if (kept === null || kept.text === read) {
+          setBase(stat.hash);
+          setChangedOnDisk(false);
+        } else takeUp(kept, stat.hash);
       } catch (failure) {
+        const kept =
+          failure instanceof AppFailure && failure.appError.code === "not_found"
+            ? await keptEdit(folder, path)
+            : null;
+        if (kept !== null) {
+          // The file is gone, what was changed in it is not: saving puts it back.
+          setShown({
+            kind: "open",
+            stat: GONE,
+            choice: TEXT,
+            text: "",
+            image: null,
+            partial: false,
+          });
+          setDeleted(true);
+          takeUp(kept, kept.base);
+          return;
+        }
         setShown({
           kind: "failed",
           message:
@@ -149,12 +189,37 @@ export function FileScreen({
         });
       }
     },
-    [client, folder, path],
+    [client, folder, path, takeUp],
   );
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // What is changed is on the phone a moment later, and at once as the app leaves the front, until it is saved.
+  useEffect(() => {
+    if (draft === null) return;
+    if (!dirty) {
+      void dropEdit(folder, path);
+      return;
+    }
+    const keep = () => void keepEdit(folder, path, { text: draft, base });
+    const timer = setTimeout(keep, KEEP_AFTER_MS);
+    const watch = AppState.addEventListener("change", (state) => {
+      if (state !== "active") keep();
+    });
+    return () => {
+      clearTimeout(timer);
+      watch.remove();
+    };
+  }, [draft, dirty, base, folder, path]);
+  useEffect(() => (dirty ? markUnsaved({}) : undefined), [dirty]);
+  /** The changes go; the file shows as it is on disk. */
+  async function discard(): Promise<void> {
+    setDraft(null);
+    await dropEdit(folder, path);
+    await load();
+  }
 
   // A change on disk: its own save is no change; with nothing typed it shows at once, while editing it waits.
   const now = useRef({ base, dirty, load });
@@ -196,7 +261,14 @@ export function FileScreen({
   usePreventRemove(dirty, ({ data }) =>
     Alert.alert("Close without saving?", `Your changes to ${name} are not saved.`, [
       { text: "Keep editing", style: "cancel" },
-      { text: "Close it", style: "destructive", onPress: () => navigation.dispatch(data.action) },
+      {
+        text: "Close it",
+        style: "destructive",
+        onPress: () => {
+          void dropEdit(folder, path);
+          navigation.dispatch(data.action);
+        },
+      },
     ]),
   );
 
@@ -250,7 +322,7 @@ export function FileScreen({
       let hash: string | null = null;
       try {
         hash = (await client.port(WorkspaceFilesPort).stat({ folder, path })).hash;
-        disk = decodeUtf8((await readBytes(client, folder, path)).bytes) ?? "";
+        disk = decodeText((await readFile(client, folder, path)).pieces) ?? "";
       } catch (failure) {
         if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
           throw failure;
@@ -277,8 +349,7 @@ export function FileScreen({
       (index) => {
         if (index === 0) void compare(mine);
         else if (index === 1) {
-          setDraft(null);
-          void load();
+          void discard();
           setStatus("Your edits were dropped");
         } else if (index === 2) {
           const copy = conflictCopyName(name, new Date());
@@ -287,8 +358,7 @@ export function FileScreen({
             .then((written) => {
               if (written.kind === "conflict") setStatus(`${copy} is already there.`);
               else {
-                setDraft(null);
-                void load();
+                void discard();
                 setStatus(`Saved yours as ${copy}`);
               }
             })
@@ -351,13 +421,7 @@ export function FileScreen({
       {changedOnDisk ? (
         <View style={styles.bannerRow}>
           <Text style={[styles.banner, styles.grow]}>Changed on disk while you were editing.</Text>
-          <Button
-            label="Reload"
-            onPress={() => {
-              setDraft(null);
-              void load();
-            }}
-          />
+          <Button label="Reload" onPress={() => void discard()} />
         </View>
       ) : null}
       {shown.partial ? (
@@ -453,79 +517,6 @@ export function FileScreen({
         )}
       </Modal>
     </KeyboardAvoidingView>
-  );
-}
-
-/** A run's colour: the theme's code colour for its role, the text's own when the theme has none (an older kept theme). */
-function runColor(role: SyntaxRole | null): string {
-  if (role === null) return colors.text;
-  const name =
-    role === "addition" ? "--ok-ink" : role === "deletion" ? "--bad-ink" : `--syn-${role}`;
-  const value = webLook()[name];
-  return value !== undefined && /^(#|rgb)/.test(value) ? value : colors.text;
-}
-
-/**
- * Text in a fixed-width face, in blocks of lines so a long file scrolls as a list; unwrapped, it scrolls sideways.
- * Code is coloured as in the web app (`syntax.ts`), the whole file at once, so a comment or string over several lines
- * keeps its colour across blocks.
- */
-function CodeView({ text, wrap, name }: { text: string; wrap: boolean; name: string }) {
-  const runs = useMemo(() => codeLines(text, languageOf(name)), [text, name]);
-  const lines = runs ?? text.split("\n");
-  const blocks: { readonly at: number; readonly text: string | null }[] = [];
-  for (let at = 0; at < lines.length; at += BLOCK_LINES)
-    blocks.push({
-      at,
-      text: runs === null ? (lines as string[]).slice(at, at + BLOCK_LINES).join("\n") : null,
-    });
-  const block = (each: { readonly at: number; readonly text: string | null }) => (
-    <Text selectable style={styles.code}>
-      {each.text ??
-        (runs ?? []).slice(each.at, each.at + BLOCK_LINES).map((line, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the lines are the block's in order
-          <Text key={index}>
-            {index > 0 ? "\n" : ""}
-            {line.map((run, at) => (
-              <Text
-                // biome-ignore lint/suspicious/noArrayIndexKey: the runs are the line's in order
-                key={at}
-                style={{
-                  color: runColor(run.role),
-                  fontStyle: run.italic ? "italic" : "normal",
-                  fontWeight: run.bold ? "600" : "normal",
-                }}
-              >
-                {run.text}
-              </Text>
-            ))}
-          </Text>
-        ))}
-    </Text>
-  );
-  if (wrap)
-    return (
-      <FlashList
-        automaticallyAdjustsScrollIndicatorInsets={false}
-        data={blocks}
-        keyExtractor={(each) => String(each.at)}
-        renderItem={({ item }) => block(item)}
-        contentContainerStyle={styles.page}
-      />
-    );
-  return (
-    <ScrollView
-      automaticallyAdjustsScrollIndicatorInsets={false}
-      contentContainerStyle={styles.page}
-    >
-      <ScrollView automaticallyAdjustsScrollIndicatorInsets={false} horizontal>
-        <View>
-          {blocks.map((each) => (
-            <View key={each.at}>{block(each)}</View>
-          ))}
-        </View>
-      </ScrollView>
-    </ScrollView>
   );
 }
 

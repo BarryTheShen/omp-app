@@ -5,6 +5,14 @@
 import { mock } from "bun:test";
 
 export const files = new Map<string, string>();
+/** `writesLater`: a write is done a moment after its call, as iOS does it. */
+export const phone = {
+  writesLater: false,
+  /** What a request for `url` with these headers brings; it throws as iOS does. */
+  download: async (_url: string, _headers: Record<string, string>): Promise<Uint8Array> => {
+    throw new Error("no network");
+  },
+};
 
 const pathOf = (parent: unknown): string =>
   parent instanceof FakeDirectory ? parent.key : String(parent);
@@ -12,14 +20,17 @@ const pathOf = (parent: unknown): string =>
 export class FakeDirectory {
   readonly key: string;
   readonly name: string;
-  constructor(parent: unknown, name: string) {
-    this.name = name;
-    this.key = `${pathOf(parent)}/${name}`;
+  constructor(parent: unknown, ...names: string[]) {
+    this.name = names.at(-1) ?? "";
+    this.key = [pathOf(parent), ...names].join("/");
   }
   get exists(): boolean {
     return [...files.keys()].some((key) => key.startsWith(`${this.key}/`));
   }
   create(): void {}
+  delete(): void {
+    for (const key of [...files.keys()]) if (key.startsWith(`${this.key}/`)) files.delete(key);
+  }
   list(): FakeFile[] {
     return [...files.keys()]
       .filter((key) => key.startsWith(`${this.key}/`))
@@ -30,9 +41,42 @@ export class FakeDirectory {
 export class FakeFile {
   readonly key: string;
   readonly name: string;
-  constructor(parent: unknown, name: string) {
-    this.name = name;
-    this.key = `${pathOf(parent)}/${name}`;
+  /** In a directory by its name, or by its `uri` alone. */
+  constructor(parent: unknown, name?: string) {
+    const key =
+      name === undefined ? pathOf(parent).slice("file:///".length) : `${pathOf(parent)}/${name}`;
+    this.name = key.slice(key.lastIndexOf("/") + 1);
+    this.key = key;
+  }
+  static async downloadFileAsync(
+    url: string,
+    to: FakeFile,
+    options: { headers?: Record<string, string> },
+  ): Promise<FakeFile> {
+    to.writeSync(await phone.download(url, options.headers ?? {}));
+    return to;
+  }
+  /** Its text's bytes, read and written from `offset` on. */
+  open() {
+    const bytes = this.bytesSync();
+    const write = (content: Uint8Array, offset: number) => {
+      const now = this.bytesSync();
+      const all = new Uint8Array(Math.max(now.length, offset + content.length));
+      all.set(now);
+      all.set(content, offset);
+      this.writeSync(all);
+    };
+    return {
+      async writeBytes(content: Uint8Array) {
+        write(content, this.offset);
+      },
+      offset: 0,
+      size: bytes.length,
+      async readBytes(length: number) {
+        return bytes.slice(this.offset, this.offset + length);
+      },
+      close: () => undefined,
+    };
   }
   get exists(): boolean {
     return files.has(this.key);
@@ -49,8 +93,26 @@ export class FakeFile {
   async text(): Promise<string> {
     return this.textSync();
   }
-  write(content: string | Uint8Array): void {
-    files.set(this.key, typeof content === "string" ? content : `${content.length} bytes`);
+  /** As written: a picture's base64 text comes back as it went in. */
+  base64Sync(): string {
+    return this.textSync();
+  }
+  /** Bytes are kept as a text of one character each. */
+  bytesSync(): Uint8Array {
+    return Uint8Array.from(Buffer.from(this.textSync(), "latin1"));
+  }
+  async bytes(): Promise<Uint8Array> {
+    return this.bytesSync();
+  }
+  writeSync(content: string | Uint8Array): void {
+    files.set(
+      this.key,
+      typeof content === "string" ? content : Buffer.from(content).toString("latin1"),
+    );
+  }
+  async write(content: string | Uint8Array): Promise<void> {
+    if (phone.writesLater) await Promise.resolve();
+    this.writeSync(content);
   }
   delete(): void {
     files.delete(this.key);
@@ -60,5 +122,6 @@ export class FakeFile {
 mock.module("expo-file-system", () => ({
   Directory: FakeDirectory,
   File: FakeFile,
+  FileMode: { ReadWrite: "rw" },
   Paths: { document: "documents", cache: "caches" },
 }));

@@ -336,6 +336,66 @@ describe("session entry windows", () => {
     }
   });
 
+  test("reads the window before one just read from where that one ended, before the file is indexed", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "edge.jsonl");
+      const text = "x".repeat(1000);
+      const names = Array.from({ length: 10 }, (_, index) => `e${index}`);
+      const lines = [header("edge")];
+      names.forEach((name, index) => {
+        lines.push(message(name, index === 0 ? null : (names[index - 1] ?? null), text));
+        // A branch left behind, between the lines of the one read.
+        if (index === 5) lines.push(message("other", "e2", text), message("other2", "other", text));
+      });
+      await writeFile(file, `${lines.join("\n")}\n`, "utf8");
+
+      const newest = await readEntryWindow(file, { byteBudget: 3500 });
+      expect(ids(newest.entries)).toEqual(["e7", "e8", "e9"]);
+      // What came since moves nothing before it, and the answer names where the chat goes on now.
+      await appendFile(file, `${message("e10", "e9", text)}\n`);
+      const before = newest.oldestId ?? undefined;
+      const older = await readEntryWindow(file, { byteBudget: 3500, before, countOlder: true });
+      expect(ids(older.entries)).toEqual(["e4", "e5", "e6"]);
+      expect([older.leafId, older.fileLastId, older.oldestId, older.hasOlder]).toEqual([
+        EntryId.parse("e10"),
+        EntryId.parse("e10"),
+        EntryId.parse("e4"),
+        true,
+      ]);
+      // Counting what is older takes the index, which nothing has made yet; once it is there, the same window has it.
+      expect(older).not.toHaveProperty("olderEntries");
+      await indexSessionFile(file);
+      const counted = await readEntryWindow(file, { byteBudget: 3500, before, countOlder: true });
+      expect(counted).toEqual({ ...older, olderEntries: 4 });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("finds the window before one just read after omp rewrote the file in place", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "moved.jsonl");
+      const texts = Array.from({ length: 10 }, () => "x".repeat(1000));
+      await writeFile(file, chain(texts), "utf8");
+      const newest = await readEntryWindow(file, { byteBudget: 3500 });
+      expect(ids(newest.entries)).toEqual(["u8", "u9", "u10"]);
+      // Every line after the first entry's moves.
+      await writeFile(file, chain(["longer than before", ...texts.slice(1)]), "utf8");
+      const older = await readEntryWindow(file, {
+        byteBudget: 3500,
+        before: newest.oldestId ?? undefined,
+      });
+      expect(ids(older.entries)).toEqual(["u5", "u6", "u7"]);
+      const first = await readEntryWindow(file, { before: older.oldestId ?? undefined });
+      expect(ids(first.entries)).toEqual(["u1", "u2", "u3", "u4"]);
+      expect(first.hasOlder).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("pages back through entries in each shape omp writes, past lines longer than a scan chunk, and only along entries", async () => {
     const root = await makeTempRoot();
     try {
