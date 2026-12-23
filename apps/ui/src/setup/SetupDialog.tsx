@@ -23,6 +23,8 @@ import {
   type Answers,
   type Change,
   type Current,
+  isTicked,
+  nameOf,
   OMP_KEYS,
   type Plan,
   planFor,
@@ -78,9 +80,6 @@ function words(setting: string, value: SettingValue): string {
   return VALUE_WORDS[String(value)] ?? String(value);
 }
 
-const nameOf = (change: Change): string =>
-  change.where === "browser" ? change.setting : change.key;
-
 /**
  * Set up omp-app: a few questions about how the app will be used, then one plan of every setting that would change
  * (now → after), and only on Apply the changes, kept so Settings → App → Undo setup can put them back (`record.ts`).
@@ -107,7 +106,8 @@ export function SetupDialog({
   const [step, setStep] = useState(0);
   const [picks, setPicks] = useState<Readonly<Record<string, readonly string[]>>>({});
   const [phase, setPhase] = useState<"questions" | "plan" | "done">("questions");
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  /** The changes the person ticked or unticked, by name. */
+  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notifying, setNotifying] = useState(false);
@@ -186,16 +186,6 @@ export function SetupDialog({
   const label = (name: string): string =>
     SETTING_NAMES[name] ??
     `omp: ${defs.find((def) => def.key === name)?.label.toLowerCase() ?? name}`;
-  // A change of a value the person set themselves starts unticked: the setup keeps what they chose unless they tick it.
-  useEffect(() => {
-    setSkipped(
-      new Set(
-        plan.changes
-          .filter((change) => change.where === "omp" && change.theirs)
-          .map((change) => nameOf(change)),
-      ),
-    );
-  }, [plan]);
 
   const setters: Setters = {
     browser: (setting, value) => {
@@ -210,6 +200,7 @@ export function SetupDialog({
   const reset = (): void => {
     setStep(0);
     setPicks({});
+    setTicks(new Map());
     setPhase("questions");
     setProblem(null);
     setMade([]);
@@ -223,7 +214,7 @@ export function SetupDialog({
     setBusy(true);
     setProblem(null);
     try {
-      const chosen = plan.changes.filter((change) => !skipped.has(nameOf(change)));
+      const chosen = plan.changes.filter((change) => isTicked(change, ticks));
       const record = await applyChanges(chosen, setters);
       setMade(record.changes);
       setPhase("done");
@@ -325,14 +316,9 @@ export function SetupDialog({
                       <label className="flex items-start gap-2.5">
                         <Checkbox
                           className="mt-0.5"
-                          checked={!skipped.has(name)}
+                          checked={isTicked(change, ticks)}
                           onCheckedChange={(on) =>
-                            setSkipped((now) => {
-                              const next = new Set(now);
-                              if (on === true) next.delete(name);
-                              else next.add(name);
-                              return next;
-                            })
+                            setTicks((now) => new Map(now).set(name, on === true))
                           }
                         />
                         <span className="text-sm text-t1">
