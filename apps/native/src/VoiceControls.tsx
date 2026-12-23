@@ -540,6 +540,56 @@ export function RecordingElsewhere({ client, owner }: { client: AppClient; owner
 }
 
 /**
+ * Above a chat's box: iOS or a crash ended the app in the middle of a recording. It is saved and sent by itself at the
+ * next start, and nothing said so: the person took the words for lost. ✓ puts its text in the box.
+ */
+export function RecoveredRecording({
+  client,
+  onText,
+}: {
+  client: AppClient;
+  onText: (text: string) => void;
+}) {
+  const voice = voiceFor(client);
+  const { recovered, phase } = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  const [writing, setWriting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (recovered.length === 0 || phase !== "idle") return null;
+  const take = () => {
+    setWriting(true);
+    setProblem(null);
+    voice
+      .recoveredText()
+      .then(onText, (failure: unknown) =>
+        setProblem(failure instanceof Error ? failure.message : String(failure)),
+      )
+      .finally(() => setWriting(false));
+  };
+  return (
+    <View style={styles.elsewhere}>
+      <Text style={styles.elsewhereWords} numberOfLines={2}>
+        {problem ?? "The app was closed while you recorded. What you said is saved."}
+      </Text>
+      <Key
+        label="Close: it stays in Recent recordings"
+        icon="xmark"
+        style={styles.elsewhereKey}
+        disabled={writing}
+        onPress={() => voice.dismissRecovered()}
+      />
+      <Key
+        label="Put its text in the message box"
+        icon="checkmark"
+        style={styles.elsewhereKey}
+        busy={writing}
+        disabled={writing}
+        onPress={take}
+      />
+    </View>
+  );
+}
+
+/**
  * The big voice display, in the keyboard's place under the box while it records: the level line drawn large, the
  * timer, what is going on, and every word heard so far, with Retry for a part that could not be written out.
  */

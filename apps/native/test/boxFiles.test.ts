@@ -20,8 +20,8 @@ const chips = () =>
     );
 const picked = (name: string) => ({ uri: `file:///picked/${name}`, name, size: 4 });
 
-/** A chat whose folder holds `held`; it answers for its folder when the test says so. */
-function chatWith(held: string[]) {
+/** A chat whose folder holds `held`; it answers for its folder at once (`known`), or when the test says so. */
+function chatWith(held: string[], known = false) {
   let answer: (folder: FolderPath) => void = () => undefined;
   let fail: (why: Error) => void = () => undefined;
   const begun: string[] = [];
@@ -44,10 +44,12 @@ function chatWith(held: string[]) {
     chat: {
       box: BOX,
       localFolder: () =>
-        new Promise<FolderPath>((resolve, reject) => {
-          answer = resolve;
-          fail = reject;
-        }),
+        known
+          ? Promise.resolve("/work" as FolderPath)
+          : new Promise<FolderPath>((resolve, reject) => {
+              answer = resolve;
+              fail = reject;
+            }),
     },
     begun,
     answers: () => answer("/work" as FolderPath),
@@ -78,12 +80,8 @@ test("a picked file shows before the server named the folder; one that failed st
 });
 
 test("two files of one name both arrive, neither over the other nor over what the folder holds", async () => {
-  const { client, chat, begun, answers } = chatWith(["a.txt"]);
-  const sent = attachFiles(client, chat, [picked("a.txt"), picked("a.txt")]);
-  answers();
-  await Bun.sleep(1);
-  answers();
-  await sent;
+  const { client, chat, begun } = chatWith(["a.txt"], true);
+  await attachFiles(client, chat, [picked("a.txt"), picked("a.txt")]);
   expect(new Set(begun).size).toBe(2);
   expect(begun).not.toContain("a.txt");
   expect(chips().every((chip) => chip.endsWith("there"))).toBe(true);

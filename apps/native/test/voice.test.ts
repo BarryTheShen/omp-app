@@ -154,6 +154,13 @@ function setup() {
       voice.start({ key: () => "chat", title: "Chat" }, (text, send) => onText.push([text, send])),
   };
 }
+async function until(done: () => boolean): Promise<void> {
+  for (let looks = 0; looks < 2_000 && !done(); looks++) await Bun.sleep(1);
+  expect(done()).toBe(true);
+}
+/** The first piece of the recording is on the phone, and its record says so. */
+const kept = (id: string) => () =>
+  (files.get(`documents/voice-recordings/${id}.recording.json`) ?? "").includes('"kept":1');
 function speak(voice: InstanceType<typeof NativeVoice>, seconds = 12): void {
   voice.take({ sampleRate: 16_000, data: new Float32Array(16_000 * seconds).fill(0.08) } as never);
 }
@@ -317,7 +324,7 @@ describe("NativeVoice lifecycle", () => {
       // Long enough for a piece to be cut.
       speak(voice, 40);
       const id = voice.getSnapshot().recordingId!;
-      await Bun.sleep(5);
+      await until(kept(id));
       // iOS ended the app here; the line is there at the next start.
       const next = setup();
       await next.voice.recover();
@@ -330,6 +337,19 @@ describe("NativeVoice lifecycle", () => {
     }
   });
 
+  test("the words of one the app was closed on can be put in the box, once, when they are written out", async () => {
+    const { voice, port, start } = setup();
+    port.away = true;
+    await start();
+    speak(voice, 40);
+    await until(kept(voice.getSnapshot().recordingId!));
+    const next = setup();
+    await next.voice.recover();
+    expect(next.voice.getSnapshot().recovered).toHaveLength(1);
+    expect(await next.voice.recoveredText()).toBe("piece 0");
+    expect(next.voice.getSnapshot().recovered).toEqual([]);
+  });
+
   test("what the line kept back goes once it is there again", async () => {
     const { voice, port, start } = setup();
     port.away = true;
@@ -340,7 +360,7 @@ describe("NativeVoice lifecycle", () => {
     expect(port.finishIds).toEqual([]);
     port.away = false;
     port.linkBack();
-    await Bun.sleep(5);
+    await until(() => port.finishIds.length > 0);
     expect(port.finishIds).toEqual([id]);
   });
 

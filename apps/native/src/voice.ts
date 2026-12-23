@@ -310,6 +310,33 @@ export class NativeVoice {
     await this.#client.port(SpeechToTextPort).discard({ recordingId: id });
     await voiceLocal.remove(id);
   }
+  /** The text of the recordings the app was closed on, once it is written out; they stay in Recent recordings. */
+  async recoveredText(): Promise<string> {
+    const { recovered } = this.#snapshot;
+    const deadline = Date.now() + WRITING_MS;
+    while (Date.now() < deadline) {
+      await this.#drain();
+      const listed = await this.#client
+        .port(SpeechToTextPort)
+        .list({})
+        .then(({ recordings }) => recordings.filter(({ id }) => recovered.includes(id)))
+        .catch(() => []);
+      const written = ({ pieceCount, pieces }: SpeechRecording): boolean =>
+        pieceCount !== undefined &&
+        pieces.length >= pieceCount &&
+        pieces.every(({ state }) => state === "done" || state === "failed");
+      if (listed.length === recovered.length && listed.every(written)) {
+        this.dismissRecovered();
+        return listed
+          .toSorted((a, b) => a.startedAt - b.startedAt)
+          .map(({ text }) => text)
+          .filter((text) => text !== "")
+          .join(" ");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error("Its text did not come back in time. It is in Recent recordings.");
+  }
   dismissRecovered(): void {
     this.#set({ recovered: [] });
   }

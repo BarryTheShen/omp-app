@@ -90,6 +90,7 @@ import {
   RecordingElsewhere,
   RecordingKeys,
   RecordingLine,
+  RecoveredRecording,
   useRecordingHere,
   VoicePanel,
 } from "./VoiceControls";
@@ -715,6 +716,7 @@ export const Composer = memo(function Composer({
       )}
       {pills}
       <RecordingElsewhere client={client} owner={voiceOwner} />
+      <RecoveredRecording client={client} onText={(words) => spoken(words, false)} />
       <QueueRows queue={queue} going={going} onEdit={takeBack} />
       {problem === null ? null : (
         <Text style={styles.problem}>
