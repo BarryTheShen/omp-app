@@ -19,6 +19,7 @@ import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-
 import { toWireEvent, type WireAgentEnd } from "@oh-my-pi/pi-coding-agent/session/loop-end-wire";
 import type { ChatEvent, DeltaMessageUpdate, EventOptions } from "@omp-app/contracts/chat-host";
 import { withSecretPlaceholders } from "../omp-host/user-text";
+import { lightEvent } from "./light-event";
 
 type MessageStart = Extract<AgentSessionEvent, { type: "message_start" }>;
 type ToolStart = Extract<AgentSessionEvent, { type: "tool_execution_start" }>;
@@ -26,8 +27,6 @@ type ToolUpdate = Extract<AgentSessionEvent, { type: "tool_execution_update" }>;
 
 /** A running tool's updates go out at most this often, the latest of them: omp sends one per chunk of output. */
 export const TOOL_UPDATE_EVERY_MS = 250;
-/** How much of a running tool's output an update carries: its end. The whole output comes with the tool's end. */
-export const TOOL_UPDATE_TEXT_CHARS = 16_000;
 
 /** The timer the stream paces tool updates with; tests give their own. */
 export interface StreamTimer {
@@ -41,45 +40,6 @@ export const REAL_TIMER: StreamTimer = {
   setTimeout: (handler, ms) => setTimeout(handler, ms),
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
-
-/**
- * A running tool's update as viewers get it: omp's update carries the whole output so far and, for bash, the script as it
- * ran (`details.trace`, 17 KB for one command), again with every chunk of output, so a long run sent megabytes for a few
- * kilobytes of output (894 KB in 10 s for 24 KB). The update keeps the output's last `TOOL_UPDATE_TEXT_CHARS` and leaves
- * the trace to the tool's end, which carries both whole.
- */
-function lightToolUpdate(event: ToolUpdate): ToolUpdate {
-  const partial = event.partialResult as
-    | { readonly content?: unknown; readonly details?: unknown }
-    | null
-    | undefined;
-  if (partial === null || typeof partial !== "object") return event;
-  let content = partial.content;
-  if (Array.isArray(content)) {
-    const texts = content.filter(
-      (part): part is { type: "text"; text: string } =>
-        typeof part === "object" &&
-        part !== null &&
-        part.type === "text" &&
-        typeof part.text === "string",
-    );
-    const length = texts.reduce((sum, part) => sum + part.text.length, 0);
-    if (length > TOOL_UPDATE_TEXT_CHARS) {
-      const all = texts.map((part) => part.text).join("");
-      content = [
-        ...content.filter((part) => !texts.includes(part)),
-        { type: "text", text: `…\n${all.slice(-TOOL_UPDATE_TEXT_CHARS)}` },
-      ];
-    }
-  }
-  let details = partial.details;
-  if (details !== null && typeof details === "object" && "trace" in details) {
-    const { trace: _trace, ...rest } = details as Record<string, unknown>;
-    details = rest;
-  }
-  if (content === partial.content && details === partial.details) return event;
-  return { ...event, partialResult: { ...partial, content, details } } as ToolUpdate;
-}
 
 export class SessionEventStream {
   readonly #emit: (event: ChatEvent) => void;
@@ -96,7 +56,9 @@ export class SessionEventStream {
   readonly #paced = new Map<string, { sentAt: number; waiting?: ToolUpdate; handle?: unknown }>();
 
   constructor(emit: (event: ChatEvent) => void, timer: StreamTimer = REAL_TIMER) {
-    this.#emit = emit;
+    // Cut here, not only by the server before it sends them on: a long run's end is megabytes, and the server reads each
+    // line whole while every other chat waits.
+    this.#emit = (event) => emit(lightEvent(event));
     this.#timer = timer;
   }
 
@@ -111,7 +73,7 @@ export class SessionEventStream {
     const due = paced.sentAt + TOOL_UPDATE_EVERY_MS - this.#timer.now();
     if (due <= 0 && paced.handle === undefined) {
       paced.sentAt = this.#timer.now();
-      this.#emit(lightToolUpdate(event));
+      this.#emit(event);
       return;
     }
     paced.waiting = event;
@@ -122,7 +84,7 @@ export class SessionEventStream {
         paced.waiting = undefined;
         if (waiting === undefined || this.#paced.get(id) !== paced) return;
         paced.sentAt = this.#timer.now();
-        this.#emit(lightToolUpdate(waiting));
+        this.#emit(waiting);
       },
       Math.max(0, due),
     );
@@ -137,7 +99,7 @@ export class SessionEventStream {
       if (id !== undefined && key !== id) continue;
       if (paced.handle !== undefined) this.#timer.clearTimeout(paced.handle);
       this.#paced.delete(key);
-      if (flush && paced.waiting !== undefined) this.#emit(lightToolUpdate(paced.waiting));
+      if (flush && paced.waiting !== undefined) this.#emit(paced.waiting);
     }
   }
 

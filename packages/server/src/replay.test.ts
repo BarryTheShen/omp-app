@@ -35,6 +35,36 @@ describe("EventReplayHub.moveStream", () => {
   });
 });
 
+describe("EventReplayHub.letGo", () => {
+  const stream = chatSessionEventStream(ThreadId.parse("thread-closed"));
+
+  test("a closed chat's events go; one opening it again gets what came since, and one that was away reads it again", () => {
+    const hub = new EventReplayHub(4);
+    for (let n = 1; n <= 9; n += 1) hub.publish(stream, { n });
+    expect("error" in hub.replay(stream, 0)).toBe(true);
+
+    hub.letGo(stream);
+    expect(hub.replay(stream, 0)).toEqual({ frames: [] });
+    expect(hub.publish(stream, { n: 10 }).seq).toBe(10);
+    const since = hub.replay(stream, 0);
+    expect("frames" in since && since.frames.map((frame) => frame.seq)).toEqual([10]);
+    expect("error" in hub.replay(stream, 7)).toBe(true);
+    // More since than is kept: read again, as before.
+    for (let n = 11; n <= 15; n += 1) hub.publish(stream, { n });
+    expect("error" in hub.replay(stream, 0)).toBe(true);
+  });
+
+  test("a chat still followed keeps them", () => {
+    const hub = new EventReplayHub();
+    hub.publish(stream, { n: 1 });
+    const stop = hub.subscribe(stream, () => undefined);
+    hub.letGo(stream);
+    const kept = hub.replay(stream, 0);
+    expect("frames" in kept && kept.frames).toHaveLength(1);
+    stop();
+  });
+});
+
 describe("a replay leaves out the pieces of what it carries whole", () => {
   const stream = chatSessionEventStream(ThreadId.parse("thread-pieces"));
   const frame = (seq: number, from?: number) => ({

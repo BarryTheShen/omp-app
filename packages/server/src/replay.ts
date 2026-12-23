@@ -45,6 +45,8 @@ interface Kept {
 interface StreamState {
   nextSeq: number;
   frames: Kept[];
+  /** The last event let go of as the stream's chat closed (`letGo`): what was before it is in the chat's file. */
+  closedAt?: number;
 }
 
 type Subscriber = (frame: ReplayEventFrame) => void;
@@ -108,7 +110,9 @@ export class EventReplayHub {
     const state = this.#streams.get(validStream) ?? { nextSeq: 0, frames: [] };
     if (afterSeq === undefined) return { frames: [] };
     const oldestSeq = state.frames[0]?.frame.seq ?? state.nextSeq + 1;
-    if (afterSeq > state.nextSeq || afterSeq < oldestSeq - 1) {
+    // From the start is from where the chat was last closed: its file has all before.
+    const from = afterSeq === 0 ? (state.closedAt ?? 0) : afterSeq;
+    if (from > state.nextSeq || from < oldestSeq - 1) {
       return {
         error: {
           code: "conflict",
@@ -117,7 +121,7 @@ export class EventReplayHub {
         },
       };
     }
-    const kept = state.frames.filter((kept) => kept.frame.seq > afterSeq);
+    const kept = state.frames.filter((kept) => kept.frame.seq > from);
     // From the start (a page opening the chat, which reads its file): the turns that ended a while ago stay out. A resume
     // keeps them: a page that was away when a turn ended still needs its end.
     return { frames: compact(kept, afterSeq === 0 ? lastSettledEnd(kept, this.#clock()) : -1) };
@@ -186,9 +190,20 @@ export class EventReplayHub {
     if (source === target || state === undefined) return;
     this.#streams.delete(source);
     this.#streams.set(target, {
-      nextSeq: state.nextSeq,
+      ...state,
       frames: state.frames.map((kept) => ({ ...kept, frame: { ...kept.frame, stream: target } })),
     });
+  }
+
+  /**
+   * Lets go of what a stream keeps, its numbering kept, as its chat closes: 256 events of every chat ever opened stayed in
+   * memory for as long as the server ran. One that is still followed keeps them.
+   */
+  letGo(stream: StreamKey): void {
+    const state = this.#streams.get(stream);
+    if (state === undefined || (this.#subscribers.get(stream)?.size ?? 0) > 0) return;
+    state.frames = [];
+    state.closedAt = state.nextSeq;
   }
 
   #notifyActivity(stream: StreamKey, active: boolean): void {

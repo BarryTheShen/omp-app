@@ -232,6 +232,25 @@ describe("Workbench threads", () => {
     ).toEqual([false, "second", "third"]);
   });
 
+  test("take a post that did not get to the disk whole out again, and never give an entry's id twice", async () => {
+    const root = await folder();
+    const store = await open(root);
+    const thread = await store.open(
+      { title: "Full disk", kind: "task", text: "first", owner: null },
+      YOU,
+    );
+    await store.post(thread.id, { type: "message", text: "second" }, YOU);
+    const path = join(store.folder, `${thread.id}.jsonl`);
+    const whole = await readFile(path, "utf8");
+    // A kind of entry a newer server wrote: this one skips it, and leaves its number alone.
+    await appendFile(path, `${JSON.stringify({ id: "e3", at: 5, by: YOU, type: "from-later" })}\n`);
+    const reopened = await open(root);
+    const { entry } = await reopened.post(thread.id, { type: "message", text: "fourth" }, YOU);
+    expect(entry.id).toBe("e4");
+    expect(reopened.read(thread.id)?.entries.map((each) => each.id)).toEqual(["e1", "e2", "e4"]);
+    expect((await readFile(path, "utf8")).startsWith(whole)).toBe(true);
+  });
+
   test("skip a line they cannot read and a file that does not start with its opening", async () => {
     const root = await folder();
     const store = await open(root);

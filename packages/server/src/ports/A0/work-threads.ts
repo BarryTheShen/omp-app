@@ -5,7 +5,6 @@ import {
   RECENT_CLOSED_MS,
   type StreamKey,
   streamKey,
-  type TaskTarget,
   type ThreadId,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
@@ -28,6 +27,7 @@ import type { PortHandlerContext, PortRegistration } from "../../registry/ports"
 import { stillNeeds } from "../../threads/agent";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 import { REMEMBERED_SENDS } from "./chat-session";
+import type { NoticeExtras } from "./tasks";
 
 /** Where a thread's notices come from in a chat. */
 export const THREAD_NOTICE_SOURCE = "thread";
@@ -35,13 +35,15 @@ export const THREAD_NOTICE_SOURCE = "thread";
 export interface WorkThreadsContext {
   readonly store: WorkThreadStore;
   /**
-   * Puts a notice into a chat: at once, also while a turn runs, else once the chat is free; a `new` target starts a
-   * chat for it. Answers the chat it went to, when known.
+   * Hands a notice to a chat (`TaskQueue.tell`): kept on disk once this returns, and told at once, also while a turn runs,
+   * else once the chat can take it. `onFailed` hears when it never can.
    */
-  readonly deliver: (
-    target: TaskTarget,
+  readonly tell: (threadId: ThreadId, text: string, extras: NoticeExtras) => Promise<void>;
+  /** Starts a chat in a folder with a notice; answers its id, null when it starts later. */
+  readonly start: (
+    folder: FolderPath,
     text: string,
-    images?: readonly ChatHostImage[],
+    images: readonly ChatHostImage[],
   ) => Promise<ThreadId | null>;
   /** Publishes an event into the replay hub. */
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
@@ -334,24 +336,26 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   };
   /** The chat a thread's notices go to: its owner, else the main chat; null when neither is there. */
   const chatOf = (summary: WorkThreadSummary): ThreadId | null => summary.owner ?? store.mainChat();
-  const deliverTo = async (
-    threadId: ThreadId,
+  /** Tells a thread's chat; a chat that can never be told (it is gone) is said in the thread, for the person to hand it on. */
+  const tellChat = async (
+    summary: WorkThreadSummary,
     text: string,
     images: readonly ChatHostImage[] = [],
   ): Promise<void> => {
-    try {
-      await context.deliver(
-        { kind: "chat", threadId },
-        withAppNotice(THREAD_NOTICE_SOURCE, text),
-        images,
-      );
-    } catch (error) {
-      throw new AppFailure({
-        code: "unavailable",
-        message: `Kept in the thread, but it could not reach its chat: ${error instanceof Error ? error.message : String(error)}`,
-        retryable: false,
-      });
-    }
+    const chat = chatOf(summary);
+    if (chat === null) return;
+    await context.tell(chat, withAppNotice(THREAD_NOTICE_SOURCE, text), {
+      images,
+      onFailed: (problem) =>
+        void store
+          .post(summary.id, { type: "update", text: `Its chat was not told: ${problem}` }, APP)
+          .catch(() => undefined),
+    });
+  };
+  /** The call a page's post is kept under (`WorkThreadStore.taken`): the same one sent again posts nothing. */
+  const callOf = (args: unknown): string | undefined => {
+    const sendId = (args as { sendId?: string }).sendId;
+    return sendId === undefined ? undefined : `send:${sendId}`;
   };
   /** A message's images as its chat gets them: inline with the notice, and where their files are kept. */
   const sentImages = (
@@ -366,7 +370,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       mimeType: upload.mimeType,
     })),
   });
-  /** Sends an ask's answers that are ready and not sent yet: marks them sent, then hands them to the chat. */
+  /** Sends an ask's answers that are ready and not sent yet: hands them to the chat, then marks them sent. */
   const sendReady = async (summary: WorkThreadSummary, ask: string): Promise<WorkThreadSummary> => {
     const state = store.askOf(summary.id, ask);
     if (state === null) throw new WorkThreadRefused(`there is no ask ${ask}`);
@@ -374,15 +378,10 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       (question) => state.answers.has(question.id) && !state.sent.has(question.id),
     );
     if (ready.length === 0) throw new WorkThreadRefused("no answer waits to be sent");
-    const { summary: after } = await store.post(
-      summary.id,
-      { type: "sent", ask, questionIds: ready.map((question) => question.id) },
-      PERSON,
-    );
-    const text = answersNotice(after, ready, state.answers);
-    const chat = chatOf(after);
-    if (text !== null && chat !== null) await deliverTo(chat, text);
-    return after;
+    const text = answersNotice(summary, ready, state.answers);
+    if (text !== null) await tellChat(summary, text);
+    const sent = { type: "sent", ask, questionIds: ready.map((question) => question.id) } as const;
+    return (await store.post(summary.id, sent, PERSON)).summary;
   };
 
   // A chat's name and folder are read from its session file, which for a long chat is large and keeps changing: what was
@@ -547,12 +546,14 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     },
     readOpen: (args: unknown) => {
       const { owner, have = {} } = args as { owner: ThreadId; have?: Record<string, number> };
+      // What the client holds and is no open thread of this chat any more goes too: it takes a thread left out for one
+      // that did not change, and opened one closed meanwhile as open, without its last posts.
       const wanted = store
         .list()
         .filter(
           (summary) =>
-            summary.owner === owner &&
-            summary.state !== "closed" &&
+            ((summary.owner === owner && summary.state !== "closed") ||
+              Object.hasOwn(have, summary.id)) &&
             have[summary.id] !== summary.entries,
         );
       const threads: { summary: WorkThreadSummary; entries: WorkThreadEntry[] }[] = [];
@@ -589,27 +590,32 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
             to.kind === "chat" ? to.threadId : to.kind === "main" ? store.mainChat() : null;
           if (to.kind === "main" && owner === null)
             throw new WorkThreadRefused("No main chat is set: pick a chat, or start a new one.");
+          const call = callOf(args);
           const summary = await store.open(
             // Said either way, so only a thread from before the flag is told apart by its title (`titledFromMessage`).
             { title, kind, text, owner, fromMessage: fromMessage === true },
             PERSON,
             images,
+            call,
           );
+          if (call !== undefined && store.taken(call)?.told === true) return summary;
           const first = store.read(summary.id)?.entries[0];
           const sent = sentImages(
             summary.id,
             first?.type === "created" ? first.images : undefined,
             images,
           );
-          const notice = withAppNotice(
-            THREAD_NOTICE_SOURCE,
-            openedNotice(summary, kind, text, sent.paths),
-          );
-          const target: TaskTarget =
-            owner === null ? (to as TaskTarget) : { kind: "chat", threadId: owner };
+          const words = openedNotice(summary, kind, text, sent.paths);
+          if (to.kind !== "new" || summary.owner !== null) {
+            await tellChat(summary, words, sent.inline);
+            if (call !== undefined) await store.told(call);
+            return summary;
+          }
           let took: ThreadId | null;
           try {
-            took = await context.deliver(target, notice, sent.inline);
+            const notice = withAppNotice(THREAD_NOTICE_SOURCE, words);
+            took = await context.start(to.folder, notice, sent.inline);
+            if (call !== undefined) await store.told(call);
           } catch (error) {
             throw new AppFailure({
               code: "unavailable",
@@ -617,10 +623,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
               retryable: false,
             });
           }
-          if (owner === null && took !== null) {
-            return (await store.post(summary.id, { type: "owner", owner: took }, APP)).summary;
-          }
-          return summary;
+          if (took === null) return summary;
+          return (await store.post(summary.id, { type: "owner", owner: took }, APP)).summary;
         }),
       ),
     message: (args: unknown): Promise<WorkThreadSummary> =>
@@ -634,23 +638,26 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           if (text === "" && images.length === 0)
             throw new WorkThreadRefused("Write something or add an image.");
           const before = found(id);
+          const call = callOf(args);
+          const known = call === undefined ? null : store.taken(call);
+          if (known?.told === true) return before;
           // Writing in a closed thread reopens it: a reply is never left where neither of you looks.
-          if (before.state === "closed")
+          if (before.state === "closed" && known === null)
             await store.post(before.id, { type: "state", state: "open" }, PERSON);
           const { summary, entry } = await store.post(
             before.id,
             { type: "message", text },
             PERSON,
             images,
+            call,
           );
           const sent = sentImages(
             summary.id,
             entry.type === "message" ? entry.images : undefined,
             images,
           );
-          const chat = chatOf(summary);
-          if (chat !== null)
-            await deliverTo(chat, messageNotice(summary, text, sent.paths), sent.inline);
+          await tellChat(summary, messageNotice(summary, text, sent.paths), sent.inline);
+          if (call !== undefined) await store.told(call);
           return summary;
         }),
       ),
@@ -673,18 +680,19 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           questionId: string;
           answer: WorkThreadAnswer;
         };
+        const before = found(id);
         // The same answer again (its page lost the link before it heard that it was taken) is no second one.
-        const given = store.askOf(found(id).id, ask)?.answers.get(questionId);
-        if (given !== undefined && JSON.stringify(given) === JSON.stringify(answer))
-          return found(id);
-        const { summary } = await store.post(
-          found(id).id,
-          { type: "answer", ask, questionId, answer },
-          PERSON,
-        );
+        const given = store.askOf(before.id, ask)?.answers.get(questionId);
+        const summary =
+          given !== undefined && JSON.stringify(given) === JSON.stringify(answer)
+            ? before
+            : (await store.post(before.id, { type: "answer", ask, questionId, answer }, PERSON))
+                .summary;
+        // All answered and not sent yet, also when a server stopped between the two: they go now.
         const state = store.askOf(summary.id, ask);
         const complete =
-          state?.questions.every((question) => state.answers.has(question.id)) === true;
+          state?.questions.every((question) => state.answers.has(question.id)) === true &&
+          state.questions.some((question) => !state.sent.has(question.id));
         return complete ? sendReady(summary, ask) : summary;
       }),
     sendAnswers: (args: unknown): Promise<WorkThreadSummary> =>
@@ -699,8 +707,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (before.state === state) return before;
         const { summary } = await store.post(before.id, { type: "state", state }, PERSON);
         // Its chat hears of it, so it stops work on a thread the person closed and takes up one they reopened.
-        const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, stateNotice(summary));
+        await tellChat(summary, stateNotice(summary));
         return summary;
       }),
     setKind: (args: unknown): Promise<WorkThreadSummary> =>
@@ -710,8 +717,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (before.kind === kind) return before;
         const { summary } = await store.post(before.id, { type: "kind", kind }, PERSON);
         // Its chat hears of it, so it keeps the person's choice rather than sorting the thread again.
-        const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, kindNotice(summary));
+        await tellChat(summary, kindNotice(summary));
         return summary;
       }),
     setTitle: (args: unknown): Promise<WorkThreadSummary> =>
@@ -721,8 +727,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (before.title === title && before.named === "person") return before;
         const { summary } = await store.post(before.id, { type: "title", title }, PERSON);
         // Its chat hears of it, so it keeps the person's name rather than naming the thread again.
-        const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, titleNotice(summary));
+        await tellChat(summary, titleNotice(summary));
         return summary;
       }),
     setTags: (args: unknown): Promise<WorkThreadSummary> =>
@@ -743,8 +748,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const before = found(id);
         if (before.owner === owner) return before;
         const { summary } = await store.post(before.id, { type: "owner", owner }, PERSON);
-        const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, handedNotice(summary));
+        await tellChat(summary, handedNotice(summary));
         return summary;
       }),
     seen: (args: unknown): Promise<WorkThreadSummary> =>

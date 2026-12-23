@@ -139,19 +139,24 @@ export interface A0PortContext {
   readonly usagePace?: () => UsagePaceResult;
   /**
    * Answers a chat's `shared_todos` call (`app.todos`, D7) from the to-do list, the chat named by its id and folder;
-   * absent: the tool says the app keeps no list.
+   * absent: the tool says the app keeps no list. `id` names the call, as for `threads`.
    */
   readonly todos?: {
     readonly agentCall: (
       chat: Omit<CallingChat, "title">,
       call: unknown,
+      id: string,
     ) => Promise<import("@omp-app/contracts/chat-host").ToolCallAnswer>;
   };
-  /** Answers a chat's Workbench call (`app.threads`, `thread_*`) from the threads; absent: the tools say so. */
+  /**
+   * Answers a chat's Workbench call (`app.threads`, `thread_*`) from the threads; absent: the tools say so. `id` names the
+   * call, the same when the chat's host asks it again of the next server.
+   */
   readonly threads?: {
     readonly agentCall: (
       chat: Omit<CallingChat, "title">,
       call: unknown,
+      id: string,
     ) => Promise<import("@omp-app/contracts/chat-host").ToolCallAnswer>;
   };
 }

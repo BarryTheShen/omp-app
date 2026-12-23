@@ -7,6 +7,7 @@ import {
   splitAppNotice,
   type TaskTarget,
   ThreadId,
+  WorkThreadId,
   type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
@@ -33,13 +34,18 @@ interface Sent {
 
 async function setup(
   options: {
-    failDelivery?: boolean;
+    /** The chat is gone: the notice is kept, and never taken. */
+    gone?: boolean;
+    /** Handing a notice over fails, as when the server stops just then. */
+    stops?: boolean;
     titleOf?: (threadId: ThreadId) => Promise<string | null>;
     now?: () => number;
+    /** The folder of a server before this one. */
+    root?: string;
   } = {},
 ) {
   await Bun.write(join(DATA, ".keep"), "");
-  const root = await mkdtemp(join(DATA, "threads-port-"));
+  const root = options.root ?? (await mkdtemp(join(DATA, "threads-port-")));
   roots.push(root);
   let id = 0;
   const store = await WorkThreadStore.open(root, {
@@ -49,17 +55,24 @@ async function setup(
     },
   });
   const sent: Sent[] = [];
+  const told = (target: TaskTarget, text: string, images: readonly unknown[]): void => {
+    const notice = splitAppNotice(text);
+    sent.push({ target, source: notice?.source, text: notice?.text ?? text, images });
+  };
   const events: unknown[] = [];
   const runtime = createWorkThreadsRuntime({
     store,
     publish: (_stream, payload) => events.push(payload),
     ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
     ...(options.now === undefined ? {} : { now: options.now }),
-    deliver: async (target, text, images = []) => {
-      if (options.failDelivery === true) throw new Error("the chat could not be opened");
-      const notice = splitAppNotice(text);
-      sent.push({ target, source: notice?.source, text: notice?.text ?? text, images });
-      return target.kind === "chat" ? target.threadId : NEW;
+    tell: async (threadId, text, { images = [], onFailed }) => {
+      if (options.stops === true) throw new Error("the server stops");
+      if (options.gone === true) return onFailed?.("Thread chat-owner was not found");
+      told({ kind: "chat", threadId }, text, images);
+    },
+    start: async (folder, text, images) => {
+      told({ kind: "new", folder }, text, images);
+      return NEW;
     },
   });
   const handlers = runtime.registration.handlers as Record<
@@ -70,7 +83,7 @@ async function setup(
     Promise.resolve().then(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
-  return { store, sent, events, call, hook: runtime.hook, refreshed: runtime.refreshed };
+  return { root, store, sent, events, call, hook: runtime.hook, refreshed: runtime.refreshed };
 }
 
 describe("a page's start list (closed: recent)", () => {
@@ -288,6 +301,27 @@ describe("a chat's open threads read ahead (readOpen)", () => {
     );
     expect(read.threads.map((thread) => [thread.summary.title, thread.entries.length])).toEqual([
       ["Grown", 2],
+    ]);
+  });
+
+  test("sends a thread the page holds that closed, or went to another chat, since: it would open it as it was", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const open = (title: string) =>
+      store.open({ title, kind: "task", text: "x", owner: CHAT }, person);
+    const [closed, known, unheld] = [
+      await open("Closed"),
+      await open("Known"),
+      await open("Unheld"),
+    ];
+    for (const { id } of [closed, known, unheld])
+      await store.post(id, { type: "state", state: "closed" }, person);
+    const read = await call<{ threads: { summary: { title: string; state: string } }[] }>(
+      "readOpen",
+      { owner: CHAT, have: { [closed.id]: 1, [known.id]: 2 } },
+    );
+    expect(read.threads.map(({ summary }) => [summary.title, summary.state])).toEqual([
+      ["Closed", "closed"],
     ]);
   });
 
@@ -769,16 +803,95 @@ describe("Workbench's port", () => {
       `Thread ${thread.id} "Relay" (feature, open) is now this chat's.`,
     );
 
-    const broken = await setup({ failDelivery: true });
+    const broken = await setup({ gone: true });
     const kept = await broken.store.open(
       { title: "Kept", kind: "task", text: "x", owner: CHAT },
       { kind: "person" },
     );
-    const caught = await failure(broken.call("message", { id: kept.id, text: "still here" }));
-    expect(caught.appError.code).toBe("unavailable");
-    expect(caught.message).toContain("Kept in the thread");
-    expect(broken.store.read(kept.id)?.summary.last?.text).toBe("still here");
+    // A chat that is gone: the message stays, and the thread says that nobody was told.
+    await broken.call("message", { id: kept.id, text: "still here" });
+    await broken.store.settled();
+    const words = broken.store.read(kept.id)?.entries.slice(1) as { type: string; text: string }[];
+    expect(words.map((entry) => entry.text)).toEqual([
+      "still here",
+      "Its chat was not told: Thread chat-owner was not found",
+    ]);
     expect((await failure(call("read", { id: "nothread9" }))).appError.code).toBe("not_found");
+  });
+
+  test("a post sent again to the server after an update stands once, and its chat is told once", async () => {
+    const first = await setup();
+    const opening = {
+      title: "Relay",
+      kind: "task",
+      text: "x",
+      to: { kind: "chat", threadId: CHAT },
+    };
+    const { id } = await first.call<{ id: string }>("open", { ...opening, sendId: "send-open-1" });
+    const message = { id, text: "once", sendId: "send-message-1" };
+    await first.call("message", message);
+    expect(first.sent).toHaveLength(2);
+
+    // The answers were lost with that server; the page sends both again to the next one.
+    const next = await setup({ root: first.root });
+    expect(await next.call("open", { ...opening, sendId: "send-open-1" })).toMatchObject({ id });
+    await next.call("message", message);
+    expect(next.sent).toEqual([]);
+    expect(next.store.list()).toHaveLength(1);
+    expect(next.store.read(WorkThreadId.parse(id))?.entries).toHaveLength(2);
+    // The same words written once more are another message.
+    await next.call("message", { ...message, sendId: "send-message-2" });
+    expect(next.sent).toHaveLength(1);
+  });
+
+  test("a server that stopped between a post and its notice is made up for when the page sends it again", async () => {
+    const stopping = await setup({ stops: true });
+    const thread = await stopping.store.open(
+      { title: "Relay", kind: "task", text: "x", owner: CHAT },
+      { kind: "person" },
+    );
+    const message = { id: thread.id, text: "told late", sendId: "send-message-1" };
+    await expect(stopping.call("message", message)).rejects.toThrow("the server stops");
+
+    const next = await setup({ root: stopping.root });
+    await next.call("message", message);
+    await next.call("message", message);
+    expect(next.sent.map((notice) => notice.text)).toHaveLength(1);
+    expect(next.sent[0]?.text).toContain("told late");
+    expect(next.store.read(thread.id)?.entries).toHaveLength(2);
+  });
+
+  test("answers count as sent once they are handed over: a server that stops before leaves them to be sent again", async () => {
+    const stopping = await setup({ stops: true });
+    const thread = await stopping.store.open(
+      { title: "Relay", kind: "task", text: "x", owner: CHAT },
+      { kind: "person" },
+    );
+    const { entry } = await stopping.store.post(
+      thread.id,
+      {
+        type: "question",
+        questions: [{ id: "q", question: "Go?", options: [{ label: "Yes" }], multi: false }],
+      },
+      { kind: "chat", threadId: CHAT, title: null },
+    );
+    const answer = {
+      id: thread.id,
+      ask: entry.id,
+      questionId: "q",
+      answer: { picked: ["Yes"], skipped: false },
+    };
+    await expect(stopping.call("answer", answer)).rejects.toThrow("the server stops");
+    expect(stopping.store.askOf(thread.id, entry.id)?.sent.size).toBe(0);
+
+    const next = await setup({ root: stopping.root });
+    await next.call("answer", answer);
+    expect(next.sent).toHaveLength(1);
+    expect(next.sent[0]?.text).toContain("Yes");
+    expect(next.store.askOf(thread.id, entry.id)?.sent.size).toBe(1);
+    // Once more: it was taken.
+    await next.call("answer", answer);
+    expect(next.sent).toHaveLength(1);
   });
 
   test("a reply in a closed thread reopens it; closing and reopening by hand tell its chat once", async () => {
