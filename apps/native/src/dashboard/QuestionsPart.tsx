@@ -60,7 +60,7 @@ export function QuestionsPart({
                 {name}
                 {where === null ? "" : <Text style={kit.note}>{`  in ${where}`}</Text>}
               </Heading>
-              <LinkPlace folder={chat.folder} onOpenFile={onOpenFile}>
+              <LinkPlace client={client} folder={chat.folder} onOpenFile={onOpenFile}>
                 {chat.requests.filter(isOmpQuestion).map((request) => (
                   <QuestionCard
                     key={request.id}

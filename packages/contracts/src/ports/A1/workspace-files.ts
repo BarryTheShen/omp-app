@@ -102,6 +102,25 @@ export const WorkspaceStatResult = z.strictObject({
 });
 export type WorkspaceStatResult = z.infer<typeof WorkspaceStatResult>;
 
+export const WorkspaceFileOpenArgs = z.strictObject({
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  /** A longer file comes as its stat alone, to be read by its parts. */
+  most: z.int().min(1).max(MAX_FILE_CHUNK_BYTES),
+});
+export type WorkspaceFileOpenArgs = z.infer<typeof WorkspaceFileOpenArgs>;
+
+export const WorkspaceFileOpenResult = z.strictObject({
+  stat: WorkspaceStatResult,
+  /**
+   * What the file holds: `text` when it is valid UTF-8 (every byte of it, a byte order mark too), else `bytes`; neither
+   * for a longer file, nor for one over 64 KB that no viewer shows.
+   */
+  text: z.string().optional(),
+  bytes: FileChunkBytes.optional(),
+});
+export type WorkspaceFileOpenResult = z.infer<typeof WorkspaceFileOpenResult>;
+
 export const WorkspaceFileReadArgs = z.strictObject({
   folder: FolderPath,
   path: WorkspaceRelativePath,
@@ -182,6 +201,11 @@ export const WorkspaceFilesPort = definePort({
   methods: {
     list: { args: WorkspaceListArgs, result: WorkspaceListResult, capability: CAPABILITY },
     stat: { args: PathArgs, result: WorkspaceStatResult, capability: CAPABILITY },
+    /**
+     * A file's stat with what it holds, when it is at most `most` bytes (`host.file-open`): opening a file took a round
+     * trip for each of the two, and base64 made a text's answer half as long again.
+     */
+    open: { args: WorkspaceFileOpenArgs, result: WorkspaceFileOpenResult, capability: CAPABILITY },
     read: { args: WorkspaceFileReadArgs, result: WorkspaceFileReadResult, capability: CAPABILITY },
     downloadLink: { args: PathArgs, result: WorkspaceDownloadLink, capability: CAPABILITY },
     beginWrite: {

@@ -18,6 +18,7 @@ import {
   keepOpenedThread,
   keepThreadRead,
   keptThreadRead,
+  readThread,
   useRealThreadId,
   useWithOnTheWay,
 } from "../../ui/src/panels/workbench/threads";
@@ -72,13 +73,10 @@ export function useThread(
   const reread = useCallback(async () => {
     // On its way itself: the server knows nothing of it yet.
     if (isStandIn(id)) return;
-    const read = await client
-      .port(WorkThreadsPort)
-      .read({ id })
-      .catch((error: unknown) => {
-        setProblem(error instanceof Error ? error.message : String(error));
-        throw error;
-      });
+    const read = await readThread(client, id).catch((error: unknown) => {
+      setProblem(error instanceof Error ? error.message : String(error));
+      throw error;
+    });
     keepThreadRead(client, id, read);
     setProblem(null);
     setSummary(read.summary);

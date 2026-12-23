@@ -13,7 +13,7 @@ import type { ChatController } from "../../chat/controller";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
 import { follow } from "../../follow";
 import { checkedBy, lastSeen } from "../../lastSeen";
-import { whenLinkQuiet } from "../../linkQuiet";
+import { whenLinkQuiet, whenNoneWaits } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
 import { useWaiting } from "../../questions/waiting";
 import { slowLink } from "../../slowLink";
@@ -732,6 +732,31 @@ export function keepOpenedThread(client: AppClient, id: WorkThreadId): void {
 /** Each connection's preloaded chats, with what follows their changes. */
 const PRELOADED = new WeakMap<AppClient, Map<ThreadId, Promise<void>>>();
 
+/** About what one piece of the threads read ahead brings, before compression: half a second of a slow line. */
+const AHEAD_PIECE = 16 * 1024;
+
+/**
+ * How many of a thread's entries are here as the server has them, for it to send only those after them: none of one
+ * opened here, whose first entry is this page's own making until the thread is read once.
+ */
+const entriesHeld = ({ summary, entries }: ThreadRead): number =>
+  entries[0]?.at === summary.createdAt ? entries.length : 0;
+
+/** A thread as the server has it now: only the entries this page does not hold yet come over the link. */
+export async function readThread(client: AppClient, id: WorkThreadId): Promise<ThreadRead> {
+  const kept = client.hasCapability("host.thread-tails") ? keptThreadRead(client, id) : null;
+  const have = kept === null ? 0 : entriesHeld(kept);
+  const {
+    summary,
+    entries,
+    from = 0,
+  } = await client.port(WorkThreadsPort).read({ id, ...(have === 0 ? {} : { have }) });
+  return {
+    summary,
+    entries: from === 0 ? entries : [...(kept?.entries.slice(0, from) ?? []), ...entries],
+  };
+}
+
 /** The kept reads of one chat's open threads, as the device keeps them. */
 function ownedReads(client: AppClient, owner: ThreadId): ThreadRead[] {
   return [...keptReads(client).values()].filter(
@@ -745,7 +770,8 @@ function ownedReads(client: AppClient, owner: ThreadId): ThreadRead[] {
  * what the device kept from earlier is shown at once and sent as `have`, so the server sends only threads that changed
  * (the busiest chat's 20 open threads: 134 KB compressed, ~6 s on a link from China). Then every change to them is
  * applied in place, the new entry with it. Once per chat and connection; a lost link reads again when it comes back.
- * An older server without `readOpen`: nothing is read ahead.
+ * Each piece is small and waits until nothing else is asked for (`whenNoneWaits`). An older server without `readOpen`:
+ * nothing is read ahead.
  */
 export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<void> {
   let chats = PRELOADED.get(client);
@@ -782,14 +808,24 @@ export function preloadOpenThreads(client: AppClient, owner: ThreadId): Promise<
   const reading = (async () => {
     await loadKeptThreads(client, owner);
     const have: Record<string, number> = Object.fromEntries(
-      ownedReads(client, owner).map((read) => [read.summary.id, read.entries.length]),
+      ownedReads(client, owner).map((read) => [read.summary.id, entriesHeld(read)]),
     );
-    // In pieces, each asked for once the last came: the chat's own requests go between them.
+    // In pieces, each asked for once the last came: the chat's own requests go between them. A thread longer than one
+    // piece is kept once all of it is here.
+    const tails = client.hasCapability("host.thread-tails");
+    const begun = new Map<WorkThreadId, readonly WorkThreadEntry[]>();
     for (let more = true; more; ) {
-      const piece = await client.port(WorkThreadsPort).readOpen({ owner, have });
-      for (const read of piece.threads) {
-        keepThreadRead(client, read.summary.id, read);
-        have[read.summary.id] = read.entries.length;
+      await whenNoneWaits(client);
+      const piece = await client
+        .port(WorkThreadsPort)
+        .readOpen({ owner, have, ...(tails ? { tails, piece: AHEAD_PIECE } : {}) });
+      for (const { summary, entries: rest, from = 0 } of piece.threads) {
+        const { id } = summary;
+        const held = begun.get(id) ?? keptThreadRead(client, id)?.entries ?? [];
+        const entries = from === 0 ? rest : [...held.slice(0, from), ...rest];
+        begun.set(id, entries);
+        if (entries.length >= summary.entries) keepThreadRead(client, id, { summary, entries });
+        have[id] = entries.length;
       }
       more = piece.more === true && piece.threads.length > 0;
     }
@@ -907,24 +943,21 @@ export function useWorkThread(client: AppClient, id: WorkThreadId): ThreadRead |
     let timed = false;
     const started = performance.now();
     const load = (): void => {
-      client
-        .port(WorkThreadsPort)
-        .read({ id })
-        .then(
-          (thread) => {
-            show(thread);
-            if (timed) return;
-            timed = true;
-            const readMs = Math.round(performance.now() - started);
-            requestAnimationFrame(() =>
-              trace.done({ read_ms: readMs, cached, entries: thread.entries.length }),
-            );
-          },
-          (failure: unknown) => {
-            // Gone from the server. Any other failure says nothing about what is shown.
-            if (failure instanceof AppFailure && failure.appError.code === "not_found") show(null);
-          },
-        );
+      readThread(client, id).then(
+        (thread) => {
+          show(thread);
+          if (timed) return;
+          timed = true;
+          const readMs = Math.round(performance.now() - started);
+          requestAnimationFrame(() =>
+            trace.done({ read_ms: readMs, cached, entries: thread.entries.length }),
+          );
+        },
+        (failure: unknown) => {
+          // Gone from the server. Any other failure says nothing about what is shown.
+          if (failure instanceof AppFailure && failure.appError.code === "not_found") show(null);
+        },
+      );
     };
     // A thread read ahead and kept current opens as it is: no read over the link.
     if (shown !== null && freshThreadRead(client, id)) {

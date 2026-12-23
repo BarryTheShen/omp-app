@@ -147,7 +147,11 @@ export function ThreadScreen({
   };
 
   return (
-    <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
+    <LinkPlace
+      client={client}
+      folder={chatId === null || owner === chatId ? folder : null}
+      onOpenFile={onOpenFile}
+    >
       <ThreadLinks onOpenThread={openLinkedThread}>
         <KnownThreadsContext.Provider value={knownThreads}>
           <Animated.View style={[styles.screen, room.screenStyle]}>

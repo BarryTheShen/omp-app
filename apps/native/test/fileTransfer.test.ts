@@ -7,6 +7,7 @@ import {
   MAX_FILE_CHUNK_BYTES,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
+import type { OpenedFile } from "../../ui/src/panels/files/openedFiles";
 import { files, phone } from "./fakeFiles";
 import { shared } from "./fakeReactNative";
 
@@ -130,7 +131,9 @@ function download(size: number, answers: string[]) {
   const data = Uint8Array.from({ length: size }, (_, at) => (at * 7) % 251);
   const asked: string[] = [];
   let links = 0;
+  const stat = { kind: "file", size, modifiedMs: 1, hash: null, mediaType: "application/zip" };
   const port = {
+    open: async () => ({ stat }),
     downloadLink: async () => ({ path: `/download/${++links}`, name: "big.zip", size }),
   };
   phone.download = async (url, headers) => {
@@ -143,7 +146,7 @@ function download(size: number, answers: string[]) {
   const progress: number[] = [];
   const cancel = new AbortController();
   const done = downloadToShare(
-    { port: () => port } as unknown as AppClient,
+    { port: () => port, hasCapability: () => true } as unknown as AppClient,
     "http://server",
     "/work" as FolderPath,
     "big.zip" as WorkspaceRelativePath,
@@ -183,4 +186,29 @@ test("a refusal stands at once, and Cancel ends the wait for the line", async ()
   await Bun.sleep(1);
   cancelled.cancel.abort();
   await expect(cancelled.done).rejects.toThrow("lost");
+});
+
+test("a small file comes over the connection there is, and one that is on the phone needs none", async () => {
+  shared.length = 0;
+  const stat = { kind: "file", size: 6, modifiedMs: 1, hash: null, mediaType: "text/plain" };
+  let opens = 0;
+  const port = { open: async () => ({ stat, text: `line ${++opens}` }) };
+  const client = { port: () => port, hasCapability: () => true } as unknown as AppClient;
+  const sizes: number[] = [];
+  const share = (whole: OpenedFile | null) =>
+    downloadToShare(
+      client,
+      "http://server",
+      "/work" as FolderPath,
+      "notes/a.conf" as WorkspaceRelativePath,
+      () => undefined,
+      new AbortController().signal,
+      whole,
+      (size) => sizes.push(size),
+    );
+  await share(null);
+  expect(files.get("caches/a.conf")).toBe("line 1");
+  await share({ stat, text: "shown" } as OpenedFile);
+  expect(files.get("caches/a.conf")).toBe("shown");
+  expect([opens, sizes, shared.length]).toEqual([1, [6, 6], 2]);
 });

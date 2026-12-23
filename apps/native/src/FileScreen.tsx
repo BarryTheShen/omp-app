@@ -33,6 +33,7 @@ import {
   View,
 } from "react-native";
 import { baseName, childPath, conflictCopyName, parentOf } from "../../ui/src/panels/files/names";
+import { isWhole, type OpenedFile, openedFiles } from "../../ui/src/panels/files/openedFiles";
 import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/panels/files/viewer";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
@@ -127,32 +128,37 @@ export function FileScreen({
     );
   }, []);
   const load = useCallback(
-    async (all = false): Promise<void> => {
-      const files = client.port(WorkspaceFilesPort);
-      try {
-        const stat = await files.stat({ folder, path });
+    async (all = false, first = false): Promise<void> => {
+      const opened = openedFiles(client);
+      const show = async (file: OpenedFile): Promise<void> => {
+        const { stat } = file;
         if (stat.kind !== "file") {
           setShown({ kind: "failed", message: `${path} is not a file.` });
           return;
         }
         let choice = viewerFor(stat.mediaType, stat.size);
-        let read: string | null = null;
+        let read: string | null = file.text ?? null;
         let image: string | null = null;
         let partial = false;
         if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
-          const file = await readFile(
-            client,
-            folder,
-            path,
-            choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
-          );
-          partial = file.read < file.size;
-          read = decodeText(file.pieces, partial);
+          if (!isWhole(file)) {
+            const parts = await readFile(
+              client,
+              folder,
+              path,
+              choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
+            );
+            partial = parts.read < parts.size;
+            read = decodeText(parts.pieces, partial);
+          }
           if (read === null)
             choice = { kind: "other", editable: false, partial: false, sniff: false };
-        } else if (choice.kind === "image") {
-          const { pieces } = await readFile(client, folder, path);
-          image = `data:${stat.mediaType};base64,${pieces.join("")}`;
+        } else {
+          read = null;
+          if (choice.kind === "image") {
+            const bytes = file.bytes ?? (await readFile(client, folder, path)).pieces.join("");
+            image = `data:${stat.mediaType};base64,${bytes}`;
+          }
         }
         const kept = read !== null && choice.editable ? await keptEdit(folder, path) : null;
         setShown({ kind: "open", stat, choice, text: read, image, partial });
@@ -161,11 +167,28 @@ export function FileScreen({
           setBase(stat.hash);
           setChangedOnDisk(false);
         } else takeUp(kept, stat.hash);
+      };
+      // As the phone last had it, until its folder says whether it still is that.
+      const before = first ? opened.kept(folder, path) : null;
+      try {
+        if (before !== null) {
+          await show(before);
+          if (await opened.current(folder, path, before)) return;
+          if (now.current.dirty) {
+            setChangedOnDisk(true);
+            return;
+          }
+        }
+        await show(await opened.open(folder, path));
       } catch (failure) {
-        const kept =
-          failure instanceof AppFailure && failure.appError.code === "not_found"
-            ? await keptEdit(folder, path)
-            : null;
+        const missing = failure instanceof AppFailure && failure.appError.code === "not_found";
+        // What is shown stays: the line went before its folder could say whether it changed, or it is gone from there.
+        if (before !== null) {
+          if (missing) setDeleted(true);
+          else setStatus("Shown as it was: could not check whether it changed.");
+          return;
+        }
+        const kept = missing ? await keptEdit(folder, path) : null;
         if (kept !== null) {
           // The file is gone, what was changed in it is not: saving puts it back.
           setShown({
@@ -182,10 +205,9 @@ export function FileScreen({
         }
         setShown({
           kind: "failed",
-          message:
-            failure instanceof AppFailure && failure.appError.code === "not_found"
-              ? `${path} is not in ${folder}.`
-              : `Could not open it: ${failureText(failure)}`,
+          message: missing
+            ? `${path} is not in ${folder}.`
+            : `Could not open it: ${failureText(failure)}`,
         });
       }
     },
@@ -193,7 +215,7 @@ export function FileScreen({
   );
 
   useEffect(() => {
-    void load();
+    void load(false, true);
   }, [load]);
 
   // What is changed is on the phone a moment later, and at once as the app leaves the front, until it is saved.
@@ -285,6 +307,7 @@ export function FileScreen({
         conflict(mine);
         return;
       }
+      openedFiles(client).drop(folder, path);
       setBase(written.hash);
       setDeleted(false);
       setChangedOnDisk(false);
@@ -370,7 +393,8 @@ export function FileScreen({
 
   function share(): void {
     if (shown.kind !== "open") return;
-    void download.start(path, name, setStatus);
+    const whole = changedOnDisk ? null : openedFiles(client).kept(folder, path);
+    void download.start(path, name, setStatus, whole);
   }
 
   if (shown.kind === "loading")
@@ -456,7 +480,7 @@ export function FileScreen({
           textAlignVertical="top"
         />
       ) : choice.kind === "markdown" && rendered && text !== null ? (
-        <LinkPlace folder={folder} from={parentOf(path)} onOpenFile={onOpenFile}>
+        <LinkPlace client={client} folder={folder} from={parentOf(path)} onOpenFile={onOpenFile}>
           <ScrollView
             automaticallyAdjustsScrollIndicatorInsets={false}
             contentContainerStyle={styles.page}

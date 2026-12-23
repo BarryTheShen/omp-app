@@ -14,6 +14,7 @@ import {
   loadKeptThreads,
   nested,
   preloadOpenThreads,
+  readThread,
   setThreadKeep,
   sharedListOf,
   sinceText,
@@ -379,6 +380,8 @@ describe("a chat's open threads read ahead", () => {
     summary: summary({ id, owner: "chat-a" as never, entries: entries.length }),
     entries: entries.map(entry),
   });
+  /** A link with nothing on its way, to a server that knows none of the newer ways. */
+  const freeLink = { callsWaiting: 0, quietMs: () => 0, hasCapability: (_key: string) => false };
 
   test("a change's entry is appended to the thread shown; a gap is read again", () => {
     const shown = read("t", ["e1"]) as never;
@@ -437,6 +440,7 @@ describe("a chat's open threads read ahead", () => {
     const asked: unknown[] = [];
     let changed: (payload: unknown) => void = () => undefined;
     const client = {
+      ...freeLink,
       port: () => ({
         readOpen: (args: unknown) => {
           asked.push(structuredClone(args));
@@ -484,6 +488,66 @@ describe("a chat's open threads read ahead", () => {
     });
     expect(freshThreadRead(client, "kept" as never)).toBe(false);
     expect(saved.length).toBeGreaterThan(0);
+    setThreadKeep(null);
+  });
+
+  test("only the entries it does not hold come, in small pieces; a thread is whole before it is kept", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const six = ["e1", "e2", "e3", "e4", "e5", "e6"];
+    const client = {
+      ...freeLink,
+      hasCapability: (key: string) => key === "host.thread-tails",
+      port: () => ({
+        readOpen: (args: { have: Record<string, number> }) => {
+          asked.push(structuredClone(args));
+          const from = args.have.long ?? 0;
+          const { summary } = read("long", six);
+          const entries = six.slice(from, from + 2).map((id) => entry(id));
+          if (from + 2 < six.length)
+            expect(keptThreadRead(client, "long" as never)?.entries).toHaveLength(2);
+          return Promise.resolve({
+            threads: [{ summary, entries, from }],
+            ...(from + 2 < six.length ? { more: true } : {}),
+          });
+        },
+        read: (args: Record<string, unknown>) => {
+          asked.push(args);
+          return Promise.resolve({ ...read("long", six), entries: [entry("e6")], from: 5 });
+        },
+      }),
+      subscribe: () => new Promise(() => undefined),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    setThreadKeep({
+      load: async () => [read("long", ["e1", "e2"])] as never,
+      save: () => undefined,
+    });
+    await preloadOpenThreads(client, "chat-a" as never);
+    expect(asked.map(({ have, tails }) => [have, tails])).toEqual([
+      [{ long: 2 }, true],
+      [{ long: 4 }, true],
+    ]);
+    const kept = keptThreadRead(client, "long" as never);
+    expect(kept?.entries.map(({ id }) => id)).toEqual(six);
+
+    keepThreadRead(
+      client,
+      "long" as never,
+      { ...read("long", six), entries: kept?.entries.slice(0, 5) ?? [] } as never,
+    );
+    expect((await readThread(client, "long" as never)).entries.map(({ id }) => id)).toEqual(six);
+    expect(asked.at(-1)).toEqual({ id: "long", have: 5 });
+    // One opened here holds this page's own first entry until it is read whole once.
+    keepThreadRead(
+      client,
+      "long" as never,
+      {
+        ...read("long", ["e1"]),
+        entries: [{ ...entry("e1"), at: 77 }],
+      } as never,
+    );
+    await readThread(client, "long" as never);
+    expect(asked.at(-1)).toEqual({ id: "long" });
     setThreadKeep(null);
   });
 });

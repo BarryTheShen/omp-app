@@ -1390,11 +1390,7 @@ export class ChatController {
   /** Saves a file of the chat's folder (one a sent message names) to this device; its row shows how it goes. */
   async downloadAttachment(name: string): Promise<void> {
     const folder = await this.localFolder();
-    await downloads.start(
-      this.client.port(WorkspaceFilesPort),
-      folder,
-      WorkspaceRelativePath.parse(name),
-    );
+    await downloads.start(this.client, folder, WorkspaceRelativePath.parse(name));
   }
 
   /**

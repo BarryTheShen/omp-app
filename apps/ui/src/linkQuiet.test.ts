@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { whenLinkQuiet } from "./linkQuiet";
+import { whenLinkQuiet, whenNoneWaits } from "./linkQuiet";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -31,4 +31,20 @@ test("work for later starts once the link is quiet with every answer in, and aft
   expect(late).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1_500);
   expect(late).toHaveBeenCalledTimes(1);
+});
+
+test("what loads ahead goes as soon as no call waits, however much else comes, and not for ever behind one that hangs", async () => {
+  const link = { callsWaiting: 1, quietMs: () => 0 };
+  const went = vi.fn();
+  void whenNoneWaits(link).then(went);
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(went).not.toHaveBeenCalled();
+  link.callsWaiting = 0;
+  await vi.advanceTimersByTimeAsync(100);
+  expect(went).toHaveBeenCalledTimes(1);
+
+  link.callsWaiting = 1;
+  void whenNoneWaits(link).then(went);
+  await vi.advanceTimersByTimeAsync(10_100);
+  expect(went).toHaveBeenCalledTimes(2);
 });

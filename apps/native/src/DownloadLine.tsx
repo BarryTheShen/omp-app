@@ -2,6 +2,8 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import type { OpenedFile } from "../../ui/src/panels/files/openedFiles";
+import { waitOnShow } from "../../ui/src/perf/waits";
 import { sizeText } from "./attachments";
 import { serverOrigin } from "./connection";
 import { downloadToShare, failureText } from "./fileTransfer";
@@ -16,7 +18,8 @@ export interface Downloading {
 
 /**
  * Share of a file of the chat's folder (`downloadToShare`): what is downloading now, a start, and Cancel. One at a
- * time per screen; a new one stops the one before. `said` gets how it ended: null when the share sheet opened.
+ * time per screen; a new one stops the one before. `said` gets how it ended: null when the share sheet opened. `whole`:
+ * the file as the phone has it already. How long it took is told as a wait, with the file's size.
  */
 export function useDownloadToShare(client: AppClient, folder: FolderPath) {
   const [downloading, setDownloading] = useState<Downloading | null>(null);
@@ -25,11 +28,13 @@ export function useDownloadToShare(client: AppClient, folder: FolderPath) {
     path: WorkspaceRelativePath,
     name: string,
     said: (text: string | null) => void,
+    whole: OpenedFile | null = null,
   ): Promise<void> => {
     running.current?.abort();
     const controller = new AbortController();
     running.current = controller;
-    setDownloading({ name, got: 0, size: 0 });
+    const wait = waitOnShow(client, "files: a download", "files");
+    if (whole === null) setDownloading({ name, got: 0, size: 0 });
     try {
       await downloadToShare(
         client,
@@ -38,6 +43,8 @@ export function useDownloadToShare(client: AppClient, folder: FolderPath) {
         path,
         (got, size) => setDownloading({ name, got, size }),
         controller.signal,
+        whole,
+        wait.shown,
       );
       said(controller.signal.aborted ? `Download of ${name} cancelled` : null);
     } catch (failure) {
@@ -47,6 +54,7 @@ export function useDownloadToShare(client: AppClient, folder: FolderPath) {
           : `Could not download ${name}: ${failureText(failure)}`,
       );
     } finally {
+      wait.left();
       if (running.current === controller) {
         running.current = null;
         setDownloading(null);

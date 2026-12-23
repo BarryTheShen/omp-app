@@ -1,6 +1,14 @@
-import type { FolderPath, WorkspaceDownloadLink, WorkspaceRelativePath } from "@omp-app/contracts";
+import type { AppClient } from "@omp-app/client";
+import {
+  type FolderPath,
+  type WorkspaceDownloadLink,
+  WorkspaceFilesPort,
+  type WorkspaceRelativePath,
+} from "@omp-app/contracts";
 import { type Bridge, desktopBridge } from "../desktop/bridge";
-import type { FilesClient } from "../panels/files/transfer";
+import { bytesOf, openedFiles } from "../panels/files/openedFiles";
+import { downloadBytes } from "../panels/files/transfer";
+import { waitOnShow } from "../perf/waits";
 
 /**
  * Every download a page starts (a file of the Files panel, the file viewer, a file a message names), shown while it runs
@@ -8,7 +16,11 @@ import type { FilesClient } from "../panels/files/transfer";
  * downloads it its own way:
  * - the desktop app saves it in Downloads itself (`download_start`, `apps/desktop/src-tauri/src/file_downloads.rs`):
  *   progress, Cancel, then "Saved to …" with Show in folder;
- * - a browser downloads it with its own downloads list, which shows its progress and where it went.
+ * - a browser downloads it with its own downloads list, which shows its progress and where it went. A small file, or one
+ *   that is shown already, it saves from this page (`save`): a link's request opens a connection of its own, four round
+ *   trips for a file of a few KB.
+ * How long each took is told as a wait with the file's size (`files: a download`; `… (to the browser)` ends where the
+ * browser's own list goes on).
  */
 export type DownloadState = "running" | "browser" | "saved" | "failed" | "cancelled";
 
@@ -37,6 +49,8 @@ export interface DownloadRun {
 export interface DownloadPlatform {
   /** The server's address a link's path is on. */
   base(): Promise<string>;
+  /** Saves bytes that are here already. */
+  save?(bytes: Uint8Array, name: string): void;
   run(url: string, link: WorkspaceDownloadLink, progress: (got: number) => void): DownloadRun;
 }
 
@@ -64,17 +78,32 @@ export class Downloads {
 
   readonly snapshot = (): readonly DownloadRow[] => this.#rows;
 
-  /** Downloads `path` of `folder`; never rejects: how it went shows in its row. */
-  async start(files: FilesClient, folder: FolderPath, path: WorkspaceRelativePath): Promise<void> {
+  /** Downloads `path` of `folder`, or saves `whole`, its bytes; never rejects: how it went shows in its row. */
+  async start(
+    client: AppClient,
+    folder: FolderPath,
+    path: WorkspaceRelativePath,
+    whole: Uint8Array | null = null,
+  ): Promise<void> {
     const id = this.#next++;
     const name = path.split("/").at(-1) ?? path;
     this.#put({ id, name, size: 0, got: 0, state: "running", detail: null });
+    const wait = waitOnShow(client, "files: a download", "files");
     try {
       const platform = this.#platform();
-      const [link, base] = await Promise.all([
-        files.downloadLink({ folder, path }),
-        platform.base(),
-      ]);
+      const linked = () => client.port(WorkspaceFilesPort).downloadLink({ folder, path });
+      if (platform.save !== undefined) {
+        const small = whole ?? bytesOf(await openedFiles(client).open(folder, path));
+        if (this.#row(id)?.state === "cancelled") return;
+        if (small !== null) {
+          platform.save(small, name);
+          wait.shown(small.length);
+          this.#update(id, { size: small.length, got: small.length, state: "browser" });
+          this.#later(id, BROWSER_MS);
+          return;
+        }
+      }
+      const [link, base] = await Promise.all([linked(), platform.base()]);
       if (this.#row(id)?.state === "cancelled") return;
       this.#update(id, { name: link.name, size: link.size });
       const run = platform.run(new URL(link.path, base).href, link, (got) =>
@@ -82,12 +111,14 @@ export class Downloads {
       );
       this.#runs.set(id, run);
       const end = await run.done;
+      wait.shown(link.size);
       this.#update(id, { state: end.state, detail: end.detail, got: link.size });
       this.#later(id, end.state === "browser" ? BROWSER_MS : ENDED_MS);
     } catch (failure) {
       if (this.#row(id)?.state === "cancelled") return;
       this.#update(id, { state: "failed", detail: reasonOf(failure) });
     } finally {
+      wait.left();
       // A row that ended keeps its run only for Show in folder.
       if (this.#row(id)?.state !== "saved") this.#runs.delete(id);
     }
@@ -140,6 +171,7 @@ function reasonOf(failure: unknown): string {
 export function browserPlatform(): DownloadPlatform {
   return {
     base: async () => window.location.origin,
+    save: (bytes, name) => downloadBytes(bytes, name, "application/octet-stream"),
     run(url, link) {
       const anchor = document.createElement("a");
       anchor.href = url;

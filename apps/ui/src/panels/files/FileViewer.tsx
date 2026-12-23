@@ -1,7 +1,9 @@
+import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
   type FileHash,
   type FolderPath,
+  WorkspaceFilesPort,
   type WorkspaceRelativePath,
   type WorkspaceStatResult,
 } from "@omp-app/contracts";
@@ -29,12 +31,14 @@ import {
 import { downloads } from "../../downloads/store";
 import { LinkPlace } from "../../links/LinkEngine";
 import { loadable } from "../../loadable";
+import { useWaitProbe } from "../../perf/waits";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { previewDocument } from "./htmlPreview";
 import { baseName } from "./names";
+import { bytesOf, type OpenedFile, openedFiles } from "./openedFiles";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
-import { type FilesClient, readFileBytes, readFileRange, sizeText } from "./transfer";
+import { readFileBytes, readFileRange, sizeText } from "./transfer";
 import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./viewer";
 
 /**
@@ -81,7 +85,7 @@ type Shown =
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export interface FileViewerProps {
-  readonly files: FilesClient;
+  readonly client: AppClient;
   readonly folder: FolderPath;
   readonly path: WorkspaceRelativePath;
   readonly change: DiskChange | null;
@@ -106,7 +110,7 @@ export interface FileViewerProps {
  * edited one; unsaved edits are kept and come back.
  */
 export function FileViewer({
-  files,
+  client,
   folder,
   path,
   change,
@@ -119,7 +123,9 @@ export function FileViewer({
 }: FileViewerProps): ReactNode {
   const name = baseName(path);
   const unsavedKey = `${folder}\0${path}`;
+  const files = useMemo(() => client.port(WorkspaceFilesPort), [client]);
   const [shown, setShown] = useState<Shown>({ state: "loading" });
+  useWaitProbe(client, "files: a file", shown.state === "loading", "files");
   /** The text in the editor, and the text and hash on disk it was opened from or last saved as. */
   const [mine, setMine] = useState("");
   const [baseText, setBaseText] = useState("");
@@ -141,24 +147,30 @@ export function FileViewer({
   /** Why PDF.js could not draw this PDF; the viewer offers Open and Download instead. */
   const [pdfFailure, setPdfFailure] = useState<string | null>(null);
   const dirty = shown.state === "ready" && mine !== baseText;
+  const keep = useRef({ dirty, mine, baseHash });
+  keep.current = { dirty, mine, baseHash };
 
+  /** Shows the file: `first`, as this connection last had it, until its folder says whether it still is that. */
   const load = useCallback(
-    async (all = false) => {
-      try {
-        const stat = await files.stat({ folder, path });
+    async (all = false, first = false) => {
+      const opened = openedFiles(client);
+      const show = async (stat: WorkspaceStatResult, whole: Uint8Array | null): Promise<void> => {
         let choice = chooseViewer(stat.mediaType, stat.size);
-        // A PDF is read as PDF.js asks for its parts (`pdfSource`), not whole first: a large one showed nothing until
-        // every byte had come over the link.
-        if (choice.kind === "other" || choice.kind === "pdf") {
+        // A longer PDF is read as PDF.js asks for its parts (`pdfSource`), not whole first: a large one showed nothing
+        // until every byte had come over the link.
+        if (choice.kind === "other" || (choice.kind === "pdf" && whole === null)) {
           setShown({ state: "ready", stat, choice, bytes: new Uint8Array(), complete: false });
           return;
         }
-        const read = await readFileBytes(
-          files,
-          folder,
-          path,
-          choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
-        );
+        const read =
+          whole !== null
+            ? { bytes: whole, size: whole.length }
+            : await readFileBytes(
+                files,
+                folder,
+                path,
+                choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
+              );
         const complete = read.bytes.length >= read.size;
         if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
           const text = decodeText(read.bytes);
@@ -175,17 +187,37 @@ export function FileViewer({
           }
         }
         setShown({ state: "ready", stat, choice, bytes: read.bytes, complete });
+      };
+      const before: OpenedFile | null = first ? opened.kept(folder, path) : null;
+      try {
+        if (before !== null) {
+          await show(before.stat, bytesOf(before));
+          // Changed since, it shows as it is now, unless something was typed meanwhile: that is told as a change is.
+          if (await opened.current(folder, path, before)) return;
+          if (keep.current.dirty) {
+            setBanner("changed");
+            return;
+          }
+        }
+        const file = await opened.open(folder, path);
+        await show(file.stat, bytesOf(file));
       } catch (error) {
         // A link to a file that is not there (a path from the wrong folder) names both, not the server's "docs is not
         // there" for the first missing folder on the way.
         const missing = error instanceof AppFailure && error.appError.code === "not_found";
+        // What is shown stays: the line went before its folder could say whether it still is that, or it is gone from there.
+        if (before !== null) {
+          if (missing) setBanner("deleted");
+          else setStatus("Shown as it was: could not check whether it changed");
+          return;
+        }
         setShown({
           state: "failed",
           message: missing ? `${path} is not in ${folder}.` : errorText(error),
         });
       }
     },
-    [files, folder, path, unsavedKey],
+    [client, files, folder, path, unsavedKey],
   );
 
   useEffect(() => {
@@ -193,14 +225,12 @@ export function FileViewer({
     setEditing(false);
     setBanner(null);
     setStatus(null);
-    void load();
+    void load(false, true);
   }, [load]);
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   // Unsaved edits are kept every 2 seconds, and forgotten once saved or dropped.
-  const keep = useRef({ dirty, mine, baseHash });
-  keep.current = { dirty, mine, baseHash };
   useEffect(() => {
     const timer = setInterval(() => {
       const now = keep.current;
@@ -259,10 +289,14 @@ export function FileViewer({
 
   const pdfSource = useMemo((): PdfSource | null => {
     if (shown.state !== "ready" || shown.choice.kind !== "pdf") return null;
-    const version = { size: shown.stat.size, modifiedMs: shown.stat.modifiedMs };
+    const { bytes, complete, stat } = shown;
+    const version = { size: stat.size, modifiedMs: stat.modifiedMs };
     return {
-      size: shown.stat.size,
-      read: (begin, end) => readFileRange(files, folder, path, begin, end, version),
+      size: stat.size,
+      read: async (begin, end) =>
+        complete
+          ? bytes.slice(begin, end)
+          : readFileRange(files, folder, path, begin, end, version),
     };
   }, [shown, files, folder, path]);
 
@@ -282,6 +316,15 @@ export function FileViewer({
   }, [pdfFailure, shown, files, folder, path]);
 
   const forget = () => void del(unsavedKey, unsavedStore);
+  /** The file on disk holds `text` now. */
+  const nowOnDisk = (text: string, hash: FileHash | null): void => {
+    openedFiles(client).drop(folder, path);
+    setBaseText(text);
+    setBaseHash(hash);
+    setShown((was) =>
+      was.state === "ready" ? { ...was, bytes: new TextEncoder().encode(text) } : was,
+    );
+  };
 
   const save = async (recreate = false): Promise<void> => {
     if (busy) return;
@@ -302,8 +345,7 @@ export function FileViewer({
         setConflict({ stage: "ask" });
         return;
       }
-      setBaseText(mine);
-      setBaseHash(result.hash);
+      nowOnDisk(mine, result.hash);
       setBanner(null);
       setStatus("Saved");
       forget();
@@ -327,14 +369,12 @@ export function FileViewer({
       setBanner(null);
       forget();
       if (outcome.kind === "overwritten") {
-        setBaseText(mine);
-        setBaseHash(outcome.hash);
+        nowOnDisk(mine, outcome.hash);
         setStatus("Saved over the version on disk");
         return;
       }
       setMine(outcome.diskText);
-      setBaseText(outcome.diskText);
-      setBaseHash(outcome.diskHash);
+      nowOnDisk(outcome.diskText, outcome.diskHash);
       if (outcome.kind === "copied") {
         setStatus(`Saved yours as ${baseName(outcome.copy)}`);
         onCopySaved?.(outcome.copy);
@@ -357,8 +397,7 @@ export function FileViewer({
         return;
       }
       setMine(merged);
-      setBaseText(merged);
-      setBaseHash(result.hash);
+      nowOnDisk(merged, result.hash);
       setConflict(null);
       setBanner(null);
       setStatus("Saved");
@@ -370,7 +409,12 @@ export function FileViewer({
     }
   };
 
-  const download = (): Promise<void> => downloads.start(files, folder, path);
+  /** Saves the file as it is shown, without what is typed and not saved; one shown in part comes from its folder. */
+  const download = (): Promise<void> => {
+    const whole =
+      shown.state === "ready" && shown.complete && banner !== "changed" ? shown.bytes : null;
+    return downloads.start(client, folder, path, whole);
+  };
 
   const ready = shown.state === "ready" ? shown : null;
   const kind = ready?.choice.kind;

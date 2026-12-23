@@ -507,8 +507,16 @@ export const WorkThreadsPort = definePort({
       result: WorkThreadList,
     },
     read: {
-      args: z.strictObject(ById),
-      result: z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
+      args: z.strictObject({
+        ...ById,
+        /** How many of its entries the page holds (`host.thread-tails`): only those after them come, `from` that many. */
+        have: z.int().min(0).optional(),
+      }),
+      result: z.strictObject({
+        summary: WorkThreadSummary,
+        entries: z.array(WorkThreadEntry),
+        from: z.int().min(0).optional(),
+      }),
     },
     /** The widget's and watch's view of every chat's Workbench (`WorkThreadGlance`). */
     glance: { args: z.strictObject({}), result: WorkThreadGlance },
@@ -517,16 +525,25 @@ export const WorkThreadsPort = definePort({
      * current from `changed`). `have`: the entry count of each thread the page kept already; a thread with that count is
      * left out (its entries did not change; the list carries its summary). Answered in pieces, newest first (about
      * 48 KB, at least one thread): `more` says some are left, asked for with the ones received added to `have`, so the
-     * chat's own requests are not held behind one big answer on a slow link.
+     * chat's own requests are not held behind one big answer on a slow link. With `tails` (`host.thread-tails`) a
+     * thread brings only the entries after the ones in `have`, `from` that many, and one too long for a piece of `piece`
+     * bytes goes on in the next: one new entry in a long thread brought all of it, and a tapped file waited 4 s behind
+     * that (the owner, from China, Dec 24).
      */
     readOpen: {
       args: z.strictObject({
         owner: ThreadId,
         have: z.record(WorkThreadId, z.int().min(0)).optional(),
+        tails: z.boolean().optional(),
+        piece: z.int().min(1_024).max(1_048_576).optional(),
       }),
       result: z.strictObject({
         threads: z.array(
-          z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
+          z.strictObject({
+            summary: WorkThreadSummary,
+            entries: z.array(WorkThreadEntry),
+            from: z.int().min(0).optional(),
+          }),
         ),
         more: z.boolean().optional(),
       }),

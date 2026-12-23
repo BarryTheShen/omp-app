@@ -64,6 +64,10 @@ const APP: WorkThreadAuthor = { kind: "app" };
  */
 const READ_OPEN_PIECE = 48 * 1024;
 
+/** How many of a thread's entries a page holds that says it holds `have`: a thread only grows, unless it was put back. */
+const heldOf = (entries: readonly WorkThreadEntry[], have: number): number =>
+  have <= entries.length ? have : 0;
+
 /** How long a chat's name, read for the list, serves before it is read again (in the background, the old one serving). */
 export const CHAT_TITLE_KEPT_MS = 60_000;
 
@@ -526,8 +530,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return listing;
     },
     read: (args: unknown, call?: Pick<PortHandlerContext, "client">) => {
-      const summary = found((args as { id: string }).id);
+      const { id, have } = args as { id: string; have?: number };
+      const summary = found(id);
       const entries = store.read(summary.id)?.entries ?? [];
+      if (have !== undefined) {
+        const from = heldOf(entries, have);
+        return { summary, entries: entries.slice(from), from };
+      }
       return {
         summary,
         entries: call?.client === GLANCE_CLIENT ? glanceEntries(entries) : [...entries],
@@ -545,7 +554,17 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return { list, reads };
     },
     readOpen: (args: unknown) => {
-      const { owner, have = {} } = args as { owner: ThreadId; have?: Record<string, number> };
+      const {
+        owner,
+        have = {},
+        tails = false,
+        piece = READ_OPEN_PIECE,
+      } = args as {
+        owner: ThreadId;
+        have?: Record<string, number>;
+        tails?: boolean;
+        piece?: number;
+      };
       // What the client holds and is no open thread of this chat any more goes too: it takes a thread left out for one
       // that did not change, and opened one closed meanwhile as open, without its last posts.
       const wanted = store
@@ -556,17 +575,30 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
               Object.hasOwn(have, summary.id)) &&
             have[summary.id] !== summary.entries,
         );
-      const threads: { summary: WorkThreadSummary; entries: WorkThreadEntry[] }[] = [];
+      const threads: { summary: WorkThreadSummary; entries: WorkThreadEntry[]; from?: number }[] =
+        [];
       let size = 0;
+      let cut = false;
       for (const summary of wanted) {
-        if (threads.length > 0 && size >= READ_OPEN_PIECE) break;
+        if (threads.length > 0 && size >= piece) break;
         const read = store.read(summary.id);
         if (read === null) continue;
-        const thread = { summary: read.summary, entries: [...read.entries] };
-        size += JSON.stringify(thread).length;
-        threads.push(thread);
+        const from = tails ? heldOf(read.entries, have[summary.id] ?? 0) : 0;
+        const entries: WorkThreadEntry[] = [];
+        size += JSON.stringify(read.summary).length;
+        for (const entry of read.entries.slice(from)) {
+          // At least one goes with each answer, however long it is.
+          if (tails && size >= piece && (entries.length > 0 || threads.length > 0)) {
+            cut = true;
+            break;
+          }
+          entries.push(entry);
+          size += JSON.stringify(entry).length;
+        }
+        if (cut && entries.length === 0) break;
+        threads.push({ summary: read.summary, entries, ...(tails ? { from } : {}) });
       }
-      return threads.length < wanted.length ? { threads, more: true } : { threads };
+      return cut || threads.length < wanted.length ? { threads, more: true } : { threads };
     },
     open: (args: unknown): Promise<WorkThreadSummary> =>
       once("open", args, () =>

@@ -7,6 +7,8 @@ import {
   MAX_LIST_ENTRIES,
   type WorkspaceEntry,
   type WorkspaceEntryKind,
+  type WorkspaceFileOpenArgs,
+  type WorkspaceFileOpenResult,
   type WorkspaceFileReadArgs,
   type WorkspaceFileReadResult,
   type WorkspaceListArgs,
@@ -147,6 +149,56 @@ export async function statPath(args: {
   };
 }
 
+/** `length` bytes from `offset`; fewer when the file ends before. */
+async function bytesAt(handle: FileHandle, offset: number, length: number): Promise<Buffer> {
+  const buffer = Buffer.alloc(Math.max(0, length));
+  let read = 0;
+  while (read < buffer.length) {
+    const { bytesRead } = await handle.read(buffer, read, buffer.length - read, offset + read);
+    if (bytesRead === 0) break;
+    read += bytesRead;
+  }
+  return buffer.subarray(0, read);
+}
+
+/** The text these bytes are, a byte order mark kept; undefined when they are no UTF-8. */
+function textOf(bytes: Buffer): string | undefined {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Binary files a viewer shows; any other opens as its name and size alone, so a longer one of them comes as its stat. */
+const SHOWN_BINARY = /^(image|audio|video)\/|^application\/pdf$/;
+const SMALL_BINARY = 64 * 1024;
+
+/** A path's stat, with what the file holds when it is at most `most` bytes: one version of it, hash and content alike. */
+export async function openSmall(args: WorkspaceFileOpenArgs): Promise<WorkspaceFileOpenResult> {
+  const root = await folderRoot(args.folder);
+  const at = await followInside(root, args.path);
+  if (!at.info.isFile() || at.info.size > args.most) return { stat: await statPath(args) };
+  const { handle, info } = await openFile(at.real, args.path);
+  try {
+    const bytes = await bytesAt(handle, 0, info.size);
+    // Grown or cut since: its own watch tells the page, which reads it again.
+    const stat: WorkspaceStatResult = {
+      kind: "file",
+      size: bytes.length,
+      modifiedMs: info.mtimeMs,
+      hash: createHash("sha256").update(bytes).digest("hex"),
+      mediaType: mediaTypeOf(basename(args.path)),
+    };
+    const text = textOf(bytes);
+    if (text !== undefined) return { stat, text };
+    if (bytes.length > SMALL_BINARY && !SHOWN_BINARY.test(stat.mediaType)) return { stat };
+    return { stat, bytes: bytes.toString("base64") };
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Up to `length` bytes from `offset`, with the file's size and time as it was read. */
 export async function readChunk(args: WorkspaceFileReadArgs): Promise<WorkspaceFileReadResult> {
   const root = await folderRoot(args.folder);
@@ -154,19 +206,12 @@ export async function readChunk(args: WorkspaceFileReadArgs): Promise<WorkspaceF
   if (!at.info.isFile()) throw invalidFailure(`${args.path} is not a file.`);
   const { handle, info } = await openFile(at.real, args.path);
   try {
-    const length = Math.max(0, Math.min(args.length, info.size - args.offset));
-    const buffer = Buffer.alloc(length);
-    let read = 0;
-    while (read < length) {
-      const { bytesRead } = await handle.read(buffer, read, length - read, args.offset + read);
-      if (bytesRead === 0) break;
-      read += bytesRead;
-    }
-    return {
-      bytes: buffer.subarray(0, read).toString("base64"),
-      size: info.size,
-      modifiedMs: info.mtimeMs,
-    };
+    const bytes = await bytesAt(
+      handle,
+      args.offset,
+      Math.min(args.length, info.size - args.offset),
+    );
+    return { bytes: bytes.toString("base64"), size: info.size, modifiedMs: info.mtimeMs };
   } finally {
     await handle.close();
   }

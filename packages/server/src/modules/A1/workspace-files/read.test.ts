@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { MAX_FILE_CHUNK_BYTES } from "@omp-app/contracts";
-import { listEntries, readChunk, statPath } from "./read";
+import { listEntries, openSmall, readChunk, statPath } from "./read";
 
 let scratch: string;
 let folder: FolderPath;
@@ -92,6 +92,34 @@ describe("the Files panel's reading (#2782)", () => {
     expect(whole).toBe(createHash("sha256").update(bytes).digest("hex"));
     const stat = await statPath({ folder, path: path("blob.bin") });
     expect(stat).toMatchObject({ kind: "file", size: bytes.length, hash: whole });
+  });
+
+  test("a small file opens in one answer: text as text with every byte of it, the rest as base64, a longer one as its stat", async () => {
+    const marked = "\ufeffeins\nzwei ä\n";
+    await writeFile(join(folder, "docs", "marked.md"), marked);
+    const text = await openSmall({ folder, path: path("docs/marked.md"), most: 1024 });
+    expect(text).toMatchObject({ text: marked, stat: { mediaType: "text/markdown" } });
+    expect(text.stat).toEqual(await statPath({ folder, path: path("docs/marked.md") }));
+
+    const picture = randomBytes(900);
+    picture[0] = 0xff;
+    await writeFile(join(folder, "docs", "picture.png"), picture);
+    const binary = await openSmall({ folder, path: path("docs/picture.png"), most: 1024 });
+    expect(binary.text).toBeUndefined();
+    expect(Buffer.from(binary.bytes ?? "", "base64").equals(picture)).toBe(true);
+    const longer = await openSmall({ folder, path: path("docs/picture.png"), most: 899 });
+    expect(longer).toEqual({ stat: binary.stat });
+    // One no viewer shows opens as its name and size: 70 KB of it would only hold that up.
+    await writeFile(join(folder, "docs", "data.zip"), Buffer.alloc(70_000, 0xff));
+    const zip = await openSmall({ folder, path: path("docs/data.zip"), most: 100_000 });
+    expect(Object.keys(zip)).toEqual(["stat"]);
+
+    expect((await openSmall({ folder, path: path("docs"), most: 1024 })).stat.kind).toBe(
+      "directory",
+    );
+    expect(await failureCode(openSmall({ folder, path: path("link-out"), most: 1024 }))).toBe(
+      "permission",
+    );
   });
 
   test("a list puts directories first, then names in people's order; ignored names only when asked; truncated past the limit", async () => {

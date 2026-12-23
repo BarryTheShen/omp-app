@@ -840,7 +840,7 @@ export function ChatScreen({
 
   return (
     <SelectTextContext.Provider value={setSelecting}>
-      <LinkPlace folder={target.folder} onOpenFile={onOpenFile}>
+      <LinkPlace client={client} folder={target.folder} onOpenFile={onOpenFile}>
         <ThreadLinks onOpenThread={openLinkedThread}>
           <KnownThreadsContext.Provider value={knownThreads}>
             <EditContext.Provider value={canEdit ? edit : null}>

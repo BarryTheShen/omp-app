@@ -4,7 +4,7 @@
  * between chunks; written a chunk at a time, over the version read only (a hash check), which the server refuses as a
  * conflict when the file changed since.
  */
-import { type AppClient, LinkLost } from "@omp-app/client";
+import { type AppClient, LinkLost, noteStep } from "@omp-app/client";
 import {
   AppFailure,
   type FolderPath,
@@ -16,6 +16,7 @@ import {
 import { File, FileMode, Paths } from "expo-file-system";
 import { Share } from "react-native";
 import { SEND_TRIES, SEND_WITHIN_MS } from "../../ui/src/chat/sendOnce";
+import { isWhole, type OpenedFile, openedFiles } from "../../ui/src/panels/files/openedFiles";
 import { toBase64 } from "./utf8";
 
 /** How many times a read starts again because the file changed while it was read. */
@@ -190,12 +191,18 @@ export async function sendFile(
   }
 }
 
-/** The iOS share sheet for a file's bytes (Save to Files, AirDrop, another app; Quick Look shows it at the top). */
-export async function shareBase64(name: string, bytes: string): Promise<void> {
+/** A file of the phone's cache, for the share sheet; iOS removes it when it needs the room. */
+async function cached(name: string, { text, bytes = "" }: Omit<OpenedFile, "stat">): Promise<File> {
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
-  await file.write(bytes, { encoding: "base64" });
-  await Share.share({ url: file.uri });
+  if (text !== undefined) await file.write(text);
+  else await file.write(bytes, { encoding: "base64" });
+  return file;
+}
+
+/** The iOS share sheet for a file's bytes (Save to Files, AirDrop, another app; Quick Look shows it at the top). */
+export async function shareBase64(name: string, bytes: string): Promise<void> {
+  await Share.share({ url: (await cached(name, { bytes })).uri });
 }
 
 /** A part of a download: a minute or less on a thin line. */
@@ -208,10 +215,12 @@ const CHANGED = "The file changed while it was downloaded.";
 export type DownloadProgress = (got: number, size: number) => void;
 
 /**
- * A file of the chat's folder downloaded to the phone, then offered in the share sheet. The server streams it at a link
- * (`downloadLink`) and iOS downloads it itself, with its progress, so a file of any size never sits in the app's
- * memory; `signal` cancels it. It comes part by part, and a line that drops costs the part it was at: 100 MB from China
- * hardly ever arrived in one go. A server older than links sends it in pieces, as before.
+ * A file of the chat's folder downloaded to the phone, then offered in the share sheet; `ready` hears its size as the
+ * sheet opens. A small one comes whole over the connection there is, and `whole`, one that is on the phone already (the
+ * file on the screen), needs none: 3.4 KB that were being read took a link and a new connection to come once more. The
+ * server streams a longer one at a link (`downloadLink`) and iOS downloads it itself, with its progress, so a file of any
+ * size never sits in the app's memory; `signal` cancels it. It comes part by part, and a line that drops costs the part
+ * it was at: 100 MB from China hardly ever arrived in one go. A server older than links sends it in pieces, as before.
  */
 export async function downloadToShare(
   client: AppClient,
@@ -220,7 +229,17 @@ export async function downloadToShare(
   path: WorkspaceRelativePath,
   progress: DownloadProgress,
   signal: AbortSignal,
+  whole: OpenedFile | null = null,
+  ready: (size: number) => void = () => undefined,
 ): Promise<void> {
+  const small = whole ?? (await openedFiles(client).open(folder, path));
+  if (signal.aborted) return;
+  if (isWhole(small)) {
+    const file = await cached(path.split("/").at(-1) ?? path, small);
+    ready(small.stat.size);
+    await Share.share({ url: file.uri });
+    return;
+  }
   const files = client.port(WorkspaceFilesPort);
   let link: WorkspaceDownloadLink;
   try {
@@ -228,8 +247,9 @@ export async function downloadToShare(
   } catch (failure) {
     if (!(failure instanceof AppFailure && failure.appError.message.startsWith("Unknown method ")))
       throw failure;
-    const { pieces } = await readFile(client, folder, path);
+    const { pieces, size } = await readFile(client, folder, path);
     if (signal.aborted) return;
+    ready(size);
     await shareBase64(path.split("/").at(-1) ?? path, pieces.join(""));
     return;
   }
@@ -243,6 +263,7 @@ export async function downloadToShare(
   try {
     for (let start = 0, tries = 0; start < size; ) {
       const length = Math.min(PART_BYTES, size - start);
+      const asked = performance.now();
       progress(start, size);
       try {
         await File.downloadFileAsync(`${origin}${link.path}`, part, {
@@ -262,6 +283,7 @@ export async function downloadToShare(
         else await waited(Math.min(tries * 1_000, 10_000), signal);
         continue;
       }
+      noteStep("answer download", { took: performance.now() - asked, kb: length / 1024 }, asked);
       const bytes = await part.bytes();
       if (bytes.length !== length) throw new Error(CHANGED);
       handle.offset = start;
@@ -274,6 +296,7 @@ export async function downloadToShare(
     handle.close();
     if (part.exists) part.delete();
   }
+  ready(size);
   await Share.share({ url: file.uri });
 }
 

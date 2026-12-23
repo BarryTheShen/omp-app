@@ -433,7 +433,7 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
     }
   };
 
-  const download = (path: WorkspaceRelativePath) => downloads.start(files, folder, path);
+  const download = (path: WorkspaceRelativePath) => downloads.start(client, folder, path);
 
   /** Asks Replace, Keep both or Skip for a name already in `directory`. */
   const askCollision = (file: File, directory: string) =>
@@ -655,7 +655,7 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
     open === null ? null : (
       <FileViewer
         key={open}
-        files={files}
+        client={client}
         folder={folder}
         path={open}
         change={change}

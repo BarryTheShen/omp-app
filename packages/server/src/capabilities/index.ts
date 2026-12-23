@@ -59,6 +59,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.config-changed-only",
   "host.drafts",
   "host.extension-catalog",
+  /** `A1.workspaceFiles.open`: a small file's stat and content in one answer. */
+  "host.file-open",
   "host.file-search",
   "host.git-state",
   /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */
@@ -77,6 +79,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.threads-glance",
   /** `A0.threads.list` with `since` brings only the threads that changed since the list a page kept. */
   "host.threads-since",
+  /** `A0.threads.read` and `readOpen` send only the entries after those a page holds (`have`), in pieces of its size. */
+  "host.thread-tails",
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",

@@ -55,7 +55,7 @@ import { callSummary } from "./callSummary";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
 import { FigureView, RowKeyContext } from "./FigureView";
-import { useFollowLink } from "./links";
+import { useFollowLink, useLinkedFiles } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { bracketMath } from "./mathDelimiters";
 import { linkMath, TEX_LINK, texOfLink } from "./mathLinks";
@@ -275,6 +275,7 @@ export function Md({
   selectable?: boolean;
 }) {
   const follow = useFollowLink();
+  useLinkedFiles(streaming || bubble ? "" : text);
   const { style } = useLookPrefs();
   const known = useContext(KnownThreadsContext);
   // A reply's figures and the charts under its tables are drawn by the web app's code (`FigureView`); a person's own

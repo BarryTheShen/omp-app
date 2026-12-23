@@ -1,6 +1,12 @@
-import type { FolderPath, WorkspaceDownloadLink, WorkspaceRelativePath } from "@omp-app/contracts";
+import type { AppClient } from "@omp-app/client";
+import type {
+  DeviceEvent,
+  FolderPath,
+  WorkspaceDownloadLink,
+  WorkspaceRelativePath,
+} from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import type { FilesClient } from "../panels/files/transfer";
+import type { OpenedFile } from "../panels/files/openedFiles";
 import { type DownloadPlatform, type DownloadRun, Downloads } from "./store";
 
 const folder = "/work" as FolderPath;
@@ -12,8 +18,14 @@ const link: WorkspaceDownloadLink = {
   mediaType: "application/octet-stream",
   expiresMs: 0,
 };
-const files = (answer: Promise<WorkspaceDownloadLink>) =>
-  ({ downloadLink: () => answer }) as unknown as FilesClient;
+const told: DeviceEvent[] = [];
+const stat = { kind: "file", size: 5, modifiedMs: 1, hash: null, mediaType: "text/plain" } as const;
+const files = (answer: Promise<WorkspaceDownloadLink>, opened: OpenedFile = { stat }) =>
+  ({
+    port: () => ({ downloadLink: () => answer, open: async () => opened }),
+    hasCapability: () => true,
+    noteEvent: (event: DeviceEvent) => told.push(event),
+  }) as unknown as AppClient;
 
 /** A platform whose run the test drives: its progress, its end, and whether it was cancelled. */
 function driven() {
@@ -77,6 +89,35 @@ describe("the page's downloads", () => {
     await started;
     expect(run.seen.cancelled).toBe(true);
     expect(downloads.snapshot()).toMatchObject([{ state: "cancelled" }]);
+  });
+
+  test("a small file, or one that is shown already, is saved from the page, and how long it took is told with its size", async () => {
+    const run = driven();
+    const saved: string[] = [];
+    const platform: DownloadPlatform = {
+      ...run.platform,
+      save: (bytes, name) => saved.push(`${name}: ${new TextDecoder().decode(bytes)}`),
+    };
+    const downloads = new Downloads(() => platform);
+    const never = new Promise<WorkspaceDownloadLink>(() => undefined);
+    told.length = 0;
+    await downloads.start(files(never, { stat, text: "hello" }), folder, path);
+    await downloads.start(files(never), folder, path, new TextEncoder().encode("shown"));
+    expect(saved).toEqual(["big.bin: hello", "big.bin: shown"]);
+    expect(downloads.snapshot().map(({ state, got }) => [state, got])).toEqual([
+      ["browser", 5],
+      ["browser", 5],
+    ]);
+    expect(told).toMatchObject([
+      { type: "wait", name: "files: a download", kb: 1 },
+      { type: "wait", name: "files: a download", kb: 1 },
+    ]);
+    // A longer one goes at its link.
+    const long = downloads.start(files(Promise.resolve(link)), folder, path);
+    await tick();
+    expect(run.seen.url).toBe(`https://box.example${link.path}`);
+    run.end({ state: "browser", detail: null });
+    await long;
   });
 
   test("a link the server refuses, or a run that fails, says why in its row", async () => {

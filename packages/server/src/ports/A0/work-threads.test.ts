@@ -345,6 +345,36 @@ describe("a chat's open threads read ahead (readOpen)", () => {
     expect(pieces).toEqual([["Four", "Three", "Two"], ["One"]]);
   });
 
+  test("with tails, a thread brings the entries after those the page holds, and one too long for a piece goes on in the next", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const long = await store.open({ title: "Long", kind: "task", text: "1", owner: CHAT }, person);
+    for (let entry = 2; entry <= 6; entry += 1)
+      await store.post(long.id, { type: "message", text: `${entry}`.repeat(3_000) }, person);
+    const read = await call<{ entries: { id: string }[]; from: number }>("read", {
+      id: long.id,
+      have: 5,
+    });
+    expect([read.from, read.entries.map(({ id }) => id)]).toEqual([5, ["e6"]]);
+    // More than there are (the server's store was put back to an older one): all of it.
+    expect(await call("read", { id: long.id, have: 9 })).toMatchObject({ from: 0 });
+
+    const have: Record<string, number> = { [long.id]: 1 };
+    const pieces: string[] = [];
+    for (let more = true; more; ) {
+      const piece = await call<{
+        threads: { summary: { id: string }; entries: { id: string }[]; from: number }[];
+        more?: boolean;
+      }>("readOpen", { owner: CHAT, have, tails: true, piece: 6_000 });
+      for (const { summary, entries, from } of piece.threads) {
+        pieces.push(`${from}: ${entries.map(({ id }) => id).join(" ")}`);
+        have[summary.id] = from + entries.length;
+      }
+      more = piece.more === true;
+    }
+    expect(pieces).toEqual(["1: e2 e3", "3: e4 e5", "5: e6"]);
+  });
+
   test("a change that adds an entry carries it", async () => {
     const { store, events } = await setup();
     const person = { kind: "person" } as const;
