@@ -84,7 +84,7 @@ export interface WindowRequest {
   readonly detailsCut?: boolean;
   /** Entries as their closed rows show them (`lightEntry`), those no row draws left out. */
   readonly light?: boolean;
-  /** Also count the branch's entries older than a window read before an entry (`olderEntries`). */
+  /** Also count the branch's entries older than a window read before an entry (`olderEntries`), once they are known. */
   readonly countOlder?: boolean;
   /** The reader may scroll up from this window: the file's index is built meanwhile, so the earlier windows are ready. */
   readonly prepareOlder?: boolean;
@@ -809,12 +809,55 @@ async function readImageBlob(blobsDir: string, hex: string): Promise<Buffer | un
   }
 }
 
-/** Reads the newest entries of one branch that fit the byte budget, oldest first. */
-async function readEntryWindowFromEnd(file: string, request: WindowRequest): Promise<WindowResult> {
+/** The oldest entry of a window: where its line starts, and the line's first bytes, to know it again. */
+interface Edge {
+  readonly offset: number;
+  readonly head: Buffer;
+  readonly parentId: EntryId | null;
+}
+
+/**
+ * Of each file, the oldest entries of the windows read last. The window before one of them is read back from its line, as
+ * the newest window is from the file's end. Found through the index, the first scroll up in a chat of 1.9 GB waited 8 s
+ * after each start of the server, until all of its file had been read.
+ */
+const edges = new Map<string, Map<EntryId, Edge>>();
+const EDGE_FILES = 32;
+const EDGES_OF_A_FILE = 64;
+
+function keepEdge(file: string, id: EntryId, edge: Edge): void {
+  const of = edges.get(file) ?? new Map<EntryId, Edge>();
+  of.delete(id);
+  of.set(id, edge);
+  edges.delete(file);
+  edges.set(file, of);
+  for (const oldest of of.keys()) if (of.size > EDGES_OF_A_FILE) of.delete(oldest);
+  for (const oldest of edges.keys()) if (edges.size > EDGE_FILES) edges.delete(oldest);
+}
+
+/** Where `id` starts, when a window ended at it and its line is still there: omp rewrites a file in place at times. */
+async function edgeAt(handle: FileHandle, file: string, id: EntryId): Promise<Edge | undefined> {
+  const edge = edges.get(file)?.get(id);
+  if (edge === undefined) return undefined;
+  const there = await readBytes(handle, edge.offset, edge.head.length);
+  if (there.equals(edge.head)) return edge;
+  edges.get(file)?.delete(id);
+  return undefined;
+}
+
+/**
+ * Reads the newest entries of one branch that fit the byte budget, oldest first; those before `request.before`, when a
+ * window ended at that entry. Undefined when it is not known where that one is.
+ */
+async function readEntryWindowFromEnd(
+  file: string,
+  request: WindowRequest,
+): Promise<WindowResult | undefined> {
   const budget = request.byteBudget ?? DEFAULT_WINDOW_BYTES;
   const chosen: Record<string, unknown>[] = [];
   let used = 0;
   let oldestId: EntryId | null = null;
+  let oldest: Edge | undefined;
   let fileLastId: EntryId | null = null;
   let leafId: EntryId | null = request.leafId ?? null;
   let leafFound = false;
@@ -825,7 +868,19 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
   const handle = await open(file, "r");
   try {
     const { size } = await handle.stat();
-    for await (const line of readLinesBackwards(handle, size)) {
+    let end = size;
+    if (request.before !== undefined) {
+      const edge = await edgeAt(handle, file, request.before);
+      if (edge === undefined) return undefined;
+      const last = await readFileEnd(handle, size);
+      fileLastId = last.fileLastId;
+      leafId ??= last.leafId;
+      if (leafId === null) return undefined;
+      leafFound = true;
+      nextParent = edge.parentId;
+      end = nextParent === null ? 0 : edge.offset;
+    }
+    for await (const line of readLinesBackwards(handle, end)) {
       const parsed = parseEntryLine(line.line, line.offset, line.length);
       if (parsed === undefined) continue;
       if (fileLastId === null) {
@@ -843,7 +898,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       }
 
       // The reader's newest kept entry: what it has from here back stays, only the entries after it come.
-      if (request.since !== undefined && parsed.id === request.since) {
+      if (request.before === undefined && parsed.id === request.since) {
         sinceFound = true;
         hasOlder = true;
         break;
@@ -865,8 +920,16 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       chosen.push(entry);
       used += size;
       oldestId = parsed.id;
+      oldest = {
+        offset: line.offset,
+        head: Buffer.from(line.line.subarray(0, ENTRY_HEAD_BYTES)),
+        parentId: nextParent,
+      };
       if (nextParent === null) break;
     }
+    // The branch broke off before its start: the file was rewritten since that window.
+    if (request.before !== undefined && !hasOlder && nextParent !== null) return undefined;
+    if (hasOlder && oldestId !== null && oldest !== undefined) keepEdge(file, oldestId, oldest);
 
     if (leafId === null) {
       return {
@@ -887,6 +950,10 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       entries: chosen.reverse(),
       oldestId,
       hasOlder,
+      // How many are older takes the index; that there are none does not.
+      ...(request.before !== undefined && request.countOlder === true && !hasOlder
+        ? { olderEntries: 0 }
+        : {}),
       ...(request.since === undefined ? {} : { since: sinceFound ? "found" : "missing" }),
     };
   } finally {
@@ -954,27 +1021,40 @@ async function readEntryWindowFromIndex(
   });
 }
 
-/** Where the chat goes on, by the last entry of its file alone. */
+/** The last entry of a chat's file, and where the chat goes on by it alone. */
+async function readFileEnd(
+  handle: FileHandle,
+  size: number,
+): Promise<{ readonly fileLastId: EntryId | null; readonly leafId: EntryId | null }> {
+  for await (const line of readLinesBackwards(handle, size)) {
+    const parsed = parseEntryLine(line.line, line.offset, line.length);
+    if (parsed !== undefined)
+      return { fileLastId: parsed.id, leafId: leafAfter(parsed.id, parsed.entry) };
+  }
+  return { fileLastId: null, leafId: null };
+}
+
 async function readFileLeaf(file: string): Promise<EntryId | null> {
   const handle = await open(file, "r");
   try {
-    const { size } = await handle.stat();
-    for await (const line of readLinesBackwards(handle, size)) {
-      const parsed = parseEntryLine(line.line, line.offset, line.length);
-      if (parsed !== undefined) return leafAfter(parsed.id, parsed.entry);
-    }
-    return null;
+    return (await readFileEnd(handle, (await handle.stat()).size)).leafId;
   } finally {
     await handle.close();
   }
 }
 
 export async function readEntryWindow(file: string, request: WindowRequest): Promise<WindowResult> {
-  if (request.before !== undefined) return readEntryWindowFromIndex(file, request);
+  if (request.before !== undefined) {
+    // The index, once it is made: it also counts what is older. Until then nobody waits for it.
+    const window = cache.has(file) ? undefined : await readEntryWindowFromEnd(file, request);
+    return window ?? readEntryWindowFromIndex(file, request);
+  }
   if (request.leafId !== undefined && (await readFileLeaf(file)) !== request.leafId) {
     return readEntryWindowFromIndex(file, request);
   }
-  const window = await readEntryWindowFromEnd(file, request);
+  const window =
+    (await readEntryWindowFromEnd(file, request)) ??
+    (await readEntryWindowFromIndex(file, request));
   // The first window comes from the file's end; the earlier ones need the file's index and the branch walked in it,
   // which a long chat takes a moment to build: asked for, they are made now, so scrolling up finds them ready.
   if (request.prepareOlder === true && window.hasOlder && window.leafId !== null) {
