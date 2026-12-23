@@ -47,6 +47,7 @@ ColumnLayout {
         font.weight: list.owner.weight
         selectionColor: Theme.accentFill
         onLinkActivated: (link) => list.activate(link, rich, richHover.point.position)
+        CodeChips { words: rich; html: rich.html }
         HoverHandler { id: richHover; cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
     }
 
@@ -331,6 +332,7 @@ ColumnLayout {
                             font.weight: parent.header ? 550 : Font.Normal
                             selectionColor: Theme.accentFill
                             onLinkActivated: (link) => list.activate(link, cellText, cellHover.point.position)
+                            CodeChips { words: cellText; html: cellText.html }
                             HoverHandler {
                                 id: cellHover
                                 cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor

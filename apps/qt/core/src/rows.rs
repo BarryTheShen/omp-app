@@ -107,6 +107,20 @@ impl Row {
     }
 }
 
+/// What a command printed, or something that explains the chat (`ChatNotice`).
+#[derive(Debug, Clone, Default)]
+pub struct Notice {
+    pub id: i64,
+    pub text: String,
+    pub level: String,
+    /// The entry it came after (`entry_key`; `FIRST` before any), whose row it stays under as the chat goes on. None: at
+    /// the end, for what the app says of the chat as it is now.
+    pub after: Option<String>,
+}
+
+/// The place of a notice that came before anything was said (`Notice::after`): ahead of the first entry.
+pub const FIRST: &str = "";
+
 /// What the rows are made from: the chat's entries and what its turn shows live (`ChatSnapshot`'s parts).
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
@@ -118,8 +132,7 @@ pub struct Snapshot {
     pub working: bool,
     /// A `!` or `$` run omp runs now: its method, input and whether it is kept out of the context.
     pub shell: Option<(&'static str, String, bool)>,
-    /// Notices: their id, words and level.
-    pub notices: Vec<(i64, String, String)>,
+    pub notices: Vec<Notice>,
     pub has_older: bool,
     /// The entry above which some of the file is not here yet (`ChatState::gap`): a line says so there.
     pub gap: Option<String>,
@@ -228,15 +241,16 @@ pub fn drawn(entry: &Value) -> bool {
 }
 
 /// A key that stays the same when a message first shown live is read back from the file under omp's own entry id.
-fn entry_key(entry: &Value) -> String {
-    let id = str_of(entry, "id").unwrap_or_default().to_owned();
-    if str_of(entry, "type") != Some("message") {
-        return id;
-    }
-    let message = &entry["message"];
+pub fn entry_key(entry: &Value) -> String {
+    let message = (str_of(entry, "type") == Some("message")).then(|| key_of_message(&entry["message"])).flatten();
+    message.unwrap_or_else(|| str_of(entry, "id").unwrap_or_default().to_owned())
+}
+
+/// A message's role and time: its entry's key, which the reply being written has before it is one.
+pub fn key_of_message(message: &Value) -> Option<String> {
     match message.get("timestamp") {
-        Some(Value::Null) | None => id,
-        timestamp => format!("m:{}:{}", str_of(message, "role").unwrap_or("undefined"), js_number(timestamp)),
+        Some(Value::Null) | None => None,
+        timestamp => Some(format!("m:{}:{}", str_of(message, "role").unwrap_or("undefined"), js_number(timestamp))),
     }
 }
 
@@ -247,6 +261,19 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
     let mut last_failure: Option<usize> = None;
     // The model and thinking level a chat starts with are its settings, not changes: drawn from its first message on.
     let mut started = snapshot.has_older;
+    // The notices, each after the entry it came after.
+    let mut placed: HashSet<i64> = HashSet::new();
+    let mut place = |rows: &mut Vec<Row>, key: Option<&str>| {
+        for notice in &snapshot.notices {
+            if (key.is_none() || notice.after.as_deref() == key) && placed.insert(notice.id) {
+                let (id, text, level) = (notice.id, notice.text.clone(), notice.level.clone());
+                rows.push(Row::Notice { key: format!("notice:{id}"), id, text, level });
+            }
+        }
+    };
+    if !snapshot.entries.is_empty() {
+        place(&mut rows, Some(FIRST));
+    }
     for entry in &snapshot.entries {
         let kind = str_of(entry, "type");
         if snapshot.gap.is_some() && snapshot.gap.as_deref() == str_of(entry, "id") {
@@ -255,7 +282,9 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         if kind == Some("message") {
             started = true;
         }
+        let base = entry_key(entry);
         if !started && matches!(kind, Some("model_change" | "thinking_level_change")) {
+            place(&mut rows, Some(&base));
             continue;
         }
         let role = role(entry);
@@ -270,9 +299,9 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         if role == Some("user") || (role == Some("assistant") && failed.is_none()) {
             last_failure = None;
         }
-        let base = entry_key(entry);
         if let Some(run) = saved_shell_run(entry) {
-            rows.push(Row::Shell { key: base, run });
+            rows.push(Row::Shell { key: base.clone(), run });
+            place(&mut rows, Some(&base));
             continue;
         }
         if drawn(entry) {
@@ -285,6 +314,7 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
             last_failure = Some(rows.len());
             rows.push(Row::Failure { key: format!("{base}:failure"), error, latest: false });
         }
+        place(&mut rows, Some(&base));
     }
     let stream = snapshot.stream.as_ref();
     if let Some(at) = last_failure.filter(|_| !snapshot.working && stream.is_none()) {
@@ -333,9 +363,7 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
             },
         });
     }
-    for (id, text, level) in &snapshot.notices {
-        rows.push(Row::Notice { key: format!("notice:{id}"), id: *id, text: text.clone(), level: level.clone() });
-    }
+    place(&mut rows, None);
     rows
 }
 

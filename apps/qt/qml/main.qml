@@ -2436,9 +2436,9 @@ Rectangle {
         }
     }
 
-    // A newer omp-app, for the server or this app: at the window's bottom right, 16 px in, 22rem wide at most, as the
-    // web's (`UpdatePopup.tsx`: `fixed right-4 bottom-4 w-[min(22rem,calc(100vw-2rem))]`), so it leaves the chat list's
-    // foot (the guided tours card, the server's row) uncovered.
+    // A newer omp-app, for the server or this app: at the window's right, above the message box, 22rem wide at most, as the
+    // web's (`UpdatePopup.tsx`: `fixed right-4 bottom-28 w-[min(22rem,calc(100vw-2rem))]`), so it covers neither the box's
+    // Send nor the chat list's foot (the guided tours card, the server's row).
     UpdatePopup {
         id: updatePopup
         session: root.appSession
@@ -2447,7 +2447,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: 16
-        anchors.bottomMargin: 16
+        anchors.bottomMargin: 112
         z: 50
     }
 

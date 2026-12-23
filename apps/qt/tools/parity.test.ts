@@ -80,9 +80,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "It follows one scope's changes, one setting at a time.",
   },
   "host.link-rest": { desktop: RESTS },
-  "host.moments": {
-    desktop: "Not built: it tells what was slow and for how long, without the steps before it.",
-  },
   "host.window-thinking-cut": { desktop: LIGHT },
 };
 

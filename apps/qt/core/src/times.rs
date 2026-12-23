@@ -11,8 +11,6 @@ use serde_json::{json, Value};
 /// A call slower than this is reported with the next call, not with the minute's report.
 pub const REPORT_AT_ONCE_MS: u64 = 5_000;
 const REPORT_EVERY: Duration = Duration::from_secs(60);
-/// The device's name in the server's alerts.
-const DEVICE: &str = "omp-desktop";
 
 /// Why a send did not go through, in the words the alarm tells it with (the web's `SendLost`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,19 +69,21 @@ impl CallTimes {
             .map(|(kind, (n, total, max))| json!({ "kind": kind, "n": n, "totalMs": total, "maxMs": max }))
             .collect();
         let sends = std::mem::take(&mut self.sends);
-        Some(json!({ "device": DEVICE, "calls": calls, "sends": sends }))
+        Some(json!({ "device": crate::recorder::DEVICE, "calls": calls, "sends": sends }))
+    }
+}
+
+/// A call's name in the reports: `A0.threads.list`, `A0.chatSession.request:get_state`.
+pub fn named(port: &str, method: &str, asked: Option<&str>) -> String {
+    match asked {
+        Some(asked) => format!("{port}.{method}:{asked}"),
+        None => format!("{port}.{method}"),
     }
 }
 
 /// A call's kind as the alarm names it; `None` for the report itself.
 pub fn kind_of(port: &str, method: &str, asked: Option<&str>) -> Option<String> {
-    if port == "A0.app" && method == "reportTimes" {
-        return None;
-    }
-    Some(match asked {
-        Some(asked) => format!("{port}.{method}:{asked}"),
-        None => format!("{port}.{method}"),
-    })
+    (port != "A0.app" || method != "reportTimes").then(|| named(port, method, asked))
 }
 
 #[cfg(test)]

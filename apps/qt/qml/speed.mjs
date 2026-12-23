@@ -78,6 +78,8 @@ export function timeWords(at) {
 export function versionWords(version) {
   const update = /^\S+ (\d{13})$/.exec(version.app);
   if (update !== null) return `Update of ${timeWords(Number(update[1]))}`;
+  // The desktop app has versions of its own.
+  if (/^\d+\.\d+\.\d+$/.test(version.app)) return `Version ${version.app}`;
   return version.server === null ? "An older version" : `Version ${version.server}`;
 }
 
@@ -197,7 +199,9 @@ export function kindWords(name) {
 export function deviceWords(device) {
   if (device.startsWith("iphone")) return "iPhone";
   if (device.startsWith("ipad")) return "iPad";
-  if (device.startsWith("omp-desktop") || device.startsWith("desktop")) return "Desktop";
+  if (device.startsWith("omp-desktop")) return "Desktop";
+  // The desktop app from before it, a window with the web page in it.
+  if (device.startsWith("desktop")) return "Old desktop app";
   return device.startsWith("browser") ? "Browser" : kindWords(device);
 }
 
@@ -260,6 +264,7 @@ const PLAIN = {
   "link open": "Connected",
   "link connecting": "Connecting",
   "link reconnecting": "The connection was lost",
+  "link lost": "The connection was lost",
   "ping lost": "A test signal to the server never came back",
 };
 
@@ -282,6 +287,7 @@ export function stepWords(step) {
     return `Still waiting for ${asked(what.slice(12))} after ${took}`;
   if (what.startsWith("news ")) return `News from the server came${sized(step)}${times}${held}`;
   if (what.startsWith("click ")) return `You clicked ${what.slice(6)}${times}`;
+  if (what.startsWith("key ")) return `You pressed ${what.slice(4)}${times}`;
   if (what.startsWith("screen ")) return `The ${what.slice(7)} screen opened`;
   if (what.startsWith("drew ") && PLAIN[what] === undefined)
     return `${kindWords(what.slice(5))} was drawn${times}${held}`;
@@ -302,7 +308,7 @@ const DOING = [
   [/\bolder messages landed\b/g, "taking in older messages"],
   [/\bscreen ([^,;]+)/g, "opening the $1 screen"],
   [/\blink open\b/g, "connecting again"],
-  [/\blink (?:re)?connecting\b/g, "losing the connection"],
+  [/\blink (?:(?:re)?connecting|lost)\b/g, "losing the connection"],
   [/\b(?:un)?subscribe (?=A[01]\.)/g, ""],
   [/\breading (?=A[01]\.)/g, "taking in "],
   [/\bnews (?=A[01]\.)/g, "news of "],

@@ -2,7 +2,7 @@
 //! `buildRows` → `groupToolRuns` → `workingInGroup`, `fixtures/rows.ts`), the Rust rows in the same plain shape must be
 //! the same, key for key: grouped as `rows`, and with Group tool calls off as `plain`.
 
-use omp_core::rows::{shape, transcript, ActiveTool, Snapshot};
+use omp_core::rows::{shape, transcript, ActiveTool, Notice, Snapshot};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -33,7 +33,12 @@ fn snapshot(input: &Value) -> Snapshot {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|notice| (notice["id"].as_i64().unwrap_or(0), text(notice, "text"), text(notice, "level")))
+            .map(|notice| Notice {
+                id: notice["id"].as_i64().unwrap_or(0),
+                text: text(notice, "text"),
+                level: text(notice, "level"),
+                after: notice["after"].as_str().map(str::to_owned),
+            })
             .collect(),
         has_older: input["hasOlder"].as_bool().unwrap_or(false),
         gap: None,

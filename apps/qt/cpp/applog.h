@@ -5,8 +5,11 @@
 
 void install_app_log(rust::Str path);
 
-// Probe lines in the same log (`omp.probe`): clicks, key chords, window focus; after the QGuiApplication exists.
-void install_probes();
+// Probe lines in the same log (`omp.probe`): clicks, key chords, window focus; after the QGuiApplication exists. The
+// recording (`omp_core::recorder`) hears of them too: `step` what the person did, `moment` a slow one (its kind, its fields
+// as a JSON object, how many ms ago it began), `used` how long the app was used.
+void install_probes(rust::Fn<void(rust::Str)> step, rust::Fn<void(rust::Str, rust::Str, double)> moment,
+                    rust::Fn<void(double)> used);
 
 // One probe line from the Rust side (`omp_core::probe`): its kind and its fields as a JSON object.
 void log_probe(rust::Str kind, rust::Str fields);

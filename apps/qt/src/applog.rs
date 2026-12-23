@@ -17,8 +17,10 @@ pub mod ffi {
         fn install_app_log(path: &str);
 
         /// Watches the app's windows and writes probe lines to the log: clicks with the control's name, key chords,
-        /// focus, and the display server and scale at start. After the application is made.
-        fn install_probes();
+        /// focus, and the display server and scale at start. After the application is made. `step` hears what the
+        /// person did, `moment` of a slow one (its kind, its fields as a JSON object, how many ms ago it began), `used`
+        /// how long the app was used.
+        fn install_probes(step: fn(&str), moment: fn(&str, &str, f64), used: fn(f64));
 
         /// Writes one probe line (`omp_core::probe`'s sink): its kind and its fields as a JSON object.
         fn log_probe(kind: &str, fields: &str);
@@ -52,4 +54,21 @@ pub fn install() {
         SENT_TO.store(READ_TO.load(Ordering::SeqCst), Ordering::SeqCst);
         ffi::install_app_log(&path.to_string_lossy());
     }
+}
+
+/// Watches the app's windows (`applog.cpp`): its lines go to the log, and what the person did and noticed into the
+/// recording (`omp_core::recorder`). After the application is made.
+pub fn install_probes() {
+    use omp_core::recorder;
+    ffi::install_probes(
+        |what| recorder::noted(what),
+        |kind, fields, ago_ms| {
+            let Ok(serde_json::Value::Object(mut moment)) = serde_json::from_str(fields) else { return };
+            moment.insert("type".into(), kind.into());
+            let now = Instant::now();
+            let from = now.checked_sub(std::time::Duration::from_secs_f64(ago_ms.max(0.0) / 1000.0)).unwrap_or(now);
+            recorder::event(moment, from);
+        },
+        |ms| recorder::used(ms),
+    );
 }

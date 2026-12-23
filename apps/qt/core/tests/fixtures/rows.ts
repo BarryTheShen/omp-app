@@ -7,7 +7,13 @@
  *   bun apps/qt/core/tests/fixtures/rows.ts
  */
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
-import { buildRows, groupToolRuns, workingInGroup } from "../../../../ui/src/chat/rows";
+import {
+  buildRows,
+  entryKey,
+  FIRST,
+  groupToolRuns,
+  workingInGroup,
+} from "../../../../ui/src/chat/rows";
 import type { ActiveTool } from "../../../../ui/src/vendor/collab-web/lib/types";
 import { shapeRow as shape } from "./shape";
 
@@ -61,7 +67,7 @@ interface Live {
   readonly activeTools?: ActiveTool[];
   readonly working?: boolean;
   readonly shell?: { method: "bash" | "python"; input: string; excludeFromContext: boolean } | null;
-  readonly notices?: { id: number; text: string; level: "info" }[];
+  readonly notices?: { id: number; text: string; after: string | null; level: "info" }[];
   readonly hasOlder?: boolean;
 }
 
@@ -199,9 +205,43 @@ add(
   [user("u1", "Go"), reply("a1", [text("Ok.")])],
   {
     shell: { method: "bash", input: "make", excludeFromContext: false },
-    notices: [{ id: 3, text: "Saved", level: "info" }],
+    notices: [{ id: 3, text: "Saved", after: null, level: "info" }],
   },
 );
+{
+  const entries = [
+    other("m1", { type: "model_change", model: "a/b" }),
+    user("u1", "Go"),
+    reply("a1", [call("c1", "read")]),
+    reply("a2", [call("c2", "read")]),
+    msg("b1", {
+      role: "bashExecution",
+      command: "ls",
+      output: "a",
+      exitCode: 0,
+      cancelled: false,
+      truncated: false,
+      timestamp: at(),
+    }),
+    reply("a3", [text("Done.")]),
+  ];
+  const said = (id: number, text: string, after: string | null) =>
+    ({ id, text, after, level: "info" }) as const;
+  const under = (at: number) => entryKey(entries[at] as SessionEntry);
+  add("each notice stands after the entry it came after; one between two calls parts their run", entries, {
+    notices: [
+      said(1, "before anything", FIRST),
+      said(2, "after a line that is not drawn", under(0)),
+      said(3, "between the calls", under(2)),
+      said(4, "after them", under(3)),
+      said(5, "and another", under(3)),
+      said(6, "after a run of the person's", under(4)),
+      said(7, "after a reply that is gone", "m:assistant:1"),
+      said(8, "of the chat as it is now", null),
+    ],
+    working: true,
+  });
+}
 
 const out = cases.map(({ name, entries, live = {} }) => {
   const input = {

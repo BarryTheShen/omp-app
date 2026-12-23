@@ -139,12 +139,18 @@ test("amounts, times, kinds and devices in words", () => {
     "iphone",
     "ipad-pro",
     "omp-desktop-qt",
-    "desktop",
+    "desktop-webkit",
     "browser-gecko",
     "vscode",
   ])
     expect(qt.deviceWords(device)).toBe(web.deviceWords(device));
   for (const at of [-1_234, -20, 0, 49, 50, 2_900]) expect(qt.stepTime(at)).toBe(web.stepTime(at));
+  for (const version of [
+    { app: "0.2.147", server: "0.3.1" },
+    { app: "index-CUqolVrb.js", server: "0.3.1" },
+    { app: "index-CUqolVrb.js", server: null },
+  ])
+    expect(qt.versionWords(version)).toBe(web.versionWords(version));
 });
 
 test("each step of a recording in words", () => {
@@ -159,6 +165,8 @@ test("each step of a recording in words", () => {
     { at: 0, what: "news A0.chatSession", kb: 12, times: 4, ms: 9 },
     { at: 0, what: "click Usage", times: 2 },
     { at: 0, what: "screen dashboard" },
+    { at: 0, what: "key Ctrl+K" },
+    { at: 0, what: "link lost" },
     { at: 0, what: "scrolls", times: 1 },
     { at: 0, what: "drew rows", n: 14, ms: 22 },
     { at: 0, what: "drew chat list", ms: 97 },
@@ -176,6 +184,7 @@ test("why one came, in words", () => {
     "as drew chat, drew chat, drew message box",
     "as newest messages landed (48), older messages landed (585), screen Chat + chats",
     "as link open, link reconnecting, news A0.chatSession.event:message_update",
+    "as link lost, link open",
     "waited on A0.app.appUpdates while a ping beside it took 291 ms",
     "no ping beside it; waited on A0.chatSession.setEventOptions",
     "the link was down 4.0 s; a ping beside it took 1.9 s, 2 of 3 pings lost; waited on A1.sessionFileStore.readEntryWindow (31 KB) (relay tok)",

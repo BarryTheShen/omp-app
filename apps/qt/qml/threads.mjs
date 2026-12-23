@@ -285,6 +285,14 @@ export function asksIn(entries) {
   return asks;
 }
 
+/** Where the first ask still waiting on the person is among the entries; -1 when none is. */
+export function waitingIn(entries) {
+  const asks = asksIn(entries);
+  return entries.findIndex(
+    (entry) => entry.type === "question" && entry.questions.some((question) => !asks.get(entry.id).sent.has(question.id)),
+  );
+}
+
 /** A link as words: a page by its title, a commit by its short sha, a release by its version, a chat by its name. */
 export function linkText(link) {
   switch (link.kind) {

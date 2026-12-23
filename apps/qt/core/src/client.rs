@@ -80,7 +80,9 @@ pub enum CallError {
     Ended(Ended),
 }
 
-type Waiting = HashMap<String, oneshot::Sender<Result<Value, AppError>>>;
+/// A call's answer, and how many characters it came as.
+type Answered = (Result<Value, AppError>, usize);
+type Waiting = HashMap<String, oneshot::Sender<Answered>>;
 type Streams = HashMap<String, mpsc::UnboundedSender<Event>>;
 
 struct Shared {
@@ -104,6 +106,8 @@ struct Shared {
 /// What a stream brings first (its payload's `kind`) when the server no longer held what came before it: whoever follows
 /// it reads that again.
 pub const HISTORY_LOST: &str = "history_lost";
+/// The small news a server sends on a quiet link (the contracts' `LINK_BEAT_STREAM`).
+const LINK_BEAT: &str = "A0.app/beat";
 /// A chat's stream is this and its id.
 const CHAT_EVENTS: &str = "A0.chatSession/event/";
 
@@ -471,6 +475,8 @@ impl Connection {
         let id = self.id();
         let (done, result) = oneshot::channel();
         self.shared.waiting.lock().unwrap().insert(id.clone(), done);
+        let kind = crate::times::named(port, method, args["method"].as_str());
+        let asked = crate::recorder::asked(kind, Some(id.clone()));
         let repeats = args["sendId"].is_string() || crate::again::asked_again(port, method, args["method"].as_str());
         let text = ClientFrame::Call { id: id.clone(), port: port.into(), method: method.into(), args }.to_text();
         self.shared.owed.lock().unwrap().went(&id, std::time::Instant::now(), text.len(), repeats);
@@ -480,8 +486,10 @@ impl Connection {
             return Err(CallError::Ended(why));
         }
         match result.await {
-            Ok(Ok(value)) => Ok(value),
-            Ok(Err(error)) => Err(CallError::App(error)),
+            Ok((outcome, chars)) => {
+                asked.answered(chars);
+                outcome.map_err(CallError::App)
+            }
             Err(_) => Err(CallError::Ended(self.ended().unwrap_or(Ended::Closed))),
         }
     }
@@ -503,7 +511,7 @@ impl Connection {
                 let (out, shared, key) = (self.out.clone(), Arc::clone(&self.shared), stream.to_owned());
                 let (again, live) = (self.id(), self.id());
                 runtime.spawn(async move {
-                    let Ok(Err(refused)) = answer.await else { return };
+                    let Ok((Err(refused), _)) = answer.await else { return };
                     if refused.code != "conflict" {
                         return;
                     }
@@ -606,6 +614,13 @@ impl Connection {
     }
 }
 
+/// A piece of news as the recording names it: its stream without what it is of, and which kind of event it holds.
+fn news_kind(event: &Event) -> String {
+    let stream: Vec<&str> = event.stream.split('/').take(2).collect();
+    let inner = event.payload["event"]["type"].as_str().or_else(|| event.payload["kind"].as_str());
+    format!("news {}{}", stream.join("."), inner.map(|inner| format!(":{inner}")).unwrap_or_default())
+}
+
 impl Shared {
     /// One round trip of the link, among the newest ones (`slow`, `check_within`).
     fn note_round_trip(&self, took: Duration) {
@@ -646,10 +661,14 @@ impl Shared {
                     self.catch_up(&stream, &outcome);
                 }
                 if let Some(done) = self.waiting.lock().unwrap().remove(&id) {
-                    let _ = done.send(outcome);
+                    let _ = done.send((outcome, chars));
                 }
             }
             ServerFrame::Event(event) => {
+                if event.stream != LINK_BEAT {
+                    let more = crate::recorder::More { kb: Some(chars as f64 / 1024.0), ..Default::default() };
+                    crate::recorder::note(&news_kind(&event), more, std::time::Instant::now());
+                }
                 let mut streams = self.streams.lock().unwrap();
                 if let Some(events) = streams.get(&event.stream) {
                     if events.send(event.clone()).is_err() {

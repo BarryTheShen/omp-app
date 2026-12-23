@@ -267,6 +267,31 @@ describe("Workbench's words as the web app's", () => {
       [...asks.entries()].map(([id, ask]) => [id, [...ask.answers.entries()], [...ask.sent]]);
     expect(plain(qt.asksIn(entries))).toEqual(plain(words.asksIn(entries as never)));
   });
+
+  test("a thread opens on the first question not answered and sent; one taken back or answered is passed", () => {
+    const ask = (id: string, ...questions: string[]) => ({
+      id,
+      type: "question",
+      questions: questions.map((question) => ({ id: question })),
+    });
+    const sent = (id: string, of: string, ...questionIds: string[]) => ({
+      id,
+      type: "sent",
+      ask: of,
+      questionIds,
+    });
+    const entries = [
+      { id: "e1", type: "created" },
+      ask("e2", "a", "b"),
+      sent("e3", "e2", "a", "b"),
+      ask("e4", "c", "d"),
+      sent("e5", "e4", "c"),
+      ask("e6", "e"),
+    ];
+    expect(qt.waitingIn(entries)).toBe(3);
+    expect(qt.waitingIn([...entries, sent("e7", "e4", "d")])).toBe(5);
+    expect(qt.waitingIn(entries.slice(0, 3))).toBe(-1);
+  });
 });
 
 describe("a thread's question card as the web app's", () => {

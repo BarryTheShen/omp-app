@@ -110,6 +110,7 @@ void install_app_log(rust::Str path)
 #include <pthread.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 
@@ -118,6 +119,25 @@ Q_LOGGING_CATEGORY(probeLog, "omp.probe")
 void probe(const char *kind, const QJsonObject &fields)
 {
     qCInfo(probeLog).noquote() << kind << QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact));
+}
+
+/** Who hears of the person's steps, the slow moments and the use of the app (`install_probes`): the recording. */
+rust::Fn<void(rust::Str)> tellStep;
+rust::Fn<void(rust::Str, rust::Str, double)> tellMoment;
+rust::Fn<void(double)> tellUsed;
+
+/** What the person did (`click Send`, `types`, `scrolls`) or the window went through, in the recording. */
+void step(const QString &what)
+{
+    const QByteArray text = what.toUtf8();
+    tellStep(rust::Str(text.constData(), static_cast<size_t>(text.size())));
+}
+
+/** A moment the person may have noticed (the contracts' `DeviceEvent`), begun `ago` ms ago, for the server. */
+void moment(const char *kind, const QJsonObject &fields, qint64 ago)
+{
+    const QByteArray json = QJsonDocument(fields).toJson(QJsonDocument::Compact);
+    tellMoment(rust::Str(kind), rust::Str(json.constData(), static_cast<size_t>(json.size())), static_cast<double>(ago));
 }
 
 /** A QML type's name as written in QML: `ToolButton` for `ToolButton_QMLTYPE_12`, `Rectangle` for `QQuickRectangle`. */
@@ -251,6 +271,7 @@ struct Smoothness
     int scrollSlow = 0;
     bool scrolling = false;
     qint64 keyWaiting = 0;
+    qint64 firstKey = 0;
     qint64 lastKey = 0;
     int keys = 0;
     int keysShown = 0;
@@ -273,6 +294,8 @@ struct Smoothness
     void key()
     {
         const qint64 now = monotonicMs();
+        if (keys == 0)
+            firstKey = now;
         ++keys;
         lastKey = now;
         if (keyWaiting == 0)
@@ -305,16 +328,21 @@ struct Smoothness
         const qint64 now = monotonicMs();
         if (scrolling && now - lastWheel > 600) {
             scrolling = false;
-            if (scrollFrames > 0)
-                probe("scroll", {{QStringLiteral("ms"), lastWheel - scrollStart},
-                                 {QStringLiteral("frames"), scrollFrames},
-                                 {QStringLiteral("worstMs"), scrollWorst},
-                                 {QStringLiteral("slowFrames"), scrollSlow}});
+            if (scrollFrames > 0) {
+                const QJsonObject fields{{QStringLiteral("ms"), lastWheel - scrollStart},
+                                         {QStringLiteral("frames"), scrollFrames},
+                                         {QStringLiteral("worstMs"), scrollWorst},
+                                         {QStringLiteral("slowFrames"), scrollSlow}};
+                probe("scroll", fields);
+                moment("scroll", fields, now - scrollStart);
+            }
         }
         if (keys > 0 && now - lastKey > 1500) {
-            probe("typing", {{QStringLiteral("keys"), keys},
-                             {QStringLiteral("worstMs"), keyWorst},
-                             {QStringLiteral("meanMs"), keysShown > 0 ? keyTotal / keysShown : 0}});
+            const QJsonObject fields{{QStringLiteral("keys"), keys},
+                                     {QStringLiteral("worstMs"), keyWorst},
+                                     {QStringLiteral("meanMs"), keysShown > 0 ? keyTotal / keysShown : 0}};
+            probe("typing", fields);
+            moment("typing", fields, now - firstKey);
             keys = 0;
             keysShown = 0;
             keyWorst = 0;
@@ -331,6 +359,9 @@ bool isModifier(int key)
         || key == Qt::Key_AltGr || key == Qt::Key_CapsLock;
 }
 
+/** When the person last moved the pointer over the app, clicked, scrolled or typed in it. */
+qint64 lastInput = 0;
+
 class Probes : public QObject
 {
 public:
@@ -343,15 +374,20 @@ protected:
         // The window's own events, once each (the application's filter sees them again at each item they reach).
         case QEvent::Wheel:
             if (qobject_cast<QQuickWindow *>(watched)) {
+                lastInput = monotonicMs();
                 noteActivity(QStringLiteral("scroll"));
+                step(QStringLiteral("scrolls"));
                 smoothness.wheel();
             }
             break;
         case QEvent::KeyPress:
             if (qobject_cast<QQuickWindow *>(watched)) {
+                lastInput = monotonicMs();
                 const auto *key = static_cast<QKeyEvent *>(event);
                 if (!isModifier(key->key())) {
                     noteActivity(QStringLiteral("typing"));
+                    if (!key->isAutoRepeat())
+                        step(QStringLiteral("types"));
                     smoothness.key();
                 }
             }
@@ -363,6 +399,7 @@ protected:
             auto *window = qobject_cast<QQuickWindow *>(watched);
             if (!window)
                 break;
+            lastInput = monotonicMs();
             const int shape = window->cursor().shape();
             if (shape == lastShape)
                 break;
@@ -377,6 +414,7 @@ protected:
             auto *window = qobject_cast<QQuickWindow *>(watched);
             if (!window)
                 break;
+            lastInput = monotonicMs();
             noteActivity(QStringLiteral("click"));
             const auto *mouse = static_cast<QMouseEvent *>(event);
             QQuickItem *hit = deepestAt(window->contentItem(), mouse->scenePosition());
@@ -407,17 +445,22 @@ protected:
                 fields.insert(QStringLiteral("button"), mouse->button() == Qt::RightButton ? QStringLiteral("right")
                                                                                             : QStringLiteral("other"));
             probe("click", fields);
+            step(QStringLiteral("click ") + (name.isEmpty() ? kind : name.left(80)));
             // Three clicks within a second in the same small spot: the control did not answer as the person meant.
+            // One that selected a word or a paragraph did what it was for.
             const qint64 now = monotonicMs();
             const QPointF at = mouse->scenePosition();
-            if (now - rageFirst > 1000 || (at - rageAt).manhattanLength() > 24) {
+            const bool selected = hit && !hit->property("selectedText").toString().isEmpty();
+            if (selected || now - rageFirst > 1000 || (at - rageAt).manhattanLength() > 24) {
                 rageFirst = now;
                 rageAt = at;
                 rageCount = 0;
             }
-            if (++rageCount == 3)
+            if (++rageCount == 3) {
                 probe("rage-click", {{QStringLiteral("name"), name.left(80)},
                                      {QStringLiteral("doing"), doingSince(now - 3000)}});
+                moment("rage-click", {{QStringLiteral("name"), name.left(80)}}, now - rageFirst);
+            }
             break;
         }
         // Keys at Qt's shortcut step: it goes once to the focused control before the key does, also for a key that
@@ -435,8 +478,9 @@ protected:
                 break;
             lastKeyStamp = stamp;
             lastKey = combination;
-            probe("key", {{QStringLiteral("keys"),
-                           QKeySequence(key->keyCombination()).toString(QKeySequence::PortableText)}});
+            const QString keys = QKeySequence(key->keyCombination()).toString(QKeySequence::PortableText);
+            probe("key", {{QStringLiteral("keys"), keys}});
+            step(QStringLiteral("key ") + keys);
             break;
         }
         case QEvent::WindowActivate:
@@ -444,6 +488,8 @@ protected:
             auto *window = qobject_cast<QQuickWindow *>(watched);
             if (!window)
                 break;
+            step(event->type() == QEvent::WindowActivate ? QStringLiteral("app back in front")
+                                                         : QStringLiteral("app left the front"));
             probe(event->type() == QEvent::WindowActivate ? "focus" : "blur",
                   {{QStringLiteral("window"), window->title().left(80)},
                    {QStringLiteral("width"), window->width()},
@@ -489,6 +535,17 @@ void *askedFrames[MOST_FRAMES];
 std::atomic<int> askedDepth{-1};
 /** A `freeze` line was written for the stall going on now: its `stall` line, once it ends, says so (`told`). */
 std::atomic<bool> freezeTold{false};
+/** Whether the app is in use: the window is then watched closely, to see where even a short stall is. */
+std::atomic<bool> inUse{false};
+/** Where the window's thread was in the stall going on now, or in the one that just ended (`takeWhere`). */
+QMutex whereLock;
+QJsonArray stalledAt;
+
+QJsonArray takeWhere()
+{
+    QMutexLocker locked(&whereLock);
+    return std::exchange(stalledAt, QJsonArray());
+}
 
 void answerAsk(int)
 {
@@ -518,9 +575,9 @@ QString frameName(const char *raw)
     return file + QLatin1Char(' ') + symbol;
 }
 
-void tellFreeze(qint64 waited, bool again)
+/** Where the window's thread is now: its frames, newest first (from the thread that watches it). */
+QJsonArray askWhere()
 {
-    freezeTold.store(true);
     askedDepth.store(-1);
     QJsonArray frames;
     if (pthread_kill(windowThread, SIGUSR2) == 0) {
@@ -529,13 +586,23 @@ void tellFreeze(qint64 waited, bool again)
         const int depth = askedDepth.load();
         if (depth > 0) {
             char **names = backtrace_symbols(askedFrames, depth);
-            // The first two are the handler and the signal's own frame.
-            for (int index = 2; names && index < depth; ++index)
-                frames.append(frameName(names[index]));
+            // The first two are the handler and the signal's own frame; a wait's own, in the C library, say only that it
+            // waits.
+            for (int index = 2; names && index < depth; ++index) {
+                const QString name = frameName(names[index]);
+                if (!frames.isEmpty() || !name.startsWith(QLatin1String("libc.so")))
+                    frames.append(name.left(200));
+            }
             std::free(names);
         }
     }
-    QJsonObject fields{{QStringLiteral("ms"), waited}, {QStringLiteral("where"), frames}};
+    return frames;
+}
+
+void tellFreeze(qint64 waited, bool again)
+{
+    freezeTold.store(true);
+    QJsonObject fields{{QStringLiteral("ms"), waited}, {QStringLiteral("where"), askWhere()}};
     if (again)
         fields.insert(QStringLiteral("again"), true);
     probe("freeze", fields);
@@ -544,9 +611,26 @@ void tellFreeze(qint64 waited, bool again)
 void watchWindow()
 {
     int told = 0;
+    bool looked = false;
     for (;;) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        const qint64 waited = monotonicMs() - lastTick.load();
+        std::this_thread::sleep_for(std::chrono::milliseconds(inUse.load() ? 100 : 250));
+        const qint64 tick = lastTick.load();
+        const qint64 waited = monotonicMs() - tick;
+        if (waited < 180) {
+            looked = false;
+            continue;
+        }
+        if (!looked) {
+            looked = true;
+            QJsonArray where = askWhere();
+            while (where.size() > 8)
+                where.removeLast();
+            // The tick came meanwhile: that was no longer the stall.
+            if (lastTick.load() == tick) {
+                QMutexLocker locked(&whereLock);
+                stalledAt = where;
+            }
+        }
         if (waited < 2000) {
             told = 0;
             continue;
@@ -596,8 +680,14 @@ public:
 private:
     void onTick()
     {
-        lastTick.store(monotonicMs());
+        const qint64 now = monotonicMs();
+        lastTick.store(now);
         const qint64 waited = last.restart();
+        // Two minutes without a hand on it: nobody is at the app, though it shows (the pages count alike).
+        const bool used = lastInput != 0 && now - lastInput < 120000;
+        inUse.store(used);
+        if (used)
+            tellUsed(static_cast<double>(qMin<qint64>(waited, 1000)));
         if (!shown) {
             const QWindowList windows = QGuiApplication::topLevelWindows();
             for (QWindow *window : windows) {
@@ -631,6 +721,10 @@ private:
             if (frozeTold)
                 fields.insert(QStringLiteral("told"), true);
             probe("stall", fields);
+            QJsonObject held{{QStringLiteral("ms"), waited}};
+            if (const QJsonArray where = takeWhere(); !where.isEmpty())
+                held.insert(QStringLiteral("where"), where);
+            moment(waited >= 2000 ? "freeze" : "hitch", held, waited);
         }
     }
     QTimer tick;
@@ -670,8 +764,10 @@ static void watchForCrash(QGuiApplication *app)
     if (QFile::exists(marker)) {
         QFile last(marker);
         const QString since = last.open(QIODevice::ReadOnly) ? QString::fromUtf8(last.readAll()).trimmed() : QString();
-        probe("crash", {{QStringLiteral("name"), QStringLiteral("the last run ended without quitting")},
-                        {QStringLiteral("where"), since}});
+        const QJsonObject fields{{QStringLiteral("name"), QStringLiteral("the last run ended without quitting")},
+                                 {QStringLiteral("where"), since}};
+        probe("crash", fields);
+        moment("crash", fields, 0);
     }
     QFile running(marker);
     if (running.open(QIODevice::WriteOnly | QIODevice::Truncate))
@@ -679,8 +775,12 @@ static void watchForCrash(QGuiApplication *app)
     QObject::connect(app, &QCoreApplication::aboutToQuit, app, [marker] { QFile::remove(marker); });
 }
 
-void install_probes()
+void install_probes(rust::Fn<void(rust::Str)> step, rust::Fn<void(rust::Str, rust::Str, double)> moment,
+                    rust::Fn<void(double)> used)
 {
+    tellStep = step;
+    tellMoment = moment;
+    tellUsed = used;
     auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
     if (!app)
         return;

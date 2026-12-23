@@ -168,7 +168,20 @@ function unescapeHtml(raw) {
  */
 function codeChip(text, style) {
     return '<span style="font-family:\'' + style.mono + '\'; font-size:' + style.codeSize + 'px; color:' + style.codeInk
-        + '; background-color:' + style.codeFill + ';">&#8202;' + escapeHtml(text).replace(/ /g, "&nbsp;") + '&#8202;</span>';
+        + ';">' + CHIP_PAD + escapeHtml(text).replace(/ /g, "&nbsp;") + CHIP_PAD + '</span>';
+}
+
+/**
+ * The room at each end of a code span (the web's 5 px and its outline): a space of its own size, copied as a plain one.
+ * Nothing invisible: it would go along into a terminal with the command copied.
+ */
+const CHIP_PAD = '<span style="font-size:10px;">&nbsp;</span>';
+
+/** The code spans of a rich text, in order, as the text holds them, their room with them: for the chips behind them (`CodeChips.qml`). */
+export function codesIn(html) {
+    return html.split(CHIP_PAD).filter(function (_, at) { return at % 2 === 1; }).map(function (code) {
+        return "\u00a0" + unescapeHtml(code.replace(/&nbsp;/g, "\u00a0")) + "\u00a0";
+    });
 }
 
 function threadLink(id, inner, style) {

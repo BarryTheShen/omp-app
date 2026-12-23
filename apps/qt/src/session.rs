@@ -849,7 +849,7 @@ pub mod qobject {
         fn box_followed(self: Pin<&mut Session>, key: QString, before: QString, next: QString);
 
         /// Something the person saw waiting, and for how long (`WaitProbe.qml`): the app's log, and the server's
-        /// (`tell_waits`).
+        /// (`tell_moments`).
         #[qinvokable]
         #[cxx_name = "noteWait"]
         fn note_wait(self: &Session, name: &QString, ms: f64, screen: &QString);
@@ -1626,6 +1626,7 @@ use omp_core::local::{self, LocalServer};
 use omp_core::origin::server_origin;
 use omp_core::pairing::{Claimed, CodeEntered, Pairing, PairingError};
 use omp_core::protocol::ClientInfo;
+use omp_core::recorder;
 use omp_core::rows::transcript;
 use omp_core::open_failure::{open_failure_action, open_failure_text};
 use omp_core::view::{call_results, cut_long, view_row};
@@ -1672,7 +1673,7 @@ fn hand_to_window(line: &str) {
 pub(crate) fn newest_window(act: impl Fn(Pin<&mut qobject::Session>) + Clone + Send + 'static) {
     let mut windows = WINDOWS.lock().unwrap();
     while let Some(qt) = windows.last() {
-        if qt.queue(act.clone()).is_ok() {
+        if qt.on_window(act.clone()).is_ok() {
             return;
         }
         windows.pop();
@@ -1681,7 +1682,7 @@ pub(crate) fn newest_window(act: impl Fn(Pin<&mut qobject::Session>) + Clone + S
 
 /// Runs `act` in every window still open; a window that closed is dropped from the list.
 pub(crate) fn each_window(act: impl Fn(Pin<&mut qobject::Session>) + Clone + Send + 'static) {
-    WINDOWS.lock().unwrap().retain(|qt| qt.queue(act.clone()).is_ok());
+    WINDOWS.lock().unwrap().retain(|qt| qt.on_window(act.clone()).is_ok());
 }
 
 /// How often a streaming reply's rows go to the window at most.
@@ -2218,7 +2219,7 @@ async fn take_back(qt: &Qt, shared: &Arc<Shared>, thread_id: &str, message: &str
     match follow::take_queued(&connection, thread_id, message, &queue).await {
         Ok(Some(message)) => {
             let back = json!(given_back(&[message])).to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 if chats.load(Ordering::SeqCst) == mine {
                     session.restored(QString::from(back.as_str()), QString::from(current.as_str()));
                 }
@@ -2251,7 +2252,7 @@ fn take_off(qt: &Qt, shared: &Arc<Shared>, id: u64, failure: Option<String>) {
     }) else {
         return;
     };
-    let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+    let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
         session.as_mut().show_rows();
         session.as_mut().show_queue();
         let Some(failure) = failure else { return };
@@ -2278,6 +2279,8 @@ fn take_off(qt: &Qt, shared: &Arc<Shared>, id: u64, failure: Option<String>) {
 /// Tells the server of a send (`Connection::note_send`), once the link is back when it is down now.
 fn note_send(shared: &Arc<Shared>, kind: &str, started: std::time::Instant, lost: Option<SendLost>) {
     let ms = started.elapsed().as_millis() as u64;
+    // The person waits on a send as on anything else: a slow or lost one is told with what the app did meanwhile.
+    told_wait(&format!("send: {kind}{}", lost.map(|why| format!(" ({})", why.words())).unwrap_or_default()), ms, "");
     let up = |shared: &Shared| shared.connection().filter(|connection| connection.ended().is_none());
     if let Some(connection) = up(shared) {
         return connection.note_send(kind, ms, lost);
@@ -2619,7 +2622,7 @@ async fn carry_relay(qt: Qt, server: String, code: Option<String>, remember: boo
                 }
             }
             *RELAY_CARRIER.lock().unwrap() = Some(carrier);
-            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                 session.as_mut().set_relay_carrying(QString::from("on"));
                 session.as_mut().set_relay_problem(QString::default());
             });
@@ -2631,7 +2634,7 @@ async fn carry_relay(qt: Qt, server: String, code: Option<String>, remember: boo
                     let Some(status) = status else { break };
                     if status.starts_with("This computer's browser relay is no longer paired") {
                         if let Some(carrier) = RELAY_CARRIER.lock().unwrap().take() { carrier.stop(); }
-                        let _ = monitor_qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                        let _ = monitor_qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                             session.as_mut().set_relay_carrying(QString::default());
                             session.as_mut().set_relay_problem(QString::from(status.as_str()));
                         });
@@ -2641,7 +2644,7 @@ async fn carry_relay(qt: Qt, server: String, code: Option<String>, remember: boo
             });
         }
         Err(why) => {
-            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                 session.as_mut().set_relay_carrying(QString::default());
                 session.as_mut().set_relay_problem(QString::from(why.as_str()));
             });
@@ -2658,6 +2661,40 @@ fn start_kept_relay(server: String, qt: Qt) {
 }
 
 type Qt = cxx_qt::CxxQtThread<qobject::Session>;
+
+/// Work for the window's thread, which draws nothing and hears nobody while it runs: the recording says how long that was
+/// and by its function's name what for (`omp_core::recorder`).
+pub trait OnWindow {
+    fn on_window<F>(&self, act: F) -> Result<(), cxx_qt::ThreadingQueueError>
+    where
+        F: FnOnce(Pin<&mut qobject::Session>) + Send + 'static;
+}
+
+/// Shorter than this, a step says nothing: an eighth of a frame.
+const DRAWN_TOLD_MS: f64 = 2.0;
+
+impl OnWindow for Qt {
+    fn on_window<F>(&self, act: F) -> Result<(), cxx_qt::ThreadingQueueError>
+    where
+        F: FnOnce(Pin<&mut qobject::Session>) + Send + 'static,
+    {
+        self.queue(move |session| {
+            let began = std::time::Instant::now();
+            act(session);
+            let ms = began.elapsed().as_secs_f64() * 1000.0;
+            if ms >= DRAWN_TOLD_MS {
+                recorder::note(&format!("drew {}", drawn(std::any::type_name::<F>())), recorder::More::held(ms), began);
+            }
+        })
+    }
+}
+
+/// What a closure drew, from its type's name: `omp_desktop::session::follow_usage_limits::{{closure}}` is `usage limits`.
+fn drawn(work: &str) -> String {
+    let function = work.split("::").filter(|part| !part.starts_with('{')).last().unwrap_or(work);
+    let what = ["follow_", "apply_", "read_", "show_", "look_for_"].iter().find_map(|doing| function.strip_prefix(doing));
+    what.unwrap_or(function).replace('_', " ")
+}
 
 /// The chat's background jobs as the Jobs panel shows them, read now.
 async fn read_jobs_now(connection: &Connection, thread_id: &str) -> Value {
@@ -2769,7 +2806,7 @@ enum ChatChange {
 
 fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) {
     let current = Arc::clone(generation);
-    let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+    let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
         if current.load(Ordering::SeqCst) != mine {
             return;
         }
@@ -2837,13 +2874,14 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
 
 fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<ChatChange>) {
     let current = Arc::clone(generation);
-    let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+    let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
         if current.load(Ordering::SeqCst) != mine {
             return;
         }
         for change in changes {
             match change {
                 ChatChange::Id(id) => {
+                    recorder::place(&id);
                     // The messages sent into it before it had an id.
                     for sending in session.rust().shared.sending.lock().unwrap().iter_mut() {
                         if sending.thread_id.is_empty() {
@@ -3184,6 +3222,9 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             return;
         }
         apply(&qt, &generation, mine, vec![Change::State("connecting")]);
+        if !shared.pane_only.load(Ordering::SeqCst) {
+            recorder::noted("link connecting");
+        }
         let tried = std::time::Instant::now();
         let opened = match ready.take() {
             Some(spare) => Ok(spare),
@@ -3211,6 +3252,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         // A pane's session follows its chat only; the window's first session follows the rest (#14).
         let pane_only = shared.pane_only.load(Ordering::SeqCst);
         if !pane_only {
+            recorder::noted("link open");
             runtime().spawn(follow_threads(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_devices(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_machines(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
@@ -3224,7 +3266,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
-            runtime().spawn(tell_waits(Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(tell_moments(Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
         }
         let next = start_folder(&connection, started.then(|| shared.folder.borrow().clone())).await;
         if !current() {
@@ -3355,6 +3397,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             Some(Ended::Unpaired) => return unpaired(&qt, &shared, &generation, mine).await,
             Some(why) => {
                 if !pane_only {
+                    recorder::noted("link lost");
                     let quiet_ms = unanswered.load(Ordering::SeqCst);
                     lost = Some(LostLink {
                         at: std::time::Instant::now(),
@@ -3596,6 +3639,7 @@ fn follow_chat(
                 vec![ChatChange::Rows(rows_json(state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
             );
             mark("file_window_ms");
+            recorder::noted("newest messages landed");
         };
         // With no link yet (the app just started, or the link is down) what is kept shows, and the open waits for one; a
         // link lost while it opened is no failure either: it opens over the next one (it said "Could not open this chat:
@@ -3885,6 +3929,8 @@ fn follow_chat(
                     Some(oldest) if gap.is_none() => {
                         let ready = ahead.as_ref().is_some_and(|(before, ..)| *before == oldest);
                         if let (true, true, Some((_, entries, has_older))) = (ready, older_wanted, ahead.take_if(|_| ready && older_wanted)) {
+                            let more = recorder::More { n: Some(entries.len() as u64), ..recorder::More::default() };
+                            recorder::note("older messages landed", more, std::time::Instant::now());
                             state.prepend_window(entries, has_older);
                             (older_wanted, read_ahead) = (false, true);
                             // Kept with what is shown above: a reopened chat fills the view without reading them again
@@ -4147,7 +4193,7 @@ fn follow_chat(
                             let text = rows.iter().find(|row| row.key() == key)
                                 .and_then(|row| view_row(row, &results)["markdown"].as_str().map(str::to_owned));
                             if let Some(text) = text {
-                                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                                     session.copy_ready(QString::from(text.as_str()));
                                 });
                             }
@@ -4215,7 +4261,7 @@ fn follow_chat(
                                     }
                                     let back = json!(given_back(&[message])).to_string();
                                     let still = Arc::clone(&chats);
-                                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                                         if still.load(Ordering::SeqCst) == mine {
                                             session.restored(QString::from(back.as_str()), QString::from(current.as_str()));
                                         }
@@ -4224,7 +4270,7 @@ fn follow_chat(
                                 // omp turned it down: the box stays as it was.
                                 Ok(None) => {
                                     let still = Arc::clone(&chats);
-                                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                                         if still.load(Ordering::SeqCst) == mine {
                                             session.restored(QString::from("[]"), QString::from(current.as_str()));
                                         }
@@ -4292,7 +4338,7 @@ fn follow_chat(
                                 Err(error) => older_server(&error, "answer side questions"),
                             };
                             let still = Arc::clone(&chats);
-                            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                                 if still.load(Ordering::SeqCst) == mine {
                                     session.btw_asked(from_box, QString::from(problem.as_str()));
                                 }
@@ -4372,7 +4418,7 @@ fn follow_chat(
                         );
                         // Taken by the window's own thread after the rows: drawn once it gets here.
                         let drawn = Arc::clone(&drawn);
-                        let _ = qt.queue(move |_| drawn.store(arrived, Ordering::SeqCst));
+                        let _ = qt.on_window(move |_| drawn.store(arrived, Ordering::SeqCst));
                     }
                 }
             }
@@ -4421,7 +4467,7 @@ impl qobject::Session {
             if let Some(link) = link {
                 // After the window's own items are made, so its handler hears it.
                 let text = launch_text(&link);
-                let _ = self.qt_thread().queue(move |session: Pin<&mut qobject::Session>| {
+                let _ = self.qt_thread().on_window(move |session: Pin<&mut qobject::Session>| {
                     session.activate_requested(QString::from(text.as_str()));
                 });
             }
@@ -4469,7 +4515,7 @@ impl qobject::Session {
                 };
                 if !ids.is_empty()
                     && timer_qt
-                        .queue(move |mut session: Pin<&mut qobject::Session>| {
+                        .on_window(move |mut session: Pin<&mut qobject::Session>| {
                             session.as_mut().change_workspaces(|tabs| {
                                 ids.iter().fold(tabs.clone(), |next, id| next.close(id, None))
                             });
@@ -4557,7 +4603,7 @@ impl qobject::Session {
                     Ok(answer) => match answer["code"].as_str() {
                         Some(code) => code.to_owned(),
                         None => {
-                            let _ = qt.queue(|mut session: Pin<&mut qobject::Session>| {
+                            let _ = qt.on_window(|mut session: Pin<&mut qobject::Session>| {
                                 session.as_mut().set_relay_carrying(QString::default());
                                 session.as_mut().set_relay_problem(QString::from("The server did not return a pairing code."));
                             });
@@ -4566,7 +4612,7 @@ impl qobject::Session {
                     },
                     Err(error) => {
                         let why = format!("Could not get a pairing code: {error}");
-                        let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                        let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                             session.as_mut().set_relay_carrying(QString::default());
                             session.as_mut().set_relay_problem(QString::from(why.as_str()));
                         });
@@ -4623,10 +4669,10 @@ impl qobject::Session {
         let code = code.to_string();
         runtime().spawn(async move {
             let _ = match key_for_code(&origin, &code).await {
-                Err(words) => qt.queue(move |session: Pin<&mut qobject::Session>| {
+                Err(words) => qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     session.server_add_failed(QString::from(words.as_str()))
                 }),
-                Ok(key) => qt.queue(move |session: Pin<&mut qobject::Session>| {
+                Ok(key) => qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     session.open_added_server(SavedServer { origin, key })
                 }),
             };
@@ -4651,6 +4697,7 @@ impl qobject::Session {
         if let Some(chat) = shared.chat.lock().unwrap().take() {
             chat.task.abort();
         }
+        recorder::place("");
         self.as_mut().set_chat_id(QString::default());
         self.as_mut().set_chat_folder(QString::default());
         self.as_mut().rust_mut().rows = "[]".to_owned();
@@ -4754,7 +4801,7 @@ impl qobject::Session {
             let servers = tokio::task::spawn_blocking(keystore::known).await.ok().and_then(Result::ok).unwrap_or_default();
             let listed: Vec<Value> = servers.iter().map(|known| json!({ "origin": known.origin, "name": known.name })).collect();
             let said = json!({ "current": current, "servers": listed }).to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.servers_read(QString::from(said.as_str())));
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.servers_read(QString::from(said.as_str())));
         });
     }
 
@@ -4789,7 +4836,7 @@ impl qobject::Session {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let _ = tokio::task::spawn_blocking(move || keystore::rename_known(&origin, &name)).await;
-            let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.read_servers());
+            let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.read_servers());
         });
     }
 
@@ -4806,7 +4853,7 @@ impl qobject::Session {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let _ = tokio::task::spawn_blocking(move || keystore::forget_known(&origin)).await;
-            let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.read_servers());
+            let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.read_servers());
         });
     }
 
@@ -4815,7 +4862,7 @@ impl qobject::Session {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let answers = omp_core::origin::answers(&origin).await;
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.server_checked(QString::from(origin.as_str()), answers)
             });
         });
@@ -4826,6 +4873,7 @@ impl qobject::Session {
         if let Some(chat) = shared.chat.lock().unwrap().take() {
             chat.task.abort();
         }
+        recorder::place("");
         self.as_mut().set_chat_id(QString::default());
         self.as_mut().set_chat_folder(QString::default());
         self.as_mut().rust_mut().rows = "[]".to_owned();
@@ -4870,6 +4918,8 @@ impl qobject::Session {
         if self.rust().shared.chat.lock().unwrap().as_ref().is_none_or(|chat| chat.thread_id != id) {
             self.as_mut().drop_attachments();
         }
+        recorder::noted("opens chat");
+        recorder::place(&id);
         self.as_mut().set_chat_id(QString::from(id.as_str()));
         self.as_mut().rust_mut().rows = "[]".to_owned();
         self.as_mut().show_rows();
@@ -4920,6 +4970,7 @@ impl qobject::Session {
     pub fn new_chat(mut self: Pin<&mut Self>) {
         self.as_mut().set_fresh(true);
         let (shared, chats) = self.handles();
+        recorder::place("");
         self.as_mut().set_chat_id(QString::default());
         self.as_mut().rust_mut().rows = "[]".to_owned();
         self.as_mut().show_rows();
@@ -5157,7 +5208,7 @@ impl qobject::Session {
                 Ok(messages) if !messages.is_empty() => {
                     let back = json!(given_back(&messages)).to_string();
                     let still = Arc::clone(&chats);
-                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                         if still.load(Ordering::SeqCst) == mine {
                             session.restored(QString::from(back.as_str()), QString::from(current.as_str()));
                         }
@@ -5243,7 +5294,7 @@ impl qobject::Session {
             let list = async {
                 read_menu(&shared, &connection, &thread_id).await;
                 let text = menu_json(&shared.menu.lock().unwrap());
-                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     session.set_model_menu(QString::from(text.as_str()));
                 });
             };
@@ -5301,7 +5352,7 @@ impl qobject::Session {
                 Err(why) => Some((format!("{could}: {why}"), true)),
             };
             if let Some((text, problem)) = said {
-                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     session.list_said(QString::from(text.as_str()), problem);
                 });
             }
@@ -5376,7 +5427,7 @@ impl qobject::Session {
                 .call(SESSION_FILES, "deleteSession", json!({ "folder": folder, "sessionFile": file }))
                 .await
                 .map_err(|e| e.to_string())?;
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.chat_deleted(QString::from(id.as_str())));
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.chat_deleted(QString::from(id.as_str())));
             Ok(())
         });
     }
@@ -5461,7 +5512,7 @@ impl qobject::Session {
                 Ok(_) => json!({ "state": "failed", "error": "the answer was not a file" }),
                 Err(why) => json!({ "state": "failed", "error": why }),
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 if opened.load(Ordering::SeqCst) == mine {
                     session.set_viewed_file(shown(place, fields));
                 }
@@ -5491,7 +5542,7 @@ impl qobject::Session {
                 async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
             })
             .await;
-            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                 if opened.load(Ordering::SeqCst) != mine {
                     return;
                 }
@@ -5646,7 +5697,7 @@ impl qobject::Session {
                 Ok(answer) => (false, answer.to_string()),
                 Err(error) => (true, error.to_string()),
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.host_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
             });
         });
@@ -5742,7 +5793,7 @@ impl qobject::Session {
             let list = shares_shown(ask(&shared, SHARES, "list", json!({})).await);
             last.keep("shares", &list);
             let list = list.to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
         });
     }
 
@@ -5774,7 +5825,7 @@ impl qobject::Session {
                 Err(CallError::App(error)) if error.code == "not_found" => (String::new(), true),
                 Err(_) => (String::new(), false),
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.share_link_made(QString::from(id.as_str()), QString::from(url.as_str()), ended);
             });
         });
@@ -5793,7 +5844,7 @@ impl qobject::Session {
         }
         let show = move |result: String, code: String, message: String| {
             let (folder, path, matching) = (folder.clone(), path.clone(), matching.clone());
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 let text = |value: &str| QString::from(value);
                 session.files_listed(text(&folder), text(&path), text(&matching), text(&result), text(&code), text(&message));
             });
@@ -5816,7 +5867,7 @@ impl qobject::Session {
         let asked = json!({ "folder": folder });
         let show = move |state: String| {
             let folder = folder.clone();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.git_read(QString::from(folder.as_str()), QString::from(state.as_str()));
             });
         };
@@ -5861,7 +5912,7 @@ impl qobject::Session {
             while let Some(event) = events.recv().await {
                 let field = |name: &str| QString::from(event.payload[name].as_str().unwrap_or_default());
                 let (folder, path, change) = (field("folder"), field("path"), field("change"));
-                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.file_changed(folder, path, change));
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.file_changed(folder, path, change));
             }
         });
         *following = Some(FilesFollow { folder, stream, task: task.abort_handle(), connection });
@@ -5935,7 +5986,7 @@ impl qobject::Session {
                 Err(error) => json!({ "key": key, "text": format!("Could not save it: {error}"), "failed": true }),
             }
             .to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_config_said(QString::from(said.as_str())));
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_config_said(QString::from(said.as_str())));
         });
     }
 
@@ -5977,13 +6028,7 @@ impl qobject::Session {
     }
 
     pub fn note_wait(&self, name: &QString, ms: f64, screen: &QString) {
-        let mut wait = json!({ "name": name.to_string(), "ms": ms.max(0.0).round() as u64, "screen": screen.to_string() });
-        omp_core::probe::emit("wait", &wait);
-        wait["type"] = json!("wait");
-        let mut waits = WAITS.lock().unwrap();
-        if waits.len() < WAITS_KEPT {
-            waits.push(wait);
-        }
+        told_wait(&name.to_string(), ms.max(0.0).round() as u64, &screen.to_string());
     }
 
     pub fn note_activity(&self, kind: &QString) {
@@ -6115,7 +6160,7 @@ impl qobject::Session {
         let qt = self.qt_thread();
         let (tag, port, method) = (tag.to_string(), port.to_string(), method.to_string());
         let said = move |failed: bool, answer: String| {
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.port_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
             });
         };
@@ -6166,7 +6211,7 @@ impl qobject::Session {
     pub fn send_app_log(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         let said = move |file: String, problem: String| {
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.app_log_sent(QString::from(file.as_str()), QString::from(problem.as_str()))
             });
         };
@@ -6197,7 +6242,7 @@ impl qobject::Session {
                 Ok(detail) => (detail, String::new(), String::new()),
                 Err((code, message)) => (String::new(), code, message),
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 let text = |value: &str| QString::from(value);
                 session.files_acted(text(action), text(&folder), text(&path), text(&detail), text(&code), text(&message));
             });
@@ -6268,7 +6313,7 @@ impl qobject::Session {
                     Some(link) => {
                         let size = link.size;
                         let got = |bytes: u64| {
-                            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                                 session.download_got(id, bytes as f64, size as f64)
                             });
                         };
@@ -6292,7 +6337,7 @@ impl qobject::Session {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let folder = upload::local_folder(&connection, &thread_id).await;
-            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                 let text = |value: &str| QString::from(value);
                 match folder {
                     Ok(folder) => {
@@ -6350,7 +6395,7 @@ impl qobject::Session {
             // A file that cannot be read leaves the name the window has.
             let Ok(row) = connection.call(SESSION_FILES, "readSessionRow", json!({ "sessionFile": file })).await else { return };
             let title = omp_core::chat_list::title_of(&row);
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.chat_named(QString::from(thread_id.as_str()), QString::from(title.as_str()))
             });
         });
@@ -6371,7 +6416,7 @@ impl qobject::Session {
                 let size = file.metadata().map_err(|error| (String::new(), error.to_string()))?.len();
                 let expect = if overwrite { upload::Expect::Any } else { upload::Expect::Absent };
                 let sent = |bytes: u64| {
-                    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.upload_sent(id, bytes as f64, size as f64));
+                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.upload_sent(id, bytes as f64, size as f64));
                 };
                 let stop = || cancelled.load(Ordering::SeqCst);
                 upload::write_file(&|method, args| connection.call(files::WORKSPACE_FILES, method, args), &at, &name, &mut file, size, &expect, sent, &stop)
@@ -6428,7 +6473,7 @@ impl qobject::Session {
         let replied = id.clone();
         let card = omp_core::cards::run(program.to_string(), names.to_string(), move |replies| {
             let id = replied.clone();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.card_replied(QString::from(id.as_str()), QString::from(replies.as_str()));
             });
         });
@@ -6550,7 +6595,7 @@ impl qobject::Session {
                     }
                 }
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.file_saved(
                     QString::from(folder.as_str()),
                     QString::from(path.as_str()),
@@ -6595,7 +6640,7 @@ impl qobject::Session {
                 }
                 Err(message) => ("failed", String::new(), String::new(), String::new(), message),
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.conflict_settled(
                     QString::from(folder.as_str()),
                     QString::from(path.as_str()),
@@ -6621,7 +6666,7 @@ impl qobject::Session {
                 // Not read: nothing is told, as the web's viewer lets it pass.
                 Err(_) => return,
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.file_statted(QString::from(folder.as_str()), QString::from(path.as_str()), QString::from(hash.as_str()), gone);
             });
         });
@@ -6694,7 +6739,7 @@ impl qobject::Session {
                 }
             }
             let still = Arc::clone(&chats);
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 if still.load(Ordering::SeqCst) == mine {
                     session.set_job_detail(QString::from(shown.to_string().as_str()));
                 }
@@ -6714,7 +6759,7 @@ impl qobject::Session {
                 Err(error) => Some(format!("Could not cancel the job: {error}")),
             };
             let still = Arc::clone(&chats);
-            let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                 if still.load(Ordering::SeqCst) != mine {
                     return;
                 }
@@ -6750,7 +6795,7 @@ impl qobject::Session {
                 }
                 Err(error) => json!({ "text": error.to_string(), "failed": true }),
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.set_pause_all_said(QString::from(said.to_string().as_str()));
             });
         });
@@ -6768,7 +6813,7 @@ impl qobject::Session {
         let (chats, mine) = (Arc::clone(&self.rust().chat_generation), self.rust().chat_generation.load(Ordering::SeqCst));
         runtime().spawn(async move {
             let shown = work(thread_id, connection).await.to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 if chats.load(Ordering::SeqCst) == mine {
                     set(session, QString::from(shown.as_str()));
                 }
@@ -6876,7 +6921,7 @@ impl qobject::Session {
             let show = |panel: Panel, shown: Value| {
                 last.keep(&panel_shown(panel, &thread_id), &shown);
                 let (shown, chats) = (shown.to_string(), Arc::clone(&chats));
-                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                     if chats.load(Ordering::SeqCst) != mine {
                         return;
                     }
@@ -7036,7 +7081,7 @@ impl qobject::Session {
                     "problem": format!("Not done: {}", older_server(&error, "pause a provider's chats")),
                 }),
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.set_usage_said(QString::from(said.to_string().as_str()));
             });
         });
@@ -7083,7 +7128,7 @@ impl qobject::Session {
                 }
                 menu_json(&data)
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.set_model_menu(QString::from(text.as_str()));
             });
             if let Some(error) = failed {
@@ -7108,7 +7153,7 @@ impl qobject::Session {
                 Err(_) => json!([]),
             };
             let text = levels.to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.set_levels(QString::from(text.as_str()));
             });
         });
@@ -7150,7 +7195,7 @@ impl qobject::Session {
                 Err(_) => json!([]),
             };
             let text = list.to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.set_commands(QString::from(text.as_str()));
             });
         });
@@ -7291,7 +7336,7 @@ impl qobject::Session {
     fn act_on_agent(self: Pin<&mut Self>, id: String, method: &'static str, message: Option<String>, failed: &'static str) {
         let qt = self.qt_thread();
         let Some((thread_id, connection)) = self.chat_link() else {
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.agent_acted(QString::from(id.as_str()), QString::from(format!("{failed}: no chat is open.").as_str()))
             });
             return;
@@ -7305,7 +7350,7 @@ impl qobject::Session {
                 Ok(_) => String::new(),
                 Err(error) => format!("{failed}: {error}"),
             };
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.agent_acted(QString::from(id.as_str()), QString::from(problem.as_str()))
             });
         });
@@ -7327,7 +7372,7 @@ impl qobject::Session {
                 Err(_) => json!([]),
             };
             let text = json!({ "query": query, "found": found }).to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.set_found_files(QString::from(text.as_str()));
             });
         });
@@ -7352,7 +7397,7 @@ impl qobject::Session {
             }
             asked["rows"] = rows;
             let text = asked.to_string();
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.extension_rows(QString::from(text.as_str()));
             });
         });
@@ -7763,7 +7808,7 @@ impl qobject::Session {
                         .args(["-c", "sleep 2; exec omp-desktop"])
                         .process_group(0)
                         .spawn();
-                    let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.quit_requested());
+                    let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.quit_requested());
                 }
                 Err(why) => apply(
                     &qt,
@@ -7955,7 +8000,7 @@ impl qobject::Session {
         runtime().spawn(async move {
             while events.recv().await.is_some() {
                 if generation.load(Ordering::SeqCst) != mine { break; }
-                let _ = qt.queue(|mut session: Pin<&mut qobject::Session>| session.as_mut().browser_changed());
+                let _ = qt.on_window(|mut session: Pin<&mut qobject::Session>| session.as_mut().browser_changed());
             }
         });
     }
@@ -7981,7 +8026,7 @@ impl qobject::Session {
                 let Some(encoded) = event.payload["data"].as_str().map(str::to_owned) else { continue };
                 let source = format!("data:image/jpeg;base64,{encoded}");
                 let current = Arc::clone(&generation);
-                let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+                let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                     if current.load(Ordering::SeqCst) == mine {
                         session.as_mut().set_browser_frame(QString::from(source.as_str()));
                     }
@@ -8062,7 +8107,7 @@ async fn share_act(connection: Arc<Connection>, qt: Qt, method: &'static str, as
         Err(error) => (json!({ "text": error.to_string(), "failed": true }), None),
     };
     let said = said.to_string();
-    let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+    let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
         session.as_mut().set_shares_said(QString::from(said.as_str()));
         if let Some(list) = list {
             session.as_mut().set_shares(QString::from(list.as_str()));
@@ -8098,7 +8143,7 @@ async fn read_config(qt: &Qt, view: &Mutex<ConfigView>, shared: &Shared, server:
 
 fn show_config(qt: &Qt, view: &Mutex<ConfigView>) {
     let shown = view.lock().unwrap().json().to_string();
-    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_config(QString::from(shown.as_str())));
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_config(QString::from(shown.as_str())));
 }
 
 /// The shares' changes (`changed`): while the Ports panel shows, each reads them again.
@@ -8111,7 +8156,7 @@ async fn follow_shares(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, 
         }
         if shared.shares_shown.load(Ordering::SeqCst) {
             let list = list_shares(&connection).await;
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
         }
     }
     connection.unsubscribe(&stream);
@@ -8122,7 +8167,7 @@ async fn follow_shares(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, 
 async fn follow_waiting(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
     const STREAMS: [&str; 2] = ["A0.questions/changed", "A0.todos/changed"];
     let tell = |qt: &Qt| {
-        let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.waiting_changed());
+        let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.waiting_changed());
     };
     tell(&qt);
     let (Ok(mut questions), Ok(mut todos)) = (connection.subscribe(STREAMS[0], None), connection.subscribe(STREAMS[1], None)) else {
@@ -8366,36 +8411,72 @@ async fn tell_probes(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Conn
     }
 }
 
-/// What the person saw waiting (`note_wait`), until the server is told.
-static WAITS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
-/// The most waits kept for the server while there is no link.
-const WAITS_KEPT: usize = 300;
-/// The most the server takes at once (`EventsReport`).
-const WAITS_AT_ONCE: usize = 60;
-const WAITS_EVERY: Duration = Duration::from_secs(20);
+/// Something the person waited for, `ms` until now: a line in the app's log, and a moment for the server.
+fn told_wait(name: &str, ms: u64, screen: &str) {
+    let mut wait = json!({ "name": name, "ms": ms });
+    if !screen.is_empty() {
+        wait["screen"] = json!(screen);
+    }
+    omp_core::probe::emit("wait", &wait);
+    wait["type"] = json!("wait");
+    let now = std::time::Instant::now();
+    let Value::Object(wait) = wait else { return };
+    recorder::event(wait, now.checked_sub(Duration::from_millis(ms)).unwrap_or(now));
+}
 
-/// Tells the server what the person waited for, as the pages tell theirs (`A0.app.reportEvents`): its hourly report and
-/// its network log. What a lost link leaves untold goes over the next one.
-async fn tell_waits(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+/// How often the server hears of the slow moments and of how long the app was used, as from the pages; a freeze goes at
+/// once (`omp_core::recorder`).
+const MOMENTS_EVERY: Duration = Duration::from_secs(60);
+
+/// Tells the server of the moments the person may have noticed, each with what the app did around it, and how long they
+/// used the app (`A0.app.reportEvents`): its hourly report and the dashboard's Speed are made from them. What a lost link
+/// leaves untold goes over the next one. Meanwhile, pings beside the link say whether a wait is the network's.
+async fn tell_moments(generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>, origin: String) {
+    // A server from before the recordings: the waits alone; it reads the rest off the app's log (`tell_probes`).
+    let takes = connection.has_capability("host.moments");
+    let mut told: Option<std::time::Instant> = None;
+    let mut pings = omp_core::pings::Pings::default();
     loop {
-        tokio::time::sleep(WAITS_EVERY).await;
         if generation.load(Ordering::SeqCst) != mine {
             return;
         }
-        let told: Vec<Value> = {
-            let mut waits = WAITS.lock().unwrap();
-            let some = waits.len().min(WAITS_AT_ONCE);
-            waits.drain(..some).collect()
-        };
-        if told.is_empty() {
-            continue;
+        if told.is_none_or(|at| at.elapsed() >= MOMENTS_EVERY) || recorder::urgent() {
+            told = Some(std::time::Instant::now());
+            let report = recorder::take();
+            if let Some(args) = moments_report(&report, takes) {
+                if let Err(CallError::Ended(_)) = connection.call("A0.app", "reportEvents", args).await {
+                    recorder::put_back(report);
+                    return;
+                }
+            }
         }
-        let report = json!({ "device": "omp-desktop", "events": told });
-        if let Err(CallError::Ended(_)) = connection.call("A0.app", "reportEvents", report).await {
-            WAITS.lock().unwrap().splice(0..0, told);
-            return;
+        // While the app is used, often enough that a ping goes beside a call as soon as it waits.
+        let used = recorder::in_use();
+        tokio::time::sleep(Duration::from_millis(if used { 200 } else { 1_000 })).await;
+        if used {
+            pings.tick(&origin);
         }
     }
+}
+
+/// The report's arguments; none when an older server would hear nothing.
+fn moments_report(report: &recorder::Report, takes: bool) -> Option<Value> {
+    if takes {
+        return Some(json!({ "device": recorder::DEVICE, "events": report.events, "app": VERSION, "useMs": report.use_ms }));
+    }
+    let waits: Vec<Value> = report
+        .events
+        .iter()
+        .filter(|event| event["type"] == "wait")
+        .map(|wait| {
+            let mut plain = json!({ "type": "wait", "name": wait["name"], "ms": wait["ms"] });
+            if wait["screen"].is_string() {
+                plain["screen"] = wait["screen"].clone();
+            }
+            plain
+        })
+        .collect();
+    (!waits.is_empty()).then(|| json!({ "device": recorder::DEVICE, "events": waits }))
 }
 
 /// The QML and JavaScript errors this run adds to the app's own log (`omp_core::applog::errors`), each told once to the
@@ -8882,7 +8963,7 @@ fn pane_direction(name: &str) -> Option<omp_core::panes::Direction> {
 /// The inbox as QML draws it, sent to the window.
 fn publish_inbox(qt: &Qt, shared: &Shared) {
     let rows = shared.inbox.lock().unwrap().to_json().to_string();
-    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.set_inbox(QString::from(rows.as_str())));
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_inbox(QString::from(rows.as_str())));
 }
 
 /// The running chats read again: who waits for you now (and no longer), and whose turn ended out of view, go to the
@@ -8918,7 +8999,7 @@ fn take_running(qt: &Qt, shared: &Arc<Shared>, connection: &Arc<Connection>, lis
         publish_inbox(qt, shared);
     }
     for summary in waiting_notices {
-        let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+        let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
             session.chat_notice(QString::from(summary.as_str()), QString::from("Waiting for you"))
         });
     }
@@ -8937,7 +9018,7 @@ async fn done_notice(qt: Qt, connection: Arc<Connection>, chat: Running) {
         return;
     }
     let summary = if chat.chat.title.is_empty() { "omp".to_owned() } else { chat.chat.title };
-    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
         session.chat_notice(QString::from(summary.as_str()), QString::from("Complete"))
     });
 }
@@ -8971,7 +9052,7 @@ async fn settled_notice(qt: Qt, folder: String, connection: Arc<Connection>, att
         _ => value.as_ref().and_then(Value::as_str) == Some("on"),
     };
     if on {
-        let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.turn_settled(QString::from(body)));
+        let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.turn_settled(QString::from(body)));
     }
 }
 
@@ -8994,7 +9075,7 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
         for post in going {
             runtime().spawn(send_post(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, post));
         }
-        let _ = qt.queue(move |mut session: Pin<&mut qobject::Session>| {
+        let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
             for post in late {
                 let (from, words) = (post.from_box(), post.words().to_owned());
                 let why = QString::from("it waited for a day");
@@ -9080,7 +9161,7 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
         Err(why) => {
             shared.outbox.lock().unwrap().done(&post.id, None);
             show_posts(&qt, &shared, &generation, mine);
-            let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 let (from, words) = (post.from_box(), post.words().to_owned());
                 session.post_failed(QString::from(from.as_str()), QString::from(words.as_str()), QString::from(why.as_str()));
             });
@@ -9107,7 +9188,7 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
     }
     show_posts(&qt, &shared, &generation, mine);
     let took = started.elapsed().as_millis().min(i32::MAX as u128) as i32;
-    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
         session.posted(QString::from(post.id.as_str()), QString::from(thread.as_str()), took);
     });
 }

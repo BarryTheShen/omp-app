@@ -29,8 +29,6 @@ FocusScope {
     readonly property bool busy: bench.threadBusy || sending
     /** Where its reply is kept; none while no thread is open. */
     readonly property string replyKey: threadId === "" ? "" : "reply:" + threadId
-    property bool placed: false
-    property bool atEnd: true
     property bool stepsOpen: false
     property bool renaming: false
     /**
@@ -55,8 +53,7 @@ FocusScope {
     }
     // Another thread in its place: it is placed afresh, its steps folded.
     onThreadIdChanged: {
-        placed = false
-        atEnd = true
+        timeline.clear()
         stepsOpen = false
         renaming = false
     }
@@ -107,6 +104,7 @@ FocusScope {
         const held = new Set(ids)
         // Another thread (or the first read): its entries go in at once, one change for the list.
         if (list.length > 0 && !list.some((entry) => held.has(entry.id))) {
+            timeline.clear()
             entryRows.clear()
             ids.length = 0
             jsons.length = 0
@@ -118,6 +116,8 @@ FocusScope {
                 rows.push({ json: json })
             }
             entryRows.append(rows)
+            // What waits on you (its first unanswered ask) is at the top, else the newest entry at the end.
+            timeline.show(T.waitingIn(list))
             return
         }
         for (let at = 0; at < list.length; at++) {
@@ -157,7 +157,7 @@ FocusScope {
         function onReplied(id, sent) {
             if (id !== view.threadId) return
             reply.clearSent(sent)
-            view.atEnd = true
+            timeline.toEnd()
         }
     }
     Keys.onEscapePressed: (event) => {
@@ -602,33 +602,12 @@ FocusScope {
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
 
         // —— The timeline ——
-        ListView {
+        SteadyList {
             id: timeline
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            spacing: 12
-            boundsBehavior: Flickable.StopAtBounds
-            // Entries are built this far beyond the view, as the chat's rows are (`ChatView`, 2026-12-16): with ListView's
-            // 320 px, its guess of the entries not built, the content's height and the end (`positionViewAtEnd` on each
-            // change of height) followed one another without end; a thread of 130 entries froze the window for good and
-            // took memory at 100–200 MB a second (the owner's desktop app, 2026-12-20; reproduced in a test window).
-            cacheBuffer: 4000
             model: entryRows
-            ScrollBar.vertical: AppScrollBar {}
-            // The wheel and touchpad as the chat scrolls (`SmoothScroll`, Zen's feel): Qt's own wheel moved a thread in
-            // steps that jumped (the owner, 2026-12-20). Its moves are no Flickable movement, so whether the reader is at
-            // the end (`atEnd`) is taken when one settles, as `onMovementEnded` takes it after a drag.
-            SmoothScroll {
-                parent: timeline
-                anchors.fill: parent
-                z: 10
-                flickable: timeline
-                onMoved: (up) => { if (up) view.atEnd = false }
-                onSettled: view.atEnd = timeline.atYEnd
-            }
             header: ColumnLayout {
-                width: timeline.width
                 spacing: 6
                 Item { implicitHeight: 6 }
                 // What stops the chat, when it is this chat's.
@@ -666,169 +645,149 @@ FocusScope {
                     }
                 }
             }
-            footer: Item { width: timeline.width; height: 12 }
-            delegate: Item {
-                id: entryItem
+            footer: Item { implicitHeight: 12 }
+            delegate: SteadyRow {
+                id: row
                 required property string json
-                required property int index
-                readonly property var entry: JSON.parse(json)
-                readonly property var event: T.eventText(entry)
-                readonly property string who: T.authorName(entry.by, view.summary ? view.summary.owner : null)
-                readonly property bool mine: entry.by.kind === "person"
-                width: timeline.width
-                implicitHeight: (event !== null ? eventRow.implicitHeight : wordsColumn.implicitHeight)
-                // An event: one muted line after who did it.
-                RowLayout {
-                    id: eventRow
-                    visible: entryItem.event !== null
-                    x: 12
-                    width: parent.width - 24
-                    spacing: 6
-                    Icon {
-                        visible: shape !== ""
-                        shape: view.bench.eventIcon(entryItem.event ? entryItem.event.icon : "")
-                        size: 14
-                        color: Theme.t3
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        textFormat: Text.StyledText
-                        text: "<b>" + entryItem.who + "</b> " + (entryItem.event ? entryItem.event.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") : "")
-                        color: Theme.t3
-                        font.pixelSize: Theme.px(12)
-                        wrapMode: Text.Wrap
-                    }
-                    Label { text: T.entryTime(entryItem.entry, view.bench.now); color: Theme.t3; font.pixelSize: Theme.px(12) }
-                }
-                // Words: under their author and time, yours on a card.
-                ColumnLayout {
-                    id: wordsColumn
-                    visible: entryItem.event === null
-                    x: 12
-                    width: parent.width - 24
-                    spacing: 4
+                list: timeline
+                sourceComponent: Item {
+                    id: entryItem
+                    readonly property var entry: JSON.parse(row.json)
+                    readonly property var event: T.eventText(entry)
+                    readonly property string who: T.authorName(entry.by, view.summary ? view.summary.owner : null)
+                    readonly property bool mine: entry.by.kind === "person"
+                    implicitHeight: (event !== null ? eventRow.implicitHeight : wordsColumn.implicitHeight)
+                    // An event: one muted line after who did it.
                     RowLayout {
+                        id: eventRow
+                        visible: entryItem.event !== null
+                        x: 12
+                        width: parent.width - 24
                         spacing: 6
-                        Label { text: entryItem.who; color: Theme.t2; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
+                        Icon {
+                            visible: shape !== ""
+                            shape: view.bench.eventIcon(entryItem.event ? entryItem.event.icon : "")
+                            size: 14
+                            color: Theme.t3
+                        }
                         Label {
-                            text: T.entryTime(entryItem.entry, view.bench.now)
+                            Layout.fillWidth: true
+                            textFormat: Text.StyledText
+                            text: "<b>" + entryItem.who + "</b> " + (entryItem.event ? entryItem.event.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") : "")
                             color: Theme.t3
                             font.pixelSize: Theme.px(12)
-                            ToolTip.visible: atHover.hovered
-                            ToolTip.delay: Theme.tipDelay
-                            ToolTip.text: T.whenText(entryItem.entry.at)
-                            HoverHandler { id: atHover }
+                            wrapMode: Text.Wrap
                         }
+                        Label { text: T.entryTime(entryItem.entry, view.bench.now); color: Theme.t3; font.pixelSize: Theme.px(12) }
                     }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        visible: entryItem.entry.type !== "question"
-                        implicitHeight: words.implicitHeight + (entryItem.mine ? 12 : 0)
-                        radius: Theme.radius(8)
-                        color: entryItem.mine ? Theme.l1 : "transparent"
-                        ColumnLayout {
-                            id: words
-                            x: entryItem.mine ? 10 : 0
-                            y: entryItem.mine ? 6 : 0
-                            width: parent.width - (entryItem.mine ? 20 : 0)
-                            spacing: 4
+                    // Words: under their author and time, yours on a card.
+                    ColumnLayout {
+                        id: wordsColumn
+                        visible: entryItem.event === null
+                        x: 12
+                        width: parent.width - 24
+                        spacing: 4
+                        RowLayout {
+                            spacing: 6
+                            Label { text: entryItem.who; color: Theme.t2; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
                             Label {
-                                visible: entryItem.entry.type === "update" && entryItem.entry.progress !== undefined
-                                text: entryItem.entry.progress ? entryItem.entry.progress.done + " of " + entryItem.entry.progress.total + " steps done" : ""
+                                text: T.entryTime(entryItem.entry, view.bench.now)
                                 color: Theme.t3
                                 font.pixelSize: Theme.px(12)
+                                ToolTip.visible: atHover.hovered
+                                ToolTip.delay: Theme.tipDelay
+                                ToolTip.text: T.whenText(entryItem.entry.at)
+                                HoverHandler { id: atHover }
                             }
-                            // The text as Markdown, its links as a reply's (a thread's id opens that thread here).
-                            MarkdownText {
-                                Layout.fillWidth: true
-                                visible: (entryItem.entry.text ?? "") !== ""
-                                markdown: entryItem.entry.text ?? ""
-                                knownIds: view.bench.knownIds
-                                folder: view.bench.folder
-                                session: view.bench.session
-                                color: Theme.t1
-                                fontSize: Theme.px(13)
-                                onOpenThread: (id) => view.bench.openThread(id)
-                                onAnchorAt: (item, y) => {
-                                    const top = item.mapToItem(timeline.contentItem, 0, y).y - 8
-                                    timeline.contentY = Math.max(timeline.originY,
-                                        Math.min(top, timeline.originY + timeline.contentHeight - timeline.height))
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            visible: entryItem.entry.type !== "question"
+                            implicitHeight: words.implicitHeight + (entryItem.mine ? 12 : 0)
+                            radius: Theme.radius(8)
+                            color: entryItem.mine ? Theme.l1 : "transparent"
+                            ColumnLayout {
+                                id: words
+                                x: entryItem.mine ? 10 : 0
+                                y: entryItem.mine ? 6 : 0
+                                width: parent.width - (entryItem.mine ? 20 : 0)
+                                spacing: 4
+                                Label {
+                                    visible: entryItem.entry.type === "update" && entryItem.entry.progress !== undefined
+                                    text: entryItem.entry.progress ? entryItem.entry.progress.done + " of " + entryItem.entry.progress.total + " steps done" : ""
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.px(12)
                                 }
-                                onSaid: (text) => view.bench.said(text)
-                            }
-                            // The entry's pictures, drawn as the web draws them (at most 160 px high).
-                            Flow {
-                                Layout.fillWidth: true
-                                visible: (entryItem.entry.images ?? []).length > 0
-                                spacing: 6
-                                Repeater {
-                                    model: entryItem.entry.images ?? []
-                                    delegate: Rectangle {
-                                        id: entryPicture
-                                        required property var modelData
-                                        required property int index
-                                        readonly property var url: view.pictureUrls[view.threadId + "/" + modelData.name]
-                                        readonly property bool ready: picture.status === Image.Ready
-                                        width: ready ? picture.width + 2 : 130
-                                        height: ready ? picture.height + 2 : 96
-                                        radius: Theme.radius(6)
-                                        color: ready ? "transparent" : Theme.l1
-                                        border.color: Theme.l2
-                                        Component.onCompleted: view.readPicture(modelData.name)
-                                        Image {
-                                            id: picture
-                                            x: 1
-                                            y: 1
-                                            readonly property real fit: implicitHeight > 0
-                                                ? Math.min(1, 160 / implicitHeight, (timeline.width - 48) / implicitWidth) : 1
-                                            width: implicitWidth * fit
-                                            height: implicitHeight * fit
-                                            source: typeof entryPicture.url === "string" ? entryPicture.url : ""
-                                            asynchronous: true
-                                            Accessible.name: "Image " + (entryPicture.index + 1) + " of " + entryItem.entry.images.length
-                                        }
-                                        Label {
-                                            anchors.centerIn: parent
-                                            visible: !entryPicture.ready
-                                            text: entryPicture.url === null ? "Not found" : "Loading…"
-                                            WaitProbe { name: "workbench: a picture"; screen: "workbench"; waiting: !entryPicture.ready && entryPicture.url !== null }
-                                            color: Theme.t3
-                                            font.pixelSize: Theme.px(12)
+                                // The text as Markdown, its links as a reply's (a thread's id opens that thread here).
+                                MarkdownText {
+                                    Layout.fillWidth: true
+                                    visible: (entryItem.entry.text ?? "") !== ""
+                                    markdown: entryItem.entry.text ?? ""
+                                    knownIds: view.bench.knownIds
+                                    folder: view.bench.folder
+                                    session: view.bench.session
+                                    color: Theme.t1
+                                    fontSize: Theme.px(13)
+                                    onOpenThread: (id) => view.bench.openThread(id)
+                                    onAnchorAt: (item, y) => timeline.go(item.mapToItem(timeline.contentItem, 0, y).y - 8)
+                                    onSaid: (text) => view.bench.said(text)
+                                }
+                                // The entry's pictures, drawn as the web draws them (at most 160 px high).
+                                Flow {
+                                    Layout.fillWidth: true
+                                    visible: (entryItem.entry.images ?? []).length > 0
+                                    spacing: 6
+                                    Repeater {
+                                        model: entryItem.entry.images ?? []
+                                        delegate: Rectangle {
+                                            id: entryPicture
+                                            required property var modelData
+                                            required property int index
+                                            readonly property var url: view.pictureUrls[view.threadId + "/" + modelData.name]
+                                            readonly property bool ready: picture.status === Image.Ready
+                                            width: ready ? picture.width + 2 : 130
+                                            height: ready ? picture.height + 2 : 96
+                                            radius: Theme.radius(6)
+                                            color: ready ? "transparent" : Theme.l1
+                                            border.color: Theme.l2
+                                            Component.onCompleted: view.readPicture(modelData.name)
+                                            Image {
+                                                id: picture
+                                                x: 1
+                                                y: 1
+                                                readonly property real fit: implicitHeight > 0
+                                                    ? Math.min(1, 160 / implicitHeight, (timeline.width - 48) / implicitWidth) : 1
+                                                width: implicitWidth * fit
+                                                height: implicitHeight * fit
+                                                source: typeof entryPicture.url === "string" ? entryPicture.url : ""
+                                                asynchronous: true
+                                                Accessible.name: "Image " + (entryPicture.index + 1) + " of " + entryItem.entry.images.length
+                                            }
+                                            Label {
+                                                anchors.centerIn: parent
+                                                visible: !entryPicture.ready
+                                                text: entryPicture.url === null ? "Not found" : "Loading…"
+                                                WaitProbe { name: "workbench: a picture"; screen: "workbench"; waiting: !entryPicture.ready && entryPicture.url !== null }
+                                                color: Theme.t3
+                                                font.pixelSize: Theme.px(12)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                    Loader {
-                        Layout.fillWidth: true
-                        active: entryItem.entry.type === "question"
-                        sourceComponent: ThreadAsk {
-                            bench: view.bench
-                            threadId: view.threadId
-                            entry: entryItem.entry
-                            ask: view.asks.get(entryItem.entry.id)
+                        Loader {
+                            Layout.fillWidth: true
+                            active: entryItem.entry.type === "question"
+                            sourceComponent: ThreadAsk {
+                                bench: view.bench
+                                threadId: view.threadId
+                                entry: entryItem.entry
+                                ask: view.asks.get(entryItem.entry.id)
+                            }
                         }
                     }
                 }
-            }
-            onContentHeightChanged: if (view.atEnd && view.placed) Qt.callLater(timeline.positionViewAtEnd)
-            // The reply box grows by a line: the newest entry stays above it.
-            onHeightChanged: if (view.atEnd && view.placed) Qt.callLater(timeline.positionViewAtEnd)
-            onMovementEnded: view.atEnd = atYEnd
-            onCountChanged: {
-                if (count === 0) return
-                if (!view.placed) {
-                    view.placed = true
-                    // Opened: what waits on you (its first unanswered ask), else the newest entry.
-                    const waiting = view.entries.findIndex((entry) => entry.type === "question" && entry.questions.some((question) => !(view.asks.get(entry.id)?.sent.has(question.id) === true)))
-                    if (waiting >= 0) {
-                        view.atEnd = false
-                        Qt.callLater(() => timeline.positionViewAtIndex(waiting, ListView.Beginning))
-                    } else Qt.callLater(timeline.positionViewAtEnd)
-                    return
-                }
-                if (view.atEnd) Qt.callLater(timeline.positionViewAtEnd)
             }
         }
 

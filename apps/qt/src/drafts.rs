@@ -5,7 +5,7 @@
 //!
 //! The chat's box hears `draftLoaded` and `draftFollowed`, a Workbench box `boxLoaded` and `boxFollowed` with its key.
 
-use super::{qobject, Qt, Shared};
+use super::{qobject, OnWindow, Qt, Shared};
 use crate::runtime::runtime;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
@@ -47,7 +47,7 @@ impl Holder {
         match self.clone() {
             Holder::Chat(mine) => tell_chat(qt, shared, mine, move |session| session.draft_loaded(QString::from(text.as_str()))),
             Holder::Work(key) => {
-                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.box_loaded(QString::from(key.as_str()), QString::from(text.as_str())));
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.box_loaded(QString::from(key.as_str()), QString::from(text.as_str())));
             }
         }
     }
@@ -58,7 +58,7 @@ impl Holder {
         match self.clone() {
             Holder::Chat(mine) => tell_chat(qt, shared, mine, move |session| session.draft_followed(before, next)),
             Holder::Work(key) => {
-                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.box_followed(QString::from(key.as_str()), before, next));
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.box_followed(QString::from(key.as_str()), before, next));
             }
         }
     }
@@ -67,7 +67,7 @@ impl Holder {
 /// Runs `act` in the window, unless the box belongs to another chat's draft since.
 fn tell_chat(qt: &Qt, shared: &Arc<Shared>, mine: u64, act: impl FnOnce(Pin<&mut qobject::Session>) + Send + 'static) {
     let still = Arc::clone(shared);
-    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
         if still.draft_generation.load(Ordering::SeqCst) == mine {
             act(session);
         }

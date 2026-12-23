@@ -6,7 +6,7 @@
 //! to what the web app's own store shows for the same events (`tests/fixtures/events.ts`). The chat's model, queue,
 //! subagents and plan are not here: other parts follow them.
 
-use crate::rows::{partial_text, ActiveTool, Snapshot};
+use crate::rows::{self, partial_text, ActiveTool, Snapshot};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -90,7 +90,7 @@ pub struct ChatState {
     shell: Option<LiveShell>,
     /// Commands and code sent with `!!` or `$$` from here, until omp starts them.
     excluded: HashSet<String>,
-    notices: Vec<(i64, String, String)>,
+    notices: Vec<rows::Notice>,
     /// When the turn (or a compaction while idle) started.
     working_since: i64,
     /// Turn starts and ends seen so far.
@@ -429,8 +429,16 @@ impl ChatState {
             _ => Vec::new(),
         };
         let kept_any = !kept.is_empty();
+        let blank = self.entries.is_empty();
         self.beyond_window = !live.is_empty();
         self.entries = kept.into_iter().chain(entries).chain(live).collect();
+        // What was printed while a chat's messages were still on their way came after them.
+        if blank {
+            let newest = self.newest();
+            for notice in self.notices.iter_mut().filter(|notice| notice.after.as_deref() == Some(rows::FIRST)) {
+                notice.after = Some(newest.clone());
+            }
+        }
         self.keys = self.entries.iter().filter_map(message_key).collect();
         if !kept_any {
             self.has_older = has_older;
@@ -595,9 +603,12 @@ impl ChatState {
         self.entries.iter().rev().find_map(time_of)
     }
 
-    /// An error of the chat's own as a row, until it is put away.
+    /// An error of the chat's own as a row under everything, until it is put away: it says how the chat is now.
     pub fn say_error(&mut self, text: String) {
         self.notify(text, "error");
+        if let Some(said) = self.notices.last_mut() {
+            said.after = None;
+        }
     }
 
     fn stop_working(&mut self) {
@@ -609,8 +620,15 @@ impl ChatState {
     }
 
     fn notify(&mut self, text: String, level: &str) {
-        let id = self.notices.last().map_or(0, |(id, _, _)| *id) + 1;
-        self.notices.push((id, text, level.to_owned()));
+        let id = self.notices.last().map_or(0, |last| last.id) + 1;
+        let after = Some(self.newest());
+        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after });
+    }
+
+    /// The newest entry's key, the reply being written ahead of it.
+    fn newest(&self) -> String {
+        let writing = self.stream.as_ref().and_then(rows::key_of_message);
+        writing.unwrap_or_else(|| self.entries.last().map_or(rows::FIRST.to_owned(), rows::entry_key))
     }
 
     /// One of omp's status lines: the toast, unless it is too long for one or on several lines; then a status line
@@ -698,7 +716,7 @@ impl ChatState {
 
     /// The notice's row goes (its ×).
     pub fn dismiss_notice(&mut self, id: i64) {
-        self.notices.retain(|(notice, _, _)| *notice != id);
+        self.notices.retain(|notice| notice.id != id);
     }
 
     /// A `!!` command or `$$` code sent from here: once omp runs it, its row says it is kept out of the model's context

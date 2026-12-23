@@ -2410,6 +2410,7 @@
     {
      "id": 3,
      "text": "Saved",
+     "after": null,
      "level": "info"
     }
    ],
@@ -2481,6 +2482,348 @@
     "kind": "notice",
     "key": "notice:3",
     "id": 3
+   }
+  ]
+ },
+ {
+  "name": "each notice stands after the entry it came after; one between two calls parts their run",
+  "input": {
+   "entries": [
+    {
+     "id": "m1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "type": "model_change",
+     "model": "a/b"
+    },
+    {
+     "type": "message",
+     "id": "u1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Go"
+       }
+      ],
+      "timestamp": 1790000055000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "path": "c1.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000056000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a2",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "path": "c2.ts"
+        }
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000057000
+     }
+    },
+    {
+     "type": "message",
+     "id": "b1",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "bashExecution",
+      "command": "ls",
+      "output": "a",
+      "exitCode": 0,
+      "cancelled": false,
+      "truncated": false,
+      "timestamp": 1790000058000
+     }
+    },
+    {
+     "type": "message",
+     "id": "a3",
+     "parentId": null,
+     "timestamp": "2026-09-21T14:13:20.000Z",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "Done."
+       }
+      ],
+      "stopReason": "stop",
+      "timestamp": 1790000059000
+     }
+    }
+   ],
+   "stream": null,
+   "streamDone": false,
+   "activeTools": [],
+   "working": true,
+   "shell": null,
+   "notices": [
+    {
+     "id": 1,
+     "text": "before anything",
+     "after": "",
+     "level": "info"
+    },
+    {
+     "id": 2,
+     "text": "after a line that is not drawn",
+     "after": "m1",
+     "level": "info"
+    },
+    {
+     "id": 3,
+     "text": "between the calls",
+     "after": "m:assistant:1790000056000",
+     "level": "info"
+    },
+    {
+     "id": 4,
+     "text": "after them",
+     "after": "m:assistant:1790000057000",
+     "level": "info"
+    },
+    {
+     "id": 5,
+     "text": "and another",
+     "after": "m:assistant:1790000057000",
+     "level": "info"
+    },
+    {
+     "id": 6,
+     "text": "after a run of the person's",
+     "after": "m:bashExecution:1790000058000",
+     "level": "info"
+    },
+    {
+     "id": 7,
+     "text": "after a reply that is gone",
+     "after": "m:assistant:1",
+     "level": "info"
+    },
+    {
+     "id": 8,
+     "text": "of the chat as it is now",
+     "after": null,
+     "level": "info"
+    }
+   ],
+   "hasOlder": false
+  },
+  "rows": [
+   {
+    "kind": "notice",
+    "key": "notice:1",
+    "id": 1
+   },
+   {
+    "kind": "notice",
+    "key": "notice:2",
+    "id": 2
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000055000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000056000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "notice",
+    "key": "notice:3",
+    "id": 3
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000057000",
+    "id": "a2",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "notice",
+    "key": "notice:4",
+    "id": 4
+   },
+   {
+    "kind": "notice",
+    "key": "notice:5",
+    "id": 5
+   },
+   {
+    "kind": "shell",
+    "key": "m:bashExecution:1790000058000",
+    "method": "bash",
+    "input": "ls",
+    "output": "a",
+    "exitCode": 0,
+    "cancelled": false,
+    "truncated": false,
+    "excludeFromContext": false,
+    "running": false
+   },
+   {
+    "kind": "notice",
+    "key": "notice:6",
+    "id": 6
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000059000",
+    "id": "a3",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   },
+   {
+    "kind": "working",
+    "key": "live:working"
+   },
+   {
+    "kind": "notice",
+    "key": "notice:7",
+    "id": 7
+   },
+   {
+    "kind": "notice",
+    "key": "notice:8",
+    "id": 8
+   }
+  ],
+  "plain": [
+   {
+    "kind": "notice",
+    "key": "notice:1",
+    "id": 1
+   },
+   {
+    "kind": "notice",
+    "key": "notice:2",
+    "id": 2
+   },
+   {
+    "kind": "entry",
+    "key": "m:user:1790000055000",
+    "id": "u1",
+    "type": "message"
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000056000",
+    "id": "a1",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "notice",
+    "key": "notice:3",
+    "id": 3
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000057000",
+    "id": "a2",
+    "type": "message",
+    "blocks": [
+     "toolCall"
+    ]
+   },
+   {
+    "kind": "notice",
+    "key": "notice:4",
+    "id": 4
+   },
+   {
+    "kind": "notice",
+    "key": "notice:5",
+    "id": 5
+   },
+   {
+    "kind": "shell",
+    "key": "m:bashExecution:1790000058000",
+    "method": "bash",
+    "input": "ls",
+    "output": "a",
+    "exitCode": 0,
+    "cancelled": false,
+    "truncated": false,
+    "excludeFromContext": false,
+    "running": false
+   },
+   {
+    "kind": "notice",
+    "key": "notice:6",
+    "id": 6
+   },
+   {
+    "kind": "entry",
+    "key": "m:assistant:1790000059000",
+    "id": "a3",
+    "type": "message",
+    "blocks": [
+     "text"
+    ]
+   },
+   {
+    "kind": "working",
+    "key": "live:working"
+   },
+   {
+    "kind": "notice",
+    "key": "notice:7",
+    "id": 7
+   },
+   {
+    "kind": "notice",
+    "key": "notice:8",
+    "id": 8
    }
   ]
  }

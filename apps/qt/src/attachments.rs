@@ -3,7 +3,7 @@
 //! is attached, then named in a paragraph after the text. The rules for the text (markers, the paragraph, a paste of
 //! copied files) are QML's `attach.mjs`, held to the web's; this keeps what the box holds and moves the bytes.
 
-use super::{apply_chat, qobject, ChatChange, Qt, Shared};
+use super::{apply_chat, qobject, ChatChange, OnWindow, Qt, Shared};
 use crate::clipboard::ffi as clipboard;
 use crate::runtime::runtime;
 use core::pin::Pin;
@@ -102,7 +102,7 @@ fn box_picture(name: String, picture: Picture) -> Value {
 
 /// Shows what the box holds now.
 fn show(qt: &Qt) {
-    let _ = qt.queue(|session: Pin<&mut qobject::Session>| session.show_attachments());
+    let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.show_attachments());
 }
 
 /// The open chat's link and id once omp has started in it (a new chat names its thread a moment after it opens).
