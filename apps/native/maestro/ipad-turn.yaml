@@ -1,0 +1,38 @@
+# Turned upright (1,032 pt) two chats fit beside the list, and with the panel open one: the other is hidden, not closed,
+# and is there again on the iPad's side, the long chat still where it was read.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 90000
+- assertVisible: "Close Fix the build"
+- swipe:
+    start: "1100, 300"
+    end: "1100, 900"
+    duration: 300
+- waitForAnimationToEnd
+- takeScreenshot: ipad-turn-before
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- assertVisible: "Close Fix the build"
+- assertVisible: "Close Long chat"
+- takeScreenshot: ipad-upright-two
+- tapOn: "Details of Long chat.*"
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible: "Close Fix the build"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-upright-panel
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Close Fix the build"
+    timeout: 20000
+- assertVisible: "Close Long chat"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-turned-back

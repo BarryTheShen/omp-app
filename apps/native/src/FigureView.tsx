@@ -1,8 +1,9 @@
 import { chartSize, estimateFigureHeight } from "@omp-app/visuals";
 import { useMemo, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import FigureDom from "./FigureDom";
+import { useRowsWidth } from "./panePlace";
 import type { ReplyPart } from "./replyParts";
 import { widgetTouch } from "./sideSwipeScroll";
 import { webLook } from "./theme";
@@ -19,8 +20,7 @@ export function FigureView({
   part: Extract<ReplyPart, { kind: "figure" | "chart" }>;
   streaming: boolean;
 }) {
-  const { width: screen } = useWindowDimensions();
-  const width = Math.max(200, screen - 32);
+  const width = Math.max(200, useRowsWidth() - 32);
   const [height, setHeight] = useState<number | null>(null);
   const reserved =
     part.kind === "chart"

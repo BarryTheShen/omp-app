@@ -186,6 +186,9 @@ export function Composer({
   onBtw,
   onRoles,
   pills,
+  gutter,
+  voiceHere,
+  onRecording,
 }: {
   client: AppClient;
   chat: NativeChat;
@@ -215,6 +218,11 @@ export function Composer({
   onRoles: () => void;
   /** The row above the box (`ChatPills`): the to-do list's progress and the agents running. */
   pills: ReactNode;
+  /** The empty room at each side of the box in a wide chat: a panel in the keyboard's place fills it too. */
+  gutter: number;
+  /** A recording that runs shows here: of several chats' boxes, in the one it was started in. */
+  voiceHere: boolean;
+  onRecording: () => void;
 }) {
   const [sheet, setSheet] = useState(false);
   // The sheet opened from the model chip's All models…: straight on the model menu.
@@ -288,7 +296,7 @@ export function Composer({
   /** Whether the keyboard was up when recording began: it comes back when the recording ends. */
   const voiceFromKeyboard = useRef(false);
   // While this box records, it shows the recording in place of its text and keys (`RecordingLine`, `RecordingKeys`).
-  const recording = useRecordingHere(client, "chat");
+  const recording = useRecordingHere(client, "chat") && voiceHere;
   if (panel !== null) shownPanel.current = panel;
   const quick = panel === "quick";
   const [closing, setClosing] = useState(false);
@@ -987,6 +995,7 @@ export function Composer({
                 style={[styles.button, styles.idle]}
                 onStart={() => {
                   jumps.tag("voice");
+                  onRecording();
                   // The big voice display takes the keyboard's place, so the box stays where it is.
                   voiceFromKeyboard.current = Keyboard.isVisible();
                   Keyboard.dismiss();
@@ -1042,7 +1051,13 @@ export function Composer({
         )}
       </Animated.View>
       {panel !== null || closing || leaving ? (
-        <Animated.View style={[styles.panel, panelStyle]}>
+        <Animated.View
+          style={[
+            styles.panel,
+            { marginHorizontal: -BOX_SIDE - gutter, paddingHorizontal: BOX_SIDE + gutter },
+            panelStyle,
+          ]}
+        >
           {shownPanel.current === "voice" ? (
             <VoicePanel client={client} owner="chat" />
           ) : shownPanel.current === "quick" ? (
@@ -1114,18 +1129,18 @@ export function Composer({
   );
 }
 
+/** The room at each side of the box. */
+const BOX_SIDE = 10;
 /** The room between the box's rows (`wrap`'s gap); a panel in the keyboard's place cancels it above itself. */
 const ROW_GAP = 4;
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: 10, paddingTop: 6, gap: ROW_GAP },
+  wrap: { paddingHorizontal: BOX_SIDE, paddingTop: 6, gap: ROW_GAP },
   // No gap above the panel: the keyboard has none, so with it the box sat 4 pt higher than with the keyboard (test
   // iPhone, 2026-12-09).
   panel: {
     backgroundColor: colors.background,
-    marginHorizontal: -10,
     marginTop: -ROW_GAP,
-    paddingHorizontal: 10,
   },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 8 },
   problemAction: { color: colors.accent, fontWeight: "600" },

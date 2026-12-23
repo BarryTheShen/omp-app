@@ -141,14 +141,22 @@ export type ChatTarget =
       /** Its file when the list knows it: its window is read alongside the open, not after it. */
       readonly sessionFile?: SessionFilePath | null;
     }
-  | { readonly kind: "new"; readonly folder: FolderPath };
+  | {
+      readonly kind: "new";
+      readonly folder: FolderPath;
+      /** The name its text and messages are kept under until it has an id (`freeHome`); the phone's one without. */
+      readonly home?: string;
+    };
 
 /** An id for one MCP command (Hermes has no `crypto.randomUUID`). */
 const operationId = (): string =>
   `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-/** The phone shows one new chat at a time, and a relaunch finds what it had on its way under the same name. */
-const NEW_CHAT = newChatHome("phone");
+/**
+ * The phone shows one new chat at a time, and a relaunch finds what it had on its way under the same name. Chats side by
+ * side each have a name of their own.
+ */
+const NEW_CHAT = "phone";
 
 export class NativeChat {
   readonly store = new ChatStore();
@@ -243,11 +251,11 @@ export class NativeChat {
       this.#marks.kept_window_ms = 0;
     }
     // What is typed in the box, kept on the phone and on the server as the web app keeps it. A new chat's is kept under
-    // one key until omp opens it: the phone shows one new chat at a time, and a relaunch finds its text there.
+    // its name until omp opens it (one name on the phone, which shows one new chat at a time), where a relaunch finds it.
     this.draft =
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
-        : ChatDraft.forNewChat(client, "phone");
+        : ChatDraft.forNewChat(client, target.home ?? NEW_CHAT);
     this.#sender = this.#newSender();
     this.#stopLinkWatch = this.#holdAcrossLinks();
     // The owner saw his newest messages vanish after coming back to the app (2026-12-22): a window that takes the
@@ -404,7 +412,7 @@ export class NativeChat {
     notePlace({ chat: opened.threadId });
     if (this.target.kind === "new") {
       this.draft.keepFor(opened.threadId);
-      unsentMessages.move(NEW_CHAT, threadHome(opened.threadId));
+      unsentMessages.move(this.#newHome, threadHome(opened.threadId));
     }
     this.#idKnown();
     this.#mark("open_ms");
@@ -496,9 +504,14 @@ export class NativeChat {
     return this.#sender.whenSent();
   }
 
-  /** Where what this chat has on its way is kept: the phone shows one new chat at a time. */
+  /** Where a new chat keeps what it has on its way until it has an id. */
+  get #newHome(): UnsentHome {
+    return newChatHome((this.target.kind === "new" ? this.target.home : undefined) ?? NEW_CHAT);
+  }
+
+  /** Where what this chat has on its way is kept. */
   get #home(): UnsentHome {
-    return this.#threadId === null ? NEW_CHAT : threadHome(this.#threadId);
+    return this.#threadId === null ? this.#newHome : threadHome(this.#threadId);
   }
 
   #newSender(): MessageSender {
@@ -537,7 +550,7 @@ export class NativeChat {
 
   /** A new chat takes this lost one's place on the screen, with what this one had on its way. */
   #giveWay(): void {
-    unsentMessages.move(this.#home, NEW_CHAT);
+    unsentMessages.move(this.#home, this.#newHome);
     for (const listener of [...this.#gone]) listener();
   }
 

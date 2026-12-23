@@ -1,6 +1,7 @@
 /**
  * The chat on screen, for what omp does only inside a chat: Settings' sign-in to a provider and its MCP servers (the web
- * app's focused chat controller). The chat screen names its chat while it is up; null before any chat opened.
+ * app's focused chat controller). The chat screen names its chat while it is up; null before any chat opened. With chats
+ * side by side it is the one in front, and the side panel shows its details.
  */
 import { useSyncExternalStore } from "react";
 import type { NativeChat } from "./chat";

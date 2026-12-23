@@ -409,7 +409,8 @@ function flow(name: string, env: Record<string, string> = {}): string {
  * `SIM_PART=2/4` runs the second of the four blocks of steps below, so four simulators share the checks (about 25
  * minutes each instead of near two hours on one); unset, every step runs. Each block is a run of steps in their order,
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
- * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070.
+ * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
+ * runs the iPad's own steps instead, on an iPad.
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -417,9 +418,10 @@ const PART_STARTS = [
   "F16: ",
   "the server restarts mid-reply",
 ];
+const onIpad = process.env.SIM_PART === "ipad";
 const part = (() => {
   const asked = process.env.SIM_PART;
-  if (asked === undefined || asked === "") return null;
+  if (asked === undefined || asked === "" || onIpad) return null;
   const [mine, of] = asked.split("/").map(Number);
   if (of !== PART_STARTS.length || mine === undefined || !(mine >= 1 && mine <= of)) {
     console.error(`SIM_PART=${asked}: give n/${PART_STARTS.length}`);
@@ -433,6 +435,8 @@ const results: { name: string; ok: boolean; note: string }[] = [];
 /** Set when this run's pairing failed: every step after it needs the app paired, so they are not run. */
 let unpaired = false;
 async function step(name: string, run: () => Promise<string | undefined>): Promise<void> {
+  // The iPad's own steps on an iPad, the others on an iPhone.
+  if (name.startsWith("iPad: ") !== onIpad) return;
   const starts = PART_STARTS.findIndex((first) => name.startsWith(first));
   if (starts > 0) block = starts + 1;
   // Pairing comes first in every block: each runs on its own server and simulator.
@@ -450,7 +454,7 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
     const note = error instanceof Error ? error.message : String(error);
     results.push({ name, ok: false, note });
     log("  FAILED", note);
-    if (starts === 0) unpaired = true;
+    if (starts === 0 || (onIpad && results.length === 1)) unpaired = true;
     spawnSync("xcrun", [
       "simctl",
       "io",
@@ -814,6 +818,72 @@ await step("goes back to pairing when the server removes this iPhone", async () 
   return flow("removed");
 });
 
+// ---- The iPad: columns, and chats side by side (SIM_PART=ipad, screenshots ipad-*) -------------------------------
+
+await step("iPad: pairs; the chat list is a column beside the chat", async () => {
+  const made = (await own("/pair/new-code", {})) as { code: string };
+  return flow("ipad-pair", { SERVER: ready.url, CODE: made.code });
+});
+
+await step(
+  "iPad: on its side, list, chat and panel; the panel's edge dragged; the list hidden and shown; Settings over the chats",
+  async () => flow("ipad-columns"),
+);
+
+await step(
+  "iPad: Open beside puts two, then three chats side by side; the line between two is dragged; the panel follows the one in front",
+  async () => flow("ipad-beside"),
+);
+
+await step(
+  "iPad: started again with two chats; each sends its own message, and each answers",
+  async () => {
+    const hung = flow("ipad-answers");
+    await chatHolds("Why does the build fail?", "hello from the left chat");
+    await chatHolds("Plan a weekend trip", "hello from the right chat");
+    for (const [chat, other] of [
+      ["Why does the build fail?", "hello from the right chat"],
+      ["Plan a weekend trip", "hello from the left chat"],
+    ] as const)
+      if ((await chatText(chat)).includes(other)) throw new Error(`"${chat}" got "${other}"`);
+    return `${hung}each message reached its own chat`;
+  },
+);
+
+await step(
+  "iPad: one chat scrolls while the other answers, and only the one answering is drawn",
+  () =>
+    recorded("ipad-stream", async () => {
+      const hung = flow("ipad-stream");
+      const logged = async () =>
+        (await readFile(join(dirs.logs, "omp-app.log"), "utf8")).split("\n");
+      let drawn: string | undefined;
+      // The app sends its reports once a minute.
+      for (const until = Date.now() + 90_000; drawn === undefined && Date.now() < until; ) {
+        await sleep(2_000);
+        drawn = (await logged()).findLast((line) => /supported=\S*pane-draws/.test(line));
+      }
+      const mark = (name: string) =>
+        Number(new RegExp(`mark_${name}=(\\d+)`).exec(drawn ?? "")?.[1]);
+      const [own, beside] = [mark("own"), mark("beside")];
+      if (!(own > 0)) throw new Error(`no report of what was drawn: ${drawn ?? "none"}`);
+      // A handful for what is the quiet chat's own (its scroll button, its place in the list), never one for each word.
+      if (beside > Math.max(12, own / 10))
+        throw new Error(
+          `the quiet chat was drawn ${beside} times during ${own} draws of the other`,
+        );
+      return `${hung}drawn ${own} times where it answered, ${beside} beside it`;
+    }),
+);
+
+await step("iPad: turned upright and back; what does not fit comes back with the room", async () =>
+  flow("ipad-turn"),
+);
+
+await step("iPad: closed and opened again, the same chats and columns are there", async () =>
+  flow("ipad-again"),
+);
+
 serverClient.dispose();
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
@@ -826,7 +896,7 @@ spawnSync("bash", [
   `mkdir -p "${join(OUT, "crashes")}" && cp ~/Library/Logs/DiagnosticReports/*omp* "${join(OUT, "crashes")}/" 2>/dev/null || true`,
 ]);
 const report = [
-  `# React Native app in the simulator${part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
+  `# React Native app in the simulator${onIpad ? " (iPad)" : part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
   "",
   ...results.map(
     (each) => `- ${each.ok ? "ok" : "FAILED"} ${each.name}${each.note ? `: ${each.note}` : ""}`,

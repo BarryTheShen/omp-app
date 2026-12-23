@@ -1,0 +1,17 @@
+# Closed and opened again: the two chats, the list and the panel are there as they were left.
+appId: app.ompapp.native
+---
+- stopApp
+- launchApp
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Close Fix the build"
+    timeout: 60000
+- assertVisible: "Close Long chat"
+- assertVisible: "Close the details"
+- assertVisible: "Hide the chat list"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 90000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-again
