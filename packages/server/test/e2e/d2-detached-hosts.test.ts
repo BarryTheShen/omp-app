@@ -388,17 +388,18 @@ describe("D2: hosts that outlive the server", () => {
       const later = await second.client.subscribe(ChatSessionPort, "event", {
         scope: opened.threadId,
       });
-      const outputs: string[] = [];
+      let results = 0;
       let ended = false;
       later.onEvent((payload) => {
         const event = chatEventOf(payload);
-        if (event?.type === "tool_execution_end") outputs.push(textOf(event.result));
+        if (event?.type === "tool_execution_end") results += 1;
         if (event?.type === "prompt_result") ended = true;
       });
       await until(() => ended, 120_000);
 
-      // The command's result reached the new server, and the chat's file holds it once.
-      expect(outputs.some((output) => output.includes("slow-tool-done"))).toBe(true);
+      // The command's end reached the new server (its output is read from the file, once it is opened), and the chat's file
+      // holds the output once.
+      expect(results).toBe(1);
       const saved = await toolResultsIn(reopened.sessionFile, "bash");
       expect(saved.filter((text) => text.includes("slow-tool-done")).length).toBe(1);
       await again.close({ threadId: opened.threadId });
