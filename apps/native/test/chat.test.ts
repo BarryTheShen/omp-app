@@ -22,6 +22,9 @@ const IDLE = {
 const notFound = (what: string) =>
   new AppFailure({ code: "not_found", message: `${what} was not found`, retryable: false });
 
+/** One of omp's questions, as the server holds it. */
+const question = (id: string) => ({ id, method: "ui.confirm", params: { title: id } });
+
 interface Call {
   readonly what: string;
   readonly args: Record<string, unknown>;
@@ -56,6 +59,8 @@ function fakeLink(options: {
    * the link the first time, and a repeat with the same id gets that answer. Without the id it finds nothing to do.
    */
   answerLost?: Record<string, { readonly done: unknown; readonly nothing: unknown }>;
+  /** The questions omp waits on now, by id (`openRequests`); an answer to any other finds nothing. */
+  waiting?: { ids: string[] };
 }) {
   let windowFailures = options.windowFailures ?? 0;
   const calls: Call[] = [];
@@ -78,9 +83,12 @@ function fakeLink(options: {
       return {};
     },
     setEventOptions: async () => ({}),
-    openRequests: async () => [],
+    openRequests: async () =>
+      (options.waiting?.ids ?? []).map((id, at) => ({ seq: at + 1, request: question(id) })),
     answer: async (args: Record<string, unknown>) => {
       calls.push({ what: "answer", args });
+      if (options.waiting?.ids.includes(String(args.id)) === false)
+        throw notFound("The waiting request");
       return {};
     },
     request: async (args: {
@@ -537,6 +545,56 @@ describe("NativeChat", () => {
       windows + 1,
       states + 1,
     ]);
+  });
+
+  describe("questions omp asks while the phone is away", () => {
+    const listed = { kind: "existing", threadId: "t-1" as never, folder: null } as const;
+    const shown = (chat: NativeChat) => chat.store.getSnapshot().requests.map(({ id }) => id);
+    const away: [string, (link: ReturnType<typeof fakeLink>) => void][] = [
+      [
+        "the link dropped",
+        (link) => {
+          link.linkDrops();
+          link.linkBack();
+        },
+      ],
+      [
+        "events were lost",
+        (link) => link.resync({ reason: "gap", stream: "A0.chatSession/event/t-1" } as never),
+      ],
+    ];
+    for (const [how, returns] of away)
+      test(`${how}: a question asked meanwhile shows, one answered elsewhere goes`, async () => {
+        const waiting = { ids: ["q-1"] };
+        const link = fakeLink({ opens: [opened("t-1")], waiting });
+        const chat = new NativeChat(link.client, listed);
+        await chat.open();
+        await settle();
+        expect(shown(chat)).toEqual(["q-1"]);
+        const modes = [link.count("get_plan_mode"), link.count("goal")];
+        waiting.ids = ["q-2"];
+        returns(link);
+        await settle();
+        await settle();
+        expect(shown(chat)).toEqual(["q-2"]);
+        expect([link.count("get_plan_mode"), link.count("goal")]).toEqual(
+          modes.map((count) => count + 1),
+        );
+        await chat.dispose();
+      });
+
+    test("an answer nothing waits for any more takes its card away", async () => {
+      const waiting = { ids: ["q-1", "q-2"] };
+      const link = fakeLink({ opens: [opened("t-1")], waiting });
+      const chat = new NativeChat(link.client, listed);
+      await chat.open();
+      await settle();
+      waiting.ids = ["q-2"];
+      await chat.answer("q-1", { kind: "answered" } as never);
+      expect(shown(chat)).toEqual(["q-2"]);
+      expect(chat.store.getSnapshot().toast?.text).toContain("no longer waits");
+      await chat.dispose();
+    });
   });
 
   test("a link that comes back without the stream's history reads the file and state once, not once for each word of it", async () => {

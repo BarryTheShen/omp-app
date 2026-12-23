@@ -1136,12 +1136,16 @@ export class ChatStore {
   }
 
   /**
-   * The dialogs the server still holds open when the chat opens (a replayed history cannot tell them from answered
-   * ones), followed by any that arrived live since.
+   * The dialogs the server still holds open when the chat opens, or comes back after a time away (a replayed history
+   * cannot tell them from answered ones), followed by any that arrived live since. `asked`: the ones shown when the
+   * server was asked; of those, one it no longer holds was answered meanwhile and goes.
    */
-  restoreRequests(open: readonly HostDialogRequest[]): void {
-    const ids = new Set(open.map((request) => request.id));
-    this.#requests = [...open, ...this.#requests.filter((request) => !ids.has(request.id))];
+  restoreRequests(
+    open: readonly HostDialogRequest[],
+    asked: readonly HostDialogRequest[] = [],
+  ): void {
+    const known = new Set([...open, ...asked].map((request) => request.id));
+    this.#requests = [...open, ...this.#requests.filter((request) => !known.has(request.id))];
     this.#publish();
   }
 

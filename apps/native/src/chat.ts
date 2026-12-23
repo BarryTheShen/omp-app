@@ -296,6 +296,7 @@ export class NativeChat {
     if (this.#retaking !== null) return;
     this.#refreshWindow("resync");
     this.#readState().catch(() => undefined);
+    this.#readAsked(threadId).catch(() => undefined);
     this.#followAgents(threadId).catch(() => undefined);
   }
 
@@ -466,13 +467,28 @@ export class NativeChat {
     this.#followUsagePause();
     this.#followShares();
     this.#followAgents(opened.threadId).catch(() => undefined);
-    chat
-      .openRequests({ threadId: opened.threadId })
-      .then((open) => {
-        if (!this.#disposed)
-          this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest));
-      })
-      .catch(() => undefined);
+    this.#readRequests(opened.threadId).catch(() => undefined);
+  }
+
+  /** The questions omp waits on now, in place of the ones shown. */
+  async #readRequests(threadId: ThreadId): Promise<void> {
+    const shown = this.store.getSnapshot().requests;
+    const open = await this.#chat().openRequests({ threadId });
+    if (this.#disposed) return;
+    this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest), shown);
+  }
+
+  /**
+   * What only events told, and a time away may have lost: the questions omp waits on, plan mode and the goal. A question
+   * asked meanwhile showed nowhere in the chat while omp waited for it, and one answered on another device stayed, over
+   * the next one.
+   */
+  #readAsked(threadId: ThreadId): Promise<unknown> {
+    return Promise.all([
+      this.#readRequests(threadId),
+      this.#readPlanMode().catch(() => undefined),
+      this.#readGoal().catch(() => undefined),
+    ]);
   }
 
   /**
@@ -840,12 +856,20 @@ export class NativeChat {
     await this.client.port(TasksPort).add({ text, target: { kind: "chat", threadId }, when });
   }
 
-  /** Answers a dialog omp waits on (a question, an approval); it leaves the chat's list of open ones at once. */
+  /**
+   * Answers a dialog omp waits on (a question, an approval); it leaves the chat's list of open ones at once. One that
+   * waits no longer (answered on another device, or its chat started again) goes too, and the chat says so.
+   */
   async answer(id: string, answer: HostDialogAnswer): Promise<void> {
     await this.#whenOpen();
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("The chat is not open yet.");
-    await this.#chat().answer({ threadId, id, answer });
+    try {
+      await this.#chat().answer({ threadId, id, answer });
+    } catch (failure) {
+      if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
+      this.store.toast("That question no longer waits for an answer.", "info");
+    }
     this.store.removeRequest(id);
   }
 
@@ -1773,7 +1797,7 @@ export class NativeChat {
           if (this.#disposed) return this.#release();
           this.store.setPhase("live");
           this.#followAgents(threadId).catch(() => undefined);
-          return this.#retake(Math.round(performance.now() - started));
+          return this.#retake(threadId, Math.round(performance.now() - started));
         })
         .catch((failure: unknown) => {
           if (this.#lostEmpty(failure)) this.#giveWay();
@@ -1789,18 +1813,23 @@ export class NativeChat {
     });
   }
 
-  /** Reads the window and the state after the view was taken back, reports it, and tries a failed read again. */
-  async #retake(openMs: number, retry = false): Promise<void> {
+  /**
+   * Reads the window, the state and what omp asks after the view was taken back, reports it, and tries a failed read
+   * again.
+   */
+  async #retake(threadId: ThreadId, openMs: number, retry = false): Promise<void> {
     const started = performance.now();
     const rows = this.store.getSnapshot().entries.length;
-    const [window, state] = await Promise.allSettled([
+    const [window, state, asked] = await Promise.allSettled([
       this.#readWindow(retry ? "retake-retry" : "reconnect"),
       this.#readState().then(() => stepDone("chat_read")),
+      this.#readAsked(threadId),
     ]);
     if (this.#disposed) return;
     const failed = [
       ...(window.status === "rejected" ? ["window-failed"] : []),
       ...(state.status === "rejected" ? ["state-failed"] : []),
+      ...(asked.status === "rejected" ? ["asked-failed"] : []),
     ];
     this.#trace(["chat-retake", ...(retry ? ["retry"] : []), ...failed], {
       open_ms: openMs,
@@ -1811,7 +1840,7 @@ export class NativeChat {
     if (failed.length === 0 || retry) return;
     this.#stopRetakeRetry?.();
     this.#stopRetakeRetry = whenLinkQuiet(this.client, () => {
-      void this.#retake(openMs, true);
+      void this.#retake(threadId, openMs, true);
     });
   }
 
