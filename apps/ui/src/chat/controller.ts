@@ -428,7 +428,10 @@ export class ChatController {
     this.#stopRelink = this.#holdAcrossLinks();
   }
 
-  /** Events of this chat were missed: its newest messages, its state and its agents are read again. */
+  /**
+   * Events of this chat were missed: its newest messages, its state, its agents and what omp asks are read again. A
+   * question asked meanwhile showed nowhere while omp waited for it, and one answered on another device stayed.
+   */
   #readAgain(instanceChanged: boolean): void {
     this.#catchUpLive();
     this.#refreshWindow("resync");
@@ -436,8 +439,10 @@ export class ChatController {
       async () => {
         if (instanceChanged) await this.#holdAgain();
         const threadId = this.#threadId;
-        if (threadId !== null && !this.#disposed)
-          await this.#followAgents(threadId).catch(() => undefined);
+        if (threadId === null || this.#disposed) return;
+        this.#readRequests(threadId).catch(() => undefined);
+        this.#readModes().catch(() => undefined);
+        await this.#followAgents(threadId).catch(() => undefined);
       },
       async (failure: unknown) => {
         if (this.#disposed || !notOpenOnServer(failure)) return;
@@ -738,12 +743,9 @@ export class ChatController {
     };
     // The dialogs the server still holds open, read once the subscription holds, so one opened since comes as an event
     // (a replayed history cannot tell open dialogs from answered ones). They come beside the box, not before it (#2768).
-    onTheLink(() => chat.openRequests({ threadId: opened.threadId }))
-      .then((open) => {
-        if (!this.#disposed)
-          this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest));
-      })
-      .catch(unshown("The questions waiting in this chat are not shown"));
+    onTheLink(() => this.#readRequests(opened.threadId)).catch(
+      unshown("The questions waiting in this chat are not shown"),
+    );
     // What the chat's extensions show beside the box (#2842): the server keeps the latest of each, and a change since the
     // read comes as an event, as the dialogs' do.
     onTheLink(() => chat.uiState({ threadId: opened.threadId }))
@@ -793,7 +795,15 @@ export class ChatController {
     this.#shareLinks.get(shareId)?.used();
   }
 
-  /** omp's plan mode and the chat's goal, as they are when the chat opens. */
+  /** The questions omp waits on now, in place of the ones shown. */
+  async #readRequests(threadId: ThreadId): Promise<void> {
+    const shown = this.store.getSnapshot().requests;
+    const open = await this.client.port(ChatSessionPort).openRequests({ threadId });
+    if (this.#disposed) return;
+    this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest), shown);
+  }
+
+  /** omp's plan mode and the chat's goal, as they are when the chat opens and after events were missed. */
   async #readModes(): Promise<void> {
     const switches = this.#planSwitches;
     const [plan, goal] = await Promise.all([
@@ -1766,7 +1776,10 @@ export class ChatController {
     }
   }
 
-  /** Answers a dialog omp waits on (an approval, a question). */
+  /**
+   * Answers a dialog omp waits on (an approval, a question). One that waits no longer (answered on another device, or its
+   * chat started again) goes as well, and the chat says so.
+   */
   async answer(id: string, answer: HostDialogAnswer): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("The chat is not open yet.");
@@ -1774,7 +1787,10 @@ export class ChatController {
       this.client,
       "chat answer",
       this.client.port(ChatSessionPort).answer({ threadId, id, answer }),
-    );
+    ).catch((failure: unknown) => {
+      if (!notOpenOnServer(failure)) throw failure;
+      this.store.toast("That question no longer waits for an answer.", "info");
+    });
     this.store.removeRequest(id);
   }
 
