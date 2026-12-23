@@ -271,6 +271,17 @@ describe("where a page keeps its tabs", () => {
     expect(readLayout([storage(), storage()])).toBeNull();
   });
 
+  test("a storage that is full is no reason to take the page down", () => {
+    const full = {
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    } as unknown as Storage;
+    const own = storage();
+    keepLayout("the page's", [full, own]);
+    expect(readLayout([own])).toBe("the page's");
+  });
+
   test("a further desktop window's are its own alone; any other page's are there for the next start too", () => {
     const [shared, own] = [storage(), storage()];
     vi.stubGlobal("localStorage", shared);

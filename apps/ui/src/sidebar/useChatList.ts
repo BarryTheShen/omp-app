@@ -15,7 +15,7 @@ import { readFirstPrompts } from "../chat/firstPrompts";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
 import { follow } from "../follow";
-import { lastSeen } from "../lastSeen";
+import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
 import { titleOf } from "./title";
 import { useCopiesCurrent } from "./useCopiesCurrent";
 
@@ -29,17 +29,16 @@ const OLDER_PAGE = 100;
  * A folder's chats as the list showed them last, also after a reload, so the list is there at once while it is read
  * again. The copy kept leaves out each chat's subagents (the list does not show them, and they can be many).
  */
-const keptChats = (folder: FolderPath) =>
-  lastSeen<readonly SessionFile[]>(`chats:${folder}`, (stored) => {
-    if (!Array.isArray(stored)) return undefined;
-    const sessions: SessionFile[] = [];
-    for (const each of stored) {
-      const parsed = SessionFile.safeParse(each);
-      if (!parsed.success) return undefined;
-      sessions.push(parsed.data);
-    }
-    return sessions;
-  });
+const keptChats = lastSeenOf<readonly SessionFile[]>("chats", FOLDERS_KEPT, (stored) => {
+  if (!Array.isArray(stored)) return undefined;
+  const sessions: SessionFile[] = [];
+  for (const each of stored) {
+    const parsed = SessionFile.safeParse(each);
+    if (!parsed.success) return undefined;
+    sessions.push(parsed.data);
+  }
+  return sessions;
+});
 
 /** The launch folder's chats, kept current: which run a turn now, and which are pinned (omp's pins). */
 export interface ChatList {

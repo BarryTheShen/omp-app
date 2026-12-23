@@ -55,7 +55,7 @@ import { Input } from "@/components/ui/input";
 import type { ChatController } from "../../chat/controller";
 import { writeClipboard } from "../../clipboard";
 import { downloads } from "../../downloads/store";
-import { lastSeen } from "../../lastSeen";
+import { checkedBy, FOLDERS_KEPT, lastSeenOf } from "../../lastSeen";
 import { usePhone } from "../../phone";
 import { codeEditor, type DiskChange, FileViewer } from "./FileViewer";
 import { baseName, childPath, keepBothName, parentOf } from "./names";
@@ -101,11 +101,9 @@ interface FolderNote {
 const shownListings = new Map<string, ReadonlyMap<string, Listing>>();
 const listingsKey = (folder: string, showIgnored: boolean) =>
   `${showIgnored ? "all" : "shown"}:${folder}`;
+const keptTops = lastSeenOf<Listing>("files", FOLDERS_KEPT, checkedBy(WorkspaceListResult));
 const keptTop = (folder: string, showIgnored: boolean) =>
-  lastSeen<Listing>(`files:${listingsKey(folder, showIgnored)}`, (stored) => {
-    const parsed = WorkspaceListResult.safeParse(stored);
-    return parsed.success ? parsed.data : undefined;
-  });
+  keptTops(listingsKey(folder, showIgnored));
 
 function lastListings(folder: string, showIgnored: boolean): ReadonlyMap<string, Listing> {
   const shown = shownListings.get(listingsKey(folder, showIgnored));

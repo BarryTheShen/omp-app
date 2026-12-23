@@ -1,5 +1,6 @@
 import type { SerializedDockview } from "dockview-react";
 import { desktopBridge } from "../desktop/bridge";
+import { writeOverCopies } from "../lastSeen";
 
 /** One workspace (#2791), a tab on top as kitty's: its own layout of windows, saved as dockview writes it. */
 export interface WorkspaceTab {
@@ -79,7 +80,7 @@ export function readLayout(places: readonly Storage[] = layoutStorages()): strin
 }
 
 export function keepLayout(layout: string, places: readonly Storage[] = layoutStorages()): void {
-  for (const place of places) place.setItem(TABS_KEY, layout);
+  for (const place of places) writeOverCopies(place, TABS_KEY, layout);
 }
 
 /** A new workspace: one blank window, no name yet. */
