@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { listArgs } from "../../sidebar/listArgs";
 import { titleOf } from "../../sidebar/title";
 
 /** How many of the workspace's recent chats the list offers. */
@@ -55,7 +56,7 @@ export function DirectGrants({
     let live = true;
     client
       .port(SessionFileStore)
-      .listSessions({ folder, limit: RECENT })
+      .listSessions({ folder, limit: RECENT, ...listArgs(client) })
       .then(({ sessions }) => {
         if (live)
           setRecent(sessions.map((session) => ({ threadId: session.id, name: titleOf(session) })));

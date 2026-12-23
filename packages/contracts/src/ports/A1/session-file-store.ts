@@ -86,6 +86,8 @@ export const SessionListArgs = z.strictObject({
   folder: FolderPath,
   cursor: Cursor.optional(),
   limit: z.int().min(1).max(100).optional(),
+  /** Each chat's `subagents` come empty (`host.sessions-without-subagents`): a list shows none of them. */
+  withoutSubagents: z.boolean().optional(),
 });
 export type SessionListArgs = z.infer<typeof SessionListArgs>;
 

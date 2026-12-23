@@ -5,6 +5,7 @@ import type {
   RunningChatState,
   RunningSession,
   SessionFile,
+  SessionFilePath,
   ThreadId,
   TodoChat,
 } from "@omp-app/contracts";
@@ -32,6 +33,7 @@ import {
 import {
   type DragEvent,
   type MouseEvent,
+  memo,
   type PointerEvent,
   type ReactNode,
   type RefObject,
@@ -303,88 +305,99 @@ export function Sidebar({
     setStopping({ id, title });
     setConfirmingStop(true);
   };
-  /** Stop running, for a chat that runs on the server now. */
-  const stopOf = (id: ThreadId, title: string): (() => void) | undefined =>
-    runningOf.has(id) ? () => stop(id, title) : undefined;
+  const sessionOf = (id: ThreadId): SessionFile | undefined =>
+    shown.find((session) => session.id === id);
+  const shownTitleOf = (id: ThreadId): string => {
+    const session = sessionOf(id);
+    if (session !== undefined) return renamed.get(id) ?? titleOf(session);
+    const chat = runningOf.get(id);
+    return chat === undefined ? startingTitleOf(id) : runningTitleOf(chat);
+  };
+  // What the rows do, as the list is now. The rows get one object for good (`does`), so that a row draws again only when
+  // something it shows changed: news of any chat drew all fifty, a menu each, up to 160 ms at a time.
+  const doesNow = useRef<RowDeeds | null>(null);
+  doesNow.current = {
+    open: onOpen,
+    // A chat a window shows already has its transcript: nothing to read ahead.
+    prefetch: (id) => {
+      const session = sessionOf(id);
+      if (session !== undefined && !view.open.has(id)) onPrefetch(session);
+    },
+    pin: (id) => {
+      setProblem(null);
+      list
+        .setPinned(id, !list.pinned.has(id))
+        .catch((failure: unknown) => setProblem(`Could not change the pin: ${errorText(failure)}`));
+    },
+    rename: (id, typed) => {
+      const session = sessionOf(id);
+      if (session !== undefined) rename(session, typed);
+    },
+    addTodo: (id) => {
+      setProblem(null);
+      const title = shownTitleOf(id);
+      onAddTodo({ threadId: id, folder, title }).then(
+        () => setNotice(`Added “${title}” to the to-do list.`),
+        (failure: unknown) =>
+          setProblem(`Could not add it to the to-do list: ${errorText(failure)}`),
+      );
+    },
+    remove: (id) => {
+      const session = sessionOf(id);
+      if (session === undefined) return;
+      setDeleting(session);
+      setConfirming(true);
+    },
+    stop: (id) => stop(id, shownTitleOf(id)),
+    swipe: (id, open) => setSwiped(open ? id : null),
+  };
+  const [does] = useState(() => deedsOf(doesNow));
   const row = (session: SessionFile): ReactNode => (
     <ChatRow
       key={session.id}
+      id={session.id}
+      sessionFile={session.sessionFile}
       title={renamed.get(session.id) ?? titleOf(session)}
       saving={renamed.has(session.id)}
       state={stateOf(session.id)}
       open={view.open.has(session.id)}
       focused={view.focused === session.id}
-      onStop={stopOf(session.id, renamed.get(session.id) ?? titleOf(session))}
-      target={{ kind: "existing", threadId: session.id, sessionFile: session.sessionFile }}
-      onOpen={onOpen}
       phone={phone}
       swiped={swiped === session.id}
-      onSwipe={(next) => setSwiped(next ? session.id : null)}
-      actions={{
-        pinned: list.pinned.has(session.id),
-        // A chat a window shows already has its transcript: nothing to read ahead.
-        onPrefetch: () => {
-          if (!view.open.has(session.id)) onPrefetch(session);
-        },
-        onPin: () => {
-          setProblem(null);
-          list
-            .setPinned(session.id, !list.pinned.has(session.id))
-            .catch((failure: unknown) =>
-              setProblem(`Could not change the pin: ${errorText(failure)}`),
-            );
-        },
-        onRename: (typed) => rename(session, typed),
-        onAddTodo: () => {
-          setProblem(null);
-          const title = renamed.get(session.id) ?? titleOf(session);
-          onAddTodo({ threadId: session.id, folder, title }).then(
-            () => setNotice(`Added “${title}” to the to-do list.`),
-            (failure: unknown) =>
-              setProblem(`Could not add it to the to-do list: ${errorText(failure)}`),
-          );
-        },
-        onDelete: () => {
-          setDeleting(session);
-          setConfirming(true);
-        },
-      }}
+      saved
+      pinned={list.pinned.has(session.id)}
+      canStop={runningOf.has(session.id)}
+      does={does}
     />
   );
   const startingRow = (chat: RunningSession): ReactNode => (
     <ChatRow
       key={chat.id}
+      id={chat.id}
+      sessionFile={null}
       title={startingTitleOf(chat.id)}
-      saving={false}
       state={stateOf(chat.id)}
       open={view.open.has(chat.id)}
       focused={view.focused === chat.id}
-      target={{ kind: "existing", threadId: chat.id, sessionFile: null }}
-      onOpen={onOpen}
       phone={phone}
+      does={does}
     />
   );
   const runningRow = (chat: RunningChat): ReactNode => (
     <ChatRow
       key={chat.threadId}
+      id={chat.threadId}
+      sessionFile={chat.sessionFile}
+      folder={chat.folder}
       title={runningTitleOf(chat)}
       place={folderName(chat.folder, home)}
-      saving={false}
       state={RUNNING_MARK[chat.state]}
       open={view.open.has(chat.threadId)}
       focused={view.focused === chat.threadId}
-      // A chat stopped before omp has written its file would leave no chat behind: Stop waits for the file.
-      onStop={
-        chat.sessionFile === null ? undefined : () => stop(chat.threadId, runningTitleOf(chat))
-      }
-      target={{
-        kind: "existing",
-        threadId: chat.threadId,
-        sessionFile: chat.sessionFile,
-        folder: chat.folder,
-      }}
-      onOpen={onOpen}
       phone={phone}
+      // A chat stopped before omp has written its file would leave no chat behind: Stop waits for the file.
+      canStop={chat.sessionFile !== null}
+      does={does}
     />
   );
   return (
@@ -817,55 +830,82 @@ function Section({
 /** Pin and Delete behind a phone's row swiped to the left, 72 px each. */
 const SWIPE_WIDTH = 144;
 
-/**
- * What a saved chat's row offers besides opening it: reading it ahead, its pin, and its menu's Rename, Add to the to-do
- * list and Delete.
- */
-interface RowActions {
-  readonly pinned: boolean;
-  readonly onPrefetch: () => void;
-  readonly onPin: () => void;
-  readonly onRename: (typed: string) => void;
-  readonly onAddTodo: () => void;
-  readonly onDelete: () => void;
+/** What a row can ask of the list, by the chat's id. */
+interface RowDeeds {
+  readonly open: (target: ChatTarget, how: OpenHow) => void;
+  readonly prefetch: (id: ThreadId) => void;
+  readonly pin: (id: ThreadId) => void;
+  readonly rename: (id: ThreadId, typed: string) => void;
+  readonly addTodo: (id: ThreadId) => void;
+  readonly remove: (id: ThreadId) => void;
+  readonly stop: (id: ThreadId) => void;
+  readonly swipe: (id: ThreadId, open: boolean) => void;
 }
 
-function ChatRow({
+/** One object for good that does each deed as the list last drawn does it. */
+const deedsOf = (now: RefObject<RowDeeds | null>): RowDeeds => ({
+  open: (target, how) => now.current?.open(target, how),
+  prefetch: (id) => now.current?.prefetch(id),
+  pin: (id) => now.current?.pin(id),
+  rename: (id, typed) => now.current?.rename(id, typed),
+  addTodo: (id) => now.current?.addTodo(id),
+  remove: (id) => now.current?.remove(id),
+  stop: (id) => now.current?.stop(id),
+  swipe: (id, open) => now.current?.swipe(id, open),
+});
+
+/** A chat's row. Plain values only, and `does` the same object always: a row whose chat has no news is not drawn. */
+const ChatRow = memo(function ChatRow({
+  id,
+  sessionFile,
+  folder,
   title,
   place,
   state,
-  saving,
+  saving = false,
   open,
   focused,
-  target,
-  onOpen,
   phone,
-  actions,
-  onStop,
   swiped = false,
-  onSwipe,
+  saved = false,
+  pinned = false,
+  canStop = false,
+  does,
 }: {
+  readonly id: ThreadId;
+  /** Its file; null while omp has written none. */
+  readonly sessionFile: SessionFilePath | null;
+  /** The folder it runs in, when that is not the list's (D1). */
+  readonly folder?: FolderPath;
   readonly title: string;
-  /** The folder it runs in, when that is not the list's (D1): its name in small type after the title. */
+  /** That folder's name, in small type after the title. */
   readonly place?: string;
   readonly state: ChatState;
   /** A new title is on its way to omp: shown already, muted until omp has saved it. */
-  readonly saving: boolean;
+  readonly saving?: boolean;
   readonly open: boolean;
   readonly focused: boolean;
-  /** The chat the row opens, and carries when dragged onto the workspace. */
-  readonly target: ChatTarget;
-  readonly onOpen: (target: ChatTarget, how: OpenHow) => void;
   /** On a phone the row has no buttons: a touch-and-hold opens its menu, Pin there too. */
   readonly phone: boolean;
-  /** None for a chat whose first reply still runs: it has no file to read ahead, pin, rename or delete yet. */
-  readonly actions?: RowActions;
-  /** Stop running in its menu, for a chat that runs on the server now (D1). */
-  readonly onStop?: () => void;
   /** On a phone: the row is swiped open, showing Pin and Delete. One row at a time: the list keeps which. */
   readonly swiped?: boolean;
-  readonly onSwipe?: (open: boolean) => void;
+  /**
+   * It can be read ahead, pinned, renamed, noted and deleted: not a chat whose first reply still runs, which has no file
+   * yet, nor one of another folder.
+   */
+  readonly saved?: boolean;
+  readonly pinned?: boolean;
+  /** Stop running in its menu, for a chat that runs on the server now (D1). */
+  readonly canStop?: boolean;
+  readonly does: RowDeeds;
 }): ReactNode {
+  /** The chat the row opens, and carries when dragged onto the workspace. */
+  const target: ChatTarget = {
+    kind: "existing",
+    threadId: id,
+    sessionFile,
+    ...(folder === undefined ? {} : { folder }),
+  };
   // A pointer passing over the list reads nothing; one that rests on a row a moment reads that chat ahead.
   const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [editing, setEditing] = useState(false);
@@ -876,13 +916,13 @@ function ChatRow({
   const titleButton = useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The row has a menu: a saved chat's Rename and Delete, a running chat's Stop running, or both. */
-  const hasMenu = actions !== undefined || onStop !== undefined;
+  const hasMenu = saved || canStop;
   const hold = useLongPress(() => {
     if (hasMenu) setMenuOpen(true);
   });
-  const swipe = useSwipe(SWIPE_WIDTH, swiped, (next) => onSwipe?.(next), hold.onPointerCancel);
+  const swipe = useSwipe(SWIPE_WIDTH, swiped, (next) => does.swipe(id, next), hold.onPointerCancel);
   /** A phone's row with actions slides on a track, its Pin and Delete just past its right edge. */
-  const track = phone && actions !== undefined;
+  const track = phone && saved;
   useEffect(() => {
     if (editing || !refocus.current) return;
     refocus.current = false;
@@ -911,8 +951,7 @@ function ChatRow({
       // The list shuts an open row when a finger lands anywhere else.
       data-swiped={swiped ? "true" : undefined}
       onPointerEnter={() => {
-        if (actions !== undefined)
-          resting.current = setTimeout(actions.onPrefetch, PREFETCH_REST_MS);
+        if (saved) resting.current = setTimeout(() => does.prefetch(id), PREFETCH_REST_MS);
       }}
       onPointerLeave={() => clearTimeout(resting.current)}
       // A press opens the chat, which reads its file itself: a read ahead after it would read it twice (#2768).
@@ -932,7 +971,7 @@ function ChatRow({
               renaming.current = false;
               refocus.current = byKey;
               setEditing(false);
-              if (typed !== null) actions?.onRename(typed);
+              if (typed !== null) does.rename(id, typed);
             }}
           />
         ) : (
@@ -956,7 +995,7 @@ function ChatRow({
               const shut = swipe.endsSwipe();
               if (held || shut) return;
               // As a browser opens a link (#2831): Ctrl or ⌘ in a workspace behind this one, Alt in a window beside.
-              onOpen(
+              does.open(
                 target,
                 event.altKey ? "beside" : event.ctrlKey || event.metaKey ? "behind" : "front",
               );
@@ -992,7 +1031,7 @@ function ChatRow({
                   onAuxClick: (event: MouseEvent<HTMLButtonElement>) => {
                     if (event.button !== 1) return;
                     event.preventDefault();
-                    onOpen(target, "behind");
+                    does.open(target, "behind");
                   },
                 })}
           >
@@ -1025,18 +1064,18 @@ function ChatRow({
         )}
         {!editing && hasMenu && (
           <>
-            {!phone && actions !== undefined && (
+            {!phone && saved && (
               <button
                 type="button"
                 // In the row of its chat; the chat's title stays the name of the row's own button.
-                aria-label={actions.pinned ? "Unpin" : "Pin"}
+                aria-label={pinned ? "Unpin" : "Pin"}
                 className={cn(
                   "grid size-6 shrink-0 place-items-center rounded-sm text-t3 hover:bg-l2 hover:text-t1 tablet:size-11",
                   REVEAL,
                 )}
-                onClick={actions.onPin}
+                onClick={() => does.pin(id)}
               >
-                {actions.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
               </button>
             )}
             <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -1054,13 +1093,13 @@ function ChatRow({
                 <Ellipsis className="size-3.5" />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="w-auto" finalFocus={() => !renaming.current}>
-                {phone && actions !== undefined && (
-                  <DropdownMenuItem onClick={actions.onPin}>
-                    {actions.pinned ? <PinOff /> : <Pin />}
-                    {actions.pinned ? "Unpin" : "Pin"}
+                {phone && saved && (
+                  <DropdownMenuItem onClick={() => does.pin(id)}>
+                    {pinned ? <PinOff /> : <Pin />}
+                    {pinned ? "Unpin" : "Pin"}
                   </DropdownMenuItem>
                 )}
-                {actions !== undefined && (
+                {saved && (
                   <DropdownMenuItem
                     onClick={() => {
                       renaming.current = true;
@@ -1071,20 +1110,20 @@ function ChatRow({
                     Rename
                   </DropdownMenuItem>
                 )}
-                {onStop !== undefined && (
-                  <DropdownMenuItem onClick={onStop}>
+                {canStop && (
+                  <DropdownMenuItem onClick={() => does.stop(id)}>
                     <CircleStop />
                     Stop running
                   </DropdownMenuItem>
                 )}
-                {actions !== undefined && (
-                  <DropdownMenuItem onClick={actions.onAddTodo}>
+                {saved && (
+                  <DropdownMenuItem onClick={() => does.addTodo(id)}>
                     <ListPlus />
                     Add to the to-do list
                   </DropdownMenuItem>
                 )}
-                {actions !== undefined && (
-                  <DropdownMenuItem variant="destructive" onClick={actions.onDelete}>
+                {saved && (
+                  <DropdownMenuItem variant="destructive" onClick={() => does.remove(id)}>
                     <Trash2 />
                     Delete…
                   </DropdownMenuItem>
@@ -1093,7 +1132,7 @@ function ChatRow({
             </DropdownMenu>
           </>
         )}
-        {track && actions !== undefined && !editing && (
+        {track && !editing && (
           // Shut, the actions are hidden (no tap, tab stop or screen reader; the row's menu has them), once the row
           // has slid shut: the hiding waits out the slide.
           <div
@@ -1108,18 +1147,18 @@ function ChatRow({
               type="button"
               className="w-18 bg-l3 font-medium text-t1 text-xs"
               onClick={() => {
-                onSwipe?.(false);
-                actions.onPin();
+                does.swipe(id, false);
+                does.pin(id);
               }}
             >
-              {actions.pinned ? "Unpin" : "Pin"}
+              {pinned ? "Unpin" : "Pin"}
             </button>
             <button
               type="button"
               className="w-18 bg-(--bad-fill) font-medium text-white text-xs"
               onClick={() => {
-                onSwipe?.(false);
-                actions.onDelete();
+                does.swipe(id, false);
+                does.remove(id);
               }}
             >
               Delete
@@ -1129,7 +1168,7 @@ function ChatRow({
       </div>
     </li>
   );
-}
+});
 
 /**
  * A chat's title, being renamed in its row. Enter or leaving the field saves it; Esc leaves it as it was. `byKey` says

@@ -18,6 +18,7 @@ import {
   REFRESH_CHATS,
   refreshListed,
 } from "../../ui/src/chat/keepCurrent";
+import { listArgs } from "../../ui/src/sidebar/listArgs";
 import { type ChatCache, KEPT_BYTES } from "./chatCache";
 import { openChats } from "./openChats";
 
@@ -62,7 +63,7 @@ export async function refreshChats(
   options: { readonly limit?: number; readonly deadline?: number } = {},
 ): Promise<number> {
   const [listed, pinned] = await Promise.all([
-    client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT }),
+    client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT, ...listArgs(client) }),
     client.port(SessionPinStore).list({}),
   ]);
   const pins = new Set(pinned.pins.map((pin) => pin.sessionId));

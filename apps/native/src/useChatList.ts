@@ -33,6 +33,7 @@ import {
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
+import { listArgs } from "../../ui/src/sidebar/listArgs";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { chatCache } from "./chatCache";
 import { GROWN_AT_REST_MS, LIST_LIMIT, phoneCopies, refreshChats } from "./chatRefresh";
@@ -223,7 +224,9 @@ export function useChatList(client: AppClient): ChatList {
           () => undefined,
         );
       const [listed] = await Promise.all([
-        client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT }),
+        client
+          .port(SessionFileStore)
+          .listSessions({ folder, limit: LIST_LIMIT, ...listArgs(client) }),
         readPins(),
       ]);
       cache.keepList(folder, {

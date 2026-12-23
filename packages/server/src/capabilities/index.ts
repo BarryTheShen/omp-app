@@ -107,6 +107,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.provider-accounts",
   "host.rules",
   "host.session-files",
+  /** `A1.sessionFileStore.listSessions` with `withoutSubagents` leaves the chats' subagents out. */
+  "host.sessions-without-subagents",
   "host.session-import",
   "host.session-pins",
   "host.url-catalog",
