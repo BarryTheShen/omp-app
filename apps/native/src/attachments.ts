@@ -3,16 +3,12 @@
  * a picture goes to the model with the message; any other file is uploaded into the chat's own folder (omp's
  * `local://`), a chunk at a time, and the message names it (`withAttached`).
  */
-import type { AppClient } from "@omp-app/client";
-import { type FolderPath, WorkspaceFilesPort, WorkspaceRelativePath } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { imageMarker } from "../../ui/src/chat/imageMarkers";
-import { keepBothName } from "../../ui/src/panels/files/names";
-import { sendFile } from "./fileTransfer";
 
 /** A picture's longest side once shrunk: plenty for a model, a fraction of a phone photo's bytes. */
 const LONGEST_SIDE = 2048;
@@ -114,36 +110,4 @@ export async function pickFiles(): Promise<PickedFile[]> {
     name: asset.name === "" ? "file" : asset.name,
     size: asset.size ?? new File(asset.uri).size ?? 0,
   }));
-}
-
-/**
- * Uploads a picked file into the chat's folder under its own name, or `name (n).ext` when the folder or `reserved` (the
- * box's other files) holds it; `onName` hears the name at once. Reads and sends one chunk at a time, never over a file
- * already there. Returns the name.
- */
-export async function uploadFile(
-  client: AppClient,
-  folder: FolderPath,
-  file: PickedFile,
-  options: {
-    readonly reserved: ReadonlySet<string>;
-    readonly onName: (name: string) => void;
-    readonly onProgress: (sent: number) => void;
-  },
-): Promise<string> {
-  const files = client.port(WorkspaceFilesPort);
-  const listed = await files.list({ folder, showIgnored: true });
-  const taken = new Set([...listed.entries.map((entry) => entry.name), ...options.reserved]);
-  const name = taken.has(file.name) ? keepBothName(file.name, taken) : file.name;
-  options.onName(name);
-  const sent = await sendFile(
-    client,
-    folder,
-    WorkspaceRelativePath.parse(name),
-    file,
-    null,
-    options.onProgress,
-  );
-  if (sent.kind === "conflict") throw new Error(`${name} appeared there meanwhile: not uploaded.`);
-  return name;
 }

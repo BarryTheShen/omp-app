@@ -18,6 +18,7 @@ const file = (key: string, done: boolean) =>
   ({
     kind: "file",
     key,
+    uri: `file:///picked/${key}.pdf`,
     folder: "/chat/local" as never,
     name: `${key}.pdf`,
     size: 10,

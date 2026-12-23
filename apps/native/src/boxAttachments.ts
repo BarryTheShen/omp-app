@@ -12,7 +12,10 @@ import type { PickedImage } from "./attachments";
 export interface AttachedFile {
   readonly kind: "file";
   readonly key: string;
-  readonly folder: FolderPath;
+  /** The picked file on the phone, for sending it again; iOS clears it away some day. */
+  readonly uri: string;
+  /** The chat's folder, once the server named it. */
+  readonly folder: FolderPath | null;
   /** The name in the chat's folder (another one when the folder held it). */
   readonly name: string;
   readonly size: number;

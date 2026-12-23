@@ -63,12 +63,12 @@ import {
   pickFiles,
   pickImages,
   sizeText,
-  uploadFile,
 } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
 import { type Attached, attachedKey, boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
 import { backToBox, inFront, saidTo, showsBox } from "./boxBack";
 import { BoxDraft } from "./boxDraft";
+import { attachFiles, sendAttached } from "./boxFiles";
 import { useBoxJumps } from "./boxJumps";
 import { BoxMarks } from "./boxMarks";
 import { chooseRow, type MenuRow } from "./boxMenu";
@@ -433,7 +433,9 @@ export const Composer = memo(function Composer({
   const uploading = attached.some(
     (each) => each.kind === "file" && !each.done && each.failed === null,
   );
-  const typed = text.trim() !== "" || attached.length > 0;
+  // A file that did not get there is nothing to send.
+  const typed =
+    text.trim() !== "" || attached.some((each) => each.kind === "image" || each.failed === null);
 
   /**
    * A touch and hold on Send: while omp works, "After this reply" (omp's follow-up queue, the web's Ctrl+Enter); and
@@ -573,37 +575,7 @@ export const Composer = memo(function Composer({
       }
       const files = await pickFiles();
       if (files.length === 0) return;
-      const folder = await chat.localFolder();
-      for (const file of files) {
-        const key = attachedKey();
-        const reserved = new Set(
-          boxAttachments.of(chat.box).flatMap((each) => (each.kind === "file" ? [each.name] : [])),
-        );
-        setAttached((list) => [
-          ...list,
-          {
-            kind: "file",
-            key,
-            folder,
-            name: file.name,
-            size: file.size,
-            sent: 0,
-            done: false,
-            failed: null,
-          },
-        ]);
-        uploadFile(client, folder, file, {
-          reserved,
-          onName: (name) => boxAttachments.uploaded(key, { name }),
-          onProgress: (sent) => boxAttachments.uploaded(key, { sent }),
-        }).then(
-          () => boxAttachments.uploaded(key, { done: true }),
-          (error: unknown) =>
-            boxAttachments.uploaded(key, {
-              failed: error instanceof Error ? error.message : String(error),
-            }),
-        );
-      }
+      await attachFiles(client, chat, files);
     } catch (error) {
       const words = error instanceof Error ? error.message : String(error);
       setProblem(words);
@@ -628,7 +600,7 @@ export const Composer = memo(function Composer({
       });
     }
     setAttached((list) => list.filter((each) => each.key !== item.key));
-    if (item.kind === "file" && item.done)
+    if (item.kind === "file" && item.done && item.folder !== null)
       void client
         .port(WorkspaceFilesPort)
         .trash({ folder: item.folder, path: WorkspaceRelativePath.parse(item.name) })
@@ -639,7 +611,8 @@ export const Composer = memo(function Composer({
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     jumps.tag("send");
     const value = submittedText;
-    const items = attached;
+    // A file that did not get there stays in the box, to be tried again.
+    const items = attached.filter((each) => each.kind === "image" || each.failed === null);
     // As omp's terminal sends (`imageMarkers.ts`): a picture whose marker was deleted stays behind, the others go
     // numbered 1..K in the text.
     const pictures = items.flatMap((each) => (each.kind === "image" ? [each.picked.image] : []));
@@ -649,7 +622,7 @@ export const Composer = memo(function Composer({
       each.kind === "file" && each.done ? [{ name: each.name, size: sizeText(each.size) }] : [],
     );
     setText("");
-    setAttached(() => []);
+    setAttached((now) => now.filter((each) => !items.some(({ key }) => key === each.key)));
     setProblem(null);
     // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
     if (PAUSE_TEXT.test(value.trim()) && items.length === 0) {
@@ -781,7 +754,18 @@ export const Composer = memo(function Composer({
                     accessibilityLabel={`Image ${attached.slice(0, index + 1).filter((each) => each.kind === "image").length}`}
                   />
                 ) : (
-                  <View style={styles.fileChip}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      item.failed === null ? item.name : `${item.name} was not sent. Try again`
+                    }
+                    disabled={item.failed === null}
+                    onPress={() => {
+                      setProblem(null);
+                      void sendAttached(client, chat, item);
+                    }}
+                    style={styles.fileChip}
+                  >
                     <Text style={styles.fileName} numberOfLines={1}>
                       {item.name}
                     </Text>
@@ -790,12 +774,12 @@ export const Composer = memo(function Composer({
                       numberOfLines={1}
                     >
                       {item.failed !== null
-                        ? "Failed"
+                        ? "Not sent. Tap to try again"
                         : item.done
                           ? sizeText(item.size)
                           : `${Math.floor((item.sent / Math.max(item.size, 1)) * 100)}%`}
                     </Text>
-                  </View>
+                  </Pressable>
                 )}
                 <Pressable
                   accessibilityRole="button"

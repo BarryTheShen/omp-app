@@ -4,7 +4,7 @@
  * between chunks; written a chunk at a time, over the version read only (a hash check), which the server refuses as a
  * conflict when the file changed since.
  */
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, LinkLost } from "@omp-app/client";
 import {
   AppFailure,
   type FolderPath,
@@ -15,6 +15,7 @@ import {
 } from "@omp-app/contracts";
 import { File, Paths } from "expo-file-system";
 import { Share } from "react-native";
+import { SEND_TRIES, SEND_WITHIN_MS } from "../../ui/src/chat/sendOnce";
 import { fromBase64, toBase64 } from "./utf8";
 
 /** How many times a read starts again because the file changed while it was read. */
@@ -72,35 +73,96 @@ export type Written =
   | { readonly kind: "saved"; readonly hash: string }
   | { readonly kind: "conflict" };
 
+/** An upload whose server let go of it (it was replaced, or the line was away for too long) begins anew this often. */
+const BEGINS = 5;
+
+/** A call made again while the line takes its answer away. */
+async function overDrops<T>(call: () => Promise<T>): Promise<T> {
+  const started = Date.now();
+  for (let tries = 1; ; tries++) {
+    try {
+      return await call();
+    } catch (failure) {
+      if (!(failure instanceof LinkLost)) throw tries > 1 ? new RefusedAgain(failure) : failure;
+      if (tries >= SEND_TRIES || Date.now() - started >= SEND_WITHIN_MS) throw failure;
+    }
+  }
+}
+
+/** What a call made again failed with: the one before it may be why. */
+class RefusedAgain extends Error {
+  constructor(readonly why: unknown) {
+    super(failureText(why));
+  }
+}
+
+const codeOf = (failure: unknown): string | null =>
+  failure instanceof AppFailure ? failure.appError.code : null;
+
+/**
+ * Sends `size` bytes as the file, `piece` by piece. A line that drops costs the piece that was on its way, not the
+ * upload: each is asked for again until its answer comes, and a server that knows the upload no more gets it anew.
+ */
+async function upload(
+  client: AppClient,
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  expected: string | null | undefined,
+  size: number,
+  piece: (offset: number, length: number) => Promise<Uint8Array>,
+  onProgress: (sent: number) => void,
+): Promise<Written> {
+  const files = client.port(WorkspaceFilesPort);
+  for (let begins = 1; ; begins++) {
+    let at: "begin" | "pieces" | "commit" = "begin";
+    try {
+      const { uploadId } = await overDrops(() =>
+        files.beginWrite({
+          folder,
+          path,
+          ...(expected === undefined ? {} : { expectedHash: expected }),
+        }),
+      );
+      at = "pieces";
+      for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
+        const bytes = await piece(offset, Math.min(MAX_FILE_CHUNK_BYTES, size - offset));
+        const encoded = toBase64(bytes);
+        await overDrops(() => files.writeChunk({ uploadId, offset, bytes: encoded }));
+        onProgress(offset + bytes.length);
+      }
+      at = "commit";
+      const { hash } = await overDrops(() => files.commit({ uploadId }));
+      return { kind: "saved", hash };
+    } catch (failure) {
+      const again = failure instanceof RefusedAgain;
+      const why = again ? failure.why : failure;
+      // The commit whose answer was lost may have been done by a server that was replaced since.
+      if (again && at === "commit" && codeOf(why) === "not_found") {
+        const there = await files.stat({ folder, path }).catch(() => null);
+        if (there !== null && there.size === size && there.hash !== null && there.hash !== expected)
+          return { kind: "saved", hash: there.hash };
+      }
+      if (codeOf(why) === "conflict") return { kind: "conflict" };
+      // Not known any more; or a piece the server has already, which one of before Dec 23 refuses.
+      const anew = codeOf(why) === "not_found" || (again && codeOf(why) === "invalid_args");
+      if (at === "begin" || !anew || begins >= BEGINS) throw why;
+    }
+  }
+}
+
 /**
  * Writes `bytes` as the file. `expected`: the hash of the version it replaces, null for a file that must not be there
  * yet, undefined to write over whatever is there.
  */
-export async function writeBytes(
+export function writeBytes(
   client: AppClient,
   folder: FolderPath,
   path: WorkspaceRelativePath,
   bytes: Uint8Array,
   expected?: string | null,
 ): Promise<Written> {
-  const files = client.port(WorkspaceFilesPort);
-  try {
-    const { uploadId } = await files.beginWrite({
-      folder,
-      path,
-      ...(expected === undefined ? {} : { expectedHash: expected }),
-    });
-    for (let offset = 0; offset < bytes.length; offset += MAX_FILE_CHUNK_BYTES) {
-      const chunk = bytes.subarray(offset, offset + MAX_FILE_CHUNK_BYTES);
-      await files.writeChunk({ uploadId, offset, bytes: toBase64(chunk) });
-    }
-    const { hash } = await files.commit({ uploadId });
-    return { kind: "saved", hash };
-  } catch (failure) {
-    if (failure instanceof AppFailure && failure.appError.code === "conflict")
-      return { kind: "conflict" };
-    throw failure;
-  }
+  const piece = async (offset: number, length: number) => bytes.subarray(offset, offset + length);
+  return upload(client, folder, path, expected, bytes.length, piece, () => undefined);
 }
 
 /**
@@ -115,27 +177,14 @@ export async function sendFile(
   expected: string | null | undefined,
   onProgress: (sent: number) => void,
 ): Promise<Written> {
-  const files = client.port(WorkspaceFilesPort);
   const handle = new File(file.uri).open();
   try {
-    const { uploadId } = await files.beginWrite({
-      folder,
-      path,
-      ...(expected === undefined ? {} : { expectedHash: expected }),
-    });
-    const size = handle.size ?? file.size;
-    for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
+    const piece = (offset: number, length: number) => {
       handle.offset = offset;
-      const bytes = await handle.readBytes(Math.min(MAX_FILE_CHUNK_BYTES, size - offset));
-      await files.writeChunk({ uploadId, offset, bytes: toBase64(bytes) });
-      onProgress(offset + bytes.length);
-    }
-    const { hash } = await files.commit({ uploadId });
-    return { kind: "saved", hash };
-  } catch (failure) {
-    if (failure instanceof AppFailure && failure.appError.code === "conflict")
-      return { kind: "conflict" };
-    throw failure;
+      return handle.readBytes(length);
+    };
+    const size = handle.size ?? file.size;
+    return await upload(client, folder, path, expected, size, piece, onProgress);
   } finally {
     handle.close();
   }

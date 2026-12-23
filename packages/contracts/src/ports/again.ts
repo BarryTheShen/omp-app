@@ -128,7 +128,7 @@ const GONE_IS_DONE: ReadonlySet<string> = new Set([
 
 /** Of what a chat asks omp (`A0.chatSession.request`), made again too: what reads, and what sets something. */
 const CHAT_AGAIN =
-  /^(?:(?:get|set|inspect|preview)_|extension_completions$|assign_model_role$|clear_model_role$)/;
+  /^(?:(?:get|set|inspect|preview)_|extension_completions$|local_folder$|assign_model_role$|clear_model_role$)/;
 
 /** The calls made once, by why: the person, or what sent them, decides what a lost answer means. */
 const ONCE: readonly { readonly why: string; readonly calls: readonly string[] }[] = [

@@ -33,9 +33,24 @@ export class FakeDirectory {
 export class FakeFile {
   readonly key: string;
   readonly name: string;
-  constructor(parent: unknown, name: string) {
-    this.name = name;
-    this.key = `${pathOf(parent)}/${name}`;
+  /** In a directory by its name, or by its `uri` alone. */
+  constructor(parent: unknown, name?: string) {
+    const key =
+      name === undefined ? pathOf(parent).slice("file:///".length) : `${pathOf(parent)}/${name}`;
+    this.name = key.slice(key.lastIndexOf("/") + 1);
+    this.key = key;
+  }
+  /** Its text's bytes, read from `offset` on. */
+  open() {
+    const bytes = new TextEncoder().encode(this.textSync());
+    return {
+      offset: 0,
+      size: bytes.length,
+      async readBytes(length: number) {
+        return bytes.slice(this.offset, this.offset + length);
+      },
+      close: () => undefined,
+    };
   }
   get exists(): boolean {
     return files.has(this.key);
