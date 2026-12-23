@@ -137,7 +137,8 @@ function PieceText({
  * The message box while recording (V259): it takes the box's place at the box's height. Above, the text of each piece
  * as it comes; below, Cancel, Pause, the level line and timer, Send and Done. Pause turns the microphone off and keeps
  * the recording; Resume goes on in it. Done waits for the last pieces' text and puts the whole text into the box; Send
- * sends it at once. Cancel keeps the recording in Recent recordings. On a phone the row spans the width and Done is a
+ * sends it at once; while the line or the server lets that wait, Cancel gives the box back. Cancel keeps the recording in
+ * Recent recordings. On a phone the row spans the width and Done is a
  * thumb's 56 pt.
  */
 export function RecordingBar({
@@ -272,10 +273,17 @@ export function RecordingBar({
           variant="ghost"
           size={phone ? "icon" : "icon-sm"}
           className={`text-t2 hover:text-t1 ${phone ? "size-11" : "tablet:size-11"}`}
-          aria-label="Cancel: keep the recording in Recent recordings"
-          title="Cancel (Esc): the recording stays in Recent recordings"
+          aria-label={
+            finishing
+              ? "Back to typing: the text comes to Recent recordings"
+              : "Cancel: keep the recording in Recent recordings"
+          }
+          title={
+            finishing
+              ? "Back to typing (Esc): the text comes to Recent recordings"
+              : "Cancel (Esc): the recording stays in Recent recordings"
+          }
           onClick={cancel}
-          disabled={finishing}
         >
           <X />
         </Button>

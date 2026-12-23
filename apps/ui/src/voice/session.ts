@@ -184,7 +184,8 @@ export class VoiceSession {
   /**
    * Ends the recording (the first time) and waits for every piece's text. With a piece that could not be transcribed it
    * stops at `review` and gives null, so the failure is seen and can be retried; `anyway` takes the text there is (the
-   * failed piece stays in Recent recordings with its audio).
+   * failed piece stays in Recent recordings with its audio). Null too once the wait was left (`cancel`): the text goes to
+   * no box then, and nothing is sent.
    */
   async done(anyway = false): Promise<string | null> {
     const id = this.#snapshot.recordingId;
@@ -192,6 +193,8 @@ export class VoiceSession {
     this.#set({ phase: "finishing" });
     if (!this.#ended) await this.#end(id);
     const recording = await this.#waitForText(id, this.#nextIndex);
+    // Left meanwhile, and perhaps another recording begun.
+    if (this.#snapshot.recordingId !== id) return null;
     const failed = recording?.pieces.some((piece) => piece.state === "failed") ?? false;
     if (failed && !anyway) {
       this.#set({ phase: "review" });
@@ -201,7 +204,7 @@ export class VoiceSession {
     return recording?.text ?? "";
   }
 
-  /** Ends the recording without its text going anywhere: it stays in Recent recordings. */
+  /** Ends the recording, or the wait for its text, without that going anywhere: it stays in Recent recordings. */
   async cancel(): Promise<void> {
     const id = this.#snapshot.recordingId;
     if (id === null) {
@@ -299,6 +302,7 @@ export class VoiceSession {
         .list({})
         .then((result) => result.recordings.find((each) => each.id === id) ?? null)
         .catch(() => null);
+      if (this.#snapshot.recordingId !== id) return null;
       if (listed !== null) this.#set({ recording: listed });
       if (settled(listed)) return listed;
       await new Promise((resolve) => setTimeout(resolve, 1000));
