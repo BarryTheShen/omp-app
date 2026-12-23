@@ -14,7 +14,15 @@ import {
   type UsageRulesResult,
 } from "@omp-app/contracts";
 import { ArrowDown, ArrowUp, ChevronLeft, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -868,6 +876,11 @@ export function DashboardBody({
     useUsageControl(client, running);
   const ruleList = rules?.rules.map(({ rule }) => rule) ?? [];
   const page = useRef<HTMLDivElement>(null);
+  // Out of a workspace behind, the page is where it was: not every browser keeps the scroll of what it did not show.
+  const scrolledTo = useRef(0);
+  useLayoutEffect(() => {
+    if (page.current !== null) page.current.scrollTop = scrolledTo.current;
+  }, []);
   const go = (id: string): void => {
     const part = page.current?.querySelector<HTMLElement>(`#dashboard-${id}`);
     if (page.current !== null && part) stayAt(page.current, part);
@@ -902,7 +915,14 @@ export function DashboardBody({
           ))}
         </nav>
       </header>
-      <div ref={page} className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div
+        ref={page}
+        onScroll={(event) => {
+          if (event.target === event.currentTarget)
+            scrolledTo.current = event.currentTarget.scrollTop;
+        }}
+        className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
         <div className="mx-auto grid w-full max-w-[1400px] gap-4 p-3 sm:p-4 @5xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @5xl:items-start">
           <section
             id="dashboard-overview"

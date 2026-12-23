@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
-import { type KeyboardEvent, type ReactNode, useEffect, useState, type WheelEvent } from "react";
+import { type KeyboardEvent, type ReactNode, useState, type WheelEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -69,9 +69,12 @@ export function DashboardWorkbench({
   const [picked, setPicked] = useState<WorkThreadId | null>(null);
   /** The thread shown while none is picked. */
   const [first, setFirst] = useState<WorkThreadId | null>(null);
-  useEffect(() => {
+  // Once per ask: an effect runs again when the page is back from a workspace behind.
+  const [taken, setTaken] = useState<typeof open>(null);
+  if (taken !== open) {
+    setTaken(open);
     if (open !== null) setPicked(open.id as WorkThreadId);
-  }, [open]);
+  }
   // The side panel's search (#146), over every chat's threads; the chat picker narrows them as before.
   const [searchText, setSearchText] = useState("");
   const query = parseQuery(searchText);

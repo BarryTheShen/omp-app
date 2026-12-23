@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /**
  * What waits for you on the dashboard (D7) on real omp: a chat asks in a Workbench thread (`thread_ask`); the dashboard
@@ -136,6 +137,49 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await expect(row(/^Older one/)).toContainText("Moved on", { timeout: 60_000 });
       await other.keyboard.type("reply");
       await expect(reply).toHaveValue("Half a reply");
+    },
+  );
+
+  realTest(
+    "in a workspace behind, the dashboard reads nothing, and comes back as it was left",
+    async ({ realApp }) => {
+      const reads: string[] = [];
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: (page) => link.attach(page) });
+      link.hold(({ method }) => {
+        if (method.startsWith("usage")) reads.push(method);
+        return false;
+      });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box(page).fill("hello");
+      await box(page).press("Enter");
+      await expect(transcript(page).getByText("pong")).toHaveCount(1, { timeout: 90_000 });
+
+      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const board = page.locator('[data-tour="dashboard"]');
+      const item = board.getByRole("textbox", { name: "New to-do" });
+      await item.fill("Half a thought");
+      const scroller = board.locator("> div");
+      await scroller.evaluate((element) => element.scrollTo({ top: 300 }));
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+
+      const tabs = page.getByRole("tablist", { name: "Workspaces" }).getByRole("tab");
+      await tabs.first().click();
+      await expect(box(page)).toBeVisible();
+      // What is under way when it goes behind may still be asked for.
+      await page.waitForTimeout(1_000);
+      reads.length = 0;
+      await box(page).fill("hello again");
+      await box(page).press("Enter");
+      await expect(transcript(page).getByText("pong")).toHaveCount(2, { timeout: 90_000 });
+      await page.waitForTimeout(1_000);
+      expect(reads).toEqual([]);
+
+      await tabs.last().click();
+      await expect(item).toHaveValue("Half a thought");
+      await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(300);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
     },
   );
 

@@ -11,7 +11,15 @@ import {
 } from "@omp-app/contracts";
 import { cn } from "cn";
 import { ArrowDown, ArrowUp, Ellipsis, Pencil, Play, Square, Trash2 } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -620,6 +628,8 @@ export function TodoSection({
   );
 }
 
+const SIYUAN_HERE = "http://127.0.0.1:6806";
+
 /**
  * The list's copy in SiYuan (D7): one block at the end of a page, rewritten after each change, its ticks read back. The
  * API token is sent to the server once and never shown again.
@@ -634,9 +644,10 @@ function SiyuanCopy({
   const todos = client.port(TodosPort);
   const [mirror, setMirror] = useState<TodoMirror | null>(null);
   const [open, setOpen] = useState(false);
-  const [address, setAddress] = useState("http://127.0.0.1:6806");
+  const [address, setAddress] = useState(SIYUAN_HERE);
   const [token, setToken] = useState("");
   const [target, setTarget] = useState("");
+  const known = useRef({ address: SIYUAN_HERE, target: "" });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
@@ -648,8 +659,12 @@ function SiyuanCopy({
         (state) => {
           if (!active) return;
           setMirror(state);
-          if (state.address !== null) setAddress(state.address);
-          if (state.target !== null) setTarget(state.target);
+          // A field being written stays as it is: only what an earlier read put there gives way.
+          const { address: oldAddress, target: oldTarget } = known.current;
+          const { address = null, target = null } = state;
+          if (address !== null) setAddress((now) => (now === oldAddress ? address : now));
+          if (target !== null) setTarget((now) => (now === oldTarget ? target : now));
+          known.current = { address: address ?? oldAddress, target: target ?? oldTarget };
         },
         () => undefined,
       );
