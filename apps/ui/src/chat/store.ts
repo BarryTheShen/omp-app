@@ -735,10 +735,25 @@ export class ChatStore {
     // A window read again came over a working link: an older window that failed may be read again.
     if (this.#olderLoad === "failed") this.#olderLoad = "idle";
     this.#beyondWindow = live.length > 0;
-    // A reply that the file now holds is shown from the file.
-    if (this.#stream !== null && this.#streamDone) this.#stream = null;
+    this.#dropWritten();
     this.#publish();
     if (inFile) this.onSentFound?.();
+  }
+
+  /**
+   * The reply being written goes once the file's entries hold it, or go on past it with omp idle: its end was sent while
+   * the link was down, for longer than the server keeps events, and it stood under its whole copy as one still being
+   * written.
+   */
+  #dropWritten(): void {
+    const stream = this.#stream;
+    if (stream === null) return;
+    const key = keyOfMessage(stream);
+    const written =
+      (key !== null && this.#keys.has(key)) ||
+      (this.#streamDone &&
+        this.fileEntries.some((entry) => (timeOf(entry) ?? -Infinity) > stream.timestamp));
+    if (written) this.#stream = null;
   }
 
   /**
@@ -848,8 +863,13 @@ export class ChatStore {
     }
     if (same("turn")) {
       if (state.isStreaming === true) this.#startWorking();
-      // A message still on its way begins a reply yet: the chat goes on saying so.
-      if (state.isStreaming === false && this.#pendingTaken) this.#stopWorking();
+      if (state.isStreaming === false) {
+        // No reply is being written: a half one shown is what a lost link left of one that ended.
+        this.#streamDone = true;
+        this.#dropWritten();
+        // A message still on its way begins a reply yet: the chat goes on saying so.
+        if (this.#pendingTaken) this.#stopWorking();
+      }
     }
     if (same("compaction") && state.isCompacting !== undefined)
       this.#setCompacting(state.isCompacting);
