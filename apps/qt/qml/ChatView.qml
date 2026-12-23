@@ -483,10 +483,12 @@ Rectangle {
     // an object on each call (three a row on each change, and one a row for the bar's tops after it).
     property var heldKeys: []
     property var heldJsons: []
-    // The rows of a chat just opened that wait to go in above those: a part of them in each turn of the event loop, from
-    // the end up (`fillUp`). All at once they held a wide window still for 0.3 s.
+    // The rows that wait to go in above those, of a chat just opened or older ones just read: some in each turn of the
+    // event loop, from the last one up (`fillUp`). The list builds each one that goes in near the view at once: all of
+    // them together held a wide window still for 0.3 s.
     property var above: []
-    readonly property bool filling: above.length > 0
+    /** The view of a chat just opened is not full yet. */
+    property bool filling: false
 
     // The rows (`[key, JSON]` each, `rows_json`), kept by key: a row whose JSON changed is set in place, a new key
     // inserted, a gone one removed. A key the list does not hold yet is inserted without a search, so a window of older
@@ -512,10 +514,13 @@ Rectangle {
         view.barTopsStale = true
         const keys = view.heldKeys
         const jsons = view.heldJsons
-        // More came before all of the chat was in: what waits goes on waiting, as it is now.
-        const first = view.filling ? rows.findIndex((row) => row[0] === keys[0]) : -1
-        view.above = first < 1 ? [] : rows.slice(0, first)
-        if (first > 0) rows = rows.slice(first)
+        // What stands above the first row that is in goes in by itself (`fillUp`).
+        const first = keys.length > 0 ? rows.findIndex((row) => row[0] === keys[0]) : -1
+        view.above = first > 0 ? rows.slice(0, first) : []
+        if (first > 0) {
+            rows = rows.slice(first)
+            fillSoon.start()
+        }
         const held = new Set(keys)
         // A chat just opened (or another in its place).
         const fresh = rows.length > 0 && !rows.some((row) => held.has(row[0]))
@@ -526,6 +531,7 @@ Rectangle {
             // back to a place in it, which needs the rows around that.
             const last = placeWanted !== null || fits(rows) ? 0 : rows.length - 1
             view.above = rows.slice(0, last)
+            view.filling = last > 0
             rows = rows.slice(last)
             rowsModel.clear()
             rowsModel.append(rows.map((row) => ({ key: row[0], json: row[1] })))
@@ -589,22 +595,28 @@ Rectangle {
     function fits(rows) {
         return rows.reduce((tall, row) => tall + (heights[row[0]] ?? 60), 0) < transcript.height
     }
-    /** The next rows above those that are in, for 40 ms; once the view is full all of them, as the list builds what is out
-     *  of sight a little at a time itself. */
+    /** The next rows above those that are in, for 40 ms; all that are left once they are too far from the view for the
+     *  list to build them at once. */
     function fillUp() {
         const began = Date.now()
-        while (filling && Date.now() - began < 40) {
-            const count = transcript.contentHeight >= transcript.height ? above.length : 1
+        // A reader up in the chat stays at the row they read.
+        const anchor = transcript.follow || above.length === 0 ? null : onScreen()
+        while (above.length > 0 && Date.now() - began < 40) {
+            const far = transcript.follow ? transcript.contentHeight - transcript.height : transcript.contentY - transcript.originY
+            const count = far > transcript.cacheBuffer ? above.length : 1
             const rows = above.slice(above.length - count)
             above = above.slice(0, above.length - count)
             rowsModel.insert(0, rows.map((row) => ({ key: row[0], json: row[1] })))
             heldKeys.unshift(...rows.map((row) => row[0]))
             heldJsons.unshift(...rows.map((row) => row[1]))
             transcript.forceLayout()
+            if (anchor !== null) putBack(anchor)
         }
         barTopsStale = true
+        if (above.length === 0 || transcript.contentHeight >= transcript.height) filling = false
         foot()
-        if (filling) fillSoon.start()
+        if (above.length > 0) fillSoon.start()
+        else aboveNow.start()
     }
     // While a chat just opened is put in from its end up, what is in stands at the foot of the view.
     function foot() {
@@ -612,6 +624,8 @@ Rectangle {
         transcript.topMargin = filling ? Math.max(0, transcript.height - transcript.contentHeight - transcript.bottomMargin) : 0
     }
     Timer { id: fillSoon; interval: 1; onTriggered: view.fillUp() }
+    // All that was read is in: the next older messages, if the view still nears the top.
+    Timer { id: aboveNow; interval: 1; onTriggered: transcript.askAbove() }
     // Each chat's reading place while another is shown (`onScreen`'s anchor; none for a chat read at its end), and the
     // one the chat being opened goes back to.
     property var places: ({})
@@ -896,7 +910,7 @@ Rectangle {
                     readAt = view.onScreen()
                 if (nearTop) view.askOlder()
             }
-            readonly property bool nearTop: contentY - originY < 400 && count > 0 && !view.filling && view.session.hasOlder && !view.session.loadingOlder
+            readonly property bool nearTop: contentY - originY < 400 && count > 0 && view.above.length === 0 && view.session.hasOlder && !view.session.loadingOlder
             /** The next older messages again, when the last ones left the view near its top: a run of calls folds into the
              *  row it joins and nothing moved, so "Loading earlier messages…" stood there for good (Dec 23). Not after
              *  a read that failed: that one is the reader's to try again. */

@@ -1755,9 +1755,19 @@ struct OpenChat {
     link: Arc<Mutex<Option<Weak<Connection>>>>,
     /// It is open on the server over that link.
     open: Arc<AtomicBool>,
+    /// The time of its newest message here (ms, the server's clock); 0 before any.
+    newest: Arc<AtomicU64>,
 }
 
 impl OpenChat {
+    /// What omp's copy of a message sent into it at `at` is later than (`omp_core::sending::copy_after`).
+    fn copy_after(&self, at: i64) -> f64 {
+        let newest = Some(self.newest.load(Ordering::SeqCst)).filter(|newest| *newest > 0).map(|newest| newest as f64);
+        let live = self.open.load(Ordering::SeqCst)
+            && self.link.lock().unwrap().as_ref().is_some_and(|link| link.strong_count() > 0);
+        omp_core::sending::copy_after(newest, live, at)
+    }
+
     fn is_open_over(&self, connection: &Arc<Connection>) -> bool {
         self.open.load(Ordering::SeqCst)
             && self.link.lock().unwrap().as_ref().is_some_and(|link| link.ptr_eq(&Arc::downgrade(connection)))
@@ -1852,9 +1862,9 @@ enum Command {
     Send(Message),
     /// The chat's omp ended before it took a message: the chat opens again.
     OpenAgain,
-    /// A message went out (its `Sending`'s id), which starts a turn (`turn`): the chat works from here on. `opening`: the
-    /// chat was still opening as it did.
-    Sent { id: u64, turn: bool, opening: bool },
+    /// A message went out (its `Sending`'s id), which starts a turn (`turn`): the chat works from here on, unless it holds
+    /// omp's copy already, as one that was opening or waited for its link does: the reply may even be over by then.
+    Sent { id: u64, turn: bool },
     /// omp took a message; its turn brings it back.
     Taken,
     /// It did not get there, or started no turn.
@@ -2473,6 +2483,7 @@ impl GivenBack {
                 text: message["text"].as_str().unwrap_or_default().to_owned(),
                 images: message["images"].as_array().cloned().unwrap_or_default(),
                 at: now().max(0) as u64,
+                after: omp_core::sending::copy_after(None, false, now()),
             });
         }
         keep_unsent();
@@ -2635,10 +2646,10 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
     for message in messages {
         let (id, late) = (shared.next_sending.fetch_add(1, Ordering::SeqCst) + 1, old.saturating_sub(message.at) > unsent::KEPT_FOR_MS);
         // The server had it, only its answer was lost.
-        let there = held.holds_message(&message.text, message.at.saturating_sub(60_000) as f64);
+        let there = held.holds_message(&message.text, message.after);
         if !there {
             let (text, images) = (message.text.clone(), message.images.clone());
-            let shown = on_its_way(id, &message.send_id, &thread_id, &text, &images, message.at as i64, None, false);
+            let shown = on_its_way(id, &message.send_id, &thread_id, &text, &images, message.at as i64, message.after, None, false);
             shared.sending.lock().unwrap().push(shown);
             let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.show_rows());
         }
@@ -2668,7 +2679,7 @@ fn tell_chat(shared: &Shared, thread_id: &str, command: Command) {
 /// The messages on their way that the chat holds now are drawn from it (a window read after the link came back).
 fn settle_sending(shared: &Shared, thread_id: &str, state: &ChatState) {
     let mut all = shared.sending.lock().unwrap();
-    all.retain(|sending| sending.thread_id != thread_id || !state.holds_message(&sending.text, sending.after));
+    all.retain(|sending| sending.thread_id != thread_id || !sending.is_in(state));
 }
 
 /// A message is no longer on its way: with `failure`, why, it comes back into its chat's box, its pictures with it.
@@ -4089,6 +4100,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
     let task_link = Arc::clone(&link);
     let open = Arc::new(AtomicBool::new(false));
     let task_open = Arc::clone(&open);
+    let newest = Arc::new(AtomicU64::new(0));
+    let task_newest = Arc::clone(&newest);
     let task_shared = Arc::clone(&shared);
     let task_qt = qt.clone();
     let task_chats = Arc::clone(&chats);
@@ -4118,6 +4131,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
     let (thread_id, session_file) = existing.clone().unwrap_or_default();
     let handle = runtime().spawn(async move {
         let (qt, shared, chats, working, link, open) = (task_qt, task_shared, task_chats, task_working, task_link, task_open);
+        // A message sent from here on is told from what the chat holds now.
+        let holds = |state: &ChatState| task_newest.store(state.newest_time().unwrap_or(0.0) as u64, Ordering::SeqCst);
         let name = task_name;
         // The open's steps, in ms from its start, for a `chat-open` probe line once live, or a `chat-open-stuck` one
         // if it is not live within `OPEN_STUCK` (the owner, Dec 19: "Sometimes it takes forever"): the server's alarm
@@ -4175,6 +4190,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             if let Some((entries, has_older)) = omp_core::kept::kept_chat(dir, id) {
                 from_kept = true;
                 state.set_window(entries, has_older, false);
+                holds(&state);
                 settle_sending(&shared, id, &state);
                 if !stands {
                     let mut keys = HashMap::new();
@@ -4197,6 +4213,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         }
         // The file's window shows as soon as it is read, while the open may still wait on the chat's omp.
         let shown = |state: &ChatState| {
+            holds(state);
             if let Some((id, _)) = &existing {
                 settle_sending(&shared, id, state);
             }
@@ -4310,6 +4327,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // The window's rows show as soon as it is read, while the rest of the chat (its dialogs, omp's state, the side
         // panels, the model) is asked for: on a link of half a second each way the rows waited behind five more answers,
         // about 3.5 s (the owner's 0.2.88 log, Dec 20).
+        holds(&state);
         open.store(true, Ordering::SeqCst);
         settle_sending(&shared, &thread_id, &state);
         if !stands {
@@ -4413,6 +4431,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         }
         let mut keys = HashMap::new();
         let busy = state.snapshot().working;
+        holds(&state);
         working.store(busy, Ordering::SeqCst);
         apply_chat(
             &qt,
@@ -4793,9 +4812,9 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             follow_chat(qt, shared, chats, Opened::Again(thread_id, file));
                             return;
                         }
-                        Command::Sent { id, turn, opening } => {
-                            let there = shared.sending.lock().unwrap().iter_mut().find(|sending| sending.id == id)
-                                .is_none_or(|sending| sending.heard(&state, opening));
+                        Command::Sent { id, turn } => {
+                            let there = shared.sending.lock().unwrap().iter().find(|sending| sending.id == id)
+                                .is_none_or(|sending| sending.is_in(&state));
                             if turn && !there {
                                 state.expect_turn();
                             }
@@ -5005,6 +5024,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             wholes_wanted = read_wholes(&mut reads, &connection, file, &state, wanted);
                         }
                         let busy = state.snapshot().working;
+                        holds(&state);
                         working.store(busy, Ordering::SeqCst);
                         // The messages on their way that the chat holds now are drawn from it. One whose words an
                         // extension changed is known by the person's message that came.
@@ -5013,7 +5033,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             let before = all.len();
                             all.retain(|sending| {
                                 sending.thread_id != thread_id
-                                    || !(state.holds_message(&sending.text, sending.after) || (turn_over && sending.taken))
+                                    || !(sending.is_in(&state) || (turn_over && sending.taken))
                             });
                             if heard_person && all.len() == before {
                                 if let Some(at) = all.iter().position(|sending| sending.taken && sending.thread_id == thread_id) {
@@ -5044,7 +5064,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // The link ended: the chat is followed again once it is back (`stay_connected`), and shows as it was meanwhile.
     });
     *shared.chat.lock().unwrap() = Some(OpenChat {
-        thread_id, name, session_file, folder: open_folder, working, task: handle.abort_handle(), commands, link, open,
+        thread_id, name, session_file, folder: open_folder, working, task: handle.abort_handle(), commands, link, open, newest,
     });
 }
 
@@ -5065,6 +5085,7 @@ fn on_its_way(
     text: &str,
     images: &[Value],
     at: i64,
+    after: f64,
     queue: Option<&'static str>,
     paused: bool,
 ) -> Sending {
@@ -5083,9 +5104,7 @@ fn on_its_way(
         thread_id: thread_id.to_owned(),
         text: text.to_owned(),
         images: images.to_vec(),
-        // The chat says it better at once (`Command::Sent`), unless its link is down: this computer's clock and the
-        // server's may be a minute apart.
-        after: (at - 60_000) as f64,
+        after,
         taken: false,
         queue,
         rows,
@@ -5786,7 +5805,6 @@ impl qobject::Session {
         }
         let (shared, chats) = self.handles();
         self.as_mut().set_chat_problem(QString::default());
-        let opening = self.chat_state().to_string() == "opening";
         let (open, chat) = {
             let open = shared.chat.lock().unwrap();
             let chat = open.as_ref().map(|chat| if chat.thread_id.is_empty() { &chat.name } else { &chat.thread_id }.clone());
@@ -5811,7 +5829,7 @@ impl qobject::Session {
                         chat.working.store(true, Ordering::SeqCst);
                     }
                 }
-                let _ = commands.send(Command::Sent { id: message.id, turn: !working, opening });
+                let _ = commands.send(Command::Sent { id: message.id, turn: !working });
                 send_in_line(self.qt_thread(), &shared, thread_id, file, message);
             }
             // A new chat still opening: the message goes once it is open. One that could not open takes nothing any more:
@@ -5844,7 +5862,9 @@ impl qobject::Session {
         let at = now();
         let queue = delivery.queue().filter(|_| !paused);
         let send_id = follow::new_send_id();
-        let shown = on_its_way(id, &send_id, thread_id, &text, &images, at, queue, paused);
+        let after = shared.chat.lock().unwrap().as_ref()
+            .map_or_else(|| omp_core::sending::copy_after(None, false, at), |chat| chat.copy_after(at));
+        let shown = on_its_way(id, &send_id, thread_id, &text, &images, at, after, queue, paused);
         shared.sending.lock().unwrap().push(shown);
         UNSENT.hold(Unsent {
             send_id: send_id.clone(),
@@ -5855,6 +5875,7 @@ impl qobject::Session {
             text: text.clone(),
             images: images.clone(),
             at: at.max(0) as u64,
+            after,
         });
         keep_unsent();
         if thread_id.is_empty() {

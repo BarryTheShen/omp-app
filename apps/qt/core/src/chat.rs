@@ -184,6 +184,15 @@ fn message_text(message: &Value) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Whether something was left out of an entry: a window, and an event, bring it as its closed row shows it.
+fn is_cut(entry: &Value) -> bool {
+    let message = &entry["message"];
+    entry["contentCut"] == true
+        || ["outputCut", "detailsCut", "contentCut"].iter().any(|mark| message[*mark] == true)
+        || message["content"].as_array().into_iter().flatten()
+            .any(|block| block["argsCut"] == true || block["thinkingCut"] == true)
+}
+
 /// A message's role and time, which stay the same when the file's copy replaces one shown from its events.
 fn message_key(entry: &Value) -> Option<String> {
     if !is_message(entry) {
@@ -429,7 +438,8 @@ impl ChatState {
     /// Replaces the transcript with the newest window of the file; older entries already in front of its first entry
     /// stay. `keep_live`: messages that came by events, newer than every message the window holds and not in it, stay
     /// after it (omp writes the file after its events).
-    pub fn set_window(&mut self, entries: Vec<Value>, has_older: bool, keep_live: bool) {
+    pub fn set_window(&mut self, mut entries: Vec<Value>, has_older: bool, keep_live: bool) {
+        self.keep_whole(&mut entries);
         let live = if keep_live { self.live_after(&entries) } else { Vec::new() };
         let first = entries.first().and_then(|entry| str_of(entry, "id")).map(str::to_owned);
         let at = first.and_then(|first| self.entries.iter().position(|entry| str_of(entry, "id") == Some(&first)));
@@ -558,6 +568,38 @@ impl ChatState {
             })
             .cloned()
             .collect()
+    }
+
+    /// What is shown whole of `entries` stays whole. An opened step, or thinking, went back to its closed row's words at
+    /// each turn's end and was read again; and one read between two draws was never seen whole, so nothing asked for it
+    /// again and it said "Reading…" for good (Dec 23).
+    fn keep_whole(&self, entries: &mut [Value]) {
+        if !entries.iter().any(is_cut) {
+            return;
+        }
+        // The file's copy of a message shown from its events has another id: a result is known by its call, a reply by its
+        // time.
+        let name = |entry: &Value| match entry["message"]["toolCallId"].as_str() {
+            Some(call) => Some(format!("call {call}")),
+            None => message_key(entry),
+        };
+        let (mut by_id, mut by_name) = (HashMap::new(), HashMap::new());
+        for entry in self.entries.iter().filter(|entry| !is_cut(entry)) {
+            let Some(id) = str_of(entry, "id") else { continue };
+            if !id.starts_with(LIVE_ID) {
+                by_id.insert(id, entry);
+            } else if let Some(name) = name(entry) {
+                by_name.insert(name, entry);
+            }
+        }
+        for entry in entries.iter_mut().filter(|entry| is_cut(entry)) {
+            let shown = str_of(entry, "id").and_then(|id| by_id.get(id)).or_else(|| by_name.get(&name(entry)?));
+            if let Some(whole) = shown.map(|shown| (*shown).clone()) {
+                let id = entry["id"].take();
+                *entry = whole;
+                entry["id"] = id;
+            }
+        }
     }
 
     /// Adds an older window of the file in front of the transcript.

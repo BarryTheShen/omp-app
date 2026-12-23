@@ -57,9 +57,13 @@ async function openWorkbench(app: Desktop): Promise<Item | undefined> {
   if ((await app.all(shut)).length === 0) await app.press(railButton("Workbench"));
   await app.one(shut);
   const panel = await app.one(PANEL);
-  const back = { kind: "PanelButton", name: "Threads", in: panel } as const;
-  if ((await app.all(back)).length > 0) await app.press(back);
   await until("the Workbench's list", async () => {
+    // It opens on the thread it was left on, once that is read.
+    const [back] = await app.all({ kind: "PanelButton", name: "Threads", in: panel });
+    if (back !== undefined) {
+      await app.press(back);
+      await app.settle(300);
+    }
     if ((await app.all({ kind: "ThreadRow", in: panel })).length > 0) return true;
     return (await app.all({ text: /^No (?:open )?threads/, in: panel })).length > 0;
   });
@@ -188,6 +192,8 @@ export const DOINGS: readonly Doing[] = [
       app.key("ctrl+a", "BackSpace");
       app.type(words);
       await until("the words", async () => (await app.one(BOX)).text === words);
+      // The list may still go on from a turn of the wheel before this.
+      await app.settle(1_000);
       const row = (await app.all({ kind: "ChatListRow" })).find(
         (row) => !row.selected && !row.seen,
       );
@@ -203,6 +209,18 @@ export const DOINGS: readonly Doing[] = [
       await until("the words again", async () => (await app.one(BOX)).text === words, 15_000);
       await app.press(BOX);
       app.key("ctrl+a", "BackSpace");
+    },
+  },
+  {
+    name: "a workspace closed",
+    often: 4,
+    run: async ({ app }) => {
+      // Each chat written in keeps a workspace of its own: they filled the list, and the chats under them went out of it.
+      for (let left = upTo(3) + 1; left > 0; left -= 1) {
+        app.key("ctrl+w");
+        await app.settle(400);
+      }
+      await shows(app, { id: "chat-list" }, "the list");
     },
   },
   {

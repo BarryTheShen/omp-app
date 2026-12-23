@@ -19,7 +19,7 @@ pub struct Sending {
     pub text: String,
     /// omp's image blocks.
     pub images: Vec<Value>,
-    /// The time of the chat's newest message when it was sent: omp's copy of it is later than that.
+    /// omp's copy of it is later than this (`copy_after`).
     pub after: f64,
     /// omp took it: its turn brings the message back.
     pub taken: bool,
@@ -30,15 +30,26 @@ pub struct Sending {
     pub rows: String,
 }
 
+/// What omp's copy of a message is later than, taken as the message is sent at `at` (ms, this computer's clock): the time
+/// of the newest message its chat shows (`newest`, the server's clock). A chat that is not `live` (it opens, or its link is
+/// down) may lack newer ones, one with the same words from another device among them, so there it is also not older than a
+/// minute, which the two clocks may be apart.
+///
+/// Said when the chat's own task heard of the message, it was too late for one sent while the link was down: by then the
+/// chat held omp's copy, and the message showed twice until the chat was opened again.
+pub fn copy_after(newest: Option<f64>, live: bool, at: i64) -> f64 {
+    let lately = (at - 60_000) as f64;
+    match newest {
+        Some(newest) if live => newest,
+        Some(newest) => newest.max(lately),
+        None => lately,
+    }
+}
+
 impl Sending {
-    /// The chat hears that this message went out. Whether it holds omp's copy already: a chat that was still `opening`
-    /// hears of it late, when the reply may even be over. Any other hears of it at once, so what it holds is older.
-    pub fn heard(&mut self, state: &ChatState, opening: bool) -> bool {
-        if opening {
-            return state.holds_message(&self.text, self.after);
-        }
-        self.after = state.newest_time().unwrap_or(self.after);
-        false
+    /// The chat holds omp's copy of it.
+    pub fn is_in(&self, state: &ChatState) -> bool {
+        state.holds_message(&self.text, self.after)
     }
 
     /// The entry it shows as: an id of the events' kind, so it offers no Edit.
@@ -98,23 +109,29 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_that_was_opening_knows_the_message_it_already_holds() {
+    fn a_message_is_known_from_the_same_words_said_before_it() {
+        const MINUTE: i64 = 60_000;
         let said = |time: i64| json!({
             "type": "message", "id": format!("e{time}"),
             "message": { "role": "user", "content": [{ "type": "text", "text": "hi" }], "timestamp": time },
         });
-        let mut state = ChatState::new(|| 0);
-        state.set_window(vec![said(9)], false, false);
-        // Sent at 6 while the chat opened, which holds omp's copy by now.
-        let mut late = message("");
-        assert!(late.heard(&state, true));
-        assert!(state.holds_message(&late.text, late.after), "it is drawn from the chat");
-        // The same words said before, in a chat that is open: this one is still to come.
-        let mut live = message("");
-        assert!(!live.heard(&state, false));
-        assert!(!state.holds_message(&live.text, live.after));
-        state.set_window(vec![said(9), said(12)], false, false);
-        assert!(state.holds_message(&live.text, live.after));
+        let holds = |times: &[i64], after: f64| {
+            let mut state = ChatState::new(|| 0);
+            state.set_window(times.iter().map(|time| said(*time)).collect(), false, false);
+            Sending { after, ..message("") }.is_in(&state)
+        };
+        let (hour, now) = (60 * MINUTE, 100 * MINUTE);
+        // In a chat that is live: what it shows is older, whatever this computer's clock says.
+        let live = copy_after(Some((now - 1_000) as f64), true, now);
+        assert!(!holds(&[now - 1_000], live), "said a second ago");
+        assert!(holds(&[now - 1_000, now], live));
+        assert!(holds(&[now - 1_000, now - 500], live), "a server whose clock is behind");
+        // With the link down, or while the chat opens: one said on another device since is not this one.
+        let away = copy_after(Some(hour as f64), false, now);
+        assert!(!holds(&[hour, hour + 5 * MINUTE], away));
+        assert!(holds(&[hour, hour + 5 * MINUTE, now + 1_000], away));
+        assert!(!holds(&[now - 1_000], copy_after(Some((now - 1_000) as f64), false, now)));
+        assert!(holds(&[now + 1_000], copy_after(None, false, now)));
     }
 
     #[test]

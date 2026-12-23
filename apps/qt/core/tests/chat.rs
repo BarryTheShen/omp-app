@@ -263,6 +263,43 @@ fn what_a_light_window_left_out_is_named_for_its_row_and_comes_when_opened() {
 /// omp's own word of what it does (`get_state`), for a chat opened in the middle of a turn whose start the server's
 /// replay no longer held, or whose link came back during one.
 #[test]
+fn what_was_read_whole_stays_whole_when_the_chats_end_is_read_again() {
+    let reply = |id: &str, args: Value, cut: bool| {
+        let mut call = json!({ "type": "toolCall", "id": "c1", "name": "bash", "arguments": args });
+        if cut {
+            call["argsCut"] = json!(true);
+        }
+        json!({ "type": "message", "id": id, "message": { "role": "assistant", "content": [call], "timestamp": 5 } })
+    };
+    let result = |id: &str, call: &str, words: Option<&str>| {
+        let mut message = json!({ "role": "toolResult", "toolCallId": call, "toolName": "bash", "content": [], "timestamp": 7 });
+        match words {
+            Some(words) => message["content"] = json!([{ "type": "text", "text": words }]),
+            None => message["outputCut"] = json!(true),
+        }
+        json!({ "type": "message", "id": id, "message": message })
+    };
+    let mut state = ChatState::new(|| 0);
+    state.set_window(vec![reply("r1", json!({}), true)], false, false);
+    // The result came by an event, and is read by its call as the step is opened, the reply by its id.
+    state.apply(&json!({ "kind": "event", "event": { "type": "message_end", "message": result("", "c1", None)["message"] } }));
+    assert!(state.replace_entry(result("t1", "c1", Some("all of it"))));
+    assert!(state.replace_entry(reply("r1", json!({ "command": "echo all" }), false)));
+    assert!(state.cut_parts("c1").is_empty());
+    // The turn ends: the file's end comes as its closed rows show it, with a step more, of the same millisecond.
+    state.set_window(vec![reply("r1", json!({}), true), result("t1", "c1", None), result("t2", "c2", None)], false, true);
+    let ids: Vec<&str> = state.window_entries().iter().map(|entry| entry["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["r1", "t1", "t2"]);
+    assert!(state.cut_parts("c1").is_empty(), "the open step");
+    assert_eq!(state.window_entries()[1]["message"]["content"][0]["text"], "all of it");
+    assert_eq!(state.window_entries()[0]["message"]["content"][0]["arguments"]["command"], "echo all");
+    assert_eq!(state.cut_parts("c2"), [CutResult::Entry("t2".into())]);
+    // And once more, by its id in the file.
+    state.set_window(vec![reply("r1", json!({}), true), result("t1", "c1", None)], false, true);
+    assert!(state.cut_parts("c1").is_empty());
+}
+
+#[test]
 fn a_chat_opened_during_a_turn_it_did_not_see_begin_shows_that_omp_works() {
     let event = |kind: &str| json!({ "kind": "event", "event": { "type": kind } });
     let works = |state: &ChatState| state.snapshot().working;

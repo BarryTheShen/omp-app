@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use tokio::sync::Notify;
 
 use crate::kept;
+use crate::sending::copy_after;
 
 /// Where they are kept (`kept::state_file`).
 pub const FILE: &str = "unsent-messages.json";
@@ -52,11 +53,14 @@ pub struct Unsent {
     pub images: Vec<Value>,
     /// When it was sent, ms.
     pub at: u64,
+    /// omp's copy of it is later than this (`sending::copy_after`).
+    pub after: f64,
 }
 
 impl Unsent {
     fn of(kept: &Value) -> Option<Unsent> {
         let text = |key: &str| kept[key].as_str().map(str::to_owned);
+        let at = kept["at"].as_u64()?;
         Some(Unsent {
             send_id: text("sendId")?,
             server: text("server")?,
@@ -65,14 +69,15 @@ impl Unsent {
             folder: text("folder")?,
             text: text("text")?,
             images: kept["images"].as_array().cloned().unwrap_or_default(),
-            at: kept["at"].as_u64()?,
+            at,
+            after: kept["after"].as_f64().unwrap_or_else(|| copy_after(None, false, at as i64)),
         })
     }
 
     fn json(&self) -> Value {
         json!({
             "sendId": self.send_id, "server": self.server, "chat": self.chat, "starts": self.starts,
-            "folder": self.folder, "text": self.text, "images": self.images, "at": self.at,
+            "folder": self.folder, "text": self.text, "images": self.images, "at": self.at, "after": self.after,
         })
     }
 
@@ -244,6 +249,7 @@ mod tests {
             text: format!("words of {send_id}"),
             images: Vec::new(),
             at: 5,
+            after: 4.0,
         }
     }
 

@@ -226,22 +226,48 @@ check(
   },
 );
 
+/** An agent the chat waits for: its step is done once the agent is. */
+function waitedFor(server: { readonly root: string }): void {
+  const agents = join(server.root, "workspace/.omp/agents");
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(
+    join(agents, "fgprobe.md"),
+    "---\nname: fgprobe\ndescription: Runs one step.\nblocking: true\n---\nDo the assignment.\n",
+  );
+}
+
+check(
+  "a step opened just as its reply ends shows its text",
+  async ({ app, server }) => {
+    waitedFor(server);
+    const link = { name: /^Open the agent IntentProbe/ };
+    // The chat's end is read again then: with the step read between two draws it said "Reading…" for good, in one round
+    // of five.
+    for (let after = 0; after < 400; after += 40) {
+      await app.newChat();
+      await app.say("spawn_foreground_intent 1");
+      await app.one(SEND, 90_000);
+      await Bun.sleep(after);
+      // The test's provider gives each call the same id, by which the app knows an open step.
+      const open = (await app.all(link)).length + (await app.all({ text: /^Reading…/ })).length > 0;
+      if (!open) await app.press({ kind: "Head", name: /^task / });
+      await app.one(link, 8_000);
+    }
+  },
+  240_000,
+);
+
 check(
   "an agent's name in the step that started it opens that agent",
   async ({ app, server }) => {
-    // An agent the chat waits for: its step is done once the agent is.
-    const agents = join(server.root, "workspace/.omp/agents");
-    mkdirSync(agents, { recursive: true });
-    writeFileSync(
-      join(agents, "fgprobe.md"),
-      "---\nname: fgprobe\ndescription: Runs one step.\nblocking: true\n---\nDo the assignment.\n",
-    );
+    waitedFor(server);
     await app.newChat();
     await app.say("spawn_foreground_intent 3");
     await app.one(SEND, 90_000);
     await app.settle();
-    await app.press({ kind: "Head", name: /^task / });
-    await app.press({ name: /^Open the agent IntentProbe/ });
+    const agent = { name: /^Open the agent IntentProbe/ };
+    if ((await app.all(agent)).length === 0) await app.press({ kind: "Head", name: /^task / });
+    await app.press(agent);
     const panel = await app.one({ id: "side-panel" });
     await app.one({ text: /intent-child-done/, in: panel }, 30_000);
     app.key("ctrl+alt+b");
