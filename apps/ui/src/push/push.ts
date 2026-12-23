@@ -124,6 +124,8 @@ async function hand(client: AppClient, subscription: PushSubscription): Promise<
  *  made before is handed over once more. */
 const HANDED = "omp-app.push-handed";
 async function handAgain(client: AppClient): Promise<void> {
+  // Without the permission there is none (and WebKit's test build ends the page on being asked).
+  if (!pushSupported() || Notification.permission !== "granted") return;
   if (localStorage.getItem(HANDED) !== null) return;
   const subscription = await currentSubscription();
   if (subscription !== null) await hand(client, subscription);
