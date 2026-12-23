@@ -6,7 +6,13 @@ import { mock } from "bun:test";
 
 export const files = new Map<string, string>();
 /** `writesLater`: a write is done a moment after its call, as iOS does it. */
-export const phone = { writesLater: false };
+export const phone = {
+  writesLater: false,
+  /** What a request for `url` with these headers brings; it throws as iOS does. */
+  download: async (_url: string, _headers: Record<string, string>): Promise<Uint8Array> => {
+    throw new Error("no network");
+  },
+};
 
 const pathOf = (parent: unknown): string =>
   parent instanceof FakeDirectory ? parent.key : String(parent);
@@ -42,10 +48,28 @@ export class FakeFile {
     this.name = key.slice(key.lastIndexOf("/") + 1);
     this.key = key;
   }
-  /** Its text's bytes, read from `offset` on. */
+  static async downloadFileAsync(
+    url: string,
+    to: FakeFile,
+    options: { headers?: Record<string, string> },
+  ): Promise<FakeFile> {
+    to.writeSync(await phone.download(url, options.headers ?? {}));
+    return to;
+  }
+  /** Its text's bytes, read and written from `offset` on. */
   open() {
     const bytes = this.bytesSync();
+    const write = (content: Uint8Array, offset: number) => {
+      const now = this.bytesSync();
+      const all = new Uint8Array(Math.max(now.length, offset + content.length));
+      all.set(now);
+      all.set(content, offset);
+      this.writeSync(all);
+    };
     return {
+      async writeBytes(content: Uint8Array) {
+        write(content, this.offset);
+      },
       offset: 0,
       size: bytes.length,
       async readBytes(length: number) {
@@ -98,5 +122,6 @@ export class FakeFile {
 mock.module("expo-file-system", () => ({
   Directory: FakeDirectory,
   File: FakeFile,
+  FileMode: { ReadWrite: "rw" },
   Paths: { document: "documents", cache: "caches" },
 }));

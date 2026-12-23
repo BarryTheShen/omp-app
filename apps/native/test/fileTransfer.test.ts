@@ -7,10 +7,10 @@ import {
   MAX_FILE_CHUNK_BYTES,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
-import "./fakeFiles";
-import "./fakeReactNative";
+import { files, phone } from "./fakeFiles";
+import { shared } from "./fakeReactNative";
 
-const { readFile, writeBytes } = await import("../src/fileTransfer");
+const { downloadToShare, readFile, writeBytes } = await import("../src/fileTransfer");
 
 const failure = (code: "not_found" | "conflict" | "permission") =>
   new AppFailure({ code, message: code, retryable: false });
@@ -123,4 +123,64 @@ test("a file read piece by piece joins to the base64 of the whole", async () => 
   expect(file).toMatchObject({ read: data.length, size: data.length });
   expect(file.pieces.join("")).toBe(Buffer.from(data).toString("base64"));
   expect(await readFile(client, "/work" as FolderPath, path, 1_000)).toMatchObject({ read: 1_000 });
+});
+
+/** A server with one file; `answers` says, by request, what goes wrong ("" for nothing). */
+function download(size: number, answers: string[]) {
+  const data = Uint8Array.from({ length: size }, (_, at) => (at * 7) % 251);
+  const asked: string[] = [];
+  let links = 0;
+  const port = {
+    downloadLink: async () => ({ path: `/download/${++links}`, name: "big.zip", size }),
+  };
+  phone.download = async (url, headers) => {
+    const wrong = answers.shift() ?? "";
+    asked.push(`${url} ${headers.Range}`);
+    if (wrong !== "") throw new Error(wrong);
+    const [start = 0, end = 0] = (headers.Range ?? "").replace("bytes=", "").split("-").map(Number);
+    return data.slice(start, end + 1);
+  };
+  const progress: number[] = [];
+  const cancel = new AbortController();
+  const done = downloadToShare(
+    { port: () => port } as unknown as AppClient,
+    "http://server",
+    "/work" as FolderPath,
+    "big.zip" as WorkspaceRelativePath,
+    (got) => progress.push(got),
+    cancel.signal,
+  );
+  return { data, asked, progress, done, cancel };
+}
+const MB = 1024 * 1024;
+
+test("a download goes on where the line dropped, and gets another link when its own has run out", async () => {
+  shared.length = 0;
+  const { data, asked, done } = download(10 * MB, [
+    "",
+    "Unable to download a file: The network connection was lost.",
+    "Unable to download a file: response has status 404",
+  ]);
+  await done;
+  expect(asked.map((each) => each.replace("http://server/download/", ""))).toEqual([
+    `1 bytes=0-${4 * MB - 1}`,
+    `1 bytes=${4 * MB}-${8 * MB - 1}`,
+    `1 bytes=${4 * MB}-${8 * MB - 1}`,
+    `2 bytes=${4 * MB}-${8 * MB - 1}`,
+    `2 bytes=${8 * MB}-${10 * MB - 1}`,
+  ]);
+  const got = Buffer.from(files.get("caches/big.zip") ?? "", "latin1");
+  expect(got.equals(Buffer.from(data))).toBe(true);
+  expect(shared).toEqual(["file:///caches/big.zip"]);
+  expect(files.has("caches/big.zip.part")).toBe(false);
+});
+
+test("a refusal stands at once, and Cancel ends the wait for the line", async () => {
+  const refused = download(MB, ["Unable to download a file: response has status 410"]);
+  await expect(refused.done).rejects.toThrow("410");
+  expect(refused.asked).toHaveLength(1);
+  const cancelled = download(MB, Array(30).fill("The network connection was lost."));
+  await Bun.sleep(1);
+  cancelled.cancel.abort();
+  await expect(cancelled.done).rejects.toThrow("lost");
 });

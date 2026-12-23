@@ -13,7 +13,7 @@ import {
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
-import { File, Paths } from "expo-file-system";
+import { File, FileMode, Paths } from "expo-file-system";
 import { Share } from "react-native";
 import { SEND_TRIES, SEND_WITHIN_MS } from "../../ui/src/chat/sendOnce";
 import { toBase64 } from "./utf8";
@@ -198,13 +198,20 @@ export async function shareBase64(name: string, bytes: string): Promise<void> {
   await Share.share({ url: file.uri });
 }
 
+/** A part of a download: a minute or less on a thin line. */
+const PART_BYTES = 4 * 1024 * 1024;
+/** How often in a row one part is tried: over some three minutes without a line. */
+const PART_TRIES = 25;
+const CHANGED = "The file changed while it was downloaded.";
+
 /** Bytes on the phone so far, of the file's size. */
 export type DownloadProgress = (got: number, size: number) => void;
 
 /**
  * A file of the chat's folder downloaded to the phone, then offered in the share sheet. The server streams it at a link
  * (`downloadLink`) and iOS downloads it itself, with its progress, so a file of any size never sits in the app's
- * memory; `signal` cancels it. A server older than links sends it in pieces, as before.
+ * memory; `signal` cancels it. It comes part by part, and a line that drops costs the part it was at: 100 MB from China
+ * hardly ever arrived in one go. A server older than links sends it in pieces, as before.
  */
 export async function downloadToShare(
   client: AppClient,
@@ -214,9 +221,10 @@ export async function downloadToShare(
   progress: DownloadProgress,
   signal: AbortSignal,
 ): Promise<void> {
+  const files = client.port(WorkspaceFilesPort);
   let link: WorkspaceDownloadLink;
   try {
-    link = await client.port(WorkspaceFilesPort).downloadLink({ folder, path });
+    link = await files.downloadLink({ folder, path });
   } catch (failure) {
     if (!(failure instanceof AppFailure && failure.appError.message.startsWith("Unknown method ")))
       throw failure;
@@ -227,13 +235,57 @@ export async function downloadToShare(
   }
   const file = new File(Paths.cache, link.name);
   if (file.exists) file.delete();
-  progress(0, link.size);
-  await File.downloadFileAsync(`${origin}${link.path}`, file, {
-    idempotent: true,
-    signal,
-    onProgress: ({ bytesWritten }) => progress(bytesWritten, link.size),
-  });
+  file.create();
+  const { size } = link;
+  const handle = file.open(FileMode.ReadWrite);
+  // iOS fetches each part into a file of its own: one the line breaks off is not there at all.
+  const part = new File(Paths.cache, `${link.name}.part`);
+  try {
+    for (let start = 0, tries = 0; start < size; ) {
+      const length = Math.min(PART_BYTES, size - start);
+      progress(start, size);
+      try {
+        await File.downloadFileAsync(`${origin}${link.path}`, part, {
+          idempotent: true,
+          signal,
+          headers: { Range: `bytes=${start}-${start + length - 1}` },
+          onProgress: ({ bytesWritten }) => progress(start + bytesWritten, size),
+        });
+      } catch (failure) {
+        const refused = /status (\d+)/.exec(failureText(failure))?.[1];
+        if (signal.aborted || ++tries >= PART_TRIES) throw failure;
+        if (refused === "404") {
+          // Its link has run out (it works for ten minutes), or the server that made it was replaced: another one.
+          link = await files.downloadLink({ folder, path });
+          if (link.size !== size) throw new Error(CHANGED);
+        } else if (refused?.startsWith("4")) throw failure;
+        else await waited(Math.min(tries * 1_000, 10_000), signal);
+        continue;
+      }
+      const bytes = await part.bytes();
+      if (bytes.length !== length) throw new Error(CHANGED);
+      handle.offset = start;
+      await handle.writeBytes(bytes);
+      start += length;
+      tries = 0;
+    }
+    progress(size, size);
+  } finally {
+    handle.close();
+    if (part.exists) part.delete();
+  }
   await Share.share({ url: file.uri });
+}
+
+/** Resolves after `ms`, or at once when `signal` ends the wait. */
+function waited(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 /** The words of a failure, for a status line. */
