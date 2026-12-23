@@ -271,6 +271,14 @@ function LiteChat({
   useEffect(() => {
     if (begun) controller.draft.leaveNewChatKey();
   }, [controller, begun]);
+  /**
+   * New chat pressed while this one's first message waits for the chat to open: the next one comes once it has, as both
+   * are kept under one name until then (`newChatName`). The press did nothing.
+   */
+  const [newWanted, setNewWanted] = useState(false);
+  useEffect(() => {
+    if (newWanted && begun) onNew();
+  }, [newWanted, begun, onNew]);
   const [switching, setSwitching] = useState(false);
   const [query, setQuery] = useState("");
   const listed = switcherChats(chats, query);
@@ -352,7 +360,10 @@ function LiteChat({
           className={HEADER_BUTTON}
           aria-label="New chat"
           title="New chat"
-          onClick={onNew}
+          onClick={() => {
+            if (threadId === null && snapshot.entries.length > 0) setNewWanted(true);
+            else onNew();
+          }}
         >
           <SquarePen className={HEADER_ICON} />
         </Button>
