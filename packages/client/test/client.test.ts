@@ -1481,6 +1481,42 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("a link lost while its streams are taken up, with a spare in its place at once, keeps the streams", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    const heard: string[] = [];
+    await client.subscribe(EventPort, "updated", {
+      scope: "thread-1",
+      onEvent: ({ value }) => heard.push(value),
+    });
+    const resyncs: string[] = [];
+    client.onResync(({ reason }) => resyncs.push(reason));
+    /** The link dies without closing; a spare takes its place. */
+    const dies = async () => {
+      const before = server.connections.filter(({ socket }) => socket.closed).length;
+      server.silent.add(server.current());
+      for (let at = 0; at < 20; at += 1) {
+        if (server.connections.filter(({ socket }) => socket.closed).length > before) return;
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+      throw new Error("no spare took over");
+    };
+    server.holdNextSubscribe = true;
+    await dies();
+    expect(server.heldSubscribes).toHaveLength(1);
+    await dies();
+    await turns(20);
+    expect(client.connectionState).toBe("open");
+    server.emit("A0.testEvents/updated/thread-1", 1, { value: "news" });
+    await turns(10);
+    expect(heard).toEqual(["news"]);
+    expect(resyncs).toEqual([]);
+    client.dispose();
+  });
+
   test("on a bad link a silent link whose spare is not welcomed is kept, and a frame on it closes the spare", async () => {
     const server = new FakeServer();
     server.capabilities = { "host.link-beat": { state: "available", via: "host" } };

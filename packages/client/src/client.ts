@@ -2008,10 +2008,12 @@ class AppClientImpl implements AppClient {
             undefined,
           );
         } catch (error) {
-          // A disconnect during resume is retried on the next welcome. A refusal from the server is
-          // final for this record: stop it and tell consumers instead of going silent. The record leaves the map, so a
-          // later subscribe to the stream makes a fresh record instead of joining this dead one.
-          if (!this.welcomeReceived || this.disposed) return;
+          // A link lost during resume: the next one's welcome resumes the stream, and has begun to when a spare took the
+          // lost one's place at once. Told from a refusal by whether a link was welcomed, such a stream was ended for good
+          // (until 2026-12-24): the line was up, and chats, lists and drafts stood still until the page was loaded again.
+          if (error instanceof LinkLost || this.disposed) return;
+          // A refusal from the server is final for this record: stop it and tell consumers instead of going silent. The
+          // record leaves the map, so a later subscribe to the stream makes a fresh record instead of joining this dead one.
           record.active = false;
           record.subscribed = false;
           if (this.subscriptions.get(record.stream) === record)
