@@ -89,6 +89,7 @@ import { timedWait } from "../../ui/src/perf/waits";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
 import { boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
+import { backToBox } from "./boxBack";
 import type { ChatCache } from "./chatCache";
 import type { ChatHistory, KeptEntries } from "./chatHistory";
 import { linkSpeed } from "./linkSpeed";
@@ -626,7 +627,11 @@ export class NativeChat {
   /** Stops the reply as omp's Escape does; the queued messages come back, in order, for the box. */
   async stop(): Promise<readonly QueuedMessage[]> {
     await this.#whenOpen();
-    return this.#threadId === null ? [] : stopReply(this.client, this.store, this.#threadId);
+    if (this.#threadId === null) return [];
+    return stopReply(this.client, this.store, this.#threadId, (messages) => {
+      void backToBox(this.client, this, messages);
+      this.store.toast("What Stop had taken out of the queue is in the message box again.", "info");
+    });
   }
 
   /**

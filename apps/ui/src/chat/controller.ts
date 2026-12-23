@@ -1283,7 +1283,10 @@ export class ChatController {
       supported: ["stop", ...clientTags()],
     });
     embed?.letGo(this);
-    return stopReply(this.client, this.store, this.#threadId);
+    return stopReply(this.client, this.store, this.#threadId, (messages) => {
+      for (const { text, images = [] } of [...messages].reverse())
+        this.store.giveBack({ text, images }, "Stop had taken it out of the queue.");
+    });
   }
 
   /**

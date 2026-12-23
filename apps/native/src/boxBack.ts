@@ -91,6 +91,7 @@ export async function backToBox(
   chat: BoxOwner,
   messages: readonly Returned[],
 ): Promise<void> {
+  if (messages.length === 0) return;
   // Each in front of what is there: the last one first.
   const from = [...messages].reverse();
   const shown = boxOf(chat);
