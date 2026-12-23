@@ -1786,6 +1786,40 @@ enum FileRead {
     Behind(String),
 }
 
+/// Reads what opened cards wait for (`Command::Whole`, `Command::WholeEntry`) beside the chat.
+fn read_wholes(
+    reads: &mut tokio::task::JoinSet<FileRead>,
+    connection: &Arc<Connection>,
+    file: &str,
+    state: &ChatState,
+    wholes: impl IntoIterator<Item = Command>,
+) {
+    for whole in wholes {
+        let (asked, cuts) = match whole {
+            Command::Whole(call_id) => (call_id.clone(), state.cut_parts(&call_id)),
+            Command::WholeEntry(id) => (id.clone(), vec![CutResult::Entry(id)]),
+            _ => continue,
+        };
+        for cut in cuts {
+            let (connection, file, asked) = (Arc::clone(connection), file.to_owned(), asked.clone());
+            reads.spawn_on(
+                async move {
+                    let read = follow::read_entry(&connection, &file, &cut).await;
+                    read.map_or(FileRead::Unread(asked), FileRead::Entry)
+                },
+                runtime().handle(),
+            );
+        }
+    }
+}
+
+/// The file omp has written for a new chat. From the chat's state, not by opening the chat again: each open is a view the
+/// server counts, and that chat's omp then ran on for as long as the app did.
+async fn named(connection: Arc<Connection>, thread_id: String) -> FileRead {
+    let state = models::chat_state(&connection, &thread_id).await;
+    FileRead::Named(state.ok().and_then(|state| state["sessionFile"].as_str().map(str::to_owned)))
+}
+
 /// How often the open chat says how far it is, and how long one found behind is not read again (the web's `ShownSaid`).
 const SAY_SHOWN_EVERY: Duration = Duration::from_secs(15);
 const CATCH_UP_EVERY: Duration = Duration::from_secs(60);
@@ -1881,8 +1915,6 @@ struct Shared {
     /// The messages on their way into a chat, shown in it from the press on (`Session::show_rows`).
     sending: Mutex<Vec<Sending>>,
     next_sending: AtomicU64,
-    /// The send that began last in each chat, and in Workbench (`POSTS`): the next one goes after it (`in_order`).
-    last_sends: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
     /// The message asked back into the box while it is on its way.
     wanted_back: Mutex<Option<WantedBack>>,
     /// The window closed: its link does not come back.
@@ -2189,9 +2221,11 @@ fn menu_json(data: &MenuData) -> String {
 /// it carries one id, and an answer lost with the link sends it again with that id on the next link the app makes, which
 /// the server answers with the first one's answer (a Workbench post doubled from China, 2026-12-20). The answer comes
 /// with the link that gave it; any other failure stands at once. The server hears how long it took, or that it was lost
-/// and why, as `kind` (the web's `timedSend`). `known_id`: the id of one that was sent before.
+/// and why, as `kind` (the web's `timedSend`). `known_id`: the id of one that was sent before. It goes to `server` only:
+/// not once this window closed or went to another one (`left_server`).
 async fn once<Called>(
     shared: &Arc<Shared>,
+    server: &str,
     kind: &str,
     capability: &str,
     known_id: Option<&str>,
@@ -2209,6 +2243,9 @@ where
         loop {
             // The link to send on: after a lost answer, or with none now, the next one the app makes.
             let connection = loop {
+                if started.elapsed() >= follow::SEND_WITHIN || left_server(shared, server) {
+                    return Err((SendLost::NoConnection, "the connection did not come back".to_owned()));
+                }
                 match shared.connection() {
                     Some(connection)
                         if connection.ended().is_none()
@@ -2217,9 +2254,6 @@ where
                         break connection
                     }
                     _ => {}
-                }
-                if started.elapsed() >= follow::SEND_WITHIN || shared.closed.load(Ordering::SeqCst) {
-                    return Err((SendLost::NoConnection, "the connection did not come back".to_owned()));
                 }
                 tokio::time::sleep(Duration::from_millis(250)).await;
             };
@@ -2278,6 +2312,10 @@ struct Message {
 static UNSENT: LazyLock<unsent::Messages> =
     LazyLock::new(|| unsent::Messages::kept_in(omp_core::kept::state_file(unsent::FILE)));
 
+/// The window (its pane) each new chat was written in, by the chat's name until it has an id: one left before that is
+/// that window's chat once it has (`send_apart`). The window left stood empty, and the chat was in the list only (Dec 23).
+static WRITTEN_IN: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+
 /// Keeps what is on its way now, beside whatever asked for it: the disk may take a while.
 fn keep_unsent() {
     runtime().spawn_blocking(|| UNSENT.save());
@@ -2296,39 +2334,55 @@ fn free_messages(shared: &Shared, chat: &str) {
     }
 }
 
-/// Workbench's posts among `Shared::last_sends`.
+/// The window closed, or shows another server than `server` by now: what is for that one is not its to send any more.
+fn left_server(shared: &Shared, server: &str) -> bool {
+    shared.closed.load(Ordering::SeqCst) || *shared.server.lock().unwrap() != server
+}
+
+/// The send that began last in each chat of each server, and in each server's Workbench (`POSTS`), whichever window began
+/// it: the next one goes after it (`in_order`).
+static LAST_SENDS: LazyLock<Mutex<HashMap<(String, String), tokio::task::JoinHandle<()>>>> = LazyLock::new(Mutex::default);
+
+/// Workbench's posts among them.
 const POSTS: &str = "posts";
 
 /// Runs `send` once the one that began before it in the same chat (`into`) has been answered or given up. Each looked for
 /// a link by itself: of two messages written while there was none, the second often went first (Dec 23).
-fn in_order(shared: &Shared, into: &str, send: impl std::future::Future<Output = ()> + Send + 'static) {
-    let mut last = shared.last_sends.lock().unwrap();
-    let before = last.remove(into);
+fn in_order(server: &str, into: &str, send: impl std::future::Future<Output = ()> + Send + 'static) {
+    // This computer's own server has another address each time it starts.
+    let server = if local::is_local_origin(server) { "local" } else { server };
+    let mut last = LAST_SENDS.lock().unwrap();
+    last.retain(|_, sending| !sending.is_finished());
+    let place = (server.to_owned(), into.to_owned());
+    let before = last.remove(&place);
     let sending = runtime().spawn(async move {
         if let Some(before) = before {
             let _ = before.await;
         }
         send.await;
     });
-    last.insert(into.to_owned(), sending);
+    last.insert(place, sending);
 }
 
-/// Sends one message of the person's on its own, so that a slow link holds up neither the chat nor the box. It shows in
-/// the chat from the press on (`Session::shows`) until the chat holds omp's copy of it, and comes back into the box when
-/// it did not go.
-async fn send_shown(qt: Qt, shared: Arc<Shared>, thread_id: String, message: Message) {
-    // Its window let the chat go meanwhile: it is sent apart.
-    if !UNSENT.goes(&message.send_id) {
-        return;
-    }
-    send_going(qt, shared, thread_id, message).await;
+/// Sends a message of the person's to a chat that has an id (`file`: its file), after the ones before it there, on its own:
+/// a slow link holds up neither the chat nor the box. It shows in the chat from the press on (`Session::shows`) until the
+/// chat holds omp's copy of it, and comes back into the box when it did not go.
+fn send_in_line(qt: Qt, shared: &Arc<Shared>, thread_id: String, file: Option<String>, message: Message) {
+    UNSENT.in_line(&message.send_id);
+    let (server, shared) = (shared.server.lock().unwrap().clone(), Arc::clone(shared));
+    in_order(&server.clone(), &thread_id.clone(), async move {
+        // Another sends it (`leave_messages`).
+        if UNSENT.goes(&message.send_id) {
+            send_going(qt, shared, server, thread_id, file, message).await;
+        }
+    });
 }
 
-async fn send_going(qt: Qt, shared: Arc<Shared>, thread_id: String, message: Message) {
+async fn send_going(qt: Qt, shared: Arc<Shared>, server: String, thread_id: String, file: Option<String>, message: Message) {
     let Message { id, send_id, text, images, delivery, .. } = message;
-    let sent = send_once(&shared, &thread_id, id, &send_id, &text, &images, delivery).await;
-    if sent.is_err() && shared.closed.load(Ordering::SeqCst) {
-        // The window closed, and its link with it: another sends it.
+    let sent = send_once(&shared, &server, &thread_id, file.as_deref(), id, &send_id, &text, &images, delivery).await;
+    if sent.is_err() && left_server(&shared, &server) {
+        // The window closed, or another server's is open in it: whoever has a link to this one next sends it.
         UNSENT.leave_message(&send_id);
         return;
     }
@@ -2510,23 +2564,24 @@ async fn send_left(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
     while generation.load(Ordering::SeqCst) == mine && connection.ended().is_none() {
         let told = UNSENT.left();
         for messages in UNSENT.take_left(same) {
-            runtime().spawn(send_apart(qt.clone(), Arc::clone(&shared), Arc::clone(&connection), messages));
+            let into = messages[0].chat.clone();
+            in_order(&server, &into, send_apart(qt.clone(), Arc::clone(&shared), server.clone(), Arc::clone(&connection), messages));
         }
         let _ = tokio::time::timeout(Duration::from_secs(5), told).await;
     }
 }
 
 /// Sends one chat's messages (`send_left`).
-async fn send_apart(qt: Qt, shared: Arc<Shared>, connection: Arc<Connection>, messages: Vec<Unsent>) {
+async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc<Connection>, messages: Vec<Unsent>) {
     let old = now().max(0) as u64;
     let shows = |thread_id: &str| shared.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.thread_id == thread_id);
     let mut thread_id = messages[0].thread_id().unwrap_or_default().to_owned();
+    let mut file = shared.list.lock().unwrap().chat_file(&thread_id).map(str::to_owned);
     let mut held = ChatState::new(now);
     // Opened here, it is let go here. One this window shows opens by itself.
     let mut opened = false;
     let mut failure = None;
     if thread_id.is_empty() || !shows(&thread_id) {
-        let file = shared.list.lock().unwrap().chat_file(&thread_id).map(str::to_owned);
         let known = if thread_id.is_empty() {
             None
         } else {
@@ -2551,6 +2606,11 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, connection: Arc<Connection>, me
             Ok(followed) => {
                 opened = true;
                 thread_id = followed.thread_id;
+                file = followed.session_file.or(file);
+                if let Some(pane) = WRITTEN_IN.lock().unwrap().remove(&messages[0].chat) {
+                    let chat = omp_core::panes::PaneChat { thread_id: thread_id.clone(), session_file: file.clone() };
+                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.give_pane_chat(&pane, chat));
+                }
                 UNSENT.named(&messages[0].chat, &thread_id);
             }
             Err(CallError::Ended(_)) => {
@@ -2580,7 +2640,7 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, connection: Arc<Connection>, me
         }
         let Unsent { send_id, chat, text, images, .. } = message;
         let going = Message { id, send_id, chat, text, images, delivery: follow::Delivery::Prompt };
-        send_going(qt.clone(), Arc::clone(&shared), thread_id.clone(), going).await;
+        send_going(qt.clone(), Arc::clone(&shared), server.clone(), thread_id.clone(), file.clone(), going).await;
     }
     keep_unsent();
     if opened && !shows(&thread_id) {
@@ -2647,7 +2707,9 @@ fn note_send(shared: &Arc<Shared>, kind: &str, started: std::time::Instant, lost
 /// Sends a message to a chat, once (`once`); `id` is its `Sending`'s.
 async fn send_once(
     shared: &Arc<Shared>,
+    server: &str,
     thread_id: &str,
+    file: Option<&str>,
     id: u64,
     send_id: &str,
     text: &str,
@@ -2655,7 +2717,11 @@ async fn send_once(
     delivery: follow::Delivery,
 ) -> Result<Value, String> {
     let ended = &AtomicBool::new(false);
-    let sent = once(shared, "chat message", "host.send-once", Some(send_id), |connection, send_id| async move {
+    let shows = || shared.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.thread_id == thread_id);
+    // Opened for the message alone, over this link: it is let go again behind it.
+    let beside = &Mutex::new(None::<Arc<Connection>>);
+    let shows = &shows;
+    let sent = once(shared, server, "chat message", "host.send-once", Some(send_id), |connection, send_id| async move {
         // Its omp ended as it took the message, and the chat it is in again holds it (`settle_sending`).
         if ended.load(Ordering::SeqCst) && !shared.sending.lock().unwrap().iter().any(|sending| sending.id == id) {
             return Ok(Value::Null);
@@ -2670,10 +2736,25 @@ async fn send_once(
                 error.code = "not_found".to_owned();
                 Err(CallError::App(error))
             }
+            // The window shows another chat by now and let this one go: it opens beside that, and `once` sends again.
+            Err(CallError::App(error)) if error.code == "not_found" && !shows() => {
+                let opened = follow::open(&connection, thread_id, file, &mut ChatState::new(now), |_| {}).await;
+                if matches!(&opened, Err(CallError::Ended(_))) {
+                    return Err(CallError::App(error));
+                }
+                opened?;
+                *beside.lock().unwrap() = Some(connection);
+                Err(CallError::App(error))
+            }
             answer => answer,
         }
-    });
-    sent.await.map(|(answer, _)| answer)
+    })
+    .await;
+    let opened = beside.lock().unwrap().take();
+    if let Some(connection) = opened.filter(|_| !shows()) {
+        follow::close(&connection, thread_id).await;
+    }
+    sent.map(|(answer, _)| answer)
 }
 
 /// A Workbench post (a thread opened, a message or an answer in one), once (`once`): the answer and the link it came by.
@@ -2689,7 +2770,8 @@ async fn post_once(
         _ => "workbench reply",
     };
     let args = &args;
-    once(shared, kind, "host.threads-send-once", known_id, |connection, send_id| async move {
+    let server = shared.server.lock().unwrap().clone();
+    once(shared, &server, kind, "host.threads-send-once", known_id, |connection, send_id| async move {
         let mut args = args.clone();
         // An answer names its question; only a thread and a message take an id.
         if let Some(id) = send_id.filter(|_| method != "answer") {
@@ -4095,9 +4177,12 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                 }
                 mark("kept_window_ms");
             }
-            if let Some(records) = shared.last_shown().value(&format!("btw {id}")).filter(|_| !stands) {
+            // Also under a chat that stands, over its next link: the panel went back to "Reading…" once the chat was open.
+            if let Some(records) = shared.last_shown().value(&format!("btw {id}")) {
                 btw.set_records(records.as_array().map_or(&[][..], Vec::as_slice));
-                apply_chat(&qt, &chats, mine, vec![ChatChange::SideQuestions(btw_view(&btw, &None))]);
+                if !stands {
+                    apply_chat(&qt, &chats, mine, vec![ChatChange::SideQuestions(btw_view(&btw, &None))]);
+                }
             }
         }
         // The file's window shows as soon as it is read, while the open may still wait on the chat's omp.
@@ -4211,6 +4296,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             return;
         }
         UNSENT.named(&name, &thread_id);
+        WRITTEN_IN.lock().unwrap().remove(&name);
         // The window's rows show as soon as it is read, while the rest of the chat (its dialogs, omp's state, the side
         // panels, the model) is asked for: on a link of half a second each way the rows waited behind five more answers,
         // about 3.5 s (the owner's 0.2.88 log, Dec 20).
@@ -4364,10 +4450,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         }
         let first_goes = first.is_some();
         // What waited for the chat to open goes in the order it was written, and before what is written from now on.
-        let sends_after = (qt.clone(), Arc::clone(&shared), thread_id.clone());
+        let sends_after = (qt.clone(), Arc::clone(&shared), thread_id.clone(), session_file.clone());
         let send_next = |message: Message| {
-            let (qt, shared, thread_id) = sends_after.clone();
-            in_order(&sends_after.1, &sends_after.2, send_shown(qt, shared, thread_id, message));
+            let (qt, shared, thread_id, file) = sends_after.clone();
+            send_in_line(qt, &shared, thread_id, file, message);
         };
         if let Some(message) = first {
             state.expect_turn();
@@ -4385,6 +4471,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // the reader's commands waited for it (Dec 22).
         let mut reads = tokio::task::JoinSet::<FileRead>::new();
         let (mut newest_due, mut newest_out) = (history_lost && file.is_some(), false);
+        // Steps opened in a new chat before its file was known: read once it is (they said "Reading…" for good, Dec 23).
+        let (mut wholes_wanted, mut naming) = (Vec::new(), false);
         // The entries between a kept copy and the newest window, when more came since than one window holds.
         let (mut gap_out, mut gap_reads) = (false, 0);
         // The next older window, read ahead of the reader once the one before is shown: for the entry it is read
@@ -4508,8 +4596,13 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     }
                     Some(Ok(FileRead::Entry(entry))) => dirty |= state.replace_entry(entry),
                     Some(Ok(FileRead::Named(named))) => {
+                        naming = false;
                         newest_due |= named.is_some();
                         file = named;
+                        // One that got no name is asked for again at the next turn's end: those opened wait for that.
+                        if let Some(file) = &file {
+                            read_wholes(&mut reads, &connection, file, &state, std::mem::take(&mut wholes_wanted));
+                        }
                     }
                     // Behind for longer than a slow link explains. One read again and still behind is not read again
                     // before a while: reading it is no help then.
@@ -4646,18 +4739,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     if follow::ends_turn(&event.payload) {
                         // Only what the file has after the newest entry shown comes, not the whole window again.
                         newest_due |= file.is_some();
-                        // A new chat's file is written with omp's first reply: the server names it now.
-                        if file.is_none() {
-                            let (connection, thread_id) = (Arc::clone(&connection), thread_id.clone());
-                            reads.spawn_on(
-                                async move {
-                                    let opened = connection.call("A0.chatSession", "open", json!({ "threadId": thread_id })).await;
-                                    FileRead::Named(
-                                        opened.ok().and_then(|opened| opened["sessionFile"].as_str().map(str::to_owned)),
-                                    )
-                                },
-                                runtime().handle(),
-                            );
+                        // A new chat's file is written with omp's first reply.
+                        if file.is_none() && !naming {
+                            naming = true;
+                            reads.spawn_on(named(Arc::clone(&connection), thread_id.clone()), runtime().handle());
                         }
                     }
                 }
@@ -4799,22 +4884,15 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             continue;
                         }
                         whole @ (Command::Whole(_) | Command::WholeEntry(_)) => {
-                            let cuts = match &whole {
-                                Command::Whole(call_id) => state.cut_parts(call_id),
-                                Command::WholeEntry(id) => vec![CutResult::Entry(id.clone())],
-                                _ => Vec::new(),
-                            };
-                            let Some(file) = &file else { continue };
-                            let (Command::Whole(asked) | Command::WholeEntry(asked)) = whole else { continue };
-                            for cut in cuts {
-                                let (connection, file, asked) = (Arc::clone(&connection), file.clone(), asked.clone());
-                                reads.spawn_on(
-                                    async move {
-                                        let read = follow::read_entry(&connection, &file, &cut).await;
-                                        read.map_or(FileRead::Unread(asked), FileRead::Entry)
-                                    },
-                                    runtime().handle(),
-                                );
+                            match &file {
+                                Some(file) => read_wholes(&mut reads, &connection, file, &state, [whole]),
+                                None => {
+                                    wholes_wanted.push(whole);
+                                    if !naming {
+                                        naming = true;
+                                        reads.spawn_on(named(Arc::clone(&connection), thread_id.clone()), runtime().handle());
+                                    }
+                                }
                             }
                             continue;
                         }
@@ -5687,13 +5765,13 @@ impl qobject::Session {
             let open = shared.chat.lock().unwrap();
             let chat = open.as_ref().map(|chat| if chat.thread_id.is_empty() { &chat.name } else { &chat.thread_id }.clone());
             let open = open.as_ref().map(|chat| {
-                (chat.thread_id.clone(), chat.working.load(Ordering::SeqCst), chat.commands.clone())
+                (chat.thread_id.clone(), chat.working.load(Ordering::SeqCst), chat.commands.clone(), chat.session_file.clone())
             });
             (open, chat.unwrap_or_else(new_chat_name))
         };
         let delivery = match (&open, follow_up) {
-            (Some((_, true, _)), true) => follow::Delivery::FollowUp,
-            (Some((_, true, _)), false) => follow::Delivery::Steer,
+            (Some((_, true, ..)), true) => follow::Delivery::FollowUp,
+            (Some((_, true, ..)), false) => follow::Delivery::Steer,
             _ => follow::Delivery::Prompt,
         };
         let thread_id = open.as_ref().map(|(thread_id, ..)| thread_id.clone()).unwrap_or_default();
@@ -5701,18 +5779,18 @@ impl qobject::Session {
         // The box is free for the next one from here on; a message that does not go comes back into it.
         self.as_mut().let_go_of(&sent);
         match open {
-            Some((_, working, commands)) if !thread_id.is_empty() => {
+            Some((_, working, commands, file)) if !thread_id.is_empty() => {
                 if !working {
                     if let Some(chat) = shared.chat.lock().unwrap().as_ref() {
                         chat.working.store(true, Ordering::SeqCst);
                     }
                 }
                 let _ = commands.send(Command::Sent { id: message.id, turn: !working, opening });
-                in_order(&shared, &thread_id, send_shown(self.qt_thread(), Arc::clone(&shared), thread_id.clone(), message));
+                send_in_line(self.qt_thread(), &shared, thread_id, file, message);
             }
             // A new chat still opening: the message goes once it is open. One that could not open takes nothing any more:
             // the message opens it again.
-            Some((_, _, commands)) => {
+            Some((_, _, commands, _)) => {
                 let sent = commands.send(Command::Send(message));
                 if let Err(tokio::sync::mpsc::error::SendError(Command::Send(message))) = sent {
                     shared.chat.lock().unwrap().take();
@@ -5753,6 +5831,9 @@ impl qobject::Session {
             at: at.max(0) as u64,
         });
         keep_unsent();
+        if thread_id.is_empty() {
+            WRITTEN_IN.lock().unwrap().insert(chat.clone(), self.home_pane().to_string());
+        }
         self.as_mut().show_rows();
         self.as_mut().show_queue();
         Message { id, send_id, chat, text, images, delivery }
@@ -5844,9 +5925,10 @@ impl qobject::Session {
                 }
             }
         };
+        let server = shared.server.lock().unwrap().clone();
         runtime().spawn(async move {
             let id = thread_id.as_str();
-            let sent = once(&shared, "stop", "host.send-once", None, |connection, send_id| async move {
+            let sent = once(&shared, &server, "stop", "host.send-once", None, |connection, send_id| async move {
                 follow::stop(&connection, id, send_id.as_deref()).await
             });
             let stopped = match tokio::time::timeout(STOP_WITHIN, sent).await {
@@ -6407,7 +6489,15 @@ impl qobject::Session {
         });
     }
 
-    pub fn read_btw(self: Pin<&mut Self>) {
+    pub fn read_btw(mut self: Pin<&mut Self>) {
+        // Until the server answers, as the panel showed them last: at a start it opens before the chat has its line.
+        let view: Value = serde_json::from_str(&self.side_questions().to_string()).unwrap_or_default();
+        let last = self.rust().shared.chat_id().and_then(|id| self.last_shown().value(&format!("btw {id}")));
+        if let (true, Some(records)) = (view["records"].is_null(), last) {
+            let mut btw = omp_core::btw::Btw::new(now);
+            btw.set_records(records.as_array().map_or(&[][..], Vec::as_slice));
+            self.as_mut().set_side_questions(QString::from(btw_view(&btw, &None).as_str()));
+        }
         self.tell_chat(Command::BtwRead);
     }
 
@@ -8426,6 +8516,13 @@ impl qobject::Session {
         self.change_panes(|layout| layout.set_chat(&id, chat));
     }
 
+    /// A new chat left before it had an id is the chat of the window it was written in, unless that shows a new one again.
+    fn give_pane_chat(self: Pin<&mut Self>, pane: &str, chat: omp_core::panes::PaneChat) {
+        if self.new_chat_in().to_string() != pane {
+            self.change_workspaces(|tabs| tabs.give_chat(pane, chat));
+        }
+    }
+
     pub fn clear_inbox(mut self: Pin<&mut Self>) {
         let shared = self.handles().0;
         if shared.inbox.lock().unwrap().clear() {
@@ -8614,7 +8711,7 @@ impl qobject::Session {
         let post = shared.outbox.lock().unwrap().add(&server, &method.to_string(), args, send_id, at);
         let id = QString::from(post.id.as_str());
         show_posts(&qt, &shared, &generation, mine);
-        in_order(&shared, POSTS, send_post(qt, Arc::clone(&shared), generation, mine, post));
+        in_order(&server, POSTS, send_post(qt, Arc::clone(&shared), generation, mine, post));
         id
     }
 
@@ -9937,7 +10034,7 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
             *outbox = kept;
         }
         for post in going {
-            in_order(&shared, POSTS, send_post(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, post));
+            in_order(&server, POSTS, send_post(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, post));
         }
         for post in late {
             post_back(&qt, &post, "it waited for a day");

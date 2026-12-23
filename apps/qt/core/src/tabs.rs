@@ -428,6 +428,18 @@ impl WorkspaceTabs {
         self.insert(Self::tab_of(chat), &self.active, true)
     }
 
+    /// The window `pane`, in whichever workspace, shows `chat` from now on, unless it has one.
+    pub fn give_chat(&self, pane: &str, chat: crate::panes::PaneChat) -> Self {
+        let found = self.tabs.iter().find_map(|tab| {
+            let layout = tab.layout.as_ref()?;
+            layout.panes().iter().any(|each| each == pane).then_some((&tab.id, layout))
+        });
+        match found {
+            Some((id, layout)) if layout.chat_of(pane).is_none() => self.save_layout(id, layout.set_chat(pane, Some(chat))),
+            _ => self.clone(),
+        }
+    }
+
     /// A workspace whose one window shows `chat`.
     fn tab_of(chat: crate::panes::PaneChat) -> WorkspaceTab {
         let mut tab = WorkspaceTab::blank();
@@ -783,6 +795,20 @@ mod tests {
         // Kept, it stays, and the next one opens beside it.
         let kept = two.keep(&two.active).open_preview(chat("three"));
         assert_eq!(shown(&kept), [None, Some("two".into()), Some("three".into())]);
+    }
+
+    #[test]
+    fn a_window_left_on_a_new_chat_gets_it_once_it_has_an_id() {
+        let chat = |id: &str| crate::panes::PaneChat { thread_id: id.into(), session_file: None };
+        let first = WorkspaceTabs::initial();
+        let first = first.save_layout(&first.active, Layout::blank());
+        let left = first.tabs[0].layout.as_ref().unwrap().focused.clone();
+        let two = first.open_preview(chat("two"));
+        let given = two.give_chat(&left, chat("one"));
+        assert_eq!(given.shown_at("one").map(|(id, _)| id), Some(first.active.clone()));
+        assert_eq!(given.active, two.active);
+        assert_eq!(given.give_chat(&left, chat("three")), given, "it has one");
+        assert_eq!(two.give_chat("gone", chat("one")), two);
     }
 
     #[test]

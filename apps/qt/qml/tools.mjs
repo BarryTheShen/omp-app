@@ -221,8 +221,8 @@ function diffBlock(diff, maxLines) {
     return { b: "diff", rows: collapsible ? all.slice(0, max) : all, all: all, more: collapsible ? all.length - max : 0 }
 }
 
-/** `AgentLink` with no host to open it: an accent chip. */
-const agentChip = (t) => badge(t, "accent")
+/** `AgentLink`: an accent chip, which opens the agent where the chat has it (`agent`). */
+const agentChip = (id) => Object.assign(badge(taskIdLabel(id), "accent"), { agent: id })
 
 // —— generic.tsx ——
 
@@ -412,8 +412,16 @@ const write = {
             diagnostics && diagnostics.messages.length > 0
                 ? outBlock(diagnostics.messages.join("\n"), { title: "diagnostics", error: diagnostics.errored, maxLines: 8 })
                 : null,
+            // omp-app (#2836): an HTML file written, as a page on the paired devices.
+            path !== null && /\.html?$/i.test(path) && p.result && p.result.isError !== true ? { b: "page", path: path } : null,
         ]
     },
+}
+
+/** A path a chat's tool wrote, relative to the chat's folder; "" for one outside it (`inFolder` in the web's ChatPane). */
+export function inFolder(folder, path) {
+    const relative = !path.startsWith("/") ? path.replace(/^\.\//, "") : path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : ""
+    return relative.split("/").includes("..") ? "" : relative
 }
 
 // —— tools/glob.tsx ——
@@ -831,7 +839,7 @@ function agentResult(res) {
     runs.push(run(" "))
     if (stats.length > 0) runs.push(run(stats.join(" · "), "faint"))
     return [
-        row([agentChip(taskIdLabel(id))], runs),
+        row([agentChip(id)], runs),
         warning ? note("warn", warning) : null,
         aborted && abortReason ? note("err", abortReason) : null,
         output.trim() !== "" ? outBlock(output, { maxLines: 6, error: status.tone === "err" }) : null,
@@ -860,7 +868,7 @@ function agentProgress(progress) {
     if (intent) runs.push(run(truncate(normalizeWs(intent), 64), "muted"))
     runs.push(run(" "))
     if (bits.length > 0) runs.push(run(bits.join(" · "), "faint"))
-    return row([agentChip(taskIdLabel(id))], runs)
+    return row([agentChip(id)], runs)
 }
 
 const task = {
@@ -893,7 +901,7 @@ const task = {
             if (t.isolated) runs.push(badge("isolated"))
             runs.push(run(" "))
             if (t.description) runs.push(run(truncate(normalizeWs(t.description), 120)))
-            blocks.push(row([t.id ? agentChip(taskIdLabel(t.id)) : badge(`#${i + 1}`, "accent")], runs))
+            blocks.push(row([t.id ? agentChip(t.id) : badge(`#${i + 1}`, "accent")], runs))
             if (t.assignment) blocks.push(outBlock(t.assignment, { maxLines: 6, title: "assignment" }))
         })
         const ordered = results.slice().sort(

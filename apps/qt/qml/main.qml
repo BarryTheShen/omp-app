@@ -229,20 +229,33 @@ ApplicationWindow {
         target: session
         function onStateChanged() { if (session.state === "connected") root.keepThreads() }
     }
-    /** New chat: under the dashboard (in the first window's place) in a workspace of its own, as a chat opened there. */
+    /** The window in use shows nothing: no chat, no new one asked for, no file, not the dashboard. It takes the next chat. */
+    function blankInUse() {
+        const pane = paneArea.paneList.find((each) => each.id === paneArea.focusedId)
+        return pane !== undefined && !pane.filePath && !pane.dashboard && !pane.threadId
+            && root.chatSession.chatId === "" && !root.chatSession.fresh
+    }
+    /** New chat: in the window in use when that is blank, else in a workspace of its own, so what you were in stays. */
     function newChat() {
-        if (root.chatSession === session && paneArea.firstPane !== null && paneArea.firstPane.dashboard) session.newWorkspace()
+        if (!root.blankInUse()) session.newWorkspace()
         root.chatSession.newChat()
     }
-    /** A chat from the list, the palette, a search, the bell, a thread, the dashboard or a link: the window that shows it
-     *  comes to the front (one window shows each chat, as the web's `openChat`); otherwise it opens in the window in use.
-     *  It opened a second copy before. */
-    function openChat(id, file) {
+    /** A chat from the list, the palette, a search, the bell, a thread, the dashboard or a link, as the web's `openChat`
+     *  (a browser opens a page so): the window that shows it comes to the front; otherwise a blank window in use takes it;
+     *  otherwise it opens in a workspace of its own, as a preview the next one takes the place of. `how`: "behind" leaves
+     *  the shown workspace in front (Ctrl+click, the middle button), "beside" opens a window at the right (Alt+click). */
+    function openChat(id, file, how) {
+        if (how === "behind") return session.openInWorkspace(id, file, true)
         if (session.frontShownChat(id)) return
-        // A window beside the first keeps the chat with its file at once: a chat opened by its id alone can fail to open
-        // again (`dropChat`). The first window's session keeps its own.
-        if (root.chatSession !== session) session.setPaneChat(paneArea.focusedId, id, file)
-        root.chatSession.openChat(id, file)
+        if (root.blankInUse()) {
+            // A window beside the first keeps the chat with its file at once: a chat opened by its id alone can fail to
+            // open again (`dropChat`). The first window's session keeps its own.
+            if (root.chatSession !== session) session.setPaneChat(paneArea.focusedId, id, file)
+            root.chatSession.openChat(id, file)
+        } else if (how === "beside") {
+            session.splitPane("right")
+            session.setPaneChat(paneArea.focusedId, id, file)
+        } else session.openInWorkspace(id, file, false)
     }
 
     // omp's notifications while the window is in the background, as the web app's desktop window raises them
@@ -516,6 +529,15 @@ ApplicationWindow {
         session.openDashboard()
         if (then) Qt.callLater(() => { if (root.dashboardView !== null) then(root.dashboardView) })
     }
+    /** The agent of a task's card, open in the Agents panel. */
+    function showAgent(id) {
+        panel = "agents"
+        // After the panel has the agents of the chat it was pressed in, which a press in another window's chat changes.
+        Qt.callLater(() => agentsPanel.openId = id)
+    }
+    /** A picture as large as the window allows (`PictureViewer`): `{url, label}`, a figure with its `width` and `height`. */
+    function showPicture(picture) { pictureViewer.show(picture) }
+    PictureViewer { id: pictureViewer; session: root.appSession }
     WhatsNewDialog {
         id: whatsNewDialog
         parent: Overlay.overlay
@@ -1536,7 +1558,7 @@ ApplicationWindow {
                                 // The window's chat under the dashboard is not the one in use (it does not show).
                                 covered: root.chatSession === root.appSession && paneArea.firstPane !== null && paneArea.firstPane.dashboard
                                 shown: root.paneThreads.indexOf(entry.modelData.id) !== -1
-                                onOpenWanted: (id, file) => root.openChat(id, file)
+                                onOpenWanted: (id, file, how) => root.openChat(id, file, how)
                                 onDragMoved: (scene) => root.chatDrop = root.chatDropAt(scene)
                                 onDragDropped: (scene) => {
                                     const drop = root.chatDropAt(scene)
@@ -1764,6 +1786,8 @@ ApplicationWindow {
                 appSession: session
                 chats: root.namedChats
                 openTitle: root.openTitle
+                renaming: root.renamingWorkspace
+                onRenameWanted: (id) => root.renamingWorkspace = id
             }
         }
         // The panes (#14): the window's first pane is this window's chat view and session; each other pane has its
@@ -2166,6 +2190,7 @@ Rectangle {
                             id: fileSlot
                         }
                         AgentsPanel {
+                            id: agentsPanel
                             session: root.chatSession
                             details: root.chatDetails
                         }

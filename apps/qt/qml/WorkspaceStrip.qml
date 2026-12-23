@@ -12,6 +12,9 @@ RowLayout {
     required property var chats
     /** The open chat's title, for the active workspace. */
     required property string openTitle
+    /** The workspace being renamed (`main.qml`'s, one for its row in the list and its tab here). */
+    property string renaming: ""
+    signal renameWanted(string id)
     readonly property var tabs: {
         try { return JSON.parse(appSession.workspaces || "[]") } catch (error) { return [] }
     }
@@ -31,48 +34,129 @@ RowLayout {
         return chat !== undefined && chat.title ? chat.title : "New workspace"
     }
 
-    Repeater {
-        model: strip.tabs
-        delegate: Rectangle {
-            id: tabItem
-            required property var modelData
-            readonly property string label: strip.labelOf(modelData)
-            Layout.preferredWidth: Math.min(200, tabRow.implicitWidth + 16)
-            implicitHeight: 28
-            radius: Theme.radius(6)
-            color: modelData.active ? Theme.l2 : tabHover.hovered ? Theme.l1 : "transparent"
-            border.color: modelData.active ? Theme.l3 : "transparent"
-            Accessible.role: Accessible.PageTab
-            Accessible.name: label
-            HoverHandler { id: tabHover }
-            TapHandler { onTapped: strip.appSession.activateWorkspace(tabItem.modelData.id) }
-            RowLayout {
-                id: tabRow
-                anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 4
-                spacing: 4
-                Label {
-                    Layout.fillWidth: true
-                    text: tabItem.label
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: tabItem.modelData.active ? Theme.t1 : Theme.t2
-                    font.pixelSize: Theme.px(13)
-                }
-                ToolButton {
-                    id: closeButton
-                    implicitWidth: 18
-                    implicitHeight: 18
-                    Accessible.name: "Close workspace"
-                    ToolTip.visible: hovered
-                    ToolTip.delay: Theme.tipDelay
-                    ToolTip.text: "Close the workspace " + tabItem.label
-                    onClicked: strip.appSession.closeWorkspace(tabItem.modelData.id)
-                    contentItem: Item {
-                        Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: closeButton.hovered ? Theme.t1 : Theme.t3 }
+    /** Brings the shown one into sight. The strip's own, not its tab's: a tab made anew before it ran was gone by then. */
+    function showActive() {
+        const at = tabs.findIndex((tab) => tab.active === true)
+        if (at >= 0 && tabItems.count > at) tabRow.show(tabItems.itemAt(at))
+    }
+
+    // More of them than there is room for scroll sideways, the shown one in sight.
+    Flickable {
+        id: tabRow
+        Layout.fillWidth: true
+        Layout.maximumWidth: tabLine.implicitWidth
+        implicitHeight: 28
+        contentWidth: tabLine.implicitWidth
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.HorizontalFlick
+        function show(item) { contentX = Math.max(0, Math.min(item.x, Math.max(contentX, item.x + item.width - width))) }
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: (event) => {
+                const by = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+                tabRow.contentX = Math.max(0, Math.min(tabRow.contentWidth - tabRow.width, tabRow.contentX - by / 2))
+            }
+        }
+        Row {
+            id: tabLine
+            spacing: 4
+            Repeater {
+                id: tabItems
+                model: strip.tabs
+                delegate: Rectangle {
+                    id: tabItem
+                    required property var modelData
+                    readonly property string label: strip.labelOf(modelData)
+                    readonly property bool renaming: strip.renaming === modelData.id
+                    width: Math.max(96, Math.min(200, tabParts.implicitWidth + 12))
+                    height: 28
+                    radius: Theme.radius(6)
+                    color: modelData.active ? Theme.l2 : tabHover.hovered ? Theme.l1 : "transparent"
+                    border.color: modelData.active ? Theme.l3 : "transparent"
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: label
+                    Component.onCompleted: if (modelData.active) Qt.callLater(strip.showActive)
+                    HoverHandler { id: tabHover }
+                    // A click shows it, a double click renames it, a middle click closes it.
+                    TapHandler {
+                        enabled: !tabItem.renaming
+                        onTapped: strip.appSession.activateWorkspace(tabItem.modelData.id)
+                        onDoubleTapped: strip.renameWanted(tabItem.modelData.id)
                     }
-                    background: Rectangle { radius: Theme.radius(4); color: closeButton.hovered ? Theme.l2 : "transparent" }
+                    TapHandler { acceptedButtons: Qt.MiddleButton; onTapped: strip.appSession.closeWorkspace(tabItem.modelData.id) }
+                    ToolTip.visible: tabHover.hovered && tabItem.modelData.preview === true && !tabItem.renaming
+                    ToolTip.delay: Theme.tipDelay
+                    ToolTip.text: "Preview: the next chat you open from the list takes its place. Type in it, or pin it, to keep it."
+                    RowLayout {
+                        id: tabParts
+                        anchors.fill: parent
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 4
+                        spacing: 4
+                        Icon { visible: tabItem.modelData.pinned === true && !tabItem.renaming; shape: "pin-filled"; size: 12; color: Theme.t3 }
+                        Label {
+                            visible: !tabItem.renaming
+                            Layout.fillWidth: true
+                            text: tabItem.label
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: tabItem.modelData.active ? Theme.t1 : Theme.t2
+                            font.pixelSize: Theme.px(13)
+                            font.italic: tabItem.modelData.preview === true
+                        }
+                        // Enter keeps the name, Esc leaves it; an empty name goes back to its first chat's title.
+                        TextField {
+                            visible: tabItem.renaming
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 160
+                            Accessible.name: "Rename the workspace"
+                            color: Theme.t1
+                            selectionColor: Theme.accentFill
+                            selectedTextColor: "#ffffff"
+                            font.pixelSize: Theme.px(13)
+                            leftPadding: 4
+                            rightPadding: 4
+                            topPadding: 2
+                            bottomPadding: 2
+                            background: Rectangle { radius: Theme.radius(4); color: Theme.panel; border.color: Theme.accent }
+                            function finish(keep) {
+                                if (!tabItem.renaming) return
+                                // The rename makes the tabs again at once, and this one with them: what it needs first.
+                                const id = tabItem.modelData.id
+                                const name = text
+                                const app = strip.appSession
+                                strip.renameWanted("")
+                                if (keep) app.renameWorkspace(id, name)
+                            }
+                            function start() {
+                                text = tabItem.modelData.title || tabItem.label
+                                forceActiveFocus()
+                                selectAll()
+                            }
+                            onVisibleChanged: if (visible) start()
+                            Keys.onReturnPressed: finish(true)
+                            Keys.onEnterPressed: finish(true)
+                            Keys.onEscapePressed: finish(false)
+                            onActiveFocusChanged: if (!activeFocus) finish(true)
+                        }
+                        ToolButton {
+                            id: closeButton
+                            visible: !tabItem.renaming
+                            opacity: tabHover.hovered ? 1 : 0
+                            implicitWidth: 20
+                            implicitHeight: 20
+                            Accessible.name: "Close workspace"
+                            ToolTip.visible: hovered
+                            ToolTip.delay: Theme.tipDelay
+                            ToolTip.text: "Close the workspace " + tabItem.label
+                            onClicked: strip.appSession.closeWorkspace(tabItem.modelData.id)
+                            contentItem: Item {
+                                Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: closeButton.hovered ? Theme.t1 : Theme.t3 }
+                            }
+                            background: Rectangle { radius: Theme.radius(4); color: closeButton.hovered ? Theme.l2 : "transparent" }
+                        }
+                    }
                 }
             }
         }

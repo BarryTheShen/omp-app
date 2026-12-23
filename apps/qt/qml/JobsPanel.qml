@@ -314,7 +314,9 @@ Item {
                         color: Theme.t2
                         font.family: Theme.mono
                         font.pixelSize: Theme.px(12)
-                        onTextChanged: if (outputScroll.atEnd) Qt.callLater(() => outputScroll.ScrollBar.vertical.position = 1 - outputScroll.ScrollBar.vertical.size)
+                        onTextChanged: if (outputScroll.atEnd)
+                            // Another job may show by then, its output's view gone.
+                            Qt.callLater(() => { if (outputScroll) outputScroll.ScrollBar.vertical.position = 1 - outputScroll.ScrollBar.vertical.size })
                     }
                     Connections {
                         target: outputScroll.ScrollBar.vertical

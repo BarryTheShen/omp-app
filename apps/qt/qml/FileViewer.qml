@@ -41,25 +41,6 @@ Rectangle {
     readonly property bool textual: kind === "text" || kind === "markdown" || kind === "html"
     readonly property bool editable: ready && file.editable === true
     readonly property bool showsSource: kind === "text" || kind === "html" || (kind === "markdown" && !rendered)
-    /** The shares as the Ports panel reads them (`session.shares`), for an HTML file's page. */
-    readonly property var sharesList: {
-        try {
-            const read = JSON.parse(session.shares)
-            return read.list ?? null
-        } catch (error) {
-            return null
-        }
-    }
-    /** This HTML file's page share (`PageShare.tsx`), null while it is not shared. */
-    readonly property var pageShare: {
-        if (kind !== "html" || sharesList === null) return null
-        const found = (sharesList.shares || []).find((share) =>
-            share.kind === "page" && share.folder === file.folder && share.path === file.path)
-        return found === undefined ? null : found
-    }
-    /** The share whose one-time link Open in browser waits for; whether Share as a page waits for its answer. */
-    property string linkFor: ""
-    property bool pageAsked: false
     readonly property string place: file === null ? "" : file.folder + "\u0000" + file.path
     readonly property var colours: ({
         "keyword": Theme.c["syn-keyword"], "string": Theme.c["syn-string"], "number": Theme.c["syn-number"],
@@ -211,7 +192,6 @@ Rectangle {
             saving = ""
         }
         loadedPlace = at
-        if (shown.viewer === "html") session.readShares()
         if ((shown.viewer !== "text" && shown.viewer !== "markdown" && shown.viewer !== "html") || typeof shown.text !== "string") return
         const kept = shown.unsaved ?? null
         const restore = kept !== null && shown.editable === true
@@ -384,25 +364,6 @@ Rectangle {
             viewer.updatedOnLoad = true
             viewer.session.reloadFile(false)
         }
-        // Open in browser: the page's one-time link opens in the browser; a share that ended is read again (Share as a
-        // page shows once more).
-        function onShareLinkMade(id, url, ended) {
-            if (id !== viewer.linkFor) return
-            viewer.linkFor = ""
-            if (url !== "") Qt.openUrlExternally(url)
-            else if (ended) viewer.session.readShares()
-        }
-        function onSharesSaidChanged() {
-            if (!viewer.pageAsked) return
-            viewer.pageAsked = false
-            let said = null
-            try {
-                said = JSON.parse(viewer.session.sharesSaid)
-            } catch (error) {
-                return
-            }
-            if (said.failed === true) viewer.status = "Could not share it: " + said.text
-        }
     }
 
     ColumnLayout {
@@ -427,23 +388,14 @@ Rectangle {
             Layout.fillWidth: true
             visible: viewer.ready
             spacing: 4
-            PanelButton {
-                visible: viewer.kind === "html" && viewer.pageShare === null && viewer.sharesList !== null
-                    && viewer.sharesList.address !== null
-                text: "Share as a page"
-                tip: "Opens this page's folder to your paired devices"
-                onClicked: {
-                    viewer.pageAsked = true
-                    viewer.session.sharePage(viewer.file.folder, viewer.file.path)
-                }
-            }
-            PanelButton {
-                visible: viewer.pageShare !== null
-                text: "Open in browser"
-                enabled: viewer.linkFor === ""
-                onClicked: {
-                    viewer.linkFor = viewer.pageShare.id
-                    viewer.session.makeShareLink(viewer.pageShare.id)
+            Loader {
+                active: viewer.kind === "html"
+                visible: active && item !== null && item.visible
+                sourceComponent: PageShare {
+                    session: viewer.session
+                    folder: viewer.file.folder
+                    path: viewer.file.path
+                    onRefused: (words) => viewer.status = "Could not share it: " + words
                 }
             }
             PanelButton {

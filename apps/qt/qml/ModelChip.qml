@@ -87,11 +87,23 @@ ToolButton {
         }
         return out
     }
+    /**
+     * A check for new models is said once it has gone on for a while, as on the web: over a good line it ends before the
+     * words could be read.
+     */
+    readonly property bool checking: listing !== null && !listing.problem && listing.checking && listing.read
+    property bool checkingLong: false
+    onCheckingChanged: {
+        checkingLong = false
+        if (checking) checkingSoon.restart()
+        else checkingSoon.stop()
+    }
+    Timer { id: checkingSoon; interval: 600; onTriggered: chip.checkingLong = true }
     /** The list itself: on its way, not read, or an older one while a newer comes. */
     readonly property string listStatus: listing === null ? "Loading models…"
         : listing.problem ? "Could not list the models: " + listing.problem
         : !listing.checking ? ""
-        : listing.read ? "Checking for new models…" : "Loading models…"
+        : !listing.read ? "Loading models…" : checkingLong ? "Checking for new models…" : ""
     readonly property var pickable: rows.map((row, index) => row.kind === "heading" ? -1 : index).filter((index) => index >= 0)
     readonly property var cursorItem: rows[pickable[cursorRow]]
 

@@ -43,7 +43,8 @@ ColumnLayout {
         target: tool.cut && tool.holder ? tool.holder.session : null
         function onStepUnread(id) { if (id === tool.call.id) tool.unread = true }
     }
-    onOpenChanged: readWholeIfCut()
+    // Opened, or cut again: the chat's end was read again meanwhile, and brings what was read whole as its line shows it.
+    onCutChanged: readWholeIfCut()
     Component.onCompleted: {
         syncPartial()
         readWholeIfCut()
@@ -135,7 +136,7 @@ ColumnLayout {
                                        : block.b === "images" ? imagesBlock : block.b === "note" ? noteBlock
                                        : block.b === "row" ? rowBlock : block.b === "todo" ? todoBlock
                                        : block.b === "faint" ? faintBlock : block.b === "table" ? tableBlock
-                                       : block.b === "markdown" ? markdownBlock : runsBlock
+                                       : block.b === "markdown" ? markdownBlock : block.b === "page" ? pageBlock : runsBlock
                     }
                 }
             }
@@ -412,7 +413,9 @@ ColumnLayout {
             Repeater {
                 model: parent.block.srcs
                 delegate: Rectangle {
+                    id: resultPicture
                     required property string modelData
+                    required property int index
                     width: picture.width + 2
                     height: picture.height + 2
                     radius: Theme.radius(4)
@@ -427,9 +430,11 @@ ColumnLayout {
                         height: Math.min(180, implicitHeight)
                         width: implicitHeight > 0 ? implicitWidth * height / implicitHeight : 0
                         asynchronous: true
+                        Accessible.name: "Open tool result image " + (resultPicture.index + 1)
                     }
+                    // (The system's viewer takes no picture that is in no file: a click on one did nothing.)
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: Qt.openUrlExternally(modelData) }
+                    TapHandler { onTapped: resultPicture.Window.window.showPicture({ url: resultPicture.modelData, label: "Image " + (resultPicture.index + 1) }) }
                 }
             }
         }
@@ -454,6 +459,20 @@ ColumnLayout {
         }
     }
 
+    // An HTML file it wrote in the chat's folder, as a page on the paired devices.
+    Component {
+        id: pageBlock
+        PageShare {
+            id: sharedPage
+            session: tool.holder.session
+            folder: tool.holder.chatFolder
+            path: parent ? Tools.inFolder(folder, parent.block.path) : ""
+            onRefused: (words) => tool.holder.say("Could not share it: " + words)
+            // At the block's left, not across it.
+            Item { Layout.fillWidth: true }
+        }
+    }
+
     // `Row`: a key faint, its value beside it.
     Component {
         id: rowBlock
@@ -464,6 +483,7 @@ ColumnLayout {
                 visible: parent.block.key !== null
                 Layout.alignment: Qt.AlignTop
                 runs: parent.block.key ?? []
+                holder: tool.holder
                 baseInk: Theme.t3
             }
             Runs {
@@ -602,18 +622,22 @@ ColumnLayout {
     component RunLine: Row {
         id: line
         property var runs: []
+        property var holder: null
         property color baseInk: Theme.t1
         Repeater {
             model: line.runs
-            delegate: Run { required property var modelData; run: modelData; baseInk: line.baseInk }
+            delegate: Run { required property var modelData; run: modelData; holder: line.holder; baseInk: line.baseInk }
         }
     }
 
     // One run: a chip (`tv-badge`, its tone's ink on its wash), or words in their style's ink, wrapped within `room`
-    // (none: one line). A link (`href`, a search's source) is in the accent and opens in the browser.
+    // (none: one line). A link (`href`, a search's source) is in the accent and opens in the browser; the chip of an agent the
+    // chat has (`holder`) opens it (`tv-agent-link`).
     component Run: Item {
         id: one
         property var run: ({})
+        property var holder: null
+        readonly property bool agent: chip && run.agent !== undefined && holder !== null && holder.hasAgent(run.agent)
         property color baseInk: Theme.t1
         property real room: -1
         readonly property bool chip: run.s === "badge"
@@ -632,15 +656,20 @@ ColumnLayout {
             height: 16
             y: 1
             radius: 3
-            color: one.run.tone ? Theme.faded(Theme.toneInk(one.run.tone), 0.14) : Theme.card
+            color: one.run.tone ? Theme.faded(Theme.toneInk(one.run.tone), chipHover.hovered ? 0.26 : 0.14) : Theme.card
             Label {
                 id: chipText
                 anchors.centerIn: parent
-                text: one.chip ? one.run.t : ""
+                text: one.chip ? one.run.t + (one.agent ? " ↗" : "") : ""
                 color: one.run.tone ? Theme.toneInk(one.run.tone) : Theme.t2
                 font.family: Theme.mono
                 font.pixelSize: Theme.px(11)
+                font.underline: chipHover.hovered
             }
+            Accessible.role: one.agent ? Accessible.Button : Accessible.StaticText
+            Accessible.name: one.agent ? "Open the agent " + one.run.t : chipText.text
+            HoverHandler { id: chipHover; enabled: one.agent; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: one.agent; onTapped: one.holder.openAgent(one.run.agent) }
         }
         Label {
             id: words

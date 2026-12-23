@@ -21,8 +21,9 @@ Rectangle {
     signal askStop(var item)
     /** Something is asked of the list now: what was said of the last one goes. */
     signal acting()
-    /** Opening the chat: the window decides where (`openChat` in `main.qml`: the window showing it comes to the front). */
-    signal openWanted(string id, string sessionFile)
+    /** Opening the chat: the window decides where (`openChat` in `main.qml`: the window showing it comes to the front);
+     *  `how` is "front", "behind" (Ctrl, the middle button) or "beside" (Alt), as the web's list. */
+    signal openWanted(string id, string sessionFile, string how)
 
     /** The session's chat does not show (the dashboard is in its window's place): no row is the one in use. */
     property bool covered: false
@@ -42,7 +43,11 @@ Rectangle {
     activeFocusOnTab: !renaming
     border.width: activeFocus ? 2 : 0
     border.color: Theme.accent
-    function openIt() { if (!renaming) row.openWanted(item.id, item.sessionFile || "") }
+    function openIt(modifiers) {
+        if (renaming) return
+        const how = modifiers & Qt.AltModifier ? "beside" : modifiers & (Qt.ControlModifier | Qt.MetaModifier) ? "behind" : "front"
+        row.openWanted(item.id, item.sessionFile || "", how)
+    }
     function showMenu() { if (entries.length > 0) popMenu(row, 8, row.height) }
     // The menu is made the first time it opens: made with every row, its items took most of the time the list needed to
     // draw again (a chat opened, a workspace changed: about 60 ms of every such change, round 28).
@@ -53,9 +58,9 @@ Rectangle {
         if (at === undefined) menu.popup()
         else menu.popup(at, x, y)
     }
-    Keys.onReturnPressed: openIt()
-    Keys.onEnterPressed: openIt()
-    Keys.onSpacePressed: openIt()
+    Keys.onReturnPressed: (event) => openIt(event.modifiers)
+    Keys.onEnterPressed: (event) => openIt(event.modifiers)
+    Keys.onSpacePressed: (event) => openIt(event.modifiers)
     Keys.onMenuPressed: showMenu()
     Keys.onTabPressed: stepFocus(1)
     Keys.onBacktabPressed: stepFocus(-1)
@@ -106,8 +111,13 @@ Rectangle {
 
     HoverHandler { id: hover }
     TapHandler {
+        id: press
         acceptedButtons: Qt.LeftButton
-        onTapped: row.openIt()
+        onTapped: row.openIt(press.point.modifiers)
+    }
+    TapHandler {
+        acceptedButtons: Qt.MiddleButton
+        onTapped: row.openIt(Qt.ControlModifier)
     }
     TapHandler {
         acceptedButtons: Qt.RightButton

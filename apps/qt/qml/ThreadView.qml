@@ -767,12 +767,13 @@ FocusScope {
                                                 asynchronous: true
                                                 Accessible.name: "Open image " + (entryPicture.index + 1) + " of " + entryItem.entry.images.length + " full size"
                                             }
-                                            // At its own size in the system's viewer, as a step's picture opens: at 160 px a
-                                            // screenshot's words could not be read.
+                                            // As large as the window allows, as any picture opens: at 160 px a screenshot's words
+                                            // could not be read.
                                             HoverHandler { enabled: entryPicture.ready; cursorShape: Qt.PointingHandCursor }
                                             TapHandler {
                                                 enabled: entryPicture.ready
-                                                onTapped: Qt.openUrlExternally(view.bench.session.savedPicture(entryPicture.url))
+                                                onTapped: view.Window.window.showPicture({ url: entryPicture.url,
+                                                    label: "Image " + (entryPicture.index + 1) + " of " + entryItem.entry.images.length })
                                             }
                                             Label {
                                                 anchors.centerIn: parent

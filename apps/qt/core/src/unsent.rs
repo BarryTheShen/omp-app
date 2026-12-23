@@ -2,8 +2,9 @@
 //! `unsentMessages`), so that none is lost. A message written while its new chat was still opening went with the chat's
 //! task when the person left the chat, closed its window or quit the app (found by the desktop's own tests, Dec 23).
 //!
-//! Each is sent by one sender at a time: it is `Held` while its chat opens, `Going` once a window sends it, and `Left` when
-//! that window let its chat go, closed, or belonged to an earlier run of the app. The ones left are sent apart from any
+//! Each is sent by one sender at a time: it is `Held` while its chat opens, `InLine` behind the one before it in a chat that
+//! has an id, `Going` once a window sends it, and `Left` when that window let its new chat go, closed, or belonged to an
+//! earlier run of the app. The ones left are sent apart from any
 //! window (`session.rs` `send_left`), under the same id, which the server takes once. One that could not go, or was taken
 //! back, while no window showed its chat waits here too (`Back`), with its pictures, for that chat's box to show.
 
@@ -24,8 +25,10 @@ const NEW: &str = "new:";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum With {
-    /// It waits in a window for its chat to open.
+    /// It waits in a window for its new chat to open.
     Held,
+    /// It goes once the one before it in its chat went (`session.rs` `in_order`), whatever its window shows by then.
+    InLine,
     /// A sender has it.
     Going,
     /// Nobody has it: the next one to look sends it.
@@ -131,10 +134,19 @@ impl Messages {
         self.state.lock().unwrap().messages.push((message, With::Held));
     }
 
+    /// Its chat has an id, and it has its place in the line there.
+    pub fn in_line(&self, send_id: &str) {
+        let mut state = self.state.lock().unwrap();
+        if let Some((_, with)) = state.messages.iter_mut().find(|(one, with)| one.send_id == send_id && *with == With::Held) {
+            *with = With::InLine;
+        }
+    }
+
     /// Whether the window that held it may send it: not when it was let go meanwhile, and another sends it.
     pub fn goes(&self, send_id: &str) -> bool {
         let mut state = self.state.lock().unwrap();
-        match state.messages.iter_mut().find(|(one, with)| one.send_id == send_id && *with == With::Held) {
+        let waits = |with: With| matches!(with, With::Held | With::InLine);
+        match state.messages.iter_mut().find(|(one, with)| one.send_id == send_id && waits(*with)) {
             Some((_, with)) => {
                 *with = With::Going;
                 true
@@ -156,7 +168,7 @@ impl Messages {
     }
 
     /// The window lets the chat go (its id, or its name before it had one): what it still held for it is left to the next
-    /// one to look. Their ids.
+    /// one to look. Their ids. Not what is in line there: that goes on in its order (a second sender's went first, Dec 23).
     pub fn leave_chat(&self, chat: &str) -> Vec<String> {
         self.leave(|one, with| with == With::Held && one.chat == chat)
     }
@@ -306,6 +318,23 @@ mod tests {
         kept::settle();
         assert!(!file.exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_is_in_line_stays_there_when_its_chat_is_followed_anew_or_let_go() {
+        let messages = Messages::default();
+        for send_id in ["a", "b"] {
+            messages.hold(message(send_id, "t1"));
+            messages.in_line(send_id);
+        }
+        assert!(messages.goes("a"));
+        assert!(messages.leave_chat("t1").is_empty());
+        assert!(messages.take_left(|_| true).is_empty());
+        assert!(messages.goes("b"), "its own sender goes on with it");
+        // Its window closed: each leaves the line as its turn comes, so the next sender has them in their order.
+        messages.leave_message("a");
+        messages.leave_message("b");
+        assert_eq!(ids(&messages.take_left(|_| true)), [["a", "b"]]);
     }
 
     #[test]

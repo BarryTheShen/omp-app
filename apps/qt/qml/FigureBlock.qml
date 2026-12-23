@@ -70,6 +70,11 @@ ColumnLayout {
                 opacity: figure.owner !== null && figure.owner.streaming ? 0 : 1
                 Component.onCompleted: if (opacity === 0) appear.start()
                 NumberAnimation on opacity { id: appear; running: false; to: 1; duration: 450; easing.type: Easing.OutCubic }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler {
+                    onTapped: figure.Window.window.showPicture({ url: figure.drawn.url, label: figure.label,
+                                                                width: figure.drawn.width, height: figure.drawn.height })
+                }
             }
 
             CardView {

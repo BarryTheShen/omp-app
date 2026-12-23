@@ -30,6 +30,8 @@ fn main() {
         QmlFile::from("qml/TodoList.qml"),
         QmlFile::from("qml/PlanProposal.qml"),
         QmlFile::from("qml/PopSurface.qml"),
+        QmlFile::from("qml/PageShare.qml"),
+        QmlFile::from("qml/PictureViewer.qml"),
         QmlFile::from("qml/Scrim.qml"),
         QmlFile::from("qml/inchat.mjs"),
         QmlFile::from("qml/Palette.qml"),

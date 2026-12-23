@@ -156,6 +156,13 @@ Rectangle {
     function callOpen(id) {
         return openCalls[id] !== undefined ? openCalls[id] : foldTools.epoch > 0 && foldTools.open
     }
+    /** A task's card links the agents the chat has; one opens in the Agents panel. */
+    function hasAgent(id) {
+        return chatDetails !== null && (chatDetails.agents || []).some((agent) => agent.id === id)
+    }
+    function openAgent(id) {
+        Window.window.showAgent(id)
+    }
     function toggleCall(id) {
         const next = Object.assign({}, openCalls)
         next[id] = !callOpen(id)
@@ -1531,7 +1538,11 @@ Rectangle {
                             placeholderText: view.session.chatState === "failed" ? "This chat could not be opened" : "Message omp"
                             // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
                             onTextChanged: {
-                                if (!view.settingDraft) view.session.draftChanged(pointers.expanded(text))
+                                if (!view.settingDraft) {
+                                    view.session.draftChanged(pointers.expanded(text))
+                                    // Written in, the workspace stays: the next chat opened takes no preview's place.
+                                    view.session.keepWorkspace()
+                                }
                                 if (!view.settingDraft && !view.givingBack && view.problem !== "") {
                                     view.boxProblem = ""
                                     view.session.chatProblem = ""
@@ -2235,6 +2246,8 @@ Rectangle {
                                     source: sentPicture.modelData
                                     asynchronous: true
                                     Accessible.name: "Image " + (sentPicture.index + 1)
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: view.Window.window.showPicture({ url: sentPicture.modelData, label: "Image " + (sentPicture.index + 1) }) }
                                 }
                             }
                             Label { text: "Image " + (sentPicture.index + 1); color: Theme.t3; font.pixelSize: Theme.px(11) }
