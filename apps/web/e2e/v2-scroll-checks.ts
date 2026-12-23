@@ -300,6 +300,34 @@ export function defineScrollChecks(engine: string): void {
     );
 
     realTest(
+      "the page loaded again shows the place the reader was at, also one above the newest messages it has kept",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        await openLongChat(page);
+        // Into the older windows, which a page loaded again does not have at first.
+        for (let n = 0; n < 2; n += 1) {
+          await readerToTop(page);
+          await page.waitForTimeout(1_500);
+        }
+        await page.getByRole("region", { name: "Transcript" }).hover();
+        await page.mouse.wheel(0, 600);
+        await settled(page);
+        await page.waitForTimeout(500);
+        const left = await topRow(page);
+        expect(left).not.toBeNull();
+        await page.reload();
+        await expect
+          .poll(async () => (await topRow(page))?.text, { timeout: 90_000 })
+          .toBe(left?.text);
+        await page.waitForTimeout(1_500);
+        const now = await topRow(page);
+        expect(now?.text).toBe(left?.text);
+        expect(Math.abs((now?.top ?? 0) - (left?.top ?? 0))).toBeLessThanOrEqual(2);
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    realTest(
       "on a phone, going back to a chat left scrolled up shows the place the reader left; one left at its end shows its end",
       async ({ realApp, browser }) => {
         const context = await browser.newContext({

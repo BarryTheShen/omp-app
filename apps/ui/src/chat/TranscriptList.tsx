@@ -39,6 +39,7 @@ import type { ToolRenderHost } from "../vendor/collab-web/tool-render/types";
 import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
 import { MessageActions, userText } from "./MessageActions";
+import { ReadingPlaces } from "./readingPlaces";
 import { type TranscriptRow, toolResults } from "./rows";
 import { NoticeRow, ShellBlock } from "./ShellBlock";
 import type { ChatSnapshot } from "./store";
@@ -498,18 +499,13 @@ function settleBounce(
 /** How long after the reader's wheel, touch, scroll key or scrollbar press a scroll still counts as the reader's. */
 const READER_SCROLL_MS = 1_000;
 
-/**
- * Where the reader was in each chat left scrolled up, for going back to it (`place`): the rows' measured sizes (TanStack's
- * `takeSnapshot`, so the rows above are drawn at their heights at once), the row at the top of the view and how far into
- * it. A chat left at its end has none and opens at its end. As many chats as the page keeps (`docs/using.md`).
- */
-interface ReadingPlace {
-  readonly sizes: VirtualItem[];
-  readonly key: VirtualItem["key"];
-  readonly into: number;
-}
-const places = new Map<string, ReadingPlace>();
-const KEPT_PLACES = 8;
+/** Where the reader was in each chat of this tab, for going back to it (`place`). */
+const places = new ReadingPlaces(() => sessionStorage);
+
+/** How many older windows are read to find the row a chat was left at, before it opens at its end after all. */
+const PLACE_WINDOWS = 5;
+/** How long that may take from when the end shows: later, the view would be taken from a reader who reads there by now. */
+const PLACE_WITHIN_MS = 2_500;
 
 /**
  * Keeps a reader who follows the latest output at the end (#2778). Following is the reader's own choice: it changes
@@ -533,11 +529,14 @@ function useFollowLatest(
   readonly follow: () => void;
   readonly following: RefObject<boolean>;
   readonly follows: boolean;
+  /** Whether the reader has scrolled since the list was shown. */
+  readonly scrolled: RefObject<boolean>;
 } {
   const following = useRef(startFollowing);
   // While a reader follows, output arriving leaves the end for one render, and the view is taken back after it.
   const [follows, setFollows] = useState(startFollowing);
   const lastReader = useRef(Number.NEGATIVE_INFINITY);
+  const scrolled = useRef(false);
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (element === null) return;
@@ -568,6 +567,7 @@ function useFollowLatest(
       }
       if (performance.now() - lastReader.current > READER_SCROLL_MS) return;
       lastReader.current = performance.now();
+      scrolled.current = true;
       following.current =
         element.scrollHeight - element.scrollTop - element.clientHeight <= AT_END_PX;
       setFollows(following.current);
@@ -607,7 +607,7 @@ function useFollowLatest(
     following.current = true;
     setFollows(true);
   };
-  return { follow, following, follows };
+  return { follow, following, follows, scrolled };
 }
 
 /**
@@ -744,7 +744,7 @@ export function TranscriptList({
     followOnAppend: true,
     scrollEndThreshold: AT_END_PX,
     overscan: 6,
-    ...(kept === undefined ? {} : { initialMeasurementsCache: kept.sizes }),
+    ...(kept?.sizes === undefined ? {} : { initialMeasurementsCache: kept.sizes }),
     rangeExtractor: (range) => {
       const shown = defaultRangeExtractor(range);
       return ios && edge && !moving.current
@@ -776,11 +776,13 @@ export function TranscriptList({
     return false;
   };
   measured.current = virtualizer.itemSizeCache;
+  const keepPlace = useRef<() => void>(() => undefined);
   /** The rests so far, for the top's recorder (`useTopTrace`). */
   const rests = useRef(0);
   atRest.current = () => {
     const element = scrollRef.current;
     if (element === null) return;
+    keepPlace.current();
     rests.current += 1;
     const held = (): number =>
       (virtualizer as unknown as { _holdOffset?: number })._holdOffset ?? 0;
@@ -813,7 +815,7 @@ export function TranscriptList({
   }, [virtualizer]);
   const holding = useHoldCorrectionsWhileReading(scrollRef, virtualizer);
   useStayAtEndWhenShorter(scrollRef, virtualizer);
-  const { follow, following, follows } = useFollowLatest(
+  const { follow, following, follows, scrolled } = useFollowLatest(
     scrollRef,
     virtualizer,
     kept === undefined,
@@ -867,13 +869,47 @@ export function TranscriptList({
     });
     return true;
   };
+  // The older windows that may still be read to find the row the chat was left at: a page loaded again, or a chat opened
+  // afresh, has only its newest window. The chat's end shows meanwhile, and a reader who scrolls or sends stays there.
+  const [toFind, setToFind] = useState(kept === undefined ? 0 : PLACE_WINDOWS);
+  const searching = toFind > 0;
+  const finding = useRef(false);
+  finding.current = searching;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, with the rows and the place as the first window shows
   useLayoutEffect(() => {
-    if (empty) return;
-    if (kept !== undefined && goTo(kept)) return;
-    if (kept !== undefined) follow();
+    if (empty || (kept !== undefined && goTo(kept))) return;
     virtualizer.scrollToEnd();
   }, [virtualizer, empty]);
+  const oldestRead = snapshot.entries[0]?.id;
+  const askedBefore = useRef<string | undefined>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `goTo` and `follow` read the moment through refs
+  useLayoutEffect(() => {
+    if (toFind === 0 || empty || kept === undefined) return;
+    if (scrolled.current || following.current || goTo(kept)) {
+      setToFind(0);
+      return;
+    }
+    // The window asked for is on its way.
+    if (olderLoad === "loading" || (askedBefore.current === oldestRead && olderLoad !== "failed"))
+      return;
+    if (toFind === 1 || !hasOlder || olderLoad === "failed") {
+      setToFind(0);
+      follow();
+      return;
+    }
+    askedBefore.current = oldestRead;
+    setToFind(toFind - 1);
+    onNearTop();
+  }, [toFind, empty, kept, rows, oldestRead, olderLoad, hasOlder, onNearTop]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `follow` reads the moment through refs
+  useEffect(() => {
+    if (!searching || empty) return;
+    const late = setTimeout(() => {
+      setToFind(0);
+      if (!scrolled.current) follow();
+    }, PLACE_WITHIN_MS);
+    return () => clearTimeout(late);
+  }, [searching, empty]);
   // Where the reader is, kept while the list is shown: a list hidden (`display: none`, as under a phone's chat list) has
   // lost its position by the time it shows again or is left, and draws no rows meanwhile. Shown again, it goes back
   // there; left for another chat, the place is kept for coming back (`places`). At the end, there is no place.
@@ -888,6 +924,8 @@ export function TranscriptList({
     const note = (): void => {
       // Shown again, the list moves itself before the observer below sees it shown: that is not the reader's place.
       if (!shown || element.clientHeight === 0) return;
+      // At the end only until the place it was left at is read.
+      if (finding.current && !scrolled.current) return;
       if (following.current) {
         placeNow.current = null;
         return;
@@ -908,16 +946,20 @@ export function TranscriptList({
       element.removeEventListener("scroll", note);
       resized.disconnect();
       if (place === null || place === undefined) return;
-      places.delete(place);
-      const at = placeNow.current;
-      if (following.current || at === null) return;
-      places.set(place, { sizes: virtualizer.takeSnapshot(), ...at });
-      for (const old of places.keys()) {
-        if (places.size <= KEPT_PLACES) break;
-        places.delete(old);
-      }
+      const at = following.current ? null : placeNow.current;
+      places.keep(place, at === null ? null : { ...at, sizes: virtualizer.takeSnapshot() });
     };
   }, [place, virtualizer, following]);
+  /** Kept as the scroll rests and as the page goes away, for the page a reload brings. */
+  keepPlace.current = () => {
+    if (place === null || place === undefined) return;
+    places.keep(place, following.current ? null : placeNow.current);
+  };
+  useEffect(() => {
+    const goes = (): void => keepPlace.current();
+    window.addEventListener("pagehide", goes);
+    return () => window.removeEventListener("pagehide", goes);
+  }, []);
   // The render that first shows a window is drawn from the top, before the list has moved to the latest entry: its
   // first rows are not the reader near the top, and taking them so read 1 MB of older entries on every open (#2768). One
   // frame on, the move's scroll event has come (a frame's scroll events run before its animation frames).
