@@ -1,5 +1,12 @@
-import { describe, expect, test } from "vitest";
-import { GIVE_UP_AFTER_MS, RETRY_AFTER_MS, type ReloadDeps, watchReload } from "./pageReload";
+import type { ClientTraceReport } from "@omp-app/contracts";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  GIVE_UP_AFTER_MS,
+  RETRY_AFTER_MS,
+  type ReloadDeps,
+  traceReloads,
+  watchReload,
+} from "./pageReload";
 
 /** A page whose reload never lands: a clock moved by hand, and what the reload did to it. */
 function stalledPage() {
@@ -51,5 +58,86 @@ describe("a watched reload", () => {
       `tell stuck {"after_ms":${GIVE_UP_AFTER_MS}}`,
       "ask to reopen",
     ]);
+  });
+});
+
+describe("the next page", () => {
+  const storage = () => {
+    const kept = new Map<string, string>();
+    return {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    };
+  };
+  let tab = storage();
+  let browser = storage();
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    tab = storage();
+    browser = storage();
+    vi.stubGlobal("sessionStorage", tab);
+    vi.stubGlobal("localStorage", browser);
+    vi.stubGlobal("navigator", { onLine: true, userAgent: "" });
+    vi.stubGlobal("document", { visibilityState: "visible" });
+    vi.stubGlobal("window", {
+      location: { href: "https://app.example/" },
+      matchMedia: () => ({ matches: false }),
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** What a page that opens now tells: its traces, and the waits its person had. */
+  function opens(): { traces: [string, number | undefined][]; waits: [string, number][] } {
+    const traces: ClientTraceReport[] = [];
+    const waits: [string, number][] = [];
+    traceReloads(
+      (trace) => traces.push(trace),
+      (name, ms) => waits.push([name, ms]),
+    )();
+    return {
+      traces: traces.map((one) => [
+        one.supported.slice(1, 3).join(" "),
+        one.marks["took_ms"] ?? one.marks["since_ms"],
+      ]),
+      waits,
+    };
+  }
+  const press = (): void => {
+    const started = JSON.stringify({ at: Date.now(), how: "keep-chat" });
+    tab.setItem("omp-app:reload", started);
+    browser.setItem("omp-app:reload-started", started);
+  };
+
+  test("says how long the reload it comes from took, once", () => {
+    press();
+    vi.advanceTimersByTime(2_500);
+    expect(opens()).toEqual({ traces: [["landed keep-chat", 2_500]], waits: [["reload", 2_500]] });
+    expect(opens()).toEqual({ traces: [], waits: [] });
+  });
+
+  test("opened after its person closed one that never came back, says that", () => {
+    press();
+    vi.advanceTimersByTime(45_000);
+    // Another window: a tab's own storage went with it.
+    tab.removeItem("omp-app:reload");
+    expect(opens()).toEqual({
+      traces: [["never-landed keep-chat", 45_000]],
+      waits: [["reload (closed before it came)", 45_000]],
+    });
+    expect(opens()).toEqual({ traces: [], waits: [] });
+  });
+
+  test("a day later it says so too, but not that they waited a day", () => {
+    press();
+    vi.advanceTimersByTime(24 * 3_600_000);
+    tab.removeItem("omp-app:reload");
+    expect(opens()).toEqual({
+      traces: [["never-landed keep-chat", 24 * 3_600_000]],
+      waits: [],
+    });
   });
 });

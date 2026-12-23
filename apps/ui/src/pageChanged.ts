@@ -39,8 +39,8 @@ export function reloadsNow(
   return ageMs < FRESH_MS && !touched && (lastAt === null || now - lastAt >= AGAIN_AFTER_MS);
 }
 
-/** How long an update's files are waited for: past it the reload is offered without them. */
-const FILES_WITHIN_MS = 60_000;
+/** How long an update's files are waited for (800 KB, a minute at 13 KB/s): past it the reload is offered without them. */
+const FILES_WITHIN_MS = 5 * 60_000;
 
 /**
  * Has the worker bring the build the server serves now, and settles once its files are on this device, so the reload

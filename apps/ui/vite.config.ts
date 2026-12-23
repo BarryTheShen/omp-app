@@ -76,10 +76,33 @@ const asBrotli: Plugin = {
   },
 };
 
+/**
+ * Puts the app's styles behind index.html's "Loading the app…", right before what they style: a page shows nothing of what
+ * comes after a stylesheet until it is here, and Vite writes them into the head, before everything.
+ */
+const stylesAfterBoot: Plugin = {
+  name: "styles-after-boot",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler: (html) => {
+      const styles = html.match(/[ \t]*<link rel="stylesheet"[^>]*>\n?/g) ?? [];
+      const rest = styles.reduce((page, style) => page.replace(style, ""), html);
+      const root = '<div id="root">';
+      if (styles.length === 0 || !rest.includes(root))
+        throw new Error("index.html has no styles to move, or no #root to put them before.");
+      return rest.replace(
+        root,
+        `${styles.map((style) => style.trim()).join("\n    ")}\n    ${root}`,
+      );
+    },
+  },
+};
+
 // Served at the root of the app's server.
 export default defineConfig({
   base: "/",
-  plugins: [react(), tailwindcss(), asBrotli],
+  plugins: [react(), tailwindcss(), stylesAfterBoot, asBrotli],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

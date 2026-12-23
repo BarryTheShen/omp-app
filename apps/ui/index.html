@@ -68,8 +68,93 @@
       if (navigator.standalone === true || matchMedia("(display-mode: standalone)").matches)
         document.documentElement.style.setProperty("--app-base-height", "100vh");
     </script>
+    <style>
+      /*
+       * What the window says while the app's own files are on their way (a first load, an update over a slow line). There was
+       * nothing: an empty window, or the last page's picture standing still for a minute as if the app had frozen
+       * (2026-12-23). The app's styles come after it in the page (vite.config.ts), as styles hold back all that follows
+       * them. A load quicker than half a second never shows it.
+       */
+      #boot {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 12px;
+        background: #efefec;
+        color: #6b6b72;
+        font: 13px/1.5 system-ui, sans-serif;
+        text-align: center;
+      }
+      .dark #boot {
+        background: #08080a;
+        color: #9d9da6;
+      }
+      #boot p {
+        margin: 0;
+      }
+      #boot > * {
+        animation: boot 0.2s 0.5s both;
+      }
+      #boot > .slow {
+        animation-delay: 10s;
+      }
+      #boot > .again {
+        animation-delay: 45s;
+      }
+      #boot[data-failed] > * {
+        animation: none;
+      }
+      #boot:not([data-failed]) .failed,
+      #boot[data-failed] :is(.loading, .slow, .again) {
+        display: none;
+      }
+      #boot button {
+        margin-top: 8px;
+        padding: 4px 12px;
+        border: 1px solid currentcolor;
+        border-radius: 6px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      @keyframes boot {
+        from {
+          opacity: 0;
+          visibility: hidden;
+        }
+      }
+    </style>
+    <script>
+      // One of the app's own files did not come: the window says so and offers to try again, instead of nothing at all.
+      addEventListener(
+        "error",
+        (event) => {
+          if (event.target instanceof HTMLScriptElement || event.target instanceof HTMLLinkElement)
+            document.getElementById("boot")?.setAttribute("data-failed", "");
+        },
+        true,
+      );
+    </script>
   </head>
   <body>
+    <div id="boot" role="status">
+      <img
+        width="48"
+        height="48"
+        alt=""
+        src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%239b4dff' d='M14 16h36v8H40v32h-8V24h-6v22h-8V24h-4z'/%3E%3C/svg%3E"
+      />
+      <p class="loading">Loading the app…</p>
+      <p class="slow">The connection is slow: the app's files are still coming.</p>
+      <button class="again" type="button" onclick="location.reload()">Try again</button>
+      <div class="failed">
+        <p>The app's files did not all come.</p>
+        <button type="button" onclick="location.reload()">Try again</button>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

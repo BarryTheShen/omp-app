@@ -50,6 +50,7 @@ import type { RemoteOrigin } from "./remote-origin";
 import { EventReplayHub } from "./replay";
 import type { RestingLinks } from "./resting-links";
 import type { OpenLinks } from "./shown-check";
+import { UiFiles } from "./ui-files";
 
 const DEFAULT_PORT = 4317;
 const DEFAULT_SERVER_VERSION = "0.0.0";
@@ -88,6 +89,8 @@ export interface AppServerOptions {
   readonly replay?: EventReplayHub;
   /** The new UI's built folder, served at the app's root (default: `apps/ui/dist` in the working folder). */
   readonly uiRoot?: string;
+  /** Where the files of the UI's earlier builds are kept for pages still on one (`ui-files.ts`). None are without it. */
+  readonly uiFilesDir?: string;
   /**
    * The pages that may show the lite view (`/lite`, #2843) in a frame, on top of the browser extensions' and
    * VS Code's panels, which always may (`OMP_APP_FRAME_ANCESTORS`, see `frame-ancestors.ts`); no other page of
@@ -449,6 +452,18 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
   });
   const uiRoot = options.uiRoot ?? `${process.cwd()}/apps/ui/dist`;
   const liteFramedBy = liteHeaders(options.frameAncestors ?? []);
+  const uiFiles =
+    options.uiFilesDir === undefined
+      ? undefined
+      : new UiFiles({
+          uiRoot,
+          dir: options.uiFilesDir,
+          failed: (error) =>
+            options.logger?.warn("ui_files.failed", {
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        });
+  void uiFiles?.served();
   const port = requestedPort(options);
   const origins = options.origins;
   const devices = options.devices;
@@ -671,9 +686,15 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       if (url.pathname === LITE_PATH) {
         return renewed(request, await serveStatic(uiRoot, "/index.html", request, liteFramedBy));
       }
-      // The new UI's own files; one it does not have is a 404.
+      // The new UI's own files; one it does not have is a 404, but for those of a build a page is still on.
       const page = await serveStatic(uiRoot, url.pathname, request);
-      return url.pathname === "/" || url.pathname === "/index.html" ? renewed(request, page) : page;
+      if (url.pathname === "/" || url.pathname === "/index.html") {
+        void uiFiles?.served();
+        return renewed(request, page);
+      }
+      return page.status === 404 && uiFiles !== undefined && url.pathname.startsWith("/assets/")
+        ? serveStatic(uiFiles.root, url.pathname, request)
+        : page;
     },
     websocket: {
       // Pings keep a quiet link up; a link that answers nothing for this long (a phone in another app, a laptop asleep)
