@@ -522,18 +522,15 @@ export function ChatScreen({
     setTimeout(put, 320);
     setTimeout(() => reading.rests(), 320 + SETTLE_MS);
   }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat, reading]);
-  // A message of the reader's own (the newest one changed): back to following the end.
-  const newestOwn = useMemo(() => {
-    for (let at = snapshot.entries.length - 1; at >= 0; at--) {
-      const entry = snapshot.entries[at];
-      if (entry?.type === "message" && entry.message.role === "user") return entry.id;
-    }
-    return null;
-  }, [snapshot.entries]);
-  useEffect(() => {
-    if (newestOwn === null) return;
+  /**
+   * A message sent from this box: back to following the end. Told by the send itself, never read off the entries: the
+   * newest of the reader's own changes its id when a turn's end reads the file, and notices and older windows bring
+   * others, each of which took the list to its end under someone reading further up.
+   */
+  const sending = useCallback(() => {
+    wantedPlace.current = null;
     following.current = true;
-  }, [newestOwn]);
+  }, []);
   /**
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
    * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
@@ -1096,6 +1093,7 @@ export function ChatScreen({
                                       stopping={snapshot.stopping}
                                       draft={draft}
                                       onDraft={onDraft}
+                                      onSending={sending}
                                       model={snapshot.model}
                                       thinking={snapshot.thinkingLevel}
                                       planMode={snapshot.planMode}

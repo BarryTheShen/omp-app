@@ -175,6 +175,7 @@ export function Composer({
   stopping,
   draft,
   onDraft,
+  onSending,
   model,
   thinking,
   planMode,
@@ -197,6 +198,8 @@ export function Composer({
   /** What was typed in this chat before (the box starts with it). */
   draft: string;
   onDraft: (text: string) => void;
+  /** A message goes from this box now (typed, spoken or a quick prompt). */
+  onSending: () => void;
   /** The chat's model, thinking level and plan mode: the empty box names the first two, ＋ changes all three. */
   model: ChatModel | null;
   thinking: string | null;
@@ -349,6 +352,7 @@ export function Composer({
   function sendQuick(prompt: string) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setProblem(null);
+    onSending();
     recordedSend(chat, "steer", () => chat.send(prompt, "steer")).catch((error: unknown) =>
       setProblem(`Not sent: ${error instanceof Error ? error.message : String(error)}`),
     );
@@ -736,6 +740,7 @@ export function Composer({
     }
     // The labels the box showed go out as their links again, which the extension reads.
     const message = withAttached(expandMentions(compacted.text, taken), files);
+    onSending();
     try {
       await recordedSend(chat, mode, () => chat.send(message, mode, images));
     } catch (error) {
