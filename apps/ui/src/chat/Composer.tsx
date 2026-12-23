@@ -59,6 +59,7 @@ import { caretOnEdgeRow } from "./caretRow";
 import type { ChatController } from "./controller";
 import { ExtensionWidgets } from "./ExtensionWidgets";
 import { compactImageMarkers, imageMarker, renumberImageMarkers } from "./imageMarkers";
+import { keptBoxes } from "./keptBoxes";
 import { ModelPicker } from "./ModelPicker";
 import { expandMentions, shortenMentions } from "./mentionLabels";
 import { PausedRow } from "./PausedRow";
@@ -258,6 +259,18 @@ export const Composer = memo(function Composer({
   /** Files for the next message other than pictures: uploaded to the chat's own folder as they are attached (#2830). */
   const [files, setFiles] = useState<readonly AttachedFile[]>([]);
   const filesRef = useRef(files);
+  /** The files picked in this page, by chip: one that did not get up is tried again from here. */
+  const picked = useRef(new Map<string, File>());
+  /** Pictures being read: a message sent meanwhile waits for them, as for a file on its way up. */
+  const [reading, setReading] = useState(0);
+  const readingRef = useRef(0);
+  const countReads = (by: 1 | -1): void => {
+    readingRef.current += by;
+    setReading(readingRef.current);
+  };
+  /** Done once what was kept of the box is in it again (`keptBoxes`); only then is it written. */
+  const boxBack = useRef<Promise<void>>(Promise.resolve());
+  const boxIsBack = useRef(false);
   /** The uploads still running, by file: taking a file out of the box cancels its upload. */
   const uploads = useRef(new Map<string, AbortController>());
   const [dragging, setDragging] = useState(false);
@@ -337,14 +350,44 @@ export const Composer = memo(function Composer({
   // Text asked into this chat from elsewhere (the Files panel's Mention in chat) goes in at the caret, as `@` does.
   useEffect(() => controller.onInsertText((inserted) => insertRef.current(inserted)), [controller]);
 
+  const keepBox = (): void => {
+    if (!boxIsBack.current) return;
+    void keptBoxes().keep(controller.boxNames, {
+      pictures: attachmentsRef.current,
+      files: filesRef.current,
+    });
+  };
   const attach = (next: readonly Attachment[]): void => {
+    if (next.length === 0 && attachmentsRef.current.length === 0) return;
     attachmentsRef.current = next;
     setAttachments(next);
+    keepBox();
   };
   const attachFiles = (next: readonly AttachedFile[]): void => {
+    // How far an upload got is not worth a write.
+    const kept = (some: readonly AttachedFile[]): string =>
+      JSON.stringify(some.map((file) => ({ ...file, progress: file.progress === null })));
+    const changed = kept(next) !== kept(filesRef.current);
     filesRef.current = next;
     setFiles(next);
+    if (changed) keepBox();
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for the chat, as its box shows
+  useEffect(() => {
+    let active = true;
+    boxBack.current = keptBoxes()
+      .load(controller.boxNames)
+      .then((box) => {
+        if (!active) return;
+        boxIsBack.current = true;
+        if (box === undefined) return;
+        attach([...attachmentsRef.current, ...box.pictures]);
+        attachFiles([...filesRef.current, ...box.files]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [controller]);
   const patchFile = (id: string, patch: Partial<AttachedFile>): void =>
     attachFiles(filesRef.current.map((file) => (file.id === id ? { ...file, ...patch } : file)));
 
@@ -356,8 +399,7 @@ export const Composer = memo(function Composer({
       return;
     }
     const id = crypto.randomUUID();
-    const abort = new AbortController();
-    uploads.current.set(id, abort);
+    picked.current.set(id, file);
     attachFiles([
       ...filesRef.current,
       {
@@ -368,6 +410,12 @@ export const Composer = memo(function Composer({
         own: true,
       },
     ]);
+    uploadAs(id, file);
+  };
+  const uploadAs = (id: string, file: File): void => {
+    const abort = new AbortController();
+    uploads.current.set(id, abort);
+    patchFile(id, { progress: 0, failed: undefined });
     controller
       .uploadAttachment(file, {
         // The names of the box's other files, read as this one's name is chosen.
@@ -377,13 +425,16 @@ export const Composer = memo(function Composer({
         onName: (name) => patchFile(id, { name }),
         onProgress: (sent) => patchFile(id, { progress: file.size === 0 ? 1 : sent / file.size }),
       })
-      .then(() => patchFile(id, { progress: null }))
+      .then(() => {
+        picked.current.delete(id);
+        patchFile(id, { progress: null });
+      })
       .catch((failure: unknown) => {
-        attachFiles(filesRef.current.filter((held) => held.id !== id));
         if (abort.signal.aborted) return;
-        // A message waiting for its files is not sent without one of them.
+        // A message waiting for its files is not sent without one of them. The chip stays: taken out, the file had to be
+        // found and picked again.
         setWaitingToSend(null);
-        setError(`Could not upload ${shown}: ${errorText(failure)}`);
+        patchFile(id, { failed: errorText(failure) });
       })
       .finally(() => uploads.current.delete(id));
   };
@@ -391,6 +442,7 @@ export const Composer = memo(function Composer({
   /** Takes a file out of the box: an upload stops, and a file this box uploaded leaves the chat's folder too. */
   const removeFile = (file: AttachedFile): void => {
     uploads.current.get(file.id)?.abort();
+    picked.current.delete(file.id);
     attachFiles(filesRef.current.filter((held) => held.id !== file.id));
     if (file.own && file.progress === null)
       void controller.removeAttachment(file.name).catch(() => undefined);
@@ -401,10 +453,13 @@ export const Composer = memo(function Composer({
    * marker (`[Image #N, WxH]`, as omp's terminal names a pasted picture), so it can be pointed at; any other file is
    * uploaded.
    */
-  const addFiles = (picked: readonly File[]): void => {
-    const already = attachmentsRef.current.reduce((sum, attachment) => sum + attachment.bytes, 0);
+  const addFiles = (given: readonly File[]): void => {
     setError(null);
-    void readImages(picked, already).then(({ added, others }) => {
+    countReads(1);
+    void (async () => {
+      await boxBack.current;
+      const already = attachmentsRef.current.reduce((sum, { bytes }) => sum + bytes, 0);
+      const { added, others } = await readImages(given, already);
       if (added.length > 0) {
         const first = attachmentsRef.current.length + 1;
         attach([...attachmentsRef.current, ...added]);
@@ -413,7 +468,12 @@ export const Composer = memo(function Composer({
         insertRef.current(`${before === "" || /\s$/.test(before) ? "" : " "}${markers.join(" ")} `);
       }
       for (const file of others) upload(file);
-    });
+    })()
+      .catch((failure: unknown) => {
+        setWaitingToSend(null);
+        setError(`Could not read the file: ${errorText(failure)}`);
+      })
+      .finally(() => countReads(-1));
   };
   /** Takes the `place`th picture out of the box, and its marker out of the text: the later ones move down by one. */
   const removePicture = (place: number): void => {
@@ -583,11 +643,27 @@ export const Composer = memo(function Composer({
     const value = compacted.text;
     const images = compacted.keep.map((place) => held[place] as Attachment);
     const attachedFiles = filesRef.current;
-    if (value.length === 0 && images.length === 0 && attachedFiles.length === 0) return;
+    if (
+      value.length === 0 &&
+      images.length === 0 &&
+      attachedFiles.length === 0 &&
+      readingRef.current === 0
+    )
+      return;
+    const missing = attachedFiles.find((file) => file.failed !== undefined);
+    if (missing !== undefined) {
+      setError(`${missing.name} is not uploaded: ${missing.failed}`);
+      return;
+    }
     // A message goes at once, also into a chat that still starts (`ChatController.send`); what omp or the app takes as a
-    // command, and a message with a file still uploading, wait in the box.
+    // command, and a message with a picture still being read or a file still uploading, wait in the box.
     const plain = !value.startsWith("/") && shellRun(value) === null;
-    if (closed || (starting && !plain) || attachedFiles.some((file) => file.progress !== null)) {
+    if (
+      closed ||
+      (starting && !plain) ||
+      readingRef.current > 0 ||
+      attachedFiles.some((file) => file.progress !== null)
+    ) {
       if (!closed) setWaitingToSend(mode);
       return;
     }
@@ -694,8 +770,9 @@ export const Composer = memo(function Composer({
     send("auto");
   };
 
-  /** A file of the box still uploading: a message sent meanwhile waits for it. */
-  const uploading = files.some((file) => file.progress !== null);
+  /** A picture still being read or a file still uploading: a message sent meanwhile waits for it. */
+  const uploading =
+    reading > 0 || files.some((file) => file.progress !== null && file.failed === undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sends once, when the chat is ready and the files are up
   useEffect(() => {
     if (!starting && !uploading && waitingToSend !== null) send(waitingToSend);
@@ -1297,9 +1374,30 @@ export const Composer = memo(function Composer({
                       <FileText className="size-4" />
                     </span>
                     <span className="max-w-40 truncate text-xs text-t2">{file.name}</span>
-                    <span className="text-xs text-t3 tabular-nums">
-                      {file.progress === null ? file.size : `${Math.floor(file.progress * 100)}%`}
-                    </span>
+                    {file.failed !== undefined ? (
+                      <>
+                        <span role="alert" title={file.failed} className="text-xs text-bad-ink">
+                          Not uploaded
+                        </span>
+                        {picked.current.has(file.id) && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => {
+                              const again = picked.current.get(file.id);
+                              if (again !== undefined) uploadAs(file.id, again);
+                            }}
+                          >
+                            Try again
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-xs text-t3 tabular-nums">
+                        {file.progress === null ? file.size : `${Math.floor(file.progress * 100)}%`}
+                      </span>
+                    )}
                     <Button
                       type="button"
                       variant="ghost"

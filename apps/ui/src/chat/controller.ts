@@ -1193,6 +1193,16 @@ export class ChatController {
     return this.#threadId === null ? newChatHome(this.#paneChat) : threadHome(this.#threadId);
   }
 
+  /** What the message box's pictures and files are kept under (`keptBoxes`): a new chat's pane too, until it is begun. */
+  get boxNames(): readonly string[] {
+    return [
+      ...(this.#threadId === null ? [] : [threadHome(this.#threadId)]),
+      ...(this.target.kind === "new" && !this.store.hasMessages
+        ? [newChatHome(this.#paneChat)]
+        : []),
+    ];
+  }
+
   /**
    * Sends a message (`MessageSender`): it shows from the press on, in a chat still opening too, and is kept on this
    * device until the server has it: a reload, or this chat opened again by itself after the link dropped under its

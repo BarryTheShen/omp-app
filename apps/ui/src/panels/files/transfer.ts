@@ -182,6 +182,9 @@ export function uploadBlob(
   );
 }
 
+/** An upload whose server let go of it (it was replaced, or the line was away for too long) begins anew this often. */
+const BEGINS = 5;
+
 async function uploadChunks(
   files: FilesClient,
   folder: FolderPath,
@@ -195,16 +198,32 @@ async function uploadChunks(
     path,
     ...(options.expectedHash === undefined ? {} : { expectedHash: options.expectedHash }),
   };
-  const { uploadId } = await again(() => files.beginWrite(begin), options.signal);
-  for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
-    if (options.signal?.aborted) throw new DOMException("The upload was cancelled.", "AbortError");
-    const end = Math.min(size, offset + MAX_FILE_CHUNK_BYTES);
-    const chunk = { uploadId, offset, bytes: toBase64(await read(offset, end)) };
-    await again(() => files.writeChunk(chunk), options.signal);
-    options.onProgress?.(end);
+  for (let begins = 1; ; begins += 1) {
+    const { uploadId } = await again(() => files.beginWrite(begin), options.signal);
+    let whole = false;
+    try {
+      for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
+        if (options.signal?.aborted)
+          throw new DOMException("The upload was cancelled.", "AbortError");
+        const end = Math.min(size, offset + MAX_FILE_CHUNK_BYTES);
+        const chunk = { uploadId, offset, bytes: toBase64(await read(offset, end)) };
+        await again(() => files.writeChunk(chunk), options.signal);
+        options.onProgress?.(end);
+      }
+      if (options.signal?.aborted)
+        throw new DOMException("The upload was cancelled.", "AbortError");
+      whole = true;
+      return (await again(() => files.commit({ uploadId }), options.signal)).hash;
+    } catch (failure) {
+      // The app was updated in the middle of a file that takes minutes: the new server knows nothing of it (2026-12-24).
+      if (failureCode(failure) !== "not_found" || begins >= BEGINS) throw failure;
+      if (!whole || options.expectedHash === undefined) continue;
+      // The server that was replaced may have written it already, its answer lost with the line.
+      const there = await files.stat({ folder, path }).catch(() => null);
+      if (there?.hash != null && there.size === size && there.hash !== options.expectedHash)
+        return there.hash;
+    }
   }
-  if (options.signal?.aborted) throw new DOMException("The upload was cancelled.", "AbortError");
-  return (await again(() => files.commit({ uploadId }), options.signal)).hash;
 }
 
 /** Saves bytes as a download in the browser, under `name`. */

@@ -1378,8 +1378,15 @@ export function Workspace({
                 leading={stripLeading}
               />
             )}
-            {/* Typing anywhere in the workspace in front keeps it when it is a preview. */}
-            <div className="relative min-h-0 flex-1" onInput={keepShown}>
+            {/* Typing anywhere in the workspace in front keeps it when it is a preview, and so does a picture or a file
+                pasted or dropped there, which the next chat opened took away with it (2026-12-24). */}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: hears what bubbles from the chats' boxes */}
+            <div
+              className="relative min-h-0 flex-1"
+              onInput={keepShown}
+              onPaste={keepShown}
+              onDrop={keepShown}
+            >
               {tabs.tabs.map((tab) => (
                 <div
                   key={tab.id}

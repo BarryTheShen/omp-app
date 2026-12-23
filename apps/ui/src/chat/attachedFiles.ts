@@ -36,6 +36,8 @@ export interface AttachedFile {
   readonly size: string;
   /** The share uploaded so far, 0 to 1; null once the file is in the chat's folder. */
   readonly progress: number | null;
+  /** Why it is not in the chat's folder: its chip stays, to try again or take out. */
+  readonly failed?: string | undefined;
   /** Uploaded from this box and not sent: taking it out of the box takes it out of the folder too. */
   readonly own: boolean;
 }

@@ -173,3 +173,59 @@ realTest(
     expect(realApp.problems).toEqual([]);
   },
 );
+
+/** Pastes a large picture into the message box; the browser makes it, so its reading takes a moment. */
+const pastePicture = (page: Page): Promise<void> =>
+  box(page).evaluate(async (area) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2_400;
+    canvas.height = 1_600;
+    const context = canvas.getContext("2d");
+    const noise = context?.createImageData(canvas.width, canvas.height);
+    if (context === null || noise === undefined) throw new Error("No canvas here");
+    for (let at = 0; at < noise.data.length; at += 1) noise.data[at] = (at * 7919) % 251;
+    context.putImageData(noise, 0, 0);
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.8));
+    if (blob === null) throw new Error("No picture made");
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([blob], "shot.jpg", { type: "image/jpeg" }));
+    area.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
+  });
+
+realTest(
+  "a pasted picture is still in the box after a reload, goes with Enter pressed at once, and is gone from the box then",
+  async ({ realApp }, testInfo) => {
+    testInfo.setTimeout(240_000);
+    const page = await openApp(realApp, { uploads: false });
+    await startNewChat(page);
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+    const attached = page.getByRole("list", { name: "Attachments" });
+    const sent = page.getByRole("list", { name: "Pictures sent with the message" });
+
+    // Enter right after the paste, while the picture is still read.
+    await box(page).fill("first look at this ");
+    await pastePicture(page);
+    await box(page).press("Enter");
+    await expect(sent.getByRole("img")).toHaveCount(1, { timeout: 60_000 });
+    await expect(box(page)).toHaveValue("");
+
+    await box(page).fill("then at this ");
+    await pastePicture(page);
+    await expect(attached.getByRole("listitem")).toHaveCount(1, { timeout: 30_000 });
+    // Kept a moment after the last change.
+    await page.waitForTimeout(1_500);
+    await page.reload();
+    await expect(attached.getByRole("listitem")).toHaveCount(1, { timeout: 60_000 });
+    await expect(box(page)).toHaveValue(/^then at this \[Image #1, 2400x1600\]/);
+    await box(page).press("Enter");
+    await expect(sent.getByRole("img")).toHaveCount(2, { timeout: 60_000 });
+    await expect(attached).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    await page.reload();
+    await expect(sent.getByRole("img")).toHaveCount(2, { timeout: 60_000 });
+    await expect(attached).toHaveCount(0);
+    expect(realApp.problems).toEqual([]);
+  },
+);
