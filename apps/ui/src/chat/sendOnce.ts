@@ -5,7 +5,7 @@
  * keeps one id; a lost answer sends it again with that id once the link is back, and the server takes it once. The same
  * holds for a Workbench post (`host.threads-send-once`): one was posted three times from China the same day.
  */
-import { type AppClient, LinkLost } from "@omp-app/client";
+import { type AppClient, LinkLost, Tries } from "@omp-app/client";
 import type { ChatHostMethod } from "@omp-app/contracts/chat-host";
 
 /**
@@ -50,7 +50,7 @@ export function newSendId(): string {
 
 /**
  * Sends with `send(sendId)` until an answer comes: again with the same id after a link lost before the answer (the call
- * waits for the link to be back), at most `SEND_TRIES` times within `SEND_WITHIN_MS`. Any other failure stands at once.
+ * waits for the link to be back), within `SEND_WITHIN_MS` and a few times after it (`Tries`). Any other failure stands at once.
  * A server that does not take these sends once (`capability`, a chat message's by default) gets one try without an id,
  * as before.
  */
@@ -62,14 +62,14 @@ export async function sendOnce<T>(
   sendId: string = newSendId(),
 ): Promise<T> {
   if (!client.hasCapability(capability)) return send(undefined);
-  const started = clock();
-  for (let tries = 1; ; tries += 1) {
+  const tries = new Tries(SEND_TRIES, SEND_WITHIN_MS, clock);
+  for (;;) {
+    const last = tries.begin();
     try {
       return await send(sendId);
     } catch (failure) {
       // The message may have arrived.
-      const over = tries >= SEND_TRIES || clock() - started >= SEND_WITHIN_MS;
-      if (!(failure instanceof LinkLost) || over) throw failure;
+      if (!(failure instanceof LinkLost) || last) throw failure;
     }
   }
 }

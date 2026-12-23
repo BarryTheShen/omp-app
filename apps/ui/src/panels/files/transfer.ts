@@ -1,4 +1,4 @@
-import { LinkLost } from "@omp-app/client";
+import { LinkLost, Tries } from "@omp-app/client";
 import {
   type FileHash,
   type FolderPath,
@@ -7,6 +7,7 @@ import {
   type WorkspaceFilesPort,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
+import { SEND_TRIES, SEND_WITHIN_MS } from "../../chat/sendOnce";
 
 /** The Files port as a page calls it. */
 export type FilesClient = PortClient<typeof WorkspaceFilesPort>;
@@ -129,19 +130,15 @@ export interface UploadOptions {
   readonly signal?: AbortSignal;
 }
 
-/** How long a step of an upload is tried again after the line went, and how long between two tries. */
-const AGAIN_FOR_MS = 120_000;
-const AGAIN_EVERY_MS = 1_000;
-
 /** A step of an upload, asked again while its answer is lost with the line: the server knows one it did already. */
 async function again<T>(step: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  const until = Date.now() + AGAIN_FOR_MS;
+  const tries = new Tries(SEND_TRIES, SEND_WITHIN_MS);
   for (;;) {
+    const last = tries.begin();
     try {
       return await step();
     } catch (failure) {
-      if (!(failure instanceof LinkLost) || signal?.aborted || Date.now() > until) throw failure;
-      await new Promise((done) => setTimeout(done, AGAIN_EVERY_MS));
+      if (!(failure instanceof LinkLost) || signal?.aborted || last) throw failure;
     }
   }
 }

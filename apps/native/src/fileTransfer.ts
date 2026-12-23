@@ -4,7 +4,7 @@
  * between chunks; written a chunk at a time, over the version read only (a hash check), which the server refuses as a
  * conflict when the file changed since.
  */
-import { type AppClient, LinkLost, noteStep } from "@omp-app/client";
+import { type AppClient, LinkLost, noteStep, Tries } from "@omp-app/client";
 import {
   AppFailure,
   type FolderPath,
@@ -79,13 +79,14 @@ const BEGINS = 5;
 
 /** A call made again while the line takes its answer away. */
 async function overDrops<T>(call: () => Promise<T>): Promise<T> {
-  const started = Date.now();
-  for (let tries = 1; ; tries++) {
+  const tries = new Tries(SEND_TRIES, SEND_WITHIN_MS);
+  for (let again = false; ; again = true) {
+    const last = tries.begin();
     try {
       return await call();
     } catch (failure) {
-      if (!(failure instanceof LinkLost)) throw tries > 1 ? new RefusedAgain(failure) : failure;
-      if (tries >= SEND_TRIES || Date.now() - started >= SEND_WITHIN_MS) throw failure;
+      if (!(failure instanceof LinkLost)) throw again ? new RefusedAgain(failure) : failure;
+      if (last) throw failure;
     }
   }
 }

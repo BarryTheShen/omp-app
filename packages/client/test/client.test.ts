@@ -1517,6 +1517,18 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("a list that was loading as the laptop was closed is asked for again once awake", async () => {
+    const server = new FakeServer();
+    const { client, clock } = await openStallable(server);
+    server.holdNextHealth = true;
+    const loading = client.port(AppPort).health({});
+    await turns(10);
+    clock.now += 8 * 60 * 60_000;
+    client.reconnectNow("away");
+    expect(await loading).toEqual({ status: "ok" });
+    client.dispose();
+  });
+
   test("on a bad link a silent link whose spare is not welcomed is kept, and a frame on it closes the spare", async () => {
     const server = new FakeServer();
     server.capabilities = { "host.link-beat": { state: "available", via: "host" } };

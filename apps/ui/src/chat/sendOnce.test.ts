@@ -35,7 +35,28 @@ describe("a message sent on a bad link", () => {
     expect(tries).toBe(1);
   });
 
-  test("it gives up after its tries, or once its time is up", async () => {
+  test("a laptop closed for hours right after Send does not end it: it goes again once awake", async () => {
+    let now = 0;
+    const ids: (string | undefined)[] = [];
+    const answer = await sendOnce(
+      server(true),
+      async (sendId) => {
+        ids.push(sendId);
+        if (ids.length === 1) {
+          now += 8 * 60 * 60_000;
+          throw lost();
+        }
+        // The line drops once more as the network wakes.
+        if (ids.length === 2) throw lost();
+        return "taken";
+      },
+      () => now,
+    );
+    expect(answer).toBe("taken");
+    expect(new Set(ids).size).toBe(1);
+  });
+
+  test("it gives up after its tries, or a few tries after its time is up", async () => {
     let tries = 0;
     await expect(
       sendOnce(server(true), async () => {
@@ -57,7 +78,7 @@ describe("a message sent on a bad link", () => {
         () => now,
       ),
     ).rejects.toThrow("closed");
-    expect(tries).toBe(1);
+    expect(tries).toBeLessThan(10);
   });
 
   test("a server that does not take sends once gets one try, without an id", async () => {

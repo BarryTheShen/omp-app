@@ -42,6 +42,7 @@ import { z } from "zod";
 import { Pings } from "./pings";
 import { noteStep, recorded } from "./recorder";
 import { CallTimes } from "./times";
+import { Tries } from "./tries";
 
 const CLIENT_NAME = "@omp-app/client";
 const CLIENT_VERSION = "0.0.0";
@@ -2063,14 +2064,14 @@ class AppClientImpl implements AppClient {
    * was loading then shows as it comes; it is no failure of the list. For what may be asked twice (`askedAgain`).
    */
   private async untilAnswered(ask: () => Promise<unknown>, goneIsDone: boolean): Promise<unknown> {
-    const started = this.clock();
-    for (let tries = 1; ; tries += 1) {
+    const tries = new Tries(AGAIN_TRIES, AGAIN_WITHIN_MS, this.clock);
+    for (let again = false; ; again = true) {
+      const last = tries.begin();
       try {
         return await ask();
       } catch (failure) {
-        if (tries > 1 && goneIsDone && isNotFound(failure)) return null;
-        const over = tries >= AGAIN_TRIES || this.clock() - started >= AGAIN_WITHIN_MS;
-        if (!(failure instanceof LinkLost) || this.disposed || over) throw failure;
+        if (again && goneIsDone && isNotFound(failure)) return null;
+        if (!(failure instanceof LinkLost) || this.disposed || last) throw failure;
         await this.lossHeard();
       }
     }
