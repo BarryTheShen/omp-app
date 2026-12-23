@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expectInNotices } from "./notices";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /**
  * Workbench (threads, one per piece of work) in the new UI on real omp: the agent opens a thread and asks in it with
@@ -140,6 +141,54 @@ realTest.describe("Workbench", () => {
         .click();
       await page.screenshot({ path: join(screenshots, "workbench-answered-light.png") });
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "sending the answers that are ready leaves what is written for the other questions",
+    async ({ realApp }) => {
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(page, 'call_tool thread_open {"title":"Two questions","kind":"task","text":"-"}');
+      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      await expect(opened).toBeVisible({ timeout: 90_000 });
+      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      await send(
+        page,
+        `call_tool thread_ask ${JSON.stringify({
+          id,
+          questions: [
+            {
+              id: "order",
+              header: "Order",
+              question: "Before or after?",
+              options: [{ label: "Before" }, { label: "After" }],
+              recommended: 1,
+            },
+            { id: "change", header: "Change", question: "Anything to change?" },
+          ],
+        })}`,
+      );
+      await rail(page).getByRole("button", { name: "Workbench, 1 waiting for you" }).click();
+      const panel = workbench(page);
+      await panel.getByRole("button", { name: /^Two questions, Open/ }).click();
+      const thread = panel.getByRole("region", { name: "Thread: Two questions" });
+      const card = thread.getByRole("region", { name: /^Questions: / });
+      const written = card.getByRole("textbox", { name: "Your answer", exact: true });
+      // On a slow line the answer is on its way for seconds, in which the next one is written.
+      link.hold((call) => call.port === "A0.threads" && call.method === "sendAnswers");
+      await card.getByRole("button", { name: "Send 1 answer now" }).click();
+      await expect.poll(() => link.waiting).toBe(1);
+      await written.fill("Keep it small");
+      link.release();
+      await expect(thread.getByRole("region", { name: "Questions: Change" })).toBeVisible();
+      await expect(card.getByRole("button", { name: "Send answers" })).toBeEnabled();
+      await expect(written).toHaveValue("Keep it small");
+      await thread.getByRole("button", { name: "Threads" }).click();
+      await panel.getByRole("button", { name: /^Two questions, Open/ }).click();
+      await expect(written).toHaveValue("Keep it small");
     },
   );
 

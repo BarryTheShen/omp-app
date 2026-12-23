@@ -17,7 +17,9 @@ import { type NewThreadForm, withFormBack } from "./keptForms";
  * away meanwhile (another thread opened, the panel closed), when a plain `set` would lose it. With the pictures that come
  * back with it (their count), the markers of what was typed since move up behind them.
  *
- * The fourth is what each mention's label in the text stands for (`mentionLabels.ts`), kept with it.
+ * The fourth is what each mention's label in the text stands for (`mentionLabels.ts`), kept with it. The fifth changes
+ * the text from what the box holds by then, for what an answer from the server means for it: also when the box went away
+ * meanwhile.
  *
  * A box that gets another name while it is shown (`renameKept`: the thread it replies in has its id now) goes on under
  * that one with what it holds.
@@ -25,7 +27,13 @@ import { type NewThreadForm, withFormBack } from "./keptForms";
 export function useKeptText(
   client: AppClient,
   key: WorkDraftKey | null,
-): readonly [string, (text: string) => void, GiveBack, Map<string, string>] {
+): readonly [
+  string,
+  (text: string) => void,
+  GiveBack,
+  Map<string, string>,
+  (next: (held: string) => string) => void,
+] {
   const [held, setHeld] = useState<{ readonly key: WorkDraftKey | null; readonly text: string }>({
     key,
     text: "",
@@ -85,16 +93,19 @@ export function useKeptText(
     },
     [key],
   );
-  const giveBack = useCallback<GiveBack>(
-    (text, pictures = 0) => {
+  const change = useCallback(
+    (next: (held: string) => string) => {
       if (key === null) return;
-      if (draft.current !== null && box.current.key === homeOf(key))
-        set(inFront(text, pictures, box.current.text));
-      else void keepBack(client, homeOf(key), text, pictures);
+      if (draft.current !== null && box.current.key === homeOf(key)) set(next(box.current.text));
+      else void changeKept(client, homeOf(key), next);
     },
     [client, key, set],
   );
-  return [held.key === key ? held.text : "", set, giveBack, links] as const;
+  const giveBack = useCallback<GiveBack>(
+    (text, pictures = 0) => change((held) => inFront(text, pictures, held)),
+    [change],
+  );
+  return [held.key === key ? held.text : "", set, giveBack, links, change] as const;
 }
 
 /** Takes a failed send's text back, with how many pictures come back with it. */
@@ -197,24 +208,38 @@ export function useKeptPictures<T>(
 
 /**
  * A value kept as JSON in a Workbench box's text (a question card's answers, the New thread form): `parse` turns the
- * kept text back into one, or null when it cannot, and `fallback` is the value then and before anything was kept.
+ * kept text back into one, or null when it cannot, and `fallback` is the value then and before anything was kept. The
+ * fourth value changes it from what is kept by then (null: nothing is any more), also when the box went away meanwhile.
  */
 export function useKeptValue<T>(
   client: AppClient,
   key: WorkDraftKey | null,
   fallback: T,
   parse: (value: unknown) => T | null,
-): readonly [T, (value: T) => void, () => void] {
-  const [text, setText] = useKeptText(client, key);
-  let value = fallback;
-  if (text !== "") {
+): readonly [T, (value: T) => void, () => void, (next: (now: T) => T | null) => void] {
+  const [text, setText, , , changeText] = useKeptText(client, key);
+  const read = (kept: string): T => {
+    if (kept === "") return fallback;
     try {
-      value = parse(JSON.parse(text)) ?? fallback;
+      return parse(JSON.parse(kept)) ?? fallback;
     } catch {
       // A kept text it cannot read: the fallback, until the box changes.
+      return fallback;
     }
-  }
+  };
+  const readNow = useRef(read);
+  readNow.current = read;
   const set = useCallback((next: T) => setText(JSON.stringify(next)), [setText]);
   const clear = useCallback(() => setText(""), [setText]);
-  return [value, set, clear] as const;
+  const change = useCallback(
+    (next: (now: T) => T | null) =>
+      changeText((kept) => {
+        const now = readNow.current(kept);
+        const changed = next(now);
+        if (changed === now) return kept;
+        return changed === null ? "" : JSON.stringify(changed);
+      }),
+    [changeText],
+  );
+  return [read(text), set, clear, change] as const;
 }

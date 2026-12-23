@@ -91,6 +91,7 @@ import {
   keptForm,
   type NewThreadForm,
   NO_DRAFTS,
+  withoutAnswers,
 } from "./keptForms";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
@@ -1719,7 +1720,7 @@ export function AskCard({
   const sent = ask?.sent ?? new Set<string>();
   // What you changed in this card, kept until sent (leaving the thread or reloading finds it), over where each answer
   // starts: its answer waiting on the server, else the recommended choice.
-  const [kept, keep, forget] = useKeptValue<KeptDrafts>(
+  const [kept, keep, , changeKeptDrafts] = useKeptValue<KeptDrafts>(
     client,
     `answers:${thread}:${entry.id}`,
     NO_DRAFTS,
@@ -1845,7 +1846,8 @@ export function AskCard({
       }
       // Every question answered: the server sent them together. Some left: the ready ones go now.
       if (!all) await port.sendAnswers({ id: thread, ask: entry.id });
-      forget();
+      const gone = ready.map((record) => record.questionId);
+      changeKeptDrafts((now) => withoutAnswers(now, gone));
     })()
       .catch((failure: unknown) => setProblem(failureText(failure)))
       .finally(() => setBusy(false));

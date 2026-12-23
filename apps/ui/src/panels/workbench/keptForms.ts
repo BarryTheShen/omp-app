@@ -35,6 +35,12 @@ export function keptDrafts(value: unknown): KeptDrafts | null {
   return drafts;
 }
 
+/** What is kept once the answers of `sent` are with the server: the other questions' stay; null when none is left. */
+export function withoutAnswers(kept: KeptDrafts, sent: readonly string[]): KeptDrafts | null {
+  const left = Object.entries(kept).filter(([question]) => !sent.includes(question));
+  return left.length === 0 ? null : Object.fromEntries(left);
+}
+
 /** The New thread form, as it is kept until the thread opens. */
 export interface NewThreadForm {
   readonly title: string;
