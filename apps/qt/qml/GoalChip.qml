@@ -13,6 +13,7 @@ ToolButton {
     visible: InChat.showGoal(goal)
     Accessible.name: visible ? "Goal: " + goal.objective + " (" + (InChat.GOAL_SAID[goal.status] || "") + ")" : "Goal"
     ToolTip.visible: hovered
+    ToolTip.delay: Theme.tipDelay
     ToolTip.text: goal ? InChat.GOAL_SAID[goal.status] || "" : ""
     contentItem: RowLayout {
         spacing: 5
@@ -35,7 +36,7 @@ ToolButton {
         y: Math.max(8, chip.mapToItem(detail.parent, 0, 0).y - height - 6)
         width: Math.min(320, detail.parent ? detail.parent.width - 16 : 320)
         padding: 14
-        background: Rectangle { radius: Theme.radius(10); color: Theme.pop; border.color: Theme.l2 }
+        background: PopSurface { radius: Theme.radius(10) }
         contentItem: ColumnLayout {
             spacing: 10
             Label { Layout.fillWidth: true; text: chip.goal ? chip.goal.objective : ""; color: Theme.t1; font.pixelSize: Theme.px(14); wrapMode: Text.Wrap }

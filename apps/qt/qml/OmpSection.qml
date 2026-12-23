@@ -293,7 +293,7 @@ ColumnLayout {
             face.forceActiveFocus()
         }
         padding: 12
-        background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.l3 }
+        background: PopSurface { radius: Theme.radius(8) }
         contentItem: ColumnLayout {
             spacing: 6
             Item {

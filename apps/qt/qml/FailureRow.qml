@@ -59,13 +59,12 @@ Rectangle {
             clip: true
             Layout.maximumHeight: strip.lengthy && !strip.whole ? 4 * (font.pixelSize * 1.45) : -1
         }
-        Label {
+        AppButton {
             visible: strip.lengthy
+            variant: "link"
+            size: "xs"
             text: strip.whole ? "Show less" : "Show all of it"
-            color: Theme.accent
-            font.pixelSize: Theme.px(12)
-            TapHandler { onTapped: strip.whole = !strip.whole }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            onClicked: strip.whole = !strip.whole
         }
         RowLayout {
             visible: strip.continuing

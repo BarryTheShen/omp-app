@@ -64,6 +64,7 @@ RowLayout {
                     implicitHeight: 18
                     Accessible.name: "Close workspace"
                     ToolTip.visible: hovered
+                    ToolTip.delay: Theme.tipDelay
                     ToolTip.text: "Close the workspace " + tabItem.label
                     onClicked: strip.appSession.closeWorkspace(tabItem.modelData.id)
                     contentItem: Item {
@@ -81,6 +82,7 @@ RowLayout {
         implicitHeight: 24
         Accessible.name: "New workspace"
         ToolTip.visible: hovered
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: "New workspace"
         onClicked: strip.appSession.newWorkspace()
         contentItem: Item {

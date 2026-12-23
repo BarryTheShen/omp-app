@@ -9,6 +9,7 @@ ToolButton {
     implicitHeight: 20
     Accessible.name: label
     ToolTip.visible: hovered
+    ToolTip.delay: Theme.tipDelay
     ToolTip.text: label
     contentItem: Item {
         Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: remove.hovered ? Theme.t1 : Theme.t3 }

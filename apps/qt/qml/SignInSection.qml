@@ -266,10 +266,11 @@ ColumnLayout {
             parent: Overlay.overlay
             anchors.centerIn: parent
             modal: true
+            Overlay.modal: Scrim {}
             width: 380
             padding: 16
             title: row.leaving !== null ? "Sign out " + row.leaving.label + "?" : ""
-            background: Rectangle { radius: Theme.radius(10); color: Theme.card; border.color: Theme.l3 }
+            background: PopSurface { radius: Theme.radius(10) }
             header: Label {
                 padding: 16
                 bottomPadding: 0

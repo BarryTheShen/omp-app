@@ -55,7 +55,7 @@ Rectangle {
         id: words
         x: 28
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, 560 - 44)
+        width: Math.min(Math.ceil(implicitWidth), 560 - 44)
         text: toast.shown ? toast.shown.text : ""
         wrapMode: Text.Wrap
         maximumLineCount: 2

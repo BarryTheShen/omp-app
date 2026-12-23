@@ -30,6 +30,7 @@ Rectangle {
                 Accessible.name: modelData.label
                 Accessible.checked: chosen
                 ToolTip.visible: hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: modelData.label
                 onClicked: session.changeLook(JSON.stringify(Object.assign({}, Look.readLook(session.look), { themeMode: modelData.mode })))
                 contentItem: Item {

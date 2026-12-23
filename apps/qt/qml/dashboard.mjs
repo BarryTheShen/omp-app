@@ -97,20 +97,40 @@ export function dayWords(day, today = new Date()) {
 }
 
 /** Whether a to-do not done yet was due before today (its due words turn the bad colour, as the web's). */
-export function todoOverdue(item, today = new Date()) {
+function todoOverdue(item, today = new Date()) {
   if (item.due === null || item.state === "done" || item.state === "dropped") return false;
   const [year, month, date] = item.due.split("-").map(Number);
   return new Date(year, month - 1, date).getTime() < startOf(today).getTime();
 }
 
-/** The small words under a to-do's title, as the web's row: Doing, Dropped, its due day, Notes. */
-export function todoNote(item, today = new Date()) {
-  const words = [];
-  if (item.state === "doing") words.push("Doing");
-  if (item.state === "dropped") words.push("Dropped");
-  if (item.due !== null) words.push(`Due ${dayWords(item.due, today)}`);
-  if (item.notes !== "") words.push("Notes");
-  return words.join(" · ");
+/** The small words under a to-do's title, as the web's row, each with its ink: Doing, Dropped, its due day, Notes, who added it. */
+export function todoParts(item, today = new Date()) {
+  const parts = [];
+  if (item.state === "doing") parts.push({ words: "Doing", ink: "accent" });
+  if (item.state === "dropped") parts.push({ words: "Dropped", ink: "" });
+  if (item.due !== null)
+    parts.push({ words: `Due ${dayWords(item.due, today)}`, ink: todoOverdue(item, today) ? "bad" : "" });
+  if (item.notes !== "") parts.push({ words: "Notes", ink: "" });
+  if (item.createdBy && item.createdBy.kind === "chat")
+    parts.push({ words: `Added by ${item.createdBy.title || "a chat"}`, ink: "" });
+  return parts;
+}
+
+/** A due day as the editor takes it: none, or YYYY-MM-DD. */
+export const dueOk = (due) => due.trim() === "" || /^\d{4}-\d{2}-\d{2}$/.test(due.trim());
+
+/** The items shown, list by list in the board's order, as the web's list has them; a list with none to show is left out. */
+export function todosByList(items, lists) {
+  return lists
+    .map((name) => ({ name, items: items.filter((item) => item.list === name) }))
+    .filter((list) => list.items.length > 0);
+}
+
+/** Where `item` goes one step up or down among the items its list shows: before that one's id, or null for last. */
+export function todoBefore(inList, item, step) {
+  const at = inList.findIndex((one) => one.id === item.id);
+  if (inList[at + step] === undefined) return undefined;
+  return step === -1 ? inList[at - 1].id : (inList[at + 2] || { id: null }).id;
 }
 
 export function listMarkdown(items, lists) {

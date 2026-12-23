@@ -28,7 +28,7 @@ ColumnLayout {
         objectName: "folder"
         id: trigger
         Layout.fillWidth: true
-        Layout.maximumWidth: implicitWidth
+        Layout.maximumWidth: Math.ceil(implicitWidth)
         enabled: session.folder !== ""
         implicitHeight: 32
         leftPadding: 8
@@ -46,7 +46,7 @@ ColumnLayout {
             Icon { shape: "folder"; color: parent.ink }
             Label {
                 Layout.fillWidth: true
-                Layout.maximumWidth: implicitWidth
+                Layout.maximumWidth: Math.ceil(implicitWidth)
                 text: trigger.text
                 textFormat: Text.PlainText
                 color: parent.ink

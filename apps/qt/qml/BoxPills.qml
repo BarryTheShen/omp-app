@@ -1,0 +1,63 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "details.mjs" as D
+
+// Over the message box, as on the web: how many of omp's todos are done and the one it works on (it opens the whole list),
+// and the chat's subagents (it opens their panel). Nothing while the chat has neither.
+RowLayout {
+    id: pills
+    /** `session.chatDetails`, parsed: `{todos, goal, agents}`. */
+    property var details: null
+    signal agentsWanted()
+    readonly property var todos: details !== null && details.todos ? details.todos : []
+    readonly property var agents: details !== null && details.agents ? details.agents : []
+    readonly property var tasks: D.tasksOf(todos)
+    readonly property int done: tasks.filter(D.finished).length
+    readonly property var now: D.currentTask(todos)
+    visible: tasks.length > 0 || agents.length > 0
+    spacing: 6
+
+    BoxPill {
+        id: todoPill
+        objectName: "todo-pill"
+        visible: pills.tasks.length > 0
+        shape: "list-checks"
+        lead: pills.done + "/" + pills.tasks.length
+        text: pills.now === null ? "" : pills.now.content
+        Accessible.name: "Todos: " + pills.done + " of " + pills.tasks.length + " done" + (pills.now === null ? "" : ", now: " + pills.now.content)
+        onClicked: todoPopup.visible ? todoPopup.close() : todoPopup.open()
+        Popup {
+            id: todoPopup
+            objectName: "todo-list"
+            y: -height - 4
+            // Inside the window, above the pill.
+            margins: 8
+            width: 384
+            height: Math.min(384, list.implicitHeight + 24)
+            padding: 12
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+            background: PopSurface { radius: Theme.radius(8) }
+            contentItem: Flickable {
+                clip: true
+                contentWidth: width
+                contentHeight: list.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: AppScrollBar {}
+                TodoList { id: list; width: parent.width; phases: pills.todos }
+            }
+        }
+    }
+    BoxPill {
+        objectName: "agents-pill"
+        visible: pills.agents.length > 0
+        shape: "bot"
+        running: pills.agents.some(D.agentRunning)
+        text: D.agentsLine(pills.agents)
+        ToolTip.visible: hovered
+        ToolTip.delay: Theme.tipDelay
+        ToolTip.text: "Agents  Alt+A"
+        onClicked: pills.agentsWanted()
+    }
+    Item { Layout.fillWidth: true }
+}

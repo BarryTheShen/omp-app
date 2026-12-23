@@ -64,6 +64,7 @@ Rectangle {
                 size: 14
                 color: row.lit === "waits" ? Theme.warn : row.lit === "news" ? Theme.accentInk : Theme.t3
                 ToolTip.visible: markHover.hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: T.kindLabel(row.thread.kind) + (row.lit === "waits" ? ", waiting on you" : row.lit === "news" ? ", new since you read it" : "")
                 HoverHandler { id: markHover }
             }
@@ -105,8 +106,9 @@ Rectangle {
                 opacity: row.showActions ? 0 : 1
                 text: row.thread.sending === true ? T.SENDING : T.sinceText(row.thread.updatedAt, row.bench.now)
                 color: Theme.t3
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
                 ToolTip.visible: timeHover.hovered && !row.showActions
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: T.whenText(row.thread.updatedAt)
                 HoverHandler { id: timeHover }
             }
@@ -120,7 +122,7 @@ Rectangle {
                 visible: row.waiting
                 text: row.questions + " for you"
                 color: Theme.warn
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
                 font.weight: Font.Medium
                 leftPadding: 6
                 rightPadding: 6
@@ -130,7 +132,7 @@ Rectangle {
                 visible: row.thread.progress !== null
                 text: row.thread.progress ? row.thread.progress.done + "/" + row.thread.progress.total : ""
                 color: Theme.t3
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -141,7 +143,7 @@ Rectangle {
                 Rectangle {
                     height: parent.height
                     radius: 2
-                    color: Theme.accent
+                    color: Theme.accentFill
                     width: row.thread.progress ? parent.width * row.thread.progress.done / row.thread.progress.total : 0
                 }
             }
@@ -151,7 +153,7 @@ Rectangle {
             visible: row.subs !== null && row.subs.total > 0
             text: row.subs ? row.subs.closed + "/" + row.subs.total + " sub-thread" + (row.subs.total === 1 ? "" : "s") + " closed" : ""
             color: Theme.t3
-            font.pixelSize: Theme.px(11)
+            font.pixelSize: Theme.px(12)
         }
         Label {
             Layout.fillWidth: true
@@ -159,7 +161,7 @@ Rectangle {
             visible: row.partOf !== "" && !row.under
             text: "Part of " + row.partOf
             color: Theme.t3
-            font.pixelSize: Theme.px(11)
+            font.pixelSize: Theme.px(12)
             elide: Text.ElideRight
         }
         Label {
@@ -168,7 +170,7 @@ Rectangle {
             visible: row.thread.last !== null
             text: row.thread.last ? row.thread.last.text.replace(/\s+/g, " ") : ""
             color: Theme.t3
-            font.pixelSize: Theme.px(11)
+            font.pixelSize: Theme.px(12)
             elide: Text.ElideRight
         }
     }
@@ -236,9 +238,10 @@ Rectangle {
         implicitHeight: 22
         leftPadding: 5
         rightPadding: 5
-        font.pixelSize: Theme.px(11)
+        font.pixelSize: Theme.px(12)
         Accessible.name: tip
         ToolTip.visible: hovered
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: tip
         contentItem: Item {
             implicitWidth: action.shape !== "" ? glyph.implicitWidth : words.implicitWidth
@@ -250,7 +253,7 @@ Rectangle {
                 visible: action.shape === ""
                 text: action.text
                 color: action.hovered ? Theme.t1 : Theme.t3
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
             }
         }
         background: Rectangle { radius: Theme.radius(4); color: parent.hovered ? Theme.l2 : Theme.panel }

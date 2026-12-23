@@ -6,6 +6,7 @@
 import * as M from "./vendor/marked.mjs";
 import * as V from "./vendor/visuals.mjs";
 import { headingSlug } from "./links.mjs";
+import { PROPOSAL_LANGUAGE } from "./proposal.mjs";
 
 /** A Hide Secrets placeholder (`secretPlaceholders.ts`): `$$NAME_CODE:L$$`, or the code alone. */
 const PLACEHOLDER = /^\$\$(?:([A-Z0-9]+)_)?([A-Z0-9]{8,})(?::[ULCM])?\$\$/;
@@ -256,7 +257,7 @@ export function inlineHtml(tokens, style, inLink) {
 }
 
 /** The web's margins around each kind of block, in pixels (`transcript.css`), above and under. */
-const MARGINS = { p: [6, 6], h: [14, 6], list: [6, 6], code: [10, 10], quote: [8, 8], table: [8, 8], hr: [12, 12], math: [4, 4],
+const MARGINS = { p: [6, 6], h: [14, 6], list: [6, 6], code: [10, 10], proposal: [10, 2], quote: [8, 8], table: [8, 8], hr: [12, 12], math: [4, 4],
                   figure: [10, 10], card: [10, 10], widget: [10, 10], chart: [6, 12] };
 
 /** The figures of the text being read (`V.findVisualFences`), in order, and how many its code blocks have taken. */
@@ -340,12 +341,17 @@ function blocksOf(tokens, style, inItem) {
                 out.push(figureBlock(language, token.text.replace(/\n$/, ""), style));
                 break;
             }
-            out.push({ kind: "code", code: token.text.replace(/\n$/, ""), language: language });
+            out.push({ kind: language === PROPOSAL_LANGUAGE ? "proposal" : "code", code: token.text.replace(/\n$/, ""), language: language });
             break;
         }
-        case "blockquote":
-            out.push({ kind: "quote", blocks: blocksOf(token.tokens, style, false) });
+        case "blockquote": {
+            const blocks = blocksOf(token.tokens, style, false);
+            // Its own 2 px of padding keep its first and last block's margins inside it (CSS's margins do not pass padding).
+            const over = blocks.length === 0 ? 0 : MARGINS[blocks[0].kind][0];
+            const under = blocks.length === 0 ? 0 : MARGINS[blocks[blocks.length - 1].kind][1];
+            out.push({ kind: "quote", blocks: blocks, over: over, under: under });
             break;
+        }
         case "list":
             out.push({
                 kind: "list",

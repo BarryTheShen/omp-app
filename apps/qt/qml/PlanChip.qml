@@ -23,6 +23,7 @@ ToolButton {
     Accessible.name: "Plan"
     Accessible.checked: true
     ToolTip.visible: hovered
+    ToolTip.delay: Theme.tipDelay
     ToolTip.text: "Plan mode is on: omp plans and changes nothing until you approve.  Alt+Shift+P"
     contentItem: Row {
         spacing: 6

@@ -19,6 +19,6 @@ TextArea {
         radius: Theme.radius(8)
         color: Theme.alpha(Theme.l3, 0.3)
         border.width: area.activeFocus ? 2 : 1
-        border.color: area.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.l3
+        border.color: area.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.over(color, Theme.l3)
     }
 }

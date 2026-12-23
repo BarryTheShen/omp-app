@@ -6,7 +6,8 @@ import "tours.mjs" as Tours
 // The card at the foot of the chat list for what came since the person last looked, as the web's
 // (`apps/ui/src/tour/WhatsNew.tsx`): on a first visit the guided tours, after an update the tours it brought, by name.
 // "Take the tour" (or "tours") shows them one after another; "Later" leaves them in the What's new list; either way the
-// card does not come back for them. "All updates" opens the list. Offered tours are kept on this computer
+// card does not come back for them. "All updates" opens the list, and on a first visit "Set up omp-app" the few
+// questions that fit the app to how the person works. Offered tours are kept on this computer
 // (`tours.json`, as the What's new list keeps them).
 Rectangle {
     id: card
@@ -14,6 +15,8 @@ Rectangle {
     required property var tourOverlay
     /** Opens the What's new list. */
     signal allUpdates()
+    /** Opens the setup. */
+    signal setUp()
 
     /** How many new tours the card names before "and n more" (the web's `NAMED`). */
     readonly property int named: 3
@@ -57,7 +60,8 @@ Rectangle {
 
     objectName: "whats-new-card"
     visible: pending.length > 0
-    implicitHeight: visible ? body.implicitHeight + 24 : 0
+    // 12 px inside its line, as CSS counts a box's padding.
+    implicitHeight: visible ? body.implicitHeight + 26 : 0
     radius: Theme.radius(12)
     color: Theme.panel
     border.color: Theme.l2
@@ -67,14 +71,14 @@ Rectangle {
     ColumnLayout {
         id: body
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 13
         spacing: 4
         Label {
             Layout.fillWidth: true
             text: card.firstVisit ? "New: guided tours"
                 : card.updates.length > 1 ? "New in " + card.updates.length + " updates" : "New in this update"
             color: Theme.t1
-            font.pixelSize: Theme.px(14)
+            font.pixelSize: Theme.body
             font.weight: Font.Medium
             elide: Text.ElideRight
         }
@@ -103,16 +107,29 @@ Rectangle {
             color: Theme.t3
             font.pixelSize: Theme.px(12)
         }
-        Label {
+        AppButton {
             objectName: "whats-new-all"
+            Layout.topMargin: 4
+            // As tall as its words (the web's `h-auto`).
+            Layout.preferredHeight: Theme.px(16)
+            variant: "link"
+            size: "xs"
+            words: Theme.t3
             text: "All updates"
-            color: allHover.hovered ? Theme.t1 : Theme.t3
-            font.pixelSize: Theme.px(12)
-            font.underline: allHover.hovered
-            Accessible.role: Accessible.Link
-            Accessible.name: text
-            HoverHandler { id: allHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: card.allUpdates() }
+            onClicked: card.allUpdates()
+        }
+        AppButton {
+            objectName: "whats-new-set-up"
+            visible: card.firstVisit
+            Layout.topMargin: 4
+            Layout.fillWidth: true
+            variant: "secondary"
+            size: "sm"
+            text: "Set up omp-app"
+            onClicked: {
+                card.dismiss()
+                card.setUp()
+            }
         }
         RowLayout {
             Layout.topMargin: 4

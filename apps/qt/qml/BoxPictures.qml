@@ -89,6 +89,7 @@ Flow {
             color: Theme.raise
             border.color: Theme.l2
             ToolTip.visible: chipHover.hovered
+            ToolTip.delay: Theme.tipDelay
             ToolTip.text: modelData.name
             HoverHandler { id: chipHover }
             RowLayout {

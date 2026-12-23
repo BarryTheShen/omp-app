@@ -64,6 +64,7 @@ Rectangle {
             enabled: !card.busy
             onClicked: card.answered({ cancelled: true })
             ToolTip.visible: hovered
+            ToolTip.delay: Theme.tipDelay
             ToolTip.text: "Skip without answering  Esc"
         }
         CardButton {
@@ -71,6 +72,7 @@ Rectangle {
             variant: "secondary"
             onClicked: card.hiddenFor = ""
             ToolTip.visible: hovered
+            ToolTip.delay: Theme.tipDelay
             ToolTip.text: "Show the questions  Alt+H"
         }
     }
@@ -194,12 +196,12 @@ Rectangle {
                     }
                 }
             }
-            Label {
+            AppButton {
                 visible: card.request.hasMore === true
+                variant: "link"
+                size: "xs"
                 text: approval.full ? "Show less" : "Show everything omp sent"
-                color: Theme.accent
-                font.pixelSize: Theme.px(12)
-                TapHandler { onTapped: approval.full = !approval.full }
+                onClicked: approval.full = !approval.full
             }
             Flow {
                 Layout.fillWidth: true
@@ -593,6 +595,7 @@ Rectangle {
                         variant: "ghost"
                         onClicked: card.toggleHidden()
                         ToolTip.visible: hovered
+                        ToolTip.delay: Theme.tipDelay
                         ToolTip.text: "Hide until you are ready to answer  Alt+H"
                     }
                     Label {
@@ -663,7 +666,7 @@ Rectangle {
                         text: card.spans(modelData.title)
                         color: Theme.t1
                         font.pixelSize: Theme.body
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         wrapMode: Text.Wrap
                     }
                     Repeater {
@@ -698,6 +701,7 @@ Rectangle {
                     variant: "ghost"
                     onClicked: card.toggleHidden()
                     ToolTip.visible: hovered
+                    ToolTip.delay: Theme.tipDelay
                     ToolTip.text: "Hide until you are ready to answer  Alt+H"
                 }
                 Label {
@@ -713,6 +717,7 @@ Rectangle {
                     enabled: !card.busy
                     onClicked: card.answered({ cancelled: true })
                     ToolTip.visible: hovered
+                    ToolTip.delay: Theme.tipDelay
                     ToolTip.text: "Leave the questions unanswered  Esc"
                 }
                 CardButton { text: "Submit"; variant: "primary"; enabled: !card.busy && form.ready; onClicked: card.answered(form.answer()) }
@@ -728,9 +733,9 @@ Rectangle {
                     text: block.kind === "list"
                           ? block.items.map((item, index) => (block.ordered ? (index + 1) + ". " : "• ") + card.spans(item)).join("<br>")
                           : card.spans(block.spans)
-                    color: Theme.t1
-                    font.pixelSize: block.heading ? Theme.body + 2 : 13
-                    font.weight: block.heading ? Font.DemiBold : Font.Normal
+                    color: block.heading ? Theme.t1 : Theme.t2
+                    font.pixelSize: Theme.body
+                    font.weight: block.heading ? Font.Medium : Font.Normal
                     wrapMode: Text.Wrap
                 }
             }
@@ -784,7 +789,7 @@ Rectangle {
                             text: card.spans(modelData.cell)
                             color: modelData.header ? Theme.t1 : Theme.t2
                             font.pixelSize: Theme.px(13)
-                            font.weight: modelData.header ? Font.DemiBold : Font.Normal
+                            font.weight: modelData.header ? Font.Medium : Font.Normal
                         }
                     }
                 }

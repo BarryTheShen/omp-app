@@ -22,8 +22,8 @@ Popup {
     anchors.centerIn: Overlay.overlay
     width: Math.min(wide, (parent ? parent.width : 400) - 32)
     padding: 0
-    background: Rectangle { radius: Theme.radius(12); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
-    Overlay.modal: Rectangle { color: "#80000000" }
+    background: PopSurface {}
+    Overlay.modal: Scrim {}
     contentItem: Item {
         implicitHeight: column.implicitHeight
         Accessible.role: Accessible.Dialog
@@ -41,16 +41,7 @@ Popup {
                     Layout.fillWidth: true
                     Layout.rightMargin: dialog.closeButton ? 24 : 0
                     spacing: 8
-                    Label {
-                        visible: dialog.title !== ""
-                        Layout.fillWidth: true
-                        text: dialog.title
-                        color: Theme.t1
-                        font.pixelSize: Math.round(16 * Theme.rem)
-                        font.weight: Font.Medium
-                        wrapMode: Text.Wrap
-                        Accessible.role: Accessible.Heading
-                    }
+                    DialogTitle { visible: dialog.title !== ""; Layout.fillWidth: true; text: dialog.title }
                     Label {
                         visible: dialog.description !== ""
                         Layout.fillWidth: true

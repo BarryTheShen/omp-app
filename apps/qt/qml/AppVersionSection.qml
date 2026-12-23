@@ -75,7 +75,7 @@ ColumnLayout {
     }
     // A newer release for the server.
     RowLayout {
-        visible: section.updates !== null
+        visible: section.updates !== null && section.phase.kind === "offer"
         Layout.fillWidth: true
         Layout.topMargin: 8
         spacing: 16
@@ -152,7 +152,7 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             text: section.last ? "Updated from omp-app " + section.last.from + " on " + section.dayOf(section.last.at) + "." : ""
-            color: Theme.t2
+            color: Theme.t3
             font.pixelSize: Theme.small
             wrapMode: Text.Wrap
         }
@@ -181,7 +181,7 @@ ColumnLayout {
             y: 12
             width: parent.width - 24
             spacing: 8
-            Label { text: "Install omp-app " + section.confirming + " on the server now?"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium }
+            Label { text: "Install omp-app " + section.confirming + " on the server now?"; color: Theme.t1; font.pixelSize: Theme.body }
             Label {
                 Layout.fillWidth: true
                 text: "The server restarts with it: every chat reconnects, and opening a chat is slow for about a minute."
@@ -251,10 +251,12 @@ ColumnLayout {
         font.pixelSize: Theme.small
     }
     AppButton {
-        Layout.topMargin: 0
+        // Its words in line with the section's.
+        Layout.leftMargin: -8
         visible: section.updates !== null
         size: "sm"
         variant: "ghost"
+        words: Theme.t3
         enabled: !section.looking
         text: section.looking ? "Looking…" : "Look for a newer release"
         onClicked: section.read(true)

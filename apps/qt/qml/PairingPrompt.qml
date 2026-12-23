@@ -71,19 +71,14 @@ Popup {
             putAway = next
         }
     }
-    Overlay.modal: Rectangle { color: "#99000000" }
-    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+    Overlay.modal: Scrim {}
+    background: PopSurface {}
 
     contentItem: ColumnLayout {
         Accessible.role: Accessible.Dialog
         Accessible.name: "A device wants to pair"
         spacing: 12
-        Label {
-            text: "A device wants to pair"
-            color: Theme.t1
-            font.pixelSize: Theme.px(18)
-            font.weight: Font.DemiBold
-        }
+        DialogTitle { Layout.fillWidth: true; text: "A device wants to pair" }
         Label {
             Layout.fillWidth: true
             textFormat: Text.StyledText

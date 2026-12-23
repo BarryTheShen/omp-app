@@ -65,6 +65,8 @@ Item {
                 RowLayout {
                     spacing: 6
                     Label {
+                        Layout.preferredHeight: Theme.px(18)
+                        verticalAlignment: Text.AlignVCenter
                         text: row.def.label
                         color: Theme.t1
                         font.pixelSize: Theme.body
@@ -80,6 +82,7 @@ Item {
                         Accessible.name: "Changed from default: " + S.valueText(row.def, row.def.default)
                         HoverHandler { id: dotHover }
                         ToolTip.visible: dotHover.hovered
+                        ToolTip.delay: Theme.tipDelay
                         ToolTip.text: Accessible.name
                     }
                 }
@@ -146,6 +149,8 @@ Item {
         }
         Loader {
             Layout.fillWidth: true
+            // Hidden, it takes no room: an empty one still had the column's 8 px over it.
+            visible: row.wide
             active: row.wide
             sourceComponent: controlFor(row.control)
         }

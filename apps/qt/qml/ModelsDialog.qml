@@ -198,8 +198,8 @@ Popup {
     height: Math.min(680, Overlay.overlay.height - 32)
     padding: 0
     closePolicy: Popup.CloseOnPressOutside
-    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-    Overlay.modal: Rectangle { color: "#80000000" }
+    background: PopSurface {}
+    Overlay.modal: Scrim {}
     onOpened: rolesList.forceActiveFocus()
 
     // omp's Esc ladder: an open name field closes first, then a search is cleared, then the dialog closes (Alt+M,
@@ -223,7 +223,7 @@ Popup {
             Layout.fillWidth: true
             Layout.margins: 14
             spacing: 12
-            Label { text: "Models"; color: Theme.t1; font.pixelSize: Theme.px(14); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+            Label { text: "Models"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
             Label {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
@@ -620,6 +620,7 @@ Popup {
                         enabled: !hubDialog.pending
                         text: "Clear role"
                         ToolTip.visible: hovered
+                        ToolTip.delay: Theme.tipDelay
                         ToolTip.text: "Back to omp's auto-selection (X)"
                         onClicked: hubDialog.clear()
                     }
@@ -675,6 +676,7 @@ Popup {
                                 enabled: !hubDialog.pending
                                 text: "Compaction limit…"
                                 ToolTip.visible: hovered
+                                ToolTip.delay: Theme.tipDelay
                                 ToolTip.text: "When this model's chats compact (K)"
                                 onClicked: hubDialog.openCompaction()
                             }
@@ -795,6 +797,7 @@ Popup {
                                     elide: Text.ElideRight
                                     HoverHandler { id: selectorHover }
                                     ToolTip.visible: selectorHover.hovered && fallbackRow.title !== fallbackRow.modelData
+                                    ToolTip.delay: Theme.tipDelay
                                     ToolTip.text: fallbackRow.modelData
                                 }
                                 SettingRow.Plain {
@@ -957,6 +960,7 @@ Popup {
                 outlined: true
                 text: "Close"
                 ToolTip.visible: hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: "Close (Esc)"
                 onClicked: hubDialog.close()
             }

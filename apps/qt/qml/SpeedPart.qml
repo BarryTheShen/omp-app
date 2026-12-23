@@ -264,7 +264,7 @@ ColumnLayout {
                     }
                 }
                 HoverHandler { cursorShape: bar.modelData.used ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                ToolTip {
+                AppTip {
                     visible: bar.hovered && !bar.on
                     delay: 400
                     text: bar.modelData.words
@@ -305,7 +305,7 @@ ColumnLayout {
                     color: Theme.t3
                     font.pixelSize: Theme.small
                     HoverHandler { id: over }
-                    ToolTip { visible: over.hovered; delay: 400; text: whose.modelData.words }
+                    AppTip { visible: over.hovered; delay: 400; text: whose.modelData.words }
                 }
             }
         }

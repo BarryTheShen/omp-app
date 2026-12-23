@@ -20,8 +20,8 @@ Popup {
     anchors.centerIn: Overlay.overlay
     width: Math.min(384, (parent ? parent.width : 400) - 32)
     padding: 0
-    background: Rectangle { radius: Theme.radius(12); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
-    Overlay.modal: Rectangle { color: "#80000000" }
+    background: PopSurface {}
+    Overlay.modal: Scrim {}
     contentItem: ColumnLayout {
         spacing: 0
         Accessible.role: Accessible.AlertMessage

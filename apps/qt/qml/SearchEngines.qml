@@ -209,6 +209,7 @@ ColumnLayout {
                                 elide: Text.ElideRight
                                 HoverHandler { id: orderHover }
                                 ToolTip.visible: orderHover.hovered && orderRow.title !== orderRow.modelData
+                                ToolTip.delay: Theme.tipDelay
                                 ToolTip.text: orderRow.modelData
                             }
                             Label {

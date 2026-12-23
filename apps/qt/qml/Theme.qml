@@ -5,6 +5,7 @@ import QtQuick
 // `tools/themes.ts` writes): the same colours as the web app for each of its themes. `themeId` is the look every device
 // shares (AppLookStore); Tern Dark until it is read.
 QtObject {
+    id: root
     property string themeId: "tern-dark"
     /** A theme the pointer is on in Settings' gallery: the app shows in it until the pointer leaves ("point at one to
      *  see the app in it"). */
@@ -73,46 +74,46 @@ QtObject {
     })
     readonly property var style: styles[styleId] || styles.tern
 
-    // The web app's faces, bundled as the web bundles them (`main.tsx`'s fontsource imports, `qml/fonts`): Tern's Geist
-    // and Geist Mono (`themes.css`), and each style's own (`looks.css`): Inter for the UI of Paper, Console, Blocks and
-    // Glass, Source Serif 4 for Paper's prose, JetBrains Mono for Paper's and Blocks' code; Roomy's UI is the system's.
-    // Each face's latin and latin-ext files, upright and italic, load under one family.
-    readonly property list<FontLoader> faces: [
-        FontLoader { source: "fonts/geist-latin-wght-normal.woff2" },
-        FontLoader { source: "fonts/geist-latin-ext-wght-normal.woff2" },
-        FontLoader { source: "fonts/geist-latin-wght-italic.woff2" },
-        FontLoader { source: "fonts/geist-latin-ext-wght-italic.woff2" },
-        FontLoader { source: "fonts/geist-mono-latin-wght-normal.woff2" },
-        FontLoader { source: "fonts/geist-mono-latin-ext-wght-normal.woff2" },
-        FontLoader { source: "fonts/geist-mono-latin-wght-italic.woff2" },
-        FontLoader { source: "fonts/geist-mono-latin-ext-wght-italic.woff2" },
-        FontLoader { source: "fonts/inter-latin-wght-normal.woff2" },
-        FontLoader { source: "fonts/inter-latin-ext-wght-normal.woff2" },
-        FontLoader { source: "fonts/inter-latin-wght-italic.woff2" },
-        FontLoader { source: "fonts/inter-latin-ext-wght-italic.woff2" },
-        FontLoader { source: "fonts/jetbrains-mono-latin-wght-normal.woff2" },
-        FontLoader { source: "fonts/jetbrains-mono-latin-ext-wght-normal.woff2" },
-        FontLoader { source: "fonts/jetbrains-mono-latin-wght-italic.woff2" },
-        FontLoader { source: "fonts/jetbrains-mono-latin-ext-wght-italic.woff2" },
-        FontLoader { source: "fonts/source-serif-4-latin-wght-normal.woff2" },
-        FontLoader { source: "fonts/source-serif-4-latin-ext-wght-normal.woff2" },
-        FontLoader { source: "fonts/source-serif-4-latin-wght-italic.woff2" },
-        FontLoader { source: "fonts/source-serif-4-latin-ext-wght-italic.woff2" }
-    ]
-    /** A face's family once its file has loaded (the name inside the file), else the system's fallback. */
-    function face(index, fallback) {
-        const loader = faces[index]
-        return loader.status === FontLoader.Ready ? loader.name : fallback
+    // The web app's faces, bundled as the web bundles them (`main.tsx`'s fontsource imports): Tern's Geist and Geist Mono
+    // (`themes.css`), and each style's own (`looks.css`): Inter for the UI of Paper, Console, Blocks and Glass, Source
+    // Serif 4 for Paper's prose, JetBrains Mono for Paper's and Blocks' code; Roomy's UI is the system's.
+    // One file per weight and slant with every letter in it (`tools/fonts.py` makes them): the web's own files hold one
+    // script each, and Qt took the second in the first one's place, so all plain text was in the system's face.
+    component Face: QtObject {
+        id: face
+        required property string file
+        required property string fallback
+        /** Loaded only for a style that shows it: a face takes 6 to 12 ms. */
+        property bool wanted: true
+        function at(which) { return wanted ? "fonts/" + file + "-" + which + ".woff2" : "" }
+        readonly property list<FontLoader> files: [
+            FontLoader { source: face.at("400") },
+            FontLoader { source: face.at("400-italic") },
+            FontLoader { source: face.at("500") },
+            FontLoader { source: face.at("500-italic") },
+            FontLoader { source: face.at("600") },
+            FontLoader { source: face.at("600-italic") },
+            FontLoader { source: face.at("700") },
+            FontLoader { source: face.at("700-italic") }
+        ]
+        /** Its family (the name inside the files) once every weight has loaded, else the system's. */
+        readonly property string family: {
+            for (let i = 0; i < files.length; i++)
+                if (files[i].status !== FontLoader.Ready) return fallback
+            return files[0].name
+        }
     }
-    readonly property string geist: face(0, "sans-serif")
-    readonly property string geistMono: face(4, "monospace")
-    readonly property string inter: face(8, "sans-serif")
-    readonly property string jetbrainsMono: face(12, "monospace")
-    readonly property string sourceSerif: face(16, "serif")
+    readonly property Face geist: Face { file: "geist"; fallback: "sans-serif" }
+    readonly property Face geistMono: Face { file: "geist-mono"; fallback: "monospace" }
+    readonly property Face inter: Face { file: "inter"; fallback: "sans-serif"; wanted: root.everyFace || (root.styleId !== "tern" && root.styleId !== "roomy") }
+    readonly property Face jetbrainsMono: Face { file: "jetbrains-mono"; fallback: "monospace"; wanted: root.everyFace || root.styleId === "paper" || root.styleId === "blocks" }
+    readonly property Face sourceSerif: Face { file: "source-serif-4"; fallback: "serif"; wanted: root.everyFace || root.styleId === "paper" }
+    /** Every style's faces are wanted: Settings shows each style in its own. */
+    property bool everyFace: false
     // The UI face, code's and the agent's prose, by style.
-    readonly property string sans: styleId === "tern" ? geist : styleId === "roomy" ? systemSans : inter
-    readonly property string mono: styleId === "paper" || styleId === "blocks" ? jetbrainsMono : geistMono
-    readonly property string prose: styleId === "paper" ? sourceSerif : sans
+    readonly property string sans: styleId === "tern" ? geist.family : styleId === "roomy" ? systemSans : inter.family
+    readonly property string mono: (styleId === "paper" || styleId === "blocks" ? jetbrainsMono : geistMono).family
+    readonly property string prose: styleId === "paper" ? sourceSerif.family : sans
     /** The system's UI face (Roomy's, and the fallback), as the app started with it. */
     property string systemSans: ""
 
@@ -121,6 +122,8 @@ QtObject {
     // in every style but Roomy, whose root is 17 px instead of 16.
     readonly property real rem: styleId === "roomy" ? 17 / 16 : 1
     readonly property int small: Math.round(12 * rem)
+    /** How long the pointer rests on something before its tooltip shows, the web's. */
+    readonly property int tipDelay: 500
     readonly property int body: Math.round(13 * rem)
     readonly property int title: px(15)
     /** A text size this app draws at in Tern, in the style's text size (CSS's `calc(var(--host-text-size) * n / 14)`). */
@@ -156,6 +159,12 @@ QtObject {
     }
     function faded(a, p) {
         return Qt.rgba(a.r, a.g, a.b, p)
+    }
+    /** A line's colour over a fill, both seen through: CSS draws a box's fill under its border too, Qt only inside it. */
+    function over(fill, line) {
+        const a = line.a + fill.a * (1 - line.a)
+        const mix = (l, f) => a === 0 ? 0 : (l * line.a + f * fill.a * (1 - line.a)) / a
+        return Qt.rgba(mix(line.r, fill.r), mix(line.g, fill.g), mix(line.b, fill.b), a)
     }
     /** A colour at `p` of its own opacity: Tailwind's `bg-input/30` (a colour with alpha, mixed with transparent). */
     function alpha(a, p) {

@@ -238,17 +238,12 @@ ColumnLayout {
         anchors.centerIn: Overlay.overlay
         width: 400
         padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
+        background: PopSurface {}
+        Overlay.modal: Scrim {}
         onClosed: secrets.removing = null
         contentItem: ColumnLayout {
             spacing: 10
-            Label {
-                text: "Remove " + (secrets.removing === null ? "" : secrets.removing.name) + "?"
-                color: Theme.t1
-                font.pixelSize: Theme.px(15)
-                font.weight: Font.DemiBold
-            }
+            DialogTitle { Layout.fillWidth: true; text: "Remove " + (secrets.removing === null ? "" : secrets.removing.name) + "?" }
             Label {
                 Layout.fillWidth: true
                 text: "omp drops it from its secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again."

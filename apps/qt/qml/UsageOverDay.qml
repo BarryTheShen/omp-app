@@ -33,7 +33,7 @@ ColumnLayout {
         onPaint: {
             const ctx = getContext("2d")
             ctx.clearRect(0, 0, width, height)
-            ctx.font = `${Theme.small}px sans-serif`
+            ctx.font = `${Theme.small}px "${Theme.sans}"`
             ctx.lineWidth = 1
             ctx.strokeStyle = Theme.l2
             ctx.fillStyle = Theme.t3
@@ -91,15 +91,15 @@ ColumnLayout {
             }
             onExited: day.pointed = 0
         }
-        ToolTip {
+        ChartTip {
             visible: day.pointed !== 0
             readonly property real beside: chart.xOf(day.pointed) + 12
             x: beside + width > chart.width ? chart.xOf(day.pointed) - width - 12 : beside
             y: 8
-            text: day.clock(day.pointed) + day.windows.map((window) => {
-                const used = D.usedAt(window, day.pointed)
-                return used === null ? "" : "\n" + day.nameOf(window) + "  " + Math.round(used * 10) / 10 + "%"
-            }).join("")
+            heading: day.clock(day.pointed)
+            lines: day.pointed === 0 ? [] : day.windows.map((window) => ({ name: day.nameOf(window), used: D.usedAt(window, day.pointed) }))
+                .filter((line) => line.used !== null)
+                .map((line) => ({ name: line.name, figure: Math.round(line.used * 10) / 10 + "%" }))
         }
     }
     Flow {

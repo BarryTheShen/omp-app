@@ -420,6 +420,7 @@ Item {
                 text: "Cancel"
                 Accessible.name: "Cancel: keep the recording in Recent recordings"
                 ToolTip.visible: hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: "Cancel (Esc): the recording stays in Recent recordings"
                 enabled: voice.phase !== "sending"
                 onClicked: voice.stop(false, true)
@@ -428,13 +429,14 @@ Item {
                 text: voice.phase === "paused" ? "Resume" : "Pause"
                 visible: voice.phase === "recording" || voice.phase === "paused"
                 ToolTip.visible: hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: voice.phase === "paused" ? "Resume (P): go on in the same recording" : "Pause (P): the microphone goes off; Resume goes on in the same recording"
                 onClicked: voice.pauseResume()
             }
             Label { Layout.fillWidth: true; text: Voice.clock(voice.elapsedMs); color: Theme.t2; font.features: ({ "tnum": 1 }) }
             SettingRow.Plain { text: "Recent"; onClicked: { voice.readRecent(); recentDialog.open() } }
-            SettingRow.Plain { text: "Done"; enabled: Voice.canFinish(voice.phase); ToolTip.visible: hovered; ToolTip.text: "Done (Enter): the text goes into the box"; onClicked: voice.finish(false) }
-            SettingRow.Plain { text: "Send now"; enabled: Voice.canFinish(voice.phase); ToolTip.visible: hovered; ToolTip.text: "Send now (Ctrl+Enter): the text goes as a message once every part is in"; onClicked: voice.finish(true) }
+            SettingRow.Plain { text: "Done"; enabled: Voice.canFinish(voice.phase); ToolTip.delay: Theme.tipDelay; ToolTip.visible: hovered; ToolTip.text: "Done (Enter): the text goes into the box"; onClicked: voice.finish(false) }
+            SettingRow.Plain { text: "Send now"; enabled: Voice.canFinish(voice.phase); ToolTip.delay: Theme.tipDelay; ToolTip.visible: hovered; ToolTip.text: "Send now (Ctrl+Enter): the text goes as a message once every part is in"; onClicked: voice.finish(true) }
             SettingRow.Plain { text: "Retry"; visible: voice.phase === "review"; onClicked: voice.retryFailed() }
             SettingRow.Plain {
                 text: "Try again"
@@ -535,6 +537,7 @@ Item {
                             text: voice.audioLoading && voice.attachingAudio ? "Attaching…" : "Attach audio"
                             enabled: !voice.audioLoading && voice.audioReady(recentRecording.modelData)
                             ToolTip.visible: hovered
+                            ToolTip.delay: Theme.tipDelay
                             ToolTip.text: "Attach the recording's audio to the message, for the AI to use"
                             onClicked: voice.playAudio(recentRecording.modelData, true)
                         }

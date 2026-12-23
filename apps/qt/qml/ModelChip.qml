@@ -92,6 +92,7 @@ ToolButton {
     rightPadding: 10
     Accessible.name: "Model: " + (model ? model.name : "none") + (named === "" ? "" : " (" + named + ")")
     ToolTip.visible: hovered && !popup.visible
+    ToolTip.delay: Theme.tipDelay
     ToolTip.text: "Model  Alt+P"
     contentItem: RowLayout {
         spacing: 4
@@ -100,6 +101,7 @@ ToolButton {
             text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model")
             color: chip.hovered ? Theme.t1 : Theme.t2
             font.pixelSize: Math.round(12.8 * Theme.rem)
+            font.weight: Font.Medium
             elide: Text.ElideRight
         }
         Icon { shape: "chevron-down"; size: 14; color: chip.hovered ? Theme.t1 : Theme.t2 }
@@ -135,7 +137,7 @@ ToolButton {
             chip.session.openModelMenu()
             search.forceActiveFocus()
         }
-        background: Rectangle { radius: Theme.radius(10); color: Theme.card; border.color: Theme.l3 }
+        background: PopSurface { radius: Theme.radius(10) }
 
         ColumnLayout {
             id: column
@@ -291,7 +293,7 @@ ToolButton {
                     anchors.verticalCenter: parent.verticalCenter
                     text: chip.showHidden ? "Fold them away" : "Show " + row.count + " hidden " + (row.count === 1 ? "model" : "models")
                     color: Theme.t3
-                    font.pixelSize: Theme.px(12)
+                    font.pixelSize: Theme.body
                 }
             }
         }

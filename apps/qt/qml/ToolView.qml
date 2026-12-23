@@ -626,7 +626,7 @@ ColumnLayout {
         Label {
             id: words
             visible: !one.chip
-            width: one.room < 0 ? implicitWidth : Math.min(implicitWidth, one.room)
+            width: one.room < 0 ? implicitWidth : Math.min(Math.ceil(implicitWidth), one.room)
             text: one.chip ? "" : one.run.t
             textFormat: Text.PlainText
             color: one.ink
@@ -670,7 +670,7 @@ ColumnLayout {
         Accessible.role: Accessible.Button
         Accessible.name: head.name + " " + Tools.textOf(head.runs)
         ToolTip.visible: headHover.hovered && head.tip !== ""
-        ToolTip.delay: 600
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: head.tip
         HoverHandler { id: headHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: head.tapped() }

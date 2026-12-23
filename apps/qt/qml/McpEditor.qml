@@ -77,8 +77,8 @@ Popup {
     width: Math.min(520, Overlay.overlay.width - 40)
     height: Math.min(content.implicitHeight + 40, Overlay.overlay.height - 60)
     padding: 20
-    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-    Overlay.modal: Rectangle { color: "#80000000" }
+    background: PopSurface {}
+    Overlay.modal: Scrim {}
 
     contentItem: Flickable {
         clip: true
@@ -90,12 +90,7 @@ Popup {
             id: content
             width: parent.width
             spacing: 10
-            Label {
-                text: editor.editing === null ? "Add an MCP server" : "Edit " + editor.editing.name
-                color: Theme.t1
-                font.pixelSize: Theme.px(15)
-                font.weight: Font.DemiBold
-            }
+            DialogTitle { Layout.fillWidth: true; text: editor.editing === null ? "Add an MCP server" : "Edit " + editor.editing.name }
             Label {
                 Layout.fillWidth: true
                 text: editor.kept === "user"

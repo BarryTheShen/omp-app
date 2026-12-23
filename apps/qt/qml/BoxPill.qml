@@ -1,0 +1,50 @@
+import QtQuick
+import QtQuick.Controls
+
+// A pill over the message box, as the web's (`TodoPill`, `AgentsPill`): an icon (or the dot of something that runs) and
+// its words in 12 px on one line, in a rounded frame.
+AbstractButton {
+    id: pill
+    property string shape: ""
+    /** The dot in the icon's place while it runs. */
+    property bool running: false
+    /** The part that is never cut, before the words. */
+    property string lead: ""
+    property real widest: 320
+    implicitHeight: Theme.px(24)
+    implicitWidth: Math.min(widest, Math.ceil(face.implicitWidth) + 20)
+    leftPadding: 10
+    rightPadding: 10
+    topPadding: 0
+    bottomPadding: 0
+    focusPolicy: Qt.TabFocus
+    contentItem: Item {
+        implicitWidth: face.implicitWidth
+        Row {
+            id: face
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            readonly property color ink: pill.hovered || pill.down ? Theme.t1 : Theme.t2
+            Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; visible: pill.running; width: 6; height: 6; radius: 3; color: Theme.live }
+            Icon { id: icon; anchors.verticalCenter: parent.verticalCenter; visible: !pill.running && pill.shape !== ""; shape: pill.shape; size: 14; color: face.ink }
+            Label { id: leadWords; anchors.verticalCenter: parent.verticalCenter; visible: text !== ""; text: pill.lead; color: face.ink; font.pixelSize: Theme.small }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: text !== ""
+                readonly property real before: (pill.running ? dot.width : icon.width) + 6 + (leadWords.visible ? leadWords.width + 6 : 0)
+                width: Math.min(Math.ceil(implicitWidth), pill.widest - 20 - before)
+                text: pill.text
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                color: face.ink
+                font.pixelSize: Theme.small
+            }
+        }
+    }
+    background: Rectangle {
+        radius: height / 2
+        color: pill.hovered || pill.down ? Theme.l1 : "transparent"
+        border.color: pill.visualFocus ? Theme.accent : Theme.l2
+    }
+}

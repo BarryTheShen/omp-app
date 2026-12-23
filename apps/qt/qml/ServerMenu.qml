@@ -89,7 +89,7 @@ ColumnLayout {
             Label {
                 visible: serverMenu.name !== ""
                 // As wide as the name, cut short only where the line runs out (`truncate`).
-                Layout.preferredWidth: Math.min(implicitWidth, trigger.availableWidth - 14 - 6 - linkWords.implicitWidth)
+                Layout.preferredWidth: Math.min(Math.ceil(implicitWidth), trigger.availableWidth - 14 - 6 - linkWords.implicitWidth)
                 text: serverMenu.name
                 textFormat: Text.PlainText
                 color: trigger.hovered ? Theme.t1 : Theme.t3
@@ -192,6 +192,7 @@ ColumnLayout {
                 radius: 4
                 color: choice.reach === undefined ? Theme.l2 : choice.reach ? Theme.ok : Theme.bad
                 ToolTip.visible: dotHover.hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: choice.reach === undefined ? "Checking" : choice.reach ? "Reachable" : "Not reachable"
                 HoverHandler { id: dotHover }
             }
@@ -322,6 +323,7 @@ ColumnLayout {
                         text: "Forget"
                         enabled: !managed.current
                         ToolTip.visible: hovered && managed.current
+                        ToolTip.delay: Theme.tipDelay
                         ToolTip.text: "This window shows this server; open another one first."
                         onClicked: session.forgetServer(managed.modelData.origin)
                     }

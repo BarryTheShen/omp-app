@@ -18,6 +18,7 @@ ColumnLayout {
     function change(patch) {
         session.changeLook(JSON.stringify(Object.assign({}, look, patch)))
     }
+    Component.onCompleted: Theme.everyFace = true
 
     spacing: 0
     Label {
@@ -101,7 +102,7 @@ ColumnLayout {
                 id: styleCard
                 required property var modelData
                 readonly property bool chosen: modelData.id === lookSection.styleId
-                readonly property string sansFace: modelData.id === "tern" ? Theme.geist : modelData.id === "roomy" ? Theme.systemSans : Theme.inter
+                readonly property string sansFace: modelData.id === "tern" ? Theme.geist.family : modelData.id === "roomy" ? Theme.systemSans : Theme.inter.family
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1

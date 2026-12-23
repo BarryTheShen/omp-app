@@ -31,6 +31,8 @@ ScrollView {
             visible: panel.session.chatId === ""
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             text: "Open a chat to see its progress."
             color: Theme.t3
             font.pixelSize: Theme.px(13)
@@ -42,6 +44,8 @@ ScrollView {
             visible: panel.session.chatId !== ""
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 10
             Label { text: "Goal"; color: Theme.t3; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
             Label {
@@ -130,6 +134,8 @@ ScrollView {
             objectName: "todos"
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 10
             RowLayout {
                 spacing: 8
@@ -151,42 +157,7 @@ ScrollView {
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
-            Repeater {
-                model: D.tasksOf(panel.todos).length > 0 ? panel.todos : []
-                delegate: ColumnLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 4
-                    Label { text: modelData.name; color: Theme.t3; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
-                    Repeater {
-                        model: modelData.tasks
-                        delegate: RowLayout {
-                            required property var modelData
-                            readonly property var said: D.TODO_SAID[modelData.status] || D.TODO_SAID.pending
-                            Layout.fillWidth: true
-                            spacing: 8
-                            Accessible.role: Accessible.ListItem
-                            Accessible.name: said.said + ": " + modelData.content
-                            // The task's mark, the web's: a ring to do, a dot in it now, a tick done, a bar dropped.
-                            Icon {
-                                Layout.alignment: Qt.AlignTop
-                                Layout.topMargin: 2
-                                shape: said.mark === "now" ? "circle-dot" : said.mark === "done" ? "circle-check"
-                                     : said.mark === "dropped" ? "circle-minus" : "circle"
-                                color: said.mark === "now" ? Theme.accentInk : said.mark === "done" ? Theme.ok : Theme.t3
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: modelData.content
-                                color: said.mark === "now" ? Theme.t1 : said.mark === "todo" ? Theme.t2 : Theme.t3
-                                font.pixelSize: Theme.px(14)
-                                font.strikeout: said.mark === "done" || said.mark === "dropped"
-                                wrapMode: Text.Wrap
-                            }
-                        }
-                    }
-                }
-            }
+            TodoList { Layout.fillWidth: true; phases: panel.todos }
         }
 
         // Plan mode, when omp offers it.
@@ -200,6 +171,8 @@ ScrollView {
             visible: panel.session.chatId !== "" && panel.plan !== null && panel.plan.available === true
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 10
             Label { text: "Plan mode"; color: Theme.t3; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
             RowLayout {
@@ -231,6 +204,7 @@ ScrollView {
         anchors.centerIn: parent
         width: Math.min(440, parent ? parent.width - 48 : 440)
         modal: true
+        Overlay.modal: Scrim {}
         focus: true
         padding: 20
         onOpened: {
@@ -244,10 +218,10 @@ ScrollView {
             panel.session.createGoal(objective.text.trim(), budget.text.trim() === "" ? 0 : Number(budget.text))
             close()
         }
-        background: Rectangle { radius: Theme.radius(12); color: Theme.pop; border.color: Theme.l2 }
+        background: PopSurface {}
         contentItem: ColumnLayout {
             spacing: 12
-            Label { text: "Set a goal"; color: Theme.t1; font.pixelSize: Theme.px(16); font.weight: Font.DemiBold }
+            DialogTitle { Layout.fillWidth: true; text: "Set a goal" }
             Label {
                 Layout.fillWidth: true
                 text: "omp keeps the goal for this chat and works toward it."
@@ -299,8 +273,7 @@ ScrollView {
                 PanelButton { text: "Cancel"; outlined: true; onClicked: goalDialog.close() }
                 PanelButton {
                     text: "Set goal"
-                    outlined: true
-                    pressedLook: true
+                    primary: true
                     enabled: objective.text.trim() !== "" && goalDialog.budgetWrong === ""
                     onClicked: goalDialog.submit()
                 }

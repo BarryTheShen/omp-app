@@ -67,7 +67,7 @@ ComboBox {
     // The style's popup is as tall as its list alone, so the 4 px of padding cut the last choice: room for both.
     popup.height: Math.min(popup.contentItem.implicitHeight + popup.topPadding + popup.bottomPadding,
         picker.Window.height - popup.topMargin - popup.bottomMargin)
-    popup.background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
+    popup.background: PopSurface { radius: Theme.radius(8) }
     // The list itself, as the style would make it but without the Basic style's square frame inside the rounded one.
     popup.contentItem: ListView {
         clip: true

@@ -131,6 +131,8 @@ Item {
             visible: !panel.open || panel.records === null
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             text: !panel.open ? "Open a chat to see its questions."
                 : panel.problem !== "" ? panel.problem : "Reading the side questions…"
                 WaitProbe { name: "side questions: list"; screen: "questions"; waiting: panel.open && panel.problem === "" && panel.records === null }
@@ -144,16 +146,19 @@ Item {
             Layout.margins: 16
             Layout.topMargin: 24
             spacing: 8
-            Label { text: "No side questions yet"; color: Theme.t1; font.pixelSize: Theme.px(14); font.weight: Font.Medium }
+            Label { text: "No side questions yet"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium }
             Label {
                 Layout.fillWidth: true
-                textFormat: Text.StyledText
-                text: "Ask one with <tt>/btw &lt;question&gt;</tt>. The answer stays out of the main conversation."
+                textFormat: Text.RichText
+                text: "Ask one with <span style=\"font-family:'" + Theme.mono + "'\">/btw &lt;question&gt;</span>. The answer stays out of the main conversation."
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
         }
+
+        // Nothing asked yet, or not read: the words stand at the top.
+        Item { visible: !list.visible; Layout.fillHeight: true }
 
         // The topics, newest first.
         ListView {

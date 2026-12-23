@@ -186,6 +186,8 @@ ScrollView {
         Label {
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             visible: panel.statusValue === null
             text: panel.problem !== "" ? panel.problem : "Looking for the app's browser…"
             WaitProbe { name: "browser"; screen: "browser"; waiting: panel.problem === "" && panel.statusValue === null }
@@ -206,15 +208,25 @@ ScrollView {
         }
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.topMargin: 8
             Layout.bottomMargin: 8
             Layout.leftMargin: 16
             Layout.rightMargin: 16
             spacing: 6
             visible: panel.statusValue !== null
             Label { text: "Chats use"; color: Theme.t2; font.pixelSize: Theme.px(12) }
-            RowLayout {
+            // Three equal columns as wide as the panel, in one frame: a name too long for its column takes two lines.
+            Rectangle {
                 Layout.fillWidth: true
-                spacing: 4
+                implicitHeight: choices.implicitHeight + 6
+                radius: Theme.radius(8)
+                color: "transparent"
+                border.color: Theme.l2
+            RowLayout {
+                id: choices
+                anchors.fill: parent
+                anchors.margins: 3
+                spacing: 2
                 Repeater {
                     model: [
                         { id: "off", text: "omp's hidden one" },
@@ -225,17 +237,21 @@ ScrollView {
                         id: choiceButton
                         required property var modelData
                         Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
                         text: modelData.text
                         pressedLook: panel.chosen === modelData.id
                         enabled: panel.statusValue !== null && (modelData.id !== "app" || panel.statusValue.app.available)
                         implicitHeight: Math.max(28, choiceLabel.implicitHeight + 8)
-                        leftPadding: 2
-                        rightPadding: 2
+                        leftPadding: 6
+                        rightPadding: 6
                         contentItem: Label {
                             id: choiceLabel
                             text: choiceButton.text
-                            color: choiceButton.pressedLook || choiceButton.hovered ? Theme.t1 : Theme.t2
-                            font.pixelSize: Theme.px(12)
+                            color: choiceButton.pressedLook || choiceButton.hovered ? Theme.t1 : Theme.t3
+                            font.pixelSize: Theme.px(12.8)
+                            font.weight: Font.Medium
+                            lineHeight: 1.05
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             wrapMode: Text.WordWrap
@@ -244,6 +260,7 @@ ScrollView {
                         onClicked: panel.choose(modelData.id)
                     }
                 }
+            }
             }
             Label {
                 Layout.fillWidth: true
@@ -257,11 +274,14 @@ ScrollView {
                 wrapMode: Text.WordWrap
             }
         }
+        Rectangle { visible: panel.statusValue !== null; Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
         ColumnLayout {
+            id: edgeSection
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            Layout.bottomMargin: 8
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 8
             visible: panel.statusValue !== null && (panel.chosen === "edge" || panel.statusValue.edge.problem !== null)
             Label {
@@ -287,12 +307,13 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 2
                     Label { Layout.fillWidth: true; text: modelData.title || modelData.url; color: modelData.active ? Theme.t1 : Theme.t2; elide: Text.ElideRight; font.pixelSize: Theme.px(12) }
-                    Label { Layout.fillWidth: true; text: modelData.url; color: Theme.t3; elide: Text.ElideRight; font.pixelSize: Theme.px(11) }
+                    Label { Layout.fillWidth: true; text: modelData.url; color: Theme.t3; elide: Text.ElideRight; font.pixelSize: Theme.px(12) }
                 }
             }
             PanelButton {
                 visible: panel.statusValue !== null && !panel.statusValue.edge.running
                 text: "Start the relay"
+                raised: true
                 onClicked: panel.choose("edge")
             }
             Label {
@@ -300,7 +321,7 @@ ScrollView {
                 visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected
                 text: "Your browser needs omp's extension (Chrome, Edge or another Chromium browser), set up on its computer with omp browser-relay install. Chats drive its tabs: put the extension in a profile of its own, signed in only to the sites chats should reach."
                 color: Theme.t3
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
                 wrapMode: Text.WordWrap
             }
             Label {
@@ -308,7 +329,7 @@ ScrollView {
                 visible: panel.statusValue !== null && panel.chosen === "edge"
                 text: "Chats use it until another browser is chosen here, or you stop."
                 color: Theme.t3
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
                 wrapMode: Text.WordWrap
             }
             Label {
@@ -316,12 +337,13 @@ ScrollView {
                 visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected && !panel.isAppComputer() && panel.session.relayCarrying !== "on"
                 text: "Waiting for your browser. Use the browser on this computer: this desktop app carries its relay extension to the app, as a paired device."
                 color: Theme.t2
-                font.pixelSize: Theme.px(12)
+                font.pixelSize: Theme.body
                 wrapMode: Text.WordWrap
             }
             PanelButton {
                 visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected && !panel.isAppComputer() && panel.session.relayCarrying !== "on"
                 text: panel.session.relayCarrying === "starting" ? "Connecting…" : "Use this computer's browser"
+                raised: true
                 enabled: panel.session.relayCarrying !== "starting"
                 onClicked: panel.session.relayCarry("")
             }
@@ -330,7 +352,7 @@ ScrollView {
                 visible: panel.statusValue !== null && panel.statusValue.edge.running && !panel.statusValue.edge.connected && !panel.isAppComputer() && panel.session.relayCarrying === "on"
                 text: "This desktop app carries your browser to the app: open the browser with omp's relay extension on this computer."
                 color: Theme.t2
-                font.pixelSize: Theme.px(12)
+                font.pixelSize: Theme.body
                 wrapMode: Text.WordWrap
             }
             Label {
@@ -344,6 +366,7 @@ ScrollView {
             PanelButton {
                 visible: panel.statusValue !== null && panel.chosen === "edge"
                 text: "Stop using your browser"
+                raised: true
                 onClicked: {
                     panel.choose("off")
                     panel.session.relayStop()
@@ -357,7 +380,8 @@ ScrollView {
             visible: panel.statusValue !== null && !panel.statusValue.app.running
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            Layout.bottomMargin: 8
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 8
             Label {
                 Layout.fillWidth: true
@@ -397,6 +421,7 @@ ScrollView {
                             spacing: 2
                             PanelButton {
                                 text: modelData.title || modelData.url || "New page"
+                                choice: true
                                 pressedLook: modelData.id === panel.shownId
                                 onClicked: {
                                     panel.shownId = modelData.id
@@ -448,6 +473,8 @@ ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.margins: 16
+                Layout.topMargin: 12
+                Layout.bottomMargin: 12
                 visible: panel.shownTab() === null
                 text: "No page is open."
                 color: Theme.t3

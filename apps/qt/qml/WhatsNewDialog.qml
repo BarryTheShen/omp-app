@@ -8,6 +8,7 @@ Popup {
     property var appSession
     property var tourOverlay
     modal: true
+    Overlay.modal: Scrim {}
     focus: true
     padding: 0
     // The web's list (`WhatsNewList.tsx`): a dialog at `sm:max-w-xl` (576 px), at most 80 % of the window tall.
@@ -20,7 +21,7 @@ Popup {
         for (const tour of Tours.TOURS)
             if (tour.supported) appSession.keepTourOffered(tour.id)
     }
-    background: Rectangle { radius: Theme.radius(12); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
+    background: PopSurface {}
     contentItem: ColumnLayout {
         spacing: 0
         objectName: "whats-new-list"

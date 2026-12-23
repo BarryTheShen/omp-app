@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 import "look.mjs" as Look
 import "setup.mjs" as Setup
+import "proposal.mjs" as Proposal
 
 Popup {
     id: setup
@@ -18,6 +19,14 @@ Popup {
     property string writeMode: ""
     property string pendingKey: ""
     property string problem: ""
+    /** omp's settings, for the ones a chat proposes. */
+    property var defs: []
+    /** A chat's proposal (`proposal.mjs`): the setup opens on its plan of changes instead of the questions. */
+    property string proposal: ""
+    /** What the proposal named that the setup does not change, each with why. */
+    property var left: []
+    signal interview(string text)
+    signal providers()
     property var configData: {
         try { return session.config === "" ? null : JSON.parse(session.config) }
         catch (error) { return null }
@@ -29,19 +38,21 @@ Popup {
     readonly property var changes: Setup.planFor(answers(), current)
     readonly property var question: page < Setup.QUESTIONS.length ? Setup.QUESTIONS[page] : null
     readonly property var selected: question ? (picks[question.id] || []) : []
+    /** The page after the questions (what would change), and the last one. */
+    readonly property bool planning: page === Setup.QUESTIONS.length
+    readonly property bool made: page === Setup.QUESTIONS.length + 1
     closePolicy: pendingKey === "" ? Popup.CloseOnEscape : Popup.NoAutoClose
     modal: true
+    Overlay.modal: Scrim {}
     focus: true
     padding: 0
-    width: Math.min(514, (parent ? parent.width : 660) - 32)
-    height: Math.min((parent ? parent.height : 720) * 0.9, contentItem.implicitHeight + 2)
+    width: Math.min(512, (parent ? parent.width : 660) - 32)
+    height: Math.min((parent ? parent.height : 720) * 0.9, contentItem.implicitHeight)
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? (parent.height - height) / 2 : 0
-    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
+    background: PopSurface {}
 
     signal savedChanged()
-    ButtonGroup { id: questionRadioGroup }
-
     function currentValues() {
         const entries = configData && configData.entries ? configData.entries : ({})
         let closeAfter = Look.closeAfterOf(lookData)
@@ -87,12 +98,19 @@ Popup {
         if (page + 1 < Setup.QUESTIONS.length) page += 1
         else review()
     }
-    function review() {
+    /** The plan's changes from the values in force, once those are read. One of yours starts unticked. */
+    function capture() {
         planCaptured = configData !== null && configData.loaded === true
-        setupSteps = changes.steps.slice()
-        planRows = planCaptured ? changes.changes.map((change) => Object.assign({}, change, {
+        const plan = proposal === "" ? changes
+            : Object.assign({ steps: [] }, Proposal.proposalPlan(proposal, defs, planCaptured && configData.entries ? configData.entries : ({})))
+        setupSteps = plan.steps.slice()
+        left = plan.left ?? []
+        planRows = planCaptured ? plan.changes.map((change) => Object.assign({}, change, {
             picked: change.where !== "omp" || !change.theirs,
         })) : []
+    }
+    function review() {
+        capture()
         page = Setup.QUESTIONS.length
     }
     function beginWrite(mode, list) {
@@ -182,346 +200,296 @@ Popup {
         problem = ""
         planCaptured = false
         planRows = []
+        left = []
+        if (proposal !== "") review()
     }
+    onClosed: proposal = ""
     Connections {
         target: session
         function onConfigChanged() {
             if (setup.page === Setup.QUESTIONS.length && !setup.planCaptured &&
-                setup.configData !== null && setup.configData.loaded === true) {
-                setup.planRows = setup.changes.changes.map((change) => Object.assign({}, change, {
-                    picked: change.where !== "omp" || !change.theirs,
-                }))
-                setup.setupSteps = setup.changes.steps.slice()
-                setup.planCaptured = true
-            }
+                setup.configData !== null && setup.configData.loaded === true) setup.capture()
         }
         function onConfigSaidChanged() { setup.acceptConfigResult() }
     }
 
-    contentItem: ColumnLayout {
-        spacing: 0
+    contentItem: Flickable {
+        id: scroller
+        clip: true
+        implicitHeight: body.implicitHeight + 32
+        contentWidth: width
+        contentHeight: body.implicitHeight + 32
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: AppScrollBar {}
         Accessible.role: Accessible.Dialog
         Accessible.name: "Set up omp-app"
+        // Every page: 16 px inside, 16 px between its head, what it asks and its buttons (the web's `DialogContent`).
         ColumnLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 22
-            Layout.rightMargin: 18
-            Layout.topMargin: 18
-            Layout.bottomMargin: 6
-            spacing: 8
-            RowLayout {
+            id: body
+            x: 16
+            y: 16
+            width: scroller.width - 32
+            spacing: 16
+
+            // —— The questions, one a page ——
+            ColumnLayout {
+                visible: setup.question !== null
                 Layout.fillWidth: true
+                Layout.rightMargin: 24
+                spacing: 8
                 Label {
-                    Layout.fillWidth: true
-                    text: setup.page < Setup.QUESTIONS.length
-                        ? "Set up omp-app · " + (setup.page + 1) + " of " + Setup.QUESTIONS.length
-                        : setup.page === Setup.QUESTIONS.length ? "" : ""
+                    text: "Set up omp-app · " + (setup.page + 1) + " of " + Setup.QUESTIONS.length
                     color: Theme.t3
                     font.pixelSize: Theme.small
                 }
+                DialogTitle { Layout.fillWidth: true; text: setup.question ? setup.question.title : "" }
+                Label {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    text: setup.question && setup.question.detail ? setup.question.detail : ""
+                    color: Theme.t3
+                    font.pixelSize: Theme.body
+                    wrapMode: Text.Wrap
+                }
+            }
+            ColumnLayout {
+                visible: setup.question !== null
+                Layout.fillWidth: true
+                spacing: setup.question && setup.question.multi ? 10 : 8
+                Repeater {
+                    model: setup.question ? setup.question.options : []
+                    delegate: AbstractButton {
+                        id: choice
+                        required property var modelData
+                        readonly property bool several: setup.question !== null && setup.question.multi === true
+                        readonly property bool on: setup.selected.indexOf(modelData.value) !== -1
+                        Layout.fillWidth: true
+                        focusPolicy: Qt.TabFocus
+                        Accessible.role: several ? Accessible.CheckBox : Accessible.RadioButton
+                        Accessible.name: modelData.label
+                        Accessible.checked: on
+                        onClicked: setup.select(modelData.value)
+                        contentItem: RowLayout {
+                            spacing: 10
+                            CheckMark { visible: choice.several; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; ticked: choice.on; keyed: choice.visualFocus }
+                            RadioMark { visible: !choice.several; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; chosen: choice.on; keyed: choice.visualFocus }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.minimumHeight: Theme.px(18)
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: choice.modelData.label
+                                    color: Theme.t1
+                                    font.pixelSize: Theme.body
+                                    wrapMode: Text.Wrap
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: text !== ""
+                                    text: choice.modelData.detail || ""
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.small
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                visible: setup.question !== null
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                spacing: 8
+                AppButton { size: "sm"; variant: "ghost"; text: "Back"; enabled: setup.page > 0; onClicked: setup.page -= 1 }
+                Item { Layout.fillWidth: true }
                 AppButton {
                     size: "sm"
                     variant: "ghost"
-                    text: "×"
-                    Accessible.name: "Close"
-                    onClicked: setup.close()
-                }
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: setup.page < Setup.QUESTIONS.length
-                text: setup.question ? setup.question.title : ""
-                color: Theme.t1
-                font.pixelSize: Theme.px(15)
-                font.weight: Font.Medium
-                wrapMode: Text.Wrap
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: setup.page < Setup.QUESTIONS.length && setup.question && setup.question.detail !== undefined
-                text: setup.question && setup.question.detail ? setup.question.detail : ""
-                color: Theme.t3
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 22
-            Layout.rightMargin: 22
-            Layout.topMargin: 8
-            Layout.bottomMargin: 8
-            spacing: 8
-            visible: setup.page < Setup.QUESTIONS.length
-            Repeater {
-                model: setup.question ? setup.question.options : []
-                delegate: Item {
-                    id: optionRow
-                    required property var modelData
-                    Layout.fillWidth: true
-                    implicitHeight: setup.question && setup.question.multi ? checkChoice.implicitHeight : radioChoice.implicitHeight
-                    CheckBox {
-                        id: checkChoice
-                        visible: setup.question !== null && setup.question.multi === true
-                        width: parent.width
-                        padding: 0
-                        leftPadding: 26
-                        implicitHeight: Math.max(optionRow.modelData.detail !== undefined ? contentItem.implicitHeight + 4 : 26, contentItem.implicitHeight)
-                        checked: setup.selected.indexOf(optionRow.modelData.value) !== -1
-                        Accessible.name: optionRow.modelData.label
-                        onClicked: setup.select(optionRow.modelData.value)
-                        indicator: Rectangle {
-                            implicitWidth: 20
-                            implicitHeight: 20
-                            radius: Theme.radius(4)
-                            color: "transparent"
-                            border.color: checkChoice.checked ? Theme.accentFill : Theme.l4
-                            Rectangle {
-                                anchors.centerIn: parent
-                                visible: checkChoice.checked
-                                width: 10
-                                height: 10
-                                radius: 2
-                                color: Theme.accentFill
-                            }
-                        }
-                        contentItem: ColumnLayout {
-                            spacing: 1
-                            Label { Layout.fillWidth: true; text: optionRow.modelData.label; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
-                            Label { Layout.fillWidth: true; visible: optionRow.modelData.detail !== undefined; text: optionRow.modelData.detail || ""; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-                        }
-                    }
-                    RadioButton {
-                        id: radioChoice
-                        visible: !setup.question || !setup.question.multi
-                        width: parent.width
-                        padding: 0
-                        leftPadding: 26
-                        implicitHeight: Math.max(optionRow.modelData.detail !== undefined ? contentItem.implicitHeight + 4 : 26, contentItem.implicitHeight)
-                        ButtonGroup.group: questionRadioGroup
-                        checked: setup.selected.indexOf(optionRow.modelData.value) !== -1
-                        Accessible.name: optionRow.modelData.label
-                        onClicked: setup.select(optionRow.modelData.value)
-                        indicator: Rectangle {
-                            implicitWidth: 20
-                            implicitHeight: 20
-                            radius: 10
-                            color: "transparent"
-                            border.color: radioChoice.checked ? Theme.accentFill : Theme.l4
-                            Rectangle {
-                                anchors.centerIn: parent
-                                visible: radioChoice.checked
-                                width: 8
-                                height: 8
-                                radius: 4
-                                color: Theme.accentFill
-                            }
-                        }
-                        contentItem: ColumnLayout {
-                            spacing: 1
-                            Label { Layout.fillWidth: true; text: optionRow.modelData.label; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
-                            Label { Layout.fillWidth: true; visible: optionRow.modelData.detail !== undefined; text: optionRow.modelData.detail || ""; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-                        }
+                    text: "Skip"
+                    onClicked: {
+                        const next = Object.assign({}, setup.picks)
+                        next[setup.question.id] = []
+                        setup.picks = next
+                        setup.goNext()
                     }
                 }
+                AppButton { size: "sm"; text: "Next"; enabled: setup.selected.length > 0; onClicked: setup.goNext() }
             }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 22
-            Layout.rightMargin: 22
-            Layout.topMargin: 8
-            Layout.bottomMargin: 18
-            spacing: 12
-            visible: setup.page === Setup.QUESTIONS.length
-            Label { text: "Your setup"; color: Theme.t1; font.pixelSize: Theme.px(16); font.weight: Font.Medium }
-            Label {
+
+            // —— What would change ——
+            ColumnLayout {
+                visible: setup.planning
                 Layout.fillWidth: true
-                visible: setup.planCaptured && setup.planRows.length > 0
-                text: "These settings change when you press Apply. Untick any to keep it as it is. Settings → App → Undo setup puts them all back."
-                color: Theme.t3
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
-            Label {
-                Layout.fillWidth: true
-                visible: setup.planCaptured && setup.planRows.length === 0
-                text: "Nothing to change: the settings already match your answers."
-                color: Theme.t3
-                font.pixelSize: Theme.body
-                wrapMode: Text.Wrap
-            }
-            BusyIndicator { visible: !setup.planCaptured; running: visible; implicitWidth: 20; implicitHeight: 20 }
-            Repeater {
-                model: setup.planRows
-                delegate: RowLayout {
-                    required property int index
-                    required property var modelData
+                Layout.rightMargin: 24
+                spacing: 8
+                DialogTitle { Layout.fillWidth: true; text: setup.proposal === "" ? "Your setup" : "omp's proposal" }
+                Label {
                     Layout.fillWidth: true
-                    spacing: 10
-                    CheckBox {
-                        id: proposalCheck
-                        checked: modelData.picked
-                        onToggled: setup.toggleChange(index, checked)
-                        indicator: Rectangle {
-                            implicitWidth: 20
-                            implicitHeight: 20
-                            radius: Theme.radius(4)
-                            color: "transparent"
-                            border.color: proposalCheck.checked ? Theme.accentFill : Theme.l4
-                            Rectangle {
-                                anchors.centerIn: parent
-                                visible: proposalCheck.checked
-                                width: 10
-                                height: 10
-                                radius: 2
-                                color: Theme.accentFill
-                            }
-                        }
-                    }
-                    ColumnLayout {
+                    visible: setup.planCaptured
+                    text: setup.planRows.length > 0
+                        ? "These settings change when you press Apply. Untick any to keep it as it is. Settings → App → Undo setup puts them all back."
+                        : setup.proposal === "" ? "Nothing to change: the settings already match your answers."
+                        : "Nothing to change: the settings already are as proposed."
+                    color: Theme.t3
+                    font.pixelSize: Theme.body
+                    wrapMode: Text.Wrap
+                }
+            }
+            BusyIndicator { visible: setup.planning && !setup.planCaptured; running: visible; implicitWidth: 20; implicitHeight: 20 }
+            ColumnLayout {
+                visible: setup.planning && setup.planRows.length > 0
+                Layout.fillWidth: true
+                spacing: 8
+                Repeater {
+                    model: setup.planRows
+                    delegate: AbstractButton {
+                        id: changeRow
+                        required property int index
+                        required property var modelData
+                        readonly property string named: Setup.settingName(modelData.key)
+                        readonly property string words: (named === modelData.key && modelData.label !== undefined ? "omp: " + modelData.label.toLowerCase() : named)
+                            + ": " + Setup.settingWords(modelData.key, modelData.from) + " → " + Setup.settingWords(modelData.key, modelData.to)
                         Layout.fillWidth: true
-                        spacing: 2
-                        Label {
-                            Layout.fillWidth: true
-                            text: Setup.settingName(modelData.key) + ": " +
-                                Setup.settingWords(modelData.key, modelData.from) + " → " +
-                                Setup.settingWords(modelData.key, modelData.to)
-                            color: Theme.t1
-                            font.pixelSize: Theme.body
-                            wrapMode: Text.Wrap
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: modelData.where === "omp" && modelData.theirs
-                            text: "You set this yourself."
-                            color: Theme.t3
-                            font.pixelSize: Theme.small
-                            wrapMode: Text.Wrap
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: modelData.where === "look"
-                            text: "In this browser."
-                            color: Theme.t3
-                            font.pixelSize: Theme.small
+                        focusPolicy: Qt.TabFocus
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: words
+                        Accessible.checked: modelData.picked
+                        onClicked: setup.toggleChange(index, !modelData.picked)
+                        contentItem: RowLayout {
+                            spacing: 10
+                            CheckMark { Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; ticked: changeRow.modelData.picked; keyed: changeRow.visualFocus }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.minimumHeight: Theme.px(18)
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: changeRow.words
+                                    color: Theme.t1
+                                    font.pixelSize: Theme.body
+                                    wrapMode: Text.Wrap
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: text !== ""
+                                    text: changeRow.modelData.why ?? ""
+                                    textFormat: Text.PlainText
+                                    color: Theme.t2
+                                    font.pixelSize: Theme.small
+                                    wrapMode: Text.Wrap
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: text !== ""
+                                    text: changeRow.modelData.where === "look" ? "In this app." : changeRow.modelData.theirs ? "You set this yourself." : ""
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.small
+                                    wrapMode: Text.Wrap
+                                }
+                            }
                         }
                     }
                 }
             }
-            Label { Layout.fillWidth: true; visible: setup.problem !== ""; text: setup.problem; color: Theme.bad; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 22
-            Layout.rightMargin: 22
-            Layout.topMargin: 8
-            Layout.bottomMargin: 18
-            spacing: 12
-            visible: setup.page === Setup.QUESTIONS.length + 1
-            Label { text: "omp-app is set up"; color: Theme.t1; font.pixelSize: Theme.px(16); font.weight: Font.Medium }
             Label {
                 Layout.fillWidth: true
-                text: setup.problem !== "" ? setup.problem :
-                    setup.applied.length === 0 ? "No settings changed." :
-                    setup.applied.length + " " + (setup.applied.length === 1 ? "setting" : "settings") +
-                    " changed. Settings → App → Undo setup puts them back."
-                color: setup.problem === "" ? Theme.t2 : Theme.bad
-                font.pixelSize: Theme.body
+                visible: setup.planning && setup.left.length > 0
+                text: "Left out:\n" + setup.left.map((why) => "• " + why).join("\n")
+                textFormat: Text.PlainText
+                color: Theme.t3
+                font.pixelSize: Theme.small
                 wrapMode: Text.Wrap
             }
-            Label {
+            Label { Layout.fillWidth: true; visible: setup.planning && setup.problem !== ""; text: setup.problem; color: Theme.bad; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+            RowLayout {
+                visible: setup.planning
                 Layout.fillWidth: true
-                visible: setup.setupSteps.indexOf("notifications-elsewhere") !== -1
-                text: "On your other devices, open the app and turn on Settings → App → Notifications there."
-                color: Theme.t2
-                font.pixelSize: Theme.body
-                wrapMode: Text.Wrap
+                Layout.topMargin: 8
+                spacing: 8
+                AppButton { size: "sm"; variant: "ghost"; text: "Change answers"; visible: setup.proposal === ""; onClicked: setup.page = 0 }
+                Item { Layout.fillWidth: true }
+                BusyIndicator { visible: setup.pendingKey !== ""; running: visible; implicitWidth: 20; implicitHeight: 20 }
+                AppButton { size: "sm"; variant: "ghost"; text: "Cancel"; onClicked: setup.close() }
+                AppButton {
+                    size: "sm"
+                    text: "Apply"
+                    enabled: setup.planCaptured && setup.pendingKey === ""
+                    onClicked: setup.beginWrite("apply", setup.planRows.filter((change) => change.picked))
+                }
             }
-            Label {
+
+            // —— Done: what is next ——
+            ColumnLayout {
+                visible: setup.made
                 Layout.fillWidth: true
-                visible: setup.setupSteps.indexOf("notifications") !== -1
-                text: "Notifications are on here; a test one is on its way."
-                color: Theme.t2
-                font.pixelSize: Theme.body
-                wrapMode: Text.Wrap
+                Layout.rightMargin: 24
+                spacing: 8
+                DialogTitle { Layout.fillWidth: true; text: "omp-app is set up" }
+                Label {
+                    Layout.fillWidth: true
+                    text: setup.problem !== "" ? setup.problem : setup.applied.length === 0 ? "No settings changed."
+                        : setup.applied.length + " " + (setup.applied.length === 1 ? "setting" : "settings") + " changed. Settings → App → Undo setup puts them back."
+                    color: setup.problem === "" ? Theme.t3 : Theme.bad
+                    font.pixelSize: Theme.body
+                    wrapMode: Text.Wrap
+                }
             }
-            Label {
+            ColumnLayout {
+                // Not shown empty: a column whose every part is hidden keeps the height they had.
+                visible: setup.made && (setup.setupSteps.length > 0 || setup.proposal === "")
                 Layout.fillWidth: true
-                visible: setup.setupSteps.indexOf("sign-in") !== -1
-                text: "If you have not yet, sign in to a model provider: Settings → Providers."
-                color: Theme.t2
-                font.pixelSize: Theme.body
-                wrapMode: Text.Wrap
+                spacing: 12
+                component Next: Label { Layout.fillWidth: true; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
+                Next { visible: setup.setupSteps.indexOf("notifications") !== -1; text: "Notifications are on here; a test one is on its way." }
+                Next {
+                    visible: setup.setupSteps.indexOf("notifications-elsewhere") !== -1
+                    text: "On your other devices, open the app and turn on Settings → App → Notifications there."
+                }
+                RowLayout {
+                    visible: setup.setupSteps.indexOf("sign-in") !== -1
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Next { text: "If you have not yet, sign in to a model provider: Settings → Providers." }
+                    AppButton { size: "sm"; variant: "ghost"; text: "Open Settings"; onClicked: { setup.close(); setup.providers() } }
+                }
+                RowLayout {
+                    visible: setup.proposal === "" && setup.defs.length > 0
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Next { text: "Fine-tune with omp: a new chat where omp asks a few more questions and proposes omp settings, which you review here before anything changes." }
+                    AppButton {
+                        size: "sm"
+                        variant: "secondary"
+                        text: "Fine-tune with omp"
+                        onClicked: { const text = Proposal.interviewPrompt(setup.defs); setup.close(); setup.interview(text) }
+                    }
+                }
             }
             RowLayout {
+                visible: setup.made
                 Layout.fillWidth: true
+                Layout.topMargin: 8
                 Item { Layout.fillWidth: true }
                 AppButton { size: "sm"; text: "Done"; onClicked: setup.close() }
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 14
-            Layout.rightMargin: 14
-            Layout.bottomMargin: 12
-            spacing: 8
-            visible: setup.page < Setup.QUESTIONS.length
-            AppButton {
-                size: "sm"
-                variant: "ghost"
-                text: "Back"
-                enabled: setup.page > 0
-                onClicked: setup.page -= 1
-            }
-            Item { Layout.fillWidth: true }
-            AppButton {
-                size: "sm"
-                variant: "ghost"
-                text: "Skip"
-                onClicked: {
-                    const next = Object.assign({}, setup.picks)
-                    next[setup.question.id] = []
-                    setup.picks = next
-                    setup.goNext()
-                }
-            }
-            AppButton {
-                size: "sm"
-                text: "Next"
-                enabled: setup.selected.length > 0
-                onClicked: setup.goNext()
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 14
-            Layout.rightMargin: 14
-            Layout.bottomMargin: 12
-            spacing: 8
-            visible: setup.page === Setup.QUESTIONS.length
-            AppButton {
-                size: "sm"
-                variant: "ghost"
-                text: "Change answers"
-                onClicked: setup.page = 0
-            }
-            Item { Layout.fillWidth: true }
-            AppButton { size: "sm"; variant: "ghost"; text: "Cancel"; onClicked: setup.close() }
-            AppButton {
-                size: "sm"
-                text: "Apply"
-                enabled: setup.planCaptured && setup.pendingKey === ""
-                onClicked: setup.beginWrite("apply", setup.planRows.filter((change) => change.picked))
-            }
-        }
-        RowLayout {
-            visible: setup.pendingKey !== ""
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            Layout.bottomMargin: 12
-            BusyIndicator { running: true; implicitWidth: 20; implicitHeight: 20 }
+        // The × in the dialog's corner.
+        AppButton {
+            x: scroller.width - width - 8
+            y: 8
+            size: "sm"
+            variant: "ghost"
+            shape: "x"
+            iconSize: 16
+            implicitWidth: 28
+            leftPadding: 0
+            rightPadding: 0
+            Accessible.name: "Close"
+            onClicked: setup.close()
         }
     }
 }

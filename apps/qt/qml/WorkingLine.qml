@@ -72,8 +72,8 @@ Item {
         spacing: 8
         HoverHandler { id: pausedHover }
         ToolTip.visible: pausedHover.hovered
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: line.pauseWords
-        ToolTip.delay: 600
         // The pause mark, drawn (not every font has ⏸).
         Row {
             spacing: 2
@@ -129,8 +129,8 @@ Item {
         rightPadding: 8
         Accessible.name: text
         ToolTip.visible: tip !== "" && hovered
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: tip
-        ToolTip.delay: 600
         contentItem: Label {
             text: lineButton.text
             color: lineButton.strong || lineButton.hovered ? Theme.t1 : Theme.t2

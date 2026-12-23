@@ -270,6 +270,7 @@ ColumnLayout {
                                 text: voice.testResults[serverCard.modelData.id] === "testing" ? "Testing…" : "Test"
                                 enabled: voice.canTest(serverCard.index)
                                 ToolTip.visible: hovered
+                                ToolTip.delay: Theme.tipDelay
                                 ToolTip.text: voice.serversChanged() ? "Save first" : "Sends a second of silence"
                                 onClicked: voice.testServer(serverCard.modelData.id)
                             }

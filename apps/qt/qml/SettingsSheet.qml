@@ -18,6 +18,8 @@ Popup {
     property string folder: ""
     /** The Model tab's "Roles and models…": Settings closes, and the Models dialog opens at the chat's role. */
     signal hubWanted(string role)
+    /** The setup's Fine-tune with omp: this message starts the new chat. */
+    signal interviewWanted(string text)
     property bool thisFolder: false
     property string tabId: ""
     property string query: ""
@@ -32,7 +34,18 @@ Popup {
     readonly property string fileLayer: thisFolder ? "project" : "global"
     readonly property var config: session.config === "" ? null : JSON.parse(session.config)
     readonly property var entries: config !== null && config.entries ? config.entries : ({})
-    function openSetup() { setupDialog.open() }
+    /** The setup alone over the page, as the web's; what it reads and writes is followed while the sheet is closed too. */
+    function openSetup() {
+        if (listed === null) listed = JSON.parse(session.ompSettings())
+        if (!opened) session.followConfig("")
+        setupDialog.open()
+    }
+    /** The settings a chat proposed, as the setup's plan of changes. */
+    function reviewSetup(text) {
+        if (setupDialog.opened) return
+        setupDialog.proposal = text
+        openSetup()
+    }
     readonly property var shownDefs: listed === null ? [] : S.visible(listed.settings, entries)
     readonly property string shownKeys: shownDefs.map((def) => def.key).join(",")
     readonly property string needle: query.trim().toLowerCase()
@@ -127,10 +140,17 @@ Popup {
     }
     SetupDialog {
         id: setupDialog
-        parent: Overlay.overlay
+        // The sheet's own place in the window: a popup inside one that has not opened yet has no overlay, so the setup asked
+        // for from the What's new card came up only once Settings was opened.
+        parent: sheet.parent
+        defs: sheet.listed === null ? [] : sheet.listed.settings
+        onInterview: (text) => sheet.interviewWanted(text)
+        onProviders: { sheet.tabId = "providers"; sheet.open() }
+        onClosed: if (!sheet.opened) session.stopConfig()
     }
 
     modal: true
+    Overlay.modal: Scrim {}
     focus: true
     padding: 0
     // min(1080 px, 96% of the window) by min(780 px, 94%), as the web's sheet; its popover surface, 12 px corners, and
@@ -139,7 +159,7 @@ Popup {
     height: Math.min(780, (parent ? parent.height : 760) * 0.94)
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
-    background: Rectangle { radius: 12; color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
+    background: PopSurface {}
 
     /** The server's omp-app, for the versions line under the sections. */
     property string serverVersion: ""
@@ -347,7 +367,7 @@ Popup {
                 Accessible.name: sheet.needle !== "" ? "Search results" : "Settings"
                 header: Item {
                     width: page.width - 40
-                    height: problemText.visible ? problemText.implicitHeight + 24 : 16
+                    height: problemText.visible ? problemText.implicitHeight + 24 : 20
                     WaitProbe {
                         name: "settings: the page"
                         screen: "settings"
@@ -519,11 +539,11 @@ Popup {
                             Component {
                                 id: rolesLine
                                 ColumnLayout {
-                                    spacing: 6
+                                    spacing: 8
                                     Accessible.role: Accessible.Grouping
                                     Accessible.name: "Roles and models"
                                     Label {
-                                        Layout.topMargin: 16
+                                        Layout.topMargin: 24
                                         text: "Roles and models"
                                         color: Theme.t3
                                         font.pixelSize: Theme.small
@@ -542,8 +562,9 @@ Popup {
                                             font.pixelSize: Theme.body
                                             wrapMode: Text.Wrap
                                         }
-                                        SettingRow.Plain {
-                                            outlined: true
+                                        AppButton {
+                                            size: "sm"
+                                            variant: "outline"
                                             enabled: session.chatId !== ""
                                             text: "Roles and models…"
                                             onClicked: {
@@ -557,7 +578,7 @@ Popup {
                             Component {
                                 id: headLine
                                 ColumnLayout {
-                                    spacing: 2
+                                    spacing: 4
                                     Label {
                                         // The App tab, the app's own, has no number (the web's breadcrumb).
                                         text: line.modelData.index < 0 ? line.modelData.tab.label
@@ -567,6 +588,8 @@ Popup {
                                     }
                                     Label {
                                         text: line.modelData.tab.label
+                                        Layout.preferredHeight: Theme.px(28)
+                                        verticalAlignment: Text.AlignVCenter
                                         color: Theme.t1
                                         font.pixelSize: Theme.px(18)
                                         font.weight: Font.Medium
@@ -574,7 +597,6 @@ Popup {
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        Layout.bottomMargin: 8
                                         text: line.modelData.tab.lead
                                         color: Theme.t2
                                         font.pixelSize: Theme.body
@@ -585,8 +607,8 @@ Popup {
                             Component {
                                 id: groupLine
                                 Label {
-                                    topPadding: 18
-                                    bottomPadding: 2
+                                    topPadding: 24
+                                    bottomPadding: 4
                                     text: line.modelData.text
                                     color: Theme.t3
                                     font.pixelSize: Theme.small

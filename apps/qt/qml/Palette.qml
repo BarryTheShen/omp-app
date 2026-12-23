@@ -59,12 +59,13 @@ Popup {
     }
 
     modal: true
+    Overlay.modal: Scrim {}
     focus: true
     padding: 0
     width: Math.min(576, (parent ? parent.width : 600) - 32)
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? parent.height / 4 : 0
-    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.faded(Theme.t1, 0.06) }
+    background: PopSurface {}
 
     // A popup is no Item, so its content carries the dialog's role and name.
     contentItem: ColumnLayout {

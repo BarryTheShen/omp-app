@@ -30,9 +30,9 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 12
         spacing: 8
-        Label { text: "Plan ready for review"; color: Theme.t1; font.pixelSize: Theme.px(14); font.weight: Font.DemiBold }
-        Label { Layout.fillWidth: true; text: card.proposal ? InChat.planName(card.proposal.title) : ""; color: Theme.t2; font.pixelSize: Theme.px(12); wrapMode: Text.Wrap }
-        Label { visible: card.session.planContent === "" && card.session.planProblem === ""; text: "Reading the plan…"; color: Theme.t3; font.pixelSize: Theme.px(12); WaitProbe { name: "plan: its text"; screen: "chat"; waiting: card.session.planContent === "" && card.session.planProblem === "" } }
+        Label { text: "Plan ready for review"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium }
+        Label { Layout.fillWidth: true; text: card.proposal ? InChat.planName(card.proposal.title) : ""; color: Theme.t2; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
+        Label { visible: card.session.planContent === "" && card.session.planProblem === ""; text: "Reading the plan…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "plan: its text"; screen: "chat"; waiting: card.session.planContent === "" && card.session.planProblem === "" } }
         ScrollView {
             visible: card.session.planContent !== ""
             Layout.fillWidth: true
@@ -59,12 +59,13 @@ Rectangle {
         width: Math.min(900, parent.width - 32)
         height: Math.min(680, parent.height - 32)
         modal: true
+        Overlay.modal: Scrim {}
         padding: 16
-        background: Rectangle { radius: Theme.radius(12); color: Theme.pop; border.color: Theme.l2 }
+        background: PopSurface {}
         contentItem: ColumnLayout {
             spacing: 8
-            Label { Layout.fillWidth: true; text: card.proposal ? InChat.planName(card.proposal.title) : ""; color: Theme.t1; font.pixelSize: Theme.px(16); font.weight: Font.DemiBold }
-            Label { text: "Plan ready for review"; color: Theme.t3; font.pixelSize: Theme.px(12) }
+            DialogTitle { Layout.fillWidth: true; text: card.proposal ? InChat.planName(card.proposal.title) : "" }
+            Label { text: "Plan ready for review"; color: Theme.t2; font.pixelSize: Theme.body }
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true

@@ -22,7 +22,7 @@ ColumnLayout {
             readonly property var modelData: list.blocks[index] ?? Md.NOTHING
             Layout.fillWidth: true
             Layout.topMargin: modelData.gap
-            sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, quote: quote, table: table,
+            sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, proposal: proposalBlock, quote: quote, table: table,
                                 hr: rule, math: equation, figure: figure, chart: figure, card: figure,
                                 widget: figure })[modelData.kind] || paragraph
         }
@@ -162,10 +162,21 @@ ColumnLayout {
                         Layout.preferredWidth: entry.modelData.task ? 24 : 22
                         Layout.preferredHeight: Math.round(list.owner.fontSize * 1.55)
                         Layout.alignment: Qt.AlignTop
-                        Label {
-                            visible: !entry.modelData.task
+                        // The browser's disc: a third of the face's height, its edge as far from the words.
+                        Rectangle {
+                            visible: !entry.modelData.task && !items.listing.ordered
                             anchors.right: parent.right
-                            anchors.rightMargin: items.listing.ordered ? 5 : 8
+                            anchors.rightMargin: Math.round(list.owner.fontSize * 0.85)
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.floor((Math.floor(list.owner.fontSize * 2 / 3) + 1) / 2)
+                            height: width
+                            radius: width / 2
+                            color: list.owner.color
+                        }
+                        Label {
+                            visible: !entry.modelData.task && items.listing.ordered
+                            anchors.right: parent.right
+                            anchors.rightMargin: 5
                             anchors.verticalCenter: parent.verticalCenter
                             text: Md.marker(items.listing.ordered, items.listing.start, entry.index)
                             color: list.owner.color
@@ -223,12 +234,18 @@ ColumnLayout {
     }
 
     Component {
+        id: proposalBlock
+        ProposalBlock { code: parent ? parent.modelData.code : ""; owner: list.owner }
+    }
+
+    Component {
         id: quote
         RowLayout {
             id: quoted
             readonly property var held: parent ? parent.modelData : ({ blocks: [] })
             spacing: 0
-            // A bar in the accent at the left, the words muted (`.tr-md blockquote`), 2 px above and under.
+            // A bar in the accent at the left, the words muted (`.tr-md blockquote`), 2 px above and under them and their
+            // own margins.
             Rectangle {
                 Layout.fillHeight: true
                 Layout.preferredWidth: 2
@@ -237,8 +254,8 @@ ColumnLayout {
             Loader {
                 Layout.fillWidth: true
                 Layout.leftMargin: 12
-                Layout.topMargin: 2
-                Layout.bottomMargin: 2
+                Layout.topMargin: 2 + (quoted.held.over ?? 0)
+                Layout.bottomMargin: 2 + (quoted.held.under ?? 0)
                 source: "MdBlocks.qml"
                 onLoaded: {
                     item.owner = quoteMd

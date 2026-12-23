@@ -62,6 +62,8 @@ Item {
                     visible: panel.session.chatId === "" || panel.agents.length === 0
                     Layout.fillWidth: true
                     Layout.margins: 16
+                    Layout.topMargin: 12
+                    Layout.bottomMargin: 12
                     text: panel.session.chatId === "" ? "Open a chat to see its agents."
                                                       : "No subagents in this chat yet. omp starts them with its task tool."
                     color: Theme.t3
@@ -187,6 +189,7 @@ Item {
                     text: visible ? D.agentModel(log.progress.resolvedModel, []) : ""
                     ink: Theme.t2
                     ToolTip.visible: modelHover.hovered
+                    ToolTip.delay: Theme.tipDelay
                     ToolTip.text: visible ? log.progress.resolvedModel : ""
                     HoverHandler { id: modelHover }
                 }
@@ -221,7 +224,7 @@ Item {
                 RowLayout {
                     visible: log.context !== null
                     spacing: 4
-                    Label { text: "ctx"; color: Theme.t3; font.pixelSize: Theme.px(11) }
+                    Label { text: "ctx"; color: Theme.t3; font.pixelSize: Theme.px(12) }
                     Rectangle {
                         implicitWidth: 40
                         implicitHeight: 4
@@ -315,7 +318,7 @@ Item {
     component Chip: Label {
         property color ink: Theme.t2
         color: ink
-        font.pixelSize: Theme.px(11)
+        font.pixelSize: Theme.px(12)
         leftPadding: 6
         rightPadding: 6
         topPadding: 1
@@ -326,7 +329,7 @@ Item {
         property string label: ""
         property string value: ""
         spacing: 4
-        Label { visible: parent.label !== ""; text: parent.label; color: Theme.t3; font.pixelSize: Theme.px(11) }
-        Label { text: parent.value; color: Theme.t1; font.family: Theme.mono; font.pixelSize: Theme.px(11) }
+        Label { visible: parent.label !== ""; text: parent.label; color: Theme.t3; font.pixelSize: Theme.px(12) }
+        Label { text: parent.value; color: Theme.t1; font.family: Theme.mono; font.pixelSize: Theme.px(12) }
     }
 }

@@ -24,6 +24,7 @@ ToolButton {
     rightPadding: 10
     Accessible.name: "Thinking: " + session.thinking
     ToolTip.visible: hovered && !popup.visible
+    ToolTip.delay: Theme.tipDelay
     ToolTip.text: "Thinking"
     // The web's chip: a brain, then the level.
     contentItem: Row {
@@ -35,6 +36,7 @@ ToolButton {
             text: chip.session.thinking
             color: chip.hovered ? Theme.t1 : Theme.t2
             font.pixelSize: Math.round(12.8 * Theme.rem)
+            font.weight: Font.Medium
         }
     }
     background: Rectangle { radius: Theme.radius(6); color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
@@ -46,35 +48,39 @@ ToolButton {
         y: -height - 6
         // Inside the window (see the model menu).
         margins: 8
-        width: 180
-        padding: 6
+        width: 176
+        padding: 4
         onOpened: chip.session.readThinkingLevels()
-        background: Rectangle { radius: Theme.radius(10); color: Theme.card; border.color: Theme.l3 }
+        background: PopSurface { radius: Theme.radius(8) }
         contentItem: ColumnLayout {
-            spacing: 2
+            spacing: 0
             Label {
                 leftPadding: 6
+                topPadding: 4
+                bottomPadding: 4
                 text: "Thinking"
                 color: Theme.t3
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
                 font.weight: Font.Medium
             }
             Label {
                 visible: chip.levels === null || chip.levels.length === 0
                 leftPadding: 6
+                topPadding: 4
+                bottomPadding: 4
                 text: chip.levels === null ? "Reading the levels…" : "This model has no thinking levels."
                 WaitProbe { name: "models: thinking levels"; screen: "chat"; waiting: chip.levels === null }
                 color: Theme.t3
-                font.pixelSize: Theme.px(12)
+                font.pixelSize: Theme.px(13)
             }
             Repeater {
                 model: chip.levels || []
                 delegate: Rectangle {
                     required property string modelData
                     Layout.fillWidth: true
-                    implicitHeight: 28
+                    implicitHeight: Theme.px(26)
                     radius: Theme.radius(6)
-                    color: levelHover.hovered ? Theme.l2 : "transparent"
+                    color: levelHover.hovered ? Theme.l1 : "transparent"
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData
                     Accessible.checked: modelData === chip.session.thinking
@@ -85,21 +91,19 @@ ToolButton {
                             chip.session.chooseThinking(modelData)
                         }
                     }
+                    // The chosen level's check at the row's end, as the web's menus have it.
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 6
+                        anchors.rightMargin: 8
                         spacing: 6
-                        Item {
-                            implicitWidth: Theme.px(16)
-                            implicitHeight: Theme.px(16)
-                            Icon { anchors.centerIn: parent; visible: modelData === chip.session.thinking; shape: "check"; color: Theme.accent }
-                        }
                         Label {
                             Layout.fillWidth: true
                             text: modelData
                             color: Theme.t1
                             font.pixelSize: Theme.px(13)
                         }
+                        Icon { visible: modelData === chip.session.thinking; shape: "check"; size: 16; color: Theme.t1 }
                     }
                 }
             }

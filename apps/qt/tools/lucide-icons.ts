@@ -93,8 +93,15 @@ export const ICONS = [
 /** Icons the web also draws filled (`fill-current`): a starred model's star. Written as `<name>-filled.svg`. */
 export const FILLED = ["star", "pin"] as const;
 
-/** Every file this writes, by name: each icon, and the filled ones. */
-export const FILES: readonly string[] = [...ICONS, ...FILLED.map((name) => `${name}-filled`)];
+/** A window's × in its bar (`PaneTab.tsx`): dockview's own, which fills its box where lucide's fills half of it. */
+const WINDOW_CLOSE = "window-close";
+
+/** Every file this writes, by name: each icon, the filled ones, and the window's ×. */
+export const FILES: readonly string[] = [
+  ...ICONS,
+  ...FILLED.map((name) => `${name}-filled`),
+  WINDOW_CLOSE,
+];
 
 type IconNode = readonly (readonly [string, Readonly<Record<string, string | number>>])[];
 
@@ -125,8 +132,13 @@ export async function nodeOf(name: string): Promise<IconNode> {
   return icon.__iconData.node;
 }
 
-/** What `<file>.svg` holds: lucide's icon, or its filled variant for a `-filled` name. */
+/** What `<file>.svg` holds: lucide's icon, its filled variant for a `-filled` name, or the web's own ×. */
 export async function svgFor(file: string): Promise<string> {
+  if (file === WINDOW_CLOSE) {
+    const tab = readFileSync(join(import.meta.dir, "../../ui/src/workspace/PaneTab.tsx"), "utf8");
+    const [, box, path] = /viewBox="([^"]+)"[^]*?<path d="([^"]+)"/.exec(tab) ?? [];
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="${box}" fill="#000000">\n  <path d="${path}"/>\n</svg>\n`;
+  }
   const filled = file.endsWith("-filled");
   return svgOf(await nodeOf(filled ? file.slice(0, -"-filled".length) : file), filled);
 }

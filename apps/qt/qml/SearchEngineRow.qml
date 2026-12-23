@@ -76,6 +76,7 @@ ColumnLayout {
                 elide: Text.ElideRight
                 HoverHandler { id: wordsHover }
                 ToolTip.visible: wordsHover.hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: Search.DOT_WORDS[row.standing]
             }
         }

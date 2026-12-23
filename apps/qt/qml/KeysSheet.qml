@@ -10,6 +10,7 @@ Popup {
     objectName: "keys"
 
     modal: true
+    Overlay.modal: Scrim {}
     focus: true
     // The web's dialog at `sm:max-w-3xl` (768 px), at most 80 % of the window tall, 16 px inside, × at the top right.
     padding: 16
@@ -17,7 +18,7 @@ Popup {
     height: Math.min(content.implicitHeight + 2 * padding, (parent ? parent.height : 700) * 0.8)
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
-    background: Rectangle { radius: Theme.radius(12); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
+    background: PopSurface {}
 
     // A popup is no Item, so its content carries the dialog's role and name.
     Flickable {

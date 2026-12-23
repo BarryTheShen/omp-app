@@ -16,6 +16,7 @@ ToolButton {
     signal toggle(string name)
 
     readonly property bool pressedNow: shown === panelName
+    readonly property string tipSide: "left"
     Layout.alignment: Qt.AlignHCenter
     // The web's `icon-sm` ghost button: 28 px, 6 px corners.
     implicitWidth: 28
@@ -24,6 +25,7 @@ ToolButton {
     Accessible.name: title
     Accessible.checked: pressedNow
     ToolTip.visible: hovered
+    ToolTip.delay: Theme.tipDelay
     ToolTip.text: title + " · Ctrl+Alt+B shows or hides the panel"
     onClicked: toggle(panelName)
     contentItem: Item {

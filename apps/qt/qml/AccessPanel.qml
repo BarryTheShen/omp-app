@@ -419,7 +419,7 @@ ScrollView {
                                 color: chatPick.hovered ? Theme.l1 : "transparent"
                                 border.color: Theme.l3
                             }
-                            popup.background: Rectangle { radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
+                            popup.background: PopSurface { radius: Theme.radius(8) }
                             delegate: ItemDelegate {
                                 required property var modelData
                                 required property int index

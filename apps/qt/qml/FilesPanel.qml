@@ -376,15 +376,11 @@ Item {
                 checked: panel.showIgnored
                 focusPolicy: Qt.TabFocus
                 onToggled: panel.showIgnored = checked
-                indicator: Rectangle {
+                indicator: CheckMark {
                     x: ignoredBox.leftPadding
                     anchors.verticalCenter: parent.verticalCenter
-                    implicitWidth: 14
-                    implicitHeight: 14
-                    radius: Theme.radius(4)
-                    color: ignoredBox.checked ? Theme.accentFill : "transparent"
-                    border.color: ignoredBox.checked ? Theme.accentFill : Theme.l3
-                    Icon { anchors.centerIn: parent; visible: ignoredBox.checked; shape: "check"; size: 12; color: "#ffffff" }
+                    ticked: ignoredBox.checked
+                    keyed: ignoredBox.visualFocus
                 }
                 contentItem: Label {
                     leftPadding: ignoredBox.indicator.width + 6
@@ -404,7 +400,7 @@ Item {
                 contentItem: Icon {
                     shape: "file-plus"
                     size: 16
-                    color: newFileButton.hovered ? Theme.t1 : Theme.t2
+                    color: Theme.t1
                 }
                 onClicked: panel.startNaming({ kind: "file", directory: panel.selected === "" ? "" : F.parentOf(panel.selected) })
             }
@@ -417,7 +413,7 @@ Item {
                 contentItem: Icon {
                     shape: "folder-plus"
                     size: 16
-                    color: newFolderButton.hovered ? Theme.t1 : Theme.t2
+                    color: Theme.t1
                 }
                 onClicked: panel.startNaming({ kind: "folder", directory: panel.selected === "" ? "" : F.parentOf(panel.selected) })
             }
@@ -430,7 +426,7 @@ Item {
                 contentItem: Icon {
                     shape: "upload"
                     size: 16
-                    color: uploadButton.hovered ? Theme.t1 : Theme.t2
+                    color: Theme.t1
                 }
                 onClicked: {
                     panel.uploadInto = ""
@@ -698,6 +694,7 @@ Item {
                     font.pixelSize: Theme.px(11)
                     HoverHandler { id: badgeHover }
                     ToolTip.visible: badgeHover.hovered
+                    ToolTip.delay: Theme.tipDelay
                     ToolTip.text: "Changed in git"
                 }
                 ToolButton {
@@ -877,13 +874,13 @@ Item {
         anchors.centerIn: Overlay.overlay
         width: 360
         padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
+        background: PopSurface {}
+        Overlay.modal: Scrim {}
         onOpened: nameField.forceActiveFocus()
         onClosed: treeView.forceActiveFocus()
         contentItem: ColumnLayout {
             spacing: 10
-            Label { text: namingPopup.words.title; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold }
+            DialogTitle { Layout.fillWidth: true; text: namingPopup.words.title }
             Label { text: namingPopup.words.where; color: Theme.t2; font.pixelSize: Theme.px(13) }
             TextField {
                 id: nameField
@@ -939,8 +936,8 @@ Item {
         anchors.centerIn: Overlay.overlay
         width: 380
         padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
+        background: PopSurface {}
+        Overlay.modal: Scrim {}
         // Put away without a choice (Esc): Skip, as the web's dialog does.
         onClosed: if (next !== null) {
             next = null
@@ -948,7 +945,7 @@ Item {
         }
         contentItem: ColumnLayout {
             spacing: 10
-            Label { text: collisionPopup.name + " is already there"; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold }
+            DialogTitle { Layout.fillWidth: true; text: collisionPopup.name + " is already there" }
             Label {
                 text: "In " + (collisionPopup.next === null || collisionPopup.next.directory === "" ? "the folder" : collisionPopup.next.directory) + "."
                 color: Theme.t2

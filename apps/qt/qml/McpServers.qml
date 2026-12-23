@@ -295,17 +295,12 @@ ColumnLayout {
         anchors.centerIn: Overlay.overlay
         width: 400
         padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
+        background: PopSurface {}
+        Overlay.modal: Scrim {}
         onClosed: mcp.removing = null
         contentItem: ColumnLayout {
             spacing: 10
-            Label {
-                text: "Remove " + (mcp.removing === null ? "" : mcp.removing.name) + "?"
-                color: Theme.t1
-                font.pixelSize: Theme.px(15)
-                font.weight: Font.DemiBold
-            }
+            DialogTitle { Layout.fillWidth: true; text: "Remove " + (mcp.removing === null ? "" : mcp.removing.name) + "?" }
             Label {
                 Layout.fillWidth: true
                 text: "omp drops it from " + (mcp.removing !== null && mcp.removing.scope === "project" ? "this folder's MCP file" : "your MCP file") +

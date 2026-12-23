@@ -247,6 +247,7 @@ Rectangle {
         padding: 0
         Accessible.name: tip
         ToolTip.visible: hovered && tip !== text
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: tip
         contentItem: Item {
             implicitWidth: button.shape !== "" ? glyph.implicitWidth : words.implicitWidth

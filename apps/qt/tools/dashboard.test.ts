@@ -7,6 +7,7 @@ import {
   dashboardLabel,
   dollars,
   dueIn,
+  dueOk,
   durationWords,
   fromLocalInput,
   isClock,
@@ -30,9 +31,10 @@ import {
   taskStatusWords,
   taskWords,
   timeWords,
+  todoBefore,
   todoChangeLine,
-  todoNote,
-  todoOverdue,
+  todoParts,
+  todosByList,
   usageActivityWords,
   usageCacheWords,
   usageConditionWords,
@@ -228,21 +230,55 @@ test("dashboard task titles and task targets preserve their source words", () =>
   expect(taskWords({ text: "Send the update" })).toBe("Send the update");
 });
 
-test("a to-do's small words and overdue mark follow the web's row", () => {
+test("a to-do's small words follow the web's row, an overdue day in the bad ink", () => {
   const today = new Date(2026, 11, 11);
-  const item = (more) => ({ state: "open", due: null, notes: "", ...more });
-  expect(todoNote(item({}), today)).toBe("");
-  expect(todoNote(item({ state: "doing", due: "2026-12-11", notes: "n" }), today)).toBe(
-    "Doing · Due today · Notes",
+  const item = (more) => ({
+    state: "open",
+    due: null,
+    notes: "",
+    createdBy: { kind: "person" },
+    ...more,
+  });
+  const words = (more) =>
+    todoParts(item(more), today).map(
+      (part) => part.words + (part.ink === "" ? "" : ` (${part.ink})`),
+    );
+  expect(words({})).toEqual([]);
+  expect(words({ state: "doing", due: "2026-12-11", notes: "n" })).toEqual([
+    "Doing (accent)",
+    "Due today",
+    "Notes",
+  ]);
+  expect(words({ due: "2026-12-12" })).toEqual(["Due tomorrow"]);
+  expect(words({ due: "2026-12-10" })).toEqual(["Due yesterday (bad)"]);
+  expect(words({ state: "done", due: "2026-12-01" })).toEqual(["Due Tue, Dec 1"]);
+  expect(words({ state: "dropped", due: "2026-12-19" })).toEqual(["Dropped", "Due Sat, Dec 19"]);
+  expect(words({ createdBy: { kind: "chat", title: "Lab report" } })).toEqual([
+    "Added by Lab report",
+  ]);
+  expect(words({ createdBy: { kind: "chat", title: null } })).toEqual(["Added by a chat"]);
+});
+
+test("to-dos stand list by list, and move among the ones their list shows", () => {
+  const item = (id, list) => ({ id, list });
+  const items = [item("a", "To do"), item("s", "School"), item("b", "To do"), item("c", "To do")];
+  const lists = todosByList(items, ["School", "To do", "Empty"]);
+  expect(lists.map((list) => `${list.name}: ${list.items.map((one) => one.id).join(" ")}`)).toEqual(
+    ["School: s", "To do: a b c"],
   );
-  expect(todoNote(item({ due: "2026-12-12" }), today)).toBe("Due tomorrow");
-  expect(todoNote(item({ due: "2026-12-10" }), today)).toBe("Due yesterday");
-  expect(todoNote(item({ state: "dropped", due: "2026-12-19" }), today)).toBe(
-    "Dropped · Due Sat, Dec 19",
-  );
-  expect(todoOverdue(item({ due: "2026-12-10" }), today)).toBe(true);
-  expect(todoOverdue(item({ due: "2026-12-11" }), today)).toBe(false);
-  expect(todoOverdue(item({ state: "done", due: "2026-12-01" }), today)).toBe(false);
+  const [, todo] = lists;
+  expect(todoBefore(todo.items, items[0], -1)).toBeUndefined();
+  expect(todoBefore(todo.items, items[0], 1)).toBe("c");
+  expect(todoBefore(todo.items, items[2], -1)).toBe("a");
+  expect(todoBefore(todo.items, items[2], 1)).toBeNull();
+  expect(todoBefore(todo.items, items[3], 1)).toBeUndefined();
+  expect(["", "2026-12-24", " 2026-12-24 ", "tomorrow", "24.12."].map(dueOk)).toEqual([
+    true,
+    true,
+    true,
+    false,
+    false,
+  ]);
 });
 
 test("a rule's clock times and chat names follow the web's editor", () => {

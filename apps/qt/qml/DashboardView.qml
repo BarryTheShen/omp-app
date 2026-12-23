@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "dashboard.mjs" as D
+import "mdblocks.mjs" as Md
 
 // Dashboard: overview, chats, questions, tasks, to-dos and usage, read from the same server ports as the web page.
 Item {
@@ -36,6 +37,9 @@ Item {
     property bool taskSaving: false
     property string todoDraft: ""
     property string editingTodo: ""
+    /** What its editor holds. */
+    property var todoDraftOf: null
+    readonly property var todoLists: D.todosByList(shownTodos(), board === null ? [] : board.lists)
     property string todoShow: "open"
     property string todoSearch: ""
     property string todoList: "To do"
@@ -96,7 +100,6 @@ Item {
         showTab("workbench")
         everyThread.pick(threadId)
     }
-    property string todoEditTitle: ""
     property string problem: ""
     property int stamp: 0
     property var usageRules: null
@@ -130,10 +133,6 @@ Item {
     property string ruleProvider: ""
     property var ruleChats: []
     property bool ruleForm: false
-    property string todoEditNotes: ""
-    property string todoEditList: ""
-    property string todoEditDue: ""
-    property string todoEditState: "open"
     readonly property PortCalls calls: PortCalls {}
 
     // Pauses or continues a chat through its own omp, as the web's Chats section: opened for the call (a view of this
@@ -398,24 +397,13 @@ Item {
                     { id: "speed", label: "Speed" },
                     { id: "todo", label: "To do" }
                 ]
-                delegate: Item {
+                delegate: AppButton {
                     required property var modelData
-                    width: tabText.implicitWidth + 20
-                    height: 28
-                    Label {
-                        id: tabText
-                        anchors.centerIn: parent
-                        text: modelData.label
-                        color: dashboard.activeTab === modelData.id || tabMouse.containsMouse ? Theme.t1 : Theme.t2
-                        font.pixelSize: Theme.body
-                    }
-                    MouseArea {
-                        id: tabMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: dashboard.showTab(modelData.id)
-                    }
+                    size: "sm"
+                    variant: "ghost"
+                    words: Theme.t2
+                    text: modelData.label
+                    onClicked: dashboard.showTab(modelData.id)
                 }
             }
         }
@@ -443,7 +431,8 @@ Item {
                     WaitProbe { name: "dashboard: statistics"; screen: "dashboard"; waiting: dashboard.stats === null }
                     rowSpacing: 12
                     columnSpacing: 12
-                    columns: width >= 1400 ? 5 : width >= 672 ? 3 : 2
+                    // By the page's own width, as the web's container queries (`@2xl`, `@5xl`).
+                    columns: scroll.width >= 1024 ? 5 : scroll.width >= 672 ? 3 : 2
                     DashboardTile { title: "Spent in 24 hours"; value: dashboard.stats === null ? "…" : D.dollars(dashboard.stats.totals.cost); note: dashboard.stats === null ? "Reading omp's statistics" : D.requestWords(dashboard.stats.totals.requests); valueInk: Theme.accentInk }
                     DashboardTile { title: "Spent in 7 days"; value: dashboard.weekStats === null ? "…" : D.dollars(dashboard.weekStats.totals.cost); note: dashboard.weekStats === null ? "" : D.requestWords(dashboard.weekStats.totals.requests) }
                     DashboardTile { title: "Tokens in 24 hours"; value: dashboard.stats === null ? "…" : D.compact(dashboard.stats.totals.inputTokens + dashboard.stats.totals.cacheReadTokens + dashboard.stats.totals.outputTokens); note: dashboard.stats === null ? "" : D.percent(dashboard.stats.totals.cacheRate) + " from the cache" }
@@ -464,7 +453,7 @@ Item {
                             anchors.rightMargin: 12
                             anchors.topMargin: 10
                             spacing: 2
-                            Label { text: "Chats running"; color: Theme.t3; font.pixelSize: Theme.small }
+                            Label { text: "Chats running"; color: Theme.t3; font.pixelSize: Theme.body }
                             Label { text: String(dashboard.running.length); color: Theme.t1; font.pixelSize: Math.round(20 * Theme.rem); font.weight: Font.Medium }
                             Flow {
                                 Layout.fillWidth: true
@@ -583,6 +572,7 @@ Item {
                             Layout.preferredHeight: implicitHeight
                             session: dashboard.appSession
                             folder: dashboard.folder
+                            wide: scroll.width >= 896
                             onSaid: (text) => dashboard.said(text)
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.l2 }
@@ -636,14 +626,15 @@ Item {
                 // From 1024 px the parts go side by side as the web's page: chats, tasks and the to-do list on the left,
                 // usage and statistics on the right (its `@5xl` grid, 1.15fr and 1fr); narrower, one under the other.
                 GridLayout {
+                    id: sides
                     Layout.fillWidth: true
-                    columns: width >= 1024 ? 2 : 1
+                    columns: scroll.width >= 1024 ? 2 : 1
                     columnSpacing: 16
                     rowSpacing: 16
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    Layout.horizontalStretchFactor: 115
+                    // 1.15 parts of 2.15: a grid does not go by stretch factors.
+                    Layout.preferredWidth: sides.columns === 2 ? (sides.width - 16) * 115 / 215 : 0
                     Layout.alignment: Qt.AlignTop
                     spacing: 16
                 Rectangle {
@@ -669,7 +660,7 @@ Item {
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16
                     Layout.bottomMargin: 14
-                    spacing: 4
+                    spacing: 0
                     Label { visible: !dashboard.runningReady; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: running chats"; screen: "dashboard"; waiting: !dashboard.runningReady } }
                     Label { visible: dashboard.runningReady && dashboard.running.length === 0; text: "No chat is running now."; color: Theme.t3; font.pixelSize: Theme.body }
                     Repeater {
@@ -678,10 +669,11 @@ Item {
                             required property var modelData
                             required property int index
                             Layout.fillWidth: true
-                            Layout.leftMargin: 16
-                            Layout.rightMargin: 16
+                            spacing: 0
                             RowLayout {
                                 Layout.fillWidth: true
+                                Layout.topMargin: 8
+                                Layout.bottomMargin: 8
                                 spacing: 12
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: (modelData.title || "New chat") + ", " + (D.STATE_WORDS[modelData.state] || modelData.state)
@@ -729,7 +721,7 @@ Item {
                                     }
                                 }
                             }
-                            Rectangle { visible: index < dashboard.running.length - 1; Layout.fillWidth: true; Layout.topMargin: 8; height: 1; color: Theme.l2 }
+                            Rectangle { visible: index < dashboard.running.length - 1; Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
                         }
                 }
                 }
@@ -836,7 +828,7 @@ Item {
                                     visible: D.taskChoices(dashboard.running).length === 0
                                     text: "no running chat: open one first"
                                     color: Theme.t3
-                                    font.pixelSize: Theme.small
+                                    font.pixelSize: Theme.body
                                 }
                             }
                             ColumnLayout {
@@ -861,27 +853,7 @@ Item {
                                             font.pixelSize: Theme.body
                                             verticalAlignment: Text.AlignVCenter
                                         }
-                                        indicator: Item {
-                                            implicitWidth: 18
-                                            implicitHeight: 18
-                                            x: 0
-                                            y: (parent.height - height) / 2
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: width / 2
-                                                color: "transparent"
-                                                border.width: 1
-                                                border.color: taskFree.checked ? Theme.accent : Theme.l3
-                                            }
-                                            Rectangle {
-                                                visible: taskFree.checked
-                                                anchors.centerIn: parent
-                                                width: 8
-                                                height: 8
-                                                radius: 4
-                                                color: Theme.accent
-                                            }
-                                        }
+                                        indicator: RadioMark { y: (parent.height - height) / 2; chosen: taskFree.checked; keyed: taskFree.visualFocus }
                                     }
                                     RadioButton {
                                         id: taskReset
@@ -899,27 +871,7 @@ Item {
                                             font.pixelSize: Theme.body
                                             verticalAlignment: Text.AlignVCenter
                                         }
-                                        indicator: Item {
-                                            implicitWidth: 18
-                                            implicitHeight: 18
-                                            x: 0
-                                            y: (parent.height - height) / 2
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: width / 2
-                                                color: "transparent"
-                                                border.width: 1
-                                                border.color: taskReset.checked ? Theme.accent : Theme.l3
-                                            }
-                                            Rectangle {
-                                                visible: taskReset.checked
-                                                anchors.centerIn: parent
-                                                width: 8
-                                                height: 8
-                                                radius: 4
-                                                color: Theme.accent
-                                            }
-                                        }
+                                        indicator: RadioMark { y: (parent.height - height) / 2; chosen: taskReset.checked; keyed: taskReset.visualFocus }
                                     }
                                     RadioButton {
                                         id: taskAtTime
@@ -936,27 +888,7 @@ Item {
                                             font.pixelSize: Theme.body
                                             verticalAlignment: Text.AlignVCenter
                                         }
-                                        indicator: Item {
-                                            implicitWidth: 18
-                                            implicitHeight: 18
-                                            x: 0
-                                            y: (parent.height - height) / 2
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: width / 2
-                                                color: "transparent"
-                                                border.width: 1
-                                                border.color: taskAtTime.checked ? Theme.accent : Theme.l3
-                                            }
-                                            Rectangle {
-                                                visible: taskAtTime.checked
-                                                anchors.centerIn: parent
-                                                width: 8
-                                                height: 8
-                                                radius: 4
-                                                color: Theme.accent
-                                            }
-                                        }
+                                        indicator: RadioMark { y: (parent.height - height) / 2; chosen: taskAtTime.checked; keyed: taskAtTime.visualFocus }
                                     }
                                 }
                                 WhenPicker {
@@ -1084,9 +1016,10 @@ Item {
                 SectionTitle { id: todoSection; title: "To-do list"; hint: "For you and your chats' agents, kept across chats; each chat keeps its own todos too." }
                     Label { visible: dashboard.board === null; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: to-dos"; screen: "dashboard"; waiting: dashboard.board === null } }
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
+                    Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; spacing: 0
                     RowLayout {
                         Layout.fillWidth: true
+                        spacing: 8
                         AppField {
                             id: newTodo
                             Layout.fillWidth: true
@@ -1117,13 +1050,36 @@ Item {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 4
-                        AppButton { size: "xs"; variant: dashboard.todoShow === "open" ? "secondary" : "ghost"; text: "To do"; onClicked: dashboard.todoShow = "open" }
-                        AppButton { size: "xs"; variant: dashboard.todoShow === "done" ? "secondary" : "ghost"; text: "Done"; onClicked: dashboard.todoShow = "done" }
-                        AppButton { size: "xs"; variant: dashboard.todoShow === "all" ? "secondary" : "ghost"; text: "All"; onClicked: dashboard.todoShow = "all" }
+                        Layout.topMargin: 12
+                        spacing: 8
+                        // To do, Done or All, in one frame (the web's `ToggleGroup`).
+                        Rectangle {
+                            implicitWidth: shows.implicitWidth + 6
+                            implicitHeight: 30
+                            radius: Theme.radius(8)
+                            color: "transparent"
+                            border.color: Theme.l2
+                            Row {
+                                id: shows
+                                anchors.centerIn: parent
+                                spacing: 2
+                                Repeater {
+                                    model: [{ id: "open", label: "To do" }, { id: "done", label: "Done" }, { id: "all", label: "All" }]
+                                    PanelButton {
+                                        required property var modelData
+                                        tiny: true
+                                        choice: true
+                                        pressedLook: dashboard.todoShow === modelData.id
+                                        text: modelData.label
+                                        onClicked: dashboard.todoShow = modelData.id
+                                    }
+                                }
+                            }
+                        }
                         AppField {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 28
+                            font.pixelSize: Theme.small
                             placeholderText: "Search"
                             Accessible.name: "Search the list"
                             text: dashboard.todoSearch
@@ -1136,215 +1092,54 @@ Item {
                         }
                     }
                     Label {
-                        visible: dashboard.board !== null && dashboard.board.items.length === 0
+                        visible: dashboard.board !== null && dashboard.shownTodos().length === 0
                         Layout.fillWidth: true
-                        text: "Nothing to do. Add what's next above; your chats can add to it too."
+                        Layout.topMargin: 12
+                        text: dashboard.todoSearch.trim() !== "" ? "Nothing in the list matches “" + dashboard.todoSearch.trim() + "”."
+                            : dashboard.todoShow === "done" ? "Nothing done yet."
+                            : "Nothing to do. Add what's next above; your chats can add to it too."
+                        textFormat: Text.PlainText
                         color: Theme.t3
                         font.pixelSize: Theme.body
+                        wrapMode: Text.Wrap
                     }
-                    Repeater {
-                        model: dashboard.shownTodos()
+                    // List by list, each under its name; the rows stay as the board changes (`SteadyRepeater`).
+                    SteadyRepeater {
+                        places: dashboard.todoLists.length
                         delegate: ColumnLayout {
-                            required property var modelData
+                            id: oneList
+                            required property int index
+                            readonly property var held: dashboard.todoLists[index] ?? ({ name: "", items: [] })
                             Layout.fillWidth: true
-                            // One line as the web's row: a small box, the title with its small words, then the actions as
-                            // icons. The row was a 28 px box on a line of its own with six worded actions stacked under the
-                            // title (round 12).
-                            RowLayout {
-                                visible: dashboard.editingTodo !== modelData.id
-                                Layout.fillWidth: true
-                                spacing: 8
-                                CheckBox {
-                                    id: todoDone
-                                    Layout.alignment: Qt.AlignTop
-                                    Layout.topMargin: 3
-                                    // Its own size: with no words and no padding a CheckBox measures 0 wide, and its box
-                                    // lay over the title's first letter.
-                                    implicitWidth: 14
-                                    implicitHeight: 14
-                                    padding: 0
-                                    focusPolicy: Qt.TabFocus
-                                    checked: modelData.state === "done"
-                                    Accessible.name: "Done: " + modelData.title
-                                    onToggled: dashboard.calls.call(
-                                        "A0.todos",
-                                        "update",
-                                        { id: modelData.id, state: checked ? "done" : "open" },
-                                        () => dashboard.read(),
-                                        (words) => dashboard.problem = words,
-                                    )
-                                    indicator: Rectangle {
-                                        implicitWidth: 14
-                                        implicitHeight: 14
-                                        radius: Theme.radius(4)
-                                        color: todoDone.checked ? Theme.accentFill : "transparent"
-                                        border.color: todoDone.checked ? Theme.accentFill : todoDone.visualFocus ? Theme.accent : Theme.l3
-                                        Icon { anchors.centerIn: parent; visible: todoDone.checked; shape: "check"; size: 12; color: "#ffffff" }
-                                    }
-                                    contentItem: Item {}
-                                }
-                                ColumnLayout {
+                            Layout.topMargin: 12
+                            spacing: 0
+                            Accessible.role: Accessible.List
+                            Accessible.name: held.name
+                            Label { text: oneList.held.name; textFormat: Text.PlainText; color: Theme.t3; font.pixelSize: Theme.small; font.weight: Font.Medium }
+                            SteadyRepeater {
+                                places: oneList.held.items.length
+                                delegate: TodoItem {
+                                    required property int index
                                     Layout.fillWidth: true
-                                    spacing: 2
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: modelData.title
-                                        color: modelData.state === "done" || modelData.state === "dropped" ? Theme.t3 : Theme.t1
-                                        font.strikeout: modelData.state === "done" || modelData.state === "dropped"
-                                        font.pixelSize: Theme.body
-                                        wrapMode: Text.Wrap
+                                    item: oneList.held.items[index] ?? null
+                                    first: index === 0
+                                    last: index === oneList.held.items.length - 1
+                                    draft: item !== null && dashboard.editingTodo === item.id ? dashboard.todoDraftOf : null
+                                    onChange: (fields) => dashboard.calls.call("A0.todos", "update", Object.assign({ id: item.id }, fields),
+                                        () => dashboard.read(), (words) => dashboard.problem = "Could not change it: " + words)
+                                    onMove: (step) => {
+                                        const before = D.todoBefore(oneList.held.items, item, step)
+                                        if (before !== undefined) dashboard.calls.call("A0.todos", "move", { id: item.id, before: before },
+                                            () => dashboard.read(), (words) => dashboard.problem = "Could not move it: " + words)
                                     }
-                                    Label {
-                                        visible: text !== ""
-                                        Layout.fillWidth: true
-                                        text: D.todoNote(modelData)
-                                        color: D.todoOverdue(modelData) ? Theme.bad : modelData.state === "doing" ? Theme.accentInk : Theme.t3
-                                        font.pixelSize: Theme.small
-                                        wrapMode: Text.Wrap
+                                    onRemove: dashboard.calls.call("A0.todos", "remove", { id: item.id },
+                                        () => dashboard.read(), (words) => dashboard.problem = "Could not remove it: " + words)
+                                    onEdit: (draft) => {
+                                        dashboard.todoDraftOf = draft
+                                        dashboard.editingTodo = draft === null ? "" : item.id
                                     }
-                                    Label {
-                                        visible: modelData.chat !== null
-                                        text: modelData.chat === null ? "" : "Open " + (modelData.chat.title === null ? "its chat" : "“" + modelData.chat.title + "”")
-                                        color: Theme.accentInk
-                                        font.pixelSize: Theme.small
-                                        font.underline: todoChatMouse.containsMouse
-                                        Accessible.role: Accessible.Link
-                                        MouseArea {
-                                            id: todoChatMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: if (modelData.chat !== null) dashboard.appSession.openChat(modelData.chat.threadId, "")
-                                        }
-                                    }
+                                    onOpenChat: (threadId) => dashboard.appSession.openChat(threadId, "")
                                 }
-                                AppButton {
-                                    visible: modelData.state === "open" || modelData.state === "doing"
-                                    Layout.alignment: Qt.AlignTop
-                                    size: "xs"
-                                    variant: "ghost"
-                                    shape: modelData.state === "doing" ? "square" : "play"
-                                    Accessible.name: modelData.state === "doing" ? "Stop doing it" : "Start it"
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 500
-                                    ToolTip.text: Accessible.name
-                                    onClicked: dashboard.calls.call(
-                                        "A0.todos",
-                                        "update",
-                                        { id: modelData.id, state: modelData.state === "doing" ? "open" : "doing" },
-                                        () => dashboard.read(),
-                                        (words) => dashboard.problem = words,
-                                    )
-                                }
-                                AppButton {
-                                    Layout.alignment: Qt.AlignTop
-                                    size: "xs"
-                                    variant: "ghost"
-                                    shape: "arrow-up"
-                                    Accessible.name: "Move up: " + modelData.title
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 500
-                                    ToolTip.text: "Move up"
-                                    enabled: dashboard.board.items.findIndex((item) => item.id === modelData.id) > 0
-                                    onClicked: {
-                                        const at = dashboard.board.items.findIndex((item) => item.id === modelData.id)
-                                        if (at > 0) dashboard.calls.call("A0.todos", "move", { id: modelData.id, before: dashboard.board.items[at - 1].id }, () => dashboard.read(), (words) => dashboard.problem = words)
-                                    }
-                                }
-                                AppButton {
-                                    Layout.alignment: Qt.AlignTop
-                                    size: "xs"
-                                    variant: "ghost"
-                                    shape: "arrow-down"
-                                    Accessible.name: "Move down: " + modelData.title
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 500
-                                    ToolTip.text: "Move down"
-                                    enabled: dashboard.board.items.findIndex((item) => item.id === modelData.id) < dashboard.board.items.length - 1
-                                    onClicked: {
-                                        const at = dashboard.board.items.findIndex((item) => item.id === modelData.id)
-                                        if (at >= 0) dashboard.calls.call("A0.todos", "move", { id: modelData.id, before: dashboard.board.items[at + 2] ? dashboard.board.items[at + 2].id : null }, () => dashboard.read(), (words) => dashboard.problem = words)
-                                    }
-                                }
-                                AppButton {
-                                    Layout.alignment: Qt.AlignTop
-                                    size: "xs"
-                                    variant: "ghost"
-                                    shape: "pencil"
-                                    Accessible.name: "Edit " + modelData.title
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 500
-                                    ToolTip.text: "Edit"
-                                    onClicked: {
-                                        dashboard.editingTodo = modelData.id
-                                        dashboard.todoEditTitle = modelData.title
-                                        dashboard.todoEditNotes = modelData.notes
-                                        dashboard.todoEditList = modelData.list
-                                        dashboard.todoEditDue = modelData.due || ""
-                                        dashboard.todoEditState = modelData.state
-                                    }
-                                }
-                                AppButton {
-                                    Layout.alignment: Qt.AlignTop
-                                    size: "xs"
-                                    variant: "ghost"
-                                    shape: "trash"
-                                    Accessible.name: "Remove " + modelData.title
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 500
-                                    ToolTip.text: "Remove"
-                                    onClicked: dashboard.calls.call("A0.todos", "remove", { id: modelData.id }, () => dashboard.read(), (words) => dashboard.problem = words)
-                                }
-                            }
-                            AppField {
-                                visible: dashboard.editingTodo === modelData.id
-                                Layout.fillWidth: true
-                                text: dashboard.editingTodo === modelData.id ? dashboard.todoEditTitle : modelData.title
-                                Accessible.name: "To-do title"
-                                onTextChanged: if (dashboard.editingTodo === modelData.id) dashboard.todoEditTitle = text
-                            }
-                            AppArea {
-                                visible: dashboard.editingTodo === modelData.id
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 72
-                                placeholderText: "Notes"
-                                Accessible.name: "Notes"
-                                text: dashboard.todoEditNotes
-                                onTextChanged: dashboard.todoEditNotes = text
-                            }
-                            AppField {
-                                visible: dashboard.editingTodo === modelData.id
-                                Layout.fillWidth: true
-                                placeholderText: "List"
-                                Accessible.name: "List"
-                                text: dashboard.todoEditList
-                                onTextChanged: dashboard.todoEditList = text
-                            }
-                            AppField {
-                                visible: dashboard.editingTodo === modelData.id
-                                Layout.fillWidth: true
-                                placeholderText: "Due (YYYY-MM-DD)"
-                                Accessible.name: "Due"
-                                text: dashboard.todoEditDue
-                                onTextChanged: dashboard.todoEditDue = text
-                            }
-                            AppSelect {
-                                visible: dashboard.editingTodo === modelData.id
-                                Layout.fillWidth: true
-                                model: ["To do", "Doing", "Done", "Dropped"]
-                                currentIndex: dashboard.todoEditState === "doing" ? 1 : dashboard.todoEditState === "done" ? 2 : dashboard.todoEditState === "dropped" ? 3 : 0
-                                Accessible.name: "Where it stands"
-                                onActivated: dashboard.todoEditState = ["open", "doing", "done", "dropped"][index]
-                            }
-                            SettingRow.Plain {
-                                visible: dashboard.editingTodo === modelData.id
-                                text: "Save"
-                                onClicked: dashboard.calls.call("A0.todos", "update", { id: modelData.id, title: dashboard.todoEditTitle.trim(), notes: dashboard.todoEditNotes, list: dashboard.todoEditList.trim() === "" ? "To do" : dashboard.todoEditList.trim(), due: dashboard.todoEditDue.trim() === "" ? null : dashboard.todoEditDue.trim(), state: dashboard.todoEditState }, () => { dashboard.editingTodo = ""; dashboard.read() }, (words) => dashboard.problem = words)
-                            }
-                            SettingRow.Plain {
-                                visible: dashboard.editingTodo === modelData.id
-                                text: "Cancel"
-                                onClicked: dashboard.editingTodo = ""
                             }
                         }
                     }
@@ -1354,27 +1149,32 @@ Item {
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16
-                    Layout.topMargin: 8
-                    spacing: 2
-                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                    Layout.topMargin: 12
+                    spacing: 0
+                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
                     // The newest change with its Undo, then Copy as Markdown and All changes, as the web's list
                     // (round 14: Qt's list had none of them).
                     RowLayout {
                         Layout.fillWidth: true
+                        Layout.topMargin: 8
                         spacing: 8
                         Label {
                             Layout.fillWidth: true
+                            // As wide as its words, so Undo stands right after them.
+                            Layout.maximumWidth: Math.ceil(implicitWidth) + 1
                             text: dashboard.todoChanges.length === 0 ? ""
                                 : D.todoChangeLine(dashboard.todoChanges[0]) + " at " + Qt.formatTime(new Date(dashboard.todoChanges[0].at), "hh:mm AP")
                             color: Theme.t3
                             font.pixelSize: Theme.small
                             wrapMode: Text.Wrap
                         }
-                        AppButton { size: "xs"; variant: "ghost"; text: "Undo"; onClicked: dashboard.undoTodo(dashboard.todoChanges[0]) }
-                        AppButton { size: "xs"; variant: "ghost"; text: dashboard.todoCopied ? "Copied" : "Copy as Markdown"; onClicked: dashboard.copyTodos() }
+                        AppButton { size: "xs"; variant: "ghost"; words: Theme.t3; text: "Undo"; onClicked: dashboard.undoTodo(dashboard.todoChanges[0]) }
+                        Item { Layout.fillWidth: true }
+                        AppButton { size: "xs"; variant: "ghost"; words: Theme.t3; text: dashboard.todoCopied ? "Copied" : "Copy as Markdown"; onClicked: dashboard.copyTodos() }
                         AppButton {
                             size: "xs"
                             variant: "ghost"
+                            words: Theme.t3
                             text: dashboard.todoHistoryOpen ? "Hide the changes" : "All changes"
                             onClicked: dashboard.todoHistoryOpen = !dashboard.todoHistoryOpen
                         }
@@ -1403,17 +1203,20 @@ Item {
                         }
                     }
                 }
-                Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; height: 1; color: Theme.l2 }
+                Rectangle { visible: dashboard.todoMirror !== null; Layout.fillWidth: true; Layout.topMargin: 12; Layout.leftMargin: 16; Layout.rightMargin: 16; implicitHeight: 1; color: Theme.l2 }
                 RowLayout {
                     visible: dashboard.todoMirror !== null
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16
+                    Layout.topMargin: 8
+                    Layout.bottomMargin: dashboard.mirrorOpen ? 8 : 16
                     spacing: 8
-                    Label { Layout.fillWidth: true; text: "Copy in SiYuan: " + dashboard.todoMirrorWords(); color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+                    Label { Layout.fillWidth: true; textFormat: Text.StyledText; text: "<font color=\"" + Theme.t2 + "\">Copy in SiYuan:</font> " + Md.escapeHtml(dashboard.todoMirrorWords()); color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
                     AppButton {
                         size: "xs"
                         variant: "ghost"
+                        words: Theme.t3
                         text: dashboard.mirrorOpen ? "Close" : dashboard.todoMirror !== null && dashboard.todoMirror.target !== null ? "Change" : "Set it up"
                         onClicked: dashboard.mirrorOpen = !dashboard.mirrorOpen
                     }
@@ -1469,8 +1272,7 @@ Item {
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.preferredWidth: 0
-                    Layout.horizontalStretchFactor: 100
+                    Layout.preferredWidth: sides.columns === 2 ? (sides.width - 16) * 100 / 215 : 0
                     Layout.alignment: Qt.AlignTop
                     spacing: 16
                 Rectangle {
@@ -1512,11 +1314,12 @@ Item {
                 Label {
                     visible: dashboard.limits !== null && dashboard.limits.state === "ready"
                     Layout.leftMargin: 16
+                    Layout.topMargin: 12
                     text: dashboard.limits === null || dashboard.limits.state !== "ready" ? "" : "Updated " + Qt.formatDateTime(new Date(dashboard.limits.fetchedAt), "hh:mm AP")
                     color: Theme.t3
                     font.pixelSize: Theme.small
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                SectionEnd {}
                 SectionTitle { title: "Over the day"; hint: "Each window's use over the last day, from the server's readings." }
                 Label {
                     visible: dashboard.history === null
@@ -1562,7 +1365,8 @@ Item {
                         Layout.rightMargin: 16
                         Layout.bottomMargin: 10
                         Label {
-                            text: providerRow.modelData.providerId + " · " + Math.round(providerRow.modelData.used) + "% used"
+                            textFormat: Text.StyledText
+                            text: providerRow.modelData.providerId + " · <font color=\"" + Theme.t2 + "\">" + Math.round(providerRow.modelData.used) + "% used</font>"
                             color: Theme.t1; font.pixelSize: Theme.body
                         }
                         Canvas {
@@ -1632,16 +1436,26 @@ Item {
                     text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
                     WaitProbe { name: "dashboard: pace"; screen: "dashboard"; waiting: dashboard.usagePace === null }
                 }
+                Label {
+                    visible: dashboard.usagePace !== null && dashboard.usagePace.windows.length === 0
+                    Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                    text: "No readings yet: the server keeps them from its next usage read."
+                    color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap
+                }
                 Repeater {
                     model: dashboard.usagePace === null ? [] : dashboard.usagePace.windows
+                    // The window in t1, what is said of it in t3.
                     delegate: Label {
                         required property var modelData
+                        required property int index
                         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
-                        text: modelData.providerId + " · " + modelData.label + " · " + D.usagePaceWords(modelData)
-                        color: Theme.t1; font.pixelSize: Theme.small; wrapMode: Text.Wrap
+                        Layout.topMargin: index === 0 ? 0 : 6
+                        textFormat: Text.StyledText
+                        text: "<font color=\"" + Theme.t1 + "\">" + Md.escapeHtml(modelData.providerId + ", " + modelData.label) + "</font> · " + Md.escapeHtml(D.usagePaceWords(modelData))
+                        color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap
                     }
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                SectionEnd {}
                 SectionTitle { title: "Rules"; hint: "Pause chats while a condition holds, and continue them once none does." }
                 Label {
                     visible: dashboard.usageRules === null
@@ -1808,6 +1622,7 @@ Item {
                 AppButton {
                     visible: !dashboard.ruleForm
                     Layout.leftMargin: 16
+                    Layout.topMargin: 12
                     size: "sm"
                     variant: "secondary"
                     shape: "plus"
@@ -1815,7 +1630,7 @@ Item {
                     onClicked: dashboard.editRule(null)
                 }
                 Label { visible: dashboard.usageRules !== null; text: dashboard.usageRules === null ? "" : "Hours are the server's time (" + dashboard.usageRules.timeZone + ")."; color: Theme.t3; font.pixelSize: Theme.small; Layout.leftMargin: 16 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                SectionEnd {}
                 SectionTitle { title: "Queue"; hint: "The chats the rules hold, in the order they continue." }
                 Label {
                     visible: dashboard.usageQueue === null
@@ -1878,7 +1693,7 @@ Item {
                     text: "Chats continue in this order, one at a time, three minutes apart. Skip leaves a chat paused for you to resume."
                     color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap; Layout.leftMargin: 16
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                SectionEnd {}
                 SectionTitle { title: "Activity"; hint: "What the rules did, newest first." }
                 Label {
                     visible: dashboard.usageActivity === null
@@ -1887,7 +1702,7 @@ Item {
                 }
                 Label {
                     visible: dashboard.usageActivity !== null && dashboard.usageActivity.entries.length === 0
-                    text: "No activity yet."; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
+                    text: "Nothing yet: no rule has paused a chat."; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
                 }
                 Repeater {
                     model: dashboard.usageActivity === null ? [] : dashboard.activityAll ? dashboard.usageActivity.entries : dashboard.usageActivity.entries.slice(0, 20)
@@ -1906,6 +1721,7 @@ Item {
                     text: dashboard.usageActivity === null ? "" : "Show all " + dashboard.usageActivity.entries.length
                     onClicked: dashboard.activityAll = true
                 }
+                Item { implicitHeight: 16 }
                 }
             }
                 Rectangle {
@@ -1977,7 +1793,7 @@ Item {
                             Layout.rightMargin: 16
                             rowSpacing: 12
                             columnSpacing: 12
-                            columns: width >= 672 ? 3 : 2
+                            columns: scroll.width >= 448 ? 3 : 2
                             DashboardTile { compact: true; title: "Requests"; value: dashboard.statsDetail === null ? "…" : Qt.locale("en_US").toString(dashboard.statsDetail.totals.requests); note: "" }
                             DashboardTile { compact: true; title: "Cost"; value: dashboard.statsDetail === null ? "…" : D.dollars(dashboard.statsDetail.totals.cost); note: "" }
                             DashboardTile { compact: true; title: "Tokens in / out"; value: dashboard.statsDetail === null ? "…" : D.compact(dashboard.statsDetail.totals.inputTokens + dashboard.statsDetail.totals.cacheReadTokens) + " / " + D.compact(dashboard.statsDetail.totals.outputTokens); note: "" }
@@ -2007,7 +1823,7 @@ Item {
                                 let highest = 0
                                 for (const bucket of buckets) highest = Math.max(highest, bucket.cost)
                                 const ticks = highest > 0 ? 4 : 1
-                                ctx.font = `${Theme.small}px sans-serif`
+                                ctx.font = `${Theme.small}px "${Theme.sans}"`
                                 // The axis as wide as its widest label: a fixed 56 px cut "under $0.01" (round 12).
                                 const labels = []
                                 for (let i = 0; i <= ticks; i++) labels.push(D.axisDollars(highest * i / ticks, highest))
@@ -2038,8 +1854,19 @@ Item {
                                 for (let i = 0; i < buckets.length; i++) {
                                     const barHeight = highest === 0 ? 0 : buckets[i].cost / highest * plotHeight
                                     ctx.fillStyle = i === hovered ? Theme.accentInk : Theme.accent
-                                    if (barHeight > 0)
-                                        ctx.fillRect(left + i * barWidth + barWidth * 0.15, top + plotHeight - barHeight, Math.max(1, barWidth * 0.7), barHeight)
+                                    if (barHeight > 0) {
+                                        // Its two upper corners rounded by 3 px, as the web's.
+                                        const x = left + i * barWidth + barWidth * 0.1, wide = Math.max(1, barWidth * 0.8)
+                                        const y = top + plotHeight - barHeight, turn = Math.min(3, wide / 2, barHeight)
+                                        ctx.beginPath()
+                                        ctx.moveTo(x, y + barHeight)
+                                        ctx.lineTo(x, y + turn)
+                                        ctx.quadraticCurveTo(x, y, x + turn, y)
+                                        ctx.lineTo(x + wide - turn, y)
+                                        ctx.quadraticCurveTo(x + wide, y, x + wide, y + turn)
+                                        ctx.lineTo(x + wide, y + barHeight)
+                                        ctx.fill()
+                                    }
                                 }
                                 ctx.fillStyle = Theme.t3
                                 const labelStep = Math.max(1, Math.ceil(72 / Math.max(1, barWidth)))
@@ -2065,15 +1892,17 @@ Item {
                                 }
                                 onExited: statsChart.hovered = -1
                             }
-                            ToolTip {
+                            ChartTip {
                                 readonly property var bucket: statsChart.hovered < 0 || dashboard.statsDetail === null ? null
                                     : dashboard.statsDetail.buckets[statsChart.hovered] ?? null
                                 visible: bucket !== null
                                 x: Math.min(statsChart.width - width, Math.max(0, statsChart.plotLeft + (statsChart.hovered + 0.5) * statsChart.plotBar - width / 2))
                                 y: -height - 4
-                                text: bucket === null ? ""
+                                nameInk: Theme.t1
+                                figureInk: Theme.t3
+                                heading: bucket === null ? ""
                                     : Qt.formatDateTime(new Date(bucket.at), dashboard.statsRange === "24h" ? "ddd d MMM, hh:mm AP" : "ddd d MMM")
-                                      + "\n" + D.dollars(bucket.cost) + " · " + D.requestWords(bucket.requests)
+                                lines: bucket === null ? [] : [{ name: D.dollars(bucket.cost), figure: D.requestWords(bucket.requests) }]
                             }
                         }
                         Label {
@@ -2088,9 +1917,9 @@ Item {
                             Layout.fillWidth: true
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
-                            Label { Layout.fillWidth: true; text: "Model"; color: Theme.t2; font.pixelSize: Theme.small }
-                            Label { Layout.preferredWidth: 72; text: "Requests"; color: Theme.t2; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
-                            Label { Layout.preferredWidth: 84; text: "Cost"; color: Theme.t2; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
+                            Label { Layout.fillWidth: true; text: "Model"; color: Theme.t3; font.pixelSize: Theme.small }
+                            Label { Layout.preferredWidth: 72; text: "Requests"; color: Theme.t3; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
+                            Label { Layout.preferredWidth: 84; text: "Cost"; color: Theme.t3; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
                         }
                         Repeater {
                             model: dashboard.statsDetail === null ? [] : dashboard.statsDetail.models
@@ -2109,7 +1938,7 @@ Item {
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 2
-                                        Label { Layout.fillWidth: true; text: statsModelRow.modelData.model; color: Theme.t1; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                                        Label { Layout.fillWidth: true; text: statsModelRow.modelData.model; color: Theme.t1; font.pixelSize: Theme.body; elide: Text.ElideRight }
                                         Rectangle {
                                             Layout.fillWidth: true
                                             Layout.preferredHeight: 4
@@ -2122,9 +1951,9 @@ Item {
                                             }
                                         }
                                     }
-                                    Label { Layout.preferredWidth: 72; text: Qt.locale("en_US").toString(statsModelRow.modelData.requests); color: Theme.t2; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
+                                    Label { Layout.preferredWidth: 72; text: Qt.locale("en_US").toString(statsModelRow.modelData.requests); color: Theme.t2; font.pixelSize: Theme.body; horizontalAlignment: Text.AlignRight }
                                     // As wide as "under $0.01", which at 64 px ran over the requests beside it (round 12).
-                                    Label { Layout.preferredWidth: 84; text: D.dollars(statsModelRow.modelData.cost); color: Theme.t1; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
+                                    Label { Layout.preferredWidth: 84; text: D.dollars(statsModelRow.modelData.cost); color: Theme.t1; font.pixelSize: Theme.body; horizontalAlignment: Text.AlignRight }
                                 }
                             }
                         }
@@ -2180,6 +2009,14 @@ Item {
     }
 
 
+    // The line under a section with the room the web's leaves over it (`py-4`, a border below).
+    component SectionEnd: Rectangle {
+        Layout.fillWidth: true
+        Layout.topMargin: 16
+        implicitHeight: 1
+        color: Theme.l2
+    }
+
     component SectionTitle: ColumnLayout {
         property string title
         property string hint
@@ -2212,9 +2049,9 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.leftMargin: parent.parent.compact ? 0 : 12
-            anchors.rightMargin: parent.parent.compact ? 0 : 12
-            anchors.topMargin: parent.parent.compact ? 0 : 10
+            anchors.leftMargin: parent.compact ? 0 : 12
+            anchors.rightMargin: parent.compact ? 0 : 12
+            anchors.topMargin: parent.compact ? 0 : 10
             spacing: 2
             Label { text: parent.parent.title; color: Theme.t3; font.pixelSize: Theme.small }
             Label { text: parent.parent.value; color: parent.parent.valueInk; font.pixelSize: parent.parent.compact ? Math.round(16 * Theme.rem) : Math.round(20 * Theme.rem); font.weight: Font.Medium; elide: Text.ElideRight }

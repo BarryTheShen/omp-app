@@ -32,6 +32,8 @@ ColumnLayout {
     signal openThread(string id)
     signal anchorAt(Item item, real y)
     signal said(string text)
+    /** Review these settings, under the settings a chat proposes: the setup's plan opens on them. */
+    signal setupWanted(string text)
     spacing: 0
 
     /** How inline text is drawn (`mdblocks.mjs` `codeChip`): the theme's link ink, code's chip and words, the faces. */
@@ -40,7 +42,7 @@ ColumnLayout {
         codeSize: Math.round(fontSize * 0.86 * 10) / 10, equation: md.session === null ? null : md.typeset,
         diagram: md.session === null ? null : md.drawDiagram, svgImage: md.session === null ? null : md.drawSvg,
         streaming: md.streaming,
-        chartColors: { series: [hex(Theme.accent), hex(Theme.ok), hex(Theme.warn), hex(Theme.live)], text: hex(Theme.t1),
+        chartColors: { series: [hex(Theme.accentInk), hex(Theme.ok), hex(Theme.warn), hex(Theme.live)], text: hex(Theme.t1),
                        muted: hex(Theme.t3), grid: hex(Theme.t4), font: Theme.sans }
     })
     /** A colour as `#rrggbb`: Qt's SVG reads no `#aarrggbb` and no `rgba(…)`. */

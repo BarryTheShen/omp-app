@@ -21,7 +21,8 @@ Item {
     property string picked: ""
     readonly property var query: T.parseQuery(searchText)
     readonly property bool searching: !T.emptyQuery(query)
-    readonly property bool wide: width >= Theme.px(896)
+    /** The page has room for the list and the thread side by side: 896 px of it, the web's `@4xl`. */
+    property bool wide: false
     readonly property bool shownPicked: picked !== "" && shared.all.some((thread) => thread.id === picked)
     readonly property string reading: shownPicked ? picked : wide ? firstThread : ""
 
@@ -91,6 +92,7 @@ Item {
                     PanelButton {
                         required property string modelData
                         text: T.tabName(modelData, every.mine)
+                        choice: true
                         pressedLook: every.filter === modelData
                         Accessible.role: Accessible.PageTab
                         onClicked: every.filter = modelData
@@ -165,6 +167,7 @@ Item {
                             visible: line.modelData.owner !== null
                             size: "xs"
                             variant: "ghost"
+                            words: Theme.t3
                             text: "Open chat"
                             onClicked: every.session.openChat(line.modelData.owner, "")
                         }

@@ -22,6 +22,7 @@ ToolButton {
 
     Accessible.name: I.bellName(rows.length)
     ToolTip.visible: hovered && !inboxPopup.opened
+    ToolTip.delay: Theme.tipDelay
     ToolTip.text: "Inbox"
     onClicked: inboxPopup.opened ? inboxPopup.close() : inboxPopup.open()
     implicitWidth: 24
@@ -69,7 +70,7 @@ ToolButton {
         padding: 6
         focus: true
         // The web's popover (`w-80 gap-1 p-1.5`): its surface, 8 px corners, the ring.
-        background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.faded(Theme.t1, 0.1) }
+        background: PopSurface { radius: Theme.radius(8) }
         contentItem: ColumnLayout {
             spacing: 4
             RowLayout {
@@ -86,6 +87,7 @@ ToolButton {
                 }
                 AppButton {
                     variant: "ghost"
+                    words: Theme.t3
                     size: "sm"
                     text: "Clear"
                     enabled: bell.settled

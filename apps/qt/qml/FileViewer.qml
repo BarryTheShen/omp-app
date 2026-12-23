@@ -411,6 +411,7 @@ Rectangle {
             PanelButton {
                 visible: viewer.showsSource
                 text: "Wrap"
+                choice: true
                 pressedLook: viewer.wrap
                 onClicked: viewer.wrap = !viewer.wrap
             }
@@ -820,16 +821,11 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         width: stage === "compare" ? Math.min(Overlay.overlay ? Overlay.overlay.width - 80 : 900, 980) : 480
         padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
+        background: PopSurface {}
+        Overlay.modal: Scrim {}
         contentItem: ColumnLayout {
             spacing: 10
-            Label {
-                text: "This file changed since you opened it"
-                color: Theme.t1
-                font.pixelSize: Theme.px(15)
-                font.weight: Font.DemiBold
-            }
+            DialogTitle { Layout.fillWidth: true; text: "This file changed since you opened it" }
             Label {
                 Layout.fillWidth: true
                 text: conflictPopup.stage === "compare" ? "Merge on the right, then save it."
@@ -940,11 +936,11 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         width: 400
         padding: 20
-        background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-        Overlay.modal: Rectangle { color: "#80000000" }
+        background: PopSurface {}
+        Overlay.modal: Scrim {}
         contentItem: ColumnLayout {
             spacing: 10
-            Label { text: "Put the file back?"; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold }
+            DialogTitle { Layout.fillWidth: true; text: "Put the file back?" }
             Label {
                 Layout.fillWidth: true
                 text: (viewer.file ? viewer.file.name : "") + " was deleted on disk. Saving makes it again with your text."

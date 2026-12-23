@@ -40,7 +40,7 @@ Item {
     }
     function tone(name) {
         return name === "success" || name === "ok" ? Theme.ok : name === "warning" || name === "warn" ? Theme.warn
-            : name === "danger" || name === "error" ? Theme.bad : Theme.accent
+            : name === "danger" || name === "error" ? Theme.bad : Theme.accentInk
     }
     function hex(color) {
         const said = String(color)
@@ -231,7 +231,7 @@ Item {
                     width: parent.width * parent.parent.share
                     height: parent.height
                     radius: 3
-                    color: Theme.accent
+                    color: Theme.accentInk
                 }
             }
         }
@@ -311,8 +311,8 @@ Item {
                         implicitWidth: 21
                         implicitHeight: 21
                         radius: 10.5
-                        color: parent.stage === "current" ? Theme.accent : "transparent"
-                        border.color: parent.stage === "done" ? Theme.ok : parent.stage === "current" ? Theme.accent : Theme.l3
+                        color: parent.stage === "current" ? Theme.accentInk : "transparent"
+                        border.color: parent.stage === "done" ? Theme.ok : parent.stage === "current" ? Theme.accentInk : Theme.l3
                         Label {
                             anchors.centerIn: parent
                             text: parent.parent.stage === "done" ? "\u2713" : String(parent.parent.index + 1)
@@ -380,7 +380,7 @@ Item {
                     if (labels.length === 0 || series.length === 0) return null
                     chart = { kind: node.text(node.p.kind) === "line" ? "line" : "bar", labels: labels, series: series }
                 }
-                const svg = V.chartSvg(chart, { series: [node.hex(Theme.accent), node.hex(Theme.ok), node.hex(Theme.warn), node.hex(Theme.live)],
+                const svg = V.chartSvg(chart, { series: [node.hex(Theme.accentInk), node.hex(Theme.ok), node.hex(Theme.warn), node.hex(Theme.live)],
                     text: node.hex(Theme.t1), muted: node.hex(Theme.t3), grid: node.hex(Theme.t4), font: Theme.sans }).replace(/--d:-?\d+;/g, "")
                 const said = session.svgImage(svg)
                 return said === "" ? null : JSON.parse(said)
@@ -436,7 +436,7 @@ Item {
                         width: range.visualPosition * parent.width
                         height: parent.height
                         radius: 2
-                        color: Theme.accent
+                        color: Theme.accentInk
                     }
                 }
                 handle: Rectangle {
@@ -445,7 +445,7 @@ Item {
                     implicitWidth: 16
                     implicitHeight: 16
                     radius: 8
-                    color: Theme.accent
+                    color: Theme.accentInk
                     border.color: Theme.page
                     border.width: 2
                 }

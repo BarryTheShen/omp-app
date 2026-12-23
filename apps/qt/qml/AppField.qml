@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 
-// A text field as the web's plain inputs: 32 px, 6 px corners, a border of l2 (the ring's accent while it has focus), no
-// fill, 10 px aside, 13 px text.
+// A text field as the web's (`components/ui/input.tsx`): 32 px, 8 px corners, a border of the input line (the accent's
+// while it has the keys) on its 30 % tint in the dark, 10 px aside, 13 px text.
 TextField {
     id: field
     implicitHeight: 32
@@ -18,9 +18,9 @@ TextField {
     selectByMouse: true
     font.pixelSize: Theme.body
     background: Rectangle {
-        radius: Theme.radius(6)
-        color: "transparent"
+        radius: Theme.radius(8)
+        color: Theme.dark ? Theme.alpha(Theme.l3, 0.3) : "transparent"
         border.width: field.activeFocus ? 2 : 1
-        border.color: field.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.l2
+        border.color: field.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.over(color, Theme.l3)
     }
 }

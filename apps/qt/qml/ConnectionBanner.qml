@@ -87,18 +87,21 @@ Item {
         PanelButton {
             visible: banner.info !== null && banner.info.buttons.indexOf("Reconnect now") !== -1
             text: "Reconnect now"
-            outlined: true
+            raised: true
+            tiny: true
             onClicked: banner.reconnectRequested()
         }
         PanelButton {
             visible: banner.info !== null && banner.info.buttons.indexOf("Reload") !== -1
             text: "Reload"
-            outlined: true
+            raised: true
+            tiny: true
             onClicked: banner.reconnectRequested()
         }
         PanelButton {
             visible: banner.info !== null && banner.info.buttons.indexOf("Change server") !== -1
             text: "Change server"
+            tiny: true
             onClicked: banner.changeServerRequested()
         }
     }

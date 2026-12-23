@@ -116,7 +116,7 @@ ScrollView {
             PanelButton {
                 shape: "external-link"
                 text: "Open"
-                outlined: true
+                raised: true
                 enabled: sharedRow.url !== ""
                 onClicked: {
                     Qt.openUrlExternally(sharedRow.url)
@@ -177,7 +177,7 @@ ScrollView {
         PanelButton {
             visible: !serviceRow.service.neverShare && serviceRow.share === undefined
             text: "Share"
-            outlined: true
+            raised: true
             enabled: panel.list !== null && panel.list.address !== null
             onClicked: panel.session.shareService(serviceRow.service.port)
         }
@@ -196,6 +196,8 @@ ScrollView {
             visible: panel.list === null
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             text: panel.problem !== "" ? panel.problem : "Looking at the ports…"
             WaitProbe { name: "ports"; screen: "ports"; waiting: panel.problem === "" && panel.list === null }
             color: Theme.t3
@@ -246,8 +248,10 @@ ScrollView {
             }
             PanelButton {
                 visible: panel.groups.others.length > 0
-                Layout.leftMargin: 10
+                Layout.leftMargin: 8
                 Layout.topMargin: 10
+                tiny: true
+                words: Theme.t2
                 shape: "chevron-right"
                 shapeTurn: panel.showOthers ? 90 : 0
                 text: "Other services on this machine (" + panel.groups.others.length + ")"

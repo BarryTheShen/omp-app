@@ -131,19 +131,20 @@ ScrollView {
         property var info: ({ title: "", rows: [], note: "" })
         Layout.fillWidth: true
         spacing: 4
-        Label { text: group.info.title; color: Theme.t2; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
+        Label { text: group.info.title; color: Theme.t1; font.pixelSize: Theme.px(13); font.weight: Font.Medium }
         Repeater {
             model: group.info.rows
             delegate: RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                Label { Layout.fillWidth: true; text: modelData[0]; color: Theme.t2; font.pixelSize: Theme.px(13) }
+                Label { Layout.fillWidth: true; text: modelData[0]; color: Theme.t3; font.pixelSize: Theme.px(13) }
                 Label {
                     text: modelData[1]
                     color: Theme.t1
                     font.pixelSize: Theme.px(13)
                     HoverHandler { id: exactHover }
                     ToolTip.visible: exactHover.hovered && modelData.length > 2 && modelData[2] !== modelData[1]
+                    ToolTip.delay: Theme.tipDelay
                     ToolTip.text: modelData.length > 2 ? modelData[2] : ""
                 }
             }
@@ -249,6 +250,8 @@ ScrollView {
         ColumnLayout {
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 12
             SectionTitle { text: "This chat" }
             Label {
@@ -311,6 +314,8 @@ ScrollView {
             visible: panel.open
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 8
             readonly property bool marked: panel.usagePause !== null && panel.usagePause.percent !== null && panel.usagePause.percent !== undefined
             readonly property var hold: panel.usagePause !== null && panel.usagePause.hold ? panel.usagePause.hold : null
@@ -344,6 +349,8 @@ ScrollView {
             visible: panel.open
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 8
             readonly property bool known: panel.parts !== null && panel.parts.budget !== undefined
             readonly property bool set: known && panel.parts.budget !== null
@@ -394,6 +401,8 @@ ScrollView {
         ColumnLayout {
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             spacing: 12
             readonly property var result: panel.limits !== null && panel.limits.result ? panel.limits.result : null
             id: accounts
@@ -427,6 +436,7 @@ ScrollView {
                             visible: providerBox.accountsList.length > 1
                             shape: "chevron-right"
                             shapeTurn: providerBox.eachOpen ? 90 : 0
+                            tiny: true
                             text: "Each account"
                             onClicked: providerBox.eachOpen = !providerBox.eachOpen
                         }
@@ -444,13 +454,14 @@ ScrollView {
                         PanelButton {
                             text: "Pause chats"
                             tip: "Pause chats on " + providerBox.modelData.providerId
-                            outlined: true
-                            pressedLook: true
+                            raised: true
+                            tiny: true
                             onClicked: panel.session.pauseProvider(providerBox.modelData.providerId, true)
                         }
                         PanelButton {
                             text: "Continue chats"
                             tip: "Continue chats on " + providerBox.modelData.providerId
+                            tiny: true
                             onClicked: panel.session.pauseProvider(providerBox.modelData.providerId, false)
                         }
                         Label {
@@ -523,6 +534,7 @@ ScrollView {
             text: row.texts.below
             HoverHandler { id: resetHover }
             ToolTip.visible: resetHover.hovered
+            ToolTip.delay: Theme.tipDelay
             ToolTip.text: U.resetAtWords(row.window.resetsAt, panel.now, panel.clock, panel.weekday)
         }
     }

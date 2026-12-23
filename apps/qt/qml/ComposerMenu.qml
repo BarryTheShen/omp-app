@@ -14,28 +14,21 @@ Rectangle {
     property string empty: ""
     signal picked(int index)
 
-    implicitHeight: Math.min(320, column.implicitHeight + 12)
-    radius: Theme.radius(10)
+    implicitHeight: column.implicitHeight + 10
+    radius: Theme.radius(12)
     color: Theme.pop
-    border.color: Theme.l3
+    border.color: Theme.l2
     Accessible.role: Accessible.List
     Accessible.name: label
 
     ColumnLayout {
         id: column
         anchors.fill: parent
-        anchors.margins: 6
-        spacing: 2
-        Label {
-            Layout.leftMargin: 6
-            text: menu.label
-            color: Theme.t3
-            font.pixelSize: Theme.px(11)
-        }
+        anchors.margins: 5
+        spacing: 0
         Label {
             visible: menu.rows.length === 0
-            Layout.leftMargin: 6
-            Layout.bottomMargin: 4
+            Layout.margins: 6
             text: menu.empty
             color: Theme.t3
             font.pixelSize: Theme.px(13)
@@ -44,6 +37,7 @@ Rectangle {
             id: list
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(contentHeight, 280)
+            ScrollBar.vertical: AppScrollBar {}
             visible: menu.rows.length > 0
             clip: true
             model: menu.rows
@@ -55,9 +49,10 @@ Rectangle {
                 required property var modelData
                 required property int index
                 width: ListView.view.width
-                implicitHeight: 28
+                implicitHeight: 30
+                readonly property bool lit: row.index === menu.active || rowHover.hovered
                 radius: Theme.radius(6)
-                color: row.index === menu.active ? Theme.l2 : rowHover.hovered ? Theme.l1 : "transparent"
+                color: lit ? Theme.l1 : "transparent"
                 Accessible.role: Accessible.ListItem
                 Accessible.name: row.modelData.label + (row.modelData.detail !== "" ? ", " + row.modelData.detail : "")
                 Accessible.selected: row.index === menu.active
@@ -65,10 +60,10 @@ Rectangle {
                     anchors.fill: parent
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
-                    spacing: 10
+                    spacing: 8
                     Icon {
                         shape: ({ command: "square-slash", directory: "folder", extension: "puzzle" })[row.modelData.kind] ?? "file"
-                        color: Theme.t3
+                        color: row.lit ? Theme.t1 : Theme.t3
                     }
                     Label {
                         text: row.modelData.label
@@ -81,7 +76,7 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         text: row.modelData.detail
-                        color: Theme.t3
+                        color: row.lit ? Theme.t2 : Theme.t3
                         font.pixelSize: Theme.px(12)
                         elide: Text.ElideRight
                     }

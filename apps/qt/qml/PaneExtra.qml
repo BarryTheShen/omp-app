@@ -36,6 +36,7 @@ Item {
 
     signal openThread(string id)
     signal hubWanted(string role)
+    signal setupWanted(string text)
     signal panelWanted(string name)
     signal paletteWanted()
     signal keyUsed(string key)
@@ -139,6 +140,7 @@ Item {
                 chatFolder: pane.chatFolder
                 onOpenThread: (id) => pane.openThread(id)
                 onHubWanted: (role) => pane.hubWanted(role)
+                onSetupWanted: (text) => pane.setupWanted(text)
                 onPanelWanted: (name) => pane.panelWanted(name)
                 onPaletteWanted: pane.paletteWanted()
                 onKeyUsed: (key) => pane.keyUsed(key)

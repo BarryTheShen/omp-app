@@ -29,7 +29,7 @@ ColumnLayout {
                     text: modelData
                     color: Theme.t2
                     font.family: Theme.mono
-                    font.pixelSize: Theme.px(11)
+                    font.pixelSize: Theme.px(12)
                     wrapMode: Text.Wrap
                 }
             }
@@ -38,7 +38,7 @@ ColumnLayout {
                 text: "… (widget truncated)"
                 color: Theme.t3
                 font.family: Theme.mono
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
             }
         }
     }

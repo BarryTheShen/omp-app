@@ -11,7 +11,7 @@ Label {
     readonly property bool opens: link.kind === "issue" || link.kind === "url" || link.kind === "chat" || link.kind === "thread"
     text: T.linkText(link)
     color: opens ? Theme.accentInk : Theme.t2
-    font.pixelSize: Theme.px(11)
+    font.pixelSize: Theme.px(12)
     font.family: link.kind === "commit" ? Theme.mono : Theme.sans
     font.underline: opens
     elide: Text.ElideRight

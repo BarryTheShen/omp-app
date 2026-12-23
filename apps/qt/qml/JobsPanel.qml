@@ -79,7 +79,7 @@ Item {
             spacing: 4
             RowLayout {
                 spacing: 8
-                PanelButton { text: "Pause all chats"; outlined: true; pressedLook: true; onClicked: panel.session.pauseAll(true) }
+                PanelButton { text: "Pause all chats"; raised: true; onClicked: panel.session.pauseAll(true) }
                 PanelButton { text: "Resume all"; onClicked: panel.session.pauseAll(false) }
             }
             Label {
@@ -97,6 +97,8 @@ Item {
             visible: panel.session.chatId === "" || panel.read === null || (panel.read.older === true) || (panel.list === null && panel.read.problem !== null)
             Layout.fillWidth: true
             Layout.margins: 16
+            Layout.topMargin: 12
+            Layout.bottomMargin: 12
             text: panel.session.chatId === "" ? "Open a chat to see its background jobs."
                 : panel.read !== null && panel.read.older === true ? "This app server cannot list background jobs yet; it needs an update."
                 : panel.read !== null && panel.read.problem ? panel.read.problem
@@ -185,6 +187,8 @@ Item {
                 visible: panel.read !== null && !!panel.read.problem
                 Layout.fillWidth: true
                 Layout.margins: 16
+                Layout.topMargin: 12
+                Layout.bottomMargin: 12
                 text: panel.read !== null && panel.read.problem ? panel.read.problem : ""
                 color: Theme.bad
                 font.pixelSize: Theme.px(12)

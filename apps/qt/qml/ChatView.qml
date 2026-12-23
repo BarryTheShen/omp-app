@@ -22,8 +22,14 @@ Rectangle {
     signal openThread(string id)
     /** `/btw` asked for a side panel (the Questions panel): the window shows it. */
     signal panelWanted(string name)
+    /** What omp keeps with the chat: its todos, its goal and its subagents. */
+    readonly property var chatDetails: {
+        try { return session.chatDetails === "" ? null : JSON.parse(session.chatDetails) } catch (error) { return null }
+    }
     /** The Models dialog, at a role (the model menu's "Roles and models…"). */
     signal hubWanted(string role)
+    /** A chat's proposed settings to review (`ProposalBlock`). */
+    signal setupWanted(string text)
     /**
      * The palette's key was pressed in the message box: the window opens or shuts the palette. Qt's text area takes
      * Ctrl+K as its own (delete to the end of the line) before the window's shortcut sees it.
@@ -59,14 +65,6 @@ Rectangle {
     }
     readonly property var extensionWidgets: {
         try { return JSON.parse(session.widgets || "[]") } catch (error) { return [] }
-    }
-    property string lastRole: ""
-    Connections {
-        target: view.session
-        function onRoleChanged() {
-            if (view.lastRole !== "" && view.session.role !== view.lastRole) roleTrack.switched()
-            view.lastRole = view.session.role
-        }
     }
     onPausedChanged: if (!paused) heldMessages = []
 
@@ -211,12 +209,12 @@ Rectangle {
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("nextRole").hotkey)
         enabled: view.session.chatId !== ""
-        onActivated: { view.session.cycleRole("forward"); view.keyUsed("nextRole") }
+        onActivated: { view.session.cycleRole("forward"); roleTrack.show(); view.keyUsed("nextRole") }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("previousRole").hotkey)
         enabled: view.session.chatId !== ""
-        onActivated: { view.session.cycleRole("backward"); view.keyUsed("previousRole") }
+        onActivated: { view.session.cycleRole("backward"); roleTrack.show(); view.keyUsed("previousRole") }
     }
     // What omp waits on (the session's dialogs), the one being answered, and a tool's approval when that is first.
     readonly property var asks: {
@@ -718,7 +716,6 @@ Rectangle {
     }
     // The message box takes the keys when a chat opens, as the web app's does.
     Component.onCompleted: {
-        lastRole = session.role
         drawRows()
     }
     // What the chat says is drawn as it comes, except while something in the app scrolls: then once that has settled, or
@@ -1183,6 +1180,9 @@ Rectangle {
             RoleTrack {
                 id: roleTrack
                 Layout.fillWidth: true
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+                Layout.bottomMargin: 4
                 roles: modelChip.roles
                 current: view.session.role
             }
@@ -1268,6 +1268,7 @@ Rectangle {
                                 visible: !queuedRow.isNotice
                                 Accessible.name: "Edit queued message"
                                 ToolTip.visible: hovered
+                                ToolTip.delay: Theme.tipDelay
                                 ToolTip.text: "Back into the box"
                                 onClicked: view.takeQueued(queuedRow.modelData)
                                 // Its own quiet look (the style's grey square hid the pencil, round 24), as the web's ghost icon button.
@@ -1281,6 +1282,14 @@ Rectangle {
                         }
                     }
                 }
+            }
+            BoxPills {
+                Layout.fillWidth: true
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+                Layout.bottomMargin: 4
+                details: view.chatDetails
+                onAgentsWanted: view.panelWanted("agents")
             }
             ExtensionWidgets {
                 Layout.fillWidth: true
@@ -1361,6 +1370,7 @@ Rectangle {
                                 color: Theme.raise
                                 border.color: Theme.l2
                                 ToolTip.visible: pictureHover.hovered
+                                ToolTip.delay: Theme.tipDelay
                                 ToolTip.text: modelData.name
                                 HoverHandler { id: pictureHover }
                                 RowLayout {
@@ -1633,9 +1643,7 @@ Rectangle {
                                     id: goalChip
                                     anchors.verticalCenter: parent.verticalCenter
                                     session: view.session
-                                    goal: {
-                                        try { return JSON.parse(view.session.chatDetails || "{}").goal || null } catch (error) { return null }
-                                    }
+                                    goal: view.chatDetails?.goal ?? null
                                 }
                                 // The `!`/`$` mode the text is in, as the web box's badge.
                                 Rectangle {
@@ -1669,6 +1677,7 @@ Rectangle {
                             font.pixelSize: Theme.px(12)
                             elide: Text.ElideRight
                             ToolTip.visible: problemHover.hovered && truncated
+                            ToolTip.delay: Theme.tipDelay
                             ToolTip.text: text
                             HoverHandler { id: problemHover }
                         }
@@ -1686,10 +1695,11 @@ Rectangle {
                             implicitHeight: 28
                             Accessible.name: "Queue for later"
                             ToolTip.visible: hovered && !laterPopup.visible
+                            ToolTip.delay: Theme.tipDelay
                             ToolTip.text: "Queue for later"
                             onClicked: laterPopup.visible ? laterPopup.close() : laterPopup.open()
                             contentItem: Item {
-                                Icon { anchors.centerIn: parent; shape: "clock"; size: 16; color: laterButton.hovered || laterPopup.visible ? Theme.t1 : Theme.t2 }
+                                Icon { anchors.centerIn: parent; shape: "clock"; size: 16; color: Theme.t1 }
                             }
                             background: Rectangle {
                                 radius: Theme.radius(6)
@@ -1735,7 +1745,7 @@ Rectangle {
                                         problem = words
                                     })
                                 }
-                                background: Rectangle { radius: Theme.radius(8); color: Theme.pop; border.color: Theme.l3 }
+                                background: PopSurface { radius: Theme.radius(8) }
                                 contentItem: ColumnLayout {
                                     spacing: 4
                                     Accessible.role: Accessible.Dialog
@@ -1790,6 +1800,7 @@ Rectangle {
                             implicitHeight: 28
                             Accessible.name: "Voice input"
                             ToolTip.visible: hovered
+                            ToolTip.delay: Theme.tipDelay
                             ToolTip.text: "Voice input (Alt+V) · right-click: recent recordings"
                             onClicked: voiceRecorder.start()
                             TapHandler {
@@ -1820,6 +1831,7 @@ Rectangle {
                             readonly property bool stopping: stops && view.status !== null && view.status.stopping === true
                             Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
                             ToolTip.visible: hovered || view.waitingToSend
+                            ToolTip.delay: Theme.tipDelay
                             ToolTip.text: view.waitingToSend ? "Sends once the files are uploaded"
                                           : stopping ? "Stopping…" : stops ? "Stop" : view.session.working ? "Steer the reply  Enter · Follow-up  Ctrl+Enter" : "Send  Enter"
                             onClicked: {
@@ -1966,6 +1978,7 @@ Rectangle {
                             required property var modelData
                             spacing: 4
                             ToolTip.visible: tagHover.hovered
+                            ToolTip.delay: Theme.tipDelay
                             ToolTip.text: modelData.tip
                             HoverHandler { id: tagHover }
                             Icon {
@@ -1979,17 +1992,20 @@ Rectangle {
                                 color: Theme.t3
                                 font.pixelSize: Theme.px(12)
                                 elide: Text.ElideRight
-                                width: Math.min(implicitWidth, r.widest - 30)
+                                width: Math.min(Math.ceil(implicitWidth), r.widest - 30)
                             }
                         }
                     }
                 }
                 Rectangle {
                     id: bubble
+                    /** As wide as the widest figure drawn in it (a chart under its table), a card or a widget as wide as it gets. */
+                    readonly property real figuresWidth: words.blocks.reduce((most, block) => Math.max(most,
+                        block.kind === "card" || block.kind === "widget" ? r.widest : block.drawn ? block.drawn.width ?? 0 : 0), 0)
                     Layout.alignment: r.atLeft ? Qt.AlignLeft : Qt.AlignRight
                     visible: r.sent.text !== "" || r.sent.files.length > 0
                     Layout.preferredWidth: r.across ? r.widest
-                        : Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 2, r.sent.files.length > 0 ? 280 : 0) + r.padLeft + r.padRight)
+                        : Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 2, figuresWidth, r.sent.files.length > 0 ? 280 : 0) + r.padLeft + r.padRight)
                     Layout.preferredHeight: bubbleColumn.implicitHeight + 2 * r.padY
                     radius: r.turn === "bubble" ? Theme.radius(12) : r.turn === "prompt" ? 3 : r.turn === "pill" ? 22
                         : r.turn === "messages" ? 20 : 0
@@ -2003,7 +2019,7 @@ Rectangle {
                         visible: r.turn === "quote" || r.turn === "rule"
                         width: r.turn === "quote" ? 3 : 2
                         height: parent.height
-                        color: Theme.accent
+                        color: Theme.accentInk
                     }
                     // Blocks' prompt mark.
                     Label {
@@ -2087,6 +2103,7 @@ Rectangle {
                                     Accessible.role: Accessible.Button
                                     Accessible.name: "Download " + modelData.name
                                     ToolTip.visible: sentFileHover.hovered
+                                    ToolTip.delay: Theme.tipDelay
                                     ToolTip.text: "Download"
                                     HoverHandler { id: sentFileHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: view.downloadSent(sentFile.modelData.name) }
@@ -2183,6 +2200,8 @@ Rectangle {
             // the words muted and italic beside a line of the border.
             RowLayout {
                 visible: r.row.thinking !== "" || r.thinkingCut !== ""
+                // The line the web's head stands in: 1.6 of the chat's 14 px.
+                Layout.preferredHeight: Theme.px(22)
                 spacing: 4
                 Icon {
                     shape: "chevron-right"
@@ -2240,6 +2259,7 @@ Rectangle {
                 onOpenThread: (id) => view.openThread(id)
                 onAnchorAt: (item, y) => view.reveal(item, y)
                 onSaid: (text) => view.say(text)
+                onSetupWanted: (text) => view.setupWanted(text)
             }
             // Each call by index (a Repeater's `modelData` would turn the call's nested arrays into Qt lists).
             SteadyRepeater {
@@ -2671,10 +2691,14 @@ Rectangle {
             Rectangle { Layout.fillWidth: true; visible: r.row.kind === "divider"; implicitHeight: 1; color: Theme.l2 }
             Label {
                 Layout.alignment: r.row.kind === "divider" ? Qt.AlignHCenter : Qt.AlignLeft
+                Layout.preferredHeight: Theme.px(19)
+                verticalAlignment: Text.AlignVCenter
                 text: r.row.text
                 color: Theme.t3
-                font.pixelSize: Theme.px(11)
+                font.family: r.row.kind === "divider" ? Theme.sans : Theme.mono
+                font.pixelSize: Theme.px(12)
                 ToolTip.visible: (r.row.title ?? "") !== "" && dividerHover.hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: r.row.title ?? ""
                 HoverHandler { id: dividerHover }
             }
@@ -2784,6 +2808,7 @@ Rectangle {
         implicitHeight: 24
         Accessible.name: label
         ToolTip.visible: hovered
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: label
         contentItem: Item {
             Icon { anchors.centerIn: parent; shape: action.shape; size: 12; color: action.hovered ? Theme.t1 : Theme.t3 }
@@ -2799,6 +2824,7 @@ Rectangle {
         implicitHeight: 28
         Accessible.name: label
         ToolTip.visible: hovered
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: tip
         contentItem: Item {
             Icon { anchors.centerIn: parent; shape: button.shape; color: button.hovered ? Theme.t1 : Theme.t3 }

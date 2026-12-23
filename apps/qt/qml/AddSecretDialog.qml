@@ -21,8 +21,8 @@ Popup {
     anchors.centerIn: Overlay.overlay
     width: parent ? Math.min(420, parent.width - 32) : 420
     padding: 20
-    background: Rectangle { radius: Theme.radius(12); color: Theme.card; border.color: Theme.l3 }
-    Overlay.modal: Rectangle { color: "#80000000" }
+    background: PopSurface {}
+    Overlay.modal: Scrim {}
     onOpened: nameField.forceActiveFocus()
     onClosed: {
         nameField.text = ""
@@ -51,7 +51,7 @@ Popup {
         spacing: 10
         Accessible.role: Accessible.Dialog
         Accessible.name: "Add a secret"
-        Label { text: "Add a secret"; color: Theme.t1; font.pixelSize: Theme.px(15); font.weight: Font.DemiBold }
+        DialogTitle { Layout.fillWidth: true; text: "Add a secret" }
         Label {
             Layout.fillWidth: true
             text: "The AI is shown its placeholder, not the value, and omp puts the value in a command that uses it. " + dialog.intro

@@ -39,7 +39,7 @@ Rectangle {
             Accessible.name: "Close " + header.title
             onClicked: header.closeWanted()
             contentItem: Item {
-                Icon { anchors.centerIn: parent; shape: "x"; size: 11; color: close.hovered || header.active ? Theme.t1 : Theme.t2 }
+                Icon { anchors.centerIn: parent; shape: "window-close"; size: 11; color: close.hovered || header.active ? Theme.t1 : Theme.t2 }
             }
             background: Rectangle { radius: 3; color: close.hovered ? Theme.l1 : "transparent" }
         }
