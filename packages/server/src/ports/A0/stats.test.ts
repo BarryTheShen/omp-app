@@ -208,23 +208,36 @@ describe("omp's statistics in brief", () => {
     expect(paths(asked).at(-1)).toBe("GET /api/stats/models");
   });
 
-  test("a page that has not read the chats yet is waited for past that while", async () => {
+  test("a page that holds nothing yet is waited for past that while", async () => {
     const asked: string[] = [];
+    let reads = 0;
+    const answers = {
+      get "/api/stats/overview"() {
+        // Empty until its first reading is done.
+        return reads < 5
+          ? { ...quiet["/api/stats/overview"], overall: { ...aggregated(0, 1), totalRequests: 0 } }
+          : quiet["/api/stats/overview"];
+      },
+      "/api/stats/models": quiet["/api/stats/models"],
+    };
     const handlers = handlersOf(
-      quiet,
+      answers,
       asked,
-      [
-        () => status("syncing"),
-        () => status("syncing"),
-        () => status("syncing"),
-        () => status("syncing"),
-        () => status("idle"),
-      ],
+      [() => status(++reads < 5 ? "syncing" : "idle")],
       true,
       10,
     );
-    await handlers.summary({ range: "7d" });
-    expect(paths(asked).filter((entry) => entry === "GET /api/status")).toHaveLength(5);
+    const summary = await handlers.summary({ range: "7d" });
+    expect(summary.totals.requests).toBe(2);
+    expect(reads).toBeGreaterThanOrEqual(5);
+  });
+
+  test("a page just started answers from what it kept while its first reading runs", async () => {
+    const asked: string[] = [];
+    const handlers = handlersOf(quiet, asked, [() => status("syncing")], true, 10);
+    const started = Date.now();
+    expect((await handlers.summary({ range: "7d" })).totals.requests).toBe(2);
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });
 
