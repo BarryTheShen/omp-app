@@ -297,6 +297,8 @@ export class ChatController {
   #viewTaken = false;
   /** The server instance the view was taken on: a link back to it joins the chat again at once (`#holdAcrossLinks`). */
   #viewInstance: string | undefined;
+  /** Another number for each link that came and went: what was asked on one says nothing of the view on the next. */
+  #link = 0;
   /** The open's own `open` call has answered: from then on a view let go is taken back with a call of its own. */
   #openAnswered = false;
   /** The page keeps this chat while no pane shows it, holding no view (see `park`). */
@@ -2478,10 +2480,12 @@ export class ChatController {
   async #takeViewBack(threadId: ThreadId): Promise<boolean> {
     // Taken before the call answers, so a park meanwhile lets it go again (its close follows this open).
     this.#viewTaken = true;
+    const link = this.#link;
     try {
       await this.client.port(ChatSessionPort).open({ threadId });
     } catch {
-      this.#viewTaken = false;
+      // The next link's own view, when this link went before the answer.
+      if (link === this.#link) this.#viewTaken = false;
       return false;
     }
     if (this.#disposed || this.#parked) {
@@ -2499,29 +2503,39 @@ export class ChatController {
    * again). A server that restarted is first asked whether it still has the chat (the resync's state read), so an open
    * here never starts a chat whose omp ended with the old server: that one the pane opens afresh. A kept chat takes its
    * view back when it is shown (`unpark`); a chat whose first open is still under way takes its view with that open.
+   *
+   * A spare that takes a silent link's place at once shows no drop: the page went on as if it held its chats, a side
+   * panel's chat had lost the tools of the app around it, and a new chat was stopped after half a minute (until
+   * 2026-12-24). So each new link is heard, not the state alone.
    */
   #holdAcrossLinks(): () => void {
-    let away = false;
-    return this.client.onConnectionState((event) => {
-      if (event.state !== "open") {
-        if (this.#openAnswered) this.#viewTaken = false;
-        this.#held = false;
-        away = true;
-        return;
-      }
-      if (!away) return;
-      away = false;
+    const lost = (): void => {
+      this.#link += 1;
+      if (this.#openAnswered) this.#viewTaken = false;
+      this.#held = false;
+    };
+    const stopState = this.client.onConnectionState(({ state }) => {
+      if (state !== "open") lost();
+    });
+    const stopLinks = this.client.onNewLink(() => {
+      lost();
       if (this.client.instanceId === this.#viewInstance) void this.#holdAgain();
     });
+    return () => {
+      stopState();
+      stopLinks();
+    };
   }
 
   async #holdAgain(): Promise<void> {
     const threadId = this.#threadId;
     if (!this.#openAnswered || threadId === null || this.#parked || this.#disposed) return;
     if (this.#viewTaken) return;
+    const link = this.#link;
     if (!(await this.#takeViewBack(threadId))) {
-      // Gone from the server while the link was down: a new chat with nothing in it yet starts again in its place.
-      await this.#renewEmpty().catch(() => false);
+      // Gone from the server while the link was down: a new chat with nothing in it yet starts again in its place. When
+      // this link went too, the next one asks.
+      if (link === this.#link) await this.#renewEmpty().catch(() => false);
       return;
     }
     // What it heard of its subagents went with the view: after a dropped line, ones that had ended ran on in the list, and

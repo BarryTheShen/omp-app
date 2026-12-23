@@ -1796,20 +1796,19 @@ export class NativeChat {
    * the new link by itself. Once open again, the chat takes its view back and reads its file and state again, for what
    * happened while the link was down. A `chat-retake` trace says how that went; a read that failed (a link that drops
    * again at once, as the owner's does) is tried again once the link is quiet, not left showing the chat as it was
-   * (2026-12-22: his message and the reply after it were gone, and the box showed Send while the agent worked).
+   * (2026-12-22: his message and the reply after it were gone, and the box showed Send while the agent worked). A spare
+   * that takes a silent link's place at once shows no drop, so each new link is heard, not the state alone.
    */
   #holdAcrossLinks(): () => void {
-    let away = false;
-    return this.client.onConnectionState((event) => {
-      if (event.state !== "open") {
-        if (this.#live) this.store.setPhase("reconnecting");
-        this.#viewHeld = false;
-        away = true;
-        return;
-      }
+    const stopState = this.client.onConnectionState(({ state }) => {
+      if (state === "open") return;
+      if (this.#live) this.store.setPhase("reconnecting");
+      this.#viewHeld = false;
+    });
+    const stopLinks = this.client.onNewLink(() => {
+      this.#viewHeld = false;
       const threadId = this.#threadId;
-      if (!away || this.#disposed || !this.#live || threadId === null) return;
-      away = false;
+      if (this.#disposed || !this.#live || threadId === null) return;
       const started = performance.now();
       const retaking = Symbol("retaking");
       this.#retaking = retaking;
@@ -1834,6 +1833,10 @@ export class NativeChat {
           if (this.#retaking === retaking) this.#retaking = null;
         });
     });
+    return () => {
+      stopState();
+      stopLinks();
+    };
   }
 
   /**

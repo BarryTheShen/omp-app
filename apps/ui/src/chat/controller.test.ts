@@ -1,5 +1,5 @@
 /** `ChatController` over a fake link: what it reads again when its chat's events were lost. */
-import type { AppClient, ResyncEvent } from "@omp-app/client";
+import { type AppClient, LinkLost, type ResyncEvent } from "@omp-app/client";
 import { AppFailure, ChatSessionPort, type FolderPath, type ThreadId } from "@omp-app/contracts";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ChatController } from "./controller";
@@ -14,6 +14,7 @@ function setUp(waiting: { ids: string[] } = { ids: [] }) {
   const asked: string[] = [];
   const resyncs = new Set<(event: ResyncEvent) => void>();
   const states = new Set<(event: { state: string }) => void>();
+  const links = new Set<() => void>();
   const answers: Record<string, unknown> = {
     get_state: { queuedMessages: { steering: [], followUp: [] }, isStreaming: false },
     get_subagents: { subagents: [] },
@@ -22,8 +23,16 @@ function setUp(waiting: { ids: string[] } = { ids: [] }) {
     live_events: { events: [] },
   };
   const chat = {
-    open: async () => ({ threadId: THREAD, sessionFile: null }),
-    close: async () => ({}),
+    open: async () => {
+      asked.push("open");
+      await chat.opens();
+      return { threadId: THREAD, sessionFile: null };
+    },
+    opens: async (): Promise<void> => undefined,
+    close: async () => {
+      asked.push("close");
+      return {};
+    },
     setEventOptions: async () => ({}),
     setSubagentSubscription: async ({ level }: { level: string }) => {
       asked.push(`subagents:${level}`);
@@ -66,6 +75,10 @@ function setUp(waiting: { ids: string[] } = { ids: [] }) {
       states.add(listener);
       return () => states.delete(listener);
     },
+    onNewLink: (listener: () => void) => {
+      links.add(listener);
+      return () => links.delete(listener);
+    },
     onOutage: () => () => undefined,
     onResync: (listener: (event: ResyncEvent) => void) => {
       resyncs.add(listener);
@@ -80,6 +93,10 @@ function setUp(waiting: { ids: string[] } = { ids: [] }) {
   );
   return {
     controller,
+    /** What an open waits on, or fails with, before its answer. */
+    opens: (next: () => Promise<void>) => {
+      chat.opens = next;
+    },
     count: (method: string) => asked.filter((each) => each === method).length,
     shown: () => controller.store.getSnapshot().requests.map(({ id }) => id),
     eventsLost: () => {
@@ -89,6 +106,11 @@ function setUp(waiting: { ids: string[] } = { ids: [] }) {
     linkDrops: () => {
       for (const state of ["reconnecting", "open"])
         for (const listener of states) listener({ state });
+      for (const listener of links) listener();
+    },
+    /** A spare takes the link's place: the state stays "open" throughout. */
+    spareTakesOver: () => {
+      for (const listener of links) listener();
     },
   };
 }
@@ -154,6 +176,40 @@ describe("ChatController", () => {
     linkDrops();
     await settle();
     expect(count("subagents:progress")).toBe(2);
+    await controller.dispose();
+  });
+
+  test("a spare that takes the link's place without a drop has the chat held again, and its panel's tools given", async () => {
+    const { controller, count, spareTakesOver } = setUp();
+    let held = 0;
+    controller.onHeld(() => (held += 1));
+    await controller.open();
+    await settle();
+    expect([count("open"), held]).toEqual([1, 1]);
+    spareTakesOver();
+    expect(controller.held).toBe(false);
+    await settle();
+    expect([count("open"), held]).toEqual([2, 2]);
+    await controller.dispose();
+  });
+
+  test("two spares shortly after each other: the first one's lost answer does not undo the second one's hold", async () => {
+    const { controller, count, opens, spareTakesOver } = setUp();
+    await controller.open();
+    await settle();
+    let lose: (failure: unknown) => void = () => undefined;
+    opens(() => new Promise((_, reject) => (lose = reject)));
+    spareTakesOver();
+    await settle();
+    opens(async () => undefined);
+    spareTakesOver();
+    lose(new LinkLost("Connection to the app server closed"));
+    await settle();
+    expect(controller.held).toBe(true);
+    // Held once: it is let go of when the pane goes, and no other chat was begun in its place.
+    expect(count("open")).toBe(3);
+    await controller.park();
+    expect(count("close")).toBe(1);
     await controller.dispose();
   });
 });

@@ -71,6 +71,7 @@ function fakeLink(options: {
   /** Who follows each of the server's other events (the continue changes, the usage pauses), by event name. */
   const followers = new Map<string, Set<(change: unknown) => void>>();
   const states = new Set<(event: ConnectionStateEvent) => void>();
+  const links = new Set<() => void>();
   const resyncs = new Set<(event: ResyncEvent) => void>();
   let opened = 0;
   /** Each subscription to the chat's stream, in order: whether it was let go. */
@@ -188,6 +189,10 @@ function fakeLink(options: {
       states.add(listener);
       return () => states.delete(listener);
     },
+    onNewLink: (listener: () => void) => {
+      links.add(listener);
+      return () => links.delete(listener);
+    },
     onResync: (listener: (event: ResyncEvent) => void) => {
       resyncs.add(listener);
       return () => resyncs.delete(listener);
@@ -205,6 +210,11 @@ function fakeLink(options: {
     linkBack: () => {
       for (const listener of [...states])
         listener({ state: "open" } as unknown as ConnectionStateEvent);
+      for (const listener of [...links]) listener();
+    },
+    /** A spare takes the link's place: the state stays "open" throughout. */
+    spareTakesOver: () => {
+      for (const listener of [...links]) listener();
     },
     resync: (event: ResyncEvent) => {
       for (const listener of [...resyncs]) listener(event);
@@ -531,6 +541,17 @@ describe("NativeChat", () => {
     await settle();
     await settle();
     expect(gone).toBe(1);
+  });
+
+  test("a spare that takes the link's place without a drop has the chat held again", async () => {
+    const link = fakeLink({ opens: [opened("t1")] });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    await chat.open();
+    expect(link.count("open")).toBe(1);
+    link.spareTakesOver();
+    await settle();
+    expect(link.count("open")).toBe(2);
+    await chat.dispose();
   });
 
   test("a resync of this chat's stream reads its file and state again; another chat's resync does not", async () => {
