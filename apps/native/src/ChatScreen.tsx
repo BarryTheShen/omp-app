@@ -137,6 +137,11 @@ const JUMPED_MS = 800;
  */
 const PLACE_WINDOWS = 10;
 const PLACE_WITHIN_MS = 5_000;
+/**
+ * The list of a chat that opens at such a place is not shown until it stands there, at most this long: it is laid out at
+ * its end first, which was seen for a frame or more. A place further up than this takes shows the end meanwhile.
+ */
+const PLACE_HIDDEN_MS = 600;
 
 const whole = (snapshot: ChatSnapshot): ChatSnapshot => snapshot;
 
@@ -432,6 +437,7 @@ export const ChatScreen = memo(function ChatScreen({
   const wantedPlace = useRef<KeptPlace | null | undefined>(undefined);
   if (wantedPlace.current === undefined)
     wantedPlace.current = target.kind === "existing" ? readingPlaceOf(target.threadId) : null;
+  const [placing, setPlacing] = useState(wantedPlace.current !== null);
   const placeWindows = useRef(0);
   const laidOutAt = useRef(0);
   /** Whether FlashList has laid the rows out once (`onLoad`): a place is put back only then. */
@@ -601,6 +607,12 @@ export const ChatScreen = memo(function ChatScreen({
         keepReadingPlace(chat.threadId, null);
     };
   }, [chat]);
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    if (!placing || !hasRows) return;
+    const timer = setTimeout(() => setPlacing(false), PLACE_HIDDEN_MS);
+    return () => clearTimeout(timer);
+  }, [placing, hasRows]);
   /**
    * Back in a chat left away from its end: older windows are read until the row it was left at is in, then the list
    * goes to it (FlashList's estimate first, then the row's laid-out place) and stays there without following.
@@ -622,6 +634,7 @@ export const ChatScreen = memo(function ChatScreen({
         return;
       }
       wantedPlace.current = null;
+      setPlacing(false);
       return;
     }
     wantedPlace.current = null;
@@ -643,7 +656,10 @@ export const ChatScreen = memo(function ChatScreen({
     // Not cleared when the rows change (a streaming chat changes them within these): the list is put there regardless.
     reading.moves();
     list.current?.scrollToIndex({ index, animated: false });
-    setTimeout(put, 60);
+    setTimeout(() => {
+      put();
+      setPlacing(false);
+    }, 60);
     setTimeout(put, 320);
     setTimeout(() => reading.rests(), 320 + SETTLE_MS);
   }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat, reading]);
@@ -665,6 +681,7 @@ export const ChatScreen = memo(function ChatScreen({
    */
   const sending = useCallback(() => {
     wantedPlace.current = null;
+    setPlacing(false);
     letPlaceGo();
     following.current = true;
   }, [letPlaceGo]);
@@ -1071,6 +1088,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           automaticallyAdjustsScrollIndicatorInsets={false}
                                           showsVerticalScrollIndicator={false}
                                           ref={list}
+                                          style={placing ? styles.placing : undefined}
                                           // The side swipes run alongside its scroll and stop it when they take over.
                                           renderScrollComponent={TranscriptScroll}
                                           data={rows}
@@ -1515,6 +1533,7 @@ const styles = StyleSheet.create({
   chipPress: { flexShrink: 1 },
   topRight: { flexDirection: "row", gap: 8 },
   swipeArea: { flex: 1 },
+  placing: { opacity: 0 },
   chip: {
     flexDirection: "row",
     alignItems: "center",
