@@ -22,6 +22,7 @@ import type {
 import { SAID_AFTER_MS } from "../late";
 import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types";
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
+import { entryKey, FIRST, keyOfMessage } from "./rows";
 
 /**
  * The newest of `entries` that fit `bytes` (at least one): what is kept for a chat's next open, which grows with each
@@ -116,12 +117,17 @@ export interface ChatShellRun {
 
 /**
  * What one of omp's built-in commands printed (`/session`, `/usage`, …), or something that explains the chat itself (it
- * could not open, a part of it is missing, omp could not save it): a row at the transcript's end, in this browser only,
- * as omp's TUI prints it, until dismissed.
+ * could not open, a part of it is missing, omp could not save it): a row of the transcript where it came, in this
+ * browser only, as omp's TUI prints it, until dismissed.
  */
 export interface ChatNotice {
   readonly id: number;
   readonly text: string;
+  /**
+   * The entry it came after (`entryKey`; `FIRST` before any), whose row it stays under as the chat goes on. Null: at the
+   * end, for what the page says of the chat as it is now.
+   */
+  readonly after: string | null;
   /** `status`: one of omp's status lines, too long for a toast: a dim line in the chat, as omp's terminal shows it. */
   readonly level: "output" | "status" | "info" | "warning" | "error";
   /**
@@ -495,11 +501,8 @@ function tailLost(
 }
 
 /** A message's role and time: how a message from the live stream is matched with the same message read from the file. */
-function messageKey(entry: SessionEntry): string | null {
-  if (entry.type !== "message") return null;
-  const message = entry.message as { readonly role: string; readonly timestamp?: number };
-  return message.timestamp === undefined ? null : `${message.role}:${message.timestamp}`;
-}
+const messageKey = (entry: SessionEntry): string | null =>
+  entry.type === "message" ? keyOfMessage(entry.message) : null;
 
 /** The start of the id of a message shown from its events, before the file's window holds it. */
 const LIVE_ID = "live-";
@@ -723,6 +726,11 @@ export class ChatStore {
       }
     }
     this.#keys = new Set(this.#entries.map(messageKey).filter((key) => key !== null));
+    // What was printed while a chat's messages were still on their way came after them.
+    if (before.length === 0 && this.#notices.some((notice) => notice.after === FIRST))
+      this.#notices = this.#notices.map((notice) =>
+        notice.after === FIRST ? { ...notice, after: this.#newest() } : notice,
+      );
     this.#hasOlder = kept.length > 0 ? this.#hasOlder : hasOlder;
     // A window read again came over a working link: an older window that failed may be read again.
     if (this.#olderLoad === "failed") this.#olderLoad = "idle";
@@ -1148,7 +1156,7 @@ export class ChatStore {
 
   /** A row from the page itself that explains the chat: it could not open, or a part of it is not shown. */
   addNotice(text: string, level: ChatNotice["level"], action?: ChatNotice["action"]): void {
-    this.#notify(text, level);
+    this.#notify(text, level, null);
     if (action !== undefined)
       this.#notices = this.#notices.map((notice, at, all) =>
         at === all.length - 1 ? { ...notice, action } : notice,
@@ -1163,6 +1171,7 @@ export class ChatStore {
       {
         id: (this.#notices.at(-1)?.id ?? 0) + 1,
         text,
+        after: this.#newest(),
         level: "info",
         share: { id: shareId, url: null, ended: false },
       },
@@ -1509,8 +1518,16 @@ export class ChatStore {
     }
   }
 
-  #notify(text: string, level: ChatNotice["level"]): void {
-    this.#notices = [...this.#notices, { id: (this.#notices.at(-1)?.id ?? 0) + 1, text, level }];
+  #notify(text: string, level: ChatNotice["level"], after = this.#newest()): void {
+    const id = (this.#notices.at(-1)?.id ?? 0) + 1;
+    this.#notices = [...this.#notices, { id, text, after, level }];
+  }
+
+  /** The newest entry's key, the reply being written ahead of it. */
+  #newest(): string | null {
+    const last = this.#entries.at(-1);
+    if (this.#stream !== null) return keyOfMessage(this.#stream);
+    return last === undefined ? FIRST : entryKey(last);
   }
 
   /** Adds a finished message from the live stream, unless the transcript already holds it (read from the file). */

@@ -3,6 +3,8 @@ import { describe, expect, test } from "vitest";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import {
   buildRows,
+  entryKey,
+  FIRST,
   groupToolRuns,
   type RowSource,
   type TranscriptRow,
@@ -147,10 +149,17 @@ describe("a transcript's rows as the chat goes on", () => {
               startedAt: T,
             }),
           }),
-          () => ({
-            ...source,
-            notices: pick([], [{ id: 1, level: "info", text: "Saved" }]) as never,
-          }),
+          // A command's output, after what the chat held then; one of them dismissed, whenever it came.
+          () => {
+            const last = source.entries.at(-1);
+            const after = pick(null, FIRST, last === undefined ? null : entryKey(last));
+            const notice = { id: step, level: "output", text: "Session", after } as const;
+            return { ...source, notices: [...source.notices, notice] };
+          },
+          () => {
+            const gone = Math.floor(next() * source.notices.length);
+            return { ...source, notices: source.notices.filter((_, at) => at !== gone) };
+          },
         )();
         if (next() < 0.03) grouping = !grouping;
         expect(rows.update(source, grouping), `seed ${seed}, step ${step}`).toEqual(

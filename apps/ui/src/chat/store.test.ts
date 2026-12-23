@@ -753,6 +753,50 @@ describe("ChatStore", () => {
     ]);
   });
 
+  test("a command's output stays where it came as the chat goes on: after the reply being written then", () => {
+    const store = new ChatStore();
+    const said = (text: string, timestamp: number) => ({
+      role: "assistant",
+      content: [{ type: "text", text }],
+      timestamp,
+    });
+    const rows = () =>
+      buildRows(store.getSnapshot()).map((row) =>
+        row.kind === "notice"
+          ? row.notice.text
+          : row.kind === "stream"
+            ? "being written"
+            : row.key.replace(/^m:(\w+):/, "$1 "),
+      );
+    store.apply(event({ type: "command_output", text: "nothing said yet" }));
+    store.apply(event({ type: "message_start", message: said("One", 1) }));
+    store.apply(event({ type: "command_output", text: "asked meanwhile" }));
+    expect(rows()).toEqual(["being written", "nothing said yet", "asked meanwhile"]);
+    store.addNotice("omp stopped", "error");
+    store.apply(event({ type: "message_end", messageId: "r1", message: said("One.", 1) }));
+    store.apply(event({ type: "command_output", text: "asked after it" }));
+    store.apply(event({ type: "message_start", message: said("Two", 2) }));
+    store.apply(event({ type: "message_end", messageId: "r2", message: said("Two.", 2) }));
+    // What the page says of the chat as it is now stays under everything.
+    expect(rows()).toEqual([
+      "nothing said yet",
+      "assistant 1",
+      "asked meanwhile",
+      "asked after it",
+      "assistant 2",
+      "omp stopped",
+    ]);
+    // A chat that opens: what omp prints before its messages came is not older than them.
+    const opened = new ChatStore();
+    opened.apply(event({ type: "command_output", text: "mounted" }));
+    const saved = { type: "message", id: "a", parentId: null, message: said("Old", 1) };
+    opened.setWindow([saved as unknown as SessionEntry], true);
+    expect(buildRows(opened.getSnapshot())).toMatchObject([
+      { kind: "entry" },
+      { notice: { text: "mounted" } },
+    ]);
+  });
+
   test("a status line too long for a toast, or on several lines, is a dim row; a long warning or error is a notice", () => {
     const store = new ChatStore();
     const tools = Array.from({ length: 40 }, (_, index) => `mcp__notion_tool_${index}`).join(", ");

@@ -178,10 +178,28 @@ export function drawn(entry: SessionEntry): boolean {
  * A key that stays the same when a message first shown from the live stream is read back from the file under omp's
  * own entry id: the message's role and time.
  */
-function entryKey(entry: SessionEntry): string {
-  if (entry.type !== "message") return entry.id;
-  const message = entry.message as { readonly role: string; readonly timestamp?: number };
-  return message.timestamp === undefined ? entry.id : `m:${message.role}:${message.timestamp}`;
+export function entryKey(entry: SessionEntry): string {
+  return (entry.type === "message" ? keyOfMessage(entry.message) : null) ?? entry.id;
+}
+
+/** A message's role and time: its entry's key, which the reply being written has before it is one. */
+export function keyOfMessage(message: unknown): string | null {
+  const { role, timestamp } = message as { readonly role: string; readonly timestamp?: number };
+  return timestamp === undefined ? null : `m:${role}:${timestamp}`;
+}
+
+/** The place of a notice that came before anything was said (`ChatNotice.after`): ahead of the first entry. */
+export const FIRST = "";
+
+/** The notices by the entry each came after. */
+export type NoticePlaces = ReadonlyMap<string, readonly ChatNotice[]>;
+
+export function noticePlaces(notices: readonly ChatNotice[]): NoticePlaces {
+  const places = new Map<string, ChatNotice[]>();
+  for (const notice of notices)
+    if (notice.after !== null)
+      places.set(notice.after, [...(places.get(notice.after) ?? []), notice]);
+  return places;
 }
 
 /** What a background job reported, as its call's result, made once: its card is drawn again only when it says more. */
@@ -251,6 +269,9 @@ export class EntryRows {
   readonly #before: EntryRows | null;
   readonly #seen = new Map<string, number>();
   readonly #calls = new Set<string>();
+  /** The entries' keys, and the notices that stand among their rows. */
+  readonly #keys = new Set<string>();
+  readonly #notices = new Set<ChatNotice>();
   // The model and thinking level a chat starts with are its settings, not changes: drawn from its first message on.
   #started: boolean;
   /** Undefined while these entries say nothing of it. */
@@ -272,12 +293,45 @@ export class EntryRows {
     return this.#calls.has(callId) || this.#before?.holds(callId) === true;
   }
 
+  /** Whether the notice stands after one of the entries. */
+  places(notice: ChatNotice): boolean {
+    return this.#notices.has(notice) || this.#before?.places(notice) === true;
+  }
+
+  /** Whether these rows hold what they would with `notices`: none of theirs is gone, and none of those is missing. */
+  fits(notices: readonly ChatNotice[]): boolean {
+    const missing = ({ after }: ChatNotice): boolean =>
+      after !== null && (this.#keys.has(after) || (after === FIRST && this.#keys.size > 0));
+    return (
+      notices.every((notice) => this.#notices.has(notice) || !missing(notice)) &&
+      [...this.#notices].every((notice) => notices.includes(notice))
+    );
+  }
+
   #timesSeen(key: string): number {
     const before = this.#before === null ? 0 : this.#before.#timesSeen(key);
     return this.#seen.get(key) ?? before;
   }
 
-  add(entry: SessionEntry): void {
+  /** The next entry, and what came after it of `notices`. */
+  add(entry: SessionEntry, notices: NoticePlaces): void {
+    const before = this.#before === null ? 0 : this.#before.#keys.size;
+    if (before + this.#keys.size === 0) this.#place(notices.get(FIRST));
+    this.#draw(entry);
+    const key = entryKey(entry);
+    this.#keys.add(key);
+    this.#place(notices.get(key));
+  }
+
+  #place(notices: readonly ChatNotice[] = []): void {
+    for (const notice of notices) {
+      if (this.places(notice)) continue;
+      this.#notices.add(notice);
+      this.rows.push({ kind: "notice", key: `notice:${notice.id}`, notice });
+    }
+  }
+
+  #draw(entry: SessionEntry): void {
     if (entry.type === "message") this.#started = true;
     if (!this.#started && (entry.type === "model_change" || entry.type === "thinking_level_change"))
       return;
@@ -312,7 +366,10 @@ export class EntryRows {
   }
 }
 
-/** The rows after the saved ones: the reply being written, the tools running, "thinking…", a `!` run, the notices. */
+/**
+ * The rows after the saved ones: the reply being written, the tools running, "thinking…", a `!` run, the notices that
+ * stand after none of them.
+ */
 export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   const { stream } = source;
@@ -367,7 +424,7 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
     });
   }
   for (const notice of source.notices)
-    rows.push({ kind: "notice", key: `notice:${notice.id}`, notice });
+    if (!saved.places(notice)) rows.push({ kind: "notice", key: `notice:${notice.id}`, notice });
   return rows;
 }
 
@@ -378,7 +435,8 @@ export const latestFailure = (source: RowSource, saved: EntryRows): FailureRow |
 /** A transcript's rows, each reply whole, worked out from scratch (`TranscriptRows` works out what is new only). */
 export function buildRows(source: RowSource): readonly TranscriptRow[] {
   const saved = new EntryRows(source.hasOlder);
-  for (const entry of source.entries) saved.add(entry);
+  const notices = noticePlaces(source.notices);
+  for (const entry of source.entries) saved.add(entry, notices);
   const latest = latestFailure(source, saved);
   return [
     ...saved.rows.map((row) => (row === latest ? { ...latest, latest: true } : row)),
