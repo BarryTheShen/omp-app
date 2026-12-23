@@ -1,5 +1,5 @@
 import { type AppClient, LinkLost } from "@omp-app/client";
-import { AppFailure, type FolderPath, type ThreadId } from "@omp-app/contracts";
+import { AppFailure, type FolderPath, type ThreadId, withAppNotice } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { keepDraftsIn } from "./drafts";
 import { MessageSender, OpensAgain, type SendingChat, stopReply } from "./sender";
@@ -245,6 +245,41 @@ describe("sending a chat's messages", () => {
       expect(back).toEqual(boxes > 0 ? ["hello"] : []);
       expect(await keptIn(threadHome(chatId))).toEqual(boxes > 0 ? [] : ["hello"]);
     }
+  });
+
+  test("a Stop gives back what you wrote; a notice stays in the queue, also after a restart, and goes into the next reply", async () => {
+    const notice = withAppNotice("thread", "Builder: done");
+    const before = chatOf();
+    const own = before.sender.afterStop([{ text: "mine" }, { text: notice }]);
+    expect(own.map(({ text }) => text)).toEqual(["mine"]);
+    expect(before.store.getSnapshot().queue.followUp).toEqual([notice]);
+    await settle();
+    expect(before.asked).toHaveLength(0);
+
+    const { sender, store, asked, last } = chatOf({
+      dress: (text) => ({ text: `dressed ${text}` }),
+    });
+    sender.resume();
+    await settle();
+    await settle();
+    expect(asked).toHaveLength(0);
+    expect(store.getSnapshot().queue.followUp).toEqual([notice]);
+    store.markWorking();
+    sender.replyBegan();
+    await settle();
+    expect(last()).toMatchObject({ text: notice, streamingBehavior: "steer" });
+    expect(store.getSnapshot().queue.followUp).toEqual([]);
+    // The line drops before the server has it: the reply after this one takes it, as the same message.
+    last().fail(failure("omp_error"));
+    await settle();
+    expect(store.getSnapshot().queue.followUp).toEqual([notice]);
+    sender.replyBegan();
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(last().sendId).toBe(asked[0]?.sendId);
+    last().answer();
+    await settle();
+    expect(await keptIn(threadHome(chatId))).toEqual([]);
   });
 
   test("into a running reply it is a steer, in the queue from the press on; behind the reply, a follow-up", async () => {

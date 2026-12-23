@@ -9,6 +9,7 @@ import {
   type ChatSessionClient,
   ChatSessionPort,
   type FolderPath,
+  splitAppNotice,
   type ThreadId,
 } from "@omp-app/contracts";
 import type { ChatHostImage, ChatHostMethodMap, QueuedMessage } from "@omp-app/contracts/chat-host";
@@ -134,6 +135,8 @@ export class MessageSender {
   /** The sends under way here, by id: one kept from before is not begun again beside its own. */
   readonly #onTheWay = new Map<string, Promise<void>>();
   #resuming: Promise<void> | null = null;
+  /** Notices a Stop took out of omp's queue, for the next reply (`afterStop`). */
+  #notices: readonly UnsentMessage[] = [];
   readonly #stopAttending: () => void;
 
   constructor(chat: SendingChat) {
@@ -163,6 +166,50 @@ export class MessageSender {
     this.#resuming = this.#resume();
   }
 
+  /**
+   * What a Stop took out of omp's queue: returns the person's own messages, for their box. The notices among them (a
+   * thread's news, a wake-up) are not theirs to send, and were lost. omp begins a reply for anything queued while it
+   * rests, which would undo the Stop, so they wait here, and on this device, for the next one (`replyBegan`).
+   */
+  afterStop(messages: readonly QueuedMessage[]): readonly QueuedMessage[] {
+    const { home, folder } = this.#chat;
+    const notices = messages
+      .filter(({ text }) => splitAppNotice(text) !== null)
+      .map(
+        ({ text, images = [] }): UnsentMessage => ({
+          sendId: newSendId(),
+          at: Date.now(),
+          text,
+          mode: "auto",
+          images,
+          folder,
+          withNextReply: true,
+        }),
+      );
+    if (notices.length === 0) return messages;
+    for (const notice of notices) unsentMessages.keep(home, notice);
+    this.#setNotices([...this.#notices, ...notices]);
+    return messages.filter(({ text }) => splitAppNotice(text) === null);
+  }
+
+  /** A reply of this chat began, whoever asked for it: the notices that waited for one go into it. */
+  replyBegan(): void {
+    const notices = this.#notices;
+    if (notices.length === 0) return;
+    this.#setNotices([]);
+    for (const notice of notices)
+      this.#deliver(notice).catch(() => {
+        // It waits for the reply after this one.
+        unsentMessages.keep(this.#chat.home, notice);
+        this.#setNotices([...this.#notices, notice]);
+      });
+  }
+
+  #setNotices(notices: readonly UnsentMessage[]): void {
+    this.#notices = notices;
+    this.#chat.store.setWaitingNotices(notices);
+  }
+
   /** Once nothing of the chat is on its way any more. */
   async whenSent(): Promise<void> {
     await this.#resuming;
@@ -174,9 +221,15 @@ export class MessageSender {
   }
 
   async #resume(): Promise<void> {
-    for (const message of await unsentMessages.of(this.#chat.home)) {
+    const kept = await unsentMessages.of(this.#chat.home);
+    if (this.#chat.disposed) return;
+    const waiting = kept.filter(
+      ({ sendId, withNextReply }) => withNextReply && !this.#onTheWay.has(sendId),
+    );
+    if (waiting.length > 0) this.#setNotices(waiting);
+    for (const message of kept) {
       if (this.#chat.disposed) return;
-      if (this.#onTheWay.has(message.sendId)) continue;
+      if (message.withNextReply || this.#onTheWay.has(message.sendId)) continue;
       if (Date.now() - message.at > UNSENT_FOR_MS) this.#giveBack(message, "it waited for a day");
       else
         this.#deliver(message).catch((failure: unknown) =>
@@ -230,12 +283,12 @@ export class MessageSender {
   }
 
   async #sendNow(
-    { sendId, at, text, mode, images }: UnsentMessage,
+    { sendId, at, text, mode, images, withNextReply }: UnsentMessage,
     joining: () => void,
   ): Promise<SendOutcome> {
     const chat = this.#chat;
     const { store } = chat;
-    const dressed = chat.dress?.(text) ?? { text };
+    const dressed = (withNextReply ? undefined : chat.dress?.(text)) ?? { text };
     const message: Prompt = {
       ...dressed,
       ...(images.length > 0 ? { images: [...images] } : {}),

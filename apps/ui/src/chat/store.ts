@@ -538,6 +538,20 @@ function takeBackable(queue: {
   };
 }
 
+function withNotices(queue: ChatQueue, notices: readonly SentMessage[]): ChatQueue {
+  if (notices.length === 0) return queue;
+  // omp may name no pictures for a queue: a notice's stand at its own place all the same.
+  const pictures = queue.followUp.map((_message, index) => queue.images.followUp[index] ?? []);
+  return {
+    steering: queue.steering,
+    followUp: [...queue.followUp, ...notices.map(({ text }) => text)],
+    images: {
+      steering: queue.images.steering,
+      followUp: [...pictures, ...notices.map(({ images }) => images)],
+    },
+  };
+}
+
 export function toChatModel(model: NonNullable<ChatHostState["model"]>): ChatModel {
   return { provider: model.provider, id: model.id, name: model.name };
 }
@@ -590,6 +604,10 @@ export class ChatStore {
   #model: ChatModel | null = null;
   #thinkingLevel: string | null = null;
   #queue: ChatQueue = NO_QUEUE;
+  /** Notices a Stop took out of omp's queue, until the next reply takes them: they still wait, so the queue shows them. */
+  #waitingNotices: readonly SentMessage[] = [];
+  /** `#queue` with them. */
+  #shownQueue: ChatQueue = NO_QUEUE;
   #workingSince = 0;
   #compacting = false;
   #pausedAt: number | null = null;
@@ -994,8 +1012,16 @@ export class ChatStore {
   /** What waits in omp's queue now; a message there is on its way no more. */
   #setQueue(queue: Parameters<typeof takeBackable>[0]): void {
     this.#queue = takeBackable(queue);
+    this.#shownQueue = withNotices(this.#queue, this.#waitingNotices);
     const queued = new Set([...queue.steering, ...queue.followUp]);
     this.#takeGoing((going) => queued.has(going.text));
+  }
+
+  /** The notices that wait here for the next reply. */
+  setWaitingNotices(notices: readonly SentMessage[]): void {
+    this.#waitingNotices = notices;
+    this.#shownQueue = withNotices(this.#queue, notices);
+    this.#publish();
   }
 
   /** Takes the messages on their way that `gone` says; whether there were any. */
@@ -1764,7 +1790,7 @@ export class ChatStore {
       olderLoad: this.#olderLoad,
       model: this.#model,
       thinkingLevel: this.#thinkingLevel,
-      queue: this.#queue,
+      queue: this.#shownQueue,
       going: this.#going,
       stopping: this.#stopping,
       activity,

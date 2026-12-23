@@ -628,10 +628,13 @@ export class NativeChat {
   async stop(): Promise<readonly QueuedMessage[]> {
     await this.#whenOpen();
     if (this.#threadId === null) return [];
-    return stopReply(this.client, this.store, this.#threadId, (messages) => {
-      void backToBox(this.client, this, messages);
+    const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
+      const own = this.#sender.afterStop(messages);
+      if (own.length === 0) return;
+      void backToBox(this.client, this, own);
       this.store.toast("What Stop had taken out of the queue is in the message box again.", "info");
     });
+    return this.#sender.afterStop(taken);
   }
 
   /**
@@ -1779,7 +1782,10 @@ export class NativeChat {
     if (payload.kind !== "event") return;
     // A new turn is written on from the branch's end, which makes it the file's last entry again. A replayed one is
     // history: where omp continues is what its state says at the open (a replayed turn's start undid an Edit's view).
-    if (this.#live && payload.event.type === "agent_start") this.#leaf = undefined;
+    if (this.#live && payload.event.type === "agent_start") {
+      this.#leaf = undefined;
+      this.#sender.replyBegan();
+    }
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     if (!this.#live) {

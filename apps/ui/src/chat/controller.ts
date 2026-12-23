@@ -1283,10 +1283,11 @@ export class ChatController {
       supported: ["stop", ...clientTags()],
     });
     embed?.letGo(this);
-    return stopReply(this.client, this.store, this.#threadId, (messages) => {
-      for (const { text, images = [] } of [...messages].reverse())
+    const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
+      for (const { text, images = [] } of [...this.#sender.afterStop(messages)].reverse())
         this.store.giveBack({ text, images }, "Stop had taken it out of the queue.");
     });
+    return this.#sender.afterStop(taken);
   }
 
   /**
@@ -2277,7 +2278,10 @@ export class ChatController {
     // A new turn is written on from the branch's end, which makes it the file's last entry again. A replayed one is
     // history: where omp continues is what its state says at the open. A replayed turn's start moved the view back to the
     // file's end after an Edit, and the reloaded window showed the messages the Edit took back (mxws39o4drx5fu).
-    if (this.#live && payload.event.type === "agent_start") this.#leaf = undefined;
+    if (this.#live && payload.event.type === "agent_start") {
+      this.#leaf = undefined;
+      this.#sender.replyBegan();
+    }
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     // The server's replay at the open is history: the open reads the file's window before it, and omp's state, role and
