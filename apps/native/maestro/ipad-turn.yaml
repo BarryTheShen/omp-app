@@ -5,9 +5,19 @@ appId: app.ompapp.native
 - launchApp:
     stopApp: true
 - setOrientation: LANDSCAPE_LEFT
+# It opens where it was read last: to its end first.
 - extendedWaitUntil:
-    visible: "(?s)Answer 100\\..*"
+    visible: "(?s)Answer \\d+\\..*"
     timeout: 90000
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: "1100, 800"
+          end: "1100, 200"
+          duration: 200
+- waitForAnimationToEnd
+- assertVisible: "(?s)Answer 100\\..*"
 - assertVisible: "Close Fix the build"
 - swipe:
     start: "1100, 300"

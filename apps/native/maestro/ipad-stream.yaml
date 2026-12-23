@@ -15,9 +15,19 @@ appId: app.ompapp.native
     commands:
       - tapOn: "Plan the trip, .*"
       - tapOn: "Long chat, .*"
+# It opens where it was read last: to its end first.
 - extendedWaitUntil:
-    visible: "(?s)Answer 100\\..*"
+    visible: "(?s)Answer \\d+\\..*"
     timeout: 90000
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: "1100, 800"
+          end: "1100, 200"
+          duration: 200
+- waitForAnimationToEnd
+- assertVisible: "(?s)Answer 100\\..*"
 - tapOn:
     id: "message-box"
     index: 0
