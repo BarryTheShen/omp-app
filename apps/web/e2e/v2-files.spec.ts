@@ -107,6 +107,7 @@ realTest.describe("new UI: the Files panel", () => {
       await page.waitForTimeout(5_000);
       link.release();
       await expect(page.getByText("Restored unsaved edits.")).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("button", { name: "Source" }).click();
       await expect(editor(page)).toHaveText("Not saved yet.");
       expect(await readFile(join(realApp.folder, "notes", "plan.md"), "utf8")).toBe("# Plan\n");
     },
