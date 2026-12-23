@@ -67,6 +67,7 @@ import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
 import { postOnce } from "../../chat/sendOnce";
+import { useOnScreen } from "../../dashboard/useSeen";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
 import { useDrawn } from "../../perf/drawn";
@@ -988,6 +989,7 @@ export function ThreadView({
   onBack,
   onOpenThread,
   listBeside = false,
+  glance = false,
   focusReply = false,
 }: {
   readonly client: AppClient;
@@ -1000,6 +1002,8 @@ export function ThreadView({
   readonly onOpenThread?: (id: WorkThreadId) => void;
   /** The list stands beside the thread on a wide page (the dashboard): Back shows only when it does not. */
   readonly listBeside?: boolean;
+  /** Nobody opened it: the page shows it by itself, so being on screen does not make it read. */
+  readonly glance?: boolean;
   /** You just opened it (the message box, New thread): its reply box takes the keys, so you can write on at once. */
   readonly focusReply?: boolean;
 }): ReactNode {
@@ -1069,12 +1073,13 @@ export function ThreadView({
     if (mine !== undefined) show(mine);
     else if (atEnd.current) list.scrollTop = list.scrollHeight;
   }, [count]);
-  // Shown, the thread is read: what was new in it is not any more, on every device (the dot in the list and on
-  // Workbench's button). A page in the background marks it once it is looked at.
+  // Opened and on screen, the thread is read: what was new in it is not any more, on every device (the dot in the list
+  // and on Workbench's button). A page in the background marks it once it is looked at.
+  const lookedAt = useOnScreen(timeline, shown) && !glance;
   const heardAt = read?.summary.heardAt ?? null;
   const seenAt = read?.summary.seenAt ?? 0;
   useEffect(() => {
-    if (heardAt === null || heardAt <= seenAt) return;
+    if (!lookedAt || heardAt === null || heardAt <= seenAt) return;
     const mark = (): void => {
       if (document.visibilityState === "visible")
         void client
@@ -1085,7 +1090,7 @@ export function ThreadView({
     mark();
     document.addEventListener("visibilitychange", mark);
     return () => document.removeEventListener("visibilitychange", mark);
-  }, [client, id, heardAt, seenAt]);
+  }, [client, id, lookedAt, heardAt, seenAt]);
   // On a phone the thread's head folds to one line once you scroll into the thread, and unfolds at its top (#147).
   const phone = usePhone();
   const [folded, setFolded] = useState(false);

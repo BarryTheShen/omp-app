@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
-import { type ReactNode, useEffect, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useState, type WheelEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -17,6 +17,7 @@ import {
   type Filter,
   filtered,
   nested,
+  stillFirst,
   subsOf,
   tabName,
   useEveryThread,
@@ -33,6 +34,17 @@ interface ChatGroup {
 }
 
 const ALL = "all";
+
+/** Whether the wheel turns something in here, not the page that goes by under the pointer. */
+function scrolls(event: WheelEvent<HTMLElement>): boolean {
+  for (
+    let at = event.target as Element | null;
+    at !== null && at !== event.currentTarget;
+    at = at.parentElement
+  )
+    if (at.scrollHeight > at.clientHeight && getComputedStyle(at).overflowY === "auto") return true;
+  return false;
+}
 
 /**
  * Every chat's Workbench on the dashboard: on the left the threads of every chat, under each chat's name, with the
@@ -55,6 +67,8 @@ export function DashboardWorkbench({
   const [filter, setFilter] = useState<Filter>("Open");
   const [chat, setChat] = useState<string>(ALL);
   const [picked, setPicked] = useState<WorkThreadId | null>(null);
+  /** The thread shown while none is picked. */
+  const [first, setFirst] = useState<WorkThreadId | null>(null);
   useEffect(() => {
     if (open !== null) setPicked(open.id as WorkThreadId);
   }, [open]);
@@ -87,8 +101,15 @@ export function DashboardWorkbench({
   ];
   const shownPicked = picked !== null && list.threads.some((thread) => thread.id === picked);
   // A wide page never leaves its right half empty: without a pick it shows the list's first thread (one that waits on
-  // you, if any). A narrow page shows the list until you pick one.
-  const reading = shownPicked ? picked : (groups[0]?.threads[0]?.id ?? null);
+  // you, if any), and goes on with it while it is there: every post by any chat can put another one first, and a reply
+  // being written went with the thread it stood in. A narrow page shows the list until you pick one.
+  const standing = stillFirst(first, groups);
+  if (standing !== first) setFirst(standing);
+  const reading = shownPicked ? picked : standing;
+  /** Clicked, scrolled or typed in, the thread shown by itself is the one picked. */
+  const take = (): void => {
+    if (!shownPicked && reading !== null) setPicked(reading);
+  };
 
   // A workspace of its own height, as a window's: the list scrolls in its column and the thread in its pane, so a
   // thread's head (Close) and its reply box are on screen together however long the thread or the list.
@@ -211,6 +232,14 @@ export function DashboardWorkbench({
       </section>
       <div
         className={`h-[min(46rem,calc(100dvh-6rem))] min-h-0 min-w-0 rounded-lg border border-l2 @4xl:h-full ${shownPicked ? "flex" : "hidden @4xl:flex"} flex-col`}
+        onPointerDownCapture={take}
+        onWheelCapture={(event) => {
+          if (scrolls(event)) take();
+        }}
+        onKeyDownCapture={(event: KeyboardEvent) => {
+          // A shortcut of the app is not about the thread.
+          if (!event.ctrlKey && !event.metaKey && !event.altKey) take();
+        }}
       >
         {reading !== null ? (
           <ThreadView
@@ -222,6 +251,7 @@ export function DashboardWorkbench({
             onBack={() => setPicked(null)}
             onOpenThread={setPicked}
             listBeside
+            glance={!shownPicked}
           />
         ) : (
           <p className="m-auto px-4 text-sm text-t3">Pick a thread to read it here.</p>

@@ -98,6 +98,15 @@ export interface ListedThread {
   readonly under: boolean;
 }
 
+/** The thread a page shows by itself: the one it shows already while the list has it, else the list's first. */
+export function stillFirst(
+  shown: WorkThreadId | null,
+  groups: readonly { readonly threads: readonly WorkThreadSummary[] }[],
+): WorkThreadId | null {
+  const listed = groups.some(({ threads }) => threads.some(({ id }) => id === shown));
+  return listed ? shown : (groups[0]?.threads[0]?.id ?? null);
+}
+
 /**
  * A list (as `filtered` orders it) with each sub-thread right under its parent, as a repository lists sub-issues under
  * their issue, in the list's own order among them. A sub-thread whose parent is not in this list (a closed parent on the

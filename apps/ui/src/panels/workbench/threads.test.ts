@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
+import type { WorkThreadId, WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { keepLastSeenIn } from "../../lastSeen";
 import {
@@ -19,6 +19,7 @@ import {
   sharedListOf,
   sinceText,
   startList,
+  stillFirst,
   subsOf,
   tabName,
   threadFromMessage,
@@ -54,6 +55,16 @@ const summary = (
     entries: 1,
     ...fields,
   }) as WorkThreadSummary;
+
+describe("the thread the dashboard shows by itself", () => {
+  const groups = (...ids: string[]) => [{ threads: ids.map((id) => summary({ id })) }];
+  test("stays while it is listed, whichever thread comes first by then", () => {
+    expect(stillFirst(null, groups("a", "b"))).toBe("a");
+    expect(stillFirst("a" as WorkThreadId, groups("b", "a"))).toBe("a");
+    expect(stillFirst("a" as WorkThreadId, groups("b", "c"))).toBe("b");
+    expect(stillFirst("a" as WorkThreadId, [])).toBeNull();
+  });
+});
 
 describe("a tab's order", () => {
   test("pinned threads come first, the earliest pinned first; then what waits on you, then the newest", () => {

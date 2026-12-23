@@ -94,6 +94,52 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
   );
 
   realTest(
+    "the thread the dashboard shows by itself stays unread until it is touched, and stays put while other threads move",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      const ids: string[] = [];
+      for (const title of ["Older one", "Newer one"]) {
+        await box(page).fill(
+          `call_tool thread_open ${JSON.stringify({ title, kind: "task", text: "To do" })}`,
+        );
+        await box(page).press("Enter");
+        const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+        await expect(opened).toHaveCount(ids.length + 1, { timeout: 90_000 });
+        const said = (await opened.last().textContent()) ?? "";
+        ids.push(/Opened thread ([a-z0-9]+)/.exec(said)?.[1] ?? "");
+      }
+
+      const other = await realApp.open({ path: "/" });
+      await other.setViewportSize({ width: 1700, height: 1000 });
+      await other.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const board = workbench(other);
+      await board.scrollIntoViewIfNeeded();
+      const thread = board.getByRole("region", { name: "Thread: Newer one" });
+      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText("To do", {
+        timeout: 30_000,
+      });
+      await other.waitForTimeout(2_000);
+      const row = (name: RegExp) => board.getByRole("button", { name });
+      await expect(row(/^Newer one, Open, new since you read it/)).toBeVisible();
+
+      // Written in, it is read, and the words stay where they are while another thread comes first.
+      const reply = thread.getByRole("textbox", { name: "Write in the thread" });
+      await reply.click();
+      await other.keyboard.type("Half a ");
+      await expect(row(/^Newer one, Open$/)).toBeVisible();
+      await box(page).fill(
+        `call_tool thread_reply ${JSON.stringify({ id: ids[0], text: "Moved on" })}`,
+      );
+      await box(page).press("Enter");
+      await expect(row(/^Older one/)).toContainText("Moved on", { timeout: 60_000 });
+      await other.keyboard.type("reply");
+      await expect(reply).toHaveValue("Half a reply");
+    },
+  );
+
+  realTest(
     "omp's question that stops a chat waits on the dashboard too, under the chat's name; answered there, the chat goes on",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
