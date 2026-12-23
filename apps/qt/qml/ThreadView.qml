@@ -371,7 +371,7 @@ FocusScope {
                         tip: "Kind: " + text
                         property var menu: null
                         onClicked: {
-                            if (menu === null) menu = kindMenu.createObject(this)
+                            if (menu === null) menu = kindMenu.createObject(kindButton)
                             menu.popup()
                         }
                         Component {

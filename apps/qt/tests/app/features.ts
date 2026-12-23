@@ -219,10 +219,11 @@ const DASHBOARD: readonly Feature[] = [
   ),
 ];
 
-/** The chat everything is done in, in front again. */
-async function first(app: Desktop): Promise<void> {
+/** The chat everything is done in, in front again, at its end: its first words may be far up by then. */
+export async function first(app: Desktop): Promise<void> {
   const shown = async (): Promise<boolean> =>
-    (await app.all({ kind: "Rich", text: "hello", in: await front(app) })).length > 0;
+    (await app.all(chatRow(FIRST))).some((row) => row.selected === true) &&
+    (await app.all({ kind: "Rich", in: await front(app) })).length > 0;
   // A row that comes into the list just then moves the others down under the pointer: pressed again, as a person does.
   await until(
     "the first chat",

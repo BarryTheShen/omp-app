@@ -298,6 +298,17 @@ pub mod qobject {
         #[cxx_name = "frontShownChat"]
         fn front_shown_chat(self: Pin<&mut Session>, id: &QString) -> bool;
 
+        /// A chat in a workspace of its own, right after the shown one: in front as a preview, in place of the preview open,
+        /// or `behind` it. Behind, one a window shows already stays where it is.
+        #[qinvokable]
+        #[cxx_name = "openInWorkspace"]
+        fn open_in_workspace(self: Pin<&mut Session>, id: &QString, session_file: &QString, behind: bool);
+
+        /// The shown workspace is used from now on, no preview: the next chat opened does not take its place.
+        #[qinvokable]
+        #[cxx_name = "keepWorkspace"]
+        fn keep_workspace(self: Pin<&mut Session>);
+
         /// Shows an empty chat: the next message starts a new one in the chosen folder.
         #[qinvokable]
         #[cxx_name = "newChat"]
@@ -1629,7 +1640,7 @@ use omp_core::inbox::{self, Inbox, InboxChat, Running};
 use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
-use omp_core::chat::{ChatState, CutResult};
+use omp_core::chat::{proposal_of, ChatState, CutResult};
 use omp_core::chat_hub::{ChatHub, Panel, Start};
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{
@@ -1808,6 +1819,8 @@ enum Command {
     Regroup,
     /// A notice's × (its id).
     DismissNotice(i64),
+    /// A service this chat started is shared (`sharedForChat`'s words).
+    Shared(Value),
     /// A `!!` command or `$$` code sent from here (its input): its row says "not in context" once omp runs it.
     ExpectShell(String),
     /// The toast's time is up (its id).
@@ -3677,6 +3690,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         backoff.reset();
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
         shared.linked.send_modify(|links| *links += 1);
+        runtime().spawn(follow_shared_here(Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         // A pane's session follows its chat only; the window's first session follows the rest (#14).
         let pane_only = shared.pane_only.load(Ordering::SeqCst);
         if !pane_only {
@@ -4217,7 +4231,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // What the stream holds already is the server's replay of the chat: its rows show, but its dialogs may have been
         // answered since; those still open come from the server's list, read now that the events are followed.
         let mut asks = Asks::default();
-        let mut proposal = state.waiting_proposal().unwrap_or(Value::Null);
+        let mut proposal = still_up(state.waiting_proposal()).unwrap_or(Value::Null);
         let mut widgets = Vec::<Value>::new();
         let mut tool_args = HashMap::<String, Value>::new();
         // The newest event of the chat's stream that came, and the newest one drawn (`A0.app.reportShown`).
@@ -4247,12 +4261,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                 Some("tool_execution_end") => {
                     let id = event_data["toolCallId"].as_str().unwrap_or_default();
                     let args = tool_args.remove(id).unwrap_or(Value::Null);
-                    if let Some(found) = in_chat_proposal(
-                        event_data["toolName"].as_str().unwrap_or_default(),
-                        &event_data["result"],
-                        event_data["isError"] == true,
-                        &args,
-                    ) {
+                    if let Some(found) = plan_of(event_data, &args) {
                         proposal = found;
                     }
                 }
@@ -4582,12 +4591,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         Some("tool_execution_end") => {
                             let id = event_data["toolCallId"].as_str().unwrap_or_default();
                             let args = tool_args.remove(id).unwrap_or(Value::Null);
-                            if let Some(found) = in_chat_proposal(
-                                event_data["toolName"].as_str().unwrap_or_default(),
-                                &event_data["result"],
-                                event_data["isError"] == true,
-                                &args,
-                            ) {
+                            if let Some(found) = plan_of(event_data, &args) {
                                 proposal = found;
                                 apply_chat(&qt, &chats, mine, vec![ChatChange::Proposal(proposal.to_string())]);
                             }
@@ -4731,6 +4735,11 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         }
                         Command::DismissNotice(id) => {
                             state.dismiss_notice(id);
+                            dirty = true;
+                            continue;
+                        }
+                        Command::Shared(said) => {
+                            state.say_shared(&said);
                             dirty = true;
                             continue;
                         }
@@ -5511,6 +5520,30 @@ impl qobject::Session {
         true
     }
 
+    pub fn open_in_workspace(self: Pin<&mut Self>, id: &QString, session_file: &QString, behind: bool) {
+        let file = session_file.to_string();
+        let chat = omp_core::panes::PaneChat { thread_id: id.to_string(), session_file: (!file.is_empty()).then_some(file) };
+        self.change_workspaces(|tabs| {
+            if !behind {
+                tabs.open_preview(chat)
+            } else if tabs.shown_at(&chat.thread_id).is_some() {
+                tabs.clone()
+            } else {
+                tabs.open_behind(chat)
+            }
+        });
+    }
+
+    pub fn keep_workspace(self: Pin<&mut Self>) {
+        let preview = {
+            let tabs = self.rust().shared.tabs.lock().unwrap();
+            tabs.preview().is_some_and(|tab| tab.id == tabs.active)
+        };
+        if preview {
+            self.change_workspaces(|tabs| tabs.keep(&tabs.active));
+        }
+    }
+
     /// Try again: the saved chat opens again; a new chat whose omp could not start (it has no id yet) starts again, with
     /// what its box holds. It opened an empty id before, which the server refuses ("Too small … at threadId"), so the pane
     /// stayed failed (round 16).
@@ -6228,9 +6261,12 @@ impl qobject::Session {
     // In-chat plan review and role cycling.
     pub fn read_plan(self: Pin<&mut Self>, path: &QString) {
         let path = path.to_string();
+        let shared = Arc::clone(&self.rust().shared);
         let failed = |why: String| ChatChange::PlanProblem(format!("Could not read the plan: {why}"));
-        self.act_in_chat(failed, move |connection, thread_id| async move {
-            match models::request(&connection, &thread_id, "get_plan", json!({ "planFilePath": path })).await {
+        self.act_in_chat(failed, move |_, thread_id| async move {
+            // Over the next link when this one goes before the answer.
+            let asked = json!({ "threadId": thread_id, "method": "get_plan", "params": { "planFilePath": path } });
+            match ask(&shared, "A0.chatSession", "request", asked).await {
                 Ok(plan) => vec![
                     ChatChange::PlanContent(plan["content"].as_str().unwrap_or_default().to_owned()),
                     ChatChange::PlanProblem(String::new()),
@@ -6240,7 +6276,8 @@ impl qobject::Session {
         });
     }
 
-    pub fn approve_plan(self: Pin<&mut Self>, path: &QString, title: &QString) {
+    pub fn approve_plan(mut self: Pin<&mut Self>, path: &QString, title: &QString) {
+        self.as_mut().set_plan_problem(QString::default());
         let (path, title) = (path.to_string(), title.to_string());
         let failed = |why: String| ChatChange::PlanProblem(format!("Could not approve it: {why}"));
         self.act_in_chat(failed, move |connection, thread_id| async move {
@@ -6256,6 +6293,10 @@ impl qobject::Session {
     }
 
     pub fn clear_proposal(mut self: Pin<&mut Self>) {
+        let plan: Value = serde_json::from_str(&self.proposal().to_string()).unwrap_or_default();
+        if let Some(call) = plan["call"].as_str() {
+            SET_ASIDE.lock().unwrap().insert(call.to_owned());
+        }
         self.as_mut().set_proposal(QString::default());
         self.as_mut().set_plan_content(QString::default());
         self.as_mut().set_plan_problem(QString::default());
@@ -8878,6 +8919,22 @@ async fn follow_shares(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, 
     connection.unsubscribe(&stream);
 }
 
+/// The services that chats start, shared by themselves: this window's chat says where its own opens (`#followShares`).
+async fn follow_shared_here(shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    let stream = format!("{SHARES}/sharedForChat");
+    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+    while let Some(event) = events.recv().await {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        let said = event.payload;
+        if let Some(chat) = shared.chat.lock().unwrap().as_ref().filter(|chat| said["threadId"] == chat.thread_id.as_str()) {
+            let _ = chat.commands.send(Command::Shared(said));
+        }
+    }
+    connection.unsubscribe(&stream);
+}
+
 /// What waits on the dashboard (the web's `useDashboardWaiting`): told once on connecting, then at each change of omp's
 /// questions, of the to-do list or of the tasks; the page reads them and counts. A server without one of them is followed
 /// for the others.
@@ -10140,31 +10197,24 @@ fn plan_change(plan: Option<Value>) -> ChatChange {
     ChatChange::Plan(plan.map(|plan| plan.to_string()).unwrap_or_default())
 }
 
-// In-chat proposals and extension widgets mirror the web store's event rules.
-fn in_chat_proposal(tool: &str, result: &Value, failed: bool, args: &Value) -> Option<Value> {
-    let details = &result["details"];
-    let payload = if tool == "propose" && !failed {
-        details.clone()
-    } else if tool == "bash" {
-        details["toolCommands"].as_array()?.iter().rev().find_map(|run| {
-            (run["tool"] == "propose" && run["mode"] == "execute" && run["exitCode"] == 0)
-                .then(|| run["inner"].clone())
-        })?
-    } else if tool == "write" && !failed && details["xdev"]["tool"] == "propose" {
-        json!({ "planFilePath": details["xdev"]["inner"]["planFilePath"], "title": args["content"] })
-    } else {
-        return None;
-    };
-    let path = payload["planFilePath"].as_str()?;
-    let title = payload["title"]
-        .as_str()
-        .filter(|title| !title.trim().is_empty())
-        .map(|title| title.trim().to_owned())
-        .unwrap_or_else(|| {
-            let local = path.strip_prefix("local://").unwrap_or(path);
-            local.strip_suffix("-plan.md").or_else(|| local.strip_suffix(".md")).unwrap_or(local).to_owned()
-        });
-    Some(json!({ "planFilePath": path, "title": title }))
+/// The plans put aside with Keep planning, by the call that put each up: the chat's file goes on holding it, and every new
+/// link and every opening of the chat would show it again.
+static SET_ASIDE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
+/// A plan that waits for review, unless it was put aside here.
+fn still_up(plan: Option<Value>) -> Option<Value> {
+    plan.filter(|plan| !SET_ASIDE.lock().unwrap().contains(plan["call"].as_str().unwrap_or_default()))
+}
+
+/// The plan a finished tool's event puts up for review.
+fn plan_of(event: &Value, args: &Value) -> Option<Value> {
+    still_up(proposal_of(
+        event["toolCallId"].as_str().unwrap_or_default(),
+        event["toolName"].as_str().unwrap_or_default(),
+        &event["result"]["details"],
+        event["isError"] == true,
+        args,
+    ))
 }
 
 fn strip_widget_ansi(text: &str) -> String {

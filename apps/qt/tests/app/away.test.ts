@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { type Desktop, type Item, keep } from "./desktop";
-import { boxOf } from "./features";
+import { boxOf, first } from "./features";
 import { NAME_AT } from "./front";
-import { chatFiles, chatRow, close, FIRST, type OverLine, overLine } from "./line";
+import { chatFiles, chatRow, close, type OverLine, overLine } from "./line";
 import { type Server, until } from "./server";
 
 /**
@@ -91,7 +91,7 @@ function links(server: Server): number {
 
 check("a command typed while the line is away runs once it is back", async (world) => {
   const { app } = world;
-  await open(app, FIRST, "hello");
+  await first(app);
   await away(world);
   await send(app, "!echo it ran at last");
   await Bun.sleep(1_000);
@@ -106,9 +106,11 @@ check(
     await open(app, "Seeded chat 30", "Seeded chat 30");
     await app.one(CONNECTED, 20_000);
     await app.settle();
-    await away(world);
+    // The button is there with the pointer over the message, once the chat is open.
     const said = await app.one({ kind: "Rich", text: "Seeded chat 30" });
     app.move(said.x + said.w / 2, said.y + said.h / 2);
+    await app.one({ name: "Edit this message", at: -1 }, 20_000);
+    await away(world);
     await app.press({ name: "Edit this message", at: -1 });
     await Bun.sleep(1_000);
     await back(world);
@@ -125,7 +127,7 @@ check(
   "messages written while the line is away arrive in the order they were written",
   async (world) => {
     const { app, server } = world;
-    await open(app, FIRST, "hello");
+    await first(app);
     await away(world);
     const words = ["the first of three", "the second of three", "the third of three"];
     for (const one of words) await send(app, one);
@@ -218,7 +220,7 @@ check("two new chats side by side have a box each", async ({ app }) => {
 });
 
 check("a picture in the box stays with its chat", async ({ app, server }) => {
-  await open(app, FIRST, "hello");
+  await first(app);
   await app.copyPicture(server.root);
   await app.press(await boxOf(app));
   app.key("ctrl+v");
@@ -226,7 +228,7 @@ check("a picture in the box stays with its chat", async ({ app, server }) => {
   await app.one(chip, 20_000);
   await open(app, "Seeded chat 29", "Seeded chat 29");
   await app.gone(chip);
-  await open(app, FIRST, "hello");
+  await first(app);
   await app.one(chip);
   expect((await boxOf(app)).text).toContain("[Image #1");
   await app.press(chip);
@@ -234,7 +236,7 @@ check("a picture in the box stays with its chat", async ({ app, server }) => {
 });
 
 check("a window that closed lets its link to the server go", async ({ app, server }) => {
-  await open(app, FIRST, "hello");
+  await first(app);
   await until("the first links", () => links(server) > 0);
   await Bun.sleep(2_000);
   const before = links(server);

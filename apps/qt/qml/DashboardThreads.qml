@@ -55,10 +55,12 @@ Item {
     readonly property var list: shared.list
     readonly property var knownIds: shared.knownIds
     readonly property var chats: shared.list !== null && shared.list.chats !== undefined ? shared.list.chats : []
+    // As the chat list has it: the threads' own list keeps the name a chat had when it was read (a rename did not show).
+    readonly property var names: Window.window && Window.window.chatNames ? Window.window.chatNames : ({})
     function nameOf(owner) {
         if (owner === null) return "No chat"
         const one = chats.find((each) => each.threadId === owner)
-        return one === undefined || !one.title ? "A chat" : one.title
+        return names[owner] || (one !== undefined && one.title) || "A chat"
     }
     readonly property var owners: Array.from(new Set(shared.all.filter((thread) => thread.owner !== null).map((thread) => thread.owner)))
     readonly property var ofChat: shared.all.filter((thread) => chat === "" || thread.owner === chat)

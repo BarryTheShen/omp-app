@@ -7,15 +7,27 @@ Rectangle {
     id: card
     required property var session
     required property var proposal
-    property string readPath: ""
+    /** The plan read: the call that put it up, as omp puts a changed one up in the same file. */
+    property string readPlan: ""
+    /** Approve is on its way: a second press would approve it twice. */
+    property bool approving: false
+    function approve() {
+        approving = true
+        session.approvePlan(proposal.planFilePath, proposal.title)
+    }
+    Connections {
+        target: card.session
+        function onPlanProblemChanged() { if (card.session.planProblem !== "") card.approving = false }
+    }
     function loadPlan() {
         const path = proposal ? proposal.planFilePath : ""
         if (path === "") {
-            readPath = ""
+            readPlan = ""
             return
         }
-        if (path === readPath) return
-        readPath = path
+        const plan = (proposal.call ?? "") + " " + path
+        if (plan === readPlan) return
+        readPlan = plan
         session.readPlan(path)
     }
     Layout.fillWidth: true
@@ -49,11 +61,15 @@ Rectangle {
             spacing: 8
             PanelButton { text: "Read all"; visible: planText.implicitHeight > 220; onClicked: fullPlan.open() }
             PanelButton { text: "Keep planning"; outlined: true; onClicked: card.session.clearProposal() }
-            PanelButton { text: "Approve"; enabled: card.session.planContent !== ""; onClicked: card.session.approvePlan(card.proposal.planFilePath, card.proposal.title) }
+            PanelButton { text: "Approve"; enabled: card.session.planContent !== "" && !card.approving; onClicked: card.approve() }
         }
     }
     Component.onCompleted: loadPlan()
-    onProposalChanged: loadPlan()
+    onProposalChanged: {
+        approving = false
+        if (proposal.planFilePath === "") fullPlan.close()
+        loadPlan()
+    }
     Popup {
         id: fullPlan
         focus: true
@@ -76,6 +92,13 @@ Rectangle {
                 Layout.fillHeight: true
                 clip: true
                 MarkdownText { width: parent.width; markdown: card.session.planContent; color: Theme.t1; fontSize: Theme.body }
+            }
+            Label { visible: card.session.planProblem !== ""; Layout.fillWidth: true; text: card.session.planProblem; color: Theme.bad; font.pixelSize: Theme.px(12); wrapMode: Text.Wrap }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                PanelButton { text: "Keep planning"; outlined: true; onClicked: card.session.clearProposal() }
+                PanelButton { text: "Approve"; enabled: card.session.planContent !== "" && !card.approving; onClicked: card.approve() }
             }
         }
     }

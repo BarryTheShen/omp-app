@@ -60,48 +60,56 @@ RowLayout {
         }
     }
     PanelButton {
+        id: filterButton
         shape: "list-filter"
         tip: "Filter"
         outlined: true
         implicitWidth: 32
         implicitHeight: 32
-        onClicked: menu.popup()
-        AppMenu {
-            id: menu
-            AppMenuItem {
-                text: "Waiting on me"
-                checkable: true
-                checked: T.hasFilter(search.text, "is:waiting")
-                onTriggered: search.toggle("is:waiting")
-            }
-            AppMenuLine {}
-            AppMenuTitle { text: "Kind" }
-            Repeater {
-                model: [["bug", "Bug"], ["feature", "Feature"], ["task", "Task"], ["question", "Question"], ["new", "New (not sorted)"]]
+        // Made with its first opening, as a chat row's menu: made with the panel, in parts, its kinds came out of order.
+        property var menu: null
+        onClicked: {
+            if (menu === null) menu = filterMenu.createObject(filterButton)
+            menu.popup()
+        }
+        Component {
+            id: filterMenu
+            AppMenu {
                 AppMenuItem {
-                    required property var modelData
-                    text: modelData[1]
+                    text: "Waiting on me"
                     checkable: true
-                    checked: T.hasFilter(search.text, "kind:" + modelData[0])
-                    onTriggered: search.toggle("kind:" + modelData[0])
+                    checked: T.hasFilter(search.text, "is:waiting")
+                    onTriggered: search.toggle("is:waiting")
                 }
-            }
-            AppMenuLine {}
-            AppMenuTitle { text: "Tags" }
-            AppMenuTitle {
-                text: "No tags yet: add one in a thread."
-                font.weight: Font.Normal
-                visible: T.tagsInUse(search.threads).length === 0
-                height: visible ? implicitHeight : 0
-            }
-            Repeater {
-                model: T.tagsInUse(search.threads)
-                AppMenuItem {
-                    required property string modelData
-                    text: "#" + modelData
-                    checkable: true
-                    checked: T.hasFilter(search.text, "tag:" + modelData)
-                    onTriggered: search.toggle("tag:" + modelData)
+                AppMenuLine {}
+                AppMenuTitle { text: "Kind" }
+                Repeater {
+                    model: [["bug", "Bug"], ["feature", "Feature"], ["task", "Task"], ["question", "Question"], ["new", "New (not sorted)"]]
+                    AppMenuItem {
+                        required property var modelData
+                        text: modelData[1]
+                        checkable: true
+                        checked: T.hasFilter(search.text, "kind:" + modelData[0])
+                        onTriggered: search.toggle("kind:" + modelData[0])
+                    }
+                }
+                AppMenuLine {}
+                AppMenuTitle { text: "Tags" }
+                AppMenuTitle {
+                    text: "No tags yet: add one in a thread."
+                    font.weight: Font.Normal
+                    visible: T.tagsInUse(search.threads).length === 0
+                    height: visible ? implicitHeight : 0
+                }
+                Repeater {
+                    model: T.tagsInUse(search.threads)
+                    AppMenuItem {
+                        required property string modelData
+                        text: "#" + modelData
+                        checkable: true
+                        checked: T.hasFilter(search.text, "tag:" + modelData)
+                        onTriggered: search.toggle("tag:" + modelData)
+                    }
                 }
             }
         }

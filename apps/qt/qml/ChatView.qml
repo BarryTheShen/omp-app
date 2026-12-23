@@ -2565,6 +2565,20 @@ Rectangle {
             width: parent ? parent.width : 0
             implicitHeight: r.row.level === "status" ? statusLine.implicitHeight : box.implicitHeight
             property bool whole: false
+            // A service this chat started: Open asks for a one-time link into it, on this computer, and opens that.
+            readonly property string share: r.row.share ?? ""
+            property bool opening: false
+            property bool ended: false
+            Connections {
+                target: r.share === "" ? null : view.session
+                function onShareLinkMade(id, url, ended) {
+                    if (id !== r.share || !r.opening) return
+                    r.opening = false
+                    r.ended = ended
+                    if (url !== "") Qt.openUrlExternally(url)
+                    else if (!ended) view.say("Could not open it: the server made no link. Try again.")
+                }
+            }
             Label {
                 id: statusLine
                 visible: r.row.level === "status"
@@ -2592,7 +2606,7 @@ Rectangle {
                     // 8 by 12 inside its 1 px border.
                     x: 13
                     y: 9
-                    width: parent.width - 52
+                    width: parent.width - 52 - (r.share === "" ? 0 : (r.ended ? shareEnded : openShare).width + 8)
                     readOnly: true
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap
@@ -2603,6 +2617,30 @@ Rectangle {
                     font.family: r.row.level === "output" ? Theme.mono : Theme.sans
                     font.pixelSize: r.row.level === "output" ? Theme.px(12) : Theme.px(13)
                     selectionColor: Theme.accentFill
+                }
+                PanelButton {
+                    id: openShare
+                    visible: r.share !== "" && !r.ended
+                    anchors.right: dismissNotice.left
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    shape: "external-link"
+                    text: "Open"
+                    enabled: !r.opening && view.session.state === "connected"
+                    onClicked: {
+                        r.opening = true
+                        view.session.makeShareLink(r.share)
+                    }
+                }
+                Label {
+                    id: shareEnded
+                    visible: r.ended
+                    anchors.right: dismissNotice.left
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "The service stopped: share ended"
+                    color: Theme.t3
+                    font.pixelSize: Theme.px(12)
                 }
                 ToolButton {
                     id: dismissNotice

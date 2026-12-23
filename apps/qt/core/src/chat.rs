@@ -219,7 +219,15 @@ fn approval_payload(value: &Value) -> Option<Value> {
     Some(json!({ "planFilePath": path, "title": title }))
 }
 
-fn proposal_of(tool: &str, details: &Value, failed: bool, args: &Value) -> Option<Value> {
+/// The plan a finished call put up for review (`planFilePath`, `title`), with that call's id (`call`): by omp's `propose`
+/// tool, by its command in a shell, or by a file written to it.
+pub fn proposal_of(call: &str, tool: &str, details: &Value, failed: bool, args: &Value) -> Option<Value> {
+    let mut plan = proposed(tool, details, failed, args)?;
+    plan["call"] = json!(call);
+    Some(plan)
+}
+
+fn proposed(tool: &str, details: &Value, failed: bool, args: &Value) -> Option<Value> {
     if tool == "propose" {
         return (!failed).then(|| approval_payload(details)).flatten();
     }
@@ -314,6 +322,7 @@ impl ChatState {
                     let id = str_of(message, "toolCallId").unwrap_or_default();
                     let args = call_arguments(&self.entries, index, id);
                     if let Some(proposal) = proposal_of(
+                        id,
                         str_of(message, "toolName").unwrap_or_default(),
                         &message["details"],
                         message["isError"] == true,
@@ -622,7 +631,21 @@ impl ChatState {
     fn notify(&mut self, text: String, level: &str) {
         let id = self.notices.last().map_or(0, |last| last.id) + 1;
         let after = Some(self.newest());
-        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after });
+        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, share: None });
+    }
+
+    /// A service this chat started is shared (`A0.shares`' `sharedForChat`): a row that says so, with Open; one for each
+    /// share.
+    pub fn say_shared(&mut self, said: &Value) {
+        let (Some(id), Some(port)) = (said["share"]["id"].as_str(), said["share"]["port"].as_u64()) else { return };
+        if self.notices.iter().any(|notice| notice.share.as_deref() == Some(id)) {
+            return;
+        }
+        let program = said["program"].as_str().unwrap_or("A service");
+        self.notify(format!("{program} is listening on port {port}. It opens on your paired devices."), "info");
+        if let Some(said) = self.notices.last_mut() {
+            said.share = Some(id.to_owned());
+        }
     }
 
     /// The newest entry's key, the reply being written ahead of it.

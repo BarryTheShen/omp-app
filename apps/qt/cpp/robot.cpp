@@ -124,6 +124,8 @@ void see(QQuickItem *item, QRectF view, qreal opacity, QJsonArray &out)
         const QVariant checked = item->property("checked");
         if (checked.isValid() && checked.toBool())
             one["checked"] = true;
+        if (item->property("selected").toBool())
+            one["selected"] = true;
         const QVariant color = item->property("color");
         if (!words.isEmpty() && color.isValid())
             one["color"] = color.toString();

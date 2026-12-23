@@ -34,6 +34,7 @@ fn snapshot(input: &Value) -> Snapshot {
             .into_iter()
             .flatten()
             .map(|notice| Notice {
+                share: None,
                 id: notice["id"].as_i64().unwrap_or(0),
                 text: text(notice, "text"),
                 level: text(notice, "level"),

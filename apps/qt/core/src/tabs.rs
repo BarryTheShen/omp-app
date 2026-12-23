@@ -84,6 +84,10 @@ pub struct WorkspaceTabs {
     /// (the web's `owners`; not kept over a restart).
     #[serde(skip)]
     pub owners: std::collections::BTreeMap<String, String>,
+    /// The workspace chats were last opened behind, and the last one opened so: the next lines up after it, as a
+    /// browser's tabs opened from one page (the web's `behindChain`).
+    #[serde(skip)]
+    pub behind: Option<(String, String)>,
 }
 impl Default for WorkspaceTabs {
     fn default() -> Self {
@@ -98,6 +102,7 @@ impl WorkspaceTabs {
             active: tab.id,
             closed: vec![],
             owners: Default::default(),
+            behind: None,
         }
     }
     pub fn load(raw: &str) -> Self {
@@ -145,6 +150,7 @@ impl WorkspaceTabs {
             active,
             closed,
             owners: Default::default(),
+            behind: None,
         }
     }
     pub fn to_json(&self) -> String {
@@ -419,12 +425,49 @@ impl WorkspaceTabs {
         if let Some((id, layout)) = shown {
             return self.activate(&id).save_layout(&id, layout);
         }
+        self.insert(Self::tab_of(chat), &self.active, true)
+    }
+
+    /// A workspace whose one window shows `chat`.
+    fn tab_of(chat: crate::panes::PaneChat) -> WorkspaceTab {
         let mut tab = WorkspaceTab::blank();
         let layout = Layout::blank();
         let pane = layout.focused.clone();
         tab.layout = Some(layout.set_chat(&pane, Some(chat)));
-        let active = self.active.clone();
-        self.insert(tab, &active, true)
+        tab
+    }
+
+    /// A chat of the list opened in front (the web's `openInWorkspace`): in a workspace of its own, right after the active
+    /// one, as a preview (VS Code's preview tab). It takes the place of the preview open, which goes (kept for Reopen),
+    /// until it is kept (`keep`).
+    pub fn open_preview(&self, chat: crate::panes::PaneChat) -> Self {
+        let mut tab = Self::tab_of(chat);
+        tab.preview = true;
+        let id = tab.id.clone();
+        let old = self.preview().map(|old| old.id.clone());
+        let mut s = self.insert(tab, &self.active, true);
+        s.behind = None;
+        let Some(old) = old else { return s };
+        // Closing the new one goes back where the old one would.
+        if self.active == old {
+            match self.owners.get(&old) {
+                Some(back) => s.owners.insert(id, back.clone()),
+                None => s.owners.remove(&id),
+            };
+        }
+        s.close(&old, None)
+    }
+
+    /// A chat opened behind the active workspace (Ctrl+click, the middle button): it stays in front.
+    pub fn open_behind(&self, chat: crate::panes::PaneChat) -> Self {
+        let tab = Self::tab_of(chat);
+        let after = match &self.behind {
+            Some((from, last)) if *from == self.active => last.clone(),
+            _ => self.active.clone(),
+        };
+        let mut s = self.insert(tab.clone(), &after, false);
+        s.behind = Some((self.active.clone(), tab.id));
+        s
     }
 }
 #[cfg(test)]
@@ -459,6 +502,7 @@ mod tests {
             active: "b".into(),
             closed: vec![],
             owners: Default::default(),
+            behind: None,
         }
     }
     #[test]
@@ -639,6 +683,7 @@ mod tests {
             active: "b".into(),
             closed: vec![],
             owners: Default::default(),
+            behind: None,
         }
         .close("b", None)
         .close("a", None);
@@ -654,6 +699,7 @@ mod tests {
             active: "workspace-1".into(),
             closed: vec![],
             owners: Default::default(),
+            behind: None,
         };
         for n in 0..12 {
             s = s.close(&format!("t{n}"), None);
@@ -673,6 +719,7 @@ mod tests {
             active: "held".into(),
             closed: vec![],
             owners: Default::default(),
+            behind: None,
         }
         .close("held", None);
         assert_eq!(s.reopen().tabs[0].id, "held");
@@ -684,6 +731,7 @@ mod tests {
             active: "a".into(),
             closed: vec![],
             owners: Default::default(),
+            behind: None,
         }
         .close("b", None);
         assert_eq!(WorkspaceTabs::load(&s.to_json()), s)
@@ -718,6 +766,37 @@ mod tests {
         assert!(!s.pin("b", false).tabs[1].pinned);
     }
     #[test]
+    fn a_chat_opened_in_front_takes_the_place_of_the_preview_and_closing_it_goes_back() {
+        let chat = |id: &str| crate::panes::PaneChat { thread_id: id.into(), session_file: None };
+        let shown = |s: &WorkspaceTabs| -> Vec<Option<String>> {
+            s.tabs.iter().map(|tab| tab.layout.as_ref().and_then(|layout| layout.chat_of(&layout.focused)).map(|chat| chat.thread_id)).collect()
+        };
+        let first = WorkspaceTabs::initial();
+        let home = first.active.clone();
+        let one = first.open_preview(chat("one"));
+        assert_eq!(shown(&one), [None, Some("one".into())]);
+        assert!(one.preview().is_some_and(|tab| tab.id == one.active));
+        let two = one.open_preview(chat("two"));
+        assert_eq!(shown(&two), [None, Some("two".into())], "the next one takes its place");
+        assert_eq!(two.closed.len(), 1, "and the old one can be opened again");
+        assert_eq!(two.close(&two.active, None).active, home);
+        // Kept, it stays, and the next one opens beside it.
+        let kept = two.keep(&two.active).open_preview(chat("three"));
+        assert_eq!(shown(&kept), [None, Some("two".into()), Some("three".into())]);
+    }
+
+    #[test]
+    fn chats_opened_behind_line_up_after_the_active_workspace() {
+        let chat = |id: &str| crate::panes::PaneChat { thread_id: id.into(), session_file: None };
+        let first = WorkspaceTabs::initial();
+        let two = first.open_behind(chat("one")).open_behind(chat("two"));
+        assert_eq!(two.active, first.active);
+        assert_eq!(two.shown_at("one").map(|(id, _)| id), Some(two.tabs[1].id.clone()));
+        assert_eq!(two.shown_at("two").map(|(id, _)| id), Some(two.tabs[2].id.clone()));
+        assert!(two.preview().is_none());
+    }
+
+    #[test]
     fn a_closed_preview_reopens_kept() {
         let mut tab = held("p");
         tab.preview = true;
@@ -726,6 +805,7 @@ mod tests {
             active: "p".into(),
             closed: vec![],
             owners: Default::default(),
+            behind: None,
         }
         .close("p", None);
         let reopened = s.reopen();

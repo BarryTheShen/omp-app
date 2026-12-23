@@ -56,9 +56,15 @@ XML
   dbus-run-session -- bash -c '
     open() { gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets/aliases/default \
       --method org.freedesktop.DBus.Properties.Get org.freedesktop.Secret.Collection Locked 2>/dev/null | grep -q false; }
+    who() { gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+      --method org.freedesktop.DBus.GetConnectionUnixProcessID org.freedesktop.secrets 2>/dev/null; }
+    # The same daemon has it a second later: one that had just ended left the next to ask for a password.
     for _ in 1 2 3 4 5; do
       printf "test\n" | gnome-keyring-daemon --replace --unlock --components=secrets >/dev/null 2>&1
-      for _ in $(seq 1 20); do open && break 2; sleep 0.25; done
+      for _ in $(seq 1 20); do
+        if open; then was=$(who); sleep 1; open && [ "$(who)" = "$was" ] && break 2; fi
+        sleep 0.25
+      done
     done
     exec bun test --timeout 60000 "$@"' _ "$file" "$@"
   local code=$?

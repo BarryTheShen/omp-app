@@ -155,6 +155,7 @@ fn restores_the_last_plan_proposal_until_a_user_message() {
         },
     });
     let expected = serde_json::json!({
+        "call": "call-1",
         "planFilePath": "local://plans/fix-the-login-plan.md",
         "title": "plans/fix-the-login",
     });

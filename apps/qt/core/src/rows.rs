@@ -104,7 +104,7 @@ pub enum Row {
     Tools { key: String, tools: Vec<ActiveTool>, first: bool },
     Working { key: String },
     Shell { key: String, run: ShellRun },
-    Notice { key: String, id: i64, text: String, level: String },
+    Notice { key: String, id: i64, text: String, level: String, share: Option<String> },
     /// Entries of the file still on their way, between what this computer kept and the newest window.
     Gap { key: String },
     ToolGroup { key: String, items: Vec<GroupItem>, busy: bool },
@@ -135,6 +135,8 @@ pub struct Notice {
     /// The entry it came after (`entry_key`; `FIRST` before any), whose row it stays under as the chat goes on. None: at
     /// the end, for what the app says of the chat as it is now.
     pub after: Option<String>,
+    /// The share it tells of, when a service this chat started was shared by itself: its row has Open.
+    pub share: Option<String>,
 }
 
 /// The place of a notice that came before anything was said (`Notice::after`): ahead of the first entry.
@@ -287,7 +289,7 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         for notice in &snapshot.notices {
             if (key.is_none() || notice.after.as_deref() == key) && placed.insert(notice.id) {
                 let (id, text, level) = (notice.id, notice.text.clone(), notice.level.clone());
-                rows.push(Row::Notice { key: format!("notice:{id}"), id, text, level });
+                rows.push(Row::Notice { key: format!("notice:{id}"), id, text, level, share: notice.share.clone() });
             }
         }
     };
