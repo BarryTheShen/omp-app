@@ -1,6 +1,6 @@
 import type { WorkThreadEntry } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
-import { asksIn, opensAt, readingOrder } from "./words";
+import { asksIn, opensAt, opensWhereLeft, readingOrder } from "./words";
 
 const chat = { kind: "chat", threadId: "chat-a", title: "A chat" };
 const person = { kind: "person" };
@@ -68,6 +68,15 @@ describe("where a thread opens", () => {
     expect(opens(entries, 1)).toBe("e5");
     expect(opens(entries, 0)).toBe("e1");
     expect(opens(entries, 5)).toBe("e3");
+  });
+
+  test("where it was left, while the entry is there and nothing new came to read", () => {
+    const entries = readingOrder(thread(update, message, update));
+    const left = { entry: "e2", under: -40 };
+    expect(opensWhereLeft(entries, 5 * 60_000, left)).toBe(true);
+    expect(opensWhereLeft(entries, 5 * 60_000, undefined)).toBe(false);
+    expect(opensWhereLeft(entries, 5 * 60_000, { entry: "gone", under: 0 })).toBe(false);
+    expect(opensWhereLeft(entries, 60_000, left)).toBe(false);
   });
 
   test("any other at its end", () => {

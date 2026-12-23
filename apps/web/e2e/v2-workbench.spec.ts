@@ -224,6 +224,51 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
+    "a glance at another panel loses neither the place in a thread nor the list's search",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      const long = Array.from({ length: 30 }, (_, line) => `Line ${line}`).join("\n\n");
+      await send(
+        page,
+        `call_tool thread_open ${JSON.stringify({ title: "Long one", kind: "task", text: long })}`,
+      );
+      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      await expect(opened).toBeVisible({ timeout: 90_000 });
+      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1];
+      await send(page, `call_tool thread_update ${JSON.stringify({ id, text: long })}`);
+      const button = (name: string) => rail(page).getByRole("button", { name });
+      await button("Workbench").click();
+      const panel = workbench(page);
+      const search = panel.getByLabel("Search threads");
+      await search.fill("long");
+      await panel.getByRole("button", { name: /^Long one, Open/ }).click();
+      const timeline = panel.getByRole("list", { name: "Timeline" });
+      await expect(timeline.getByText("Line 29")).toHaveCount(2, { timeout: 60_000 });
+      const top = () =>
+        timeline.evaluate((list) => {
+          let at: HTMLElement | null = list as HTMLElement;
+          while (at !== null && at.scrollHeight <= at.clientHeight + 1) at = at.parentElement;
+          return at?.scrollTop ?? -1;
+        });
+      await timeline.hover();
+      await page.mouse.wheel(0, -500);
+      await page.waitForTimeout(500);
+      const left = await top();
+      expect(left).toBeGreaterThan(100);
+
+      await button("Usage").click();
+      await expect(timeline).toHaveCount(0);
+      await button("Workbench").click();
+      await expect(timeline).toBeVisible();
+      await expect.poll(async () => Math.abs((await top()) - left)).toBeLessThan(3);
+      await panel.getByRole("button", { name: "Threads" }).click();
+      await expect(search).toHaveValue("long");
+    },
+  );
+
+  realTest(
     "a thread you open is this chat's: the chat gets it as a notice, another page in the chat follows it live, and another chat's Workbench has its own list",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });

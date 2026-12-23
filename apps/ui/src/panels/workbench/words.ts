@@ -136,8 +136,24 @@ export function opensAt(
       entry.questions.some(({ id }) => asks.get(entry.id)?.sent.has(id) !== true),
   );
   if (waits === undefined) return null;
-  const unread = shown.find(
-    (entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.has(entry.type),
-  );
-  return unread ?? waits;
+  return firstUnread(shown, seenAt) ?? waits;
 }
+
+const firstUnread = (shown: readonly WorkThreadEntry[], seenAt: number) =>
+  shown.find((entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.has(entry.type));
+
+/** Where a thread was left: the first entry in view, and how far under the view's top it began (above it: less than 0). */
+export interface ReadingPlace {
+  readonly entry: string;
+  readonly under: number;
+}
+
+/** Whether a thread opens where it was left: the entry is still there, and there are no new words to read instead. */
+export const opensWhereLeft = (
+  shown: readonly WorkThreadEntry[],
+  seenAt: number,
+  place: ReadingPlace | undefined,
+): place is ReadingPlace =>
+  place !== undefined &&
+  shown.some((entry) => entry.id === place.entry) &&
+  firstUnread(shown, seenAt) === undefined;

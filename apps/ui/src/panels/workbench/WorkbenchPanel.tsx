@@ -130,6 +130,8 @@ import {
   KINDS,
   kindLabel,
   opensAt,
+  opensWhereLeft,
+  type ReadingPlace,
   readingOrder,
   recordOf,
   SORTED_KINDS,
@@ -219,6 +221,17 @@ type View =
 
 /** Each chat's Workbench view, kept while the page is open. */
 const SHOWN = new Map<ThreadId, View>();
+/** Its list as it was left: the tab, what was searched for, how far it was scrolled. */
+interface ListPlace {
+  readonly filter: Filter;
+  readonly search: string;
+  readonly top: number;
+}
+const LISTS = new Map<ThreadId, ListPlace>();
+const listPlaceOf = (chat: ThreadId | null): ListPlace =>
+  (chat === null ? undefined : LISTS.get(chat)) ?? { filter: "Open", search: "", top: 0 };
+/** Where each thread was left, unless at its end. */
+const PLACES = new Map<WorkThreadId, ReadingPlace>();
 const viewOf = (chat: ThreadId | null): View =>
   (chat === null ? undefined : SHOWN.get(chat)) ?? { kind: "list" };
 /** The open panels, told when a thread is shown from outside (`showThreadIn`). */
@@ -298,9 +311,19 @@ export function WorkbenchPanel({
       document.querySelector<HTMLElement>(`[data-wb-open="${CSS.escape(id)}"]`)?.focus(),
     );
   }, [view]);
-  const [filter, setFilter] = useState<Filter>("Open");
+  const [{ filter, search: searchText }, setListPlace] = useState(() => listPlaceOf(here));
+  const keepList = (change: Partial<ListPlace>): void => {
+    const next = { ...listPlaceOf(here), ...change };
+    if (here !== null) LISTS.set(here, next);
+    // Its scroll is the element's own: nothing to draw.
+    if (change.top === undefined) setListPlace(next);
+  };
+  const scroller = useRef<HTMLDivElement>(null);
+  const listShown = view.kind === "list" && list !== null;
+  useLayoutEffect(() => {
+    if (listShown && scroller.current !== null) scroller.current.scrollTop = listPlaceOf(here).top;
+  }, [here, listShown]);
   // Workbench's search (#146): words found on the server in every entry, and typed filters, as a repository's issues.
-  const [searchText, setSearchText] = useState("");
   const query = parseQuery(searchText);
   const found = useThreadSearch(client, query.words);
   // The page starts with open threads and recent closed ones: the Closed tab, a search, or a thread closed long ago
@@ -327,6 +350,7 @@ export function WorkbenchPanel({
   if (shownFor !== here) {
     setShownFor(here);
     setShownView(viewOf(here));
+    setListPlace(listPlaceOf(here));
     setRowProblem(null);
   }
   /** What the panel shows now, for a send that comes back. */
@@ -439,7 +463,11 @@ export function WorkbenchPanel({
       <div className="@container flex shrink-0 items-center gap-1 px-2 py-1.5">
         <div role="tablist" aria-label="Threads" className="row-scroll flex min-w-0 flex-1 gap-1">
           {FILTERS.map((name) => (
-            <TabButton key={name} selected={filter === name} onClick={() => setFilter(name)}>
+            <TabButton
+              key={name}
+              selected={filter === name}
+              onClick={() => keepList({ filter: name })}
+            >
               {tabName(name, threads, searching ? 0 : leftOf(list, here))}
             </TabButton>
           ))}
@@ -456,8 +484,12 @@ export function WorkbenchPanel({
           <span className="hidden @[18rem]:inline">New thread</span>
         </Button>
       </div>
-      <WorkbenchSearch text={searchText} onText={setSearchText} threads={own} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <WorkbenchSearch text={searchText} onText={(search) => keepList({ search })} threads={own} />
+      <div
+        ref={scroller}
+        onScroll={(event) => keepList({ top: event.currentTarget.scrollTop })}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
         {stopsShown && <ChatStops controller={chat} />}
         {rowProblem !== null && (
           <p role="alert" className="px-3 py-1 text-xs text-bad-ink">
@@ -1028,6 +1060,19 @@ function LinkLine({
   }
 }
 
+const isAtEnd = (list: HTMLElement): boolean =>
+  list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+
+/** The first entry in view of a thread's `timeline`, and where it stands. */
+function placeIn(timeline: HTMLElement): ReadingPlace | null {
+  const { top } = timeline.getBoundingClientRect();
+  for (const entry of timeline.querySelectorAll<HTMLElement>("[data-entry]")) {
+    const place = entry.getBoundingClientRect();
+    if (place.bottom > top) return { entry: entry.dataset.entry ?? "", under: place.top - top };
+  }
+  return null;
+}
+
 export function ThreadView({
   client,
   id: opened,
@@ -1103,23 +1148,41 @@ export function ThreadView({
   useLayoutEffect(() => {
     const list = timeline.current;
     if (list === null || read === null || count === 0) return;
-    const show = (entry: WorkThreadEntry): void => {
-      const top = list.querySelector(`[data-entry="${entry.id}"]`)?.getBoundingClientRect().top;
-      if (top !== undefined) list.scrollTop += top - list.getBoundingClientRect().top - 12;
+    const show = (entry: string, under = 12): void => {
+      const top = list.querySelector(`[data-entry="${entry}"]`)?.getBoundingClientRect().top;
+      if (top !== undefined) list.scrollTop += top - list.getBoundingClientRect().top - under;
     };
     const shown = readingOrder(read.entries);
     if (!placed.current) {
       placed.current = true;
-      const from = opensAt(shown, asksIn(read.entries), read.summary.seenAt ?? 0);
-      if (from !== null) show(from);
+      const seenAt = read.summary.seenAt ?? 0;
+      const left = PLACES.get(id);
+      const from = opensAt(shown, asksIn(read.entries), seenAt);
+      if (opensWhereLeft(shown, seenAt, left)) show(left.entry, left.under);
+      else if (from !== null) show(from.id);
       else list.scrollTop = list.scrollHeight;
+      atEnd.current = isAtEnd(list);
       return;
     }
     const mine = wrote.current ? shown.findLast((entry) => entry.by.kind === "person") : undefined;
     wrote.current = false;
-    if (mine !== undefined) show(mine);
+    if (mine !== undefined) show(mine.id);
     else if (atEnd.current) list.scrollTop = list.scrollHeight;
   }, [count]);
+  // Where it is left, for when it is shown again: a glance at another chat or workspace took a long thread to its end.
+  const idNow = useRef(id);
+  idNow.current = id;
+  useLayoutEffect(
+    () => () => {
+      const list = timeline.current;
+      if (list === null || !placed.current) return;
+      placed.current = false;
+      const place = atEnd.current ? null : placeIn(list);
+      if (place === null) PLACES.delete(idNow.current);
+      else PLACES.set(idNow.current, place);
+    },
+    [],
+  );
   // Opened and on screen, the thread is read: what was new in it is not any more, on every device (the dot in the list
   // and on Workbench's button). A page in the background marks it once it is looked at.
   const lookedAt = useOnScreen(timeline, shown) && !glance;
@@ -1442,7 +1505,7 @@ export function ThreadView({
         ref={timeline}
         onScroll={(event) => {
           const list = event.currentTarget;
-          atEnd.current = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+          atEnd.current = isAtEnd(list);
           // Folded once well into the thread, unfolded at its top; only a thread with room to spare folds, so the head
           // giving its height back cannot pull the timeline to its top and unfold it again.
           // Details holds it open while you read on, until Less or the thread's top.
