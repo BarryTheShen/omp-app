@@ -29,6 +29,26 @@ async function send(page: Page, text: string): Promise<void> {
 
 realTest.describe("new UI lite view", () => {
   realTest(
+    "text typed in a new chat is there again after a reload, and gone from the next new chat once sent",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/lite" });
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box(page).fill("half a thought");
+      // Kept a moment after the last key.
+      await page.waitForTimeout(1_500);
+      await page.reload();
+      await expect(box(page)).toHaveValue("half a thought", { timeout: 30_000 });
+      await send(page, "hello");
+      await expect(page.getByRole("heading", { name: "hello" })).toBeVisible({ timeout: 60_000 });
+      await page.getByRole("button", { name: "New chat" }).click();
+      await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
+      await page.waitForTimeout(1_000);
+      await expect(box(page)).toHaveValue("");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a narrow panel shows one chat and its box; a tool call, a question and Stop work, and recent chats switch",
     async ({ realApp, browser }) => {
       const context = await browser.newContext({ viewport: { width: 360, height: 800 } });

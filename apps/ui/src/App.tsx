@@ -24,8 +24,8 @@ import { useHotkeys } from "react-hotkeys-hook";
 import { Button } from "@/components/ui/button";
 import { ConnectionBanner, REFUSED_WORDS } from "./ConnectionBanner";
 import { ConnectionDot } from "./ConnectionDot";
-import { ChatController, type ChatTarget } from "./chat/controller";
-import { deliverUnsent } from "./chat/deliverUnsent";
+import type { ChatController, ChatTarget } from "./chat/controller";
+import { deliverUnsentChats } from "./chat/deliverUnsentChats";
 import { PhoneDetailsButton } from "./chat/PhoneDetailsButton";
 import { prefetchWindow } from "./chat/prefetch";
 import { forgetAllWindows } from "./chat/windowCache";
@@ -353,20 +353,7 @@ function Shell({
   // A link that stopped answering shows as such and is opened again (#2789).
   useEffect(() => watchLink(client), [client]);
   useEffect(() => watchStuckLink(client), [client]);
-  useEffect(
-    () =>
-      deliverUnsent(client, (left) =>
-        "threadId" in left
-          ? new ChatController(
-              client,
-              { kind: "existing", threadId: left.threadId, sessionFile: null },
-              launchFolder,
-              left.threadId,
-            )
-          : new ChatController(client, { kind: "new", folder: left.folder }, left.folder, left.key),
-      ),
-    [client, launchFolder],
-  );
+  useEffect(() => deliverUnsentChats(client, launchFolder), [client, launchFolder]);
   // The look for every device or this one (V258), kept in step with the server.
   useEffect(() => startLookSync(client), [client]);
   // How smoothly this page scrolls, measured on a sample of scrolls and kept in the server's debug log.
