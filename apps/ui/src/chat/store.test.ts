@@ -609,6 +609,18 @@ describe("ChatStore", () => {
     expect(store.getSnapshot().hasOlder).toBe(false);
   });
 
+  test("an older part kept with entries twice shows each once", () => {
+    const store = new ChatStore();
+    const said = (id: string, at: number) =>
+      fileEntry(id, { role: "user", content: id, timestamp: T + at });
+    store.setWindow([said("e4", 4)], true);
+    store.prependWindow(
+      [said("e1", 1), said("e2", 2), said("e3", 3), said("e2", 2), said("e3", 3)],
+      false,
+    );
+    expect(store.getSnapshot().entries.map((entry) => entry.id)).toEqual(["e1", "e2", "e3", "e4"]);
+  });
+
   test("the read of an older window shows while under way and ends with its entries in front", () => {
     const store = new ChatStore();
     store.setWindow([fileEntry("e3", { role: "user", content: "c", timestamp: T + 3 })], true);

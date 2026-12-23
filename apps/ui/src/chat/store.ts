@@ -787,7 +787,12 @@ export class ChatStore {
   /** Adds an older window of the session file in front of the transcript; the read of it has ended. */
   prependWindow(older: readonly SessionEntry[], hasOlder: boolean): void {
     const shown = new Set(this.#entries.map((entry) => entry.id));
-    const fresh = older.filter((entry) => !shown.has(entry.id));
+    // Each once: a part the phone kept may hold entries twice (two reads at once each added them, until Dec 23).
+    const fresh = older.filter((entry) => {
+      if (shown.has(entry.id)) return false;
+      shown.add(entry.id);
+      return true;
+    });
     noteStep("older messages landed", { n: fresh.length });
     for (const entry of fresh) {
       const key = messageKey(entry);
