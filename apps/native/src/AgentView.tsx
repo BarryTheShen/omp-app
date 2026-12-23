@@ -19,6 +19,7 @@ import { fmtCost, fmtDuration, fmtTokens } from "../../ui/src/vendor/collab-web/
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { useWatched } from "./inView";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { RowView } from "./Rows";
 import { colors } from "./theme";
@@ -41,7 +42,9 @@ export function AgentView({
   onBack: () => void;
 }) {
   const running = isRunning(agent);
-  const log = useAgentLog(chat.client, agent.sessionFile, running);
+  // Not looked at, it is not read on; shown again, it is read at once.
+  const watched = useWatched();
+  const log = useAgentLog(chat.client, agent.sessionFile, running && watched);
   const { entries, error, hasOlder, olderLoad } = log;
   const [transcript] = useState(() => new TranscriptRows());
   const snapshot = useMemo(

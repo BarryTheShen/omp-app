@@ -15,6 +15,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { AppState } from "react-native";
 import type { ChatSnapshot, ChatStore } from "../../ui/src/chat/store";
 
 /** Whether the part of the screen this is drawn in can be seen. */
@@ -39,6 +40,24 @@ export function useChatPart<T>(
   );
   seen.current = { store, part };
   return part;
+}
+
+/**
+ * Whether the part this is drawn in is looked at now: in view, and the app not behind others. What comes over the line
+ * only to be looked at (a live page's pictures, a log, a clock) comes only then: for ten minutes after the app is left
+ * it stays connected, and everything else waited behind those pictures.
+ */
+export function useWatched(): boolean {
+  const inView = useContext(InViewContext);
+  const front = useSyncExternalStore(
+    (heard) => {
+      const watch = AppState.addEventListener("change", heard);
+      return () => watch.remove();
+    },
+    // (iOS says "inactive" under its own panels, with the app still to be seen.)
+    () => AppState.currentState !== "background",
+  );
+  return inView && front;
 }
 
 /**
