@@ -6,7 +6,8 @@ import { holdServerLock } from "./server-lock";
 
 let dir: string | undefined;
 afterEach(async () => {
-  if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+  // This process holds the folder to its end, and Windows removes nothing that is held.
+  if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
 });
 
 test("one server at a time has a data folder; one that was killed leaves it free", async () => {
