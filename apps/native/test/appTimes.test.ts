@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
 import type { ClientTraceReport } from "@omp-app/contracts";
-import { resumed, stepDone, stepMarks, timeWith } from "../src/appTimes";
+import { launchedAt, resumed, stepDone, stepMarks, timeWith } from "../src/appTimes";
 
 test("a phase's marks are whole milliseconds from its start, named by step", () => {
   expect(stepMarks(1000.4, { connected: 1180.9, list: 1460.2 })).toEqual({
@@ -12,6 +12,15 @@ test("a phase's marks are whole milliseconds from its start, named by step", () 
 
 test("a step not reached is left out rather than sent as zero", () => {
   expect(stepMarks(0, { connected: 250, rows: undefined })).toEqual({ connected_ms: 250 });
+});
+
+test("a launch counts from the app's start, never from the phone's", () => {
+  const threeDays = 311_229_656;
+  expect(launchedAt(threeDays, threeDays - 640)).toBe(threeDays - 640);
+  // React Native noted no start, or that of an app whose JavaScript was started again an hour later (an update).
+  expect(launchedAt(threeDays, undefined)).toBe(threeDays);
+  expect(launchedAt(threeDays, 0)).toBe(threeDays);
+  expect(launchedAt(threeDays, threeDays - 3_600_000)).toBe(threeDays);
 });
 
 /** A client whose link is in `state`, keeping the trace lines it is given. */
