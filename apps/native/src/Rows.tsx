@@ -54,7 +54,7 @@ import type { ToolResultLike } from "../../ui/src/vendor/collab-web/tool-render/
 import { callSummary } from "./callSummary";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
-import { FigureView } from "./FigureView";
+import { FigureView, RowKeyContext } from "./FigureView";
 import { useFollowLink } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { bracketMath } from "./mathDelimiters";
@@ -1067,7 +1067,11 @@ export const RowView = memo(function RowView({ row, results }: RowViewProps) {
       body = <ShellRow run={row.run} />;
       break;
   }
-  return <View style={styles.row}>{body}</View>;
+  return (
+    <RowKeyContext.Provider value={row.key}>
+      <View style={styles.row}>{body}</View>
+    </RowKeyContext.Provider>
+  );
 }, sameView);
 
 function sameView(was: RowViewProps, now: RowViewProps): boolean {

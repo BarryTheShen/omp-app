@@ -146,7 +146,13 @@ async function realListAt(rest: number) {
   });
   const manager = new RecyclerViewManager(props());
   let native = 0;
-  let hook: { applyOffsetCorrection: () => void; releaseHeldItem: () => void } | undefined;
+  let hook:
+    | {
+        applyOffsetCorrection: () => void;
+        releaseHeldItem: () => void;
+        handlerMethods: { holdBelow: (key: string, by: number) => void };
+      }
+    | undefined;
   const Probe = () => {
     const anchor = useRef({
       scrollBy: (by: number) => {
@@ -202,6 +208,13 @@ async function realListAt(rest: number) {
       manager.updateProps(props());
       manager.processDataUpdate();
     },
+    /** Something in a row grows by `by`, above the screen's top edge: the list is told, then the row is drawn so. */
+    growAbove: (key: string, by: number) => {
+      const row = rows.find((each) => each.key === key);
+      if (row === undefined) throw new Error(`no row ${key}`);
+      hook?.handlerMethods.holdBelow(key, by);
+      row.height += by;
+    },
     /** A finger takes the list `by` points on. */
     drag: (by: number) => {
       hook?.releaseHeldItem();
@@ -250,4 +263,28 @@ describe("a busy phone, whose measuring passes come long after the rows landed",
     list.settle(150);
     expect(list.onScreen(key)).toBeCloseTo(before);
   });
+});
+
+describe("a diagram that takes its true height above the screen's top edge", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  // Resting 1,200 down, the screen's top edge is in r2: r1 stands above it, r3 under it.
+  for (const [where, key] of [
+    ["in the row the edge goes through", "r2"],
+    ["in a row above that one", "r1"],
+  ] as const)
+    for (const by of [370, -120])
+      test(`${where}, by ${by}: the text under it stays put`, async () => {
+        jest.useFakeTimers();
+        const list = await realListAt(1_200);
+        expect(list.first()).toBe("r2");
+        const before = list.onScreen("r3");
+        list.growAbove(key, by);
+        list.settle(60);
+        jest.advanceTimersByTime(1_000);
+        list.settle(60);
+        expect(list.onScreen("r3")).toBeCloseTo(before);
+      });
 });

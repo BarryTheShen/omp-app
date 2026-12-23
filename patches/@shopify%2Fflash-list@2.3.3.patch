@@ -1,7 +1,22 @@
+diff --git a/dist/FlashListRef.d.ts b/dist/FlashListRef.d.ts
+--- a/dist/FlashListRef.d.ts
++++ b/dist/FlashListRef.d.ts
+@@ -198,6 +198,11 @@
+      */
+     getFirstItemOffset: () => number;
+     /**
++     * omp-app: something in the item with this key grows by `by` with the next layout, above what is read of that item:
++     * what stands under it stays where it is on the screen.
++     */
++    holdBelow: (key: string, by: number) => void;
++    /**
+      * Returns the current viewport dimensions.
+      *
+      * @returns An object with width and height properties representing viewport size
 diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.js
 --- a/dist/recyclerview/RecyclerView.js
 +++ b/dist/recyclerview/RecyclerView.js
-@@ -59,7 +59,7 @@ const RecyclerViewComponent = (props, ref) => {
+@@ -59,7 +59,7 @@
      const refHolder = useMemo(() => new Map(), []);
      // Initialize core RecyclerView manager and content offset management
      const { recyclerViewManager, velocityTracker } = useRecyclerViewManager(props);
@@ -10,7 +25,7 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
      // Initialize view holder collection ref
      const viewHolderCollectionRef = useRef(null);
      // Hook to handle list loading
-@@ -354,7 +354,11 @@ const RecyclerViewComponent = (props, ref) => {
+@@ -354,7 +354,11 @@
                      recyclerViewContext.layout();
                  }
              } },
@@ -26,7 +41,7 @@ diff --git a/dist/recyclerview/RecyclerView.js b/dist/recyclerview/RecyclerView.
 diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recyclerview/hooks/useRecyclerViewController.js
 --- a/dist/recyclerview/hooks/useRecyclerViewController.js
 +++ b/dist/recyclerview/hooks/useRecyclerViewController.js
-@@ -30,6 +30,12 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -30,6 +30,14 @@
      // Track the first visible item for maintaining scroll position
      const firstVisibleItemKey = useRef(undefined);
      const firstVisibleItemLayout = useRef(undefined);
@@ -34,12 +49,14 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 +    const correction = useRef(0);
 +    // Rows were added, and those drawn above the held item are not all measured yet
 +    const settling = useRef(false);
++    // How much something grew inside an item, above what is read of it, since the last pass: by the item's key
++    const grownAbove = useRef(new Map());
 +    // The room above the first item (the header) as of the last pass
 +    const lastFirstItemOffset = useRef(undefined);
      // Queue to store callbacks that should be executed after scroll offset updates
      const pendingScrollCallbacks = useRef([]);
      // Handle initial scroll position when the list first loads
-@@ -41,6 +47,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -41,6 +49,7 @@
       *
       * @param offset - The new scroll offset to apply
       * @param callback - Optional callback to execute after the update is applied
@@ -47,7 +64,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
       */
      const updateScrollOffsetWithCallback = useCallback((offset, callback) => {
          // Attempt to update the scroll offset in the RecyclerViewManager
-@@ -50,11 +57,11 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -50,11 +59,11 @@
              pendingScrollCallbacks.current.push(callback);
              // Trigger a re-render to apply the scroll offset update
              setRenderId((prev) => prev + 1);
@@ -63,7 +80,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
      }, [recyclerViewManager]);
      const computeFirstVisibleIndexForOffsetCorrection = useCallback(() => {
          if (recyclerViewManager.getIsFirstLayoutComplete() &&
-@@ -91,6 +98,19 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -91,6 +100,19 @@
              currentDataLength > 0 &&
              recyclerViewManager.shouldMaintainVisibleContentPosition()) {
              const hasDataChanged = currentDataLength !== lastDataLengthRef.current;
@@ -83,7 +100,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              // If we have a tracked first visible item, maintain its position
              if (firstVisibleItemKey.current) {
                  // Try engaged indices first (fast O(n) over rendered items), then
-@@ -106,7 +126,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -106,7 +128,7 @@
                  const currentIndexOfFirstVisibleItem = (_a = recyclerViewManager
                      .getEngagedIndices()
                      .findValue((index) => recyclerViewManager.getDataKey(index) ===
@@ -92,12 +109,21 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
                      ? data === null || data === void 0 ? void 0 : data.findIndex((item, index) => recyclerViewManager.getDataKey(index) ===
                          firstVisibleItemKey.current)
                      : undefined);
-@@ -121,13 +141,14 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -121,13 +143,23 @@
                      firstVisibleItemLayout.current = {
                          ...recyclerViewManager.getLayout(currentIndexOfFirstVisibleItem),
                      };
 -                    if (diff !== 0 &&
-+                    const shift = diff + headerDiff;
++                    // An item above the held one moves it as it grows, which is in the difference already. The held item
++                    // itself, or one under it, does not: what stands under the part that grew is held by its growth.
++                    let below = 0;
++                    grownAbove.current.forEach((by, key) => {
++                        const at = data.findIndex((item, index) => recyclerViewManager.getDataKey(index) === key);
++                        if (at >= currentIndexOfFirstVisibleItem) {
++                            below += by;
++                        }
++                    });
++                    const shift = diff + headerDiff + below;
 +                    if (shift !== 0 &&
                          !pauseOffsetCorrection.current &&
                          !recyclerViewManager.animationOptimizationsEnabled) {
@@ -109,7 +135,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
                          }
                          else {
                              const scrollToParams = horizontal
-@@ -141,17 +162,24 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -141,17 +173,25 @@
                                  };
                              (_c = scrollViewRef.current) === null || _c === void 0 ? void 0 : _c.scrollTo(scrollToParams);
                          }
@@ -117,7 +143,7 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 -                            updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
 +                        // (The manager's own offset counts the header's size already: only the items' move is added.)
 +                        if (settles || recyclerViewManager.ignoreScrollEvents) {
-+                            settling.current = updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff, () => { });
++                            settling.current = updateScrollOffsetWithCallback(recyclerViewManager.getAbsoluteLastScrollOffset() + diff + below, () => { });
                              recyclerViewManager.ignoreScrollEvents = true;
 +                            const turn = ++correction.current;
                              setTimeout(() => {
@@ -132,13 +158,14 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
                  }
              }
 -            computeFirstVisibleIndexForOffsetCorrection();
++            grownAbove.current.clear();
 +            if (!holding) {
 +                computeFirstVisibleIndexForOffsetCorrection();
 +            }
          }
          lastDataLengthRef.current = recyclerViewManager.getDataLength();
      }, [
-@@ -162,6 +190,10 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+@@ -162,8 +202,17 @@
          updateScrollOffsetWithCallback,
          computeFirstVisibleIndexForOffsetCorrection,
      ]);
@@ -148,8 +175,15 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
 +    }, []);
      const handlerMethods = useMemo(() => {
          return {
++            // omp-app: something in the item grows by `by` with the next layout, above what is read of that item
++            holdBelow: (key, by) => {
++                var _a;
++                grownAbove.current.set(key, ((_a = grownAbove.current.get(key)) !== null && _a !== void 0 ? _a : 0) + by);
++            },
              get props() {
-@@ -509,6 +541,7 @@ export function useRecyclerViewController(recyclerViewManager, ref, scrollViewRe
+                 return recyclerViewManager.props;
+             },
+@@ -509,6 +558,7 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,
