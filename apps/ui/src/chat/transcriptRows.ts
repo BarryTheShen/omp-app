@@ -6,6 +6,7 @@ import {
   groupRows,
   latestFailure,
   liveRows,
+  noticePlaces,
   type RowSource,
   type TranscriptRow,
   workingInGroup,
@@ -101,6 +102,7 @@ export class TranscriptRows {
   /** A group's key by each of its calls: it keeps its row as it grows at either end (`groupToolRuns`). */
   readonly #keys: Map<string, string>;
   #entries: readonly SessionEntry[] = [];
+  #notices: RowSource["notices"] = [];
   #hasOlder = false;
   #grouping = true;
   /** The rows of all but the newest entries, how many entries that is, and the newest ones' after them. */
@@ -127,7 +129,8 @@ export class TranscriptRows {
       before = new Map(this.#rows.map((row) => [row.key, row]));
       this.#begin(source.hasOlder, grouping);
     }
-    if (source.entries !== this.#entries) this.#take(source.entries, before);
+    if (source.entries !== this.#entries || source.notices !== this.#notices)
+      this.#take(source, before);
     const open = [
       ...this.#old.rows.slice(this.#settledFrom),
       ...this.#recent.rows,
@@ -145,8 +148,9 @@ export class TranscriptRows {
   }
 
   /** Whether `source` is this chat gone on: the entries worked out for good still lead its own. */
-  #goesOn({ entries, hasOlder }: RowSource, grouping: boolean): boolean {
+  #goesOn({ entries, notices, hasOlder }: RowSource, grouping: boolean): boolean {
     if (hasOlder !== this.#hasOlder || grouping !== this.#grouping) return false;
+    if (notices !== this.#notices && !this.#old.fits(notices)) return false;
     if (entries === this.#entries) return true;
     if (entries.length < this.#oldCount) return false;
     for (let at = 0; at < this.#oldCount; at += 1)
@@ -156,6 +160,7 @@ export class TranscriptRows {
 
   #begin(hasOlder: boolean, grouping: boolean): void {
     this.#entries = [];
+    this.#notices = [];
     this.#hasOlder = hasOlder;
     this.#grouping = grouping;
     this.#old = new EntryRows(hasOlder);
@@ -166,14 +171,19 @@ export class TranscriptRows {
     this.#taken = new Set();
   }
 
-  #take(entries: readonly SessionEntry[], before: ReadonlyMap<string, TranscriptRow>): void {
+  #take(
+    { entries, notices }: Pick<RowSource, "entries" | "notices">,
+    before: ReadonlyMap<string, TranscriptRow>,
+  ): void {
     this.#entries = entries;
+    this.#notices = notices;
+    const places = noticePlaces(notices);
     for (const entry of entries.slice(this.#oldCount, -RECENT)) {
-      this.#old.add(entry);
+      this.#old.add(entry, places);
       this.#oldCount += 1;
     }
     this.#recent = new EntryRows(this.#old);
-    for (const entry of entries.slice(this.#oldCount)) this.#recent.add(entry);
+    for (const entry of entries.slice(this.#oldCount)) this.#recent.add(entry, places);
     const rows = this.#old.rows;
     let until = rows.length;
     if (this.#grouping)

@@ -52,10 +52,12 @@ describe("slow moments in a minute of use", () => {
     );
     expect(versionWords({ app: "index-CUqolVrb.js", server: "0.3.2277" })).toBe("Version 0.3.2277");
     expect(versionWords({ app: "index-CUqolVrb.js", server: null })).toBe("An older version");
+    expect(versionWords({ app: "0.2.147", server: "0.3.2277" })).toBe("Version 0.2.147");
     expect(dayWords("2026-12-01")).toBe("Dec 1");
-    expect(["iphone", "omp-desktop", "browser-gecko"].map(deviceWords)).toEqual([
+    expect(["iphone", "omp-desktop", "desktop-webkit", "browser-gecko"].map(deviceWords)).toEqual([
       "iPhone",
       "Desktop",
+      "Old desktop app",
       "Browser",
     ]);
     expect([20_000, 23 * 60_000, 65 * 60_000].map(usedWords)).toEqual([

@@ -40,6 +40,7 @@ import { problemWords } from "./problems";
 import { QuestionsSection } from "./QuestionsSection";
 import { SpeedSection } from "./SpeedSection";
 import { StatsSummaryView } from "./StatsSummary";
+import { stayAt } from "./stayAt";
 import { TasksSection } from "./TasksSection";
 import { TodoSection } from "./TodoSection";
 import { ChatParts, WindowsOverTheDay } from "./UsageCharts";
@@ -868,16 +869,16 @@ export function DashboardBody({
   const ruleList = rules?.rules.map(({ rule }) => rule) ?? [];
   const page = useRef<HTMLDivElement>(null);
   const go = (id: string): void => {
-    page.current
-      ?.querySelector(`#dashboard-${id}`)
-      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const part = page.current?.querySelector<HTMLElement>(`#dashboard-${id}`);
+    if (page.current !== null && part) stayAt(page.current, part);
   };
   // A briefing's thread link: the Workbench below picks that thread and comes into view.
   const workbench = useRef<HTMLDivElement>(null);
   const [threadAsk, setThreadAsk] = useState<{ id: string; at: number } | null>(null);
   const openThread = useCallback((id: string): void => {
     setThreadAsk({ id, at: Date.now() });
-    workbench.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (page.current !== null && workbench.current !== null)
+      stayAt(page.current, workbench.current);
   }, []);
   return (
     <div data-tour="dashboard" className="flex h-full min-h-0 flex-col bg-l0">
