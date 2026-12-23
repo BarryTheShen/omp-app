@@ -571,6 +571,12 @@ export class ChatController {
     this.#askPane({ kind: "reopen", by: "person" });
   }
 
+  /** The pane opened this chat afresh by itself often enough (`LinkReopens`): the chat says so, with Try again. */
+  notReopened(): void {
+    if (this.store.getSnapshot().notices.some((notice) => notice.action === "reopen")) return;
+    this.store.addNotice("This chat stopped, and could not be opened again.", "error", "reopen");
+  }
+
   /** New chat in place of a chat that could not open; `draft`: the text typed in this one, for the new chat's box. */
   startNewChat(draft?: string): void {
     this.#askPane({ kind: "new-chat", ...(draft === undefined || draft === "" ? {} : { draft }) });

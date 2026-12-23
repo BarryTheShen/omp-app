@@ -205,6 +205,7 @@ function LiteChats({
     // later open, keeps Try again and New chat.
     if (kept === undefined)
       void next.open(shown.askedAtLoad === true && attempt === 0 ? { newChatIfGone: true } : {});
+    const stopFollowing = reopens.follow(next.store);
     const stopAsks = next.onPaneAsk((ask) => {
       if (ask.kind === "new-chat") {
         // Text typed in the chat this one replaces is the new chat's, under the key its box reads (`ChatDraft.forNewChat`).
@@ -214,11 +215,15 @@ function LiteChats({
         return;
       }
       if (ask.by === "person") reopens.reset();
-      else if (!reopens.take(shown.key)) return;
+      else if (!reopens.take(shown.key)) {
+        next.notReopened();
+        return;
+      }
       setAttempt((count) => count + 1);
     });
     return () => {
       stopAsks();
+      stopFollowing();
       chatCache.keep(client, next);
     };
   }, [client, folder, shown, attempt, reopens]);

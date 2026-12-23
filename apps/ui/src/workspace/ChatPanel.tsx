@@ -233,6 +233,7 @@ export function ChatPanel({
         void next.open();
       });
     else setThrough(key);
+    const stopFollowing = reopens.follow(next.store);
     const stopAsks = next.onPaneAsk((ask) => {
       if (ask.kind === "new-chat") {
         api.updateParameters({
@@ -244,12 +245,16 @@ export function ChatPanel({
         return;
       }
       if (ask.by === "person") reopens.reset();
-      else if (!reopens.take(params.chat)) return;
+      else if (!reopens.take(params.chat)) {
+        next.notReopened();
+        return;
+      }
       setAttempt((count) => count + 1);
     });
     return () => {
       current = false;
       stopAsks();
+      stopFollowing();
       if (controllers.get(api.id) === next) controllers.delete(api.id);
       // A chat that never opened is empty: the cache closes it rather than keep it.
       chatCache.keep(client, next);
