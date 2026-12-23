@@ -2524,6 +2524,9 @@ export class ChatController {
       await this.#renewEmpty().catch(() => false);
       return;
     }
+    // What it heard of its subagents went with the view: after a dropped line, ones that had ended ran on in the list, and
+    // new ones never showed (until 2026-12-24).
+    void this.#followAgents(threadId).catch(() => undefined);
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
     await chat.setEventOptions({ threadId, messageUpdates: "delta" }).catch(() => undefined);
     if (this.#disposed || this.#parked) return;

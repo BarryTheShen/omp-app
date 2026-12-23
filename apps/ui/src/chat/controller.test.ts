@@ -10,9 +10,10 @@ const STREAM = `A0.chatSession/event/${THREAD}`;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 /** A server whose omp waits on the questions in `waiting`; every request made to it is counted by its method. */
-function setUp(waiting: { ids: string[] }) {
+function setUp(waiting: { ids: string[] } = { ids: [] }) {
   const asked: string[] = [];
   const resyncs = new Set<(event: ResyncEvent) => void>();
+  const states = new Set<(event: { state: string }) => void>();
   const answers: Record<string, unknown> = {
     get_state: { queuedMessages: { steering: [], followUp: [] }, isStreaming: false },
     get_subagents: { subagents: [] },
@@ -24,7 +25,10 @@ function setUp(waiting: { ids: string[] }) {
     open: async () => ({ threadId: THREAD, sessionFile: null }),
     close: async () => ({}),
     setEventOptions: async () => ({}),
-    setSubagentSubscription: async () => ({}),
+    setSubagentSubscription: async ({ level }: { level: string }) => {
+      asked.push(`subagents:${level}`);
+      return {};
+    },
     uiState: async () => [],
     usageQueue: async () => ({ chats: [] }),
     openRequests: async () =>
@@ -58,7 +62,10 @@ function setUp(waiting: { ids: string[] }) {
       onEvent: () => () => undefined,
       unsubscribe: async () => undefined,
     }),
-    onConnectionState: () => () => undefined,
+    onConnectionState: (listener: (event: { state: string }) => void) => {
+      states.add(listener);
+      return () => states.delete(listener);
+    },
     onOutage: () => () => undefined,
     onResync: (listener: (event: ResyncEvent) => void) => {
       resyncs.add(listener);
@@ -78,10 +85,15 @@ function setUp(waiting: { ids: string[] }) {
     eventsLost: () => {
       for (const listener of resyncs) listener({ stream: STREAM, reason: "gap" } as never);
     },
+    /** The line drops and is back, with nothing missed. */
+    linkDrops: () => {
+      for (const state of ["reconnecting", "open"])
+        for (const listener of states) listener({ state });
+    },
   };
 }
 
-describe("questions omp asks while a page's events are lost", () => {
+describe("ChatController", () => {
   beforeEach(() => {
     const kept = new Map<string, string>();
     keepDraftsIn({
@@ -131,6 +143,17 @@ describe("questions omp asks while a page's events are lost", () => {
     await controller.answer("q-1", { confirmed: true });
     expect(shown()).toEqual(["q-2"]);
     expect(controller.store.getSnapshot().toast?.text).toContain("no longer waits");
+    await controller.dispose();
+  });
+
+  test("after a dropped line the chat asks again to hear of its subagents, which the server forgot with the link", async () => {
+    const { controller, count, linkDrops } = setUp();
+    await controller.open();
+    await settle();
+    expect(count("subagents:progress")).toBe(1);
+    linkDrops();
+    await settle();
+    expect(count("subagents:progress")).toBe(2);
     await controller.dispose();
   });
 });
