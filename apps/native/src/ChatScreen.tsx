@@ -66,6 +66,7 @@ import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
 import { keepModelsOf } from "./modelCache";
+import { openAgain } from "./openAgain";
 import { PlanCard } from "./PlanCard";
 import { PopMenu, type PopMenuItem } from "./PopMenu";
 import type { DetailsTab } from "./panelTabs";
@@ -188,7 +189,14 @@ export function ChatScreen({
   const insets = useSafeAreaInsets();
   // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
   const keyboardRoom = useKeyboardRoom(insets.bottom, 0);
-  const [problem, setProblem] = useState<string | null>(null);
+  // Why the chat could not open, as it was said; null while it opens and once it is open.
+  const [failure, setFailure] = useState<{ readonly why: unknown } | null>(null);
+  const problem =
+    failure === null
+      ? null
+      : failure.why instanceof Error
+        ? failure.why.message
+        : String(failure.why);
   // Each try at opening the chat: a failed open is tried again when the link is back, or with Retry.
   const [attempt, setAttempt] = useState(0);
   const reportThread = useRef(onThread);
@@ -215,27 +223,24 @@ export function ChatScreen({
     // Each Retry (or the link coming back after a failed open) is a new `attempt`.
     void attempt;
     let current = true;
-    setProblem(null);
+    setFailure(null);
     chat.open().then(
       () => {
         if (current && chat.threadId !== null) reportThread.current(chat.threadId);
         if (current) models.current?.warm();
       },
-      (error: unknown) => {
-        if (current) setProblem(error instanceof Error ? error.message : String(error));
+      (why: unknown) => {
+        if (current) setFailure({ why });
       },
     );
     return () => {
       current = false;
     };
   }, [chat, attempt]);
-  const failed = problem !== null;
   useEffect(() => {
-    if (!failed) return;
-    return client.onConnectionState((event) => {
-      if (event.state === "open") setAttempt((count) => count + 1);
-    });
-  }, [client, failed]);
+    if (failure === null) return;
+    return openAgain(client, failure.why, () => setAttempt((count) => count + 1));
+  }, [client, failure]);
   const retry = () => setAttempt((count) => count + 1);
 
   const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
