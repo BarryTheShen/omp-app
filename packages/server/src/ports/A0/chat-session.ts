@@ -11,6 +11,7 @@
  * H5.3b adds the host's requests (dialogs, approvals, tools, URIs) and the host registrations; H5.3c the arbitration,
  * `!` and `$` runs, and session switches; H5.3d rename and the reopen after a refused delete.
  */
+import { statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -411,6 +412,12 @@ function clearsUiState(event: UiStateEvent): boolean {
 /** The arguments that open a chat with a model the person picked: omp's `--model`, as `provider/modelId`. */
 function modelArgs(model: ModelChoice | undefined): string[] {
   return model === undefined ? [] : ["--model", `${model.provider}/${model.modelId}`];
+}
+
+/** How long ago a chat was used, by its file's last change; 0 without a file (no reply yet). */
+function unusedMs(sessionFile: string): number {
+  const file = statSync(sessionFile, { throwIfNoEntry: false });
+  return file === undefined ? 0 : Math.max(0, Date.now() - file.mtimeMs);
 }
 
 function notFound(message: string): AppFailure {
@@ -1443,7 +1450,7 @@ export class ChatSessionPortRuntime {
       sessionFile,
       args: ["--resume", sessionFile],
     };
-    registry.adopt(threadId, hello.session.cwd, process);
+    registry.adopt(threadId, hello.session.cwd, process, unusedMs(sessionFile));
     const entry = this.#newEntry(bootstrap, process);
     // Known from its hello now: an omp update reads it while the takeover is still under way.
     entry.ompVersion = hello.ompVersion;

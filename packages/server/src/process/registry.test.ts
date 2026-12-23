@@ -922,10 +922,14 @@ describe("OmpProcessRegistry", () => {
   });
 
   describe("the cap on unwatched threads", () => {
-    function capped(timer: ManualTimer, created: StubProcess[]): OmpProcessRegistry {
+    function capped(
+      timer: ProcessTimer,
+      created: StubProcess[],
+      idleCloseMs = 60_000,
+    ): OmpProcessRegistry {
       return new OmpProcessRegistry({
         timer,
-        idleCloseMs: 60_000,
+        idleCloseMs,
         maxIdle: 2,
         createProcess: (processOptions) => {
           const process = new StubProcess(processOptions);
@@ -952,6 +956,64 @@ describe("OmpProcessRegistry", () => {
 
       expect(created.map((process) => process.stopCalls)).toEqual([0, 1, 0]);
       expect(threads.map((thread) => registry.has(thread))).toEqual([true, false, true]);
+    });
+
+    test("a turn that ended while nobody looked counts as use: the thread unused longer goes first", () => {
+      const created: StubProcess[] = [];
+      const registry = capped(new ManualTimer(), created);
+      const [a, b, c] = threads as [ThreadId, ThreadId, ThreadId];
+      for (const thread of threads) registry.acquire(options(thread, "/workspace/cap"));
+      registry.release(a);
+      registry.release(b);
+      registry.setBusy(a, true);
+      registry.setBusy(a, false);
+      registry.release(c);
+
+      expect(created.map((process) => process.stopCalls)).toEqual([0, 1, 0]);
+    });
+
+    describe("after a start that took chats over", () => {
+      const hour = 60 * 60_000;
+      const [a, b, c] = threads as [ThreadId, ThreadId, ThreadId];
+
+      /** Three chats an earlier server left running; b went unused longest. */
+      function takenOver(timer: ProcessTimer) {
+        const registry = capped(timer, [], 24 * hour);
+        const left = new Map(
+          [
+            [a, 60_000],
+            [b, 9 * hour],
+            [c, 2 * hour],
+          ].map(([thread, unusedMs]) => {
+            const process = new StubProcess(options(thread as ThreadId, "/workspace/cap"));
+            registry.adopt(thread as ThreadId, "/workspace/cap", process, unusedMs as number);
+            return [thread as ThreadId, process];
+          }),
+        );
+        return { registry, stopped: () => threads.map((thread) => left.get(thread)?.stopCalls) };
+      }
+
+      test("the cap leaves their pages time to come back, then stops the one unused longest", () => {
+        const timer = new ClockTimer();
+        const { stopped } = takenOver(timer);
+        timer.advance(9 * 60_000);
+        expect(stopped()).toEqual([0, 0, 0]);
+
+        timer.advance(60_000);
+        expect(stopped()).toEqual([0, 1, 0]);
+      });
+
+      test("one a page has open again is not stopped, and then the cap is not passed", () => {
+        const timer = new ClockTimer();
+        const { registry, stopped } = takenOver(timer);
+        timer.advance(5_000);
+        registry.acquire(options(b, "/workspace/cap"));
+        timer.advance(hour);
+        expect(stopped()).toEqual([0, 0, 0]);
+        // From then on the cap holds as before: left once more, the one unused longest since goes.
+        registry.release(b);
+        expect(stopped()).toEqual([0, 0, 1]);
+      });
     });
 
     test("a thread omp says is not settled stays past the cap, and that trim asks it only once", async () => {
