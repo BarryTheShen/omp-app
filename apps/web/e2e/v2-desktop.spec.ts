@@ -456,8 +456,8 @@ realTest.describe("new UI in the desktop window", () => {
       };
       /** The address the desktop app gives its next window. */
       const asWindow = async (target: Page) => {
-        // The next window is another web view, with a session storage of its own.
-        await target.evaluate(() => sessionStorage.clear());
+        // The next window is another web view: no tabs in its session storage yet.
+        await target.evaluate((name) => sessionStorage.removeItem(name), key);
         await target.goto(`${new URL(target.url()).origin}/?window=window-2`);
         await expect(settingsButton(target)).toBeVisible({ timeout: 120_000 });
       };

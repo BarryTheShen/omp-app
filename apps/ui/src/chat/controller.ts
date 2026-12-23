@@ -1149,11 +1149,24 @@ export class ChatController {
     if (!this.#disposed && switches === this.#planSwitches) this.store.setPlanMode(status);
   }
 
+  /** The read of the agents under way, and the link it went over. */
+  #agentsRead: { readonly link: number; readonly done: Promise<void> } | null = null;
+
+  /** As `#readAgents`; what asks for them while a read on this link is under way gets that one (a link that comes back). */
+  #followAgents(threadId: ThreadId): Promise<void> {
+    if (this.#agentsRead?.link === this.#link) return this.#agentsRead.done;
+    const done: Promise<void> = this.#readAgents(threadId).finally(() => {
+      if (this.#agentsRead?.done === done) this.#agentsRead = null;
+    });
+    this.#agentsRead = { link: this.#link, done };
+    return done;
+  }
+
   /**
    * omp's roster of this chat's subagents, kept current by its lifecycle and progress events, with the ones that ended
    * before: omp's roster forgets them when the chat's omp starts again, but their transcripts stay beside its file.
    */
-  async #followAgents(threadId: ThreadId): Promise<void> {
+  async #readAgents(threadId: ThreadId): Promise<void> {
     await this.client
       .port(ChatSessionPort)
       .setSubagentSubscription({ threadId, level: "progress" });
