@@ -9,7 +9,12 @@ import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
-import { adoptRunningHosts, handBackHosts, restartsWhenSettled } from "./detached-process";
+import {
+  adoptRunningHosts,
+  chatMemoryMax,
+  handBackHosts,
+  restartsWhenSettled,
+} from "./detached-process";
 import { hostsFolderIsPrivate } from "./hosts-folder";
 import type { OmpProcess } from "./omp-process";
 
@@ -285,6 +290,14 @@ describe("an attached host's output", () => {
 
     await attached.release?.();
   });
+});
+
+test("a chat may take half of the computer's memory, a very long one what its file needs, up to three quarters", () => {
+  const GIB = 1024 ** 3;
+  expect(chatMemoryMax(0, 24 * GIB)).toBe("50%");
+  expect(chatMemoryMax(0.2 * GIB, 24 * GIB)).toBe("50%");
+  expect(chatMemoryMax(1.9 * GIB, 24 * GIB)).toBe("59%");
+  expect(chatMemoryMax(1.9 * GIB, 8 * GIB)).toBe("75%");
 });
 
 describe("which adopted hosts are restarted between turns", () => {

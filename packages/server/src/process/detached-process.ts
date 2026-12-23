@@ -6,7 +6,8 @@
  * it; `stop` ends it, as for a piped host.
  */
 import { closeSync, existsSync, openSync } from "node:fs";
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { totalmem } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { AppError, OmpProcessId, ProcessStatus } from "@omp-app/contracts";
 import {
@@ -35,7 +36,26 @@ import {
  * What a chat's omp, and all it starts, may take of the computer's memory; past it that chat ends alone. Without a limit one
  * chat of 1.9 GB took 13 GB as it loaded, and the server and every other chat stood still for minutes (2026-12-23).
  */
-const CHAT_MEMORY_MAX = Bun.env.OMP_APP_CHAT_MEMORY_MAX ?? "50%";
+const CHAT_MEMORY_MAX = Bun.env.OMP_APP_CHAT_MEMORY_MAX;
+/** omp takes this many times a chat's file as it loads it (12.3 GB for one of 1.9 GB): a long chat may have more. */
+const LOADS_AT = 7.5;
+
+/** The limit for a chat with a file this large: half of the computer's memory, up to three quarters for a long one. */
+export function chatMemoryMax(fileBytes: number, computer = totalmem()): string {
+  const share = Math.min(0.75, Math.max(0.5, (fileBytes * LOADS_AT) / computer));
+  return CHAT_MEMORY_MAX ?? `${Math.round(share * 100)}%`;
+}
+
+/** The size of the chat's file its omp loads (`--resume`); 0 for a new chat. */
+async function resumedBytes(args: readonly string[]): Promise<number> {
+  const file = args[args.indexOf("--resume") + 1];
+  if (!args.includes("--resume") || file === undefined) return 0;
+  return stat(file).then(
+    ({ size }) => size,
+    () => 0,
+  );
+}
+
 const DEFAULT_TERMINATION_GRACE_MS = 5_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
 const MAX_LOG_TAIL = 16 * 1024;
@@ -101,6 +121,8 @@ class DetachedOmpProcess implements OmpProcess {
   #child: Bun.Subprocess | undefined;
   #socket: Bun.Socket<undefined> | undefined;
   #socketPath: string | undefined;
+  /** Its limit (`chatMemoryMax`); none known for one an earlier server started. */
+  #memoryMax: string | undefined;
   #outgoing: Uint8Array[] = [];
   #drained: (() => void)[] = [];
   #startPromise: Promise<void> | undefined;
@@ -270,6 +292,7 @@ class DetachedOmpProcess implements OmpProcess {
         ...(await homeFolderArguments(this.folder, homeDir)),
         ...(options.args ?? []),
       ];
+      this.#memoryMax = chatMemoryMax(await resumedBytes(options.args ?? []));
       const launcher = options.systemdScope
         ? [
             "systemd-run",
@@ -278,7 +301,7 @@ class DetachedOmpProcess implements OmpProcess {
             "--collect",
             "--quiet",
             "-p",
-            `MemoryMax=${CHAT_MEMORY_MAX}`,
+            `MemoryMax=${this.#memoryMax}`,
             `--unit=${scopeOf(socketPath)}`,
             "--",
           ]
@@ -526,7 +549,7 @@ class DetachedOmpProcess implements OmpProcess {
     const failed = failure(
       "omp_exited",
       memory
-        ? `omp took more memory than one chat may (${CHAT_MEMORY_MAX} of the computer's), so the system ended it`
+        ? `omp took more memory than one chat may${this.#memoryMax === undefined ? "" : ` (${this.#memoryMax} of the computer's)`}, so the system ended it`
         : reason,
     );
     this.#emit({ status: "exited", error: failed.appError });
