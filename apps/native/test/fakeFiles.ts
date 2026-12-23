@@ -5,6 +5,8 @@
 import { mock } from "bun:test";
 
 export const files = new Map<string, string>();
+/** `writesLater`: a write is done a moment after its call, as iOS does it. */
+export const phone = { writesLater: false };
 
 const pathOf = (parent: unknown): string =>
   parent instanceof FakeDirectory ? parent.key : String(parent);
@@ -42,7 +44,7 @@ export class FakeFile {
   }
   /** Its text's bytes, read from `offset` on. */
   open() {
-    const bytes = new TextEncoder().encode(this.textSync());
+    const bytes = this.bytesSync();
     return {
       offset: 0,
       size: bytes.length,
@@ -71,8 +73,22 @@ export class FakeFile {
   base64Sync(): string {
     return this.textSync();
   }
-  write(content: string | Uint8Array): void {
-    files.set(this.key, typeof content === "string" ? content : `${content.length} bytes`);
+  /** Bytes are kept as a text of one character each. */
+  bytesSync(): Uint8Array {
+    return Uint8Array.from(Buffer.from(this.textSync(), "latin1"));
+  }
+  async bytes(): Promise<Uint8Array> {
+    return this.bytesSync();
+  }
+  writeSync(content: string | Uint8Array): void {
+    files.set(
+      this.key,
+      typeof content === "string" ? content : Buffer.from(content).toString("latin1"),
+    );
+  }
+  async write(content: string | Uint8Array): Promise<void> {
+    if (phone.writesLater) await Promise.resolve();
+    this.writeSync(content);
   }
   delete(): void {
     files.delete(this.key);

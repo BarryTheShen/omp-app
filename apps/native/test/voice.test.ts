@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from "bun:test";
 import "./fakeAudio";
-import { files } from "./fakeFiles";
+import { files, phone } from "./fakeFiles";
 import "./fakeReactNative";
 
 // The modules are loaded after the Bun fakes are registered, so native APIs stay out of these session tests.
 const { NativeVoice, recordsFor } = await import("../src/voice");
 const { voiceLocal } = await import("../src/voiceLocal");
+const { encodeWav } = await import("../../ui/src/voice/wav");
 
 type Piece = {
   index: number;
@@ -28,8 +29,18 @@ class FakePort {
   discards = 0;
   failNext = false;
   holdTranscription = false;
+  /** The line is away: nothing is taken. */
+  away = false;
+  linkBack: () => void = () => undefined;
+  /** The bytes of each piece taken, by recording and number. */
+  readonly taken = new Map<string, Uint8Array>();
   readonly listed = Promise.withResolvers<void>();
-  async putPiece(args: { recordingId: string; startedAt: number; index: number }) {
+  async putPiece(args: { recordingId: string; startedAt: number; index: number; data: string }) {
+    if (this.away) throw new Error("Connection to the app server closed");
+    this.taken.set(
+      `${args.recordingId} ${args.index}`,
+      Uint8Array.from(Buffer.from(args.data, "base64")),
+    );
     this.uploadIds.push(args.recordingId);
     const current = this.recordings.get(args.recordingId) ?? {
       id: args.recordingId,
@@ -125,6 +136,10 @@ function setup() {
       port.traces.push(trace);
     },
     subscribe: async () => ({ onEvent: () => () => undefined, unsubscribe: async () => undefined }),
+    onOutage: (back: () => void) => {
+      port.linkBack = back;
+      return () => undefined;
+    },
   } as never;
   const voice = new NativeVoice(client);
   const stream = new FakeStream();
@@ -285,11 +300,62 @@ describe("NativeVoice lifecycle", () => {
   test("an unfinished local recording is recovered and sent", async () => {
     const { port, voice } = setup();
     voiceLocal.begin("phone-recovery-test", 1);
-    voiceLocal.piece("phone-recovery-test", 1, 0, new Int16Array(16_000).fill(1));
+    voiceLocal.piece("phone-recovery-test", 1, 0, encodeWav(new Int16Array(16_000).fill(1)));
     const recovered = await voiceLocal.recover();
     await voice.recover();
     expect(recovered).toContain("phone-recovery-test");
     expect(port.finishIds).toContain("phone-recovery-test");
     expect(port.recordings.has("phone-recovery-test")).toBe(true);
+  });
+
+  test("one the app was closed on is sent and ended at the next start", async () => {
+    phone.writesLater = true;
+    try {
+      const { voice, port, start } = setup();
+      port.away = true;
+      await start();
+      // Long enough for a piece to be cut.
+      speak(voice, 40);
+      const id = voice.getSnapshot().recordingId!;
+      await Bun.sleep(5);
+      // iOS ended the app here; the line is there at the next start.
+      const next = setup();
+      await next.voice.recover();
+      expect(next.voice.getSnapshot().recovered).toEqual([id]);
+      expect([...next.port.taken.keys()]).toEqual([`${id} 0`]);
+      expect(next.port.finishIds).toEqual([id]);
+      expect([...files.keys()].filter((key) => key.includes(id))).toEqual([]);
+    } finally {
+      phone.writesLater = false;
+    }
+  });
+
+  test("what the line kept back goes once it is there again", async () => {
+    const { voice, port, start } = setup();
+    port.away = true;
+    await start();
+    speak(voice);
+    const id = voice.getSnapshot().recordingId!;
+    await voice.cancel();
+    expect(port.finishIds).toEqual([]);
+    port.away = false;
+    port.linkBack();
+    await Bun.sleep(5);
+    expect(port.finishIds).toEqual([id]);
+  });
+
+  test("pieces an earlier version left on the phone still get to the server, the same sound", async () => {
+    const wav = encodeWav(new Int16Array(16_000).fill(9));
+    const old = (index: number) =>
+      JSON.stringify({ index, wav: Buffer.from(wav).toString("base64") });
+    const at = "documents/voice-recordings/phone-old";
+    files.set(`${at}.recording.json`, JSON.stringify({ id: "phone-old", startedAt: 1, kept: 1 }));
+    files.set(`${at}.piece.00000.json`, old(0));
+    files.set(`${at}.partial.json`, old(1));
+    const { voice, port } = setup();
+    await voice.recover();
+    expect([...port.taken.keys()]).toEqual(["phone-old 0", "phone-old 1"]);
+    for (const bytes of port.taken.values()) expect(bytes).toEqual(wav);
+    expect(port.finishIds).toEqual(["phone-old"]);
   });
 });

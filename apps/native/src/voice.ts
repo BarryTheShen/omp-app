@@ -16,7 +16,7 @@ import { loudness, loudnessDb } from "../../ui/src/voice/capture";
 import { PieceCutter } from "../../ui/src/voice/cutter";
 import { encodeWav, RATE, Resampler } from "../../ui/src/voice/wav";
 import { toBase64 } from "./utf8";
-import { voiceLocal } from "./voiceLocal";
+import { type KeptRecording, voiceLocal } from "./voiceLocal";
 
 export interface MicStream {
   start(): Promise<void>;
@@ -103,6 +103,9 @@ function levelSpread(
 /** Blocks quieter than this (dB) are not counted in the report. */
 const LEVEL_FLOOR = 70;
 
+const unsentIn = (recordings: readonly KeptRecording[]): number =>
+  recordings.reduce((sum, { pieces }) => sum + pieces.length, 0);
+
 /** One recording, with durable local pieces sent to the server as they are cut. */
 export class NativeVoice {
   readonly #client: AppClient;
@@ -128,6 +131,8 @@ export class NativeVoice {
   constructor(client: AppClient) {
     this.#client = client;
     void this.recover();
+    // What the line kept back goes once it is there again, not only at the next start.
+    client.onOutage(() => void this.#drain());
     follow<SpeechRecording>(client.subscribe(SpeechToTextPort, "recording"), (recording) => {
       if (recording.id === this.#snapshot.recordingId) this.#set({ recording });
     });
@@ -144,7 +149,7 @@ export class NativeVoice {
     this.#snapshot.phase === "recording" ? this.#snapshot.level : 0;
 
   async recover(): Promise<void> {
-    const recovered = voiceLocal.recover();
+    const recovered = await voiceLocal.recover();
     if (recovered.length) this.#set({ recovered });
     await this.#drain();
   }
@@ -167,7 +172,7 @@ export class NativeVoice {
       recordingId: this.#id,
       owner,
     });
-    voiceLocal.begin(this.#id, this.#startedAt);
+    void voiceLocal.begin(this.#id, this.#startedAt);
     await this.#openMic();
   }
   async resume(): Promise<void> {
@@ -205,16 +210,12 @@ export class NativeVoice {
   #sendPiece(samples: Int16Array): void {
     if (samples.length < MIN_PIECE) return;
     const index = this.#pieces++;
-    voiceLocal.piece(this.#id, this.#startedAt, index, samples);
+    const wav = encodeWav(samples);
+    void voiceLocal.piece(this.#id, this.#startedAt, index, wav);
     this.#set({ pieces: this.#pieces });
     this.#sending = this.#sending
-      .then(() => this.#uploadPiece(this.#id, this.#startedAt, index, encodeWav(samples)))
-      .catch(() => {
-        const unsent = voiceLocal
-          .pending()
-          .reduce((sum, recording) => sum + recording.pieces.filter(Boolean).length, 0);
-        this.#set({ unsent });
-      });
+      .then(() => this.#uploadPiece(this.#id, this.#startedAt, index, wav))
+      .catch(async () => this.#set({ unsent: unsentIn(await voiceLocal.pending()) }));
   }
   #stopMic(next: "paused" | "stopped"): void {
     if (this.#snapshot.phase !== "recording") return;
@@ -225,7 +226,6 @@ export class NativeVoice {
     this.#ticker = null;
     this.#partialTimer = null;
     this.#sendPiece(this.#cutter.flush());
-    voiceLocal.partial(this.#id, this.#startedAt, this.#pieces, new Int16Array());
     void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
       () => undefined,
     );
@@ -267,7 +267,7 @@ export class NativeVoice {
         250,
       );
       this.#partialTimer = setInterval(
-        () => voiceLocal.partial(this.#id, this.#startedAt, this.#pieces, this.#cutter.peek()),
+        () => void voiceLocal.partial(this.#id, this.#pieces, encodeWav(this.#cutter.peek())),
         5_000,
       );
     } catch (failure) {
@@ -308,7 +308,7 @@ export class NativeVoice {
   }
   async deleteRecording(id: string): Promise<void> {
     await this.#client.port(SpeechToTextPort).discard({ recordingId: id });
-    voiceLocal.remove(id);
+    await voiceLocal.remove(id);
   }
   dismissRecovered(): void {
     this.#set({ recovered: [] });
@@ -328,7 +328,7 @@ export class NativeVoice {
     this.#ticker = null;
     this.#partialTimer = null;
     this.#sendPiece(this.#cutter.flush());
-    voiceLocal.end(this.#id, this.#startedAt, this.#pieces);
+    void voiceLocal.end(this.#id, this.#startedAt, this.#pieces);
     void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
       () => undefined,
     );
@@ -372,32 +372,24 @@ export class NativeVoice {
       if (result.complete) break;
       offset = result.received > offset ? result.received : offset + chunk.length;
     }
-    voiceLocal.removePiece(id, index);
+    await voiceLocal.removePiece(id, index);
   }
   async #drain(): Promise<void> {
     this.#draining = this.#draining
       .then(async () => {
-        const pending = voiceLocal.pending();
-        const unsent = pending.reduce(
-          (sum, recording) => sum + recording.pieces.filter(Boolean).length,
-          0,
-        );
-        if (this.#snapshot.recordingId !== null) this.#set({ unsent });
+        const pending = await voiceLocal.pending();
+        if (this.#snapshot.recordingId !== null) this.#set({ unsent: unsentIn(pending) });
         for (const recording of pending) {
           for (const piece of recording.pieces) {
-            if (piece === undefined) continue;
-            await this.#uploadPiece(
-              recording.id,
-              recording.startedAt,
-              piece.index,
-              voiceLocal.pieceBytes(piece),
-            );
+            const wav = await voiceLocal.pieceBytes(piece);
+            if (wav !== null)
+              await this.#uploadPiece(recording.id, recording.startedAt, piece.index, wav);
           }
           if (recording.pieceCount !== undefined) {
             await this.#client
               .port(SpeechToTextPort)
               .finish({ recordingId: recording.id, pieceCount: recording.pieceCount });
-            voiceLocal.remove(recording.id);
+            await voiceLocal.remove(recording.id);
           }
         }
         if (this.#snapshot.recordingId !== null) this.#set({ unsent: 0 });
