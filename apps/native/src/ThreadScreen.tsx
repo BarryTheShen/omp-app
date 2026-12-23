@@ -15,7 +15,7 @@ import {
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import { useNavigation } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -79,7 +79,7 @@ export function ThreadScreen({
   // Opened while on its way to the server, it goes on under the id it got there, its reply box with it (`renameKept`).
   const id = useRealThreadId(client, opened);
   const replyBox = `reply:${id}` as const;
-  const { summary: readSummary, entries, reread, problem } = useThread(client, id);
+  const { summary: readSummary, entries, reread, problem } = useThread(client, id, useIsFocused());
   useDrawn("thread");
   // Every thread has its opening entry: with none, its first read is on its way.
   useWaitProbe(
