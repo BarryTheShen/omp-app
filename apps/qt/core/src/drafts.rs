@@ -1,17 +1,24 @@
-//! A chat's unsent text, kept as the web box keeps it (`apps/ui/src/chat/drafts.ts`), so typed text is never lost:
-//! every change goes to this computer's own copy at once (`LocalDrafts`, a small file per chat), and to the server's
-//! draft store (`A1.draftStore`) a moment later, where another device finds it. This computer's copy wins when both
-//! exist; an empty box is kept as an empty text, so text sent or deleted here does not come back from the server's copy.
-//! While the chat is open its draft follows the server's copy too: a text another window or device saved, sent or
-//! cleared reaches the box while nothing of its own waits to be written.
+//! Unsent text, kept as the web's boxes keep it (`apps/ui/src/chat/drafts.ts`), so typed text is never lost: a chat's
+//! box, and each of Workbench's (a reply, the box under the threads, the New thread form, a card's answers). Every change
+//! goes to this computer's own copy at once (`LocalDrafts`, a small file per box), and to the server's draft store
+//! (`A1.draftStore`) a moment later, where another device finds it.
+//!
+//! This computer's copy wins only while the server's lacks it (typed here and not written there yet, `unsent`) or cannot
+//! be read; otherwise the server's copy is the newer one, so a text sent or cleared on another device does not come back
+//! here. The box shows this computer's copy as soon as it is read, before the server answers: over a slow link that
+//! answer takes seconds. While the box shows, its draft follows the server's copy too: a text another window or device
+//! saved, sent or cleared reaches it while nothing of its own waits to be written.
 //!
 //! A new chat has no id until omp opens it, so its text is kept under `new-chat` and, once the chat has an id, under that
-//! id too (`keep_for`).
+//! id too (`keep_for`); once the box is empty (the text was sent) the first copy goes, so what is typed in this chat from
+//! then on is not found by the next new chat.
 //!
 //! `DraftState` holds the rules and decides; the window's task does the reading and writing it asks for.
 
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 pub const PORT: &str = "A1.draftStore";
@@ -37,21 +44,72 @@ pub const MAX_SERVER_TEXT: usize = 500_000;
 /// Where a new chat's text is kept on this computer until the chat has an id.
 pub const NEW_CHAT_KEY: &str = "new-chat";
 
-/// A chat's scope in the draft store.
-pub fn thread_scope(thread_id: &str) -> Value {
-    json!({ "kind": "thread", "threadId": thread_id })
+/// Whose text it is: a chat's box, or one of Workbench's (`WorkDraftKey`: `compose:<chat>`, `new:<chat>`,
+/// `reply:<thread>`, `answers:<thread>:<ask>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Home {
+    Chat(String),
+    Work(String),
 }
 
-/// The stream the server tells a chat's draft changes on (`streamKey(port, "changed", scopeKey(scope))`).
-pub fn changed_stream(thread_id: &str) -> String {
-    format!("{PORT}/changed/thread:{thread_id}")
+impl Home {
+    /// Its scope in the server's draft store.
+    pub fn scope(&self) -> Value {
+        match self {
+            Home::Chat(id) => json!({ "kind": "thread", "threadId": id }),
+            Home::Work(key) => json!({ "kind": "work", "key": key }),
+        }
+    }
+
+    /// The stream the server tells its changes on (`streamKey(port, "changed", scopeKey(scope))`).
+    pub fn changed_stream(&self) -> String {
+        match self {
+            Home::Chat(id) => format!("{PORT}/changed/thread:{id}"),
+            Home::Work(key) => format!("{PORT}/changed/work:{key}"),
+        }
+    }
+
+    /// Where this computer keeps it: a chat's under its id, a Workbench box's under `work:<key>`.
+    pub fn local_key(&self) -> String {
+        match self {
+            Home::Chat(id) => id.clone(),
+            Home::Work(key) => format!("work:{key}"),
+        }
+    }
+}
+
+/// This computer's copy of a draft: its text, and whether the server's copy may lack it (typed here, not written there).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub text: String,
+    pub unsent: bool,
+}
+
+/// How a copy stands in its file (the web's `encodeKept`). One kept before 2026-12-23 is the bare text and counts as
+/// written.
+const KEPT_VERSION: u64 = 2;
+
+fn encode(kept: &Kept) -> String {
+    json!({ "v": KEPT_VERSION, "text": kept.text, "unsent": kept.unsent }).to_string()
+}
+
+fn decode(raw: String) -> Kept {
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(value) if value["v"] == KEPT_VERSION && value["text"].is_string() => {
+            Kept { text: value["text"].as_str().unwrap_or_default().to_owned(), unsent: value["unsent"] == true }
+        }
+        _ => Kept { text: raw, unsent: false },
+    }
 }
 
 /// This computer's copy of each draft: a file per key, in a folder per server (a new chat's key is the same on every
-/// server).
+/// server). What this run of the app kept last stands in memory over the files, so a box left and opened again at once
+/// never reads a file its last text has not reached.
 pub struct LocalDrafts {
     dir: PathBuf,
 }
+
+static LATEST: LazyLock<Mutex<HashMap<PathBuf, Option<Kept>>>> = LazyLock::new(Mutex::default);
 
 /// A key or a server's address as a file name: letters, digits, `.`, `-` and `_` as they are, anything else `_`.
 fn file_name(text: &str) -> String {
@@ -73,24 +131,53 @@ impl LocalDrafts {
         LocalDrafts { dir }
     }
 
-    pub fn get(&self, key: &str) -> Option<String> {
-        std::fs::read_to_string(self.dir.join(file_name(key))).ok()
+    fn path(&self, key: &str) -> PathBuf {
+        self.dir.join(file_name(key))
     }
 
-    /// Keeps `text` under `key`; a failure leaves the copy as it was (the server's copy still gets the text).
-    pub fn set(&self, key: &str, text: &str) {
-        let path = self.dir.join(file_name(key));
+    pub fn get(&self, key: &str) -> Option<Kept> {
+        let path = self.path(key);
+        if let Some(latest) = LATEST.lock().unwrap().get(&path) {
+            return latest.clone();
+        }
+        std::fs::read_to_string(path).ok().map(decode)
+    }
+
+    /// `kept` is the copy under `key` from now on, before its file is written (`set`): for the window's own thread, which
+    /// waits for no disk.
+    pub fn note(&self, key: &str, kept: Kept) {
+        LATEST.lock().unwrap().insert(self.path(key), Some(kept));
+    }
+
+    /// Keeps `kept` under `key`; a failure leaves the file as it was (the server's copy still gets the text).
+    pub fn set(&self, key: &str, kept: Kept) {
+        let path = self.path(key);
         let partial = path.with_extension("partial");
+        let text = encode(&kept);
+        self.note(key, kept);
         let _ = std::fs::create_dir_all(&self.dir)
             .and_then(|()| std::fs::write(&partial, text))
             .and_then(|()| std::fs::rename(&partial, &path));
+    }
+
+    /// The server's copy has `text` now: a copy here that still holds it is marked written.
+    pub fn written(&self, key: &str, text: &str) {
+        if self.get(key).is_some_and(|kept| kept.unsent && kept.text == text) {
+            self.set(key, Kept { text: text.to_owned(), unsent: false });
+        }
+    }
+
+    pub fn remove(&self, key: &str) {
+        let path = self.path(key);
+        let _ = std::fs::remove_file(&path);
+        LATEST.lock().unwrap().insert(path, None);
     }
 }
 
 /// A write of the server's copy that is due: save `text`, or clear the copy when `text` is empty.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Write {
-    pub thread_id: String,
+    pub home: Home,
     pub text: String,
     pub expected: Option<String>,
     /// Whether `expected` is what the server's copy has (read or written); not when it could not be read.
@@ -114,7 +201,7 @@ impl Write {
     }
 
     pub fn args(&self) -> Value {
-        let scope = thread_scope(&self.thread_id);
+        let scope = self.home.scope();
         if self.text.is_empty() {
             json!({ "scope": scope, "expectedRevision": self.expected })
         } else {
@@ -127,14 +214,23 @@ impl Write {
     }
 }
 
-/// One chat's draft: where it is kept, the server's revision, and what waits to be written.
+/// What `loaded` found.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Loaded {
+    /// The text the box gets.
+    pub text: String,
+    /// It is the server's, newer than this computer's copy: it is kept here in that one's place.
+    pub keep: bool,
+}
+
+/// One draft: where it is kept, the server's revision, and what waits to be written.
 #[derive(Debug)]
 pub struct DraftState {
     /// Where this computer keeps the text: `new-chat` for a new chat, and each id the chat has had.
     keys: Vec<String>,
-    /// The chat the server's copy belongs to; none for a new chat without an id yet.
-    thread_id: Option<String>,
-    /// Whether `load` reads the server's copy (a saved chat's own).
+    /// Whose copy on the server it is; none for a new chat without an id yet.
+    home: Option<Home>,
+    /// Whether `load` reads the server's copy (a new chat has none).
     load_from_server: bool,
     revision: Option<String>,
     /// Whether `revision` is the server's (read or written); not while its copy could not be read.
@@ -150,11 +246,11 @@ pub struct DraftState {
 }
 
 impl DraftState {
-    /// The draft of a saved chat.
-    pub fn for_thread(thread_id: &str) -> Self {
+    /// The draft of a saved chat, or of one of Workbench's boxes.
+    pub fn new(home: Home) -> Self {
         DraftState {
-            keys: vec![thread_id.to_owned()],
-            thread_id: Some(thread_id.to_owned()),
+            keys: vec![home.local_key()],
+            home: Some(home),
             load_from_server: true,
             revision: None,
             known: false,
@@ -167,7 +263,12 @@ impl DraftState {
 
     /// The draft of a new chat, kept on this computer until the chat has an id.
     pub fn for_new_chat() -> Self {
-        DraftState { keys: vec![NEW_CHAT_KEY.to_owned()], thread_id: None, load_from_server: false, ..Self::for_thread("") }
+        DraftState {
+            keys: vec![NEW_CHAT_KEY.to_owned()],
+            home: None,
+            load_from_server: false,
+            ..Self::new(Home::Chat(String::new()))
+        }
     }
 
     /// Where `loaded` reads this computer's copy from.
@@ -175,14 +276,14 @@ impl DraftState {
         &self.keys[0]
     }
 
-    /// The chat whose server copy `loaded` reads; none for a new chat.
-    pub fn load_thread(&self) -> Option<&str> {
-        if self.load_from_server { self.thread_id.as_deref() } else { None }
+    /// Whose server copy `loaded` reads; none for a new chat.
+    pub fn load_home(&self) -> Option<&Home> {
+        if self.load_from_server { self.home.as_ref() } else { None }
     }
 
-    /// The chat whose server copy is written and followed now.
-    pub fn thread_id(&self) -> Option<&str> {
-        self.thread_id.as_deref()
+    /// Whose server copy is written and followed now.
+    pub fn home(&self) -> Option<&Home> {
+        self.home.as_ref()
     }
 
     /// Every key this computer keeps the text under.
@@ -190,17 +291,28 @@ impl DraftState {
         &self.keys
     }
 
-    /// The text the box gets: this computer's copy, else the server's (its `get` answer), else none. Something typed
-    /// before the answer stays the draft's text.
-    pub fn loaded(&mut self, mine: Option<String>, theirs: Option<&Value>) -> String {
+    /// The text the box gets, from this computer's copy and the server's (its `get` answer; none when it could not be
+    /// read). Something typed before the answer stays the draft's text. A text of this computer's that the server's copy
+    /// lacks waits to go there.
+    pub fn loaded(&mut self, mine: Option<Kept>, theirs: Option<&Value>) -> Loaded {
         let draft = theirs.map(|answer| &answer["draft"]);
         if self.load_from_server {
             self.revision = draft.and_then(|draft| draft["revision"].as_str()).map(str::to_owned);
             self.known = theirs.is_some();
         }
-        let kept = mine.or_else(|| draft.and_then(|draft| draft["text"].as_str()).map(str::to_owned)).unwrap_or_default();
-        self.text.get_or_insert_with(|| kept.clone());
-        kept
+        let there = draft.and_then(|draft| draft["text"].as_str()).unwrap_or_default();
+        let unsent = mine.as_ref().is_some_and(|mine| mine.unsent);
+        let from_here = unsent || (mine.is_some() && theirs.is_none());
+        let keep = !from_here && mine.as_ref().is_some_and(|mine| mine.text != there);
+        let text = if from_here { mine.map(|mine| mine.text).unwrap_or_default() } else { there.to_owned() };
+        // The server's copy could not be read: a text it may lack goes there all the same, once it can be reached.
+        let lacks = from_here && if theirs.is_some() { text != there } else { self.home.is_some() && unsent };
+        if lacks && self.pending.is_none() {
+            self.pending = Some(text.clone());
+            self.waiting = true;
+        }
+        self.text.get_or_insert_with(|| text.clone());
+        Loaded { text, keep }
     }
 
     /// The box holds `text` now: it is kept under every key at once, and written to the server once typing pauses.
@@ -211,19 +323,31 @@ impl DraftState {
     }
 
     /// The chat has this id now (omp opened it): from here the text is kept under it too and written there. Answers
-    /// the text to keep under it now; none when the chat had this id already or nothing was typed.
-    pub fn keep_for(&mut self, thread_id: &str) -> Option<String> {
+    /// what to keep under it now; none when the chat had this id already or nothing was typed.
+    pub fn keep_for(&mut self, thread_id: &str) -> Option<Kept> {
         if self.keys.iter().any(|key| key == thread_id) {
             return None;
         }
         self.keys.push(thread_id.to_owned());
-        self.thread_id = Some(thread_id.to_owned());
+        self.home = Some(Home::Chat(thread_id.to_owned()));
         self.revision = None;
         self.known = true;
         let text = self.text.clone()?;
         self.pending = Some(text.clone());
         self.waiting = true;
-        Some(text)
+        // An empty box is nothing the server's copy could lack.
+        let unsent = !text.is_empty();
+        Some(Kept { text, unsent })
+    }
+
+    /// The new chat has an id and its box is empty (its text was sent): the copy under `new-chat` goes, and what is typed
+    /// from here is no longer kept there, where the next new chat would find it. Answers the key to forget.
+    pub fn leave_new_chat(&mut self) -> Option<&'static str> {
+        let leaves = self.keys.len() > 1 && self.keys[0] == NEW_CHAT_KEY && self.text.as_deref() == Some("");
+        if leaves {
+            self.keys.remove(0);
+        }
+        leaves.then_some(NEW_CHAT_KEY)
     }
 
     /// Whether a write waits for typing to pause.
@@ -231,13 +355,13 @@ impl DraftState {
         self.waiting
     }
 
-    /// The write due now (typing paused, or the chat is left); none when nothing waits or the chat has no id yet.
+    /// The write due now (typing paused, or the box is left); none when nothing waits or the chat has no id yet.
     pub fn take_write(&mut self) -> Option<Write> {
         self.waiting = false;
-        let thread_id = self.thread_id.clone()?;
+        let home = self.home.clone()?;
         let text = self.pending.take()?;
         self.writing = true;
-        Some(Write { thread_id, text, expected: self.revision.clone(), known: self.known })
+        Some(Write { home, text, expected: self.revision.clone(), known: self.known })
     }
 
     /// The server took the write; its answer names the revision now.
@@ -271,15 +395,14 @@ impl DraftState {
     }
 
     /// The server's copy as another writer left it (a `changed` event's payload): the text held before and the new one
-    /// when the box should take it; none for this draft's own write, a text it holds already, another chat's copy, or
+    /// when the box should take it; none for this draft's own write, a text it holds already, another box's copy, or
     /// while something typed here waits to be written (typing here wins, as its write will).
     pub fn theirs(&mut self, changed: &Value) -> Option<(String, String)> {
-        let thread_id = self.thread_id.as_deref()?;
-        if changed["scope"]["kind"] != "thread" || changed["scope"]["threadId"] != thread_id {
+        if self.home.as_ref().is_none_or(|home| changed["scope"] != home.scope()) {
             return None;
         }
         let revision = changed["draft"]["revision"].as_str().map(str::to_owned);
-        if revision == self.revision {
+        if revision == self.revision && self.known {
             return None;
         }
         if self.pending.is_some() || self.writing || self.waiting {
@@ -288,6 +411,7 @@ impl DraftState {
         let before = self.text.clone().unwrap_or_default();
         let next = changed["draft"]["text"].as_str().unwrap_or_default().to_owned();
         self.revision = revision;
+        self.known = true;
         self.text = Some(next.clone());
         (next != before).then_some((before, next))
     }
@@ -299,15 +423,28 @@ mod tests {
 
     const THREAD: &str = "01a00000-0000-7000-8000-000000000001";
 
+    fn scope() -> Value {
+        Home::Chat(THREAD.into()).scope()
+    }
+    fn chat() -> DraftState {
+        DraftState::new(Home::Chat(THREAD.into()))
+    }
+    fn unsent(text: &str) -> Option<Kept> {
+        Some(Kept { text: text.into(), unsent: true })
+    }
+    fn written(text: &str) -> Option<Kept> {
+        Some(Kept { text: text.into(), unsent: false })
+    }
+
     fn copy(text: &str, revision: &str) -> Value {
-        json!({ "draft": { "scope": thread_scope(THREAD), "text": text, "attachments": [], "failedSends": [],
+        json!({ "draft": { "scope": scope(), "text": text, "attachments": [], "failedSends": [],
             "revision": revision, "updatedAt": "2026-11-18T00:00:00.000Z" } })
     }
 
     fn changed(text: Option<&str>, revision: &str) -> Value {
         match text {
-            Some(text) => json!({ "scope": thread_scope(THREAD), "draft": copy(text, revision)["draft"] }),
-            None => json!({ "scope": thread_scope(THREAD), "draft": null }),
+            Some(text) => json!({ "scope": scope(), "draft": copy(text, revision)["draft"] }),
+            None => json!({ "scope": scope(), "draft": null }),
         }
     }
 
@@ -320,15 +457,15 @@ mod tests {
 
     #[test]
     fn a_text_another_window_saved_or_cleared_reaches_this_window_with_the_text_it_held_before() {
-        let mut draft = DraftState::for_thread(THREAD);
-        assert_eq!(draft.loaded(None, Some(&copy("alpha", "r1"))), "alpha");
+        let mut draft = chat();
+        assert_eq!(draft.loaded(None, Some(&copy("alpha", "r1"))).text, "alpha");
         assert_eq!(draft.theirs(&changed(None, "")), Some(("alpha".into(), String::new())));
         assert_eq!(draft.theirs(&changed(Some("a plan"), "r2")), Some((String::new(), "a plan".into())));
     }
 
     #[test]
     fn typing_here_wins_and_its_own_write_is_not_news() {
-        let mut draft = DraftState::for_thread(THREAD);
+        let mut draft = chat();
         draft.loaded(None, Some(&json!({ "draft": null })));
         draft.change("mine");
         assert_eq!(draft.theirs(&changed(Some("theirs"), "r2")), None);
@@ -339,19 +476,52 @@ mod tests {
     }
 
     #[test]
-    fn this_computers_copy_wins_and_an_emptied_box_stays_empty() {
-        let mut draft = DraftState::for_thread(THREAD);
-        assert_eq!(draft.loaded(Some(String::new()), Some(&copy("old", "r1"))), "");
-        assert_eq!(draft.loaded(None, Some(&copy("old", "r1"))), "old");
+    fn this_computers_copy_wins_only_while_the_servers_lacks_it() {
+        // Typed on another device and sent there: the text this computer kept from before does not come back.
+        let mut draft = chat();
+        let found = draft.loaded(written("half a thought"), Some(&json!({ "draft": null })));
+        assert_eq!(found, Loaded { text: String::new(), keep: true });
+        assert!(!draft.is_waiting());
+        // Typed on another device since: that is the newer text.
+        assert_eq!(chat().loaded(written("old"), Some(&copy("newer", "r2"))), Loaded { text: "newer".into(), keep: true });
+        assert_eq!(chat().loaded(written("same"), Some(&copy("same", "r2"))), Loaded { text: "same".into(), keep: false });
+        assert_eq!(chat().loaded(None, Some(&copy("theirs", "r1"))), Loaded { text: "theirs".into(), keep: false });
+        // Typed (or sent, which empties it) here while the server was out of reach: it wins and goes there now.
+        for text in ["typed on a plane", ""] {
+            let mut draft = chat();
+            assert_eq!(draft.loaded(unsent(text), Some(&copy("old", "r1"))), Loaded { text: text.into(), keep: false });
+            let write = draft.take_write().expect("it goes to the server");
+            assert_eq!((write.text.as_str(), write.expected.as_deref()), (text, Some("r1")));
+        }
+        // The server cannot be read: what this computer has, and nothing is written over what it may hold.
+        let mut draft = chat();
+        assert_eq!(draft.loaded(written("kept here"), None), Loaded { text: "kept here".into(), keep: false });
+        assert!(!draft.is_waiting());
+        // Read once the link is back, its newer text reaches the box.
+        assert_eq!(draft.theirs(&changed(Some("newer"), "r3")), Some(("kept here".into(), "newer".into())));
+        // Typed here and never written: what the server is found to hold, once it can be read, does not take its place.
+        let mut draft = chat();
+        assert_eq!(draft.loaded(unsent("on a plane"), None).text, "on a plane");
+        assert_eq!(draft.theirs(&changed(Some("older"), "r3")), None);
+        assert_eq!(draft.take_write().expect("it goes there").text, "on a plane");
+        // What was typed while the server's copy was on its way stays.
+        let mut draft = chat();
+        draft.change("quick");
+        draft.loaded(None, Some(&copy("slow", "r1")));
+        assert_eq!(draft.take_write().expect("a write").text, "quick");
+    }
+
+    #[test]
+    fn an_emptied_box_stays_empty() {
         // Sent here: the empty box clears the server's copy, at its revision.
-        let mut draft = DraftState::for_thread(THREAD);
+        let mut draft = chat();
         draft.loaded(None, Some(&copy("hello", "r1")));
         draft.change("");
         let write = draft.take_write().expect("a clear");
         assert_eq!((write.method(), write.expected.as_deref()), ("clear", Some("r1")));
-        assert_eq!(write.args(), json!({ "scope": thread_scope(THREAD), "expectedRevision": "r1" }));
+        assert_eq!(write.args(), json!({ "scope": scope(), "expectedRevision": "r1" }));
         // An empty box with no copy on the server writes nothing.
-        let mut fresh = DraftState::for_thread(THREAD);
+        let mut fresh = chat();
         fresh.loaded(None, Some(&json!({ "draft": null })));
         fresh.change("");
         assert!(!fresh.take_write().expect("due").is_needed());
@@ -359,7 +529,7 @@ mod tests {
 
     #[test]
     fn a_clear_the_link_dropped_goes_again_and_a_copy_that_could_not_be_read_is_not_taken_as_none() {
-        let mut draft = DraftState::for_thread(THREAD);
+        let mut draft = chat();
         draft.loaded(None, Some(&copy("sent on a bad link", "r1")));
         draft.change("");
         let clear = draft.take_write().expect("a clear");
@@ -371,12 +541,12 @@ mod tests {
         // The server's copy, told again once the link is back, is not news: the box stays empty.
         assert_eq!(draft.theirs(&changed(Some("sent on a bad link"), "r1")), None);
         // Opened while the server's copy could not be read: emptied, the box still clears it.
-        let mut unread = DraftState::for_thread(THREAD);
-        unread.loaded(Some("typed".into()), None);
+        let mut unread = chat();
+        unread.loaded(written("typed"), None);
         unread.change("");
         assert!(unread.take_write().expect("due").is_needed());
         // Typed since a write failed: the newer text goes, not the failed one.
-        let mut typed = DraftState::for_thread(THREAD);
+        let mut typed = chat();
         typed.loaded(None, Some(&copy("a", "r1")));
         typed.change("ab");
         let first = typed.take_write().expect("a write");
@@ -389,7 +559,7 @@ mod tests {
 
     #[test]
     fn a_text_longer_than_the_server_keeps_is_not_sent_and_not_tried_again() {
-        let mut draft = DraftState::for_thread(THREAD);
+        let mut draft = chat();
         draft.loaded(None, Some(&copy("short", "r1")));
         draft.change(&"x".repeat(MAX_SERVER_TEXT + 1));
         let long = draft.take_write().expect("a write");
@@ -407,22 +577,28 @@ mod tests {
     #[test]
     fn a_new_chat_keeps_its_text_here_then_under_its_id_once_it_has_one() {
         let mut draft = DraftState::for_new_chat();
-        assert_eq!((draft.load_key(), draft.load_thread()), (NEW_CHAT_KEY, None));
-        draft.loaded(Some("half a thought".into()), None);
+        assert_eq!((draft.load_key(), draft.load_home()), (NEW_CHAT_KEY, None));
+        assert_eq!(draft.loaded(unsent("half a thought"), None).text, "half a thought");
         draft.change("half a thought, more");
         assert_eq!(draft.take_write(), None, "no server copy before the chat has an id");
-        assert_eq!(draft.keep_for(THREAD).as_deref(), Some("half a thought, more"));
+        assert_eq!(draft.keep_for(THREAD), unsent("half a thought, more"));
         assert_eq!(draft.keys(), [NEW_CHAT_KEY.to_owned(), THREAD.to_owned()]);
         let write = draft.take_write().expect("written under its id");
-        assert_eq!((write.thread_id.as_str(), write.text.as_str()), (THREAD, "half a thought, more"));
+        assert_eq!((&write.home, write.text.as_str()), (&Home::Chat(THREAD.into()), "half a thought, more"));
         assert_eq!(draft.keep_for(THREAD), None, "the same id again changes nothing");
+        // Sent: the box is empty, and what is typed here from now on is this chat's alone.
+        assert_eq!(draft.leave_new_chat(), None, "text still in the box is kept under both");
+        draft.change("");
+        assert_eq!(draft.leave_new_chat(), Some(NEW_CHAT_KEY));
+        assert_eq!(draft.keys(), [THREAD.to_owned()]);
+        assert_eq!(draft.leave_new_chat(), None);
     }
 
     #[test]
     fn another_chats_copy_and_a_turned_down_write() {
-        let mut draft = DraftState::for_thread(THREAD);
+        let mut draft = chat();
         draft.loaded(None, Some(&copy("a", "r1")));
-        let other = json!({ "scope": thread_scope("01a00000-0000-7000-8000-000000000002"), "draft": copy("b", "r9")["draft"] });
+        let other = json!({ "scope": Home::Chat("01a00000-0000-7000-8000-000000000002".into()).scope(), "draft": copy("b", "r9")["draft"] });
         assert_eq!(draft.theirs(&other), None);
         draft.change("ab");
         let first = draft.take_write().expect("a write");
@@ -433,14 +609,52 @@ mod tests {
     }
 
     #[test]
-    fn this_computers_copy_is_a_file_per_chat_in_a_folder_per_server() {
+    fn a_workbench_box_is_kept_and_followed_under_its_own_key() {
+        let reply = Home::Work("reply:mxabc12".into());
+        assert_eq!(reply.scope(), json!({ "kind": "work", "key": "reply:mxabc12" }));
+        assert_eq!(reply.changed_stream(), "A1.draftStore/changed/work:reply:mxabc12");
+        assert_eq!(reply.local_key(), "work:reply:mxabc12");
+        assert_eq!(Home::Chat(THREAD.into()).changed_stream(), format!("A1.draftStore/changed/thread:{THREAD}"));
+        let mut draft = DraftState::new(reply.clone());
+        draft.loaded(None, Some(&json!({ "draft": null })));
+        draft.change("yes, do that");
+        let write = write_all(&mut draft, "r1").expect("a write");
+        assert_eq!(write.args()["scope"], reply.scope());
+        // Finished and sent on the phone: this box empties too.
+        assert_eq!(draft.theirs(&json!({ "scope": reply.scope(), "draft": null })), Some(("yes, do that".into(), String::new())));
+        assert_eq!(draft.theirs(&changed(Some("a chat's"), "r9")), None);
+    }
+
+    #[test]
+    fn this_computers_copy_is_a_file_per_box_in_a_folder_per_server() {
         let dir = std::env::temp_dir().join(format!("omp-desktop-drafts-{}", std::process::id()));
-        let local = LocalDrafts::in_dir(dir.join(file_name("https://server.example:4451")));
+        let folder = dir.join(file_name("https://server.example:4451"));
+        let local = LocalDrafts::in_dir(folder.clone());
         assert_eq!(local.get(THREAD), None);
-        local.set(THREAD, "kept\nacross a quit");
-        local.set(NEW_CHAT_KEY, "");
-        assert_eq!(local.get(THREAD).as_deref(), Some("kept\nacross a quit"));
-        assert_eq!(local.get(NEW_CHAT_KEY).as_deref(), Some(""));
+        local.set(THREAD, Kept { text: "kept\nacross a quit".into(), unsent: true });
+        local.set(NEW_CHAT_KEY, Kept { text: String::new(), unsent: false });
+        local.set("work:reply:mx1", Kept { text: "half".into(), unsent: true });
+        // As the next run of the app reads them: from the files alone.
+        let fresh = |key: &str| {
+            LATEST.lock().unwrap().remove(&local.path(key));
+            local.get(key)
+        };
+        assert_eq!(fresh(THREAD), unsent("kept\nacross a quit"));
+        assert_eq!(fresh(NEW_CHAT_KEY), written(""));
+        assert_eq!(fresh("work:reply:mx1"), unsent("half"));
+        // Written to the server: marked so, unless it was typed on since.
+        local.written(THREAD, "an older text");
+        assert_eq!(fresh(THREAD), unsent("kept\nacross a quit"));
+        local.written(THREAD, "kept\nacross a quit");
+        assert_eq!(fresh(THREAD), written("kept\nacross a quit"));
+        // A copy from before the mark is the bare text.
+        std::fs::write(folder.join("old"), "{ \"not\": \"ours\" }").unwrap();
+        assert_eq!(local.get("old"), written("{ \"not\": \"ours\" }"));
+        // What was typed a moment ago is there before its file is.
+        local.note(THREAD, Kept { text: "typed on".into(), unsent: true });
+        assert_eq!(local.get(THREAD), unsent("typed on"));
+        local.remove(THREAD);
+        assert_eq!((local.get(THREAD), fresh(THREAD)), (None, None));
         assert_eq!(file_name("https://server.example:4451"), "https___server.example_4451");
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -139,7 +139,7 @@ ColumnLayout {
                     color: Theme.t1
                     placeholderTextColor: Theme.t3
                     selectionColor: Theme.accentFill
-                    font.pixelSize: Theme.px(13)
+                    font.pixelSize: Theme.px(14)
                     background: null
                     topPadding: 4
                     bottomPadding: 4
@@ -188,7 +188,7 @@ ColumnLayout {
                     Layout.leftMargin: 4
                     text: threadBox.hint
                     color: Theme.t3
-                    font.pixelSize: Theme.px(11)
+                    font.pixelSize: Theme.px(12)
                     elide: Text.ElideRight
                 }
                 FootButton {
@@ -210,7 +210,7 @@ ColumnLayout {
                         }
                     }
                 }
-                RoundSend {
+                BoxSend {
                     enabled: area.text.trim() !== "" || pictures.pictures.length > 0
                     tip: threadBox.sendLabel + " (Enter)"
                     onClicked: threadBox.send()
@@ -224,7 +224,7 @@ ColumnLayout {
         visible: text !== ""
         text: threadBox.problem !== "" ? threadBox.problem : pictures.problem
         color: Theme.bad
-        font.pixelSize: Theme.px(11)
+        font.pixelSize: Theme.px(12)
         wrapMode: Text.Wrap
     }
 
@@ -236,6 +236,7 @@ ColumnLayout {
         implicitHeight: 28
         Accessible.name: tip
         ToolTip.visible: hovered
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: tip
         contentItem: Item {
             Icon { anchors.centerIn: parent; shape: foot.shape; size: 16; color: foot.hovered ? Theme.t1 : Theme.t3 }

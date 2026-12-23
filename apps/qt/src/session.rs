@@ -826,14 +826,27 @@ pub mod qobject {
         #[cxx_name = "noteActivity"]
         fn note_activity(self: &Session, kind: &QString);
 
-        /// What was written in Workbench's boxes and not sent, before the app was closed too (JSON, by box); and one box's
-        /// text as it is now (JSON, empty once it is sent or cleared).
+        /// One of Workbench's boxes shows (its key: `reply:<thread>` and the like), as a chat's box does: it gets its kept
+        /// text (`boxLoaded`), follows the server's copy (`boxFollowed`) until `leaveBox`, and says what it holds.
         #[qinvokable]
-        #[cxx_name = "keptBoxes"]
-        fn kept_boxes(self: &Session) -> QString;
+        #[cxx_name = "followBox"]
+        fn follow_box(self: Pin<&mut Session>, key: &QString);
         #[qinvokable]
-        #[cxx_name = "keepBox"]
-        fn keep_box(self: &Session, name: &QString, held: &QString);
+        #[cxx_name = "leaveBox"]
+        fn leave_box(self: &Session, key: &QString);
+        #[qinvokable]
+        #[cxx_name = "boxChanged"]
+        fn box_changed(self: Pin<&mut Session>, key: &QString, text: &QString);
+        /// The text kept here for a box that does not show.
+        #[qinvokable]
+        #[cxx_name = "keptBox"]
+        fn kept_box(self: &Session, key: &QString) -> QString;
+        #[qsignal]
+        #[cxx_name = "boxLoaded"]
+        fn box_loaded(self: Pin<&mut Session>, key: QString, text: QString);
+        #[qsignal]
+        #[cxx_name = "boxFollowed"]
+        fn box_followed(self: Pin<&mut Session>, key: QString, before: QString, next: QString);
 
         /// Something the person saw waiting, and for how long (`WaitProbe.qml`): the app's log, and the server's
         /// (`tell_waits`).
@@ -1324,6 +1337,11 @@ pub mod qobject {
         #[qinvokable]
         fn notify(self: Pin<&mut Session>, summary: &QString, body: &QString);
 
+        /// The side panel shown in a workspace (its name on the rail), or "" once it is put away.
+        #[qinvokable]
+        #[cxx_name = "keepPanel"]
+        fn keep_panel(self: Pin<&mut Session>, id: &QString, panel: &QString);
+
         // Panes (#14): the window's layout, kept on this computer; each op publishes `panes`.
         /// Reads the kept layout (a blank pane when none).
         #[qinvokable]
@@ -1770,6 +1788,8 @@ enum Command {
 #[derive(Default)]
 struct Shared {
     connection: Mutex<Option<Arc<Connection>>>,
+    /// Told at each new link.
+    linked: tokio::sync::watch::Sender<u64>,
     /// The server shown: what is kept of its answers is kept under it (`LastShown`).
     server: Mutex<String>,
     /// The chat whose Stop is on its way (its id), or its reply not ended yet; empty for none.
@@ -1806,6 +1826,8 @@ struct Shared {
     /// The open chat's draft, and the number of the box's latest switch (a draft task of an earlier chat tells nothing).
     draft: Mutex<Option<drafts::DraftHandle>>,
     draft_generation: AtomicU64,
+    /// Workbench's boxes that show, by their keys.
+    boxes: Mutex<HashMap<String, drafts::DraftHandle>>,
     /// The look's "Group tool calls" is off (its default, as the web's, is on).
     ungrouped: AtomicBool,
     /// Every device's look and its revision, as the server said last (`A1.appLookStore`).
@@ -2243,9 +2265,10 @@ fn take_off(qt: &Qt, shared: &Arc<Shared>, id: u64, failure: Option<String>) {
         }
         // Another chat is open now: the words wait in that chat's box, in front of what it holds.
         if let Some(drafts) = omp_core::drafts::LocalDrafts::for_server(&session.server().to_string()) {
-            let kept = drafts.get(&sending.thread_id).unwrap_or_default();
+            let kept = drafts.get(&sending.thread_id).map(|kept| kept.text).unwrap_or_default();
             let gap = if kept.trim().is_empty() { "" } else { "\n\n" };
-            drafts.set(&sending.thread_id, &format!("{}{gap}{kept}", sending.text));
+            let text = format!("{}{gap}{kept}", sending.text);
+            drafts.set(&sending.thread_id, omp_core::drafts::Kept { text, unsent: true });
         }
         let words = format!("A message to another chat was not sent: {why}. It is back in that chat's box.");
         session.set_chat_problem(QString::from(words.as_str()));
@@ -3184,6 +3207,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         };
         backoff.reset();
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
+        shared.linked.send_modify(|links| *links += 1);
         // A pane's session follows its chat only; the window's first session follows the rest (#14).
         let pane_only = shared.pane_only.load(Ordering::SeqCst);
         if !pane_only {
@@ -5915,17 +5939,6 @@ impl qobject::Session {
         });
     }
 
-    pub fn kept_boxes(&self) -> QString {
-        let kept = omp_core::kept::state_file(omp_core::kept::BOXES).map(|path| omp_core::kept::boxes(&path));
-        QString::from(kept.unwrap_or_else(|| json!({})).to_string().as_str())
-    }
-
-    pub fn keep_box(&self, name: &QString, held: &QString) {
-        if let Some(path) = omp_core::kept::state_file(omp_core::kept::BOXES) {
-            omp_core::kept::keep_box(&path, &name.to_string(), serde_json::from_str(&held.to_string()).ok());
-        }
-    }
-
     pub fn kept_expanded(&self, folder: &QString) -> QString {
         let kept = omp_core::kept::state_file(omp_core::kept::FILES)
             .map(|path| omp_core::kept::expanded(&path, &folder.to_string()))
@@ -7482,7 +7495,7 @@ impl qobject::Session {
                     });
                     json!({
                         "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first, "pinned": tab.pinned,
-                        "title": tab.title, "firstTitle": tab.first_title, "preview": tab.preview,
+                        "title": tab.title, "firstTitle": tab.first_title, "preview": tab.preview, "panel": tab.panel,
                     })
                 })
                 .collect();
@@ -7541,6 +7554,11 @@ impl qobject::Session {
 
     pub fn move_workspace(self: Pin<&mut Self>, step: i32) {
         self.change_workspaces(|tabs| tabs.move_active(if step < 0 { -1 } else { 1 }));
+    }
+
+    pub fn keep_panel(self: Pin<&mut Self>, id: &QString, panel: &QString) {
+        let (id, panel) = (id.to_string(), panel.to_string());
+        self.change_workspaces(|tabs| tabs.show_panel(&id, (!panel.is_empty()).then_some(&panel)));
     }
 
     pub fn rename_workspace(self: Pin<&mut Self>, id: &QString, title: &QString) {

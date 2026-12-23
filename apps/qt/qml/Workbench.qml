@@ -77,9 +77,17 @@ FocusScope {
 
     onHereChanged: {
         setShown(places[here] ?? { kind: "list" })
-        compose.show(shared.keptValue("compose:" + here) ?? "")
         shared.rowProblem = ""
     }
+    KeptBox {
+        key: wb.here === "" ? "" : "compose:" + wb.here
+        onOpened: (text) => compose.show(text)
+        onTaken: (before, next) => { if (compose.whole === before) compose.show(next) }
+    }
+    /** The New thread form as it is kept, while it shows. */
+    readonly property string formKey: here === "" ? "" : "new:" + here
+    readonly property var form: T.keptForm(Boxes.value(formKey))
+    KeptBox { key: wb.view.kind === "new" ? wb.formKey : "" }
 
     // —— Places ——
     function setShown(next) {
@@ -134,22 +142,21 @@ FocusScope {
         compose.clearSent(typed)
     }
     function openFromForm() {
-        const form = shared.keptValue("new:" + here) ?? { title: "", kind: "new", text: "" }
         if (form.title.trim() === "" || newBusy) return
         newBusy = true
         newProblem = ""
         const chat = here
+        const key = formKey
         shared.call("open", { title: form.title.trim(), kind: form.kind, text: form.text.trim(), to: { kind: "chat", threadId: chat } },
              (thread) => {
                  wb.newBusy = false
-                 shared.keep("new:" + chat, undefined)
+                 Boxes.keepValue(key, undefined)
                  wb.opened(thread.id)
              },
              (words) => { wb.newBusy = false; wb.newProblem = words })
     }
     function changeForm(fields) {
-        const form = shared.keptValue("new:" + here) ?? { title: "", kind: "new", text: "" }
-        shared.keep("new:" + here, Object.assign({}, form, fields))
+        Boxes.keepValue(formKey, Object.assign({}, form, fields))
     }
 
     StackLayout {
@@ -202,6 +209,7 @@ FocusScope {
                         PanelButton {
                             required property string modelData
                             text: T.tabName(modelData, wb.tabThreads, wb.searching ? 0 : T.leftOf(wb.list, wb.here))
+                            choice: true
                             pressedLook: wb.filter === modelData
                             Accessible.role: Accessible.PageTab
                             onClicked: wb.filter = modelData
@@ -246,10 +254,22 @@ FocusScope {
                     Keys.onReturnPressed: openKeyed()
                     Keys.onEnterPressed: openKeyed()
                     ScrollBar.vertical: AppScrollBar {}
-                    header: ColumnLayout {
+                    // At the top it stays there as its header comes and goes: once "Reading the threads…" had gone, its room
+                    // stood empty over the first thread until the list was scrolled.
+                    property bool atTop: true
+                    onMovementEnded: atTop = atYBeginning
+                    header: Item {
+                        id: overList
                         width: threadList.width
+                        // Nothing in it, no room: a column whose every part is hidden keeps the height it had.
+                        height: stops.active || rowSaid.visible || noThreads.visible ? overColumn.implicitHeight + 4 : 0
+                        onHeightChanged: if (threadList.atTop) Qt.callLater(threadList.positionViewAtBeginning)
+                        ColumnLayout {
+                        id: overColumn
+                        width: parent.width
                         spacing: 4
                         Loader {
+                            id: stops
                             Layout.fillWidth: true
                             Layout.leftMargin: 8
                             Layout.rightMargin: 8
@@ -259,15 +279,17 @@ FocusScope {
                             sourceComponent: shared.stopsComponent
                         }
                         Label {
+                            id: rowSaid
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
                             visible: shared.rowProblem !== ""
                             text: shared.rowProblem
                             color: Theme.bad
-                            font.pixelSize: Theme.px(11)
+                            font.pixelSize: Theme.px(12)
                             wrapMode: Text.Wrap
                         }
                         Label {
+                            id: noThreads
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
                             visible: wb.shownThreads.length === 0 && !(wb.filter === "Open" && !wb.searching && wb.chatAsks.length > 0)
@@ -277,6 +299,7 @@ FocusScope {
                                 : wb.filter === "Open" ? "No open threads." : "No closed threads."
                             color: Theme.t3
                             font.pixelSize: Theme.px(13)
+                        }
                         }
                     }
                     delegate: ThreadRow {
@@ -303,7 +326,7 @@ FocusScope {
                     hint: "Opens a thread"
                     sendLabel: "Open a thread for it"
                     problem: wb.messageProblem
-                    onWholeChanged: if (wb.here !== "") shared.keep("compose:" + wb.here, whole)
+                    onWholeChanged: if (wb.here !== "") Boxes.keep("compose:" + wb.here, whole)
                     onGoing: (text, images, typed) => wb.openFromBox(text, images, typed)
                 }
             }
@@ -319,7 +342,7 @@ FocusScope {
         // —— New thread ——
         FocusScope {
             id: newForm
-            readonly property var form: shared.keptValue("new:" + wb.here) ?? { title: "", kind: "new", text: "" }
+            readonly property var form: wb.form
             Keys.onEscapePressed: wb.back()
             Keys.onPressed: (event) => {
                 if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) {
@@ -334,17 +357,12 @@ FocusScope {
                 spacing: 12
                 PanelButton { shape: "arrow-left"; text: "Threads"; onClicked: wb.back() }
                 Label { text: "New thread"; color: Theme.t1; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
-                TextField {
+                AppField {
                     id: newTitle
                     Layout.fillWidth: true
                     text: newForm.form.title
                     placeholderText: "Title"
                     Accessible.name: "Title"
-                    color: Theme.t1
-                    placeholderTextColor: Theme.t3
-                    selectionColor: Theme.accentFill
-                    font.pixelSize: Theme.px(13)
-                    background: Rectangle { implicitHeight: 32; radius: Theme.radius(6); color: Theme.panel; border.color: newTitle.activeFocus ? Theme.accent : Theme.l3 }
                     onTextEdited: wb.changeForm({ title: text })
                     Keys.onReturnPressed: wb.openFromForm()
                     Keys.onEnterPressed: wb.openFromForm()
@@ -383,7 +401,7 @@ FocusScope {
                             }
                             background: Rectangle {
                                 radius: height / 2
-                                color: kindChip.on ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15) : kindChip.hovered ? Theme.l1 : "transparent"
+                                color: kindChip.on ? Theme.faded(Theme.accentFill, 0.15) : kindChip.hovered ? Theme.l1 : "transparent"
                                 border.color: kindChip.on ? Theme.accentInk : Theme.l2
                             }
                         }
@@ -392,40 +410,25 @@ FocusScope {
                 ScrollView {
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.max(72, Math.min(260, newText.implicitHeight))
-                    TextArea {
+                    AppArea {
                         id: newText
                         text: newForm.form.text
                         placeholderText: "Details (optional)"
                         Accessible.name: "Details (optional)"
-                        wrapMode: TextEdit.Wrap
-                        color: Theme.t1
-                        placeholderTextColor: Theme.t3
-                        selectionColor: Theme.accentFill
-                        font.pixelSize: Theme.px(13)
-                        background: Rectangle { radius: Theme.radius(6); color: Theme.panel; border.color: newText.activeFocus ? Theme.accent : Theme.l3 }
                         onTextChanged: if (text !== newForm.form.text) wb.changeForm({ text: text })
                     }
                 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
-                    Button {
+                    AppButton {
+                        size: "sm"
                         text: wb.newBusy ? "Opening…" : "Open the thread"
                         enabled: !wb.newBusy && newForm.form.title.trim() !== ""
                         onClicked: wb.openFromForm()
-                        contentItem: Label {
-                            text: parent.text
-                            color: "#ffffff"
-                            font.pixelSize: Theme.px(12)
-                            font.weight: Font.Medium
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            opacity: parent.enabled ? 1 : 0.5
-                        }
-                        background: Rectangle { implicitHeight: 28; radius: Theme.radius(6); color: Theme.accentFill }
                     }
-                    PanelButton { text: "Cancel"; onClicked: wb.back() }
-                    Label { text: "Enter in the title, or Ctrl+Enter, opens it"; color: Theme.t3; font.pixelSize: Theme.px(11); topPadding: 6 }
+                    AppButton { size: "sm"; variant: "ghost"; text: "Cancel"; onClicked: wb.back() }
+                    Label { text: "Enter in the title, or Ctrl+Enter, opens it"; color: Theme.t3; font.pixelSize: Theme.px(12); topPadding: 6 }
                 }
                 Label {
                     Layout.fillWidth: true

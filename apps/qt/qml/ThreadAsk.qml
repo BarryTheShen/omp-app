@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "threads.mjs" as T
+import "mdblocks.mjs" as Md
 
 // A thread's ask, as the web app's (`AskCard` of `WorkbenchPanel.tsx` with `QuestionFields` of `btw/QuestionCard.tsx`):
 // each question not yet sent with its answer (choices with Other…, or a box to write in; a note; Skip), and Send. An
@@ -18,7 +19,8 @@ Rectangle {
     readonly property var sent: ask ? ask.sent : new Set()
     readonly property var answers: ask ? ask.answers : new Map()
     readonly property string keptKey: "answers:" + threadId + ":" + entry.id
-    readonly property var kept: bench.keptValue(keptKey) ?? {}
+    readonly property var kept: T.keptAnswers(Boxes.value(keptKey))
+    KeptBox { key: card.open.length > 0 ? card.keptKey : "" }
     readonly property var open: entry.questions.filter((question) => !sent.has(question.id))
     readonly property var ready: open.filter((question) => T.decided(draftFor(question)))
     readonly property bool all: ready.length === open.length
@@ -32,7 +34,7 @@ Rectangle {
     function change(question, fields) {
         const next = Object.assign({}, kept)
         next[question.id] = Object.assign({}, draftFor(question), fields)
-        bench.keep(keptKey, next)
+        Boxes.keepValue(keptKey, next)
     }
     function send() {
         if (ready.length === 0 || busy) return
@@ -48,7 +50,7 @@ Rectangle {
     implicitHeight: body.implicitHeight + 20
     radius: Theme.radius(8)
     color: folded ? Theme.l1 : Theme.card
-    border.color: folded ? Theme.l2 : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.4)
+    border.color: folded ? Theme.over(Theme.l1, Theme.l2) : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.4)
     Accessible.name: folded ? "Answered questions" : "Questions: " + open.map((question) => question.header ?? question.question).join(", ")
 
     ColumnLayout {
@@ -62,7 +64,7 @@ Rectangle {
         RowLayout {
             visible: card.folded !== null
             spacing: 6
-            Icon { shape: "circle-check"; size: 14; color: Theme.t2 }
+            Icon { shape: "circle-check"; size: 14; color: Theme.ok }
             Label {
                 text: card.folded ? card.folded.heading : ""
                 color: Theme.t2
@@ -81,7 +83,8 @@ Rectangle {
                 Label {
                     Layout.fillWidth: true
                     visible: modelData.note !== null
-                    text: "Note: " + (modelData.note ?? "")
+                    textFormat: Text.StyledText
+                    text: "<font color=\"" + Theme.t3 + "\">Note: </font>" + Md.escapeHtml(modelData.note ?? "").replace(/\n/g, "<br/>")
                     color: Theme.t2
                     font.pixelSize: Theme.px(13)
                     wrapMode: Text.Wrap
@@ -120,7 +123,7 @@ Rectangle {
                         visible: fields.question.header !== undefined
                         text: fields.question.header ?? ""
                         color: Theme.accentInk
-                        font.pixelSize: Theme.px(11)
+                        font.pixelSize: Theme.px(12)
                         leftPadding: 6
                         rightPadding: 6
                         topPadding: 2
@@ -221,7 +224,7 @@ Rectangle {
                                     visible: choice.modelData.description !== undefined
                                     text: choice.modelData.description ?? ""
                                     color: Theme.t3
-                                    font.pixelSize: Theme.px(11)
+                                    font.pixelSize: Theme.px(12)
                                     wrapMode: Text.Wrap
                                 }
                             }
@@ -249,7 +252,7 @@ Rectangle {
                         ColumnLayout {
                             spacing: 1
                             Label { text: "Other…"; color: Theme.t1; font.pixelSize: Theme.px(13) }
-                            Label { text: "Write your own answer"; color: Theme.t3; font.pixelSize: Theme.px(11) }
+                            Label { text: "Write your own answer"; color: Theme.t3; font.pixelSize: Theme.px(12) }
                         }
                     }
                 }
@@ -303,7 +306,7 @@ Rectangle {
                 visible: card.open.length > 1
                 text: card.ready.length + " of " + card.open.length + " answered"
                 color: Theme.t3
-                font.pixelSize: Theme.px(11)
+                font.pixelSize: Theme.px(12)
             }
         }
         Label {

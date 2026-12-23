@@ -1,7 +1,9 @@
-//! The open chat's draft (`omp_core::drafts`, the web box's `drafts.ts`): a task per chat that keeps what the box holds
-//! on this computer at once and on the server once typing pauses, gives the box the kept text when the chat opens
-//! (`draftLoaded`), and follows the server's copy (`draftFollowed`). Switching chats lets the last one's task write what
-//! waits and end.
+//! Unsent text (`omp_core::drafts`, the web's `drafts.ts`): a task per box that shows, the open chat's and each of
+//! Workbench's, that keeps what the box holds on this computer at once and on the server once typing pauses, gives the box
+//! its kept text when it opens (this computer's at once, the server's in its place when that is the newer), and follows
+//! the server's copy, over each new link again. A box left lets its task write what waits and end.
+//!
+//! The chat's box hears `draftLoaded` and `draftFollowed`, a Workbench box `boxLoaded` and `boxFollowed` with its key.
 
 use super::{qobject, Qt, Shared};
 use crate::runtime::runtime;
@@ -9,28 +11,67 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use omp_core::client::{CallError, Connection};
-use omp_core::drafts::{
-    changed_stream, retry_after, thread_scope, DraftState, LocalDrafts, Write, PORT, RETRIES, SERVER_DELAY,
-};
+use omp_core::drafts::{retry_after, DraftState, Home, Kept, LocalDrafts, Write, PORT, RETRIES, SERVER_DELAY};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-/// What the window asks of the open chat's draft.
+/// What the window asks of a box's draft.
 enum DraftCommand {
     /// The box holds this text now.
     Change(String),
     /// The new chat has this id now.
     KeepFor(String),
-    /// The chat is left: write what waits, then end.
+    /// The box is left: write what waits, then end.
     Close,
 }
 
-/// The open chat's draft task.
+/// A box's draft task.
 pub(super) struct DraftHandle {
     commands: mpsc::UnboundedSender<DraftCommand>,
+}
+
+/// Whose box the task's texts go to: the chat's, while it is still that chat's (`draft_generation`), or one of
+/// Workbench's, by its key.
+#[derive(Clone)]
+enum Holder {
+    Chat(u64),
+    Work(String),
+}
+
+impl Holder {
+    /// The box gets its kept text, unless something is in it already.
+    fn loaded(&self, qt: &Qt, shared: &Arc<Shared>, text: String) {
+        match self.clone() {
+            Holder::Chat(mine) => tell_chat(qt, shared, mine, move |session| session.draft_loaded(QString::from(text.as_str()))),
+            Holder::Work(key) => {
+                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.box_loaded(QString::from(key.as_str()), QString::from(text.as_str())));
+            }
+        }
+    }
+
+    /// The box takes `next` while it still holds `before`.
+    fn followed(&self, qt: &Qt, shared: &Arc<Shared>, before: String, next: String) {
+        let (before, next) = (QString::from(before.as_str()), QString::from(next.as_str()));
+        match self.clone() {
+            Holder::Chat(mine) => tell_chat(qt, shared, mine, move |session| session.draft_followed(before, next)),
+            Holder::Work(key) => {
+                let _ = qt.queue(move |session: Pin<&mut qobject::Session>| session.box_followed(QString::from(key.as_str()), before, next));
+            }
+        }
+    }
+}
+
+/// Runs `act` in the window, unless the box belongs to another chat's draft since.
+fn tell_chat(qt: &Qt, shared: &Arc<Shared>, mine: u64, act: impl FnOnce(Pin<&mut qobject::Session>) + Send + 'static) {
+    let still = Arc::clone(shared);
+    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
+        if still.draft_generation.load(Ordering::SeqCst) == mine {
+            act(session);
+        }
+    });
 }
 
 /// The server's copy followed: its events, the stream and the link it came on (to let it go).
@@ -40,18 +81,27 @@ struct Followed {
     connection: Arc<Connection>,
 }
 
-impl Followed {
-    fn stop(self) {
+impl Drop for Followed {
+    fn drop(&mut self) {
         self.connection.unsubscribe(&self.stream);
     }
 }
 
-fn follow(shared: &Shared, state: &DraftState) -> Option<Followed> {
-    let thread_id = state.thread_id()?;
+/// The link, while it is to the server the draft belongs to: after a switch to another server nothing of the first one's
+/// is written there.
+fn link(shared: &Shared, origin: &str) -> Option<Arc<Connection>> {
     let connection = shared.connection()?;
-    let stream = changed_stream(thread_id);
-    let events = connection.subscribe(&stream, None).ok()?;
-    Some(Followed { events, stream, connection })
+    (*shared.server.lock().unwrap() == origin).then_some(connection)
+}
+
+/// Follows the server's copy over the link there is; the one followed before is let go first (it may be the same stream).
+fn follow(shared: &Shared, origin: &str, state: &DraftState, followed: &mut Option<Followed>) {
+    *followed = None;
+    let (Some(home), Some(connection)) = (state.home(), link(shared, origin)) else { return };
+    let stream = home.changed_stream();
+    if let Ok(events) = connection.subscribe(&stream, None) {
+        *followed = Some(Followed { events, stream, connection });
+    }
 }
 
 /// The server's next `changed` payload; waits for ever while nothing is followed.
@@ -62,14 +112,9 @@ async fn next_change(followed: &mut Option<Followed>) -> Option<Value> {
     }
 }
 
-/// Runs `act` in the window, unless the box belongs to another chat's draft since.
-fn tell(qt: &Qt, shared: &Arc<Shared>, mine: u64, act: impl FnOnce(Pin<&mut qobject::Session>) + Send + 'static) {
-    let still = Arc::clone(shared);
-    let _ = qt.queue(move |session: Pin<&mut qobject::Session>| {
-        if still.draft_generation.load(Ordering::SeqCst) == mine {
-            act(session);
-        }
-    });
+/// The server's copy of `home` (its `get` answer); none when it could not be read.
+async fn read(connection: Option<Arc<Connection>>, home: Option<Home>) -> Option<Value> {
+    connection?.call(PORT, "get", json!({ "scope": home?.scope() })).await.ok()
 }
 
 /// Writes `write` to the server; answers the revision its copy has now.
@@ -80,39 +125,47 @@ async fn call(connection: &Connection, write: &Write) -> Result<Option<String>, 
 
 /// Writes the server's copy if a write is due; a write another writer turned down is made once more at the revision the
 /// server has now. Answers whether a write did not get through and waits to go again.
-async fn write_now(shared: &Shared, state: &mut DraftState) -> bool {
+async fn write_now(shared: &Shared, origin: &str, state: &mut DraftState, local: Option<&LocalDrafts>) -> bool {
     let Some(write) = state.take_write() else { return false };
+    let done = |state: &mut DraftState, revision: Option<String>| {
+        state.written(revision);
+        if let Some(local) = local {
+            for key in state.keys() {
+                local.written(key, &write.text);
+            }
+        }
+    };
     if !write.is_needed() {
-        state.written(None);
+        done(state, None);
         return false;
     }
     if write.too_long() {
         state.refused();
         return false;
     }
-    let Some(connection) = shared.connection() else {
-        state.write_failed(write);
+    let Some(connection) = link(shared, origin) else {
+        state.write_failed(write.clone());
         return true;
     };
     match call(&connection, &write).await {
-        Ok(revision) => state.written(revision),
+        Ok(revision) => done(state, revision),
         // Refused for what it is (a server with a smaller limit): reading the copy and writing again would not help.
         Err(CallError::App(error)) if error.code == "invalid_args" => state.refused(),
         Err(_) => {
             // Out of reach as well (a slow or dropped link): the revision stays as it was, and the write goes again.
-            let Ok(current) = connection.call(PORT, "get", json!({ "scope": thread_scope(&write.thread_id) })).await else {
-                state.write_failed(write);
+            let Some(current) = read(Some(Arc::clone(&connection)), Some(write.home.clone())).await else {
+                state.write_failed(write.clone());
                 return true;
             };
             let revision = current["draft"]["revision"].as_str().map(str::to_owned);
             state.retry_with(revision.clone());
-            let again = Write { expected: revision, known: true, ..write };
+            let again = Write { expected: revision, known: true, ..write.clone() };
             if !again.is_needed() {
-                state.written(None);
+                done(state, None);
                 return false;
             }
             match call(&connection, &again).await {
-                Ok(revision) => state.written(revision),
+                Ok(revision) => done(state, revision),
                 Err(_) => {
                     state.write_failed(again);
                     return true;
@@ -123,64 +176,102 @@ async fn write_now(shared: &Shared, state: &mut DraftState) -> bool {
     false
 }
 
+/// Keeps `text` here under each key the draft has.
+fn keep_here(local: Option<&LocalDrafts>, state: &DraftState, text: &str, unsent: bool) {
+    if let Some(local) = local {
+        for key in state.keys() {
+            local.set(key, Kept { text: text.to_owned(), unsent });
+        }
+    }
+}
+
 async fn run(
     qt: Qt,
     shared: Arc<Shared>,
-    mine: u64,
+    holder: Holder,
     origin: String,
     mut state: DraftState,
     mut commands: mpsc::UnboundedReceiver<DraftCommand>,
 ) {
     let local = LocalDrafts::for_server(&origin);
-    let kept_here = local.as_ref().and_then(|local| local.get(state.load_key()));
-    let theirs = match (state.load_thread(), shared.connection()) {
-        (Some(thread_id), Some(connection)) => {
-            connection.call(PORT, "get", json!({ "scope": thread_scope(thread_id) })).await.ok()
-        }
-        _ => None,
-    };
-    let kept = state.loaded(kept_here, theirs.as_ref());
-    tell(&qt, &shared, mine, move |session| session.draft_loaded(QString::from(kept.as_str())));
-    let mut followed = follow(&shared, &state);
+    let local = local.as_ref();
+    let mut linked = shared.linked.subscribe();
+    let kept_here = local.and_then(|local| local.get(state.load_key()));
+    // This computer's copy at once: over a slow link the server's answer takes seconds, in which the box looked empty,
+    // and what was typed in it wrote over the kept text.
+    let early = kept_here.as_ref().map(|kept| kept.text.clone()).unwrap_or_default();
+    if !early.is_empty() {
+        holder.loaded(&qt, &shared, early.clone());
+    }
+    let mut kept_here = Some(kept_here);
+    // The server's copy on its way: the first read, then one after each new link.
+    let mut reading: Option<Pin<Box<dyn std::future::Future<Output = Option<Value>> + Send>>> =
+        Some(Box::pin(read(link(&shared, &origin), state.load_home().cloned())));
+    let mut followed = None;
+    follow(&shared, &origin, &state, &mut followed);
     let mut due: Option<Instant> = None;
     // Writes that did not get through since the last that did, or since typing.
     let mut failures: u32 = 0;
+    let mut typed = false;
     loop {
         tokio::select! {
             command = commands.recv() => match command {
                 Some(DraftCommand::Change(text)) => {
-                    if let Some(local) = &local {
-                        for key in state.keys() {
-                            local.set(key, &text);
-                        }
-                    }
+                    typed = true;
                     state.change(&text);
+                    keep_here(local, &state, &text, true);
+                    if let (Some(key), Some(local)) = (state.leave_new_chat(), local) {
+                        local.remove(key);
+                    }
                     failures = 0;
                     due = Some(Instant::now() + SERVER_DELAY);
                 }
                 Some(DraftCommand::KeepFor(thread_id)) => {
-                    if let Some(text) = state.keep_for(&thread_id) {
-                        if let Some(local) = &local {
-                            local.set(&thread_id, &text);
+                    if let Some(kept) = state.keep_for(&thread_id) {
+                        if let Some(local) = local {
+                            local.set(&thread_id, kept);
                         }
                         due = Some(Instant::now() + SERVER_DELAY);
                     }
-                    if let Some(old) = followed.take() {
-                        old.stop();
+                    if let (Some(key), Some(local)) = (state.leave_new_chat(), local) {
+                        local.remove(key);
                     }
-                    followed = follow(&shared, &state);
+                    follow(&shared, &origin, &state, &mut followed);
                 }
                 Some(DraftCommand::Close) | None => {
-                    write_now(&shared, &mut state).await;
-                    if let Some(old) = followed.take() {
-                        old.stop();
-                    }
+                    write_now(&shared, &origin, &mut state, local).await;
                     return;
                 }
             },
+            theirs = async { reading.as_mut().expect("guarded").as_mut().await }, if reading.is_some() => {
+                reading = None;
+                if let Some(mine) = kept_here.take() {
+                    let found = state.loaded(mine, theirs.as_ref());
+                    if !typed {
+                        if found.keep {
+                            keep_here(local, &state, &found.text, false);
+                        }
+                        if early.is_empty() {
+                            holder.loaded(&qt, &shared, found.text);
+                        } else if found.text != early {
+                            holder.followed(&qt, &shared, early.clone(), found.text);
+                        }
+                    }
+                    if state.is_waiting() && due.is_none() {
+                        due = Some(Instant::now() + SERVER_DELAY);
+                    }
+                } else if let (Some(theirs), Some(home)) = (theirs, state.home()) {
+                    // Read again over a new link: what changed there meanwhile was told to no one here.
+                    let changed = json!({ "scope": home.scope(), "draft": theirs["draft"] });
+                    if let Some((before, next)) = state.theirs(&changed) {
+                        keep_here(local, &state, &next, false);
+                        holder.followed(&qt, &shared, before, next);
+                    }
+                }
+            }
             () = async { tokio::time::sleep_until(due.unwrap_or_else(Instant::now)).await }, if due.is_some() => {
                 due = None;
-                if !write_now(&shared, &mut state).await {
+                if !write_now(&shared, &origin, &mut state, local).await {
                     failures = 0;
                 } else if failures < RETRIES {
                     due = Some(Instant::now() + retry_after(failures));
@@ -190,21 +281,46 @@ async fn run(
             changed = next_change(&mut followed) => match changed {
                 Some(changed) => {
                     if let Some((before, next)) = state.theirs(&changed) {
-                        if let Some(local) = &local {
-                            for key in state.keys() {
-                                local.set(key, &next);
-                            }
-                        }
-                        tell(&qt, &shared, mine, move |session| {
-                            session.draft_followed(QString::from(before.as_str()), QString::from(next.as_str()))
-                        });
+                        keep_here(local, &state, &next, false);
+                        holder.followed(&qt, &shared, before, next);
                     }
                 }
-                // The link went: what the server tells is not followed until the chat opens again.
                 None => followed = None,
             },
+            // A new link: the server's copy is followed over it, and read once for what changed without it.
+            Ok(()) = linked.changed() => {
+                follow(&shared, &origin, &state, &mut followed);
+                let home = if kept_here.is_some() { state.load_home() } else { state.home() };
+                if let Some(home) = home {
+                    reading = Some(Box::pin(read(link(&shared, &origin), Some(home.clone()))));
+                }
+                if state.is_waiting() {
+                    failures = 0;
+                    due = Some(Instant::now());
+                }
+            }
         }
     }
+}
+
+fn start(qt: Qt, shared: Arc<Shared>, holder: Holder, origin: String, state: DraftState) -> DraftHandle {
+    let (commands, receiver) = mpsc::unbounded_channel();
+    runtime().spawn(run(qt, shared, holder, origin, state, receiver));
+    DraftHandle { commands }
+}
+
+/// The Workbench texts an older version kept in a file of their own, once a run: each goes on as this server's draft.
+fn take_old_boxes(origin: &str) {
+    static TAKEN: std::sync::Once = std::sync::Once::new();
+    TAKEN.call_once(|| {
+        let (Some(path), Some(local)) = (omp_core::kept::state_file(omp_core::kept::BOXES), LocalDrafts::for_server(origin)) else { return };
+        for (name, text) in omp_core::kept::take_boxes(&path) {
+            let key = Home::Work(name).local_key();
+            if local.get(&key).is_none() {
+                local.set(&key, Kept { text, unsent: true });
+            }
+        }
+    });
 }
 
 impl qobject::Session {
@@ -217,14 +333,12 @@ impl qobject::Session {
             let _ = old.commands.send(DraftCommand::Close);
         }
         let state = match thread_id {
-            Some(thread_id) => DraftState::for_thread(thread_id),
+            Some(thread_id) => DraftState::new(Home::Chat(thread_id.to_owned())),
             None => DraftState::for_new_chat(),
         };
-        let (commands, receiver) = mpsc::unbounded_channel();
         let mine = shared.draft_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let origin = self.server().to_string();
-        runtime().spawn(run(self.qt_thread(), Arc::clone(&shared), mine, origin, state, receiver));
-        *shared.draft.lock().unwrap() = Some(DraftHandle { commands });
+        let draft = start(self.qt_thread(), Arc::clone(&shared), Holder::Chat(mine), self.server().to_string(), state);
+        *shared.draft.lock().unwrap() = Some(draft);
     }
 
     /// The new chat has its id now: its text is kept under it too.
@@ -240,7 +354,58 @@ impl qobject::Session {
             self.as_mut().switch_draft(None);
         }
         if let Some(draft) = self.rust().shared.draft.lock().unwrap().as_ref() {
-            let _ = draft.commands.send(DraftCommand::Change(text.to_string()));
+            let text = text.to_string();
+            // In memory at once: the chat left and opened again finds it, whatever its last task has written by then.
+            if let Some(local) = LocalDrafts::for_server(&self.server().to_string()) {
+                let chat = self.chat_id().to_string();
+                let key = if chat.is_empty() { omp_core::drafts::NEW_CHAT_KEY.to_owned() } else { chat };
+                local.note(&key, Kept { text: text.clone(), unsent: true });
+            }
+            let _ = draft.commands.send(DraftCommand::Change(text));
         }
+    }
+
+    /// One of Workbench's boxes shows now: it gets its kept text (`boxLoaded`) and follows the server's copy.
+    pub fn follow_box(self: Pin<&mut Self>, key: &QString) {
+        let key = key.to_string();
+        take_old_boxes(&self.server().to_string());
+        let shared = Arc::clone(&self.rust().shared);
+        let mut boxes = shared.boxes.lock().unwrap();
+        if !boxes.contains_key(&key) {
+            let home = DraftState::new(Home::Work(key.clone()));
+            let draft = start(self.qt_thread(), Arc::clone(&shared), Holder::Work(key.clone()), self.server().to_string(), home);
+            boxes.insert(key, draft);
+        }
+    }
+
+    pub fn leave_box(&self, key: &QString) {
+        if let Some(draft) = self.rust().shared.boxes.lock().unwrap().remove(&key.to_string()) {
+            let _ = draft.commands.send(DraftCommand::Close);
+        }
+    }
+
+    /// A Workbench box holds `text` now; one that does not show (its message came back) is kept all the same.
+    pub fn box_changed(self: Pin<&mut Self>, key: &QString, text: &QString) {
+        let key = key.to_string();
+        let text = text.to_string();
+        let origin = self.server().to_string();
+        if let Some(local) = LocalDrafts::for_server(&origin) {
+            local.note(&Home::Work(key.clone()).local_key(), Kept { text: text.clone(), unsent: true });
+        }
+        let shared = Arc::clone(&self.rust().shared);
+        if let Some(draft) = shared.boxes.lock().unwrap().get(&key) {
+            let _ = draft.commands.send(DraftCommand::Change(text));
+            return;
+        }
+        let draft = start(self.qt_thread(), Arc::clone(&shared), Holder::Work(key.clone()), origin, DraftState::new(Home::Work(key)));
+        let _ = draft.commands.send(DraftCommand::Change(text));
+        let _ = draft.commands.send(DraftCommand::Close);
+    }
+
+    /// What this computer keeps of a Workbench box.
+    pub fn kept_box(&self, key: &QString) -> QString {
+        take_old_boxes(&self.server().to_string());
+        let kept = LocalDrafts::for_server(&self.server().to_string()).and_then(|local| local.get(&Home::Work(key.to_string()).local_key()));
+        QString::from(kept.map(|kept| kept.text).unwrap_or_default().as_str())
     }
 }

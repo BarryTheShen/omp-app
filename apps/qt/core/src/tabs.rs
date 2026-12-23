@@ -46,6 +46,10 @@ pub struct WorkspaceTab {
     pub pinned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used_at: Option<u64>,
+    /// The side panel shown beside its windows, by its name on the rail; none while it is put away. The web's is a
+    /// window of its workspace, so each workspace has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
 }
 impl WorkspaceTab {
     pub fn blank() -> Self {
@@ -58,6 +62,7 @@ impl WorkspaceTab {
             preview: false,
             pinned: false,
             used_at: None,
+            panel: None,
         }
     }
     pub fn is_blank(&self) -> bool {
@@ -303,6 +308,14 @@ impl WorkspaceTabs {
         }
         s
     }
+    /// The side panel of workspace `key` is `panel` now. One opened keeps a preview workspace, as a second window does.
+    pub fn show_panel(&self, key: &str, panel: Option<&str>) -> Self {
+        let mut s = if panel.is_some() { self.keep(key) } else { self.clone() };
+        if let Some(tab) = s.tabs.iter_mut().find(|tab| tab.id == key) {
+            tab.panel = panel.map(str::to_owned)
+        }
+        s
+    }
     pub fn pin(&self, key: &str, pinned: bool) -> Self {
         let mut s = self.keep(key);
         if let Some(tab) = s.tabs.iter_mut().find(|tab| tab.id == key) {
@@ -409,6 +422,18 @@ mod tests {
             closed: vec![],
         }
     }
+    #[test]
+    fn each_workspace_has_its_own_side_panel_kept_with_it() {
+        let mut tabs = three();
+        tabs.tabs[1].preview = true;
+        let shown = tabs.show_panel("b", Some("workbench"));
+        assert_eq!(shown.tabs.iter().map(|tab| tab.panel.as_deref()).collect::<Vec<_>>(), [None, Some("workbench"), None]);
+        assert!(!shown.tabs[1].preview, "what was opened in it is kept: the next chat gets a workspace of its own");
+        assert_eq!(WorkspaceTabs::load(&shown.to_json()).tabs[1].panel.as_deref(), Some("workbench"));
+        assert_eq!(shown.show_panel("b", None).tabs[1].panel, None);
+        assert!(tabs.show_panel("b", None).tabs[1].preview);
+    }
+
     fn held(id: &str) -> WorkspaceTab {
         let mut tab = WorkspaceTab::blank();
         tab.id = id.into();

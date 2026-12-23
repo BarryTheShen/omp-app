@@ -83,11 +83,12 @@ FocusScope {
         target: Qt.application
         function onStateChanged() { view.markSeen() }
     }
-    onReplyKeyChanged: reply.show(bench.keptValue(replyKey) ?? "")
-    Component.onCompleted: {
-        reply.show(bench.keptValue(replyKey) ?? "")
-        syncEntries()
+    KeptBox {
+        key: view.replyKey
+        onOpened: (text) => reply.show(text)
+        onTaken: (before, next) => { if (reply.whole === before) reply.show(next) }
     }
+    Component.onCompleted: syncEntries()
 
     // The timeline's rows, kept by entry id as the chat keeps its rows (`ChatView.sync`): an entry whose JSON changed is
     // set in place, a new one inserted, a gone one removed. Any change to the thread (a new entry, a seen mark) made a new
@@ -183,6 +184,39 @@ FocusScope {
         onActivated: view.toggleState()
     }
 
+    // What stands in the head's line of facts, each in the middle of its line.
+    component Fact: Item {
+        default property alias held: factRow.data
+        implicitWidth: factRow.implicitWidth + 4
+        implicitHeight: Theme.px(24)
+        Row {
+            id: factRow
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+    // A word one can click there: 4 px around it, a tint under the pointer.
+    component FactButton: AbstractButton {
+        id: factButton
+        property string shape: ""
+        property string trailing: ""
+        property string tip: ""
+        padding: 2
+        leftPadding: 4
+        rightPadding: 4
+        Accessible.name: tip !== "" ? tip : text
+        ToolTip.visible: hovered && tip !== ""
+        ToolTip.delay: Theme.tipDelay
+        ToolTip.text: tip
+        contentItem: Row {
+            spacing: 4
+            readonly property color ink: factButton.hovered && factButton.enabled ? Theme.t1 : Theme.t2
+            Icon { anchors.verticalCenter: parent.verticalCenter; visible: factButton.shape !== ""; shape: factButton.shape; size: factButton.shape === "plus" ? 12 : 14; color: parent.ink }
+            Label { anchors.verticalCenter: parent.verticalCenter; text: factButton.text; color: parent.ink; font.pixelSize: Theme.px(12) }
+            Icon { anchors.verticalCenter: parent.verticalCenter; visible: factButton.trailing !== ""; shape: factButton.trailing; size: 12; color: parent.ink }
+        }
+        background: Rectangle { radius: Theme.radius(6); color: factButton.hovered && factButton.enabled ? Theme.l2 : "transparent" }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -202,6 +236,7 @@ FocusScope {
                 Item { Layout.fillWidth: true }
                 PanelButton {
                     visible: view.summary !== null && view.summary.owner !== null && view.summary.owner !== view.bench.here
+                    words: Theme.t2
                     text: "Open its chat"
                     onClicked: view.bench.session.openChat(view.summary.owner, "")
                 }
@@ -236,6 +271,7 @@ FocusScope {
                 wrapMode: Text.Wrap
                 Accessible.name: (view.summary ? view.summary.title : "") + ". Rename"
                 ToolTip.visible: titleHover.hovered && titleTap.enabled
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: "Rename"
                 HoverHandler { id: titleHover; cursorShape: titleTap.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler {
@@ -272,140 +308,184 @@ FocusScope {
                 Keys.onEscapePressed: (event) => { event.accepted = true; finish(null) }
                 onActiveFocusChanged: if (!activeFocus && visible) finish(text)
             }
+            // Its state, kind, opening and tags in one line that wraps, each in the middle of its line; the tags stand
+            // together, on a line of their own when they do not fit behind the rest (the web's `ThreadTags` list).
             Flow {
+                id: facts
                 Layout.fillWidth: true
                 Layout.leftMargin: 4
+                Layout.rightMargin: 4
                 visible: view.summary !== null
-                spacing: 8
+                spacing: 4
                 // Open or closed, as the web's badge: its icon and word on a pill.
-                Rectangle {
-                    id: stateBadge
-                    readonly property bool open: view.summary !== null && view.summary.state === "open"
-                    readonly property color ink: open ? Theme.ok : Theme.t2
-                    implicitWidth: badgeRow.implicitWidth + 16
-                    implicitHeight: badgeRow.implicitHeight + 4
-                    radius: height / 2
-                    color: open ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.15) : Theme.l2
-                    Row {
-                        id: badgeRow
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Icon { anchors.verticalCenter: parent.verticalCenter; shape: stateBadge.open ? "circle-dot" : "circle-check"; size: 12; color: stateBadge.ink }
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: stateBadge.open ? "Open" : "Closed"
-                            color: stateBadge.ink
-                            font.pixelSize: Theme.px(11)
-                            font.weight: Font.Medium
+                Fact {
+                    Rectangle {
+                        id: stateBadge
+                        readonly property bool open: view.summary !== null && view.summary.state === "open"
+                        readonly property color ink: open ? Theme.ok : Theme.t2
+                        implicitWidth: badgeRow.implicitWidth + 16
+                        implicitHeight: badgeRow.implicitHeight + 4
+                        radius: height / 2
+                        color: open ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.15) : Theme.l2
+                        Row {
+                            id: badgeRow
+                            anchors.centerIn: parent
+                            spacing: 4
+                            Icon { anchors.verticalCenter: parent.verticalCenter; shape: stateBadge.open ? "circle-dot" : "circle-check"; size: 12; color: stateBadge.ink }
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: stateBadge.open ? "Open" : "Closed"
+                                color: stateBadge.ink
+                                font.pixelSize: Theme.px(12)
+                                font.weight: Font.Medium
+                            }
                         }
                     }
                 }
-                Label {
+                Fact {
                     visible: view.summary !== null && T.waitsOnYou(view.summary)
-                    text: "Waiting on you"
-                    color: Theme.warn
-                    font.pixelSize: Theme.px(11)
-                    font.weight: Font.Medium
-                    leftPadding: 8
-                    rightPadding: 8
-                    topPadding: 2
-                    bottomPadding: 2
-                    background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.15) }
+                    Label {
+                        text: "Waiting on you"
+                        color: Theme.warn
+                        font.pixelSize: Theme.px(12)
+                        font.weight: Font.Medium
+                        leftPadding: 8
+                        rightPadding: 8
+                        topPadding: 2
+                        bottomPadding: 2
+                        background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.15) }
+                    }
                 }
                 // The kind is the person's to give too: the thread's chat is told to keep it.
-                PanelButton {
-                    id: kindButton
-                    implicitHeight: 20
-                    enabled: !view.busy && view.summary !== null && view.summary.kind !== "briefing"
-                    shape: view.summary ? view.bench.kindIcon(view.summary.kind) : ""
-                    text: view.summary ? T.kindLabel(view.summary.kind) : ""
-                    trailing: enabled ? "chevron-down" : ""
-                    tip: "Kind"
-                    onClicked: kindMenu.popup()
-                    AppMenu {
-                        id: kindMenu
-                        Repeater {
-                            model: T.SORTED_KINDS
-                            AppMenuItem {
-                                required property string modelData
-                                text: T.kindLabel(modelData)
-                                shape: view.bench.kindIcon(modelData)
-                                checkable: true
-                                checked: view.summary !== null && view.summary.kind === modelData
-                                onTriggered: if (modelData !== view.summary.kind) view.bench.threadEdit("setKind", { id: view.threadId, kind: modelData })
+                Fact {
+                    FactButton {
+                        id: kindButton
+                        enabled: !view.busy && view.summary !== null && view.summary.kind !== "briefing"
+                        shape: view.summary ? view.bench.kindIcon(view.summary.kind) : ""
+                        text: view.summary ? T.kindLabel(view.summary.kind) : ""
+                        trailing: enabled ? "chevron-down" : ""
+                        tip: "Kind: " + text
+                        onClicked: kindMenu.popup()
+                        AppMenu {
+                            id: kindMenu
+                            Repeater {
+                                model: T.SORTED_KINDS
+                                AppMenuItem {
+                                    required property string modelData
+                                    text: T.kindLabel(modelData)
+                                    shape: view.bench.kindIcon(modelData)
+                                    checkable: true
+                                    checked: view.summary !== null && view.summary.kind === modelData
+                                    onTriggered: if (modelData !== view.summary.kind) view.bench.threadEdit("setKind", { id: view.threadId, kind: modelData })
+                                }
                             }
                         }
                     }
                 }
-                Label {
-                    text: view.summary ? "opened " + T.whenText(view.summary.createdAt) + " by " + T.authorName(view.summary.createdBy, view.summary.owner) : ""
-                    color: Theme.t3
-                    font.pixelSize: Theme.px(11)
-                    topPadding: 3
+                Fact {
+                    Label {
+                        text: view.summary ? "opened " + T.whenText(view.summary.createdAt) + " by " + T.authorName(view.summary.createdBy, view.summary.owner, view.bench.here) : ""
+                        color: Theme.t3
+                        font.pixelSize: Theme.px(12)
+                    }
                 }
                 // Its tags: × takes one off, + adds one (found among the tags in use, or a new one).
-                Repeater {
-                    model: view.summary && view.summary.kind !== "briefing" ? (view.summary.tags ?? []) : []
-                    PanelButton {
-                        required property string modelData
-                        implicitHeight: 20
-                        text: "#" + modelData
-                        trailing: "x"
-                        tip: "Remove tag " + modelData
-                        enabled: !view.busy
-                        onClicked: view.bench.threadEdit("setTags", { id: view.threadId, tags: (view.summary.tags ?? []).filter((tag) => tag !== modelData) })
-                    }
-                }
-                PanelButton {
+                Flow {
+                    id: tags
                     visible: view.summary !== null && view.summary.kind !== "briefing"
-                    implicitHeight: 20
-                    enabled: !view.busy
-                    text: "+ Tag"
-                    tip: "Add a tag"
-                    onClicked: tagPopup.open()
-                    Popup {
-                        id: tagPopup
-                        y: parent.height + 4
-                        width: 220
-                        padding: 8
-                        onOpened: { tagField.text = ""; tagField.forceActiveFocus() }
-                        background: Rectangle { radius: Theme.radius(8); color: Theme.card; border.color: Theme.l3 }
-                        readonly property var choices: view.summary ? T.tagsInUse(view.all).filter((tag) => !(view.summary.tags ?? []).includes(tag) && tag.includes(tagField.text.trim().toLowerCase())) : []
-                        function add(tag) {
-                            const clean = tag.trim().toLowerCase()
-                            if (!/^[a-z0-9][a-z0-9._-]*$/.test(clean) || clean.length > 32) return
-                            tagPopup.close()
-                            view.bench.threadEdit("setTags", { id: view.threadId, tags: (view.summary.tags ?? []).concat([clean]) })
+                    spacing: 4
+                    readonly property var held: view.summary && view.summary.kind !== "briefing" ? (view.summary.tags ?? []) : []
+                    width: {
+                        let all = addTag.implicitWidth
+                        for (let i = 0; i < tagPills.count; i++) all += (tagPills.itemAt(i)?.implicitWidth ?? 0) + spacing
+                        return Math.min(Math.ceil(all), facts.width)
+                    }
+                    Repeater {
+                        id: tagPills
+                        model: tags.held
+                        Rectangle {
+                            id: tagPill
+                            required property string modelData
+                            implicitWidth: tagRow.implicitWidth + 10
+                            implicitHeight: Theme.px(24)
+                            radius: height / 2
+                            color: Theme.l2
+                            Row {
+                                id: tagRow
+                                x: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+                                Label { anchors.verticalCenter: parent.verticalCenter; text: tagPill.modelData; textFormat: Text.PlainText; color: Theme.t2; font.pixelSize: Theme.px(12) }
+                                AbstractButton {
+                                    id: tagOff
+                                    implicitWidth: Theme.px(20)
+                                    implicitHeight: Theme.px(20)
+                                    enabled: !view.busy
+                                    Accessible.name: "Remove tag " + tagPill.modelData
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: Theme.tipDelay
+                                    ToolTip.text: "Remove tag " + tagPill.modelData
+                                    onClicked: view.bench.threadEdit("setTags", { id: view.threadId, tags: tags.held.filter((tag) => tag !== tagPill.modelData) })
+                                    background: Rectangle { radius: height / 2; color: tagOff.hovered ? Theme.l3 : "transparent" }
+                                    contentItem: Item { Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: tagOff.hovered ? Theme.t1 : Theme.t2 } }
+                                }
+                            }
                         }
-                        ColumnLayout {
-                            width: parent.width
-                            spacing: 4
-                            TextField {
-                                id: tagField
-                                Layout.fillWidth: true
-                                placeholderText: "Find or make a tag"
-                                Accessible.name: "Tag"
-                                color: Theme.t1
-                                placeholderTextColor: Theme.t3
-                                font.pixelSize: Theme.px(12)
-                                background: Rectangle { implicitHeight: 26; radius: Theme.radius(6); color: Theme.panel; border.color: Theme.l3 }
-                                Keys.onReturnPressed: tagPopup.add(text.trim() === "" && tagPopup.choices.length > 0 ? tagPopup.choices[0] : text)
+                    }
+                    FactButton {
+                        id: addTag
+                        implicitHeight: Theme.px(24)
+                        topInset: 2
+                        bottomInset: 2
+                        enabled: !view.busy
+                        shape: "plus"
+                        text: "Tag"
+                        tip: "Add a tag"
+                        onClicked: tagPopup.open()
+                        Popup {
+                            id: tagPopup
+                            y: parent.height + 4
+                            width: 220
+                            padding: 8
+                            onOpened: { tagField.text = ""; tagField.forceActiveFocus() }
+                            background: PopSurface { radius: Theme.radius(8) }
+                            readonly property var choices: view.summary ? T.tagsInUse(view.all).filter((tag) => !(view.summary.tags ?? []).includes(tag) && tag.includes(tagField.text.trim().toLowerCase())) : []
+                            function add(tag) {
+                                const clean = tag.trim().toLowerCase()
+                                if (!/^[a-z0-9][a-z0-9._-]*$/.test(clean) || clean.length > 32) return
+                                tagPopup.close()
+                                view.bench.threadEdit("setTags", { id: view.threadId, tags: (view.summary.tags ?? []).concat([clean]) })
                             }
-                            Label {
-                                Layout.fillWidth: true
-                                visible: tagPopup.choices.length === 0
-                                text: T.tagsInUse(view.all).length === 0 ? "No tags yet: type one." : "Letters and digits, then . - _ (32 at most)."
-                                color: Theme.t3
-                                font.pixelSize: Theme.px(11)
-                                wrapMode: Text.Wrap
-                            }
-                            Repeater {
-                                model: tagPopup.choices
-                                PanelButton {
-                                    required property string modelData
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: 4
+                                TextField {
+                                    id: tagField
                                     Layout.fillWidth: true
-                                    text: "#" + modelData
-                                    onClicked: tagPopup.add(modelData)
+                                    placeholderText: "Find or make a tag"
+                                    Accessible.name: "Tag"
+                                    color: Theme.t1
+                                    placeholderTextColor: Theme.t3
+                                    font.pixelSize: Theme.px(12)
+                                    background: Rectangle { implicitHeight: 26; radius: Theme.radius(6); color: Theme.panel; border.color: Theme.l3 }
+                                    Keys.onReturnPressed: tagPopup.add(text.trim() === "" && tagPopup.choices.length > 0 ? tagPopup.choices[0] : text)
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: tagPopup.choices.length === 0
+                                    text: T.tagsInUse(view.all).length === 0 ? "No tags yet: type one." : "Letters and digits, then . - _ (32 at most)."
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.px(12)
+                                    wrapMode: Text.Wrap
+                                }
+                                Repeater {
+                                    model: tagPopup.choices
+                                    PanelButton {
+                                        required property string modelData
+                                        Layout.fillWidth: true
+                                        text: modelData
+                                        onClicked: tagPopup.add(modelData)
+                                    }
                                 }
                             }
                         }
@@ -429,12 +509,12 @@ FocusScope {
                         rotation: view.stepsOpen ? 90 : 0
                         color: Theme.t3
                     }
-                    Label { text: parent.parent.line ? parent.parent.line.count : ""; color: Theme.t2; font.pixelSize: Theme.px(11) }
+                    Label { text: parent.parent.line ? parent.parent.line.count : ""; color: Theme.t2; font.pixelSize: Theme.px(12) }
                     Label {
                         Layout.fillWidth: true
                         text: parent.parent.line && parent.parent.line.next !== null ? parent.parent.line.next : ""
                         color: Theme.t1
-                        font.pixelSize: Theme.px(11)
+                        font.pixelSize: Theme.px(12)
                         elide: Text.ElideRight
                     }
                     TapHandler {
@@ -442,7 +522,9 @@ FocusScope {
                         onTapped: view.stepsOpen = !view.stepsOpen
                     }
                 }
+                // How far, under the line while the plan is open (or has no steps to open).
                 Rectangle {
+                    visible: view.stepsOpen || (view.summary !== null && view.summary.progress !== null && view.summary.progress.steps === undefined)
                     Layout.fillWidth: true
                     implicitHeight: 4
                     radius: 2
@@ -450,7 +532,7 @@ FocusScope {
                     Rectangle {
                         height: parent.height
                         radius: 2
-                        color: Theme.accent
+                        color: Theme.accentFill
                         width: view.summary && view.summary.progress ? parent.width * view.summary.progress.done / view.summary.progress.total : 0
                     }
                 }
@@ -482,7 +564,7 @@ FocusScope {
                             Layout.fillWidth: true
                             text: modelData
                             color: index < done ? Theme.t3 : index === done ? Theme.t1 : Theme.t2
-                            font.pixelSize: Theme.px(11)
+                            font.pixelSize: Theme.px(12)
                             font.weight: index === done ? Font.Medium : Font.Normal
                             wrapMode: Text.Wrap
                         }
@@ -499,10 +581,21 @@ FocusScope {
                     LinkLabel { required property var modelData; link: modelData; bench: view.bench }
                 }
             }
-            PanelButton {
+            Label {
                 visible: view.summary !== null && (view.summary.parent ?? null) !== null
+                Layout.fillWidth: true
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
                 text: "Part of " + (T.titleOf(view.all, view.summary ? view.summary.parent : null) ?? "another thread")
-                onClicked: view.bench.openThread(view.summary.parent)
+                textFormat: Text.PlainText
+                color: partHover.hovered ? Theme.t1 : Theme.t2
+                font.pixelSize: Theme.px(12)
+                font.underline: partHover.hovered
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.Link
+                Accessible.name: text
+                HoverHandler { id: partHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: view.bench.openThread(view.summary.parent) }
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
@@ -556,7 +649,7 @@ FocusScope {
                         readonly property var subs: T.subsOf(view.all, view.threadId)
                         text: "Sub-threads · " + subs.closed + "/" + subs.total + " closed"
                         color: Theme.t2
-                        font.pixelSize: Theme.px(11)
+                        font.pixelSize: Theme.px(12)
                         font.weight: Font.Medium
                     }
                     Repeater {
@@ -601,10 +694,10 @@ FocusScope {
                         textFormat: Text.StyledText
                         text: "<b>" + entryItem.who + "</b> " + (entryItem.event ? entryItem.event.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") : "")
                         color: Theme.t3
-                        font.pixelSize: Theme.px(11)
+                        font.pixelSize: Theme.px(12)
                         wrapMode: Text.Wrap
                     }
-                    Label { text: T.entryTime(entryItem.entry, view.bench.now); color: Theme.t3; font.pixelSize: Theme.px(11) }
+                    Label { text: T.entryTime(entryItem.entry, view.bench.now); color: Theme.t3; font.pixelSize: Theme.px(12) }
                 }
                 // Words: under their author and time, yours on a card.
                 ColumnLayout {
@@ -615,12 +708,13 @@ FocusScope {
                     spacing: 4
                     RowLayout {
                         spacing: 6
-                        Label { text: entryItem.who; color: Theme.t2; font.pixelSize: Theme.px(11); font.weight: Font.Medium }
+                        Label { text: entryItem.who; color: Theme.t2; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
                         Label {
                             text: T.entryTime(entryItem.entry, view.bench.now)
                             color: Theme.t3
-                            font.pixelSize: Theme.px(11)
+                            font.pixelSize: Theme.px(12)
                             ToolTip.visible: atHover.hovered
+                            ToolTip.delay: Theme.tipDelay
                             ToolTip.text: T.whenText(entryItem.entry.at)
                             HoverHandler { id: atHover }
                         }
@@ -641,7 +735,7 @@ FocusScope {
                                 visible: entryItem.entry.type === "update" && entryItem.entry.progress !== undefined
                                 text: entryItem.entry.progress ? entryItem.entry.progress.done + " of " + entryItem.entry.progress.total + " steps done" : ""
                                 color: Theme.t3
-                                font.pixelSize: Theme.px(11)
+                                font.pixelSize: Theme.px(12)
                             }
                             // The text as Markdown, its links as a reply's (a thread's id opens that thread here).
                             MarkdownText {
@@ -698,7 +792,7 @@ FocusScope {
                                             text: entryPicture.url === null ? "Not found" : "Loading…"
                                             WaitProbe { name: "workbench: a picture"; screen: "workbench"; waiting: !entryPicture.ready && entryPicture.url !== null }
                                             color: Theme.t3
-                                            font.pixelSize: Theme.px(11)
+                                            font.pixelSize: Theme.px(12)
                                         }
                                     }
                                 }
@@ -746,7 +840,7 @@ FocusScope {
             label: "Write in the thread"
             placeholder: "Reply in the thread…"
             problem: view.bench.threadProblem
-            onWholeChanged: view.bench.keep(view.replyKey, whole)
+            onWholeChanged: if (view.replyKey !== "") Boxes.keep(view.replyKey, whole)
             onGoing: (text, images, typed) => view.bench.reply(view.threadId, text.trim(), typed, images)
         }
     }

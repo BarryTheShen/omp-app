@@ -72,8 +72,6 @@ Item {
     property string askBusy: ""
     property var askProblems: ({})
 
-    function keptValue(key) { return Boxes.kept[key] }
-    function keep(key, value) { Boxes.keep(key, value) }
 
     // —— Calls to the server: each with what to do on its answer and on a refusal ——
     readonly property string prefix: dashboard ? "db" : "wb"
@@ -164,7 +162,7 @@ Item {
         const problems = Object.assign({}, askProblems)
         delete problems[ask]
         askProblems = problems
-        calls(list, () => { bench.askBusy = ""; bench.keep(keptKey, undefined) }, (words) => {
+        calls(list, () => { bench.askBusy = ""; Boxes.keepValue(keptKey, undefined) }, (words) => {
             bench.askBusy = ""
             const next = Object.assign({}, bench.askProblems)
             next[ask] = words
@@ -192,7 +190,7 @@ Item {
     property Component stopsComponent: Component {
         ColumnLayout {
             spacing: 6
-            Label { text: "The chat waits for you"; color: Theme.warn; font.pixelSize: Theme.px(11); font.weight: Font.Medium }
+            Label { text: "The chat waits for you"; color: Theme.warn; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
             AskCard {
                 Layout.fillWidth: true
                 request: bench.chatAsks.length > 0 ? bench.chatAsks[0] : ({ id: "", method: "", params: {}, title: "" })

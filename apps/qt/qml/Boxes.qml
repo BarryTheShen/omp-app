@@ -1,48 +1,84 @@
 pragma Singleton
 import QtQuick
-import app.omp.desktop
 
-// What Workbench's boxes hold until it is sent, by the web's keys (`compose:<chat>`, `reply:<thread>`, a card's answers,
-// the New thread form): one store for the side panel and the dashboard, so a reply begun in one goes on in the other.
-// Written down on this computer a moment after it changes: the app closed with a reply half written lost it.
+// What Workbench's boxes hold until it is sent, by the web's keys (`compose:<chat>`, `reply:<thread>`, `answers:…`,
+// `new:<chat>`): one store for the side panel and the dashboard, so a reply begun in one goes on in the other. Each is
+// kept as a chat's text is (`drafts.rs`): on this computer at once and on the server a moment later, where the web and the
+// phone find it, and what they write shows here. A card's answers and the New thread form are kept as JSON, as there.
 Item {
     id: boxes
-    /** Reads and writes the file. */
-    readonly property Session file: Session {}
-    /** The app's session, which tells what came of a send (`main.qml` sets it). */
+    /** The app's session, which keeps them and tells what came of a send (`main.qml` sets it). */
     property var session: null
-    property var kept: JSON.parse(file.keptBoxes())
-    property var unwritten: ({})
+    property var texts: ({})
+    /** How many places show each box (the side panel and the dashboard both may). */
+    property var places: ({})
     /** The box `from` holds `text` again: a message that did not go is in front of what it held. */
     signal cameBack(string from, string text, string problem)
+    /** What `key` holds came from this computer's copy or another device: a box that still shows `before` shows `next`. */
+    signal changed(string key, string before, string next)
 
-    Component.onDestruction: write()
-    Timer { id: soon; interval: 400; onTriggered: boxes.write() }
-    function write() {
-        const keys = Object.keys(unwritten)
-        unwritten = ({})
-        for (const key of keys) file.keepBox(key, kept[key] === undefined ? "" : JSON.stringify(kept[key]))
+    function text(key) { return texts[key] ?? "" }
+    /** A box's kept JSON, or undefined. */
+    function value(key) {
+        try { return text(key) === "" ? undefined : JSON.parse(text(key)) } catch (error) { return undefined }
     }
-    function keep(key, value) {
-        if (kept[key] === value) return
-        const next = Object.assign({}, kept)
-        if (value === "" || value === undefined) delete next[key]
-        else next[key] = value
-        kept = next
-        unwritten[key] = true
-        soon.restart()
+    /** Holds `text` here; false when it did already. */
+    function hold(key, text) {
+        if ((texts[key] ?? "") === text) return false
+        const next = Object.assign({}, texts)
+        if (text === "") delete next[key]
+        else next[key] = text
+        texts = next
+        return true
     }
+    /** Typed here. */
+    function keep(key, text) { if (hold(key, text) && session) session.boxChanged(key, text) }
+    function keepValue(key, value) { keep(key, value === undefined ? "" : JSON.stringify(value)) }
+
+    function show(key) {
+        places[key] = (places[key] ?? 0) + 1
+        if (places[key] === 1 && session) follow(key)
+    }
+    function leave(key) {
+        places[key] = (places[key] ?? 0) - 1
+        if (places[key] > 0) return
+        delete places[key]
+        if (session) session.leaveBox(key)
+    }
+    function follow(key) {
+        hold(key, session.keptBox(key))
+        session.followBox(key)
+    }
+    /** Another server, or the session only now: the boxes that show are that one's. */
+    function again() {
+        if (!session) return
+        texts = ({})
+        for (const key of Object.keys(places)) {
+            session.leaveBox(key)
+            follow(key)
+            changed(key, "", text(key))
+        }
+    }
+    onSessionChanged: again()
+
     Connections {
         target: boxes.session
+        function onServerChanged() { boxes.again() }
+        function onBoxLoaded(key, text) {
+            if (boxes.text(key) === "" && boxes.hold(key, text)) boxes.changed(key, "", text)
+        }
+        function onBoxFollowed(key, before, next) {
+            if (boxes.text(key) === before && boxes.hold(key, next)) boxes.changed(key, before, next)
+        }
         /** A thread that was open under its stand-in goes on as the server's: what is written in it moves along. */
         function onPosted(id, thread, ms) {
-            const written = boxes.kept["reply:" + id]
-            if (written === undefined) return
+            const written = boxes.text("reply:" + id)
+            if (written === "") return
             boxes.keep("reply:" + thread, written)
-            boxes.keep("reply:" + id, undefined)
+            boxes.keep("reply:" + id, "")
         }
         function onPostFailed(from, words, why) {
-            const held = boxes.kept[from] ?? ""
+            const held = boxes.places[from] > 0 ? boxes.text(from) : boxes.session.keptBox(from)
             const text = held.trim() === "" ? words : words + "\n\n" + held
             boxes.keep(from, text)
             boxes.cameBack(from, text, "Not sent: " + why.replace(/\.$/, "") + ". Your words are back in the box.")

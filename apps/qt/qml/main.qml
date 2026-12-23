@@ -45,8 +45,8 @@ ApplicationWindow {
     palette.mid: Theme.l3
     palette.dark: Theme.t3
     palette.placeholderText: Theme.t3
-    palette.toolTipBase: Theme.raise
-    palette.toolTipText: Theme.t1
+
+    SharedTip {}
 
     // The theme of the look every device shares, live, following the system's scheme while the look says "system".
     // Only once this window's session has read the look: a new window's empty look would show Tern Dark meanwhile.
@@ -362,6 +362,8 @@ ApplicationWindow {
         appSession: session
         folder: root.chatFolder
         onHubWanted: (role) => modelsDialog.show(role)
+        // The setup's AI round: a new chat whose first message asks omp to interview you and propose settings.
+        onInterviewWanted: (text) => { root.newChat(); Qt.callLater(() => root.chatSession.send(text, false)) }
     }
     // Panes (#14), with the web's Windows keys: split right or down, close, go by direction (left, right, up, down as
     // the binding lists them), cycle, resize the focused pane, share the space equally, swap with the next.
@@ -678,11 +680,7 @@ ApplicationWindow {
                     detail: "Every update and its tours", run: () => whatsNewDialog.open() })
         rows.push({ key: "app:setup", group: "Commands", label: "Set up omp-app",
                     detail: "A few questions, then the settings that fit",
-                    run: () => {
-                        settingsSheet.tabId = "app"
-                        settingsSheet.open()
-                        Qt.callLater(() => settingsSheet.openSetup())
-                    } })
+                    run: () => settingsSheet.openSetup() })
         // The focused chat's modes (`chatModes`): plan mode, its pause, a goal, the models, a secret.
         if (session.chatId !== "") {
             const plan = chatView.planStatus
@@ -792,8 +790,20 @@ ApplicationWindow {
         onActivated: Windows.make()
     }
     // The side panel shown ("usage", "agents", "progress", "jobs", "workbench", "questions", "files", "ports", "access",
-    // "file"), or none.
+    // "file"), or none: each workspace's own, as the web's is a window of its workspace, kept with it.
     property string panel: ""
+    /** The workspace `panel` belongs to, and the one whose panel is a file's viewer (which file is kept nowhere). */
+    property string panelOf: ""
+    property string fileIn: ""
+    readonly property var frontWorkspace: {
+        try { return JSON.parse(session.workspaces || "[]").find((each) => each.active) ?? null } catch (error) { return null }
+    }
+    onFrontWorkspaceChanged: showWorkspacePanel()
+    function showWorkspacePanel() {
+        if (frontWorkspace === null || frontWorkspace.id === panelOf) return
+        panelOf = frontWorkspace.id
+        panel = fileIn === panelOf && session.viewedFile !== "" ? "file" : (frontWorkspace.panel ?? "")
+    }
     // The panel a file's viewer took the place of (`session.viewedFile`).
     property string panelBeforeFile: ""
     // The open file's name, for the panel's header (`session.viewedFile` is JSON: its last "/" fell inside the text).
@@ -809,6 +819,11 @@ ApplicationWindow {
     onPanelChanged: {
         if (panel !== "" && panel !== "file") panelLast = panel
         if (panel === "") panelFocus = false
+        if (panel === "file") fileIn = panelOf
+        else {
+            if (fileIn === panelOf) fileIn = ""
+            if (frontWorkspace !== null && frontWorkspace.id === panelOf && (frontWorkspace.panel ?? "") !== panel) session.keepPanel(panelOf, panel)
+        }
     }
     function togglePanel(name) {
         panel = panel === name ? "" : name
@@ -988,8 +1003,8 @@ ApplicationWindow {
                 Label {
                     text: session.state === "starting" ? "omp app" : "Pair with your server"
                     color: Theme.t1
-                    font.pixelSize: Theme.px(18)
-                    font.weight: Font.DemiBold
+                    font.pixelSize: Theme.px(20)
+                    font.weight: Font.Medium
                 }
                 Label {
                     Layout.fillWidth: true
@@ -1183,6 +1198,7 @@ ApplicationWindow {
                         objectName: "chat-list-hide"
                         Accessible.name: "Hide the chat list"
                         ToolTip.visible: hovered
+                        ToolTip.delay: Theme.tipDelay
                         ToolTip.text: "Hide the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
                         onClicked: root.listShown = false
                         implicitWidth: 28
@@ -1249,6 +1265,8 @@ ApplicationWindow {
                     objectName: "chat-list"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    // The column's own 4 px over it are the first header's already.
+                    Layout.topMargin: -4
                     clip: true
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
@@ -1337,6 +1355,7 @@ ApplicationWindow {
                                         implicitHeight: 24
                                         Accessible.name: "New workspace"
                                         ToolTip.visible: hovered
+                                        ToolTip.delay: Theme.tipDelay
                                         ToolTip.text: "New workspace"
                                         onClicked: session.newWorkspace()
                                         contentItem: Item {
@@ -1370,8 +1389,8 @@ ApplicationWindow {
                                 }
                                 TapHandler { acceptedButtons: Qt.MiddleButton; onTapped: session.closeWorkspace(wsRow.tab.id) }
                                 ToolTip.visible: wsHover.hovered && wsRow.tab.preview === true && !wsRow.renaming
+                                ToolTip.delay: Theme.tipDelay
                                 ToolTip.text: "Preview: the next chat you open from the list takes its place. Type in it, or pin it, to keep it."
-                                ToolTip.delay: 600
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: 8
@@ -1435,6 +1454,7 @@ ApplicationWindow {
                                         Accessible.name: "Pin workspace"
                                         Accessible.checked: wsRow.tab.pinned === true
                                         ToolTip.visible: hovered
+                                        ToolTip.delay: Theme.tipDelay
                                         ToolTip.text: wsRow.tab.pinned ? "Pinned: " + entry.modelData.label + " never closes by itself. Click to unpin."
                                                                        : "Pin " + entry.modelData.label + ": it never closes by itself"
                                         onClicked: session.pinWorkspace(wsRow.tab.id, !wsRow.tab.pinned)
@@ -1452,6 +1472,7 @@ ApplicationWindow {
                                         implicitHeight: 24
                                         Accessible.name: "Close workspace"
                                         ToolTip.visible: hovered
+                                        ToolTip.delay: Theme.tipDelay
                                         ToolTip.text: "Close the workspace " + entry.modelData.label
                                         onClicked: session.closeWorkspace(wsRow.tab.id)
                                         contentItem: Item {
@@ -1594,11 +1615,14 @@ ApplicationWindow {
                     WhatsNewCard {
                         id: whatsNewCard
                         Layout.fillWidth: true
-                        Layout.bottomMargin: 4
+                        Layout.leftMargin: 4
+                        Layout.rightMargin: 4
+                        Layout.bottomMargin: 11
                         visible: root.paired && pending.length > 0
                         appSession: root.appSession
                         tourOverlay: tourOverlay
                         onAllUpdates: whatsNewDialog.open()
+                        onSetUp: settingsSheet.openSetup()
                         Connections {
                             target: whatsNewDialog
                             function onOpened() { whatsNewCard.refresh() }
@@ -1680,6 +1704,7 @@ ApplicationWindow {
                 objectName: "chat-list-show"
                 Accessible.name: "Show the chat list"
                 ToolTip.visible: hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: "Show the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
                 onClicked: root.showList()
                 implicitWidth: 28
@@ -1706,8 +1731,9 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: Theme.radius(12)
+            // Its line is drawn once, over the windows (below).
             color: Theme.panel
-            border.color: Theme.l2
+            border.width: 0
             /** Each window gets its header while the frame holds more than one (the side panel counts). */
             readonly property bool headed: (root.zoomedPane !== "" ? 1 : paneArea.paneList.length) + (root.panel !== "" ? 1 : 0) > 1
             RowLayout {
@@ -1849,6 +1875,7 @@ ApplicationWindow {
                             workbench.openThread(id)
                         }
                         onHubWanted: (role) => modelsDialog.show(role)
+                        onSetupWanted: (text) => settingsSheet.reviewSetup(text)
                         onPanelWanted: (name) => root.panel = name
                         onPaletteWanted: commandPalette.opened ? commandPalette.close() : commandPalette.open()
                         onKeyUsed: (key) => root.keyUsed(key)
@@ -1966,6 +1993,7 @@ Rectangle {
                                 workbench.openThread(id)
                             }
                             onHubWanted: (role) => modelsDialog.show(role)
+                            onSetupWanted: (text) => settingsSheet.reviewSetup(text)
                             onPanelWanted: (name) => root.panel = name
                             onPaletteWanted: commandPalette.opened ? commandPalette.close() : commandPalette.open()
                             onKeyUsed: (key) => root.keyUsed(key)
@@ -2229,6 +2257,7 @@ Rectangle {
             }
             ToolButton {
                 id: workbenchButton
+                readonly property string tipSide: "left"
                 readonly property string lit: workbench.waitingCount > 0 ? "waits" : workbench.newCount > 0 ? "news" : "quiet"
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 28
@@ -2237,14 +2266,16 @@ Rectangle {
                                : lit === "news" ? "Workbench, " + workbench.newCount + " with news" : "Workbench"
                 Accessible.checked: root.panel === "workbench"
                 ToolTip.visible: hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: Accessible.name + " · Ctrl+Alt+B shows or hides the panel"
                 onClicked: root.togglePanel("workbench")
                 contentItem: Item {
                     Icon {
                         anchors.centerIn: parent
                         shape: "hammer"
-                        color: workbenchButton.lit === "waits" ? Theme.warn : workbenchButton.lit === "news" ? Theme.accentInk
-                             : root.panel === "workbench" || workbenchButton.hovered ? Theme.t1 : Theme.t3
+                        color: root.panel === "workbench" ? Theme.t1
+                             : workbenchButton.lit === "waits" ? Theme.warn : workbenchButton.lit === "news" ? Theme.accentInk
+                             : workbenchButton.hovered ? Theme.t1 : Theme.t3
                     }
                 }
                 background: Rectangle { radius: Theme.radius(6); color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
@@ -2304,6 +2335,7 @@ Rectangle {
                 Accessible.name: session.accessTray !== "" ? "Agent access, on" : "Agent access"
                 Accessible.checked: root.panel === "access"
                 ToolTip.visible: hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: (session.accessTray !== "" ? session.accessTray : "Agent access") + " · Ctrl+Alt+B shows or hides the panel"
                 onClicked: root.togglePanel("access")
                 contentItem: Item {
@@ -2338,6 +2370,7 @@ Rectangle {
             // again at each change of the questions or the to-do list, and each hour (a new day counts the next day's).
             ToolButton {
                 id: dashboardButton
+                readonly property string tipSide: "left"
                 objectName: "dashboard-button"
                 property int questions: 0
                 property int due: 0
@@ -2368,6 +2401,7 @@ Rectangle {
                 focusPolicy: Qt.TabFocus
                 Accessible.name: Dash.dashboardLabel(waiting)
                 ToolTip.visible: hovered
+                ToolTip.delay: Theme.tipDelay
                 ToolTip.text: (waiting > 0 ? "Dashboard: " + waiting + " waiting (questions, to-dos due)"
                     : "Dashboard: questions, the to-do list, usage and statistics") + " · " + KeyTable.keycap(KeyTable.binding("dashboard").hotkey)
                 onClicked: root.openDashboard()
@@ -2469,6 +2503,7 @@ Rectangle {
         implicitHeight: 28
         Accessible.name: label
         ToolTip.visible: hovered
+        ToolTip.delay: Theme.tipDelay
         ToolTip.text: tip
         contentItem: Item {
             Icon { anchors.centerIn: parent; shape: footButton.shape; color: footButton.hovered ? Theme.t1 : Theme.t3 }

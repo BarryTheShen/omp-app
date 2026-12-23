@@ -434,6 +434,33 @@ export function draftOf(question, held) {
   return { picked: recommended === undefined ? [] : [recommended], typed: written, note: undefined, skipped: false };
 }
 
+const isWords = (value) => value === undefined || typeof value === "string";
+
+/**
+ * A card's kept answers read back (the web's `keptDrafts`): only well-formed ones, by their question, since what is kept
+ * may come from another device and another version.
+ */
+export function keptAnswers(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const answers = {};
+  for (const [id, draft] of Object.entries(value)) {
+    if (typeof draft !== "object" || draft === null) continue;
+    const { picked, typed, note, skipped } = draft;
+    if (!Array.isArray(picked) || !picked.every((one) => typeof one === "string")) continue;
+    if (!isWords(typed) || !isWords(note) || typeof skipped !== "boolean") continue;
+    answers[id] = { picked, typed, note, skipped };
+  }
+  return answers;
+}
+
+/** The New thread form as it is kept (the web's `keptForm`), or an empty one. */
+export function keptForm(value) {
+  const { title, kind, text } = typeof value === "object" && value !== null ? value : {};
+  if (typeof title !== "string" || typeof text !== "string" || !KINDS.some((one) => one.kind === kind))
+    return { title: "", kind: "new", text: "" };
+  return { title, kind, text };
+}
+
 /** A question has what its card needs: a choice, a written answer, or a skip. */
 export function decided(draft) {
   return draft.skipped || draft.picked.length > 0 || (draft.typed ?? "").trim() !== "";
