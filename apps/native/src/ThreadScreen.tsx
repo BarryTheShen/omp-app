@@ -76,9 +76,9 @@ export function ThreadScreen({
   onOpenChat: (threadId: ThreadId) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
-  // Opened while on its way to the server, it goes on under the id it got there; its reply box keeps its text meanwhile.
+  // Opened while on its way to the server, it goes on under the id it got there, its reply box with it (`renameKept`).
   const id = useRealThreadId(client, opened);
-  const replyBox = `reply:${opened}` as const;
+  const replyBox = `reply:${id}` as const;
   const { summary: readSummary, entries, reread, problem } = useThread(client, id);
   useDrawn("thread");
   // Every thread has its opening entry: with none, its first read is on its way.

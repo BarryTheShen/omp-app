@@ -217,6 +217,32 @@ describe("after a reload", () => {
     expect(again.on.failed).not.toHaveBeenCalled();
   });
 
+  test("a message written in a thread on its way is that thread's once it is there, also after a restart", async () => {
+    const { outbox, asked, kept, on } = setUp();
+    void outbox.send(post).catch(() => undefined);
+    const [going] = outbox.getSnapshot();
+    const thread = going?.id ?? REAL;
+    void outbox
+      .send({ kind: "message", thread, text: "And this", images: [], box: `reply:${thread}` })
+      .catch(() => undefined);
+    await settle();
+    asked[0]?.answer();
+    await settle();
+    expect(on.opened).toHaveBeenCalledWith(expect.anything(), expect.anything(), thread);
+    expect(messagesOnTheWay(outbox.getSnapshot(), REAL, [])).toHaveLength(1);
+    const again = setUp(new Map(kept));
+    await again.outbox.resume();
+    await settle();
+    expect(again.asked[0]).toMatchObject({ method: "message", args: { id: REAL } });
+    again.asked[0]?.fail(
+      new AppFailure({ code: "invalid_args", message: "Gone", retryable: false }),
+    );
+    await settle();
+    expect(again.on.failed).toHaveBeenCalledWith(
+      expect.objectContaining({ box: `reply:${REAL}`, text: "And this" }),
+    );
+  });
+
   test("one that does not go, or is a day old, gives its words back to its box", async () => {
     const first = setUp();
     void first.outbox.send(post).catch(() => undefined);

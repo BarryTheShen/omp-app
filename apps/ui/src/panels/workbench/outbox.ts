@@ -301,7 +301,15 @@ export class Outbox {
         this.#withPictures = [going, ...this.#withPictures.slice(0, KEPT_WITH_PICTURES - 1)];
       if (post.kind === "thread") {
         this.#arrived.set(going.id, thread.id);
-        this.#on.opened(thread, entryOf(going, "e1"));
+        // The messages written in it meanwhile are the real thread's: under the id that stood in for it they would be
+        // shown nowhere, and after a restart go nowhere.
+        const inIt = (each: Outgoing): Outgoing =>
+          each.post.kind === "message" && each.post.thread === going.id
+            ? { ...each, post: { ...each.post, thread: thread.id, box: `reply:${thread.id}` } }
+            : each;
+        this.#posts = this.#posts.map(inIt);
+        this.#keep((kept) => kept.map(inIt));
+        this.#on.opened(thread, entryOf(going, "e1"), going.id);
       }
       return thread;
     } finally {
@@ -346,8 +354,12 @@ export class Outbox {
 }
 
 export interface OutboxHooks {
-  /** A thread that was on its way is there now, with its first entry. */
-  readonly opened: (thread: WorkThreadSummary, first: WorkThreadEntry) => void;
+  /** A thread that was on its way is there now, with its first entry; `standIn`: the id it was shown under. */
+  readonly opened: (
+    thread: WorkThreadSummary,
+    first: WorkThreadEntry,
+    standIn: WorkThreadId,
+  ) => void;
   /** A post of an earlier run did not go: its words go back into the box they came from. */
   readonly failed: (post: Post) => void;
 }

@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { WorkDraftKey } from "@omp-app/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChatDraft } from "../../chat/drafts";
 import { renumberImageMarkers } from "../../chat/imageMarkers";
 import { withRestored } from "../../chat/restored";
@@ -18,6 +18,9 @@ import { type NewThreadForm, withFormBack } from "./keptForms";
  * back with it (their count), the markers of what was typed since move up behind them.
  *
  * The fourth is what each mention's label in the text stands for (`mentionLabels.ts`), kept with it.
+ *
+ * A box that gets another name while it is shown (`renameKept`: the thread it replies in has its id now) goes on under
+ * that one with what it holds.
  */
 export function useKeptText(
   client: AppClient,
@@ -29,19 +32,29 @@ export function useKeptText(
   });
   const draft = useRef<ChatDraft | null>(null);
   // Another box: its own text, read below (React's way of resetting state for a new prop).
-  if (held.key !== key) setHeld({ key, text: "" });
+  if (held.key !== key) setHeld({ key, text: goesOn(held.key, key) ? held.text : "" });
   const box = useRef(held);
   box.current = held;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each box has its own
-  const links = useMemo(() => new Map<string, string>(), [key]);
+  const linked = useRef({ key, links: new Map<string, string>() });
+  if (linked.current.key !== key)
+    linked.current = {
+      key,
+      links: goesOn(linked.current.key, key) ? linked.current.links : new Map(),
+    };
+  const { links } = linked.current;
+  const before = useRef<WorkDraftKey | null>(null);
 
   useEffect(() => {
+    const renamed = goesOn(before.current, key);
+    before.current = key;
     if (key === null) return;
     const kept = ChatDraft.forWork(client, key, links);
     draft.current = kept;
     let stopFollowing: (() => void) | null = null;
     let gone = false;
-    let shown = "";
+    let shown = renamed ? box.current.text : "";
+    if (shown !== "") kept.change(shown);
+    SHOWN.set(key, (SHOWN.get(key) ?? 0) + 1);
     const take = (before: string, next: string): void =>
       setHeld((now) => (now.key === key && now.text === before ? { key, text: next } : now));
     const show = (next: string): void => {
@@ -57,6 +70,9 @@ export function useKeptText(
     return () => {
       gone = true;
       stopFollowing?.();
+      SHOWN.set(key, (SHOWN.get(key) ?? 1) - 1);
+      // What it held is kept under its new name.
+      if (homeOf(key) !== key) kept.change("");
       kept.dispose();
       if (draft.current === kept) draft.current = null;
     };
@@ -64,7 +80,7 @@ export function useKeptText(
 
   const set = useCallback(
     (text: string) => {
-      setHeld({ key, text });
+      setHeld({ key: key === null ? null : homeOf(key), text });
       draft.current?.change(text);
     },
     [key],
@@ -72,9 +88,9 @@ export function useKeptText(
   const giveBack = useCallback<GiveBack>(
     (text, pictures = 0) => {
       if (key === null) return;
-      if (draft.current !== null && box.current.key === key)
+      if (draft.current !== null && box.current.key === homeOf(key))
         set(inFront(text, pictures, box.current.text));
-      else void keepBack(client, key, text, pictures);
+      else void keepBack(client, homeOf(key), text, pictures);
     },
     [client, key, set],
   );
@@ -124,6 +140,43 @@ const NONE: readonly never[] = [];
 /** Each box's pictures, by its key, while the app runs. */
 const PICTURES = new Map<WorkDraftKey, readonly unknown[]>();
 
+/** The boxes that have another name since, by the one they had. */
+const RENAMED = new Map<WorkDraftKey, WorkDraftKey>();
+const homeOf = (key: WorkDraftKey): WorkDraftKey => RENAMED.get(key) ?? key;
+/** Whether the box `now` is the box `was` under its new name. */
+const goesOn = (was: WorkDraftKey | null, now: WorkDraftKey | null): boolean =>
+  was !== null && was !== now && homeOf(was) === now;
+/** How many boxes on screen keep their text under each key. */
+const SHOWN = new Map<WorkDraftKey, number>();
+
+/**
+ * The box `from` is found under `to` from now on, with its text and pictures: the reply box of a thread that was opened
+ * on its way to the server, under the id that stood in for its own. What was written in it lay under a name nothing
+ * opens again.
+ */
+export async function renameKept(
+  client: AppClient,
+  from: WorkDraftKey,
+  to: WorkDraftKey,
+): Promise<void> {
+  RENAMED.set(from, to);
+  const pictures = PICTURES.get(from) ?? NONE;
+  if (pictures.length > 0) PICTURES.set(to, [...pictures, ...(PICTURES.get(to) ?? NONE)]);
+  PICTURES.delete(from);
+  // On screen, it takes its text along itself.
+  if ((SHOWN.get(from) ?? 0) > 0) return;
+  const links = new Map<string, string>();
+  const old = ChatDraft.forWork(client, from, links);
+  const text = await old.load();
+  if (text !== "") {
+    const now = ChatDraft.forWork(client, to, links);
+    now.change(inFront(text, pictures.length, await now.load()));
+    now.dispose();
+    old.change("");
+  }
+  old.dispose();
+}
+
 /** A box's pictures, which stay with it as its text does: opening a thread and coming back finds them again. */
 export function useKeptPictures<T>(
   key: WorkDraftKey,
@@ -131,9 +184,10 @@ export function useKeptPictures<T>(
   const [, redraw] = useState(0);
   const change = useCallback(
     (next: (now: readonly T[]) => readonly T[]) => {
-      const pictures = next((PICTURES.get(key) ?? NONE) as readonly T[]);
-      if (pictures.length === 0) PICTURES.delete(key);
-      else PICTURES.set(key, pictures);
+      const box = homeOf(key);
+      const pictures = next((PICTURES.get(box) ?? NONE) as readonly T[]);
+      if (pictures.length === 0) PICTURES.delete(box);
+      else PICTURES.set(box, pictures);
       redraw((count) => count + 1);
     },
     [key],

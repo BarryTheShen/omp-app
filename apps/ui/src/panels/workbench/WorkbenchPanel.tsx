@@ -1007,7 +1007,7 @@ export function ThreadView({
   // Until it is read, its head shows as the list has it.
   const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
   const thread = read ?? (listed === undefined ? null : { summary: listed, entries: [] });
-  const replyBox = `reply:${opened}` as const;
+  const replyBox = `reply:${id}` as const;
   const [reply, setReply, giveReplyBack, replyLinks] = useKeptText(client, replyBox);
   const [replyImages, setReplyImages] = useKeptPictures<Attachment>(replyBox);
   /** The replies under way: the box is yours again meanwhile, for the next one too. */
