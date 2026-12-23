@@ -24,6 +24,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { InputLine } from "../../ui/src/panels/browser/inputLine";
 import { Icon, type IconName } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
 import { useWatched } from "./inView";
@@ -333,10 +334,12 @@ function LiveView({
   const box = useRef({ width: 0, height: 0 });
   const frameRef = useRef(frame);
   frameRef.current = frame;
-  const send = useCallback(
-    (input: BrowserInput) => void client.port(BrowserPort).input({ id, input }).catch(onFail),
+  // A finger's moves add up while the line is slow, as the web's do.
+  const inputs = useMemo(
+    () => new InputLine((input) => client.port(BrowserPort).input({ id, input }).catch(onFail)),
     [client, id, onFail],
   );
+  const send = useCallback((input: BrowserInput) => inputs.add(input), [inputs]);
   // Its frames, while it is looked at; the last one stays meanwhile.
   const watched = useWatched();
   useEffect(() => {

@@ -17,6 +17,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -27,6 +28,7 @@ import { desktopBridge } from "../../desktop/bridge";
 import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useSidewaysRow } from "../../sidewaysRow";
+import { InputLine } from "./inputLine";
 
 const failureText = (failure: unknown): string =>
   failure instanceof AppFailure
@@ -708,15 +710,17 @@ function LiveView({
   const box = useRef<HTMLDivElement | null>(null);
   const [frame, setFrame] = useState<BrowserFrame | null>(null);
   const [typing, setTyping] = useState("");
-  const send = useCallback(
-    (input: BrowserInput) => {
-      client
-        .port(BrowserPort)
-        .input({ id, input })
-        .catch((failure: unknown) => onFail(failureText(failure)));
-    },
+  const inputs = useMemo(
+    () =>
+      new InputLine((input) =>
+        client
+          .port(BrowserPort)
+          .input({ id, input })
+          .catch((failure: unknown) => onFail(failureText(failure))),
+      ),
     [client, id, onFail],
   );
+  const send = (input: BrowserInput): void => inputs.add(input);
   // The page is drawn at the panel's size.
   useEffect(() => {
     const element = box.current;
