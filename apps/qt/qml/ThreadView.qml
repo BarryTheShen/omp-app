@@ -117,7 +117,7 @@ FocusScope {
             }
             entryRows.append(rows)
             // What waits on you (its first unanswered ask) is at the top, else the newest entry at the end.
-            timeline.show(T.waitingIn(list))
+            timeline.show(T.waitingIn(list, view.read.entries))
             return
         }
         for (let at = 0; at < list.length; at++) {

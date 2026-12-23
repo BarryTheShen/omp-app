@@ -285,10 +285,10 @@ export function asksIn(entries) {
   return asks;
 }
 
-/** Where the first ask still waiting on the person is among the entries; -1 when none is. */
-export function waitingIn(entries) {
+/** Where the first ask of the timeline `entries` that still waits on the person is among the `shown` ones; -1 when none does. */
+export function waitingIn(shown, entries) {
   const asks = asksIn(entries);
-  return entries.findIndex(
+  return shown.findIndex(
     (entry) => entry.type === "question" && entry.questions.some((question) => !asks.get(entry.id).sent.has(question.id)),
   );
 }

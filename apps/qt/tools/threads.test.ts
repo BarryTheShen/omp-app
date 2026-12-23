@@ -288,9 +288,14 @@ describe("Workbench's words as the web app's", () => {
       sent("e5", "e4", "c"),
       ask("e6", "e"),
     ];
-    expect(qt.waitingIn(entries)).toBe(3);
-    expect(qt.waitingIn([...entries, sent("e7", "e4", "d")])).toBe(5);
-    expect(qt.waitingIn(entries.slice(0, 3))).toBe(-1);
+    // The timeline shows the questions; what was sent is in their cards.
+    const waiting = (all: readonly { id: string; type: string }[]) => {
+      const shown = all.filter((entry) => entry.type !== "sent");
+      return shown[qt.waitingIn(shown, all)]?.id;
+    };
+    expect(waiting(entries)).toBe("e4");
+    expect(waiting([...entries, sent("e7", "e4", "d")])).toBe("e6");
+    expect(waiting(entries.slice(0, 3))).toBeUndefined();
   });
 });
 
