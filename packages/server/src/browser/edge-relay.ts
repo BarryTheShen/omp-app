@@ -71,6 +71,9 @@ export interface RelayHost {
   carry(end: CarrierEnd, link: CarryLink): CarriedLink | string;
 }
 
+/** How often the link of a browser on another computer says that it is there. */
+export const RELAY_BEAT_MS = 15_000;
+
 const IDLE: EdgeRelayState = {
   running: false,
   connected: false,
@@ -308,6 +311,9 @@ export class EdgeRelay implements RelayHost {
    * for the chats while the link lasts. One computer's browser at a time.
    */
   #carryRelay(control: CarrierEnd, device: string | null): CarriedLink | string {
+    // The same computer again: its line went without a word here, and it was turned away until the old link timed out.
+    if (this.#remote !== null && device !== null && this.#remote.device === device)
+      this.#endRemote("replaced by a newer link");
     if (this.#remote !== null) return "Another computer's browser is joined already.";
     const relay = new RemoteRelay(control, this.#logger);
     const remote = { relay, device, control, unpublish: null as (() => Promise<void>) | null };
@@ -324,10 +330,13 @@ export class EdgeRelay implements RelayHost {
           error: error instanceof Error ? error.message : String(error),
         }),
     );
+    // So the computer notices a line that is gone (`native-link.ts`): this link says nothing by itself otherwise.
+    const beat = setInterval(() => control.send(JSON.stringify({ t: "beat" })), RELAY_BEAT_MS);
     this.#logger?.info("edge_relay.remote_joined", { port: relay.port });
     return {
       receive: (data) => relay.receive(data),
       close: () => {
+        clearInterval(beat);
         if (this.#remote !== remote) return;
         this.#remote = null;
         relay.close();

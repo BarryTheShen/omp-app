@@ -127,7 +127,7 @@ async function setup() {
       chats: async () => chats,
       config: async () => config,
       changed: () => {},
-      embed: stand.embed as never,
+      embed: ((service: unknown, texts: readonly string[]) => stand.embed(service, texts)) as never,
     });
     indexes.push(index);
     return index;
@@ -199,6 +199,36 @@ describe("the index", () => {
     expect(String((await index.search(CONFIG, "rotate keys release build", 5))[0]?.threadId)).toBe(
       "keys",
     );
+  });
+
+  test("a chat longer than one part that the service fails on is kept as far as it got, and the chats after it get in", async () => {
+    const { add, open, stand } = await setup();
+    // Two parts of 4 MB, of which the service gives up in the second: most of it is a tool's output, never embedded.
+    const output = `${JSON.stringify({ type: "message", message: { role: "toolResult", content: [{ type: "text", text: "z".repeat(5 * 1024 * 1024) }] } })}\n`;
+    await add(
+      "long",
+      "Long",
+      `${line("user", "rotate the keys")}${output}${line("user", "FAILS tomatoes tomatoes tomatoes tomatoes tomatoes")}`,
+    );
+    await add("next", "Garden", line("user", "water the garden"));
+    const embed = stand.embed;
+    let down = true;
+    stand.embed = async (service, texts) => {
+      if (down && texts.some((text) => text.includes("FAILS"))) throw new Error("timed out");
+      return await embed(service, texts);
+    };
+    const index = open();
+    await expect(index.runOnce()).rejects.toThrow("timed out");
+    const finds = async (words: string) =>
+      (await index.search(CONFIG, words, 5)).map(({ threadId }) => String(threadId));
+    expect(await finds("rotate keys")).toContain("long");
+    expect(await finds("water garden")).toContain("next");
+    down = false;
+    stand.calls.length = 0;
+    await index.runOnce();
+    // What was in already is not embedded again: the title and the first message.
+    expect(stand.calls.flat().join("\n")).not.toContain("Garden");
+    expect(await finds("tomatoes")).toContain("long");
   });
 
   test("it is kept across restarts; a removed chat leaves it; another model starts it anew", async () => {

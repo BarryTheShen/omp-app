@@ -41,6 +41,10 @@ export interface ChatIndexOptions {
 
 /** Bytes read from a session file at a time: a big file (long tool output) never sits in memory whole. */
 const READ_BYTES = 8 * 1024 * 1024;
+/** How much of a chat is read, embedded and kept in one go. */
+const PART_BYTES = 4 * 1024 * 1024;
+/** After this many chats that could not be embedded a run ends: the service is down. */
+const MOST_FAILURES = 3;
 /** The query instruction Qwen3-Embedding is trained with (its format `Instruct: <task>\nQuery: `); passages are plain. */
 const QUERY_INSTRUCTION =
   "Instruct: Given a search query, retrieve relevant passages from chats\nQuery: ";
@@ -220,15 +224,35 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
     // A file that shrank was written anew: it is read from the start.
     const fresh = known === undefined || chat.sizeBytes < known.doneTo;
     if (fresh && known !== undefined) forget(chat.sessionFile);
-    const state: FileState = fresh
+    let state: FileState = fresh
       ? { thread: chat.threadId, title: "", folder: chat.folder, doneTo: 0, tail: "", chunks: [] }
       : (known as FileState);
+    if (state.title === chat.title && chat.sizeBytes <= state.doneTo) return;
+    // Kept part by part: a service that fails now and then lost all of a long chat each time, which then never got in.
+    for (let part = PART_BYTES; ; ) {
+      const to = Math.min(chat.sizeBytes, state.doneTo + part);
+      const next = await indexPart(config, chat, state, to);
+      // A message longer than a part is read with a longer one.
+      if (next.doneTo === state.doneTo && to < chat.sizeBytes) part *= 2;
+      else part = PART_BYTES;
+      state = next;
+      if (to >= chat.sizeBytes || closed) break;
+    }
+    if (!closed) seenSize.set(chat.sessionFile, chat.sizeBytes);
+  };
+
+  /** The chat's title, and its talk up to `to`, read, embedded and kept. */
+  const indexPart = async (
+    config: ChatSearchConfig,
+    chat: IndexedChat,
+    state: FileState,
+    to: number,
+  ): Promise<FileState> => {
     const titleChanged = state.title !== chat.title;
-    const grew = chat.sizeBytes > state.doneTo;
-    if (!titleChanged && !grew) return;
-    const read = grew
-      ? await readMessages(chat.sessionFile, state.doneTo, chat.sizeBytes)
-      : { texts: [], doneTo: state.doneTo };
+    const read =
+      to > state.doneTo
+        ? await readMessages(chat.sessionFile, state.doneTo, to)
+        : { texts: [], doneTo: state.doneTo };
     const { passages, tail } = passagesOf(state.tail, read.texts);
     const texts = [
       ...(titleChanged && chat.title !== "" ? [chat.title] : []),
@@ -251,13 +275,9 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       if (tail !== "")
         add.push({ kind: "tail", text: tail, vector: vectors[at++] as Float32Array });
     }
-    store(
-      chat.sessionFile,
-      { ...state, title: chat.title, folder: chat.folder, doneTo: read.doneTo, tail },
-      add,
-      drop,
-    );
-    seenSize.set(chat.sessionFile, chat.sizeBytes);
+    const next = { ...state, title: chat.title, folder: chat.folder, doneTo: read.doneTo, tail };
+    store(chat.sessionFile, next, add, drop);
+    return next;
   };
 
   const run = async (): Promise<void> => {
@@ -281,6 +301,7 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       const present = new Set(chats.map((chat) => chat.sessionFile as string));
       for (const file of [...files.keys()]) if (!present.has(file)) forget(file);
       let done = 0;
+      const failures: unknown[] = [];
       for (const chat of chats) {
         if (closed) break;
         if (
@@ -288,10 +309,18 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
           files.get(chat.sessionFile)?.title === chat.title
         )
           continue;
-        await indexChat(config, chat);
+        try {
+          await indexChat(config, chat);
+        } catch (failure) {
+          // The chats after it are looked at all the same, unless the service seems to be down.
+          failures.push(failure);
+          if (failures.length === MOST_FAILURES) break;
+          continue;
+        }
         done += 1;
         if (done % 20 === 0) options.changed();
       }
+      if (failures.length > 0) throw failures[0];
       problem = null;
     } catch (failure) {
       problem = failure instanceof Error ? failure.message : String(failure);

@@ -13,15 +13,29 @@ import type { TodoStore } from "./store";
 
 const FILE_NAME = "siyuan-copy.json";
 
+/** A line of the copy as it was written: what a tick made in SiYuan is told by. */
+const Written = z.object({ id: z.string(), title: z.string(), done: z.boolean() });
+type Written = z.infer<typeof Written>;
+
 const Saved = z.object({
   address: z.string(),
   token: z.string(),
   target: SiyuanBlockId,
   /** The copy's own block, once written: a list block, rewritten in place. */
   block: SiyuanBlockId.nullable(),
+  /** What the block holds, so ticks made while the app was not running count too. */
+  written: z.array(Written).optional(),
 });
 type Saved = z.infer<typeof Saved>;
 
+/** SiYuan answered, and said no: the block it was asked about is gone. */
+class Refused extends Error {}
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/** A write that failed is made again after this long. */
+const WRITE_AGAIN_MS = 60_000;
 /** A burst of changes writes once, this long after the last. */
 export const WRITE_DELAY_MS = 3_000;
 /** How often the copy is read for ticks made in SiYuan. */
@@ -32,12 +46,6 @@ const CALL_MS = 10_000;
 const DONE_SHOWN = 5;
 
 /** One task line of the copy as written: its item, its title as shown, and whether it was ticked. */
-interface Written {
-  readonly id: string;
-  readonly title: string;
-  readonly done: boolean;
-}
-
 /** Text as SiYuan's Markdown shows it, its marks escaped. */
 const markdown = (text: string): string =>
   text
@@ -159,6 +167,7 @@ export class SiyuanMirror {
     this.#file = file;
     this.#store = store;
     this.#saved = saved;
+    this.#written = saved?.written ?? null;
     this.#fetch = options.fetch ?? fetch;
     this.#now = options.now ?? (() => new Date());
     this.#writeDelayMs = options.writeDelayMs ?? WRITE_DELAY_MS;
@@ -225,39 +234,38 @@ export class SiyuanMirror {
   /** Reads the copy for ticks made in SiYuan, and marks those items done or open. */
   readTicks(): Promise<void> {
     return this.#inTurn(async () => {
-      const saved = this.#saved;
-      const written = this.#written;
-      if (saved === null || saved.block === null || written === null) return;
-      let kramdown: string;
       try {
-        const answer = await this.#call<{ kramdown: string }>("/api/block/getBlockKramdown", {
-          id: saved.block,
-        });
-        kramdown = answer.kramdown;
+        await this.#takeTicks();
       } catch (error) {
-        this.#onProblem(
-          `reading the copy: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        return;
-      }
-      const ticks = ticksIn(kramdown);
-      // Only a copy whose lines are still the ones written: an edited copy is rewritten, not read.
-      if (
-        ticks.length !== written.length ||
-        ticks.some((tick, index) => !tick.text.startsWith(written[index]?.title ?? "\u0000"))
-      ) {
-        return;
-      }
-      for (const [index, tick] of ticks.entries()) {
-        const line = written[index] as Written;
-        if (tick.done === line.done) continue;
-        const item = this.#store.board().items.find((each) => each.id === line.id);
-        if (item === undefined || item.state === "dropped") continue;
-        await this.#store
-          .update({ id: line.id, state: tick.done ? "done" : "open" }, { kind: "siyuan" })
-          .catch(() => undefined);
+        this.#onProblem(`reading the copy: ${messageOf(error)}`);
       }
     });
+  }
+
+  async #takeTicks(): Promise<void> {
+    const saved = this.#saved;
+    const written = this.#written;
+    if (saved === null || saved.block === null || written === null) return;
+    const block = await this.#call<{ kramdown?: string } | null>("/api/block/getBlockKramdown", {
+      id: saved.block,
+    });
+    const ticks = ticksIn(block?.kramdown ?? "");
+    // Only a copy whose lines are still the ones written: an edited copy is rewritten, not read.
+    if (
+      ticks.length !== written.length ||
+      ticks.some((tick, index) => !tick.text.startsWith(written[index]?.title ?? "\u0000"))
+    ) {
+      return;
+    }
+    for (const [index, tick] of ticks.entries()) {
+      const line = written[index] as Written;
+      if (tick.done === line.done) continue;
+      const item = this.#store.board().items.find((each) => each.id === line.id);
+      if (item === undefined || item.state === "dropped") continue;
+      await this.#store
+        .update({ id: line.id, state: tick.done ? "done" : "open" }, { kind: "siyuan" })
+        .catch(() => undefined);
+    }
   }
 
   stop(): void {
@@ -271,17 +279,21 @@ export class SiyuanMirror {
     return this.#turn;
   }
 
-  #writeSoon(): void {
+  #writeSoon(delayMs = this.#writeDelayMs): void {
     if (this.#saved === null) return;
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => void this.#inTurn(() => this.#write()), this.#writeDelayMs);
+    this.#timer = setTimeout(() => void this.#inTurn(() => this.#write()), delayMs);
   }
 
   async #write(): Promise<void> {
     const saved = this.#saved;
     if (saved === null) return;
-    const { text, written } = copyMarkdown(this.#store.board(), this.#now());
     try {
+      // Ticks made there since the last look count before the app's list goes over them. (A block that is gone has none.)
+      await this.#takeTicks().catch((error: unknown) => {
+        if (!(error instanceof Refused)) throw error;
+      });
+      const { text, written } = copyMarkdown(this.#store.board(), this.#now());
       let block = saved.block;
       if (block !== null) {
         // A block that is gone (deleted in SiYuan) is written again at the page's end.
@@ -291,7 +303,11 @@ export class SiyuanMirror {
           id: block,
         }).then(
           () => true,
-          () => false,
+          // Only SiYuan's own word says that it is gone: a slow answer left a second copy on the page.
+          (error: unknown) => {
+            if (error instanceof Refused) return false;
+            throw error;
+          },
         );
         if (!updated) block = null;
       }
@@ -302,15 +318,17 @@ export class SiyuanMirror {
         const id = appended[0]?.doOperations[0]?.id;
         const checked = SiyuanBlockId.safeParse(id);
         if (!checked.success) throw new Error("SiYuan did not say which block it wrote");
-        this.#saved = { ...saved, block: checked.data };
-        await this.#keep();
+        block = checked.data;
       }
       this.#written = written;
+      this.#saved = { ...saved, block, written };
+      await this.#keep();
       this.#lastWrite = { at: this.#now().getTime(), ok: true, problem: null };
     } catch (error) {
-      const problem = error instanceof Error ? error.message : String(error);
+      const problem = messageOf(error);
       this.#lastWrite = { at: this.#now().getTime(), ok: false, problem };
       this.#onProblem(`writing the copy: ${problem}`);
+      this.#writeSoon(WRITE_AGAIN_MS);
     }
   }
 
@@ -332,7 +350,7 @@ export class SiyuanMirror {
     if (response.status === 401) throw new Error("SiYuan refused the API token");
     if (!response.ok) throw new Error(`SiYuan answered ${response.status}`);
     const answer = (await response.json()) as { code?: number; msg?: string; data?: unknown };
-    if (answer.code !== 0) throw new Error(answer.msg || `SiYuan answered code ${answer.code}`);
+    if (answer.code !== 0) throw new Refused(answer.msg || `SiYuan answered code ${answer.code}`);
     return answer.data as T;
   }
 
