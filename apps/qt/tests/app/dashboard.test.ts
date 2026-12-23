@@ -32,7 +32,7 @@ check(
     app.type("Buy the tickets");
     app.key("Return");
     // In the list: the field holds the same words until the server has them.
-    const item = await app.one(await inIt(app, { text: "Buy the tickets", kind: "Label" }));
+    const item = await app.still(await inIt(app, { text: "Buy the tickets", kind: "Label" }));
     app.move(item.x + 20, item.y + item.h / 2);
     await app.press(await inIt(app, { name: "Edit Buy the tickets" }));
     const title: Which = { name: "Title", kind: /Field|TextInput/ };

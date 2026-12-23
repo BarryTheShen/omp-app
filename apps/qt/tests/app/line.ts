@@ -154,6 +154,15 @@ export const chatRow = (name: string): Which => ({
   kind: "ChatListRow",
   name: new RegExp(`^${name}(?:,|$)`),
 });
+/** The names of the workspaces in the chat list, from its first to its last. */
+export async function workspaces(app: Desktop): Promise<string[]> {
+  const list = await app.one({ id: "chat-list" });
+  const chats = (await app.all({ text: "Chats", in: list }))[0]?.y ?? 10_000;
+  return (await app.all({ kind: "Label", in: list }))
+    .filter((item) => item.y < chats && item.x > 30 && item.x < 60)
+    .sort((a, b) => a.y - b.y)
+    .map((item) => item.text ?? "");
+}
 export const railButton = (panel: string): Which => ({
   kind: /RailButton|ToolButton/,
   name: new RegExp(`^${panel}(?:,|$)`),

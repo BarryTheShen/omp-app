@@ -1,5 +1,7 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
 import { menuOf, saidOnServer } from "./line";
 import { until } from "./server";
@@ -79,11 +81,11 @@ check(
 );
 
 check("Pin keeps a chat at the top, in a section of its own", async ({ app }) => {
-  const row = await app.one({ kind: "ChatListRow", name: /^My own name/ });
+  const row = await app.still({ kind: "ChatListRow", name: /^My own name/ });
   app.move(row.x + 40, row.y + row.h / 2);
   await app.press({ name: /^Pin/, in: row, at: 0 });
   await app.one({ text: "Pinned", in: await app.one({ id: "chat-list" }) });
-  const pinned = await app.one({ kind: "ChatListRow", name: /^My own name/ });
+  const pinned = await app.still({ kind: "ChatListRow", name: /^My own name/ });
   app.move(pinned.x + 40, pinned.y + pinned.h / 2);
   await app.press({ name: /^Unpin/, in: pinned, at: 0 });
   await app.gone({ text: "Pinned", in: await app.one({ id: "chat-list" }) });
@@ -100,7 +102,7 @@ check(
       30_000,
     );
     await app.one(SEND, 20_000);
-    const wrong = await app.one(await inChat(app, "the wrong words"));
+    const wrong = await app.still(await inChat(app, "the wrong words"));
     app.move(wrong.x + wrong.w / 2, wrong.y + wrong.h / 2);
     await app.press({ name: "Edit this message", at: -1 });
     await until("the words in the box", async () => (await app.box()).text === "the wrong words");
@@ -122,7 +124,7 @@ check(
 check(
   "a message's Copy and a code block's Copy put exactly that on the clipboard",
   async ({ app }) => {
-    const said = await app.one(await inChat(app, "the right words"));
+    const said = await app.still(await inChat(app, "the right words"));
     app.move(said.x + said.w / 2, said.y + said.h / 2);
     await app.press({ name: "Copy this message", at: -1 });
     await until("the message on the clipboard", () => clipboard() === "the right words", 5_000);
@@ -130,7 +132,7 @@ check(
     await app.say("stream_code");
     await app.one(SEND, 40_000);
     await app.settle();
-    const block = await app.one({ kind: "CodeBlock", in: await app.transcript(), at: 0 });
+    const block = await app.still({ kind: "CodeBlock", in: await app.transcript(), at: 0 });
     const seen = block.seen ?? block;
     app.move(seen.x + seen.w / 2, seen.y + seen.h / 2);
     await app.press({ says: "Copy", in: block, at: 0 });
@@ -155,6 +157,33 @@ check(
     expect((await app.box()).text).toBe("");
   },
   180_000,
+);
+
+check(
+  "a picture in a chat opens large; Escape and a click beside it close it",
+  async ({ app, server }) => {
+    await app.newChat();
+    await app.copyPicture(server.root);
+    await app.press(await app.box());
+    app.key("ctrl+v");
+    await app.one({ name: /^Remove Image 1/ }, 20_000);
+    app.key("ctrl+End");
+    app.type(" look at this");
+    app.key("Return");
+    await app.one(SEND, 40_000);
+    const viewer = { kind: "PopupItem" };
+    for (const close of ["Escape", "beside"]) {
+      await app.press({ name: "Image 1", in: await app.transcript() });
+      await app.one(viewer);
+      await app.settle();
+      // Twice its own size: it is a small one.
+      const shown = (await app.all({ name: "Image 1", in: await app.one(viewer) })).at(-1);
+      expect(shown?.w).toBeCloseTo(480, -1);
+      if (close === "Escape") app.key("Escape");
+      else await app.press({ kind: "Rectangle", x: 20, y: 700, w: 4, h: 4 });
+      await app.gone(viewer);
+    }
+  },
 );
 
 check("/pause holds a chat: what is sent waits, and Resume lets it go", async ({ app, server }) => {
@@ -195,6 +224,30 @@ check(
     app.key("ctrl+alt+b");
     await app.gone({ id: "side-panel" });
   },
+);
+
+check(
+  "an agent's name in the step that started it opens that agent",
+  async ({ app, server }) => {
+    // An agent the chat waits for: its step is done once the agent is.
+    const agents = join(server.root, "workspace/.omp/agents");
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(
+      join(agents, "fgprobe.md"),
+      "---\nname: fgprobe\ndescription: Runs one step.\nblocking: true\n---\nDo the assignment.\n",
+    );
+    await app.newChat();
+    await app.say("spawn_foreground_intent 3");
+    await app.one(SEND, 90_000);
+    await app.settle();
+    await app.press({ kind: "Head", name: /^task / });
+    await app.press({ name: /^Open the agent IntentProbe/ });
+    const panel = await app.one({ id: "side-panel" });
+    await app.one({ text: /intent-child-done/, in: panel }, 30_000);
+    app.key("ctrl+alt+b");
+    await app.gone({ id: "side-panel" });
+  },
+  180_000,
 );
 
 check("omp's to-do list stands over the box and opens whole", async ({ app }) => {

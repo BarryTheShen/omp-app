@@ -46,9 +46,10 @@ one() {
   Xvfb "$display" -screen 0 "${OMP_TEST_SCREEN:-2560x1440}x24" -nolisten tcp >/dev/null 2>&1 &
   local screen=$!
   for _ in $(seq 1 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
-  # Windows without a frame, so a place in the window is a place on the screen.
+  # Windows without a frame, so a place in the window is a place on the screen; and Alt+click is the app's, as on GNOME
+  # (openbox's own mouse bindings would move the window by it).
   cat > "$work/rc.xml" <<'XML'
-<openbox_config xmlns="http://openbox.org/3.4/rc"><applications><application class="*"><decor>no</decor><focus>yes</focus></application></applications></openbox_config>
+<openbox_config xmlns="http://openbox.org/3.4/rc"><applications><application class="*"><decor>no</decor><focus>yes</focus></application></applications><mouse><context name="Client"><mousebind button="Left" action="Press"><action name="Focus"/></mousebind></context></mouse></openbox_config>
 XML
   openbox --config-file "$work/rc.xml" >/dev/null 2>&1 &
   local manager=$!

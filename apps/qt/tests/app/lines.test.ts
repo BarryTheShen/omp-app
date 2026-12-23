@@ -63,6 +63,7 @@ for (const name of (["none", ...Object.keys(LINES)] as (LineName | "none")[]).fi
     let world: OverLine | undefined;
     beforeAll(async () => {
       world = await overLine(name);
+      world.app.atOnce = true;
     }, 180_000);
     afterAll(async () => {
       if (world !== undefined) await close(world);

@@ -1,70 +1,31 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { cp, mkdir, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { faults } from "./audit";
-import { Desktop, type Item, inside, keep } from "./desktop";
-import { chatFiles, railButton } from "./line";
-import { Server, until } from "./server";
+import { type Desktop, keep } from "./desktop";
+import { railButton } from "./line";
+import { filled, HAS_OWN, type Own, openOwn } from "./own";
+import { until } from "./server";
 
 /**
- * The app with what a person has after months of it, in a window as large as theirs: a chat of thousands of entries and
- * hundreds of threads. The first version that opened these stood still for good after a few of them, with every other test
- * green. `OMP_TEST_DATA` holds a copy: `threads/` as a server keeps them, and `chats/<id>.jsonl`, the chat that owns them.
+ * The app with what a person has after months of it (`own.ts`), in a window as large as theirs. The first version that
+ * opened these stood still for good after a few of them, with every other test green.
  */
-const DATA = process.env.OMP_TEST_DATA ?? "";
-const has = existsSync(join(DATA, "chats")) && readdirSync(join(DATA, "chats")).length > 0;
-const SIZE = [2560, 1370] as const;
 /** The window may stand still this long at most, whatever is opened or scrolled (on the test machine). */
-const STILL = Number(process.env.OMP_TEST_STILL_MS ?? 250);
+const STILL = Number(process.env.OMP_TEST_STILL_MS ?? 200);
 const THREADS = Number(process.env.OMP_TEST_THREADS ?? 60);
-const TITLE = "The long chat";
 
-let server: Server | undefined;
-let app: Desktop | undefined;
+let own: Own | undefined;
 const up = (): Desktop => {
-  if (app === undefined) throw new Error("the app did not open");
-  return app;
+  if (own === undefined) throw new Error("the app did not open");
+  return own.app;
 };
 
 beforeAll(async () => {
-  if (!has) return;
-  server = await Server.start();
-  // A first chat, for the folder the server keeps its chats in.
-  app = await Desktop.open(server, { size: SIZE });
-  await app.newChat();
-  await app.say("hello");
-  await app.one({ kind: "Rich", text: "pong" }, 20_000);
-  const first = await until("the first chat's file", () => chatFiles(server as Server)[0], 20_000);
-  await server.halt();
-  await cp(join(DATA, "threads"), join(server.root, "data/threads"), { recursive: true });
-  for (const name of readdirSync(join(DATA, "chats"))) {
-    const text = readFileSync(join(DATA, "chats", name), "utf8").replace(
-      "@@FOLDER@@",
-      server.folder,
-    );
-    const file = join(first.path, "..", `2026-10-29T05-48-34-754Z_${name}`);
-    await mkdir(join(file, ".."), { recursive: true });
-    await writeFile(file, text);
-    await utimes(file, new Date(), new Date());
-  }
-  await server.run();
-  try {
-    await app.press({ kind: "ChatListRow", name: new RegExp(TITLE) }, { withinMs: 60_000 });
-    const chat = await app.one({ id: "transcript" });
-    await until("its words", async () => filled(await up().see(), chat) > 0.15, 60_000);
-  } catch (failure) {
-    await keep(app, "own opening");
-    throw failure;
-  }
+  if (HAS_OWN) own = await openOwn();
 }, 300_000);
-afterAll(async () => {
-  await app?.quit();
-  await server?.stop();
-}, 30_000);
+afterAll(() => own?.close(), 30_000);
 
 const check = (name: string, run: (app: Desktop) => Promise<void>, within = 600_000): void => {
-  test.if(has)(
+  test.if(HAS_OWN)(
     name,
     async () => {
       try {
@@ -77,17 +38,6 @@ const check = (name: string, run: (app: Desktop) => Promise<void>, within = 600_
     within,
   );
 };
-/** How much of a place has something in it, by the rows of 40 px that hold words or a picture. */
-const filled = (items: readonly Item[], place: Item): number => {
-  const rows = new Set<number>();
-  for (const item of items) {
-    if (!inside(place, item) || (item.text ?? "").trim() === "") continue;
-    const at = item.seen ?? item;
-    for (let y = Math.floor(at.y / 40); y <= Math.floor((at.y + at.h) / 40); y += 1) rows.add(y);
-  }
-  return rows.size / Math.ceil(place.h / 40);
-};
-
 check("the long chat opens at its end, full of its words", async (app) => {
   const chat = await app.transcript();
   await app.settle();

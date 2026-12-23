@@ -228,6 +228,10 @@ export class Desktop {
     return JSON.parse(line) as T;
   }
 
+  get pid(): number | undefined {
+    return this.#app?.pid;
+  }
+
   /** How it ended, when it did: its exit code, or the signal of a crash. */
   get ended(): string | undefined {
     const app = this.#app;
@@ -273,6 +277,21 @@ export class Desktop {
     }
   }
 
+  /**
+   * As `one`, once it stays where it is: two looks in a row see it at the same place. In a panel that opens, or a list that
+   * gets a row, the pointer came to where it had been.
+   */
+  async still(which: Which, withinMs = 10_000): Promise<Item> {
+    let before = await this.one(which, withinMs);
+    for (let looks = 0; looks < 40; looks += 1) {
+      const now = await this.one(which, withinMs);
+      if (now.x === before.x && now.y === before.y && now.w === before.w && now.h === before.h)
+        return now;
+      before = now;
+    }
+    return before;
+  }
+
   async gone(which: Which, withinMs = 10_000): Promise<void> {
     await until(
       `gone: ${describe(which)}`,
@@ -281,16 +300,27 @@ export class Desktop {
     );
   }
 
+  /** A press goes where the thing was first seen, for a test that takes the time; else it waits for it to stay there. */
+  atOnce = false;
+
   /** Presses it, in the middle of what is seen of it. */
   async press(
     which: Which | Item,
-    options: { button?: 1 | 2 | 3; times?: number; orElse?: Which; withinMs?: number } = {},
+    options: {
+      button?: 1 | 2 | 3;
+      times?: number;
+      /** A key held down meanwhile. */
+      hold?: "ctrl" | "alt";
+      orElse?: Which;
+      withinMs?: number;
+    } = {},
   ): Promise<void> {
     let item: Item;
     if ("x" in which) item = which;
     else {
       try {
-        item = await this.one(which, options.orElse === undefined ? options.withinMs : 1_000);
+        const within = options.orElse === undefined ? options.withinMs : 1_000;
+        item = await (this.atOnce ? this.one(which, within) : this.still(which, within));
       } catch (failure) {
         if (options.orElse === undefined) throw failure;
         item = await this.one(options.orElse, options.withinMs);
@@ -298,6 +328,7 @@ export class Desktop {
     }
     const at = item.seen ?? item;
     this.move(at.x + at.w / 2, at.y + at.h / 2);
+    if (options.hold !== undefined) run("xdotool", "keydown", options.hold);
     run(
       "xdotool",
       "click",
@@ -307,6 +338,7 @@ export class Desktop {
       "60",
       String(options.button ?? 1),
     );
+    if (options.hold !== undefined) run("xdotool", "keyup", options.hold);
   }
 
   move(x: number, y: number): void {
@@ -397,9 +429,9 @@ export class Desktop {
     return this.one({ name: "Message", kind: "TextArea", at: -1 });
   }
 
-  /** A new chat in front, its box ready to type in. */
+  /** A new chat in place of the one in front (each gets a workspace, and a list full of them has no room for chats). */
   async newChat(): Promise<void> {
-    this.key("ctrl+o");
+    this.key("ctrl+shift+w", "ctrl+o");
     await until("an empty chat", async () => {
       const box = (await this.all({ name: "Message", kind: "TextArea" })).at(-1);
       if (box?.focus !== true || box.text !== "") return false;

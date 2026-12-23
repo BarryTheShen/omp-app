@@ -26,7 +26,7 @@ const inPanel = async (app: Desktop, which: Which): Promise<Which> => ({
 });
 /** A row of the tree, by its name. */
 const file = async (app: Desktop, name: string): Promise<Item> =>
-  app.one(await inPanel(app, { name, kind: "Rectangle", at: 0 }));
+  app.still(await inPanel(app, { name, kind: "Rectangle", at: 0 }));
 const menuOf = async (app: Desktop, name: string, says: string): Promise<void> => {
   // Its menu's button shows with the pointer on the row.
   const row = await file(app, name);

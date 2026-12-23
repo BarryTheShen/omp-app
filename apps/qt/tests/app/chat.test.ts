@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { STILL_MS, type Which } from "./desktop";
+import { type Desktop, type Item, STILL_MS, type Which } from "./desktop";
 import { until } from "./server";
 import { world } from "./world";
 
@@ -66,8 +66,13 @@ check("a message queued while it works waits over the box, then goes", async ({ 
   await app.gone({ name: "Queued messages" }, 40_000);
 });
 
-/** The chat list's rows, the newest first; the fake model gives every chat the same name. */
-const CHAT = (at: number) => ({ kind: "ChatListRow", at });
+/** The newest chat that is not the one in front; the fake model gives every chat the same name. */
+const other = async (app: Desktop): Promise<Item> =>
+  until("another chat", async () =>
+    (await app.all({ kind: "ChatListRow" }))
+      .sort((a, b) => a.y - b.y)
+      .find((row) => row.selected !== true),
+  );
 
 check("each chat keeps the words begun in it", async ({ app }) => {
   for (const [words, begun] of [
@@ -79,9 +84,9 @@ check("each chat keeps the words begun in it", async ({ app }) => {
     await app.one({ text: "pong", in: await app.transcript() });
     app.type(begun);
   }
-  await app.press(CHAT(1));
+  await app.press(await other(app));
   await until("the first chat's words", async () => (await app.box()).text === "half a thought");
-  await app.press(CHAT(0));
+  await app.press(await other(app));
   await until("the second chat's words", async () => (await app.box()).text === "another");
 });
 
@@ -91,7 +96,7 @@ check(
     const slow: string[] = [];
     for (let turn = 0; turn < 10; turn += 1) {
       const ms = await app.pause(async () => {
-        await app.press(CHAT(turn % 2 === 0 ? 1 : 0));
+        await app.press(await other(app));
         const words = turn % 2 === 0 ? "the first of two" : "the second of two";
         await app.one({ text: words, in: await app.transcript() }, 2_000);
       });
@@ -123,6 +128,7 @@ for (const [words, shown] of [
       );
     });
     app.picture(`reply-${words}`);
+    console.log(`reply with ${words} | still ${ms}`);
     expect(ms).toBeLessThan(STILL_MS);
   });
 

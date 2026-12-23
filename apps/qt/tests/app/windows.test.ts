@@ -44,6 +44,8 @@ async function chatWithThread(app: Desktop, words: string, thread: string): Prom
 check("two chats in two windows", async ({ app }) => {
   await chatWithThread(app, "chat one", "thread of one");
   await chatWithThread(app, "chat two", "thread of two");
+  // One window shows each chat: the second's goes, for the window made below.
+  app.key("ctrl+shift+w");
   await app.press(row("chat one"));
   await app.one({ kind: "Rich", text: "chat one" });
   app.key("ctrl+shift+o");
@@ -208,7 +210,10 @@ check(
       );
     };
     await choose(`${server.folder}/reports`);
-    await app.newChat();
+    app.key("ctrl+shift+o");
+    await app.one({ text: /^Start a new chat, or open one/ });
+    app.key("ctrl+o");
+    await app.one({ text: "What are we working on?" });
     await app.say("a chat of the reports");
     await app.one({ kind: "Rich", text: "pong", at: -1 }, 20_000);
     await app.settle();

@@ -113,7 +113,7 @@ check(
   "a row pins, renames, sorts and closes its thread without opening it",
   async ({ app }) => {
     const inRow = async (name: string | RegExp): Promise<Which> => {
-      const place = await app.one(row("Slow new chat"));
+      const place = await app.still(row("Slow new chat"));
       app.move(place.x + 60, place.y + 10);
       return { name, in: await app.one(row("Slow new chat")) };
     };
@@ -137,7 +137,7 @@ check(
     app.key("Return");
     await app.one(row("Slow list of chats"));
 
-    const renamed = await app.one(row("Slow list of chats"));
+    const renamed = await app.still(row("Slow list of chats"));
     app.move(renamed.x + 60, renamed.y + 10);
     await app.press({ name: "Close", in: await app.one(row("Slow list of chats")) });
     await app.gone(row("Slow list of chats"));

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { type Desktop, type Item, keep } from "./desktop";
 import { boxOf, first } from "./features";
 import { NAME_AT } from "./front";
-import { chatFiles, chatRow, close, type OverLine, overLine } from "./line";
+import { chatFiles, chatRow, close, type OverLine, overLine, saidOnServer } from "./line";
 import { type Server, until } from "./server";
 
 /**
@@ -107,7 +107,7 @@ check(
     await app.one(CONNECTED, 20_000);
     await app.settle();
     // The button is there with the pointer over the message, once the chat is open.
-    const said = await app.one({ kind: "Rich", text: "Seeded chat 30" });
+    const said = await app.still({ kind: "Rich", text: "Seeded chat 30" });
     app.move(said.x + said.w / 2, said.y + said.h / 2);
     await app.one({ name: "Edit this message", at: -1 }, 20_000);
     await away(world);
@@ -123,25 +123,60 @@ check(
   },
 );
 
-check(
-  "messages written while the line is away arrive in the order they were written",
-  async (world) => {
-    const { app, server } = world;
-    await first(app);
-    await away(world);
-    const words = ["the first of three", "the second of three", "the third of three"];
-    for (const one of words) await send(app, one);
-    await back(world);
-    const said = (): string =>
-      chatFiles(server)
-        .map(({ text }) => text)
-        .join("\n");
-    await until("all three", () => words.every((one) => said().includes(one)), 60_000);
-    const places = words.map((one) => said().indexOf(one));
-    expect(places).toEqual([...places].sort((a, b) => a - b));
-    await app.one({ id: "send-button", name: "Send" }, 40_000);
+interface Order {
+  readonly also: string;
+  /** Goes to the chat they are written in. */
+  into(app: Desktop): Promise<void>;
+  meanwhile?(app: Desktop): Promise<void>;
+}
+const NONE_SHOWN = { kind: "Rich", text: /the (?:first|second|third) of three$/ };
+const ORDERS: readonly Order[] = [
+  { also: "", into: first },
+  {
+    also: ", also with another chat opened meanwhile",
+    into: first,
+    meanwhile: async (app) => {
+      await app.press(chatRow("Seeded chat 26"));
+      await app.gone(NONE_SHOWN);
+    },
   },
-);
+  {
+    also: ", also when their window is closed meanwhile",
+    into: async (app) => {
+      app.key("ctrl+shift+o");
+      await app.one({ text: /^Start a new chat, or open one/ });
+      await open(app, "Seeded chat 25", "Seeded chat 25");
+    },
+    meanwhile: async (app) => {
+      app.key("ctrl+shift+w");
+      await app.gone(NONE_SHOWN);
+    },
+  },
+];
+for (const { also, into, meanwhile } of ORDERS)
+  check(
+    `messages written while the line is away arrive in the order they were written${also}`,
+    async (world) => {
+      const { app, server } = world;
+      await into(app);
+      await away(world);
+      const mark = `${Date.now()}`.slice(-5);
+      const words = ["first", "second", "third"].map((one) => `${mark} the ${one} of three`);
+      for (const one of words) await send(app, one);
+      await meanwhile?.(app);
+      await back(world);
+      const said = (): string =>
+        chatFiles(server)
+          .map(({ text }) => text)
+          .join("\n");
+      await until("all three", () => words.every((one) => said().includes(one)), 60_000);
+      const places = words.map((one) => said().indexOf(one));
+      expect(places).toEqual([...places].sort((a, b) => a - b));
+      // Each once, whoever sent it.
+      await Bun.sleep(3_000);
+      for (const one of words) expect(saidOnServer(server, one)).toBe(1);
+    },
+  );
 
 check("Enter once more in the empty box does not stop the reply asked for", async ({ app }) => {
   await app.newChat();

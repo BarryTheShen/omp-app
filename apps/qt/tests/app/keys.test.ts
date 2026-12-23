@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 import { type Desktop, type Item, inside, type Which } from "./desktop";
+import { workspaces } from "./line";
 import { until } from "./server";
 import { world } from "./world";
 
@@ -13,13 +14,6 @@ const boxes = async (app: Desktop): Promise<Item[]> =>
 /** The windows in the frame, by the headers they have once there are several. */
 const windows = async (app: Desktop): Promise<Item[]> =>
   (await app.all({ kind: "PaneHeader" })).filter((item) => item.x >= 240);
-const workspaces = async (app: Desktop): Promise<string[]> => {
-  const list = await app.one({ id: "chat-list" });
-  const chats = (await app.all({ text: "Chats", in: list }))[0]?.y ?? 10_000;
-  return (await app.all({ kind: "Label", in: list }))
-    .filter((item) => item.y < chats && item.x > 30 && item.x < 60)
-    .map((item) => item.text ?? "");
-};
 const toggles = (name: string, keys: string, part: Which): void =>
   check(`${keys}: ${name}, and again puts it away`, async ({ app }) => {
     const before = await there(app, part);
