@@ -7,7 +7,6 @@ import {
   type WorkspaceRelativePath,
   type WorkspaceStatResult,
 } from "@omp-app/contracts";
-import { createStore, del, get, set } from "idb-keyval";
 import { Download, ExternalLink, PanelTop, X } from "lucide-react";
 import { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +30,7 @@ import { bytesOf, type OpenedFile, openedFiles } from "./openedFiles";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
 import { readFileBytes, readFileRange, sizeText } from "./transfer";
+import { forgetEdits, keepEdits, keptEdits, unsavedKey } from "./unsaved";
 import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./viewer";
 
 /**
@@ -45,18 +45,6 @@ const { Component: MergeCompare } = loadable(() =>
 );
 /** PDF.js loads only when a PDF is shown (#2785). */
 const { Component: PdfView } = loadable(() => import("./PdfView").then((module) => module.default));
-
-/**
- * Unsaved edits, per folder and path, kept every 2 seconds: they come back after a reload or a crash. A database of its
- * own: idb-keyval makes a store only when it makes the database, so two stores can't share one.
- */
-const unsavedStore = createStore("omp-app-files-unsaved", "unsaved");
-const UNSAVED_KEEP_MS = 2000;
-
-interface Unsaved {
-  readonly text: string;
-  readonly hash: FileHash | null;
-}
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
 export interface DiskChange {
@@ -116,7 +104,7 @@ export function FileViewer({
   tabbed = false,
 }: FileViewerProps): ReactNode {
   const name = baseName(path);
-  const unsavedKey = `${folder}\0${path}`;
+  const keptKey = unsavedKey(folder, path);
   const files = useMemo(() => client.port(WorkspaceFilesPort), [client]);
   const [shown, setShown] = useState<Shown>({ state: "loading" });
   useWaitProbe(client, "files: a file", shown.state === "loading", "files");
@@ -141,8 +129,9 @@ export function FileViewer({
   /** Why PDF.js could not draw this PDF; the viewer offers Open and Download instead. */
   const [pdfFailure, setPdfFailure] = useState<string | null>(null);
   const dirty = shown.state === "ready" && mine !== baseText;
-  const keep = useRef({ dirty, mine, baseHash });
-  keep.current = { dirty, mine, baseHash };
+  const known = shown.state === "ready" && shown.complete && shown.choice.editable;
+  const keep = useRef({ known, dirty, mine, baseHash });
+  keep.current = { known, dirty, mine, baseHash };
 
   /** Shows the file: `first`, as this connection last had it, until its folder says whether it still is that. */
   const load = useCallback(
@@ -171,7 +160,7 @@ export function FileViewer({
           if (text === null) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
           } else {
-            const kept = await get<Unsaved>(unsavedKey, unsavedStore).catch(() => undefined);
+            const kept = await keptEdits(keptKey);
             const restore = kept !== undefined && kept.text !== text && choice.editable && complete;
             setBaseText(text);
             setBaseHash(restore ? kept.hash : stat.hash);
@@ -211,7 +200,7 @@ export function FileViewer({
         });
       }
     },
-    [client, files, folder, path, unsavedKey],
+    [client, files, folder, path, keptKey],
   );
 
   useEffect(() => {
@@ -224,20 +213,8 @@ export function FileViewer({
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
-  // Unsaved edits are kept every 2 seconds, and forgotten once saved or dropped.
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const now = keep.current;
-      if (now.dirty)
-        void set(
-          unsavedKey,
-          { text: now.mine, hash: now.baseHash } satisfies Unsaved,
-          unsavedStore,
-        );
-      else void del(unsavedKey, unsavedStore);
-    }, UNSAVED_KEEP_MS);
-    return () => clearInterval(timer);
-  }, [unsavedKey]);
+  // Unsaved edits are kept every 2 seconds and as the file goes, and forgotten once saved or dropped.
+  useEffect(() => keepEdits(keptKey, () => keep.current), [keptKey]);
 
   // A change on disk: an unedited file reloads in place; an edited one gets a banner. A disk holding what this viewer
   // last read or saved is no change: a save's own write is told too, and must not read as someone else's.
@@ -309,7 +286,7 @@ export function FileViewer({
     };
   }, [pdfFailure, shown, files, folder, path]);
 
-  const forget = () => void del(unsavedKey, unsavedStore);
+  const forget = () => void forgetEdits(keptKey);
   /** The file on disk holds `text` now. */
   const nowOnDisk = (text: string, hash: FileHash | null): void => {
     openedFiles(client).drop(folder, path);

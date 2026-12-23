@@ -2,6 +2,7 @@ import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /** The WCAG contrast ratio of two computed `rgb(…)` colours. */
 function contrast(first: string, second: string): number {
@@ -83,6 +84,31 @@ realTest.describe("new UI: the Files panel", () => {
       await expect(editor(page)).toContainText("from outside", { timeout: 10_000 });
       await expect(page.getByText("Updated", { exact: true })).toBeVisible();
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "edits not saved come back after a reload, however long the file is on its way",
+    async ({ realApp }) => {
+      await mkdir(join(realApp.folder, "notes"), { recursive: true });
+      await writeFile(join(realApp.folder, "notes", "plan.md"), "# Plan\n");
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      await openFiles(page);
+      await openPlan(page);
+      await type(page, "Not saved yet.");
+      // Kept every 2 s.
+      await page.waitForTimeout(2_500);
+      link.hold((call) => call.port === "A1.workspaceFiles" && call.method !== "list");
+      await page.reload();
+      await expect(panel(page)).toBeVisible({ timeout: 120_000 });
+      await row(page, "plan.md").click();
+      await expect(page.getByText("Opening…")).toBeVisible();
+      await page.waitForTimeout(5_000);
+      link.release();
+      await expect(page.getByText("Restored unsaved edits.")).toBeVisible({ timeout: 30_000 });
+      await expect(editor(page)).toHaveText("Not saved yet.");
+      expect(await readFile(join(realApp.folder, "notes", "plan.md"), "utf8")).toBe("# Plan\n");
     },
   );
 
