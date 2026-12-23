@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { approvalChoices, approvalDetails } from "./asks";
 import type { ChatController } from "./controller";
 import { FormDialog } from "./FormDialog";
+import { type HalfAnswer, halfAnswers } from "./keptAnswers";
 import { OptionText, QuestionsDialog } from "./QuestionsDialog";
 import { SignInPage } from "./SignInPage";
 
@@ -37,6 +38,7 @@ export function HostRequests({
           key={request.id}
           request={request}
           waiting={requests.length - 1}
+          chat={controller.threadId}
           answerWith={(value) => controller.answer(request.id, value)}
         />
       </div>
@@ -62,9 +64,12 @@ function RequestCard({
   request,
   waiting,
   answerWith,
+  chat = null,
   inPanel = false,
 }: {
   readonly request: HostDialogRequest;
+  /** The chat whose half-given answers are kept: the chat's own card (`keptAnswers`). */
+  readonly chat?: string | null;
   readonly waiting: number;
   readonly answerWith: (answer: HostDialogAnswer) => Promise<unknown>;
   /** In the Questions panel or on the dashboard: not a dialog, and without the chat card's Hide. */
@@ -76,14 +81,26 @@ function RequestCard({
     setBusy(true);
     setError(null);
     answerWith(value)
+      .then(() => {
+        if (chat !== null) halfAnswers.forget(chat, request.id);
+      })
       .catch((failure: unknown) =>
         setError(`Not sent: ${failure instanceof Error ? failure.message : String(failure)}`),
       )
       .finally(() => setBusy(false));
   };
+  const half = <T,>(): HalfAnswer<T> | null => {
+    if (chat === null) return null;
+    const asked = JSON.stringify(request.params);
+    return {
+      given: halfAnswers.read(chat, request.id, asked) as T | undefined,
+      keep: (given, written) => halfAnswers.keep({ chat, id: request.id, asked }, given, written),
+    };
+  };
   if (request.method === "ui.ask")
     return (
       <QuestionsDialog
+        half={half()}
         dialog={request.params}
         busy={busy}
         error={error}
@@ -95,6 +112,7 @@ function RequestCard({
   if (request.method === "ui.form")
     return (
       <FormDialog
+        half={half()}
         dialog={request.params}
         busy={busy}
         error={error}
