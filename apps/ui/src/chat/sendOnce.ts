@@ -31,7 +31,8 @@ const SENT_ONCE: ReadonlySet<ChatHostMethod> = new Set<ChatHostMethod>([
 
 /**
  * What a chat runs for its person and answers only once it is over: a command, a side question, a sign-in. The line drops
- * in that time more often than not, and each came back as failed while it went on.
+ * in that time more often than not, and each came back as failed while it went on. And a message to a subagent, which
+ * the agent would read twice.
  */
 const RUN_ONCE: ReadonlySet<ChatHostMethod> = new Set<ChatHostMethod>([
   "bash",
@@ -39,6 +40,7 @@ const RUN_ONCE: ReadonlySet<ChatHostMethod> = new Set<ChatHostMethod>([
   "btw",
   "login",
   "mcp_reauth",
+  "steer_subagent",
 ]);
 
 /** A new message id (Hermes has no `crypto.randomUUID`). */
