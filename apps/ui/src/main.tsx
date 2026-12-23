@@ -47,6 +47,11 @@ if (isLiteView()) {
 followVisualViewport();
 const root = document.getElementById("root");
 if (root === null) throw new Error("The page has no #root element.");
+// The app's first picture takes the place of index.html's "Loading the app…", in the same frame.
+new MutationObserver((_, watch) => {
+  document.getElementById("boot")?.remove();
+  watch.disconnect();
+}).observe(root, { childList: true });
 createRoot(root).render(
   <StrictMode>
     <TooltipProvider delay={500}>

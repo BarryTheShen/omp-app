@@ -1319,6 +1319,7 @@ export async function createCompositionServer(
     capabilities,
     replay,
     uiRoot,
+    uiFilesDir: join(appDataDir, "ui-files"),
     registry,
     logger,
     ...(netLog === undefined ? {} : { netLog }),

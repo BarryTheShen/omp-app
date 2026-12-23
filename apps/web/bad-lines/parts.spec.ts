@@ -27,6 +27,7 @@ realTest(
       // As after an update: the page is new here, and none of its files are in the browser yet.
       const browser = await page.context().newCDPSession(page);
       await browser.send("Network.clearBrowserCache");
+      await page.evaluate(() => caches.delete("omp-app-files-v1"));
       let cutting: ReturnType<typeof setInterval> | undefined;
       page.on("request", (request) => {
         if (cutting !== undefined || !/\/SettingsPage-[^/]+\.js$/.test(request.url())) return;

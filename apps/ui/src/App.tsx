@@ -406,9 +406,10 @@ function Shell({
   // a reload from finishing).
   useEffect(
     () =>
-      traceReloads((trace) => {
-        client.noteTrace(trace);
-      }),
+      traceReloads(
+        (trace) => client.noteTrace(trace),
+        (name, ms) => client.noteEvent({ type: "wait", name, ms }),
+      ),
     [client],
   );
   /** On a phone: the list of chats, or the chat. A phone opens on the chat: the workspace starts it on a new one. */

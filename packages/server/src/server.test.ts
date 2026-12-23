@@ -752,6 +752,40 @@ describe("A0.6 upgrade and static serving", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+  test("a page still on the build before an update gets that build's files, and nothing else of it", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "omp-app-ui-"));
+    const root = join(folder, "ui");
+    const put = async (build: string) => {
+      await rm(root, { recursive: true, force: true });
+      await mkdir(join(root, "assets"), { recursive: true });
+      await writeFile(join(root, `assets/index-${build}.js`), build);
+      await writeFile(join(root, "index.html"), build);
+    };
+    await put("one");
+    const app = createAppServer({
+      port: 0,
+      uiRoot: root,
+      uiFilesDir: join(folder, "kept"),
+      origins: ["http://allowed.test"],
+    });
+    const get = (path: string) => fetch(`${app.url}${path}`);
+    try {
+      const kept = join(folder, "kept/assets/index-one.js");
+      for (let tries = 0; tries < 200 && !(await Bun.file(kept).exists()); tries += 1)
+        await Bun.sleep(10);
+      await put("two");
+      expect(await (await get("/")).text()).toBe("two");
+      expect(await (await get("/assets/index-two.js")).text()).toBe("two");
+      const older = await get("/assets/index-one.js");
+      expect([older.status, await older.text()]).toEqual([200, "one"]);
+      expect(older.headers.get("cache-control")).toContain("immutable");
+      expect((await get("/assets/index-none.js")).status).toBe(404);
+      expect((await get("/assets/../../ui/index.html")).status).toBe(404);
+    } finally {
+      await app.stop();
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
   test("a page put in place while the server runs is served as it is now", async () => {
     const root = await mkdtemp(join(tmpdir(), "omp-app-ui-"));
     const app = createAppServer({ port: 0, uiRoot: root, origins: ["http://allowed.test"] });

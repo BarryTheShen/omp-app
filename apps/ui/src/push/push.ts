@@ -25,14 +25,26 @@ export function needsHomeScreen(): boolean {
   return apple && !standalone;
 }
 
+/** The page's own first work goes first; then its worker sees to it that the build it runs is on this device whole. */
+const KEEP_AFTER_MS = 10_000;
+
 /**
- * The service worker, registered once the page has loaded: it answers the app's loads with the page kept on this device
- * (`public/sw.js`) wherever a worker can run, and handles pushes where they exist.
+ * The service worker, registered once the page has loaded: it answers the app's loads with the page and the files kept on
+ * this device (`public/sw.js`) wherever a worker can run, and handles pushes where they exist.
  */
 export function registerWorker(): void {
   if (!window.isSecureContext || !("serviceWorker" in navigator)) return;
+  const workers = navigator.serviceWorker;
+  const keep = (): void => {
+    window.setTimeout(() => {
+      workers.controller?.postMessage({ type: "omp-app:keep-page", path: location.pathname });
+    }, KEEP_AFTER_MS);
+  };
+  // A worker that takes over (the first one, or a newer one) knows nothing of this page yet.
+  workers.addEventListener("controllerchange", keep);
+  if (workers.controller !== null) keep();
   const register = (): void => {
-    void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    void workers.register("/sw.js").catch(() => undefined);
   };
   if (document.readyState === "complete") register();
   else window.addEventListener("load", register, { once: true });
