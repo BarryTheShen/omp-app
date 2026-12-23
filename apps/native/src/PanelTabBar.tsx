@@ -32,6 +32,7 @@ import {
   neighbour,
   tabOf,
 } from "./panelTabs";
+import { usePanePlace } from "./panePlace";
 import { colors } from "./theme";
 
 /** How far a finger moves along the bar before it is a swipe to the next module, not a tap. */
@@ -184,6 +185,8 @@ function MoreSheet({
   onReorder: (order: readonly DetailsTab[]) => void;
 }) {
   const editing = state === "edit";
+  // In a wide window the sheet comes up inside the side panel's column, not across the window.
+  const place = usePanePlace();
   const rest = order.slice(BAR_SLOTS);
   return (
     <Modal
@@ -203,7 +206,7 @@ function MoreSheet({
             accessibilityRole="button"
             accessibilityLabel="Close More"
           />
-          <View style={styles.sheet}>
+          <View style={[styles.sheet, place && { marginLeft: place.left, width: place.width }]}>
             <View style={styles.head}>
               <Text style={styles.sheetTitle} accessibilityRole="header">
                 {editing ? "Edit the bar" : "More"}

@@ -2,7 +2,9 @@
  * One chat: its transcript in a native list that opens at its end, keeps the reader's place when older messages load
  * above, and follows new output only while the reader is at the end (FlashList's `maintainVisibleContentPosition`).
  * No title bar, as in the ChatGPT, Claude and Notion apps: ☰ (the chats), the chat's name (its menu) and ✎ (new chat)
- * float over the transcript, and the message box floats over its end; the transcript scrolls under both.
+ * float over the transcript, and the message box floats over its end; the transcript scrolls under both. In a wide window
+ * (`layout.ts`) the chat is a column of its own width: the chat list and its details are columns beside it, and with
+ * another chat beside it, it has a header with its name and a cross.
  */
 import { type AppClient, timed } from "@omp-app/client";
 import {
@@ -15,7 +17,15 @@ import {
 } from "@omp-app/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -64,15 +74,19 @@ import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
 import { InViewContext, useChatPart, useCovered } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
+import { laidOutLately } from "./laidOut";
 import { useLatest } from "./latest";
+import { CHAT_HEAD, gutterOf } from "./layout";
 import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { useMentions } from "./mention";
 import { keepModelsOf } from "./modelCache";
 import { openAgain } from "./openAgain";
+import { PaneHead } from "./PaneHead";
 import { PlanCard } from "./PlanCard";
 import { PopMenu, type PopMenuItem } from "./PopMenu";
+import { paneDraws } from "./paneDraws";
 import type { DetailsTab } from "./panelTabs";
 import { QuestionCard } from "./Questions";
 import { RightPanel, useRightPanel } from "./RightPanel";
@@ -111,6 +125,8 @@ const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 const AT_END = { toEnd: true } as const;
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
+/** The longest a chat that took another size is held at its place while its rows are laid out anew (`holdPlace`). */
+const HOLD_MOST_MS = 3_000;
 /** "Jump to latest" is animated: its glide is over by then. */
 const JUMPED_MS = 800;
 /**
@@ -121,6 +137,11 @@ const JUMPED_MS = 800;
  */
 const PLACE_WINDOWS = 10;
 const PLACE_WITHIN_MS = 5_000;
+/**
+ * The list of a chat that opens at such a place is not shown until it stands there, at most this long: it is laid out at
+ * its end first, which was seen for a frame or more. A place further up than this takes shows the end meanwhile.
+ */
+const PLACE_HIDDEN_MS = 600;
 
 const whole = (snapshot: ChatSnapshot): ChatSnapshot => snapshot;
 
@@ -137,70 +158,109 @@ function beginningWords(firstAt: string | undefined): string {
     : `Beginning of the chat · ${START_DATE.format(began)}`;
 }
 
-export function ChatScreen({
+/**
+ * What a chat's screen asks of the app around it. One object for as long as the app runs, each call naming the chat's
+ * window by its key: a screen is drawn again only for what it shows, not for what changed around it.
+ */
+export interface ChatHost {
+  /** ☰: the chat list, over the chat or beside it. */
+  readonly showChats: () => void;
+  readonly newChat: () => void;
+  /** The cross of a chat with others beside it. */
+  readonly close: (key: string) => void;
+  /** The chat's id once the server gave it (a new chat gets one when it opens). */
+  readonly named: (key: string, threadId: ThreadId) => void;
+  /** The server named the folder of a chat opened without one. */
+  readonly inFolder: (key: string, folder: FolderPath) => void;
+  /** The server lost this new, empty chat (it restarted): a new one takes its place. */
+  readonly lost: (key: string) => void;
+  /** The chat was deleted from its own menu. */
+  readonly deleted: (key: string) => void;
+  /** A link in the chat to one of its folder's files. */
+  readonly openFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  /** A Workbench thread (from the details' Workbench tab, or a link). */
+  readonly openThread: (key: string, thread: WorkThreadSummary) => void;
+  /** Another chat (from the details' Agent access tab). */
+  readonly openChat: (threadId: ThreadId) => void;
+  /** omp's roles and models (Settings → Model, its roles page), from the model menu. */
+  readonly openRoles: () => void;
+  /** What was typed in this chat before, and where what is typed now is kept. */
+  readonly draft: (key: string) => string;
+  readonly keepDraft: (key: string, text: string) => void;
+  /** The chats of the list, for this chat's own actions in its title menu (`chatActions`). */
+  readonly chats: () => ChatList;
+  /**
+   * Whether the details panel over the chat is open (or being swiped in): the chats drawer's swipe is off meanwhile, so
+   * a swipe right on the dimmed strip beside the panel closes the panel instead of opening the chats (test iPhone,
+   * 2026-12-02).
+   */
+  readonly detailsOver: (open: boolean) => void;
+  /** In a wide window: the side panel on `tab`, with a subagent to show there; shut if it is open on this chat (`toggle`). */
+  readonly showPanel: (
+    key: string,
+    ask: { readonly tab: DetailsTab; readonly agent?: string; readonly toggle?: true },
+  ) => void;
+}
+
+export interface ChatScreenProps {
+  readonly client: AppClient;
+  /** The chat's window (`chatPanes.ts`). */
+  readonly paneKey: string;
+  readonly target: ChatTarget;
+  readonly title: string;
+  /** How the link to the server is, when it is not open ("Reconnecting…"): shown in place of the name. */
+  readonly status: string | null;
+  /**
+   * While the link is reconnecting a tap on the name tries again at once (the web banner's Reconnect now) instead of
+   * opening the chat's menu, and the name says so.
+   */
+  readonly reconnecting: boolean;
+  readonly host: ChatHost;
+  /** The window has columns (`layout.ts`); false on a phone. */
+  readonly wide: boolean;
+  /** The chat's own width. */
+  readonly width: number;
+  /** The chat touched last: Settings, the side panel and a mention go to it. */
+  readonly front: boolean;
+  /** Other chats are on the screen beside it: it has a header. */
+  readonly several: boolean;
+  /** The chat list is not beside the chats, and this chat, the leftmost, has the button that shows it. */
+  readonly listButton: boolean;
+  /** Open, but not on the screen: the window has no room for it now. */
+  readonly away: boolean;
+}
+
+export const ChatScreen = memo(function ChatScreen({
   client,
+  paneKey,
   target,
   title,
   status,
-  onReconnect,
-  onMenu,
-  onNew,
-  onThread,
-  onOpenFile,
-  onOpenThread,
-  onOpenChat,
-  chats,
-  onRoles,
-  draft,
-  onDraft,
-  onGone,
-  onDetails,
-}: {
-  client: AppClient;
-  target: ChatTarget;
-  title: string;
-  /** How the link to the server is, when it is not open ("Reconnecting…"): shown in place of the name. */
-  status: string | null;
-  /**
-   * While the link is reconnecting: tries again at once (the web banner's Reconnect now). The name's chip then does
-   * that instead of opening the chat's menu, and says so.
-   */
-  onReconnect: (() => void) | null;
-  onMenu: () => void;
-  onNew: () => void;
-  /** The chat's id once the server gave it (a new chat gets one when it opens). */
-  onThread: (threadId: ThreadId) => void;
-  /** A link in the chat to one of its folder's files. */
-  onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
-  /** A Workbench thread (from the details' Workbench tab). */
-  onOpenThread: (thread: WorkThreadSummary) => void;
-  /** Another chat (from the details' Agent access tab). */
-  onOpenChat: (threadId: ThreadId) => void;
-  /** The chats of the list, for this chat's own actions in its title menu (`chatActions`). */
-  chats: ChatList;
-  /** omp's roles and models (Settings → Model, its roles page), from the model menu. */
-  onRoles: () => void;
-  /** What was typed in this chat before, and where what is typed now is kept. */
-  draft: string;
-  onDraft: (text: string) => void;
-  /** The server lost this new, empty chat (it restarted): a new one takes its place. */
-  onGone: () => void;
-  /**
-   * Whether the details panel is open (or being swiped in): the chats drawer's swipe is off meanwhile, so a swipe right
-   * on the dimmed strip beside the panel closes the panel instead of opening the chats (test iPhone, 2026-12-02).
-   */
-  onDetails: (open: boolean) => void;
-}) {
+  reconnecting,
+  host,
+  wide,
+  width,
+  front,
+  several,
+  listButton,
+  away: offScreen,
+}: ChatScreenProps) {
   const chat = useMemo(
     () => new NativeChat(client, target, chatCache(serverOrigin())),
     [client, target],
   );
-  // Settings signs in and runs MCP commands through the chat on screen.
+  const folder = useSyncExternalStore(chat.onFolder, () => chat.folder);
   useEffect(() => {
-    setFocusedChat(chat);
-    return () => setFocusedChat(null, chat);
-  }, [chat]);
+    if (folder !== null && folder !== target.folder) host.inFolder(paneKey, folder);
+  }, [folder, target, host, paneKey]);
+  // Settings signs in and runs MCP commands through the chat on screen (the one in front).
+  useEffect(() => {
+    if (front) setFocusedChat(chat);
+  }, [chat, front]);
+  useEffect(() => () => setFocusedChat(null, chat), [chat]);
   const insets = useSafeAreaInsets();
+  // The room the bar takes at the top: the floating buttons, or the header of a chat with others beside it.
+  const topHeight = insets.top + (several ? CHAT_HEAD + 8 : 58);
   // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
   const keyboardRoom = useKeyboardRoom(insets.bottom, 0);
   // Why the chat could not open, as it was said; null while it opens and once it is open.
@@ -213,19 +273,15 @@ export function ChatScreen({
         : String(failure.why);
   // Each try at opening the chat: a failed open is tried again when the link is back, or with Retry.
   const [attempt, setAttempt] = useState(0);
-  const reportThread = useRef(onThread);
-  reportThread.current = onThread;
-  const reportGone = useRef(onGone);
-  reportGone.current = onGone;
   useEffect(() => {
-    const stopGone = chat.onGone(() => reportGone.current());
-    const stopMoved = chat.onMoved((threadId) => reportThread.current(threadId));
+    const stopGone = chat.onGone(() => host.lost(paneKey));
+    const stopMoved = chat.onMoved((threadId) => host.named(paneKey, threadId));
     return () => {
       stopGone();
       stopMoved();
       void chat.dispose();
     };
-  }, [chat]);
+  }, [chat, host, paneKey]);
   // omp's roles and models as last read, shown at once; read again in the background once the chat is open.
   const models = useRef<ReturnType<typeof keepModelsOf> | null>(null);
   useEffect(() => {
@@ -240,7 +296,7 @@ export function ChatScreen({
     setFailure(null);
     chat.open().then(
       () => {
-        if (current && chat.threadId !== null) reportThread.current(chat.threadId);
+        if (current && chat.threadId !== null) host.named(paneKey, chat.threadId);
         if (current) models.current?.warm();
       },
       (why: unknown) => {
@@ -250,20 +306,39 @@ export function ChatScreen({
     return () => {
       current = false;
     };
-  }, [chat, attempt]);
+  }, [chat, attempt, host, paneKey]);
   useEffect(() => {
     if (failure === null) return;
     return openAgain(client, failure.why, () => setAttempt((count) => count + 1));
   }, [client, failure]);
   const retry = () => setAttempt((count) => count + 1);
 
-  const covered = useCovered();
+  // Under another screen, or with no room in the window: as it was seen last, until it is seen again.
+  const underAnother = useCovered();
+  const covered = underAnother || offScreen;
   const snapshot = useChatPart(chat.store, whole, !covered);
   useEffect(() => chat.noteShown(snapshot), [chat, snapshot]);
   useEffect(
     () => (covered ? undefined : chat.shown.start(() => AppState.currentState === "active")),
     [chat, covered],
   );
+  // How often this chat is drawn, and the quiet ones beside it, while it answers (`paneDraws.ts`).
+  useEffect(() => paneDraws.drew(paneKey));
+  useEffect(() => () => paneDraws.left(paneKey), [paneKey]);
+  const answering = snapshot.working;
+  useEffect(() => {
+    if (!answering) return;
+    paneDraws.began(paneKey);
+    return () => {
+      const drawn = paneDraws.ended(paneKey);
+      if (drawn !== null)
+        client.noteTrace({
+          marks: { own: drawn.own, beside: drawn.beside, quiet: drawn.quiet },
+          gaps: [],
+          supported: ["pane-draws", "native"],
+        });
+    };
+  }, [client, paneKey, answering]);
   // Its threads the phone kept are there from the start, whatever the link does.
   const named = chat.threadId;
   useEffect(() => {
@@ -292,7 +367,7 @@ export function ChatScreen({
     (text: string) => setMention((was) => ({ text, n: (was?.n ?? 0) + 1 })),
     [],
   );
-  useMentions(takeMention);
+  useMentions(front ? takeMention : null);
   // A failed request's strip: Retry (or Continue now), Don't continue, and Switch model (the ＋ sheet, `sheetAsked`).
   const [sheetAsked, setSheetAsked] = useState(0);
   const failureActions: FailureActions = {
@@ -362,6 +437,7 @@ export function ChatScreen({
   const wantedPlace = useRef<KeptPlace | null | undefined>(undefined);
   if (wantedPlace.current === undefined)
     wantedPlace.current = target.kind === "existing" ? readingPlaceOf(target.threadId) : null;
+  const [placing, setPlacing] = useState(wantedPlace.current !== null);
   const placeWindows = useRef(0);
   const laidOutAt = useRef(0);
   /** Whether FlashList has laid the rows out once (`onLoad`): a place is put back only then. */
@@ -372,6 +448,14 @@ export function ChatScreen({
   const metrics = useRef({ offset: 0, content: 0, view: 0 });
   /** The rows' height as last laid out: a scroll event comes only with the next move. */
   const contentHeight = useRef(0);
+  /**
+   * The list or its rows took another height without a move. The keyboard going down made the list taller than its rows
+   * for a moment, the last scroll event said so, and from then on the end was never brought in view (`pinEnd` took it for
+   * iOS's bounce): the last lines stayed under the box (iPad, 2026-12-23).
+   */
+  const resized = (size: { readonly view: number } | { readonly content: number }) => {
+    if (metrics.current.view > 0) metrics.current = { ...metrics.current, ...size };
+  };
   // The top bar (the chat's name, its buttons) holds still while the chat loads; a move is told (`jump`).
   const topJumps = useViewJumps(client, "chat-top");
   // How smoothly it scrolls under the finger, and whether what is read stays put while nobody moves it.
@@ -523,6 +607,12 @@ export function ChatScreen({
         keepReadingPlace(chat.threadId, null);
     };
   }, [chat]);
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    if (!placing || !hasRows) return;
+    const timer = setTimeout(() => setPlacing(false), PLACE_HIDDEN_MS);
+    return () => clearTimeout(timer);
+  }, [placing, hasRows]);
   /**
    * Back in a chat left away from its end: older windows are read until the row it was left at is in, then the list
    * goes to it (FlashList's estimate first, then the row's laid-out place) and stays there without following.
@@ -544,6 +634,7 @@ export function ChatScreen({
         return;
       }
       wantedPlace.current = null;
+      setPlacing(false);
       return;
     }
     wantedPlace.current = null;
@@ -565,10 +656,24 @@ export function ChatScreen({
     // Not cleared when the rows change (a streaming chat changes them within these): the list is put there regardless.
     reading.moves();
     list.current?.scrollToIndex({ index, animated: false });
-    setTimeout(put, 60);
+    setTimeout(() => {
+      put();
+      setPlacing(false);
+    }, 60);
     setTimeout(put, 320);
     setTimeout(() => reading.rests(), 320 + SETTLE_MS);
   }, [rows, laidOut, snapshot.hasOlder, snapshot.olderLoad, chat, reading]);
+  /** The place held while the chat takes another size (`holdPlace`), and until when. */
+  const placeKept = useRef<{ readonly key: string; readonly part: number } | null>(null);
+  const holding = useRef<{ until: number; timers: ReturnType<typeof setTimeout>[] }>({
+    until: 0,
+    timers: [],
+  });
+  const letPlaceGo = useCallback(() => {
+    for (const timer of holding.current.timers) clearTimeout(timer);
+    holding.current = { until: 0, timers: [] };
+    placeKept.current = null;
+  }, []);
   /**
    * A message sent from this box: back to following the end. Told by the send itself, never read off the entries: the
    * newest of the reader's own changes its id when a turn's end reads the file, and notices and older windows bring
@@ -576,8 +681,10 @@ export function ChatScreen({
    */
   const sending = useCallback(() => {
     wantedPlace.current = null;
+    setPlacing(false);
+    letPlaceGo();
     following.current = true;
-  }, []);
+  }, [letPlaceGo]);
   /**
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
    * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
@@ -597,6 +704,70 @@ export function ChatScreen({
       animated: false,
     });
   }, []);
+  /**
+   * The chat got wider or narrower (the iPad turned, a column came or went, a line was dragged), or the room above its
+   * first row did (`headRoom`: the iPad turned with this column as wide as before): its rows take other heights and
+   * places, and the text being read stays at the top of the screen, or the end in view. The place is read as the new
+   * size comes in, while the list still stands at the old one, as a part of its row: the row's height changes too.
+   *
+   * It is held until the list has been quiet for a moment, not put back at set times: the list is laid out more than
+   * once then (704 pt wide and then 360 as the panel opened), and a chat left at one question came back seven further
+   * down (iPad, 2026-12-23). A finger on the list ends it.
+   */
+  const { height: windowHeight } = useWindowDimensions();
+  const headRoom = topHeight + windowHeight;
+  const drawnSize = useRef({ width, headRoom });
+  const resizing = drawnSize.current.width !== width || drawnSize.current.headRoom !== headRoom;
+  if (resizing && placeKept.current === null && !following.current) {
+    const shown = list.current;
+    const at = shown?.computeVisibleIndices().startIndex ?? -1;
+    const row = rowsNow.current[at];
+    const layout = shown?.getLayout(at);
+    if (shown !== null && row !== undefined && layout !== undefined && layout.height > 0) {
+      const into = shown.getAbsoluteLastScrollOffset() - (shown.getFirstItemOffset() + layout.y);
+      placeKept.current = { key: row.key, part: into / layout.height };
+    }
+  }
+  /** Puts the list back at the kept place once it is quiet, and lets go of it then; each new layout starts this over. */
+  const holdPlace = useCallback(() => {
+    if (Date.now() > holding.current.until) return;
+    const put = () => {
+      const kept = placeKept.current;
+      if (kept === null) {
+        pinEnd();
+        return;
+      }
+      const shown = list.current;
+      const layout = shown?.getLayout(rowsNow.current.findIndex((row) => row.key === kept.key));
+      if (shown === null || layout === undefined) return;
+      (shown.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
+        y: shown.getFirstItemOffset() + layout.y + kept.part * layout.height,
+        animated: false,
+      });
+    };
+    for (const timer of holding.current.timers) clearTimeout(timer);
+    holding.current.timers = [
+      setTimeout(put, 60),
+      setTimeout(put, 320),
+      setTimeout(() => {
+        letPlaceGo();
+        reading.rests();
+      }, 320 + SETTLE_MS),
+    ];
+  }, [pinEnd, letPlaceGo, reading]);
+  useEffect(() => {
+    if (drawnSize.current.width === width && drawnSize.current.headRoom === headRoom) return;
+    drawnSize.current = { width, headRoom };
+    reading.moves();
+    holding.current.until = Date.now() + HOLD_MOST_MS;
+    holdPlace();
+  }, [width, headRoom, holdPlace, reading]);
+  useEffect(
+    () => () => {
+      for (const timer of holding.current.timers) clearTimeout(timer);
+    },
+    [],
+  );
   // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
   useEffect(() => {
     const watch = AppState.addEventListener("change", (state) => {
@@ -610,25 +781,25 @@ export function ChatScreen({
     };
   }, [pinEnd]);
   /**
-   * The list laid out narrower or wider than the window, or its rows wider than the list: a scroll bar showed in the
-   * middle of the screen over rows of full width, under an empty top, until the next layout (2026-12-02). Each such
-   * layout goes to the server's log (a `list-width` trace, at most one in 30 s) with the widths and the app's state,
-   * to find what lays it out so.
+   * The list laid out narrower or wider than the chat (a phone's window), or its rows wider than the list: a scroll bar
+   * showed in the middle of the screen over rows of full width, under an empty top, until the next layout (2026-12-02).
+   * Each such layout goes to the server's log (a `list-width` trace, at most one in 30 s) with the widths and the app's
+   * state, to find what lays it out so.
    */
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const widths = useRef({ list: 0, content: 0, toldAt: 0 });
   const checkWidths = (where: "layout" | "content") => {
     const { list: listW, content: contentW, toldAt } = widths.current;
     const off =
       listW > 0 &&
-      (Math.abs(listW - windowWidth) > 2 || (contentW > 0 && Math.abs(contentW - listW) > 2));
-    if (!off || Date.now() - toldAt < 30_000) return;
+      (Math.abs(listW - width) > 2 || (contentW > 0 && Math.abs(contentW - listW) > 2));
+    // A column that just took another width: the rows follow a moment later.
+    if (!off || laidOutLately() || Date.now() - toldAt < 30_000) return;
     widths.current.toldAt = Date.now();
     client.noteTrace({
       marks: {
         list_w: Math.round(listW),
         content_w: Math.round(contentW),
-        window_w: Math.round(windowWidth),
+        window_w: Math.round(width),
         rows: snapshot.entries.length,
       },
       gaps: [],
@@ -643,12 +814,27 @@ export function ChatScreen({
     null,
   );
   useEffect(() => {
-    onDetails(details !== null);
+    host.detailsOver(details !== null);
     // The panel's tab bar is at its foot, where the keyboard of the box under it would sit: it goes down as the panel
     // opens, as iOS apps put it away for a side panel.
     if (details !== null) Keyboard.dismiss();
-  }, [details, onDetails]);
-  useEffect(() => () => onDetails(false), [onDetails]);
+  }, [details, host]);
+  useEffect(() => () => host.detailsOver(false), [host]);
+  // In a wide window the details are the side panel, a column beside the chats: none over the chat.
+  useEffect(() => {
+    if (wide) setDetails(null);
+  }, [wide]);
+  const showDetails = useCallback(
+    (tab: DetailsTab, agent?: string) => {
+      if (wide) {
+        host.showPanel(paneKey, { tab, ...(agent === undefined ? {} : { agent }) });
+        return;
+      }
+      setDetails(tab);
+      if (agent !== undefined) setAgentAsk({ id: agent, at: Date.now() });
+    },
+    [wide, host, paneKey],
+  );
   // The details open on Progress while omp keeps a todo list or the chat has no agents, else on Agents. (No pill under
   // the top bar says how far: that room is the transcript's, asked for on 2026-12-02.)
   const tasks = snapshot.todos.flatMap((phase) => phase.tasks);
@@ -662,9 +848,15 @@ export function ChatScreen({
   const panel = useRightPanel(
     () => setDetails((now) => now ?? firstTab),
     () => setDetails(null),
+    !wide,
   );
+  /** The Details button: a wide window's side panel is shut by it too. */
+  const detailsButton = () => {
+    if (wide) host.showPanel(paneKey, { tab: firstTab, toggle: true });
+    else setDetails(firstTab);
+  };
   // The Workbench tour opens the panel on Workbench first.
-  useTourAction("open-workbench", () => setDetails("workbench"));
+  useTourAction(tourName("open-workbench", front), () => showDetails("workbench"));
   // The floating box's height: the transcript ends that far above the screen's bottom, so its last line clears it.
   const [boxHeight, setBoxHeight] = useState(96);
   // The box grew or shrank (its text, or a row above it came or went): the end again, so its last row is not under it.
@@ -673,7 +865,8 @@ export function ChatScreen({
     const timer = setTimeout(pinEnd, 50);
     return () => clearTimeout(timer);
   }, [boxHeight, pinEnd]);
-  const topHeight = insets.top + 58;
+  // The rows and the box keep the reading width in the middle of a wide chat.
+  const gutter = wide ? gutterOf(width) : 0;
   // The chat's own scroll thumb (`chatThumb.tsx`): iOS's bar is off on the transcript, as its place jumped with each
   // row measured and each older window read in.
   const thumb = useRef<ChatThumbHandle>(null);
@@ -741,10 +934,14 @@ export function ChatScreen({
   // The chat-name menu (`PopMenu`, under the title): this chat's own actions, as the web's chat menu and the list's
   // touch-and-hold; headed by its folder. A new chat has none until omp knows it; its name then opens the details.
   const [menuOpen, setMenuOpen] = useState(false);
-  const row =
-    chat.threadId === null
-      ? undefined
-      : [...chats.rows, ...chats.elsewhere].find((each) => each.id === chat.threadId);
+  useEffect(() => {
+    if (!front) setMenuOpen(false);
+  }, [front]);
+  const rowNow = () => {
+    const { rows: listed, elsewhere } = host.chats();
+    return [...listed, ...elsewhere].find((each) => each.id === chat.threadId);
+  };
+  const row = menuOpen ? rowNow() : undefined;
   const runAction = (what: string, action: () => Promise<void>) => {
     action().then(
       () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
@@ -754,16 +951,14 @@ export function ChatScreen({
   const menuItems: PopMenuItem[] =
     row === undefined
       ? []
-      : chatActions(row, chats, runAction, onNew).map((action) => ({
+      : chatActions(row, host.chats(), runAction, () => host.deleted(paneKey)).map((action) => ({
           icon: action.icon,
           label: action.label,
           onPress: action.act,
           ...(action.destructive === true ? { destructive: true } : {}),
         }));
   const menuTitle =
-    target.folder === null
-      ? "This chat"
-      : (target.folder.split("/").filter(Boolean).pop() ?? target.folder);
+    folder === null ? "This chat" : (folder.split("/").filter(Boolean).pop() ?? folder);
   const agentIds = useMemo(() => snapshot.agents.map((agent) => agent.id), [snapshot.agents]);
   // This chat's Workbench threads that wait on you (amber, counted) or have news (an accent dot), on the Details button,
   // as the web's Workbench button shows them.
@@ -774,10 +969,14 @@ export function ChatScreen({
   ).length;
   const workLit = litOf(workWaiting > 0, newIn(here, workList?.threads ?? null) > 0);
   // A thread's id in a reply opens that thread (`linkThreadIds`, `ThreadLinks`).
+  const openThread = useCallback(
+    (thread: WorkThreadSummary) => host.openThread(paneKey, thread),
+    [host, paneKey],
+  );
   const { known: knownThreads, open: openLinkedThread } = useThreadLinks(
     client,
     workList,
-    onOpenThread,
+    openThread,
   );
   const detailsBadge = useMemo(
     () =>
@@ -791,12 +990,9 @@ export function ChatScreen({
   const agentLinks = useMemo(
     () => ({
       ids: agentIds,
-      open: (id: string) => {
-        setDetails("agents");
-        setAgentAsk({ id, at: Date.now() });
-      },
+      open: (id: string) => showDetails("agents", id),
     }),
-    [agentIds],
+    [agentIds, showDetails],
   );
   const noticeActions = useMemo(
     () => ({
@@ -809,38 +1005,43 @@ export function ChatScreen({
   const stopShell = (): void => {
     chat.stopShell().catch(() => undefined);
   };
+  /** The chat's name: its menu, or its details while omp does not know the chat yet; reconnects while the link is down. */
+  const pressName = () => {
+    if (reconnecting) client.reconnectNow();
+    else if (rowNow() === undefined) showDetails(firstTab);
+    else setMenuOpen(true);
+  };
 
   // What the parts below are handed stays the same from one piece of a reply to the next, so that only the transcript is
   // drawn for each: the box, the buttons over the chat and the details follow what they show themselves.
   const drawRow = useCallback(
-    ({ item }: { readonly item: TranscriptRow }) => <RowView row={item} results={results} />,
-    [results],
+    ({ item }: { readonly item: TranscriptRow }) => (
+      <View style={gutter === 0 ? undefined : { paddingHorizontal: gutter }}>
+        <RowView row={item} results={results} />
+      </View>
+    ),
+    [results, gutter],
   );
-  const keepTyped = useLatest(onDraft);
-  const showChats = useLatest(onMenu);
-  const startNew = useLatest(onNew);
-  const showRoles = useLatest(onRoles);
-  const showThread = useLatest(onOpenThread);
-  const showFile = useLatest(onOpenFile);
-  const showOtherChat = useLatest(onOpenChat);
-  const showDetails = useLatest(() => setDetails(firstTab));
+  const [draft] = useState(() => host.draft(paneKey));
+  const keepTyped = useCallback((text: string) => host.keepDraft(paneKey, text), [host, paneKey]);
+  const pressDetails = useLatest(detailsButton);
   const shutDetails = useCallback(() => setDetails(null), []);
-  const showQuestions = useCallback(() => setDetails("questions"), []);
+  const showQuestions = useCallback(() => showDetails("questions"), [showDetails]);
   const pills = useMemo(
     () => (
       <ChatPills
         phases={snapshot.todos}
         agents={snapshot.agents}
-        onTodos={() => setDetails("progress")}
-        onAgents={() => setDetails("agents")}
+        onTodos={() => showDetails("progress")}
+        onAgents={() => showDetails("agents")}
       />
     ),
-    [snapshot.todos, snapshot.agents],
+    [snapshot.todos, snapshot.agents, showDetails],
   );
 
   return (
     <SelectTextContext.Provider value={setSelecting}>
-      <LinkPlace client={client} folder={target.folder} onOpenFile={onOpenFile}>
+      <LinkPlace client={client} folder={folder} onOpenFile={host.openFile}>
         <ThreadLinks onOpenThread={openLinkedThread}>
           <KnownThreadsContext.Provider value={knownThreads}>
             <EditContext.Provider value={canEdit ? edit : null}>
@@ -887,6 +1088,7 @@ export function ChatScreen({
                                           automaticallyAdjustsScrollIndicatorInsets={false}
                                           showsVerticalScrollIndicator={false}
                                           ref={list}
+                                          style={placing ? styles.placing : undefined}
                                           // The side swipes run alongside its scroll and stop it when they take over.
                                           renderScrollComponent={TranscriptScroll}
                                           data={rows}
@@ -899,7 +1101,7 @@ export function ChatScreen({
                                           initialScrollIndexParams={AT_END}
                                           // A tap on the clock takes it to its top, as everywhere in iOS; not while the
                                           // details lie over it, whose × is right under the clock (11,152 pt, Dec 23).
-                                          scrollsToTop={details === null}
+                                          scrollsToTop={front && details === null}
                                           onScrollToTop={({ nativeEvent }) =>
                                             settledAt(nativeEvent)
                                           }
@@ -920,15 +1122,19 @@ export function ChatScreen({
                                           viewabilityConfig={FIRST_ROW_SEEN}
                                           onViewableItemsChanged={fillList}
                                           onLayout={({ nativeEvent }) => {
+                                            resized({ view: nativeEvent.layout.height });
                                             widths.current.list = nativeEvent.layout.width;
                                             checkWidths("layout");
+                                            holdPlace();
                                           }}
                                           // The rows' height changed (a row measured, a window read): the first row may be on
                                           // screen now with nothing above it.
                                           onContentSizeChange={(width, height) => {
                                             widths.current.content = width;
                                             contentHeight.current = height;
+                                            resized({ content: height });
                                             checkWidths("content");
+                                            holdPlace();
                                             reading.changed();
                                             fillList();
                                           }}
@@ -956,6 +1162,7 @@ export function ChatScreen({
                                           onScrollBeginDrag={() => {
                                             dragging.current = true;
                                             wantedPlace.current = null;
+                                            letPlaceGo();
                                             scrollFrames.began();
                                             reading.moves();
                                           }}
@@ -1037,6 +1244,7 @@ export function ChatScreen({
                                     accessibilityLabel="Jump to latest"
                                     onPress={() => {
                                       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                                      letPlaceGo();
                                       following.current = true;
                                       reading.moves();
                                       list.current?.scrollToEnd({ animated: true });
@@ -1051,88 +1259,109 @@ export function ChatScreen({
                                 ) : null}
                                 {/* After the list: a BlurView drawn before the content it covers does not blur it (expo-blur). The
               frosted fade under the status bar and the top buttons keeps the clock readable over the transcript. */}
-                                <TopFade height={insets.top + 56} />
-                                <Animated.View
-                                  ref={topJumps.ref}
-                                  onLayout={topJumps.onLayout}
-                                  style={[styles.top, { paddingTop: insets.top + 6 }]}
-                                  pointerEvents="box-none"
-                                >
-                                  <TourTarget name="chats">
-                                    <RoundButton
-                                      icon="line.3.horizontal"
-                                      label="Chats"
-                                      onPress={showChats}
-                                    />
-                                  </TourTarget>
-                                  <TourTarget name="chat-menu" style={styles.chipPress}>
-                                    <Pressable
-                                      accessibilityRole="button"
-                                      accessibilityLabel={
-                                        onReconnect !== null
-                                          ? `${status ?? title}, tap to reconnect now`
-                                          : `${status ?? title}, chat menu`
-                                      }
-                                      onPress={
-                                        onReconnect ??
-                                        (() =>
-                                          row === undefined
-                                            ? setDetails(firstTab)
-                                            : setMenuOpen(true))
-                                      }
-                                      style={({ pressed }) => [
-                                        styles.chipPress,
-                                        pressed && styles.pressed,
-                                      ]}
+                                {several ? (
+                                  <PaneHead
+                                    words={
+                                      reconnecting
+                                        ? `${status ?? ""} Tap to retry`
+                                        : (status ?? title)
+                                    }
+                                    title={title}
+                                    front={front}
+                                    badge={detailsBadge}
+                                    onChats={listButton ? host.showChats : null}
+                                    onName={pressName}
+                                    onDetails={detailsButton}
+                                    onClose={() => host.close(paneKey)}
+                                  />
+                                ) : (
+                                  <>
+                                    <TopFade height={insets.top + 56} />
+                                    <Animated.View
+                                      ref={topJumps.ref}
+                                      onLayout={topJumps.onLayout}
+                                      style={[styles.top, { paddingTop: insets.top + 6 }]}
+                                      pointerEvents="box-none"
                                     >
-                                      <Glass style={styles.chip}>
-                                        <Text
-                                          numberOfLines={1}
-                                          style={[
-                                            styles.chipText,
-                                            status !== null && styles.chipStatus,
+                                      {wide && !listButton ? (
+                                        // The list is beside the chat: the name stays in the middle.
+                                        <View style={styles.noButton} />
+                                      ) : (
+                                        <TourTarget name={tourName("chats", front)}>
+                                          <RoundButton
+                                            icon={wide ? "sidebar.left" : "line.3.horizontal"}
+                                            label={wide ? "Show the chat list" : "Chats"}
+                                            onPress={host.showChats}
+                                          />
+                                        </TourTarget>
+                                      )}
+                                      <TourTarget
+                                        name={tourName("chat-menu", front)}
+                                        style={styles.chipPress}
+                                      >
+                                        <Pressable
+                                          accessibilityRole="button"
+                                          accessibilityLabel={
+                                            reconnecting
+                                              ? `${status ?? title}, tap to reconnect now`
+                                              : `${status ?? title}, chat menu`
+                                          }
+                                          onPress={pressName}
+                                          style={({ pressed }) => [
+                                            styles.chipPress,
+                                            pressed && styles.pressed,
                                           ]}
                                         >
-                                          {onReconnect !== null
-                                            ? `${status ?? ""} Tap to retry`
-                                            : (status ?? title)}
-                                        </Text>
-                                        {onReconnect !== null ? (
-                                          <Icon
-                                            name="arrow.clockwise"
-                                            size={10}
-                                            color={colors.muted}
+                                          <Glass style={styles.chip}>
+                                            <Text
+                                              numberOfLines={1}
+                                              style={[
+                                                styles.chipText,
+                                                status !== null && styles.chipStatus,
+                                              ]}
+                                            >
+                                              {reconnecting
+                                                ? `${status ?? ""} Tap to retry`
+                                                : (status ?? title)}
+                                            </Text>
+                                            {reconnecting ? (
+                                              <Icon
+                                                name="arrow.clockwise"
+                                                size={10}
+                                                color={colors.muted}
+                                              />
+                                            ) : (
+                                              <Icon
+                                                name="chevron.down"
+                                                size={10}
+                                                color={colors.muted}
+                                              />
+                                            )}
+                                          </Glass>
+                                        </Pressable>
+                                      </TourTarget>
+                                      <View style={styles.topRight}>
+                                        <TourTarget name={tourName("details", front)}>
+                                          <RoundButton
+                                            icon="sidebar.right"
+                                            label="Details"
+                                            onPress={pressDetails}
+                                            badge={detailsBadge}
                                           />
-                                        ) : (
-                                          <Icon
-                                            name="chevron.down"
-                                            size={10}
-                                            color={colors.muted}
+                                        </TourTarget>
+                                        <TourTarget name={tourName("new-chat", front)}>
+                                          <RoundButton
+                                            icon="square.and.pencil"
+                                            label="New chat"
+                                            onPress={host.newChat}
                                           />
-                                        )}
-                                      </Glass>
-                                    </Pressable>
-                                  </TourTarget>
-                                  <View style={styles.topRight}>
-                                    <TourTarget name="details">
-                                      <RoundButton
-                                        icon="sidebar.right"
-                                        label="Details"
-                                        onPress={showDetails}
-                                        badge={detailsBadge}
-                                      />
-                                    </TourTarget>
-                                    <TourTarget name="new-chat">
-                                      <RoundButton
-                                        icon="square.and.pencil"
-                                        label="New chat"
-                                        onPress={startNew}
-                                      />
-                                    </TourTarget>
-                                  </View>
-                                </Animated.View>
+                                        </TourTarget>
+                                      </View>
+                                    </Animated.View>
+                                  </>
+                                )}
                                 <View
-                                  style={styles.bottom}
+                                  style={[styles.bottom, { left: gutter, right: gutter }]}
                                   pointerEvents="box-none"
                                   onLayout={(event) =>
                                     setBoxHeight(event.nativeEvent.layout.height)
@@ -1168,7 +1397,7 @@ export function ChatScreen({
                                       </Text>
                                     </Pressable>
                                   ) : null}
-                                  <TourTarget name="message-box">
+                                  <TourTarget name={tourName("message-box", front)}>
                                     <Composer
                                       client={client}
                                       chat={chat}
@@ -1189,7 +1418,8 @@ export function ChatScreen({
                                       held={snapshot.held}
                                       sent={sent}
                                       onBtw={showQuestions}
-                                      onRoles={showRoles}
+                                      onRoles={host.openRoles}
+                                      gutter={gutter}
                                       pills={pills}
                                     />
                                   </TourTarget>
@@ -1204,31 +1434,33 @@ export function ChatScreen({
                 </ShellStopContext.Provider>
               </FailureContext.Provider>
             </EditContext.Provider>
-            <RightPanel
-              state={panel}
-              open={details !== null}
-              onClose={() => setDetails(null)}
-              closeLabel="Back to the chat"
-            >
-              <InViewContext.Provider value={!covered}>
-                <DetailsPanel
-                  client={client}
-                  chat={chat}
-                  threadId={here}
-                  folder={target.folder}
-                  tab={details ?? firstTab}
-                  onTab={setDetails}
-                  onClose={shutDetails}
-                  onOpenThread={showThread}
-                  onOpenFile={showFile}
-                  onOpenChat={showOtherChat}
-                  agentAsk={agentAsk}
-                />
-              </InViewContext.Provider>
-            </RightPanel>
+            {wide ? null : (
+              <RightPanel
+                state={panel}
+                open={details !== null}
+                onClose={() => setDetails(null)}
+                closeLabel="Back to the chat"
+              >
+                <InViewContext.Provider value={!covered}>
+                  <DetailsPanel
+                    client={client}
+                    chat={chat}
+                    threadId={here}
+                    folder={folder}
+                    tab={details ?? firstTab}
+                    onTab={setDetails}
+                    onClose={shutDetails}
+                    onOpenThread={openThread}
+                    onOpenFile={host.openFile}
+                    onOpenChat={host.openChat}
+                    agentAsk={agentAsk}
+                  />
+                </InViewContext.Provider>
+              </RightPanel>
+            )}
             <PopMenu
               open={menuOpen}
-              top={insets.top + 54}
+              top={insets.top + (several ? CHAT_HEAD + 4 : 54)}
               title={menuTitle}
               items={menuItems}
               onClose={() => setMenuOpen(false)}
@@ -1263,7 +1495,10 @@ export function ChatScreen({
       </LinkPlace>
     </SelectTextContext.Provider>
   );
-}
+});
+
+/** A tour points at the chat in front: the others' parts have names no tour uses. */
+const tourName = (name: string, front: boolean): string => (front ? name : `${name} (behind)`);
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
@@ -1294,9 +1529,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     gap: 12,
   },
+  noButton: { width: 40 },
   chipPress: { flexShrink: 1 },
   topRight: { flexDirection: "row", gap: 8 },
   swipeArea: { flex: 1 },
+  placing: { opacity: 0 },
   chip: {
     flexDirection: "row",
     alignItems: "center",

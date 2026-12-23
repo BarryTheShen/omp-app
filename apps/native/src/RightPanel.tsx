@@ -50,8 +50,13 @@ const settle = (to: number, ms: number) => {
  * The panel's place and the chat's swipe. `onOpen` runs as the swipe starts (the panel's content is drawn from then),
  * `onClose` when a swipe ends short of opening it. The swipe is made once per width, so a re-render never hands a
  * running gesture new worklets. Under the chat's transcript it decides as `sideRule` does, alongside the list's scroll.
+ * `swipes`: false in a wide window, whose side panel is a column of its own and has no swipe.
  */
-export function useRightPanel(onOpen: () => void, onClose: () => void): RightPanelState {
+export function useRightPanel(
+  onOpen: () => void,
+  onClose: () => void,
+  swipes: boolean,
+): RightPanelState {
   const { width: screen } = useWindowDimensions();
   // The whole width on a phone (the chat behind it took 12% and was of no use there); an iPad keeps a side panel.
   const width = Math.min(screen, 520);
@@ -74,6 +79,7 @@ export function useRightPanel(onOpen: () => void, onClose: () => void): RightPan
     )
       // Only a touch that starts at the right edge (`RIGHT_EDGE`) can open the panel.
       .hitSlop({ right: 0, width: RIGHT_EDGE })
+      .enabled(swipes)
       .onStart(() => {
         dragging.value = true;
         runOnJS(opened)();
@@ -88,7 +94,7 @@ export function useRightPanel(onOpen: () => void, onClose: () => void): RightPan
         if (!open) runOnJS(closed)();
       });
     return drawerPan === null ? swipe : swipe.simultaneousWithExternalGesture(drawerPan);
-  }, [width, x, dragging, opened, closed, taken, track, drawerPan]);
+  }, [width, x, dragging, opened, closed, taken, track, drawerPan, swipes]);
   return { x, width, dragging, openSwipe };
 }
 

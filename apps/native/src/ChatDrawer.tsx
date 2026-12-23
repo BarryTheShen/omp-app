@@ -4,11 +4,13 @@
  * you" (chats waiting for your answer), "Pinned", "Running in other folders" and "Chats", each row marked by what its
  * chat does now; a touch-and-hold opens a chat's menu (Pin, Rename, Stop running, Add to the to-do list, Delete…). The
  * server is at the bottom. A search also asks the server for chats close in meaning (the web's `useMeaningSearch`):
- * those the titles did not find show under "By meaning", each with the passage that matched.
+ * those the titles did not find show under "By meaning", each with the passage that matched. In a wide window
+ * (`layout.ts`) the same list is a column beside the chats: a button at its head hides it, a tap opens a chat in the
+ * window in front, and a chat's menu can open it beside the others.
  */
 
 import type { AppClient } from "@omp-app/client";
-import type { ChatSearchMatch, ThreadId } from "@omp-app/contracts";
+import type { ChatSearchMatch, FolderPath, ThreadId } from "@omp-app/contracts";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -60,9 +62,19 @@ const MARK_WORDS: Record<NonNullable<ChatMark>, string> = {
   continuing: "continues after its usage limit",
 };
 
+type ChatDrawerProps = Omit<Parameters<typeof ChatDrawer>[0], "shown" | "column">;
+
+/** The chats in the drawer over the chat, as the phone has them. */
+export function SlidingChats(props: ChatDrawerProps) {
+  const status = useDrawerStatus();
+  return <ChatDrawer {...props} shown={status === "open"} column={null} />;
+}
+
 export function ChatDrawer({
   client,
   list,
+  shown,
+  column,
   currentId,
   onOpen,
   onNew,
@@ -75,6 +87,16 @@ export function ChatDrawer({
   /** The server, for the search by meaning. */
   client: AppClient;
   list: ChatList;
+  /** The list is on the screen. */
+  shown: boolean;
+  /** As a column of a wide window; null in the drawer. */
+  column: {
+    readonly onHide: () => void;
+    /** Opens a chat in a window of its own beside those there (its menu's Open beside). */
+    readonly onBeside: (row: ChatRow) => void;
+    /** The chats open now: marked, and without Open beside. */
+    readonly openIds: ReadonlySet<string>;
+  } | null;
   currentId: string | null;
   onOpen: (row: ChatRow) => void;
   onNew: () => void;
@@ -83,27 +105,21 @@ export function ChatDrawer({
   waiting: number;
   onDashboard: () => void;
   /** A chat by its id: an inbox row, a match by meaning. */
-  onOpenChatId: (threadId: ThreadId) => void;
+  onOpenChatId: (threadId: ThreadId, folder?: FolderPath) => void;
   onSettings: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
-  const status = useDrawerStatus();
   useDrawn("chat list");
-  useWaitProbe(
-    client,
-    "chats: list",
-    status === "open" && !list.loaded && list.problem === null,
-    "chats",
-  );
+  useWaitProbe(client, "chats: list", shown && !list.loaded && list.problem === null, "chats");
   const inboxRows = useInbox();
   const [inboxOpen, setInboxOpen] = useState(false);
-  const was = useRef(status);
+  // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
+  const was = useRef(shown);
   useEffect(() => {
-    if (was.current === status) return;
-    was.current = status;
+    if (was.current === shown) return;
+    was.current = shown;
     void Haptics.selectionAsync();
-  }, [status]);
+  }, [shown]);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -132,10 +148,15 @@ export function ChatDrawer({
   /** Delete, after asking: the menu's last item, and a row's swipe action. */
   const askDelete = (row: ChatRow) => confirmDelete(row, list, run);
 
-  /** A chat's menu, as the omp app's touch-and-hold on a phone. */
-  const openMenu = (row: ChatRow) => {
+  /** A chat's menu, as the omp app's touch-and-hold on a phone. In a wide window it points at the row (`anchor`). */
+  const openMenu = (row: ChatRow, anchor: number | null) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const options = chatActions(row, list, run);
+    const options = [
+      ...(column === null || column.openIds.has(row.id)
+        ? []
+        : [{ label: "Open beside", destructive: false, act: () => column.onBeside(row) }]),
+      ...chatActions(row, list, run),
+    ];
     const labels = [...options.map((option) => option.label), "Cancel"];
     const destructive = options.findIndex((option) => option.destructive === true);
     ActionSheetIOS.showActionSheetWithOptions(
@@ -144,6 +165,7 @@ export function ChatDrawer({
         options: labels,
         cancelButtonIndex: options.length,
         ...(destructive === -1 ? {} : { destructiveButtonIndex: destructive }),
+        ...(column === null || anchor === null ? {} : { anchor }),
       },
       (index) => options[index]?.act(),
     );
@@ -151,7 +173,24 @@ export function ChatDrawer({
 
   return (
     <View style={[styles.drawer, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 4 }]}>
-      <FolderPicker list={list} />
+      {column === null ? (
+        <FolderPicker list={list} />
+      ) : (
+        <View style={styles.head}>
+          <View style={styles.grow}>
+            <FolderPicker list={list} />
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hide the chat list"
+            onPress={column.onHide}
+            hitSlop={4}
+            style={({ pressed }) => [styles.hide, pressed && styles.pressed]}
+          >
+            <Icon name="sidebar.left" size={18} color={colors.muted} />
+          </Pressable>
+        </View>
+      )}
       <View style={styles.search}>
         <Icon name="magnifyingglass" size={15} color={colors.muted} />
         <TextInput
@@ -271,7 +310,9 @@ export function ChatDrawer({
                       accessibilityLabel={`${row.title}, ${state}`}
                       accessibilityHint="Swipe right for Pin and Delete; touch and hold for the chat's menu"
                       onPress={() => onOpen(row)}
-                      onLongPress={() => openMenu(row)}
+                      onLongPress={({ nativeEvent }) =>
+                        openMenu(row, Number(nativeEvent.target) || null)
+                      }
                       delayLongPress={350}
                       style={({ pressed }) => [
                         styles.row,
@@ -279,6 +320,9 @@ export function ChatDrawer({
                         pressed && styles.pressed,
                       ]}
                     >
+                      {column !== null && column.openIds.size > 1 && column.openIds.has(row.id) ? (
+                        <View style={styles.openBeside} />
+                      ) : null}
                       <View style={styles.rowText}>
                         <Text style={styles.title} numberOfLines={1}>
                           {row.title}
@@ -322,7 +366,9 @@ export function ChatDrawer({
           ]}
         >
           <Icon name="gauge.with.dots.needle.50percent" size={16} color={colors.muted} />
-          <Text style={styles.footText}>Dashboard</Text>
+          <Text style={styles.footText} numberOfLines={1}>
+            Dashboard
+          </Text>
           {waiting > 0 ? (
             <View style={styles.badge}>
               <Text style={styles.badgeText}>{waiting}</Text>
@@ -383,7 +429,7 @@ function ByMeaning({
   search: ReturnType<typeof useMeaningSearch>;
   query: string;
   shownByTitle: ReadonlySet<string>;
-  onOpen: (threadId: ThreadId) => void;
+  onOpen: (threadId: ThreadId, folder: FolderPath) => void;
   onSettings: () => void;
 }) {
   if (search.kind === "idle") return null;
@@ -410,7 +456,7 @@ function ByMeaning({
           key={match.threadId}
           accessibilityRole="button"
           accessibilityLabel={match.title === "" ? "Untitled chat" : match.title}
-          onPress={() => onOpen(match.threadId)}
+          onPress={() => onOpen(match.threadId, match.folder)}
           style={({ pressed }) => [styles.meaningRow, pressed && styles.pressed]}
         >
           <Text style={styles.title} numberOfLines={1}>
@@ -506,6 +552,18 @@ function Mark({ mark }: { mark: ChatMark }) {
 
 const styles = StyleSheet.create({
   drawer: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 10 },
+  head: { flexDirection: "row", alignItems: "flex-start" },
+  hide: { width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  // Open among several; the one in front is filled as well (`current`).
+  openBeside: {
+    position: "absolute",
+    left: 0,
+    top: 13,
+    bottom: 13,
+    width: 3,
+    borderRadius: 1.5,
+    backgroundColor: colors.accent,
+  },
   actions: { flexDirection: "row", alignItems: "stretch", marginRight: 8 },
   action: {
     width: 72,

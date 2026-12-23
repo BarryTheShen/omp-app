@@ -148,7 +148,7 @@ function Connected({
                 client,
                 "threadId" in left
                   ? { kind: "existing", threadId: left.threadId, folder: null }
-                  : { kind: "new", folder: left.folder },
+                  : { kind: "new", folder: left.folder, home: left.key },
               ),
           ),
     [client],

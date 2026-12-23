@@ -1,0 +1,20 @@
+# Closed and opened again: the two chats, the list and the panel are there as they were left,
+# and the long chat stands where `ipad-turn` left it, not at its end.
+appId: app.ompapp.native
+---
+- stopApp
+- launchApp
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Close Fix the build"
+    timeout: 60000
+- assertVisible: "Close Long chat"
+- assertVisible: "Close the details"
+- assertVisible: "Hide the chat list"
+- extendedWaitUntil:
+    visible: "(?s).*Question 88:.*"
+    timeout: 90000
+- waitForAnimationToEnd
+- assertVisible: "(?s).*Question 88:.*"
+- assertNotVisible: "(?s).*Question 100:.*"
+- takeScreenshot: ipad-again

@@ -16,10 +16,15 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
+import { gutterOf } from "./layout";
 import { modelCache } from "./modelCache";
+import { usePanePlace } from "./panePlace";
 import { rolesInUse } from "./rolesInUse";
 import { colors } from "./theme";
 import { useViewJumps } from "./viewJumps";
+
+/** The menu's width in a wide window, about a phone's. */
+const MENU_WIDTH = 400;
 
 export function ModelChip({
   chat,
@@ -129,6 +134,16 @@ function ModelMenu({
   onRoles: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  // In a wide window the menu stands over its own chat's box, not across the window.
+  const place = usePanePlace();
+  const over =
+    place === null
+      ? undefined
+      : {
+          marginHorizontal: 0,
+          marginLeft: place.left + gutterOf(place.width) + 10,
+          width: Math.min(MENU_WIDTH, place.width - 20),
+        };
   // The menu grows or shrinks as the roles and levels read again replace those kept (`viewJumps.ts`).
   const jumps = useViewJumps(chat.client, "model-menu");
   const [levels, setLevels] = useState<readonly string[] | null>(null);
@@ -169,7 +184,7 @@ function ModelMenu({
       <Pressable style={styles.scrim} onPressIn={onClose} accessibilityLabel="Close the model menu">
         <Animated.View ref={jumps.ref} onLayout={jumps.onLayout}>
           <Pressable
-            style={[styles.menu, { marginBottom: insets.bottom + 72 }]}
+            style={[styles.menu, { marginBottom: insets.bottom + 72 }, over]}
             onPress={() => undefined}
           >
             {roles.length > 0 ? (

@@ -143,14 +143,16 @@ export type ChatTarget =
       /** Its file when the list knows it: its window is read alongside the open, not after it. */
       readonly sessionFile?: SessionFilePath | null;
     }
-  | { readonly kind: "new"; readonly folder: FolderPath };
+  | {
+      readonly kind: "new";
+      readonly folder: FolderPath;
+      /** The name its box and messages are kept under until it has an id (`freeHome`); the phone's one without. */
+      readonly home?: string;
+    };
 
 /** An id for one MCP command (Hermes has no `crypto.randomUUID`). */
 const operationId = (): string =>
   `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-
-/** The phone shows one new chat at a time, and a relaunch finds what it had on its way under the same name. */
-const NEW_CHAT = newChatHome(NEW_CHAT_BOX);
 
 export class NativeChat {
   readonly store = new ChatStore();
@@ -169,6 +171,11 @@ export class NativeChat {
     return this.#box;
   }
   #box: string;
+  /**
+   * The name a new chat's text, attachments and messages are kept under until it has an id. The phone shows one new chat
+   * at a time, and a relaunch finds what it had under the same one; chats side by side each have their own (`freeHome`).
+   */
+  readonly #newBox: string;
   /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
@@ -241,6 +248,7 @@ export class NativeChat {
     windows: Pick<ChatCache, "window" | "keepShown" | "history"> | null = null,
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
+    this.#folder = target.folder;
     this.#windows = windows;
     openChats(client).add(this);
     // What the phone kept of this chat shows at once instead of a spinner (over a slow link the open takes seconds to
@@ -253,12 +261,13 @@ export class NativeChat {
       this.#marks.kept_window_ms = 0;
     }
     // What is typed in the box, kept on the phone and on the server as the web app keeps it. A new chat's is kept under
-    // one key until omp opens it: the phone shows one new chat at a time, and a relaunch finds its text there.
+    // its name until omp opens it (one name on the phone, which shows one new chat at a time), where a relaunch finds it.
     this.draft =
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
-        : ChatDraft.forNewChat(client, NEW_CHAT_BOX);
-    this.#box = target.kind === "existing" ? target.threadId : NEW_CHAT_BOX;
+        : ChatDraft.forNewChat(client, target.home ?? NEW_CHAT_BOX);
+    this.#newBox = (target.kind === "new" ? target.home : undefined) ?? NEW_CHAT_BOX;
+    this.#box = target.kind === "existing" ? target.threadId : this.#newBox;
     this.#sender = this.#newSender();
     this.#stopLinkWatch = this.#holdAcrossLinks();
     // The owner saw his newest messages vanish after coming back to the app (2026-12-22): a window that takes the
@@ -352,7 +361,35 @@ export class NativeChat {
 
   /** The folder the chat works in; null when the app does not know it. */
   get folder(): FolderPath | null {
-    return this.target.folder;
+    return this.#folder;
+  }
+  #folder: FolderPath | null;
+  readonly #placed = new Set<() => void>();
+  /** Hears that the chat's folder is known now. Returns what stops it. */
+  readonly onFolder = (listener: () => void): (() => void) => {
+    this.#placed.add(listener);
+    return () => this.#placed.delete(listener);
+  };
+
+  /**
+   * A chat opened by its id alone (a search by meaning, a notification, a link): the server says which folder it is of.
+   * It was taken for one of the folder the list shows, whose files `@` and a file's link then offered.
+   */
+  #askFolder(): void {
+    const sessionFile = this.#sessionFile;
+    if (this.#folder !== null || sessionFile === null) return;
+    this.client
+      .port(SessionFileStore)
+      .readSessionRow({ sessionFile: sessionFile as SessionFilePath })
+      .then(({ cwd }) => {
+        if (this.#disposed) return;
+        this.#folder = cwd;
+        this.#followContinue();
+        this.#followUsagePause();
+        for (const listener of [...this.#placed]) listener();
+      })
+      // Not known then, as before the chat opened: its next opening asks again.
+      .catch(() => undefined);
   }
 
   /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
@@ -389,7 +426,7 @@ export class NativeChat {
     noteStep("opens chat");
     notePlace({ chat: this.target.kind === "existing" ? this.target.threadId : null });
     if (this.#opens++ > 0) this.#openedAt = performance.now();
-    else if (this.target.kind === "new") boxAttachments.beginNewChat();
+    else if (this.target.kind === "new") boxAttachments.beginNewChat(this.#newBox);
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
@@ -417,7 +454,7 @@ export class NativeChat {
     notePlace({ chat: opened.threadId });
     if (this.target.kind === "new") {
       this.draft.keepFor(opened.threadId);
-      unsentMessages.move(NEW_CHAT, threadHome(opened.threadId));
+      unsentMessages.move(this.#newHome, threadHome(opened.threadId));
     }
     this.#idKnown();
     this.#mark("open_ms");
@@ -477,6 +514,7 @@ export class NativeChat {
     });
     this.#followContinue();
     this.#followUsagePause();
+    this.#askFolder();
     this.#followShares();
     this.#followAgents(opened.threadId).catch(() => undefined);
     this.#readRequests(opened.threadId).catch(() => undefined);
@@ -533,9 +571,14 @@ export class NativeChat {
     return this.#sender.whenSent();
   }
 
-  /** Where what this chat has on its way is kept: the phone shows one new chat at a time. */
+  /** Where a new chat keeps what it has on its way until it has an id. */
+  get #newHome(): UnsentHome {
+    return newChatHome(this.#newBox);
+  }
+
+  /** Where what this chat has on its way is kept. */
   get #home(): UnsentHome {
-    return this.#threadId === null ? NEW_CHAT : threadHome(this.#threadId);
+    return this.#threadId === null ? this.#newHome : threadHome(this.#threadId);
   }
 
   #newSender(): MessageSender {
@@ -543,7 +586,9 @@ export class NativeChat {
     return new MessageSender({
       client: this.client,
       store: this.store,
-      folder: this.target.folder,
+      get folder() {
+        return chat.#folder;
+      },
       get home() {
         return chat.#home;
       },
@@ -574,7 +619,7 @@ export class NativeChat {
 
   /** A new chat takes this lost one's place on the screen, with what this one had on its way. */
   #giveWay(): void {
-    unsentMessages.move(this.#home, NEW_CHAT);
+    unsentMessages.move(this.#home, this.#newHome);
     for (const listener of [...this.#gone]) listener();
   }
 
@@ -1246,7 +1291,7 @@ export class NativeChat {
 
   /** Files and folders of the chat's folder that match an `@` mention (none when its folder is not known). */
   async searchFiles(query: string): Promise<readonly FileSearchCandidate[]> {
-    const folder = this.target.folder;
+    const folder = this.#folder;
     if (folder === null) return [];
     const found = await this.client.port(FileSearchPort).search({ folder, query, limit: 30 });
     return found.results;
@@ -1282,7 +1327,7 @@ export class NativeChat {
    * A change heard before the read answers is newer than it. A chat whose folder is not known has no such line.
    */
   #followContinue(): void {
-    const folder = this.target.folder;
+    const folder = this.#folder;
     this.#stopContinue();
     if (folder === null) return;
     let heard = false;
@@ -1344,7 +1389,7 @@ export class NativeChat {
    * budget holds has no mark, so its hold is read from the held chats' queue. A chat whose folder is not known has none.
    */
   #followUsagePause(): void {
-    const folder = this.target.folder;
+    const folder = this.#folder;
     this.#stopUsagePause();
     if (folder === null) return;
     let heard = false;
@@ -1766,7 +1811,7 @@ export class NativeChat {
         unsentMessages.move(threadHome(this.#threadId), threadHome(payload.threadId));
       this.#threadId = payload.threadId;
       this.draft.keepFor(payload.threadId);
-      if (this.#box !== NEW_CHAT_BOX) this.#keepBoxUnder(payload.threadId);
+      if (this.#box !== this.#newBox) this.#keepBoxUnder(payload.threadId);
       this.#sessionFile = payload.sessionFile;
       this.btw.reset();
       for (const listener of [...this.#moved]) listener(payload.threadId);

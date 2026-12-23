@@ -19,6 +19,7 @@ import {
   useSharedValue,
 } from "react-native-reanimated";
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
+import { laidOutLately } from "./laidOut";
 import { STILL, watchMove } from "./slides";
 
 /** A move or a change of size this much in one frame is a jump. */
@@ -59,8 +60,8 @@ export function useViewJumps(
 
   const report = useCallback(
     (dx: number, dy: number, dw: number, dh: number) => {
-      // A move while its list scrolls is the reader's own.
-      if (client === null || scrolling?.() === true) return;
+      // A move while its list scrolls is the reader's own, and so is one of a window whose columns just changed.
+      if (client === null || scrolling?.() === true || laidOutLately()) return;
       const now = Date.now();
       while (reported.length > 0 && now - (reported[0] ?? 0) >= 60_000) reported.shift();
       if (reported.length >= MOST_PER_MINUTE) return;

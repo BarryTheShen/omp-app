@@ -30,7 +30,10 @@ export interface AttachedImage {
 }
 export type Attached = AttachedImage | AttachedFile;
 
-/** The box of a new chat until its first message is sent: the phone shows one at a time, as its text is kept. */
+/**
+ * The box of a new chat until its first message is sent: the phone shows one at a time, as its text is kept. New chats
+ * side by side on an iPad each have a name of their own (`freeHome`), the first of them this one.
+ */
 export const NEW_CHAT_BOX = "phone";
 
 let made = 0;
@@ -148,8 +151,8 @@ export class BoxAttachments {
    * A new chat begins with what was left in the last one's box, as its text does. The files went up into that chat's
    * folder, where this one does not look for them: they have to be picked again.
    */
-  beginNewChat(): void {
-    this.change(NEW_CHAT_BOX, (now) =>
+  beginNewChat(box: string = NEW_CHAT_BOX): void {
+    this.change(box, (now) =>
       now.some((item) => item.kind === "file")
         ? now.map((item) =>
             item.kind === "file"

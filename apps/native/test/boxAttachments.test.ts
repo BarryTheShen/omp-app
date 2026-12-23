@@ -88,6 +88,21 @@ describe("what is attached in a box", () => {
     ]);
     boxAttachments.change(NEW_CHAT_BOX, () => []);
   });
+
+  test("two new chats side by side each keep their own, and what comes back goes to the one it left", async () => {
+    boxAttachments.change(NEW_CHAT_BOX, () => [file("left", true)]);
+    boxAttachments.change("phone-2", () => [file("right", true)]);
+    boxAttachments.beginNewChat("phone-2");
+    expect(seen(NEW_CHAT_BOX)).toEqual(["left.pdf done"]);
+    expect(seen("phone-2")).toEqual(["right.pdf It went to another new chat: add it again."]);
+    const client = {
+      port: () => ({ get: async () => ({ draft: null }), save: async () => ({ revision: "r1" }) }),
+    } as unknown as AppClient;
+    await backToBox(client, { threadId: null, box: "phone-2" }, [{ text: "from the right" }]);
+    expect(await ChatDraft.forNewChat(client, "phone-2").load()).toBe("from the right");
+    expect(await ChatDraft.forNewChat(client, NEW_CHAT_BOX).load()).toBe("");
+    for (const box of [NEW_CHAT_BOX, "phone-2"]) boxAttachments.change(box, () => []);
+  });
 });
 
 describe("what was said for a chat's box", () => {

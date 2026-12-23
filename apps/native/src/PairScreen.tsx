@@ -229,7 +229,16 @@ function Button({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 24, gap: 14, justifyContent: "center" },
+  // No wider than a large phone's: in the middle of a wide window.
+  screen: {
+    flex: 1,
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+    padding: 24,
+    gap: 14,
+    justifyContent: "center",
+  },
   title: { color: colors.text, fontSize: 22, fontWeight: "600", marginBottom: 8 },
   note: { color: colors.muted, fontSize: 15, lineHeight: 21 },
   field: {

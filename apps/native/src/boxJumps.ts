@@ -24,6 +24,8 @@ import {
   useSharedValue,
 } from "react-native-reanimated";
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
+import { useKeyboardHeight } from "./KeyboardArea";
+import { laidOutLately } from "./laidOut";
 
 /** A move of the bottom edge this much off the keyboard's in one frame is a jump. */
 const JUMP_PT = 12;
@@ -70,13 +72,14 @@ export function useBoxJumps(
 ): BoxJumps {
   const ref = useAnimatedRef<View>();
   const keyboard = useAnimatedKeyboard();
+  const keyboardHeight = useKeyboardHeight(keyboard);
   const last = useSharedValue({ top: -1, bottom: -1, keyboard: 0, extra: 0, expected: 0 });
   const recent = useRef<{ readonly what: string; readonly at: number }[]>([]);
   const reported = useRef<number[]>([]);
 
   const report = useCallback(
     (edge: "bottom" | "height", moved: number, expected: number, height: number, state: number) => {
-      if (client === null) return;
+      if (client === null || laidOutLately()) return;
       const now = Date.now();
       reported.current = reported.current.filter((at) => now - at < 60_000);
       if (reported.current.length >= MOST_PER_MINUTE) return;
@@ -104,7 +107,7 @@ export function useBoxJumps(
     }
     const top = shape.pageY;
     const bottom = shape.pageY + shape.height;
-    const height = keyboard.height.value;
+    const height = keyboardHeight.value;
     const under = extra?.value ?? 0;
     const was = last.value;
     // The keyboard (and the panel) rising by k should lift the box's bottom by k (up is negative on screen).

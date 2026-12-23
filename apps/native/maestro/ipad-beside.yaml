@@ -1,0 +1,67 @@
+# Chats side by side: a chat's menu in the list opens it beside the one there, then a third. A chat open already comes
+# to the front when tapped in the list; the line between two is dragged; the side panel shows the one in front.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Plan the trip, .*"
+    timeout: 60000
+- longPressOn: "Plan the trip, .*"
+- extendedWaitUntil:
+    visible: "Open beside"
+    timeout: 10000
+- takeScreenshot: ipad-row-menu
+- tapOn: "Open beside"
+- extendedWaitUntil:
+    visible: "Close Plan the trip"
+    timeout: 20000
+- assertVisible: "Close Fix the build"
+- extendedWaitUntil:
+    visible: "Plan a weekend trip"
+    timeout: 30000
+- assertVisible: "Why does the build fail?"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-two
+- longPressOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "Open beside"
+    timeout: 10000
+- tapOn: "Open beside"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 90000
+- assertVisible: "Close Fix the build"
+- assertVisible: "Close Plan the trip"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-three
+- tapOn: "Close Long chat"
+- extendedWaitUntil:
+    notVisible: "Close Long chat"
+    timeout: 10000
+# Two chats share 1,096 pt right of the list: the line between them stands at 828.
+- swipe:
+    start: "828, 420"
+    end: "960, 420"
+    duration: 800
+- waitForAnimationToEnd
+- takeScreenshot: ipad-line-dragged
+- tapOn: "Fix the build, .*"
+- assertVisible: "Close Fix the build"
+- assertVisible: "Close Plan the trip"
+- tapOn: "Details of Plan the trip.*"
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-two-panel
+# The button of a chat behind brings that chat's details; the one in front's shuts them.
+- tapOn: "Details of Fix the build.*"
+- assertVisible: "Close the details"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-panel-follows
+- tapOn: "Details of Fix the build.*"
+- extendedWaitUntil:
+    notVisible: "Close the details"
+    timeout: 10000

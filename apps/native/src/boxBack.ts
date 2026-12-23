@@ -9,7 +9,7 @@ import type { ThreadId } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
-import { type Attached, boxAttachments, NEW_CHAT_BOX, pictureChip } from "./boxAttachments";
+import { type Attached, boxAttachments, pictureChip } from "./boxAttachments";
 import { spokenAt } from "./spoken";
 
 export interface Returned {
@@ -59,8 +59,8 @@ const boxOf = (chat: BoxOwner): BoxOnScreen | undefined =>
     (box) => box.chat === chat || (chat.threadId !== null && box.chat.threadId === chat.threadId),
   );
 
-const draftOf = (client: AppClient, { threadId }: BoxOwner): ChatDraft =>
-  threadId === null ? ChatDraft.forNewChat(client, NEW_CHAT_BOX) : new ChatDraft(client, threadId);
+const draftOf = (client: AppClient, { threadId, box }: BoxOwner): ChatDraft =>
+  threadId === null ? ChatDraft.forNewChat(client, box) : new ChatDraft(client, threadId);
 
 /**
  * Puts what was said into the box it was recorded for, or after what is kept of it once the person left its chat: false

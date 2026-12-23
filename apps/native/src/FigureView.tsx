@@ -1,11 +1,12 @@
 import { chartSize, estimateFigureHeight } from "@omp-app/visuals";
 import { useFlashListContext, useLayoutState } from "@shopify/flash-list";
 import { createContext, useContext, useMemo, useRef } from "react";
-import { useWindowDimensions, View, type ViewInstance } from "react-native";
+import { View, type ViewInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import FigureDom from "./FigureDom";
 import { type FigureReport, figureId, figureRoom, hearFigure } from "./figureHeights";
+import { useRowsWidth } from "./panePlace";
 import type { ReplyPart } from "./replyParts";
 import { widgetTouch } from "./sideSwipeScroll";
 import { webLook } from "./theme";
@@ -30,8 +31,7 @@ export function FigureView({
   part: Extract<ReplyPart, { kind: "figure" | "chart" }>;
   streaming: boolean;
 }) {
-  const { width: screen } = useWindowDimensions();
-  const width = Math.max(200, screen - 32);
+  const width = Math.max(200, useRowsWidth() - 32);
   const figure = figureId(part, width);
   // The list lays out again in the same frame.
   const [told, setTold] = useLayoutState<FigureReport | null>(null);

@@ -16,6 +16,7 @@ import {
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
+import { useKeyboardHeight } from "./KeyboardArea";
 
 /** An iPhone's keyboard with its suggestions bar, until this phone's own has been seen once. */
 const KEYBOARD_GUESS = 336;
@@ -59,10 +60,12 @@ function keep(height: number): void {
  * larger of the two plus `gap`, with no step when the keyboard is announced. `full` is the keyboard's height when it
  * was last all the way up (the ⚡ panel takes as much); `height` is where it is now. A view that does not reach the
  * window's bottom (a panel) gives `below`, the room between its bottom and the window's (`useRoomBelow`): only the part
- * of the keyboard over the view counts, and the home indicator is not under it.
+ * of the keyboard over the view counts, and the home indicator is not under it. In a window with several parts side by
+ * side the keyboard counts only in the one being typed in (`KeyboardArea`).
  */
 export function useKeyboardRoom(bottomInset: number, gap: number, below?: SharedValue<number>) {
   const keyboard = useAnimatedKeyboard();
+  const height = useKeyboardHeight(keyboard);
   const full = useSharedValue(kept);
   useAnimatedReaction(
     () => (keyboard.state.value === KeyboardState.OPEN ? keyboard.height.value : 0),
@@ -73,12 +76,12 @@ export function useKeyboardRoom(bottomInset: number, gap: number, below?: Shared
     },
   );
   const screenStyle = useAnimatedStyle(() => ({
-    paddingBottom: Math.max(keyboard.height.value - (below?.value ?? 0), 0),
+    paddingBottom: Math.max(height.value - (below?.value ?? 0), 0),
   }));
   const homeStyle = useAnimatedStyle(() => ({
-    paddingBottom: Math.max(bottomInset - (below?.value ?? 0) - keyboard.height.value, 0) + gap,
+    paddingBottom: Math.max(bottomInset - (below?.value ?? 0) - height.value, 0) + gap,
   }));
-  return { height: keyboard.height, state: keyboard.state, full, screenStyle, homeStyle };
+  return { height, state: keyboard.state, full, screenStyle, homeStyle };
 }
 
 /**
@@ -105,9 +108,9 @@ export function useRoomBelow(guess = 0) {
  * bar and the status bar (live test round 10, 2026-12-11).
  */
 export function useCardCap() {
-  const keyboard = useAnimatedKeyboard();
+  const up = useKeyboardHeight(useAnimatedKeyboard());
   const { height } = useWindowDimensions();
   return useAnimatedStyle(() => ({
-    maxHeight: keyboard.height.value > 0 ? (height - keyboard.height.value) * 0.5 : height * 0.55,
+    maxHeight: up.value > 0 ? (height - up.value) * 0.5 : height * 0.55,
   }));
 }

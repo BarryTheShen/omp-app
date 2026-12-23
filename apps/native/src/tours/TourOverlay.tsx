@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { WIDE_FROM } from "../layout";
 import { colors } from "../theme";
 import { readSeen, writeSeen } from "./seen";
 import { measureTarget, runTourAction, type TargetRect } from "./targets";
@@ -28,6 +29,8 @@ export const useTour = () => useContext(TourContext);
 /** How long a step waits after its action (a panel opening) before it measures the part it points at. */
 const SETTLE_MS = 450;
 const PAD = 6;
+/** The card's width in a wide window. */
+const CARD_WIDTH = 380;
 
 export function TourProvider({
   prepare,
@@ -136,12 +139,17 @@ function Spotlight({
         };
   // The card goes below a part in the upper half of the screen, above one in the lower half.
   const below = hole !== null && hole.top + (hole.bottom - hole.top) / 2 < height / 2;
+  // Across a phone's screen; in a wide window as wide as a phone's, beside the part it points at.
+  const wide = width >= WIDE_FROM;
+  const middle = hole === null ? width / 2 : (hole.left + hole.right) / 2;
+  const left = Math.min(width - CARD_WIDTH - 16, Math.max(16, middle - CARD_WIDTH / 2));
+  const across = wide ? { left, width: CARD_WIDTH } : { left: 16, right: 16 };
   const card =
     hole === null
-      ? styles.middle
+      ? [styles.middle, wide && { left, right: undefined, width: CARD_WIDTH }]
       : below
-        ? { position: "absolute" as const, top: hole.bottom + 12, left: 16, right: 16 }
-        : { position: "absolute" as const, bottom: height - hole.top + 12, left: 16, right: 16 };
+        ? { position: "absolute" as const, top: hole.bottom + 12, ...across }
+        : { position: "absolute" as const, bottom: height - hole.top + 12, ...across };
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
       {hole === null ? (

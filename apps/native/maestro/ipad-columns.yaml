@@ -1,0 +1,92 @@
+# The iPad on its side (1,376 pt): the chat list, a chat and the side panel as columns. The panel is opened and shut by
+# the chat's Details button, its edge is dragged wider, the list is hidden and shown again, and Settings opens over the
+# chats with the list still beside it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Hide the chat list"
+    timeout: 60000
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 30000
+- takeScreenshot: ipad-list-chat
+- tapOn: "Details.*"
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 10000
+- assertVisible: "Fix the build, .*"
+- assertVisible: "Why does the build fail?"
+- assertVisible:
+    id: "message-box"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-list-chat-panel
+# The panel's edge, 380 pt from the right.
+- swipe:
+    start: "996, 420"
+    end: "860, 420"
+    duration: 800
+- waitForAnimationToEnd
+- takeScreenshot: ipad-panel-wider
+- tapOn: "More modules"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-panel-more
+- tapOn: "Close More"
+- tapOn: "Hide the chat list"
+- extendedWaitUntil:
+    notVisible: "Plan the trip, .*"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-list-hidden
+# ＋ opens its panel in the keyboard's place, across the whole chat with its rows in the middle.
+- tapOn: "Details.*"
+- extendedWaitUntil:
+    notVisible: "Close the details"
+    timeout: 10000
+- tapOn: "Attach"
+- extendedWaitUntil:
+    visible: "Close attach"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-attach
+- tapOn: "Close attach"
+# The keyboard is back with the box: a tap in the empty room beside the rows puts it away.
+- tapOn:
+    point: "8%,40%"
+- waitForAnimationToEnd
+- tapOn: "Show the chat list"
+- extendedWaitUntil:
+    visible: "Plan the trip, .*"
+    timeout: 10000
+- tapOn: "Model: .*"
+# The menu's own rows are not exposed under its backdrop: the screenshot shows them.
+- extendedWaitUntil:
+    visible: "Close the model menu"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-model-menu
+- tapOn:
+    point: "50%,10%"
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Spent in 24 hours.*"
+    timeout: 20000
+- assertVisible: "Plan the trip, .*"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-dashboard
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance.*"
+    timeout: 20000
+    optional: true
+- assertVisible: "Plan the trip, .*"
+- takeScreenshot: ipad-settings
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 10000
+- takeScreenshot: ipad-back-to-chat
