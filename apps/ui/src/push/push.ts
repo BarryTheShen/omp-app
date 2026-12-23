@@ -107,12 +107,26 @@ export async function enablePush(client: AppClient): Promise<void> {
         (char) => char.charCodeAt(0),
       ),
     }));
+  await hand(client, subscription);
+}
+
+async function hand(client: AppClient, subscription: PushSubscription): Promise<void> {
   const json = subscription.toJSON();
   await client.port(PushPort).subscribe({
     endpoint: subscription.endpoint,
     keys: { p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "" },
     device: deviceName(),
   });
+  localStorage.setItem(HANDED, "2");
+}
+
+/** Until Dec 23 2026 the server did not keep whose a subscription is, and a removed device kept its notifications: one
+ *  made before is handed over once more. */
+const HANDED = "omp-app.push-handed";
+async function handAgain(client: AppClient): Promise<void> {
+  if (localStorage.getItem(HANDED) !== null) return;
+  const subscription = await currentSubscription();
+  if (subscription !== null) await hand(client, subscription);
 }
 
 /** Turns this device's notifications off: the server forgets it and the subscription ends. */
@@ -124,7 +138,11 @@ export async function disablePush(client: AppClient): Promise<void> {
 }
 
 /** A notification tapped while the app is open: the worker asks the page to open the chat it names. */
-export function useNotificationOpens(open: (chat: ThreadId) => void): void {
+export function useNotificationOpens(client: AppClient, open: (chat: ThreadId) => void): void {
+  useEffect(() => {
+    const later = setTimeout(() => void handAgain(client).catch(() => undefined), 20_000);
+    return () => clearTimeout(later);
+  }, [client]);
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     const onMessage = (event: MessageEvent): void => {

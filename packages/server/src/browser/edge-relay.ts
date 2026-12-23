@@ -6,6 +6,7 @@ import {
   type RelayServer,
   startRelayServer,
 } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
+import { closeCode } from "../connection-rules";
 import type { Logger } from "../logging";
 import { RemoteRelay } from "./remote-relay";
 
@@ -195,7 +196,7 @@ export class EdgeRelay implements RelayHost {
         typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer),
       );
     relay.onclose = (event) =>
-      finish(event.code === 1005 || event.code < 1000 ? 1000 : event.code, event.reason);
+      finish(event.code < 1000 ? 1000 : closeCode(event.code), event.reason);
     relay.onerror = () => finish(1011, "The relay closed the connection.");
     this.#logger?.info("edge_relay.carried", { carriers: this.#carriers });
     return {

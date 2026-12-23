@@ -1,3 +1,4 @@
+import { LinkLost } from "@omp-app/client";
 import {
   type FileHash,
   type FolderPath,
@@ -128,6 +129,23 @@ export interface UploadOptions {
   readonly signal?: AbortSignal;
 }
 
+/** How long a step of an upload is tried again after the line went, and how long between two tries. */
+const AGAIN_FOR_MS = 120_000;
+const AGAIN_EVERY_MS = 1_000;
+
+/** A step of an upload, asked again while its answer is lost with the line: the server knows one it did already. */
+async function again<T>(step: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  const until = Date.now() + AGAIN_FOR_MS;
+  for (;;) {
+    try {
+      return await step();
+    } catch (failure) {
+      if (!(failure instanceof LinkLost) || signal?.aborted || Date.now() > until) throw failure;
+      await new Promise((done) => setTimeout(done, AGAIN_EVERY_MS));
+    }
+  }
+}
+
 /** Writes `bytes` to `path` in chunks, then commits; a commit refused by `expectedHash` throws the `conflict`. */
 export function uploadBytes(
   files: FilesClient,
@@ -175,19 +193,21 @@ async function uploadChunks(
   read: (start: number, end: number) => Promise<Uint8Array>,
   options: UploadOptions,
 ): Promise<FileHash> {
-  const { uploadId } = await files.beginWrite({
+  const begin = {
     folder,
     path,
     ...(options.expectedHash === undefined ? {} : { expectedHash: options.expectedHash }),
-  });
+  };
+  const { uploadId } = await again(() => files.beginWrite(begin), options.signal);
   for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
     if (options.signal?.aborted) throw new DOMException("The upload was cancelled.", "AbortError");
     const end = Math.min(size, offset + MAX_FILE_CHUNK_BYTES);
-    await files.writeChunk({ uploadId, offset, bytes: toBase64(await read(offset, end)) });
+    const chunk = { uploadId, offset, bytes: toBase64(await read(offset, end)) };
+    await again(() => files.writeChunk(chunk), options.signal);
     options.onProgress?.(end);
   }
   if (options.signal?.aborted) throw new DOMException("The upload was cancelled.", "AbortError");
-  return (await files.commit({ uploadId })).hash;
+  return (await again(() => files.commit({ uploadId }), options.signal)).hash;
 }
 
 /** Saves bytes as a download in the browser, under `name`. */

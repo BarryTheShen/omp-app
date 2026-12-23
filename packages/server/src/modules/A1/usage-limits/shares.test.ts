@@ -15,8 +15,16 @@ const B = "chat-b" as ThreadId;
 
 let folder: string | null = null;
 afterEach(async () => {
-  if (folder !== null) await rm(folder, { recursive: true, force: true });
-  folder = null;
+  // A save may still be under way, and puts its files into the folder as it goes.
+  for (let tries = 0; folder !== null; tries += 1) {
+    try {
+      await rm(folder, { recursive: true, force: true });
+      folder = null;
+    } catch (error) {
+      if (tries === 100) throw error;
+      await Bun.sleep(10);
+    }
+  }
 });
 
 /** One read: anthropic's 5-hour window at `used` percent, resetting at `resetsAt`; with `accounts`, theirs together. */

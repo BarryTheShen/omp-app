@@ -77,6 +77,10 @@ export function claimPairing(
   );
 }
 
+const ENTRY_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+  byte.toString(16).padStart(2, "0"),
+).join("");
+
 /** Pairs with a one-time code; when it is right, the key comes as a cookie, and to the page when `keep`. */
 export function enterPairingCode(
   code: string,
@@ -87,7 +91,7 @@ export function enterPairingCode(
 ): Promise<Answer<PairingCodeEntered>> {
   return post(
     PAIRING_PATHS.code,
-    { code, name, kind, ...(keep === null ? {} : { keep }), ...frame },
+    { code, entryId: ENTRY_ID, name, kind, ...(keep === null ? {} : { keep }), ...frame },
     PairingCodeEntered,
   );
 }

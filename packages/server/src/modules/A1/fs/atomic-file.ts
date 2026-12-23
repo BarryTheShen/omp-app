@@ -72,6 +72,9 @@ export interface AtomicWriteResult {
 export interface AtomicWriteOptions {
   /** Omit for an unconditional write; null means create only when no file exists. */
   readonly expectedHash?: ExpectedFileHash;
+  /** The file's rights; without it the app's own files' (0600), a person's own file among them until Dec 23 2026: a
+   *  script saved in the Files panel could no longer be run. */
+  readonly mode?: number;
   /** Fault-injection seam used by crash-recovery tests, called after fsync and before rename. */
   readonly beforeRename?: () => void | Promise<void>;
 }
@@ -351,6 +354,7 @@ interface TemporaryFile {
 async function writeTempFile(
   directory: string,
   content: AtomicFileContent,
+  mode = 0o600,
 ): Promise<TemporaryFile> {
   let handle: FileHandle;
   let path: string;
@@ -368,7 +372,7 @@ async function writeTempFile(
   temporaryFilesInUse.add(name);
   try {
     await handle.writeFile(content);
-    await handle.chmod(0o600);
+    await handle.chmod(mode);
     await handle.sync();
     return { path, handle };
   } catch (error) {
@@ -428,7 +432,7 @@ export async function writeFileAtomic(
         }
       }
 
-      const temporary = await writeTempFile(directory, content);
+      const temporary = await writeTempFile(directory, content, options.mode);
       let closed = false;
       try {
         await temporary.handle.close();

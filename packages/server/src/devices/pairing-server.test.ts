@@ -175,6 +175,29 @@ describe("device pairing on a running server", () => {
     linked.socket.close();
   });
 
+  test("an answer lost on its way is given again: one device, one key, for an allowed request and for a code", async () => {
+    const { app, pairing } = await serve();
+    const asked = await post(app, PAIRING_PATHS.ask, { name: "Phone", kind: "browser" });
+    const { requestId } = (await asked.json()) as { requestId: string };
+    pairing.desk.allow(pairing.desk.waiting()[0]?.id ?? "");
+    const claims = await Promise.all([
+      post(app, PAIRING_PATHS.claim, { requestId }),
+      post(app, PAIRING_PATHS.claim, { requestId }),
+    ]);
+    expect(keyOf(claims[0])).toBe(keyOf(claims[1]));
+    expect(pairing.store.list()).toHaveLength(1);
+
+    const { code } = pairing.desk.newCode();
+    const entry = { code, entryId: "ab".repeat(16), name: "Laptop", kind: "browser" };
+    const first = await post(app, PAIRING_PATHS.code, entry);
+    const second = await post(app, PAIRING_PATHS.code, entry);
+    expect(keyOf(first)).toBe(keyOf(second));
+    // Another page that has seen the code gets nothing with it.
+    const other = await post(app, PAIRING_PATHS.code, { ...entry, entryId: "cd".repeat(16) });
+    expect(await other.json()).toEqual({ status: "expired" });
+    expect(pairing.store.list()).toHaveLength(2);
+  });
+
   test("over HTTPS the key's cookie is Secure", async () => {
     const { app, pairing } = await serve();
     const { requestId } = (await (

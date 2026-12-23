@@ -217,7 +217,8 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
           (stream) => context.links?.placeOf(call.connectionId, stream),
           Date.now(),
         );
-        const { device } = args as ShownReport;
+        const { device, chats } = args as ShownReport;
+        context.links?.show(chats);
         for (const { threadId, where, by, ms } of context.links?.news(call.connectionId, behind) ??
           []) {
           const chat = threadId.slice(0, 8);

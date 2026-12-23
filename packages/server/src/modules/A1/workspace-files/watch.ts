@@ -71,6 +71,12 @@ async function signatureOf(path: string): Promise<Signature | null> {
   }
 }
 
+/** A watched file's own signature, as `Watched.known` has it. */
+async function ownOf(file: string): Promise<Map<string, Signature>> {
+  const signature = await signatureOf(file);
+  return new Map(signature === null ? [] : [["", signature]]);
+}
+
 async function entriesOf(directory: string): Promise<Map<string, Signature>> {
   const known = new Map<string, Signature>();
   let names: string[];
@@ -173,9 +179,7 @@ export class WorkspaceWatches {
       real: at.real,
       directory,
       users: new Set(),
-      known: directory
-        ? await entriesOf(at.real)
-        : new Map([["", (await signatureOf(at.real)) ?? ""]]),
+      known: directory ? await entriesOf(at.real) : await ownOf(at.real),
       watcher: null,
       poll: null,
     };
@@ -202,13 +206,26 @@ export class WorkspaceWatches {
   }
 
   /**
-   * The watch cannot run: the path is checked every `WATCH_POLL_MS`, and the registry hears it. Each check tries the
-   * watch again first; once it opens, polling stops and the registry hears the path is watched again.
+   * A changed file is watched anew: a save puts another file in its place (the app's own, omp's and most editors' do), and
+   * the watch stays with the one that is gone. Until Dec 23 2026 the first change to an open file was the last one told.
+   */
+  #again(watched: Watched): void {
+    if (watched.watcher === null) return;
+    watched.watcher.close();
+    watched.watcher = null;
+    this.#watch(watched);
+  }
+
+  /**
+   * The watch cannot run: the path is checked every `WATCH_POLL_MS`, and the registry hears it, unless the path is simply
+   * not there now. Each check tries the watch again first; once it opens, polling stops and the registry hears the path is
+   * watched again.
    */
   #poll(watched: Watched, error: unknown): void {
     watched.watcher?.close();
     watched.watcher = null;
-    this.#registry.fail(watched, watched.real, error);
+    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT")
+      this.#registry.fail(watched, watched.real, error);
     if (watched.poll !== null) return;
     watched.poll = this.#timer.setInterval(() => {
       void this.#look(watched, null);
@@ -225,7 +242,9 @@ export class WorkspaceWatches {
       const now = await signatureOf(watched.real);
       const was = watched.known.get("") ?? null;
       if (now === was) return;
-      watched.known.set("", now ?? "");
+      if (now === null) watched.known.delete("");
+      else watched.known.set("", now);
+      this.#again(watched);
       if (watched.path !== "")
         this.#tell(watched.folder, watched.path, now === null ? "deleted" : "modified");
       return;

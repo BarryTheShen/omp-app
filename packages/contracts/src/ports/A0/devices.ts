@@ -253,6 +253,11 @@ export type PairingClaimed = z.infer<typeof PairingClaimed>;
 export const PairingCodeEntry = z
   .object({
     code: z.string().min(1).max(20),
+    /** The page's own number: the same code from the same page again, as the answer was lost, gets the same answer. */
+    entryId: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/)
+      .optional(),
     name: DeviceName,
     kind: DeviceKind,
     keep: KeepWithHost.optional(),

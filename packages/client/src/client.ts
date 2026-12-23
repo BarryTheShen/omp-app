@@ -217,6 +217,11 @@ export interface AppClient {
   /** All of them, for the app to keep for its next start. */
   readonly capabilityKeys: readonly CapabilityKey[];
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void;
+  /**
+   * Hears each link that takes the place of another, also a spare one's, which `onConnectionState` does not show: what the
+   * server keeps with a link is gone with it.
+   */
+  onNewLink(listener: () => void): () => void;
   onResync(listener: (event: ResyncEvent) => void): () => void;
   port<P extends Port>(port: P): PortClient<P>;
   subscribe<P extends Port, E extends keyof P["events"]>(
@@ -653,6 +658,7 @@ class AppClientImpl implements AppClient {
   private readonly pending = new Map<string, PendingRequest>();
   private readonly subscriptions = new Map<StreamKey, SubscriptionRecord>();
   private readonly stateListeners = new Set<(event: ConnectionStateEvent) => void>();
+  private readonly linkListeners = new Set<(event: undefined) => void>();
   private readonly resyncListeners = new Set<(event: ResyncEvent) => void>();
   private readonly outageListeners = new Set<(report: OutageReport) => void>();
   private readonly openWaiters = new Set<OpenWaiter>();
@@ -841,6 +847,11 @@ class AppClientImpl implements AppClient {
     this.stateListeners.add(listener);
     this.notifyListener(listener, { state: this._connectionState, attempt: this.reconnectAttempt });
     return () => this.stateListeners.delete(listener);
+  }
+
+  onNewLink(listener: () => void): () => void {
+    this.linkListeners.add(listener);
+    return () => this.linkListeners.delete(listener);
   }
 
   onResync(listener: (event: ResyncEvent) => void): () => void {
@@ -1692,6 +1703,7 @@ class AppClientImpl implements AppClient {
     this._instanceId = frame.instanceId;
     this.capabilities = availableIn(frame.capabilities);
     this.welcomeReceived = true;
+    const another = this.everOpen;
     this.everOpen = true;
     this.reconnectAttempt = 0;
     this.clearTryTimer();
@@ -1701,6 +1713,8 @@ class AppClientImpl implements AppClient {
     // The link's own welcome came first: a spare opened beside its try is not needed.
     this.dropSpare();
     this.setConnectionState("open");
+    if (another)
+      for (const listener of this.linkListeners) this.notifyListener(listener, undefined);
     this.resolveOpenWaiters();
     if (this.resting) this.tellRest();
     this.watchSilence();

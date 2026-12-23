@@ -492,6 +492,7 @@ function Shell({
   }, [openChat, folder]);
   // A tap on one of the app's own notifications while the app is open opens its chat here.
   useNotificationOpens(
+    client,
     useCallback(
       (id: ThreadId) => {
         const saved = list.sessions.find((session) => session.id === id);

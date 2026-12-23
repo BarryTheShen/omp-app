@@ -6,6 +6,7 @@ import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
   AppFailure,
   CapabilityMap,
+  chatSessionEventStream,
   FolderPath,
   RunningChatsPort,
   SessionFilePath,
@@ -1251,6 +1252,11 @@ export async function createCompositionServer(
     file: join(appDataDir, "push.json"),
     log: (kind, fields) => logger.info(kind, fields),
   });
+  devices.store.onRemoved((deviceId) => {
+    push
+      .forget(deviceId)
+      .catch((error: unknown) => logger.warn("push.forget_failed", { message: String(error) }));
+  });
   // Pushed: a chat that starts waiting for you, or a turn that ends, while no page shows that chat.
   watchForPush({
     send: (message) => push.send(message),
@@ -1258,8 +1264,11 @@ export async function createCompositionServer(
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
     onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
-    // An app that goes on behind others shows the chat to nobody.
-    watchers: (threadId) => a0Runtime.views.watcherCount(threadId, (id) => resting.has(id)),
+    // An app that goes on behind others, or whose link is gone without a word, shows the chat to nobody.
+    watchers: (threadId) =>
+      a0Runtime.views.watcherCount(threadId, (id) => resting.has(id) || links.silent(id)),
+    newest: (threadId) => replay.latestSeq(chatSessionEventStream(threadId)),
+    shown: (threadId) => links.shownOf(threadId),
     titleOf: (threadId) =>
       runningChatTitle(threadId, {
         sessionFileOf: (id) => a0Runtime.sessionFileOf(id),
@@ -1303,7 +1312,7 @@ export async function createCompositionServer(
             new MomentLog({ dir: join(dirname(options.logger.path), "moments") }),
           ),
         ]),
-    createPushRegistration(push),
+    createPushRegistration(push, (connectionId) => devices.connections.deviceOf(connectionId)),
     browserRuntime.registration,
     chatSearch,
     ...createA1PortRegistrations(a1Context),

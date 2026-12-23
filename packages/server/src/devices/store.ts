@@ -4,17 +4,19 @@
  * in memory, so a connection's sign-in reads no file.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DeviceKind, DeviceName, FramedBy, type PairedDevice } from "@omp-app/contracts";
 import { z } from "zod";
 import type { Logger } from "../logging";
 import { writeFileAtomic } from "../modules/A1/fs/atomic-file";
+import { readKeptList } from "../modules/A1/fs/kept-file";
 import type { Framing } from "./framing";
 
 const FILE_NAME = "devices.json";
 /** A device's last connection is saved at most this often: the list shows it in minutes. */
 const SEEN_SAVE_MS = 60_000;
+/** A save that failed is made again after this long. */
+const SAVE_AGAIN_MS = 60_000;
 
 const SavedDevice = z.object({
   id: z.string().min(1),
@@ -28,8 +30,6 @@ const SavedDevice = z.object({
 });
 type SavedDevice = z.infer<typeof SavedDevice>;
 
-const Saved = z.object({ version: z.literal(1), devices: z.array(SavedDevice) });
-
 /** The SHA-256 of a device key, as the file keeps it. */
 export function deviceKeyHash(key: string): string {
   return createHash("sha256").update(key).digest("hex");
@@ -38,10 +38,6 @@ export function deviceKeyHash(key: string): string {
 /** A new device key: 32 random bytes in base64url. */
 export function newDeviceKey(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-}
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
 const shown = ({
@@ -84,27 +80,16 @@ export class DeviceStore {
     this.#logger = options.logger;
   }
 
-  /** The store with the devices the file lists; a damaged file is logged and pairs no device (each pairs again). */
+  /** The store with the devices the file lists; one that cannot be made out is logged and pairs again. */
   static async open(options: DeviceStoreOptions): Promise<DeviceStore> {
     const store = new DeviceStore(options);
-    let text: string;
-    try {
-      text = await readFile(store.filePath, "utf8");
-    } catch (error) {
-      if (isMissing(error)) return store;
-      throw error;
-    }
-    let parsed: ReturnType<typeof Saved.safeParse> | undefined;
-    try {
-      parsed = Saved.safeParse(JSON.parse(text));
-    } catch {
-      parsed = undefined;
-    }
-    if (parsed === undefined || !parsed.success) {
-      store.#logger?.warn("devices.damaged", { path: store.filePath });
-      return store;
-    }
-    for (const device of parsed.data.devices) {
+    const { entries, damaged } = await readKeptList(
+      store.filePath,
+      "devices",
+      (entry) => SavedDevice.safeParse(entry).data,
+    );
+    if (damaged) store.#logger?.warn("devices.damaged", { path: store.filePath });
+    for (const device of entries) {
       store.#devices.set(device.id, device);
       store.#idByHash.set(device.keyHash, device.id);
     }
@@ -204,7 +189,7 @@ export class DeviceStore {
     for (const listener of this.#listeners) listener();
   }
 
-  /** Writes the list after the writes before it; a failed write is logged and rejects this save only. */
+  /** Writes the list after the writes before it; a failed write is logged, rejects this save only and is made again. */
   #save(): Promise<void> {
     const write = this.#writing.then(() =>
       writeFileAtomic(
@@ -216,6 +201,8 @@ export class DeviceStore {
       this.#logger?.warn("devices.save_failed", {
         message: error instanceof Error ? error.message : String(error),
       });
+      // A device removed while the disk is full would be back at the next start.
+      setTimeout(() => void this.#save().catch(() => undefined), SAVE_AGAIN_MS).unref();
     });
     return write;
   }
