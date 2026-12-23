@@ -1,7 +1,7 @@
 /**
  * The app's own steps into the server's log, as `trace` lines beside the chats' `chat-open` ones, so a slow start shows
- * which step the wait is in: at launch, from the app's start (`performance.now()`'s origin) to the JavaScript running,
- * the link connected, the chat list shown and the first chat's rows drawn; on each return from the background, from the
+ * which step the wait is in: at launch, from the app's start (`launchedAt`) to the JavaScript running, the link
+ * connected, the chat list shown and the first chat's rows drawn; on each return from the background, from the
  * return to the link connected again and the chat on screen read again.
  */
 import type { AppClient } from "@omp-app/client";
@@ -22,7 +22,7 @@ type Phase = "launch" | "resume";
 
 interface Run {
   readonly phase: Phase;
-  /** `performance.now()` when the phase began: 0 at launch, the app's start. */
+  /** `performance.now()` when the phase began. */
   readonly from: number;
   readonly marks: Record<string, number>;
   sent: boolean;
@@ -36,11 +36,27 @@ export function stepMarks(from: number, at: Readonly<Partial<Record<AppStep, num
   return marks;
 }
 
+/** An app whose JavaScript starts this long after the app did was started again inside it (an update): that is its start. */
+const LAUNCH_WITHIN_MS = 60_000;
+
+/**
+ * When the app was started, on `performance.now()`'s clock: `began`, as React Native noted it, or `now` when it noted
+ * none. The clock itself says nothing of the app: it counts from the phone's own start (a launch read as 3 days, Dec 2026).
+ */
+export function launchedAt(now: number, began: number | null | undefined): number {
+  return began != null && began > 0 && began <= now && now - began < LAUNCH_WITHIN_MS ? began : now;
+}
+
+/** This module is imported by the first screen: the JavaScript has run up to here. */
+const jsAt = performance.now();
+const launched = launchedAt(
+  jsAt,
+  (performance as { rnStartupTiming?: { startTime?: number | null } }).rnStartupTiming?.startTime,
+);
 let run: Run = {
   phase: "launch",
-  from: 0,
-  // This module is imported by the first screen: the JavaScript has run up to here.
-  marks: { js_ms: Math.round(performance.now()) },
+  from: launched,
+  marks: { js_ms: Math.round(jsAt - launched) },
   sent: false,
 };
 let client: AppClient | null = null;
