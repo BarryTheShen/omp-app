@@ -29,7 +29,6 @@ import {
   SharesPort,
   type StatsChat,
   StatsPort,
-  TasksPort,
   type TaskWhen,
   type ThreadId,
   type UsageBudgetsResult,
@@ -69,7 +68,7 @@ import { ChatDraft } from "../../ui/src/chat/drafts";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
-import { SENT_ONCE, sendOnce } from "../../ui/src/chat/sendOnce";
+import { askOnce } from "../../ui/src/chat/sendOnce";
 import { ShownSaid } from "../../ui/src/chat/shownReport";
 import {
   type ChatModel,
@@ -82,6 +81,7 @@ import type { ShellRun } from "../../ui/src/chat/triggers";
 import { newChatHome, threadHome, type UnsentHome, unsentMessages } from "../../ui/src/chat/unsent";
 import { readStep } from "../../ui/src/chat/wholeStep";
 import { windowCuts } from "../../ui/src/chat/windowCuts";
+import { addTask } from "../../ui/src/dashboard/addTask";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
@@ -881,7 +881,7 @@ export class NativeChat {
   async queueTask(text: string, when: TaskWhen): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a first message, then queue more for later.");
-    await this.client.port(TasksPort).add({ text, target: { kind: "chat", threadId }, when });
+    await addTask(this.client, { text, target: { kind: "chat", threadId }, when });
   }
 
   /**
@@ -1581,19 +1581,10 @@ export class NativeChat {
   ): Promise<ChatHostMethodMap[M]["result"]> {
     const threadId = this.#threadId;
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
-    if (!SENT_ONCE.has(method)) return this.#chat().request({ threadId, method, params });
-    // Sent again with its id after a link lost before the answer, taken once (`sendOnce`).
-    return sendOnce(
+    return askOnce(
       this.client,
-      (once) =>
-        this.#chat().request({
-          threadId,
-          method,
-          params,
-          ...(once === undefined ? {} : { sendId: once }),
-        }),
-      Date.now,
-      "host.send-once",
+      method,
+      (once) => this.#chat().request({ threadId, method, params, ...once }),
       sendId,
     );
   }

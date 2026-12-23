@@ -21,7 +21,6 @@ import {
   type SessionFilePath,
   SessionFileStore,
   SharesPort,
-  TasksPort,
   type TaskWhen,
   type ThreadId,
   type UsageBudgetsResult,
@@ -66,6 +65,7 @@ import {
 import { endedAgent } from "../agents/endedAgent";
 import { AgentHubState } from "../agents/hub-state";
 import { type BtwRecord, BtwStore, withBtwCommand } from "../btw/btw";
+import { addTask } from "../dashboard/addTask";
 import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
@@ -95,7 +95,7 @@ import {
   openFailureText,
 } from "./openFailure";
 import { MessageSender, OpensAgain, stopReply } from "./sender";
-import { SENT_ONCE, sendOnce } from "./sendOnce";
+import { askOnce } from "./sendOnce";
 import { ShownSaid } from "./shownReport";
 import {
   type ChatModel,
@@ -925,7 +925,7 @@ export class ChatController {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a first message, then queue more for later.");
     try {
-      await this.client.port(TasksPort).add({ text, target: { kind: "chat", threadId }, when });
+      await addTask(this.client, { text, target: { kind: "chat", threadId }, when });
     } catch (failure) {
       throw olderServer(failure, "queue messages for later");
     }
@@ -2186,14 +2186,10 @@ export class ChatController {
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
     // The port's generic client types `request` as unknown; `ChatSessionClient` types it by method.
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
-    if (!SENT_ONCE.has(method)) return chat.request({ threadId, method, params });
-    // Sent again with its id after a link lost before the answer, taken once (`sendOnce`).
-    return sendOnce(
+    return askOnce(
       this.client,
-      (once) =>
-        chat.request({ threadId, method, params, ...(once === undefined ? {} : { sendId: once }) }),
-      Date.now,
-      "host.send-once",
+      method,
+      (once) => chat.request({ threadId, method, params, ...once }),
       sendId,
     );
   }

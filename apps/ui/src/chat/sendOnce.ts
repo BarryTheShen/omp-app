@@ -23,10 +23,22 @@ export const SEND_TRIES = 100;
  * what takes a message out of the chat and hands it back in its answer (Edit, a queued message taken back), which was
  * nowhere any more when the link dropped before that answer.
  */
-export const SENT_ONCE: ReadonlySet<ChatHostMethod> = new Set<ChatHostMethod>([
+const SENT_ONCE: ReadonlySet<ChatHostMethod> = new Set<ChatHostMethod>([
   "prompt",
   "navigate_tree",
   "remove_queued_message",
+]);
+
+/**
+ * What a chat runs for its person and answers only once it is over: a command, a side question, a sign-in. The line drops
+ * in that time more often than not, and each came back as failed while it went on.
+ */
+const RUN_ONCE: ReadonlySet<ChatHostMethod> = new Set<ChatHostMethod>([
+  "bash",
+  "python",
+  "btw",
+  "login",
+  "mcp_reauth",
 ]);
 
 /** A new message id (Hermes has no `crypto.randomUUID`). */
@@ -76,4 +88,61 @@ export function postOnce<T>(
     "host.threads-send-once",
     sendId,
   );
+}
+
+type Linked = Pick<
+  AppClient,
+  "hasCapability" | "instanceId" | "connectionState" | "onConnectionState"
+>;
+
+/** Once the link is open; false when it will not be again. */
+function opened(client: Linked): Promise<boolean> {
+  const { connectionState: now } = client;
+  if (now === "open" || now === "closed") return Promise.resolve(now === "open");
+  return new Promise((resolve) => {
+    const stop = client.onConnectionState(({ state }) => {
+      if (state !== "open" && state !== "closed") return;
+      stop();
+      resolve(state === "open");
+    });
+  });
+}
+
+/**
+ * Asks for what runs once until its answer comes, however long it runs: after a link lost before the answer, again with
+ * the same id, and the server gives the first one's answer. A server that was replaced meanwhile knows no such id and
+ * would run it a second time: that is left to the person.
+ */
+export async function runOnce<T>(
+  client: Linked,
+  run: (sendId: string | undefined) => Promise<T>,
+): Promise<T> {
+  if (!client.hasCapability("host.send-once")) return run(undefined);
+  const sendId = newSendId();
+  for (;;) {
+    try {
+      return await run(sendId);
+    } catch (failure) {
+      if (!(failure instanceof LinkLost)) throw failure;
+      const server = client.instanceId;
+      if (!(await opened(client))) throw failure;
+      if (client.instanceId !== server)
+        throw new Error(
+          "The app's server was replaced before it answered. Look in the chat whether this still runs.",
+        );
+    }
+  }
+}
+
+/** A chat's request, made in the way its method can bear when the answer is lost with the link. */
+export function askOnce<T>(
+  client: Linked,
+  method: ChatHostMethod,
+  ask: (once: { sendId?: string }) => Promise<T>,
+  sendId?: string,
+): Promise<T> {
+  const withId = (id: string | undefined) => ask(id === undefined ? {} : { sendId: id });
+  if (RUN_ONCE.has(method)) return runOnce(client, withId);
+  if (!SENT_ONCE.has(method)) return ask({});
+  return sendOnce(client, withId, Date.now, "host.send-once", sendId);
 }
