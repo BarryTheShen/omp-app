@@ -268,6 +268,38 @@ export function defineScrollChecks(engine: string): void {
     );
 
     realTest(
+      "after the chat's width changed, each wheel step up still moves the line being read as far as it asks",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        await openLongChat(page);
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        await transcript.hover();
+        // The rows' heights are known from the wide window.
+        for (let n = 0; n < 12; n += 1) {
+          await page.mouse.wheel(0, -300);
+          await settled(page);
+        }
+        await page.getByRole("button", { name: "Jump to latest" }).click();
+        await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
+        await page.setViewportSize({ width: 860, height: 800 });
+        await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
+        await page.waitForTimeout(500);
+        await transcript.hover();
+        const off: string[] = [];
+        for (let n = 1; n <= 10; n += 1) {
+          const before = await topRow(page);
+          await page.mouse.wheel(0, -300);
+          await settled(page);
+          const now = before === null ? null : await rowPlace(page, before.text);
+          const moved = now === null || before === null ? null : Math.round(now.top - before.top);
+          if (moved === null || Math.abs(moved - 300) > 4) off.push(`step ${n}: ${moved} px`);
+        }
+        expect(off).toEqual([]);
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    realTest(
       "on a phone, going back to a chat left scrolled up shows the place the reader left; one left at its end shows its end",
       async ({ realApp, browser }) => {
         const context = await browser.newContext({

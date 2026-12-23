@@ -116,15 +116,18 @@ function useFirstHeights(
  * - A row measured for the first time moves it when the row starts above the top of the view: its estimate was wrong
  *   above the line being read. That includes a row across the top edge: older entries that land while the first row is
  *   read put a new row in the space above it, and its height pushed the first row down by the difference (165 px).
- * - A row measured again moves it only when it lies wholly above the view, and not while the reader scrolls up: a row
- *   across the top edge changed below the part being read.
+ * - A row measured again moves it only when it lies wholly above the view: a row across the top edge changed below the
+ *   part being read. TanStack leaves this out while the reader scrolls up, as its write would break the scroll; here it
+ *   waits for the scroll's end (`useHoldCorrectionsWhileReading`). Left out, the text jumped at one row after another once
+ *   the chat's width had changed (a side panel opened), at each picture that got its size, and at a step folded since
+ *   (up to 144 px a row, 2026-12-24).
  *
  * TanStack reads the row's place from a cache that an earlier row in the same batch of measurements may have made stale
  * (its correction moved the scroll position and the rows after it), which moved the line read by 332 px in WebKit.
  * Here `getVirtualItems()` rebuilds the places first; `measurementsCache` then holds the layout's places, as
  * `scrollOffset` is one (the drawn places differ while a correction is held: each row shifted back by the held amount).
  */
-function movesView(
+export function movesView(
   item: VirtualItem,
   _delta: number,
   instance: Virtualizer<HTMLDivElement, Element>,
@@ -133,7 +136,7 @@ function movesView(
   const row = instance.measurementsCache[item.index] ?? item;
   const top = instance.scrollOffset ?? 0;
   if (!instance.itemSizeCache.has(item.key)) return row.start < top;
-  return row.end <= top && instance.scrollDirection !== "backward";
+  return row.end <= top;
 }
 
 /** How near the end still counts as at the end: the list then follows new output. */
