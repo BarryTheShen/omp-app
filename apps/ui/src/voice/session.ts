@@ -118,10 +118,11 @@ export class VoiceSession {
     document.addEventListener("visibilitychange", visible);
     this.#stops.push(() => document.removeEventListener("visibilitychange", visible));
     // What a page left unfinished (a reload or crash mid-recording) is ended and sent now.
-    void recoverUnfinished(null).then((recovered) => {
-      if (recovered.length > 0) this.#set({ recovered });
+    const found = (ids: readonly string[]): void => {
+      if (ids.length > 0) this.#set({ recovered: [...this.#snapshot.recovered, ...ids] });
       void this.#send();
-    });
+    };
+    void recoverUnfinished((id) => found([id])).then(found);
   }
 
   dispose(): void {

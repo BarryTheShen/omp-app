@@ -254,6 +254,35 @@ realTest.describe("new UI voice input", () => {
   );
 
   realTest(
+    "opening the app a second time leaves a recording going on alone: it is not told as cut off, and none of it is lost",
+    async ({ realApp }) => {
+      const asr = await transcriber();
+      try {
+        const page = await realApp.open({ path: "/", context });
+        await turnOn(page, asr.url);
+        await startNewChat(page);
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await page.getByRole("button", { name: "Voice input" }).click();
+        await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
+        // The piece in the making is on the device by now (every 5 s).
+        await page.waitForTimeout(6_500);
+        const second = await realApp.open({ path: "/", context });
+        await expect(box(second)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await second.waitForTimeout(3_000);
+        await expect(second.getByText(/A recording cut off by a reload was kept/)).toHaveCount(0);
+        await second.close();
+        await page.bringToFront();
+        await bar(page).getByRole("button", { name: /^Done/ }).click();
+        await expect(bar(page)).toHaveCount(0, { timeout: 60_000 });
+        // As many parts as the recording was cut into, each of them said once.
+        await expect(box(page)).toHaveValue(TEXT.repeat(asr.calls()));
+      } finally {
+        await asr.close();
+      }
+    },
+  );
+
+  realTest(
     "on a phone the mic and Send keep their places, empty box or not, and Send now, at the bar's end, is a thumb's size",
     async ({ realApp }) => {
       const asr = await transcriber();
