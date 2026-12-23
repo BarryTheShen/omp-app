@@ -1,4 +1,5 @@
 import type { ServerFrame, StreamKey } from "@omp-app/contracts";
+import { eventOf, isWhole, joinedUpdate } from "./event-pieces";
 
 type EventFrame = Extract<ServerFrame, { type: "event" }>;
 
@@ -341,15 +342,6 @@ export class PacedLink {
   }
 }
 
-type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-function eventOf(frame: ServerFrame): Json | undefined {
-  if (frame.type !== "event" || !isObject(frame.payload)) return undefined;
-  return isObject(frame.payload.event) ? frame.payload.event : undefined;
-}
-
 /**
  * Two frames of one stream as one, when the second only goes on from the first: a reply's next increment, the whole reply
  * so far, or a running tool's next state. Its `from` says from which of the stream's events on it stands for all.
@@ -357,30 +349,14 @@ function eventOf(frame: ServerFrame): Json | undefined {
 function merged(last: ServerFrame, next: ServerFrame): EventFrame | undefined {
   if (last.type !== "event" || next.type !== "event") return undefined;
   if ((next.from ?? next.seq) !== last.seq + 1) return undefined;
-  const before = eventOf(last);
-  const event = eventOf(next);
+  const before = eventOf(last.payload);
+  const event = eventOf(next.payload);
   if (before === undefined || event === undefined || before.type !== event.type) return undefined;
   const from = last.from ?? last.seq;
   if (event.type === "tool_execution_update")
     return event.toolCallId === before.toolCallId ? { ...next, from } : undefined;
   if (event.type !== "message_update" || event.messageId !== before.messageId) return undefined;
-  const whole = (each: Json): boolean => isObject(each.message) && "content" in each.message;
-  if (whole(event)) return whole(before) ? { ...next, from } : undefined;
-  const first = before.assistantMessageEvent;
-  const second = event.assistantMessageEvent;
-  if (
-    whole(before) ||
-    !isObject(first) ||
-    !isObject(second) ||
-    first.type !== second.type ||
-    first.contentIndex !== second.contentIndex ||
-    typeof first.delta !== "string" ||
-    typeof second.delta !== "string"
-  )
-    return undefined;
-  const both = {
-    ...event,
-    assistantMessageEvent: { ...second, delta: first.delta + second.delta },
-  };
-  return { ...next, from, payload: { ...(next.payload as Json), event: both } };
+  if (isWhole(event)) return isWhole(before) ? { ...next, from } : undefined;
+  const both = joinedUpdate(before, event);
+  return both && { ...next, from, payload: { ...(next.payload as object), event: both } };
 }

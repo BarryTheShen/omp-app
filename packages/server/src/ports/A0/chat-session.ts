@@ -574,37 +574,43 @@ function requestFailure(method: string, error: unknown): AppFailure {
 }
 
 /**
- * How a chat event stands in a replay: a streamed message's updates are pieces of the message its end carries whole, so
- * a page that opens the chat after the message ended gets the end without them (its store keeps nothing of them past
- * the end); a tool's updates likewise of the tool's end (a background job's reports after the end stay); the chat's
- * commands only as the newest list (91 KB each, and a chat that ran a while held three: 270 KB of a page's open from
- * China, Dec 19). A turn's messages and tools are its (`turn: "in"`) and `agent_end` ends it, so a page opening the chat
- * gets no finished turn its file holds (`TURN_SETTLED_MS`); a tool's updates are not, as a background job reports after
- * its turn.
+ * How a chat event stands in a replay (`ReplayPart`). omp writes a chat's file from its first reply's end on, and each
+ * message as it ends: at a reply's end the file holds all of the turn up to it, as nothing that runs then began before
+ * it. A tool's updates belong to no turn: a background job reports on its call after the turn. The commands (94 KB) are
+ * asked for by the `/` menu and the palette; pushed at each open they were 1.5 s of a new chat's 2 s from China
+ * (2026-12-23).
  */
-function replayPart(payload: ChatSessionEvent): ReplayPart | undefined {
-  if (payload.kind !== "event") return undefined;
+function replayPart(payload: ChatSessionEvent): ReplayPart {
+  if (payload.kind !== "event") return {};
   const { event } = payload;
-  if (event.type === "message_update" && "messageId" in event)
-    return { key: event.messageId, whole: false, turn: "in" };
-  if (event.type === "message_end" && "messageId" in event)
-    return { key: event.messageId, whole: true, turn: "in" };
-  if (event.type === "tool_execution_update")
-    return { key: `tool:${event.toolCallId}`, whole: false };
-  if (event.type === "tool_execution_end")
-    return { key: `tool:${event.toolCallId}`, whole: true, turn: "in" };
-  if (event.type === "available_commands")
-    return { key: "available_commands", whole: true, latest: true };
-  if (
-    event.type === "agent_start" ||
-    event.type === "turn_start" ||
-    event.type === "turn_end" ||
-    event.type === "message_start" ||
-    event.type === "tool_execution_start"
-  )
-    return { turn: "in" };
-  if (event.type === "agent_end") return { turn: "end" };
-  return undefined;
+  switch (event.type) {
+    case "agent_start":
+      return { turn: "start" };
+    case "agent_end":
+      return { turn: "end" };
+    case "turn_start":
+    case "turn_end":
+    case "message_start":
+    case "tool_execution_start":
+      return { turn: "in" };
+    case "message_update":
+      return "messageId" in event ? { key: event.messageId, turn: "in" } : {};
+    case "message_end":
+      return {
+        ...("messageId" in event ? { key: event.messageId, whole: true } : {}),
+        turn: event.message.role === "assistant" ? "filed" : "in",
+      };
+    case "tool_execution_update":
+      return { key: `tool:${event.toolCallId}`, latest: true };
+    case "tool_execution_end":
+      return { key: `tool:${event.toolCallId}`, whole: true, turn: "in" };
+    case "subagent_progress":
+      return { key: `agent:${event.payload.progress.id}`, latest: true };
+    case "available_commands":
+      return { key: event.type, latest: true, asked: true };
+    default:
+      return {};
+  }
 }
 
 /** The delta forms already made, one per whole `message_update`: every connection that asked for deltas shares it. */
