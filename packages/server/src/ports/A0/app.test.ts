@@ -262,6 +262,44 @@ describe("AppPort", () => {
     expect(events.map((event) => event.event)).toEqual(["trace"]);
   });
 
+  test("the desktop app's log raises alarms only while it does not tell its moments itself", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omp-app-desktop-log-"));
+    try {
+      const alerts: Alert[] = [];
+      const handlers = appHandlers({
+        serverInfo: {
+          instanceId: "instance-a0-7",
+          serverVersion: "test",
+          launchFolder: FolderPath.parse("/workspace"),
+          omp: null,
+          logFile: join(dir, "omp-app.log"),
+        },
+        moments: new Moments({ dir: "/m", write: async () => undefined }),
+        alerts: new AlertWatch({ logged: (alert) => alerts.push(alert) }),
+      });
+      const text = [
+        '2026-12-20T09:02:22.464 info [omp.probe] stall {"atMs":340942,"doing":{},"ms":1967}',
+        '2026-12-20T09:10:00.001 info [omp.probe] link {"cause":"no-answer","outage_ms":4820}',
+        "",
+      ].join("\n");
+      const send = () =>
+        handler(handlers, "reportClientLog")(
+          { client: "omp-desktop", version: "0.2.146", text },
+          call(),
+        );
+      await send();
+      expect(alerts.map((alert) => alert.type)).toEqual(["hitch", "link_drop"]);
+      handler(handlers, "reportEvents")(
+        { device: "omp-desktop", app: "0.2.147", useMs: 0, events: [] },
+        call(),
+      );
+      await send();
+      expect(alerts).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("the debug report comes from the composition's seam, and is unavailable without one", async () => {
     await expect(handler(appHandlers(), "debugReport")({}, call())).rejects.toMatchObject({
       appError: { code: "unavailable" },
