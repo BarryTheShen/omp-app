@@ -81,8 +81,17 @@ import {
 } from "../../vendor/collab-web/components/transcript/Markdown";
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
-import { type Draft, decided, draftOf, QuestionFields } from "../btw/QuestionCard";
+import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
 import { useKeptPictures, useKeptText, useKeptValue } from "./kept";
+import {
+  type Draft,
+  EMPTY_FORM,
+  type KeptDrafts,
+  keptDrafts,
+  keptForm,
+  type NewThreadForm,
+  NO_DRAFTS,
+} from "./keptForms";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture } from "./pictures";
@@ -1685,28 +1694,6 @@ function EntryImages({
   );
 }
 
-/** A question card's answers you changed, by question id, as they are kept until sent. */
-type KeptDrafts = Readonly<Record<string, Draft>>;
-const NO_DRAFTS: KeptDrafts = {};
-const strings = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((one) => typeof one === "string");
-const optionalString = (value: unknown): value is string | undefined =>
-  value === undefined || typeof value === "string";
-
-/** Kept answers read back: only well-formed ones, so a kept text from elsewhere cannot break the card. */
-function keptDrafts(value: unknown): KeptDrafts | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const drafts: Record<string, Draft> = {};
-  for (const [id, draft] of Object.entries(value)) {
-    if (typeof draft !== "object" || draft === null) continue;
-    const { picked, typed, note, skipped } = draft as Record<string, unknown>;
-    if (!strings(picked) || !optionalString(typed) || !optionalString(note)) continue;
-    if (typeof skipped !== "boolean") continue;
-    drafts[id] = { picked, typed, note, skipped };
-  }
-  return drafts;
-}
-
 /** A thread's ask: its questions to answer, with Send; once every one went to the chat, the answers folded. */
 export function AskCard({
   client,
@@ -1907,25 +1894,6 @@ export function AskCard({
       </div>
     </section>
   );
-}
-
-/** The New thread form, as it is kept until the thread opens. */
-interface NewThreadForm {
-  readonly title: string;
-  readonly kind: "new" | "bug" | "feature" | "task" | "question";
-  readonly text: string;
-}
-const EMPTY_FORM: NewThreadForm = { title: "", kind: "new", text: "" };
-const FORM_KINDS: readonly string[] = ["new", "bug", "feature", "task", "question"];
-
-/** A kept form read back; null when it is not one. */
-function keptForm(value: unknown): NewThreadForm | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { title, kind, text } = value as Record<string, unknown>;
-  if (typeof title !== "string" || typeof text !== "string" || typeof kind !== "string")
-    return null;
-  if (!FORM_KINDS.includes(kind)) return null;
-  return { title, kind: kind as NewThreadForm["kind"], text };
 }
 
 /** New thread in this chat's Workbench: its title, kind and what you want; the chat takes it up and answers in it. */

@@ -21,6 +21,13 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { changeKept, useKeptValue } from "../../ui/src/panels/workbench/kept";
+import {
+  type Draft,
+  type KeptDrafts,
+  keptDrafts,
+  NO_DRAFTS,
+} from "../../ui/src/panels/workbench/keptForms";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   outboxOf,
@@ -317,16 +324,7 @@ function EntryView({
       return (
         <View style={styles.entry}>
           {head}
-          {entry.questions.map((question) => (
-            <QuestionView
-              key={question.id}
-              client={client}
-              threadId={threadId}
-              ask={entry}
-              question={question}
-              answered={answers.get(`${entry.id}:${question.id}`)?.answer ?? null}
-            />
-          ))}
+          <AskQuestions client={client} threadId={threadId} ask={entry} answers={answers} />
           {waiting > 0 && ready > 0 ? (
             <SendNow
               client={client}
@@ -404,6 +402,63 @@ function SendNow({
   );
 }
 
+/**
+ * An ask's questions. What is picked and written in them is kept until it is sent, as the web's card keeps it and under
+ * its key: the list gives this view to another entry when it scrolls away, and the answers went with it, as they did when
+ * the thread was left or iOS ended the app.
+ */
+function AskQuestions({
+  client,
+  threadId,
+  ask,
+  answers,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  ask: QuestionEntry;
+  answers: ReadonlyMap<string, AnswerEntry>;
+}) {
+  const answered = (question: WorkThreadQuestion) =>
+    answers.get(`${ask.id}:${question.id}`)?.answer ?? null;
+  const waits = ask.questions.some((question) => answered(question) === null);
+  const key = waits ? (`answers:${threadId}:${ask.id}` as const) : null;
+  const [kept, keep, forget] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  const shown = useRef(key);
+  shown.current = key;
+  /** One question's answer is with the server: what was kept of it goes. */
+  const sent = (from: typeof key, question: string) => {
+    if (from === null) return;
+    const without = ({ [question]: _, ...rest }: KeptDrafts) => rest;
+    if (shown.current === from) {
+      const rest = without(kept);
+      if (Object.keys(rest).length === 0) forget();
+      else keep(rest);
+      return;
+    }
+    // The answer closed the card before its own call came back, or the view shows another entry by now.
+    void changeKept(client, from, (held) => {
+      if (held === "") return held;
+      const rest = without(keptDrafts(JSON.parse(held)) ?? NO_DRAFTS);
+      return Object.keys(rest).length === 0 ? "" : JSON.stringify(rest);
+    });
+  };
+  const sentNow = useRef(sent);
+  sentNow.current = sent;
+  return ask.questions.map((question) => (
+    <QuestionView
+      key={question.id}
+      client={client}
+      threadId={threadId}
+      ask={ask}
+      question={question}
+      answered={answered(question)}
+      draft={kept[question.id] ?? null}
+      onDraft={(draft) => keep({ ...kept, [question.id]: draft })}
+      onSent={() => sentNow.current(key, question.id)}
+    />
+  ));
+}
+
 /** A question of an ask: its answers to pick (or words of your own), Answer or Skip; once answered, what you said. */
 function QuestionView({
   client,
@@ -411,22 +466,36 @@ function QuestionView({
   ask,
   question,
   answered,
+  draft,
+  onDraft,
+  onSent,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
   ask: QuestionEntry;
   question: WorkThreadQuestion;
   answered: WorkThreadAnswer | null;
+  /** What was picked and written so far; null while nothing was, and the recommended choice stands. */
+  draft: Draft | null;
+  onDraft: (draft: Draft) => void;
+  /** The answer is with the server. */
+  onSent: () => void;
 }) {
+  const recommended =
+    question.recommended === undefined ? undefined : question.options[question.recommended];
+  const picked = draft?.picked ?? (recommended === undefined ? [] : [recommended.label]);
+  const typed = draft?.typed ?? "";
+  const note = draft?.note?.trim() ?? "";
+  const change = (next: Partial<Pick<Draft, "picked" | "typed">>) =>
+    onDraft({
+      picked,
+      typed: draft?.typed,
+      // Written in the web's card, which has a field for it.
+      note: draft?.note,
+      skipped: false,
+      ...next,
+    });
   // FlashList reuses this view for another question while scrolling: the state starts again for each question.
-  const [picked, setPicked] = useRecyclingState<readonly string[]>(
-    () =>
-      question.recommended === undefined
-        ? []
-        : [question.options[question.recommended]?.label ?? ""].filter((label) => label !== ""),
-    [ask.id, question.id],
-  );
-  const [typed, setTyped] = useRecyclingState("", [ask.id, question.id]);
   const [problem, setProblem] = useRecyclingState<string | null>(null, [ask.id, question.id]);
   const [sending, setSending] = useRecyclingState(false, [ask.id, question.id]);
 
@@ -441,6 +510,7 @@ function QuestionView({
           .port(WorkThreadsPort)
           .answer({ id: threadId, ask: ask.id, questionId: question.id, answer }),
       );
+      onSent();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {
@@ -476,13 +546,13 @@ function QuestionView({
             accessibilityLabel={option.label}
             accessibilityState={{ checked: on }}
             onPress={() =>
-              setPicked((current) =>
-                question.multi
-                  ? on
-                    ? current.filter((label) => label !== option.label)
-                    : [...current, option.label]
-                  : [option.label],
-              )
+              change({
+                picked: !question.multi
+                  ? [option.label]
+                  : on
+                    ? picked.filter((label) => label !== option.label)
+                    : [...picked, option.label],
+              })
             }
             style={[styles.option, on && styles.optionOn]}
           >
@@ -499,7 +569,10 @@ function QuestionView({
       <TextInput
         style={styles.input}
         value={typed}
-        onChangeText={setTyped}
+        // (Emptied, a question with choices has no written answer: the web's Other… is off.)
+        onChangeText={(words) =>
+          change({ typed: words === "" && question.options.length > 0 ? undefined : words })
+        }
         placeholder={question.options.length === 0 ? "Your answer" : "Other…"}
         placeholderTextColor={colors.muted}
         multiline
@@ -524,6 +597,7 @@ function QuestionView({
             void send({
               picked: [...picked],
               ...(typed.trim() === "" ? {} : { typed: typed.trim() }),
+              ...(note === "" ? {} : { note }),
               skipped: false,
             })
           }
