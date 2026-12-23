@@ -605,11 +605,23 @@ export const Composer = memo(function Composer({
     putBackFiles(files);
   };
 
+  /**
+   * The keys into this box for a message that came back to it, unless they are in a dialog or another box by now: the
+   * message takes seconds to come over a slow line.
+   */
+  const takeKeys = (): void => {
+    const elsewhere = document.activeElement?.closest(
+      "[role=dialog], input, textarea, [contenteditable=true]",
+    );
+    if (elsewhere === null || elsewhere === undefined || elsewhere === boxRef.current)
+      boxRef.current?.focus();
+  };
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: an edited message is put in once, when Edit brings it
   useEffect(() => {
     if (restore === null) return;
     restoreMessages([restore]);
-    boxRef.current?.focus();
+    takeKeys();
   }, [restore]);
 
   /** Enter pressed on something that waits: a command or a run for the chat's start, a message for its files. */
@@ -794,7 +806,7 @@ export const Composer = memo(function Composer({
       .then((taken) => {
         if (taken === null) return;
         restoreMessages([taken]);
-        boxRef.current?.focus();
+        takeKeys();
       })
       .catch((failure: unknown) => setError(`Could not take it back: ${errorText(failure)}`));
   });
