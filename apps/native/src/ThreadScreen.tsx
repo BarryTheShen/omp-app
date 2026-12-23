@@ -54,6 +54,9 @@ import { useThread } from "./workbench";
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
 type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
 
+/** This near its end (points) the thread counts as read at its end. */
+const AT_END_WITHIN = 120;
+
 export function ThreadScreen({
   client,
   id: opened,
@@ -127,6 +130,7 @@ export function ThreadScreen({
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
     // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
+    stayAtEnd.current = true;
     await outboxOf(client).send({ kind: "message", thread: id, text, images, box: replyBox });
     return undefined;
   };
@@ -136,6 +140,11 @@ export function ThreadScreen({
   // entries come after the list's first layout.
   const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
   const stayAtEnd = useRef(true);
+  /** From the reader's finger down until their scroll comes to rest. */
+  const dragged = useRef(false);
+  const toEnd = () => {
+    if (stayAtEnd.current && shown.length > 0) listRef.current?.scrollToEnd({ animated: false });
+  };
 
   return (
     <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
@@ -150,12 +159,25 @@ export function ThreadScreen({
               automaticallyAdjustsScrollIndicatorInsets={false}
               data={shown}
               onScrollBeginDrag={() => {
+                dragged.current = true;
                 stayAtEnd.current = false;
               }}
-              onContentSizeChange={() => {
-                if (stayAtEnd.current && shown.length > 0)
-                  listRef.current?.scrollToEnd({ animated: false });
+              // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
+              onScroll={({ nativeEvent }) => {
+                if (!dragged.current) return;
+                const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+                const below = contentSize.height - contentOffset.y - layoutMeasurement.height;
+                stayAtEnd.current = below < AT_END_WITHIN;
               }}
+              onScrollEndDrag={({ nativeEvent }) => {
+                if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) dragged.current = false;
+              }}
+              onMomentumScrollEnd={() => {
+                dragged.current = false;
+              }}
+              onContentSizeChange={toEnd}
+              // The keyboard makes the list shorter, and iOS leaves its place: what stood right above the box went under.
+              onLayout={toEnd}
               keyExtractor={(entry) => entry.id}
               getItemType={(entry) => entry.type}
               // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
