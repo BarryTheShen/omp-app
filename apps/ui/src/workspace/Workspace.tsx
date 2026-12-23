@@ -36,6 +36,7 @@ import {
 } from "react";
 import { type Options, useHotkeys } from "react-hotkeys-hook";
 import { Button } from "@/components/ui/button";
+import { bounded } from "../Boundary";
 import type { ComposerHandle } from "../chat/Composer";
 import type { ChatController, ChatTarget } from "../chat/controller";
 import { forgetNewChatDraft } from "../chat/drafts";
@@ -108,10 +109,10 @@ import type { WorkspacesActions, WorkspacesStore } from "./workspaces";
 const THEME: DockviewTheme = { name: "omp", className: "dockview-theme-omp" };
 /** A chat's pane, the side panel, a file opened from the Files panel (#2782), and the dashboard. */
 const COMPONENTS = {
-  chat: ChatPanel,
-  side: SidePane,
-  file: FilePane,
-  [DASHBOARD_PANE]: DashboardPane,
+  chat: bounded(ChatPanel),
+  side: bounded(SidePane),
+  file: bounded(FilePane),
+  [DASHBOARD_PANE]: bounded(DashboardPane),
 };
 /** How much one resize key widens, narrows, heightens or shortens the focused pane. */
 const RESIZE_STEP_PX = 48;

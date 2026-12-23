@@ -17,6 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Boundary } from "../Boundary";
 import { ChatPane } from "../chat/ChatPane";
 import type { ComposerHandle } from "../chat/Composer";
 import { useChatTitle } from "../chat/chatTitle";
@@ -286,16 +287,17 @@ export function ChatPanel({
       }}
     >
       {controller !== null && drawn && (
-        <PaneChat
-          key={`${params.chat}:${attempt}`}
-          controller={controller}
-          params={params}
-          api={api}
-          containerApi={containerApi}
-          onPaneChanged={onPaneChanged}
-          onComposer={onComposer}
-          inView={paneInView}
-        />
+        <Boundary key={`${params.chat}:${attempt}`}>
+          <PaneChat
+            controller={controller}
+            params={params}
+            api={api}
+            containerApi={containerApi}
+            onPaneChanged={onPaneChanged}
+            onComposer={onComposer}
+            inView={paneInView}
+          />
+        </Boundary>
       )}
       {controller !== null && !drawn && (
         <PaneTitle controller={controller} api={api} onPaneChanged={onPaneChanged} />

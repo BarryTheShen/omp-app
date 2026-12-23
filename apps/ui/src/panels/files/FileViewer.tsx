@@ -9,16 +9,7 @@ import {
 } from "@omp-app/contracts";
 import { createStore, del, get, set } from "idb-keyval";
 import { Download, ExternalLink, PanelTop, X } from "lucide-react";
-import {
-  lazy,
-  type ReactNode,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Boundary } from "../../Boundary";
 import { downloads } from "../../downloads/store";
 import { LinkPlace } from "../../links/LinkEngine";
 import { loadable } from "../../loadable";
@@ -48,9 +40,11 @@ import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./
 export const codeEditor = loadable(() => import("./CodeEditor").then((module) => module.default));
 const CodeEditor = codeEditor.Component;
 /** The merge view loads only when a save meets a changed file. */
-const MergeCompare = lazy(() => import("./MergeCompare"));
+const { Component: MergeCompare } = loadable(() =>
+  import("./MergeCompare").then((module) => module.default),
+);
 /** PDF.js loads only when a PDF is shown (#2785). */
-const PdfView = lazy(() => import("./PdfView"));
+const { Component: PdfView } = loadable(() => import("./PdfView").then((module) => module.default));
 
 /**
  * Unsaved edits, per folder and path, kept every 2 seconds: they come back after a reload or a crash. A database of its
@@ -546,16 +540,18 @@ export function FileViewer({
           </p>
         )}
         {ready !== null && showsSource && (
-          <Suspense fallback={<p className="p-3 text-sm text-t3">Loading the editor…</p>}>
-            <CodeEditor
-              value={mine}
-              path={path}
-              readOnly={!(editable && editing)}
-              wrap={wrap}
-              onChange={setMine}
-              onSave={() => void save()}
-            />
-          </Suspense>
+          <Boundary>
+            <Suspense fallback={<p className="p-3 text-sm text-t3">Loading the editor…</p>}>
+              <CodeEditor
+                value={mine}
+                path={path}
+                readOnly={!(editable && editing)}
+                wrap={wrap}
+                onChange={setMine}
+                onSave={() => void save()}
+              />
+            </Suspense>
+          </Boundary>
         )}
         {ready !== null && kind === "markdown" && rendered && (
           <section className="tr-root px-3 py-2" aria-label="Rendered">
@@ -585,9 +581,11 @@ export function FileViewer({
           </div>
         )}
         {ready !== null && kind === "pdf" && pdfSource !== null && pdfFailure === null && (
-          <Suspense fallback={<p className="p-3 text-sm text-t3">Drawing the PDF…</p>}>
-            <PdfView source={pdfSource} name={name} onFailed={setPdfFailure} />
-          </Suspense>
+          <Boundary>
+            <Suspense fallback={<p className="p-3 text-sm text-t3">Drawing the PDF…</p>}>
+              <PdfView source={pdfSource} name={name} onFailed={setPdfFailure} />
+            </Suspense>
+          </Boundary>
         )}
         {ready !== null && kind === "pdf" && pdfFailure !== null && (
           <div className="flex flex-col gap-2 p-3">
@@ -646,9 +644,16 @@ export function FileViewer({
             </DialogDescription>
           </DialogHeader>
           {conflict?.stage === "compare" && (
-            <Suspense fallback={<p className="text-sm text-t3">Loading the comparison…</p>}>
-              <MergeCompare disk={conflict.diskText} mine={mine} path={path} onChange={setMerged} />
-            </Suspense>
+            <Boundary>
+              <Suspense fallback={<p className="text-sm text-t3">Loading the comparison…</p>}>
+                <MergeCompare
+                  disk={conflict.diskText}
+                  mine={mine}
+                  path={path}
+                  onChange={setMerged}
+                />
+              </Suspense>
+            </Boundary>
           )}
           <DialogFooter className="flex-wrap gap-2">
             {conflict?.stage === "compare" ? (

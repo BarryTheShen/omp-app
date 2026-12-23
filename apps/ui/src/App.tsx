@@ -22,6 +22,7 @@ import {
 } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { Button } from "@/components/ui/button";
+import { Boundary } from "./Boundary";
 import { ConnectionBanner, REFUSED_WORDS } from "./ConnectionBanner";
 import { ConnectionDot } from "./ConnectionDot";
 import type { ChatController, ChatTarget } from "./chat/controller";
@@ -905,31 +906,35 @@ function Shell({
             />
             <GoalDialog controller={goalFor} onClose={() => setGoalFor(null)} />
             {settingsLoaded && (
-              <Suspense fallback={null}>
-                <SettingsPage
-                  client={client}
-                  folder={folder}
-                  controller={settingsChat}
-                  phone={phone}
-                  place={settingsPlace}
-                  open={settings}
-                  onOpenChange={setSettings}
-                  onWhatsNew={() => {
-                    setSettings(false);
-                    showWhatsNew();
-                  }}
-                />
-              </Suspense>
+              <Boundary onClose={() => setSettings(false)}>
+                <Suspense fallback={null}>
+                  <SettingsPage
+                    client={client}
+                    folder={folder}
+                    controller={settingsChat}
+                    phone={phone}
+                    place={settingsPlace}
+                    open={settings}
+                    onOpenChange={setSettings}
+                    onWhatsNew={() => {
+                      setSettings(false);
+                      showWhatsNew();
+                    }}
+                  />
+                </Suspense>
+              </Boundary>
             )}
             {dashboardLoaded && (
-              <Suspense fallback={null}>
-                <DashboardPage
-                  client={client}
-                  open={dashboard}
-                  onOpenChange={setDashboard}
-                  onOpenChat={(target) => openChat(target, "front")}
-                />
-              </Suspense>
+              <Boundary onClose={() => setDashboard(false)}>
+                <Suspense fallback={null}>
+                  <DashboardPage
+                    client={client}
+                    open={dashboard}
+                    onOpenChange={setDashboard}
+                    onOpenChat={(target) => openChat(target, "front")}
+                  />
+                </Suspense>
+              </Boundary>
             )}
           </ThreadIdsContext>
         </ThreadLinkContext>
