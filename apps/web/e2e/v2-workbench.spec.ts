@@ -406,7 +406,7 @@ realTest.describe("Workbench", () => {
 
       // What you write shows over the question that still waits, and the question stays the last.
       await thread.getByRole("textbox", { name: "Write in the thread" }).fill("Trying it now");
-      await thread.getByRole("button", { name: "Send" }).click();
+      await thread.getByRole("button", { name: "Send", exact: true }).click();
       await expect(timeline.getByText("Trying it now")).toBeInViewport();
       await expect(timeline.getByRole("listitem").last()).toContainText("Does it open now?");
 
