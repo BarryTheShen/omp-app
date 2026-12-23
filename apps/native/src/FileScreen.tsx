@@ -21,6 +21,7 @@ import {
   ActionSheetIOS,
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -38,12 +39,25 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import { sizeText } from "./attachments";
 import { CodeView } from "./CodeView";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
+import { dropEdit, type FileEdit, keepEdit, keptEdit, markUnsaved } from "./fileEdits";
 import { failureText, readFile, writeBytes } from "./fileTransfer";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
 import { Md } from "./Rows";
 import { colors, webLook } from "./theme";
 import { decodeText, encodeUtf8 } from "./utf8";
+
+/** How soon after a change to the text it is kept on the phone. */
+const KEEP_AFTER_MS = 600;
+/** A file that is not there any more, whose unsaved changes are. */
+const GONE: WorkspaceStatResult = {
+  kind: "file",
+  size: 0,
+  modifiedMs: 0,
+  hash: null,
+  mediaType: "text/plain",
+};
+const TEXT: ViewerChoice = chooseViewer("text/plain", 0);
 
 type Shown =
   | { readonly kind: "loading" }
@@ -103,6 +117,15 @@ export function FileScreen({
   const text = shown.kind === "open" ? shown.text : null;
   const dirty = draft !== null && draft !== text;
 
+  /** Changes the app was closed on go on: `onDisk` is the version there is now. */
+  const takeUp = useCallback((kept: FileEdit, onDisk: string | null) => {
+    setDraft(kept.text);
+    setBase(kept.base);
+    setChangedOnDisk(kept.base !== onDisk);
+    setStatus(
+      `Your changes of ${new Date(kept.at).toLocaleString()} are here again, not saved yet.`,
+    );
+  }, []);
   const load = useCallback(
     async (all = false): Promise<void> => {
       const files = client.port(WorkspaceFilesPort);
@@ -131,11 +154,32 @@ export function FileScreen({
           const { pieces } = await readFile(client, folder, path);
           image = `data:${stat.mediaType};base64,${pieces.join("")}`;
         }
+        const kept = read !== null && choice.editable ? await keptEdit(folder, path) : null;
         setShown({ kind: "open", stat, choice, text: read, image, partial });
-        setBase(stat.hash);
         setDeleted(false);
-        setChangedOnDisk(false);
+        if (kept === null || kept.text === read) {
+          setBase(stat.hash);
+          setChangedOnDisk(false);
+        } else takeUp(kept, stat.hash);
       } catch (failure) {
+        const kept =
+          failure instanceof AppFailure && failure.appError.code === "not_found"
+            ? await keptEdit(folder, path)
+            : null;
+        if (kept !== null) {
+          // The file is gone, what was changed in it is not: saving puts it back.
+          setShown({
+            kind: "open",
+            stat: GONE,
+            choice: TEXT,
+            text: "",
+            image: null,
+            partial: false,
+          });
+          setDeleted(true);
+          takeUp(kept, kept.base);
+          return;
+        }
         setShown({
           kind: "failed",
           message:
@@ -145,12 +189,37 @@ export function FileScreen({
         });
       }
     },
-    [client, folder, path],
+    [client, folder, path, takeUp],
   );
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // What is changed is on the phone a moment later, and at once as the app leaves the front, until it is saved.
+  useEffect(() => {
+    if (draft === null) return;
+    if (!dirty) {
+      void dropEdit(folder, path);
+      return;
+    }
+    const keep = () => void keepEdit(folder, path, { text: draft, base });
+    const timer = setTimeout(keep, KEEP_AFTER_MS);
+    const watch = AppState.addEventListener("change", (state) => {
+      if (state !== "active") keep();
+    });
+    return () => {
+      clearTimeout(timer);
+      watch.remove();
+    };
+  }, [draft, dirty, base, folder, path]);
+  useEffect(() => (dirty ? markUnsaved({}) : undefined), [dirty]);
+  /** The changes go; the file shows as it is on disk. */
+  async function discard(): Promise<void> {
+    setDraft(null);
+    await dropEdit(folder, path);
+    await load();
+  }
 
   // A change on disk: its own save is no change; with nothing typed it shows at once, while editing it waits.
   const now = useRef({ base, dirty, load });
@@ -192,7 +261,14 @@ export function FileScreen({
   usePreventRemove(dirty, ({ data }) =>
     Alert.alert("Close without saving?", `Your changes to ${name} are not saved.`, [
       { text: "Keep editing", style: "cancel" },
-      { text: "Close it", style: "destructive", onPress: () => navigation.dispatch(data.action) },
+      {
+        text: "Close it",
+        style: "destructive",
+        onPress: () => {
+          void dropEdit(folder, path);
+          navigation.dispatch(data.action);
+        },
+      },
     ]),
   );
 
@@ -273,8 +349,7 @@ export function FileScreen({
       (index) => {
         if (index === 0) void compare(mine);
         else if (index === 1) {
-          setDraft(null);
-          void load();
+          void discard();
           setStatus("Your edits were dropped");
         } else if (index === 2) {
           const copy = conflictCopyName(name, new Date());
@@ -283,8 +358,7 @@ export function FileScreen({
             .then((written) => {
               if (written.kind === "conflict") setStatus(`${copy} is already there.`);
               else {
-                setDraft(null);
-                void load();
+                void discard();
                 setStatus(`Saved yours as ${copy}`);
               }
             })
@@ -347,13 +421,7 @@ export function FileScreen({
       {changedOnDisk ? (
         <View style={styles.bannerRow}>
           <Text style={[styles.banner, styles.grow]}>Changed on disk while you were editing.</Text>
-          <Button
-            label="Reload"
-            onPress={() => {
-              setDraft(null);
-              void load();
-            }}
-          />
+          <Button label="Reload" onPress={() => void discard()} />
         </View>
       ) : null}
       {shown.partial ? (
