@@ -108,6 +108,7 @@ const FOLLOW_WITHIN = 0.1;
 const FOLLOW_AT_LEAST = 120;
 /** A row counts as on screen when any of it is: the first row peeking under the top bar still means room above it. */
 const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
+const AT_END = { toEnd: true } as const;
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
 /** "Jump to latest" is animated: its glide is over by then. */
@@ -388,14 +389,18 @@ export function ChatScreen({
             if (row === undefined || layout === undefined) return null;
             return {
               key: row.key,
-              y: shown.getFirstItemOffset() + layout.y - metrics.current.offset,
+              y: shown.getFirstItemOffset() + layout.y - shown.getAbsoluteLastScrollOffset(),
             };
           },
           of: (key) => {
             const at = rowsNow.current.findIndex((row) => row.key === key);
             const layout = at < 0 ? undefined : list.current?.getLayout(at);
             if (list.current === null || layout === undefined) return null;
-            return list.current.getFirstItemOffset() + layout.y - metrics.current.offset;
+            return (
+              list.current.getFirstItemOffset() +
+              layout.y -
+              list.current.getAbsoluteLastScrollOffset()
+            );
           },
           below: () => contentHeight.current - metrics.current.offset - metrics.current.view,
           following: () => following.current,
@@ -482,10 +487,10 @@ export function ChatScreen({
       Math.max(layoutMeasurement.height * FOLLOW_WITHIN, FOLLOW_AT_LEAST);
     scrollFrames.rested();
     reading.rests();
-    keepPlace(contentOffset.y);
+    keepPlace();
   };
   /** Where the reader rests, for coming back: the first row on screen and how far into it the top is. */
-  const keepPlace = (offset: number) => {
+  const keepPlace = () => {
     // (A new chat has its id by the time there is something to read in it.)
     const { threadId } = chat;
     // Not where it was left yet: that place stays the one kept.
@@ -500,6 +505,8 @@ export function ChatScreen({
     const row = rows[start];
     const layout = shown.getLayout(start);
     if (row === undefined || layout === undefined) return;
+    // Asked of the list: it hears no scroll event while it puts itself right after a landing, nor does this screen.
+    const offset = shown.getAbsoluteLastScrollOffset();
     keepReadingPlace(threadId, placeIn(row, offset - (shown.getFirstItemOffset() + layout.y)));
   };
   // As the app leaves the front (iOS may end it there) and as the chat is left: a reader who went to the end by a send or
@@ -508,7 +515,7 @@ export function ChatScreen({
   keepPlaceNow.current = keepPlace;
   useEffect(() => {
     const watch = AppState.addEventListener("change", (state) => {
-      if (state !== "active") keepPlaceNow.current(metrics.current.offset);
+      if (state !== "active") keepPlaceNow.current();
     });
     return () => {
       watch.remove();
@@ -888,6 +895,13 @@ export function ChatScreen({
                                           renderItem={drawRow}
                                           initialScrollIndex={
                                             rows.length > 0 ? rows.length - 1 : undefined
+                                          }
+                                          initialScrollIndexParams={AT_END}
+                                          // A tap on the clock takes it to its top, as everywhere in iOS; not while the
+                                          // details lie over it, whose × is right under the clock (11,152 pt, Dec 23).
+                                          scrollsToTop={details === null}
+                                          onScrollToTop={({ nativeEvent }) =>
+                                            settledAt(nativeEvent)
                                           }
                                           maintainVisibleContentPosition={{
                                             startRenderingFromBottom: true,

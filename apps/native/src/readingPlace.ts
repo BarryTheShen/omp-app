@@ -62,10 +62,7 @@ export class ReadingPlace {
   changed(): void {
     if (this.#moving || this.#timer !== undefined) return;
     const from = performance.now();
-    this.#timer = setTimeout(() => {
-      if (this.#moved() === null) this.#look(from, false);
-      else this.#timer = setTimeout(() => this.#look(from, true), SURE_MS);
-    }, SETTLES_MS);
+    this.#timer = setTimeout(() => this.#look(from, null), SETTLES_MS);
   }
 
   stop(): void {
@@ -73,10 +70,16 @@ export class ReadingPlace {
     this.#timer = undefined;
   }
 
-  #look(from: number, tell: boolean): void {
+  /** `before` is how far off it was at the last look. */
+  #look(from: number, before: number | null): void {
     this.#timer = undefined;
     const moved = this.#moved();
-    if (tell && moved !== null) this.#tell(moved.what, Math.round(moved.px), from);
+    // Told once it stands: iOS glides the list to its top for a tap on the clock, and says so only at the end.
+    if (moved !== null && (before === null || Math.abs(moved.px - before) > 1)) {
+      this.#timer = setTimeout(() => this.#look(from, moved.px), SURE_MS);
+      return;
+    }
+    if (moved !== null) this.#tell(moved.what, Math.round(moved.px), from);
     this.#place = this.#list.following() ? null : this.#list.top();
   }
 

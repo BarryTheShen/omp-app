@@ -1,3 +1,15 @@
+diff --git a/dist/FlashListProps.d.ts b/dist/FlashListProps.d.ts
+--- a/dist/FlashListProps.d.ts
++++ b/dist/FlashListProps.d.ts
+@@ -131,6 +131,8 @@
+      */
+     initialScrollIndexParams?: {
+         viewOffset?: number;
++        /** omp-app: the list starts at its very end; initialScrollIndex is its last item. */
++        toEnd?: boolean;
+     } | null | undefined;
+     /**
+      * Used to extract a unique key for a given item at the specified index.
 diff --git a/dist/FlashListRef.d.ts b/dist/FlashListRef.d.ts
 --- a/dist/FlashListRef.d.ts
 +++ b/dist/FlashListRef.d.ts
@@ -183,7 +195,22 @@ diff --git a/dist/recyclerview/hooks/useRecyclerViewController.js b/dist/recycle
              get props() {
                  return recyclerViewManager.props;
              },
-@@ -509,6 +558,7 @@
+@@ -473,6 +522,14 @@
+                 pauseOffsetCorrection.current = false;
+             }, 100);
+             pauseOffsetCorrection.current = true;
++            // omp-app: the end itself. The top of the last item, gone to twice, stood there for a frame when that item is
++            // taller than the screen.
++            if (initialScrollIndexParams === null || initialScrollIndexParams === void 0 ? void 0 : initialScrollIndexParams.toEnd) {
++                const toEnd = () => { var _a; return (_a = scrollViewRef.current) === null || _a === void 0 ? void 0 : _a.scrollToEnd({ animated: false }); };
++                toEnd();
++                setTimeout(toEnd, 0);
++                return;
++            }
+             const additionalOffset = (_c = initialScrollIndexParams === null || initialScrollIndexParams === void 0 ? void 0 : initialScrollIndexParams.viewOffset) !== null && _c !== void 0 ? _c : 0;
+             const offset = horizontal
+                 ? recyclerViewManager.getLayout(initialScrollIndex).x + additionalOffset
+@@ -509,6 +566,7 @@
      return {
          applyOffsetCorrection,
          computeFirstVisibleIndexForOffsetCorrection,

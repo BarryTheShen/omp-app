@@ -121,4 +121,18 @@ describe("text that moves by itself in the chat", () => {
     jest.advanceTimersByTime(1_000);
     expect(told).toEqual([]);
   });
+
+  test("a list that glides to its top by a tap on the clock is no text that moved by itself", () => {
+    const { state, place, told } = setup();
+    place.rests();
+    // iOS moves it for a good third of a second, and says so only once it is there; rows come in on the way.
+    while (state.offset > 0) {
+      state.offset = Math.max(0, state.offset - 75);
+      place.changed();
+      jest.advanceTimersByTime(50);
+    }
+    place.rests();
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([]);
+  });
 });
