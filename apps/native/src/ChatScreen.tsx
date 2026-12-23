@@ -112,6 +112,8 @@ const FOLLOW_AT_LEAST = 120;
 const FIRST_ROW_SEEN = { itemVisiblePercentThreshold: 1 } as const;
 /** How long after rows land above the list is left to keep the reader's place before it is read (`landed`). */
 const SETTLE_MS = 250;
+/** The longest a chat that took another size is held at its place while its rows are laid out anew (`holdPlace`). */
+const HOLD_MOST_MS = 3_000;
 /** "Jump to latest" is animated: its glide is over by then. */
 const JUMPED_MS = 800;
 /**
@@ -233,6 +235,8 @@ export const ChatScreen = memo(function ChatScreen({
   }, [chat, front]);
   useEffect(() => () => setFocusedChat(null, chat), [chat]);
   const insets = useSafeAreaInsets();
+  // The room the bar takes at the top: the floating buttons, or the header of a chat with others beside it.
+  const topHeight = insets.top + (several ? CHAT_HEAD + 8 : 58);
   // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
   const keyboardRoom = useKeyboardRoom(insets.bottom, 0);
   const [problem, setProblem] = useState<string | null>(null);
@@ -622,13 +626,25 @@ export const ChatScreen = memo(function ChatScreen({
     });
   }, []);
   /**
-   * The chat got wider or narrower (the iPad turned, a column came or went, a line was dragged): its rows take other
-   * heights, and the text being read stays at the top of the screen, or the end in view. The place is read as the new
-   * width comes in, while the list still stands at the old one, as a part of its row: the row's height changes too.
+   * The chat got wider or narrower (the iPad turned, a column came or went, a line was dragged), or the room above its
+   * first row did (`headRoom`: the iPad turned with this column as wide as before): its rows take other heights and
+   * places, and the text being read stays at the top of the screen, or the end in view. The place is read as the new
+   * size comes in, while the list still stands at the old one, as a part of its row: the row's height changes too.
+   *
+   * It is held until the list has been quiet for a moment, not put back at set times: the list is laid out more than
+   * once then (704 pt wide and then 360 as the panel opened), and a chat left at one question came back seven further
+   * down (iPad, 2026-12-23). A finger on the list ends it.
    */
-  const drawnWidth = useRef(width);
+  const { height: windowHeight } = useWindowDimensions();
+  const headRoom = topHeight + windowHeight;
+  const drawnSize = useRef({ width, headRoom });
+  const resizing = drawnSize.current.width !== width || drawnSize.current.headRoom !== headRoom;
   const placeKept = useRef<{ readonly key: string; readonly part: number } | null>(null);
-  if (drawnWidth.current !== width && placeKept.current === null && !following.current) {
+  const holding = useRef<{ until: number; timers: ReturnType<typeof setTimeout>[] }>({
+    until: 0,
+    timers: [],
+  });
+  if (resizing && placeKept.current === null && !following.current) {
     const shown = list.current;
     const at = shown?.computeVisibleIndices().startIndex ?? -1;
     const row = rowsNow.current[at];
@@ -638,10 +654,14 @@ export const ChatScreen = memo(function ChatScreen({
       placeKept.current = { key: row.key, part: into / layout.height };
     }
   }
-  useEffect(() => {
-    if (drawnWidth.current === width) return;
-    drawnWidth.current = width;
-    reading.moves();
+  const letPlaceGo = useCallback(() => {
+    for (const timer of holding.current.timers) clearTimeout(timer);
+    holding.current = { until: 0, timers: [] };
+    placeKept.current = null;
+  }, []);
+  /** Puts the list back at the kept place once it is quiet, and lets go of it then; each new layout starts this over. */
+  const holdPlace = useCallback(() => {
+    if (Date.now() > holding.current.until) return;
     const put = () => {
       const kept = placeKept.current;
       if (kept === null) {
@@ -656,18 +676,29 @@ export const ChatScreen = memo(function ChatScreen({
         animated: false,
       });
     };
-    const timers = [
+    for (const timer of holding.current.timers) clearTimeout(timer);
+    holding.current.timers = [
       setTimeout(put, 60),
       setTimeout(put, 320),
       setTimeout(() => {
-        placeKept.current = null;
+        letPlaceGo();
         reading.rests();
       }, 320 + SETTLE_MS),
     ];
-    return () => {
-      for (const timer of timers) clearTimeout(timer);
-    };
-  }, [width, pinEnd, reading]);
+  }, [pinEnd, letPlaceGo, reading]);
+  useEffect(() => {
+    if (drawnSize.current.width === width && drawnSize.current.headRoom === headRoom) return;
+    drawnSize.current = { width, headRoom };
+    reading.moves();
+    holding.current.until = Date.now() + HOLD_MOST_MS;
+    holdPlace();
+  }, [width, headRoom, holdPlace, reading]);
+  useEffect(
+    () => () => {
+      for (const timer of holding.current.timers) clearTimeout(timer);
+    },
+    [],
+  );
   // Back from the background, the reply that ran meanwhile arrives at once: the end again, once it is drawn.
   useEffect(() => {
     const watch = AppState.addEventListener("change", (state) => {
@@ -686,7 +717,6 @@ export const ChatScreen = memo(function ChatScreen({
    * Each such layout goes to the server's log (a `list-width` trace, at most one in 30 s) with the widths and the app's
    * state, to find what lays it out so.
    */
-  const { height: windowHeight } = useWindowDimensions();
   const widths = useRef({ list: 0, content: 0, toldAt: 0 });
   const checkWidths = (where: "layout" | "content") => {
     const { list: listW, content: contentW, toldAt } = widths.current;
@@ -766,8 +796,6 @@ export const ChatScreen = memo(function ChatScreen({
     const timer = setTimeout(pinEnd, 50);
     return () => clearTimeout(timer);
   }, [boxHeight, pinEnd]);
-  // The room the bar takes at the top: the floating buttons, or the header of a chat with others beside it.
-  const topHeight = insets.top + (several ? CHAT_HEAD + 8 : 58);
   // The rows and the box keep the reading width in the middle of a wide chat.
   const gutter = wide ? gutterOf(width) : 0;
   const reads = gutter === 0 ? undefined : { paddingHorizontal: gutter };
@@ -997,6 +1025,7 @@ export const ChatScreen = memo(function ChatScreen({
                                             resized({ view: nativeEvent.layout.height });
                                             widths.current.list = nativeEvent.layout.width;
                                             checkWidths("layout");
+                                            holdPlace();
                                           }}
                                           // The rows' height changed (a row measured, a window read): the first row may be on
                                           // screen now with nothing above it.
@@ -1005,6 +1034,7 @@ export const ChatScreen = memo(function ChatScreen({
                                             contentHeight.current = height;
                                             resized({ content: height });
                                             checkWidths("content");
+                                            holdPlace();
                                             reading.changed();
                                             fillList();
                                           }}
@@ -1031,6 +1061,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           scrollEventThrottle={16}
                                           onScrollBeginDrag={() => {
                                             dragging.current = true;
+                                            letPlaceGo();
                                             scrollFrames.began();
                                             reading.moves();
                                           }}

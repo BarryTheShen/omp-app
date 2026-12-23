@@ -15,11 +15,16 @@ appId: app.ompapp.native
     duration: 300
 - waitForAnimationToEnd
 - takeScreenshot: ipad-turn-before
+# The question at the top of the long chat: on screen at every size after this, where the chat's end is ten further down.
+- assertVisible: "(?s).*Question 88:.*"
+- assertNotVisible: "(?s).*Question 100:.*"
 - setOrientation: PORTRAIT
 - waitForAnimationToEnd
 - assertVisible: "Close Fix the build"
 - assertVisible: "Close Long chat"
 - takeScreenshot: ipad-upright-two
+- assertVisible: "(?s).*Question 88:.*"
+- assertNotVisible: "(?s).*Question 100:.*"
 - tapOn: "Details of Long chat.*"
 - extendedWaitUntil:
     visible: "Close the details"
@@ -29,10 +34,14 @@ appId: app.ompapp.native
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-upright-panel
+- assertVisible: "(?s).*Question 88:.*"
+- assertNotVisible: "(?s).*Question 100:.*"
 - setOrientation: LANDSCAPE_LEFT
 - extendedWaitUntil:
     visible: "Close Fix the build"
     timeout: 20000
 - assertVisible: "Close Long chat"
 - waitForAnimationToEnd
+- assertVisible: "(?s).*Question 88:.*"
+- assertNotVisible: "(?s).*Question 100:.*"
 - takeScreenshot: ipad-turned-back
