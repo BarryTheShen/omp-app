@@ -5,7 +5,7 @@
 import type { AppClient } from "@omp-app/client";
 import { type OpenQuestionsChat, OpenQuestionsList, QuestionsPort } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { follow } from "../follow";
+import { keepReading } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
 import { problemWords } from "./problems";
@@ -18,7 +18,7 @@ const kept = lastSeen<OpenQuestionsList>("open-questions", (stored) => {
   return parsed.success ? parsed.data : undefined;
 });
 
-/** Every chat's questions that wait, read again each time the server says they changed. */
+/** Every chat's questions that wait, read again each time the server says they changed and after an outage. */
 export function useOpenQuestions(client: AppClient): {
   readonly chats: readonly OpenQuestionsChat[] | null;
   readonly problem: string | null;
@@ -44,8 +44,7 @@ export function useOpenQuestions(client: AppClient): {
             active && setProblem(problemWords(failure, LATER, "read the questions")),
         );
     };
-    read();
-    const stop = follow(client.subscribe(QuestionsPort, "changed"), read);
+    const stop = keepReading(client, QuestionsPort, read);
     return () => {
       active = false;
       stop();
