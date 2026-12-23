@@ -552,21 +552,29 @@ function SettingRow({
   const [problem, setProblem] = useState<string | null>(null);
   /** The changes of it on their way. */
   const [saving, setSaving] = useState(0);
+  const [resets, setResets] = useState(0);
   const entries: Entries = config.entries;
   const entry = entries.get(def.key);
   const changed = changedHere(entry, layer);
   // A variable the setting declares wins over every file while it is set: the row says so and cannot be edited.
   const variable = entry?.source === "env" ? (entry.overriddenBy ?? "a variable") : null;
-  const write = (value: ConfigWriteValue | "unset"): void => {
+  const write = async (value: ConfigWriteValue | "unset"): Promise<boolean> => {
     setProblem(null);
     setSaving((count) => count + 1);
-    config
-      .write(def.key, value)
-      .catch((failure: unknown) => setProblem(`Could not save it: ${words(failure)}`))
-      .finally(() => setSaving((count) => count - 1));
+    try {
+      await config.write(def.key, value);
+      return true;
+    } catch (failure) {
+      setProblem(`Could not save it: ${words(failure)}`);
+      return false;
+    } finally {
+      setSaving((count) => count - 1);
+    }
   };
   const control = (
     <SettingControl
+      // Reset takes what is typed in the field along.
+      key={resets}
       def={def}
       entry={entry}
       value={inForce(def, entries)}
@@ -627,7 +635,10 @@ function SettingRow({
             variant="ghost"
             className="tablet:h-11"
             aria-label={`Reset ${def.label}`}
-            onClick={() => write("unset")}
+            onClick={() => {
+              setResets((count) => count + 1);
+              void write("unset");
+            }}
           >
             Reset
           </Button>
