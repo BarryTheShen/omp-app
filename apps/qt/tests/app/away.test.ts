@@ -178,6 +178,21 @@ for (const { also, into, meanwhile } of ORDERS)
     },
   );
 
+check("a window that closed lets its link to the server go", async ({ app, server }) => {
+  await first(app);
+  await until("the first links", () => links(server) > 0);
+  await Bun.sleep(2_000);
+  const before = links(server);
+  for (const name of ["Seeded chat 28", "Seeded chat 27"]) {
+    app.key("ctrl+shift+o");
+    await app.one({ text: /^Start a new chat, or open one/ });
+    await open(app, name, name);
+    app.key("ctrl+shift+w");
+    await until("one window", async () => (await app.all(BOXES)).length === 1);
+  }
+  await until("their links gone", () => links(server) <= before, 15_000);
+});
+
 /** Somewhere else to type while a new chat is on its way, and the way out of it. */
 const ELSEWHERE: { where: string; field: Which; into?: (app: Desktop) => Promise<void> }[] = [
   {
@@ -301,19 +316,4 @@ check("a picture in the box stays with its chat", async ({ app, server }) => {
   expect((await boxOf(app)).text).toContain("[Image #1");
   await app.press(chip);
   await emptyBox(app);
-});
-
-check("a window that closed lets its link to the server go", async ({ app, server }) => {
-  await first(app);
-  await until("the first links", () => links(server) > 0);
-  await Bun.sleep(2_000);
-  const before = links(server);
-  for (const name of ["Seeded chat 30", "Seeded chat 29"]) {
-    app.key("ctrl+shift+o");
-    await app.one({ text: /^Start a new chat, or open one/ });
-    await open(app, name, name);
-    app.key("ctrl+shift+w");
-    await until("one window", async () => (await app.all(BOXES)).length === 1);
-  }
-  await until("their links gone", () => links(server) <= before, 15_000);
 });
