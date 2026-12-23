@@ -1,6 +1,11 @@
 /** The room a figure takes in the chat's list while its views show one figure after another (`figureHeights`). */
 import { expect, test } from "bun:test";
-import { type FigureReport, figureId, figureRoom, hearFigure } from "../src/figureHeights";
+import "./fakeFiles";
+import type { FigureReport } from "../src/figureHeights";
+
+const { figureId, figureRoom, forgetReadHeights, hearFigure } = await import(
+  "../src/figureHeights"
+);
 
 const figure = (body: string, closed = true) =>
   figureId({ kind: "figure", fence: { kind: "mermaid", body, closed } as never }, 370);
@@ -47,4 +52,11 @@ test("a figure being written keeps its room as its source grows and as it ends",
   live.hears(half, { figure: half, height: 300, drawn: false });
   expect(live.room(more, true)).toBe(300);
   expect(live.room(figure("graph TD; a"), true)).toBe(300);
+});
+
+test("a figure drawn once has its true height also after iOS ended the app", () => {
+  const drawn = figure("drawn before");
+  view().hears(drawn, { figure: drawn, height: 444, drawn: true });
+  forgetReadHeights();
+  expect(view().room(drawn)).toBe(444);
 });
