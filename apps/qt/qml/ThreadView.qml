@@ -27,7 +27,8 @@ FocusScope {
     readonly property var asks: read ? T.asksIn(read.entries) : new Map()
     readonly property var all: bench.all
     readonly property bool busy: bench.threadBusy || sending
-    readonly property string replyKey: "reply:" + threadId
+    /** Where its reply is kept; none while no thread is open. */
+    readonly property string replyKey: threadId === "" ? "" : "reply:" + threadId
     property bool placed: false
     property bool atEnd: true
     property bool stepsOpen: false

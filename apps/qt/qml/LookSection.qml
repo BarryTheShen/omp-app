@@ -127,7 +127,7 @@ ColumnLayout {
                         text: styleCard.modelData.words
                         color: Theme.t3
                         font.pixelSize: Theme.small
-                        font.family: styleCard.modelData.id === "paper" ? Theme.sourceSerif : styleCard.sansFace
+                        font.family: styleCard.modelData.id === "paper" ? Theme.sourceSerif.family : styleCard.sansFace
                         wrapMode: Text.Wrap
                     }
                 }
