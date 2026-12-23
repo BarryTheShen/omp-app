@@ -122,6 +122,9 @@ function fakeLink(options: {
     noteSend: () => undefined,
     noteEvent: () => undefined,
     noteTrace: () => undefined,
+    // Never quiet: what a chat reads ahead then is not these tests', and its error fell on the test that ran by then.
+    callsWaiting: 0,
+    quietMs: () => 0,
     port: (port: unknown) => {
       if (port === ChatSessionPort) return chatPort;
       if (port === SessionFileStore)
