@@ -32,6 +32,10 @@ appId: app.ompapp.native
     timeout: 90000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-new-answered
+# The keyboard covers the panel's tabs; a tap in the panel puts it away.
+- tapOn:
+    point: "1200, 440"
+- waitForAnimationToEnd
 - tapOn: "Workbench"
 - extendedWaitUntil:
     visible:
