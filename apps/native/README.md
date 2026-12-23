@@ -91,6 +91,22 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   web's point at its page, so What's new only names them. What's new shows by itself once at launch, the first time
   and after an update, from what the phone keeps in `whats-new.json` ([Tours and What's new](../../docs/using.md#tours-and-whats-new)).
 
+## A wide window (an iPad)
+
+From 700 pt on the window has columns, by its width and never by the device (`src/layout.ts`); under that, as in a narrow
+half beside another app, it is the iPhone's one screen.
+
+- **The chat list** at the left, 280 pt: hidden by the button at its head, shown by the one at the left of the chat's bar.
+  It starts shown from 1,000 pt and hidden under that; each keeps its own choice.
+- **Chats** in the middle, one to three of at least 360 pt (`src/chatPanes.ts`). A tap in the list opens a chat in the
+  window in front, or brings it to the front where it is open already; **Open beside**, in the menu of a touch-and-hold,
+  opens it next to the others. The chat touched last is in front, with the accent's line under its header. A line between
+  two is dragged to share the width.
+- **The side panel** at the right, the details of the chat in front (`src/SidePanel.tsx`), opened and shut by the chat's
+  Details button; its edge is dragged between 320 and 520 pt.
+- What does not fit after turning is hidden, not closed, and comes back with the room. The keyboard lifts only the box being
+  typed in (`src/KeyboardArea.tsx`). The chats, their order and widths, and the columns are kept for the next start.
+
 ## Checks
 
 From `apps/native`:

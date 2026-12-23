@@ -317,13 +317,12 @@ export function ChatDrawer({
                       style={({ pressed }) => [
                         styles.row,
                         row.id === currentId && styles.current,
-                        column !== null &&
-                          column.openIds.size > 1 &&
-                          column.openIds.has(row.id) &&
-                          styles.openBeside,
                         pressed && styles.pressed,
                       ]}
                     >
+                      {column !== null && column.openIds.size > 1 && column.openIds.has(row.id) ? (
+                        <View style={styles.openBeside} />
+                      ) : null}
                       <View style={styles.rowText}>
                         <Text style={styles.title} numberOfLines={1}>
                           {row.title}
@@ -555,8 +554,16 @@ const styles = StyleSheet.create({
   drawer: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 10 },
   head: { flexDirection: "row", alignItems: "flex-start" },
   hide: { width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  // Open on the screen; the one in front is filled as well (`current`).
-  openBeside: { borderLeftWidth: 2, borderLeftColor: colors.accent, paddingLeft: 6 },
+  // Open among several; the one in front is filled as well (`current`).
+  openBeside: {
+    position: "absolute",
+    left: 0,
+    top: 13,
+    bottom: 13,
+    width: 3,
+    borderRadius: 1.5,
+    backgroundColor: colors.accent,
+  },
   actions: { flexDirection: "row", alignItems: "stretch", marginRight: 8 },
   action: {
     width: 72,

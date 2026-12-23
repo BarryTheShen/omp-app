@@ -50,6 +50,8 @@ export function ColumnLines({
   /** The line under the finger, by its place in `lines`; -1 with none. */
   const taken = useSharedValue(-1);
   const at = useSharedValue(0);
+  /** Where the finger went down: the gesture's own translation starts only once it is a drag, some 15 pt later. */
+  const from = useSharedValue(0);
   const dragging = useSharedValue(false);
   const gesture = useMemo(
     () =>
@@ -70,6 +72,7 @@ export function ColumnLines({
             return;
           }
           at.value = lines[near]?.x ?? 0;
+          from.value = touch?.x ?? 0;
           taken.value = near;
         })
         .onStart(() => {
@@ -79,7 +82,7 @@ export function ColumnLines({
         .onUpdate((event) => {
           "worklet";
           const line = lines[taken.value];
-          if (line !== undefined) at.value = within(line, line.x + event.translationX);
+          if (line !== undefined) at.value = within(line, line.x + event.x - from.value);
         })
         .onEnd(() => {
           "worklet";
@@ -90,7 +93,7 @@ export function ColumnLines({
           "worklet";
           dragging.value = false;
         }),
-    [lines, moved, at, taken, dragging],
+    [lines, moved, at, from, taken, dragging],
   );
   const barStyle = useAnimatedStyle(() => ({
     opacity: dragging.value ? 1 : 0,

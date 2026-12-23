@@ -71,6 +71,7 @@ import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { type FailureActions, FailureContext } from "./FailureStrip";
 import { setFocusedChat } from "./focusedChat";
 import { useKeyboardRoom } from "./keyboard";
+import { laidOutLately } from "./laidOut";
 import { CHAT_HEAD, gutterOf } from "./layout";
 import { linkSpeed } from "./linkSpeed";
 import { LinkPlace, ThreadLinks } from "./links";
@@ -684,7 +685,8 @@ export const ChatScreen = memo(function ChatScreen({
     const off =
       listW > 0 &&
       (Math.abs(listW - width) > 2 || (contentW > 0 && Math.abs(contentW - listW) > 2));
-    if (!off || Date.now() - toldAt < 30_000) return;
+    // A column that just took another width: the rows follow a moment later.
+    if (!off || laidOutLately() || Date.now() - toldAt < 30_000) return;
     widths.current.toldAt = Date.now();
     client.noteTrace({
       marks: {
