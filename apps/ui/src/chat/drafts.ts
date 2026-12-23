@@ -115,6 +115,8 @@ export class ChatDraft {
   #failures = 0;
   /** The text this draft holds: the last typed, or what `load` found. Null until one of them. */
   #text: string | null = null;
+  /** How often it was changed here: a text typed while `load` was on its way is newer than what that found. */
+  #changes = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** A write to the app's copy is under way: what the app says meanwhile may be that write. */
   #writing = false;
@@ -171,6 +173,7 @@ export class ChatDraft {
    */
   async load(early?: (text: string) => void): Promise<string> {
     const loadScope = this.#loadScope;
+    const changes = this.#changes;
     const here = deviceKeeper()
       .get(this.#loadKey)
       .catch(() => undefined);
@@ -193,7 +196,9 @@ export class ChatDraft {
     const fromHere = mine !== undefined && (mine.unsent || theirs === null);
     const kept = fromHere ? mine.text : (theirs?.draft?.text ?? "");
     if (!fromHere && mine !== undefined && mine.text !== kept) this.#keepHere(kept, false);
-    this.#text ??= kept;
+    // Loaded again as its chat is shown again, it may hold what the box had before: with the older text kept here, a text
+    // finished and sent on another device stayed in this box, ready to go twice (2026-12-24).
+    if (changes === this.#changes && this.#pending === null && !this.#writing) this.#text = kept;
     // Typed (or sent, which empties it) here while the app's copy was out of reach: it goes there now, or once that can be
     // reached again, so another device, and this one's next open, do not find the older text, and the older text heard
     // meanwhile (`#theirs`) does not take its place.
@@ -207,6 +212,7 @@ export class ChatDraft {
 
   change(shown: string): void {
     const text = expandMentions(shown, this.links);
+    this.#changes += 1;
     this.#text = text;
     this.#unsentHere = true;
     this.#failures = 0;

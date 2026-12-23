@@ -123,6 +123,20 @@ describe("a chat's draft follows what other windows write", () => {
     ]);
   });
 
+  test("a text finished on another device while its chat was not shown here leaves this box when it is sent there", async () => {
+    const copy = appCopy("half a text");
+    const draft = new ChatDraft(copy.client, threadId);
+    await draft.load();
+    draft.follow(() => undefined)();
+    await copy.theirs("half a text, finished");
+    expect(await draft.load()).toBe("half a text, finished");
+    const heard: [string, string][] = [];
+    draft.follow((before, next) => heard.push([before, next]));
+    await vi.runAllTimersAsync();
+    await copy.theyCleared();
+    expect(heard).toEqual([["half a text, finished", ""]]);
+  });
+
   test("typing here wins: another window's text is not taken while this window's waits to be written", async () => {
     const copy = appCopy("");
     const draft = new ChatDraft(copy.client, threadId);
