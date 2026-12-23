@@ -8,7 +8,8 @@ use crate::chat::{ChatState, CutResult};
 use crate::client::{CallError, Connection};
 use crate::protocol::Event;
 use serde_json::{json, Value};
-use tokio::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::{mpsc, Notify};
 
 /// The newest window's budget: about the screens a desktop shows before the reader scrolls up.
 const WINDOW_BYTES: u64 = 1024 * 1024;
@@ -298,23 +299,65 @@ pub async fn rewind(connection: &Connection, thread_id: &str, entry_id: &str) ->
     Ok(Some((message, Leaf::of(&result["leafId"], false))))
 }
 
+/// That a chat's view wants the next older messages while the chat still opens. They are read from the chat's file, so they
+/// need not wait for its omp, which takes seconds to start: a long chat stood with its last few messages at the top and
+/// "Loading earlier messages…" for as long.
+#[derive(Default)]
+pub struct OlderAsked {
+    asked: AtomicBool,
+    told: Notify,
+}
+
+impl OlderAsked {
+    pub fn ask(&self) {
+        self.asked.store(true, Ordering::SeqCst);
+        self.told.notify_one();
+    }
+
+    /// Whether they are still to be read; from here on the caller reads them.
+    pub fn take(&self) -> bool {
+        self.asked.swap(false, Ordering::SeqCst)
+    }
+
+    /// Reads them as they are asked for, one window at a time, each `shown` once it is in `state`; without end.
+    pub async fn serve(&self, connection: &Connection, session_file: &str, state: &mut ChatState, shown: impl Fn(&ChatState)) {
+        loop {
+            self.told.notified().await;
+            let before = state.oldest_id().filter(|_| state.has_older() && state.gap().is_none()).map(str::to_owned);
+            let Some(before) = before else { continue };
+            // One that failed is read by the caller, once the chat is open.
+            let Ok((entries, has_older)) = read_window(connection, session_file, Some(&before)).await else { continue };
+            state.prepend_window(entries, has_older);
+            self.take();
+            shown(state);
+        }
+    }
+}
+
 /// Opens the chat `thread_id` into `state` and follows its events; `session_file` (from the chat list) lets the
 /// window be read while the open runs. `shown` is called with the window as soon as it is in `state`, while the open may
 /// still be under way: its rows show then (a slow link brought a window's rows 2-30 s before the open's answer, which
-/// waits on the chat's omp).
+/// waits on the chat's omp). It is called again with each older window the view asks for meanwhile (`older`).
 pub async fn open(
     connection: &Connection,
     thread_id: &str,
     session_file: Option<&str>,
     state: &mut ChatState,
-    shown: impl FnOnce(&ChatState),
+    shown: impl Fn(&ChatState),
+    older: &OlderAsked,
 ) -> Result<Followed, CallError> {
     let opening = connection.call(CHAT, "open", json!({ "threadId": thread_id }));
+    let settled = Notify::new();
     // Whether the window was read (and is in `state`): only what is after the kept copy shown already, when it can.
     let reading = async {
         let Some(file) = session_file else { return Ok(false) };
         read_end_into(connection, file, state, first_bytes(connection), false).await?;
         shown(state);
+        // Until the open has its answer; what is asked for then, or still being read, the caller reads.
+        tokio::select! {
+            () = older.serve(connection, file, state, &shown) => {}
+            () = settled.notified() => {}
+        }
         Ok::<bool, CallError>(true)
     };
     // On a server that holds a chat's requests while its open is under way (`host.open-early`), the subscription and the
@@ -328,7 +371,12 @@ pub async fn open(
         let events = connection.subscribe(&stream_key(thread_id), Some(0));
         Some((events, follow_with_cards(connection, thread_id).await))
     };
-    let (opened, window, went) = tokio::join!(opening, reading, going);
+    let opening = async {
+        let went = tokio::join!(opening, going);
+        settled.notify_one();
+        went
+    };
+    let ((opened, went), window) = tokio::join!(opening, reading);
     let opened = match opened {
         Ok(opened) => opened,
         Err(error) => {

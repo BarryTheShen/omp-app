@@ -26,7 +26,8 @@ check(
   async ({ app, server }) => {
     app.key("ctrl+comma");
     await section(app, "Interaction");
-    const first = await app.one(await inIt(app, { kind: "AppSwitch", at: 0 }), 20_000);
+    // Once the page stands: a row just built is at the page's top until the next frame puts it in its place.
+    const first = await app.still(await inIt(app, { kind: "AppSwitch", at: 0 }), 20_000);
     const name = first.name ?? "";
     const one: Which = { kind: "AppSwitch", name };
     const was = first.checked === true;

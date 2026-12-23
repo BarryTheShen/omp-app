@@ -5,10 +5,10 @@ import "threads.mjs" as T
 import "mdblocks.mjs" as Md
 
 // A thread's ask, as the web app's (`AskCard` of `WorkbenchPanel.tsx` with `QuestionFields` of `btw/QuestionCard.tsx`):
-// each question not yet sent with its answer (choices with Other…, or a box to write in; a note; Skip), and Send. An
-// answer starts where it waits on the server, else at the recommended choice; what you change is kept until sent.
-// Every question of the ask answered: Send answers sends them together; some: Send N answers now sends those, and the
-// rest wait here. Once every question went to the chat, the card folds to what was said.
+// each question not yet sent, the agent's context above it, with its answer (choices with Other…, or a box to write in; a
+// note; Skip), and Send. An answer starts where it waits on the server, else at the recommended choice; what you change is
+// kept until sent. Every question of the ask answered: Send answers sends them together; some: Send N answers now sends
+// those, and the rest wait here. Once every question went to the chat, the card folds to what was said.
 Rectangle {
     id: card
     required property var bench
@@ -139,13 +139,6 @@ Rectangle {
                         onClicked: card.change(fields.question, { skipped: !fields.draft.skipped })
                     }
                 }
-                Words { markdown: fields.question.question; color: fields.draft.skipped ? Theme.t3 : Theme.t1; fontSize: Theme.body }
-                Label {
-                    visible: fields.draft.skipped
-                    text: "Skipped: nothing goes to omp for it."
-                    color: Theme.t3
-                    font.pixelSize: Theme.small
-                }
                 Rectangle {
                     Layout.fillWidth: true
                     visible: !fields.draft.skipped && fields.question.context !== undefined
@@ -154,6 +147,13 @@ Rectangle {
                     color: Theme.l1
                     border.color: Theme.over(Theme.l1, Theme.l2)
                     Words { id: contextText; x: 13; y: 9; width: parent.width - 26; markdown: fields.question.context ?? ""; color: Theme.t2; fontSize: Theme.small }
+                }
+                Words { markdown: fields.question.question; color: fields.draft.skipped ? Theme.t3 : Theme.t1; fontSize: Theme.body }
+                Label {
+                    visible: fields.draft.skipped
+                    text: "Skipped: nothing goes to omp for it."
+                    color: Theme.t3
+                    font.pixelSize: Theme.small
                 }
                 Label {
                     visible: !fields.draft.skipped && !fields.choices

@@ -8,10 +8,15 @@ trap 'rm -rf "$work"' EXIT
 # The parts under test, beside stand-ins for what needs the app itself (`stand-ins/`: its Theme's colours, its Markdown, its icons).
 parts="SteadyList SteadyRow SmoothScroll AppScrollBar Motion KeyedRows AskCard AppButton AppSelect PopSurface CheckMark RadioMark ChoiceWords VoiceParts PortCalls AppSwitch"
 cp "$here"/tst_*.qml "$here"/stand-ins/*.qml "$here"/../../qml/{scroll,keyed,asks}.mjs "$work/"
+# What the app's own code gives its parts (`cpp/`), under its module's name.
+native="$work/native/app/omp/desktop"
+mkdir -p "$native"
+cp "$here"/stand-ins/native/*.qml "$native/"
+printf 'module app.omp.desktop\nsingleton Pace 1.0 Pace.qml\n' > "$native/qmldir"
 printf 'singleton Theme 1.0 Theme.qml\nMarkdownText 1.0 MarkdownText.qml\nIcon 1.0 Icon.qml\n' > "$work/qmldir"
 for part in $parts; do
   cp "$here/../../qml/$part.qml" "$work/"
   if [ "$part" = Motion ]; then printf 'singleton '; fi >> "$work/qmldir"
   echo "$part 1.0 $part.qml" >> "$work/qmldir"
 done
-QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} "$runner" -input "$work"
+QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} "$runner" -import "$work/native" -input "$work"

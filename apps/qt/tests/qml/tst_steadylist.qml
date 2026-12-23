@@ -15,6 +15,7 @@ Item {
             id: steady
             anchors.fill: parent
             model: rows
+            onFillingChanged: if (!filling) window.shownWith = window.built
             header: Item { implicitHeight: 20 }
             footer: Item { implicitHeight: 12 }
             delegate: SteadyRow {
@@ -32,6 +33,8 @@ Item {
     }
     Loader { id: timeline; anchors.fill: parent }
     property int built: 0
+    /** How many rows were built when what the view shows was in. */
+    property int shownWith: 0
 
     TestCase {
         name: "SteadyList"
@@ -45,19 +48,28 @@ Item {
             timeline.sourceComponent = listOf
             return timeline.item
         }
+        function topNow(list, name) {
+            const row = findChild(list, name)
+            return row === null ? null : Math.round(row.mapToItem(list, 0, 0).y)
+        }
         /** Where a row's top is in the view, once laid out. */
         function topOf(list, name) {
             waitForRendering(list)
-            const row = findChild(list, name)
-            return row === null ? null : Math.round(row.mapToItem(list, 0, 0).y)
+            return topNow(list, name)
+        }
+        /** A row that is still being built comes in at `y`. */
+        function comesIn(list, name, y) {
+            for (let tries = 0; tries < 200 && topNow(list, name) !== y; tries++) wait(10)
+            compare(topNow(list, name), y)
         }
         function whole(list) { tryVerify(() => list.first === 0 && list.last === list.count && !list.building, 20000) }
 
         function test_opensAtItsEnd() {
             const list = fill(120)
             list.show(-1)
-            // What the view shows, and no more, before anything is drawn.
-            verify(window.built < 8, "built " + window.built)
+            tryVerify(() => !list.filling)
+            // What the view shows, before any other.
+            verify(window.shownWith < 8, "built " + window.shownWith)
             const last = findChild(list, "row119")
             compare(topOf(list, "row119"), 600 - 12 - last.height)
             whole(list)
@@ -69,7 +81,7 @@ Item {
         function test_opensOnARow() {
             const list = fill(120)
             list.show(70)
-            compare(topOf(list, "row70"), 0)
+            comesIn(list, "row70", 0)
             whole(list)
             compare(topOf(list, "row70"), 0)
             verify(!list.atEnd)
@@ -104,7 +116,7 @@ Item {
             list.show(-1)
             whole(list)
             rows.append({ name: "next", tall: 250 })
-            compare(topOf(list, "next"), 600 - 12 - 250)
+            comesIn(list, "next", 600 - 12 - 250)
             rows.setProperty(20, "tall", 400)
             compare(topOf(list, "next"), 600 - 12 - 400)
             list.go(list.contentY - 700)
@@ -113,14 +125,14 @@ Item {
             waitForRendering(list)
             compare(list.contentY, at)
             list.toEnd()
-            compare(topOf(list, "after"), 600 - 12 - 100)
+            comesIn(list, "after", 600 - 12 - 100)
         }
 
         function test_fewRowsStartAtTheTop() {
             const list = fill(0)
             rows.append({ name: "only", tall: 50 })
             list.show(-1)
-            compare(topOf(list, "only"), 20)
+            comesIn(list, "only", 20)
         }
 
         function test_anotherThreadInItsPlace() {
@@ -130,7 +142,7 @@ Item {
             rows.clear()
             for (let at = 0; at < 60; at++) rows.append({ name: "other" + at, tall: 80 })
             list.show(-1)
-            compare(topOf(list, "other59"), 600 - 12 - 80)
+            comesIn(list, "other59", 600 - 12 - 80)
             whole(list)
             compare(topOf(list, "other59"), 600 - 12 - 80)
         }

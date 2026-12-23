@@ -3,6 +3,8 @@
 //! name the person gave it (the web desktop window's server list, one click from each other). The calls block on D-Bus:
 //! make them off the async runtime (`spawn_blocking`) or before it starts.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 const SERVICE: &str = "omp-desktop";
@@ -24,9 +26,22 @@ fn entry() -> Result<keyring::Entry, KeyringError> {
     keyring::Entry::new(SERVICE, ACCOUNT).map_err(|error| KeyringError(error.to_string()))
 }
 
+/// Asks the keyring's service, again for two seconds when it does not answer: one that ends or starts just then (a login,
+/// an update of the system) is back at the next call. Asked once, the window stood on "Pair with your server".
+fn asked<T>(call: impl Fn() -> keyring::Result<T>) -> keyring::Result<T> {
+    for _ in 0..8 {
+        match call() {
+            Err(keyring::Error::PlatformFailure(_)) => std::thread::sleep(Duration::from_millis(250)),
+            answer => return answer,
+        }
+    }
+    call()
+}
+
 /// The paired server, or None when there is none (or what is kept is not one).
 pub fn load() -> Result<Option<SavedServer>, KeyringError> {
-    match entry()?.get_password() {
+    let entry = entry()?;
+    match asked(|| entry.get_password()) {
         Ok(text) => Ok(serde_json::from_str(&text).ok()),
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(error) => Err(KeyringError(error.to_string())),
@@ -37,7 +52,8 @@ pub fn save(server: &SavedServer) -> Result<(), KeyringError> {
     // The known ones first, while they still hold the server shown until now (an older keyring has only that one).
     let mut servers = known()?;
     let text = serde_json::to_string(server).expect("a saved server serializes");
-    entry()?.set_password(&text).map_err(|error| KeyringError(error.to_string()))?;
+    let entry = entry()?;
+    asked(|| entry.set_password(&text)).map_err(|error| KeyringError(error.to_string()))?;
     remembered(&mut servers, server);
     keep_known(&servers)
 }
@@ -57,12 +73,14 @@ fn known_entry() -> Result<keyring::Entry, KeyringError> {
 
 fn keep_known(servers: &[KnownServer]) -> Result<(), KeyringError> {
     let text = serde_json::to_string(servers).expect("servers serialize");
-    known_entry()?.set_password(&text).map_err(|error| KeyringError(error.to_string()))
+    let entry = known_entry()?;
+    asked(|| entry.set_password(&text)).map_err(|error| KeyringError(error.to_string()))
 }
 
 /// Every server this computer paired with, the one it shows included (an older keyring has only that one).
 pub fn known() -> Result<Vec<KnownServer>, KeyringError> {
-    let mut servers: Vec<KnownServer> = match known_entry()?.get_password() {
+    let entry = known_entry()?;
+    let mut servers: Vec<KnownServer> = match asked(|| entry.get_password()) {
         Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
         Err(keyring::Error::NoEntry) => Vec::new(),
         Err(error) => return Err(KeyringError(error.to_string())),
@@ -100,7 +118,8 @@ pub fn forget_known(origin: &str) -> Result<(), KeyringError> {
 
 /// Forgets the server and its key (the pairing ended, or another server is chosen).
 pub fn forget() -> Result<(), KeyringError> {
-    match entry()?.delete_credential() {
+    let entry = entry()?;
+    match asked(|| entry.delete_credential()) {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(error) => Err(KeyringError(error.to_string())),
     }
@@ -118,5 +137,26 @@ mod tests {
         assert_eq!(servers[0], KnownServer { origin: "https://a".into(), key: "new".into(), name: Some("Desk".into()) });
         assert_eq!(servers[1].origin, "https://b");
         assert_eq!(servers.len(), 2);
+    }
+
+    #[test]
+    fn a_keyring_that_does_not_answer_is_asked_again_and_one_that_holds_nothing_is_not() {
+        let tries = std::cell::Cell::new(0);
+        let counted = || {
+            tries.set(tries.get() + 1);
+            tries.get()
+        };
+        let answer = asked(|| match counted() {
+            1 | 2 => Err(keyring::Error::PlatformFailure("disconnected".into())),
+            _ => Ok("kept"),
+        });
+        assert_eq!((answer.unwrap(), tries.get()), ("kept", 3));
+        tries.set(0);
+        let nothing = asked(|| -> keyring::Result<()> {
+            counted();
+            Err(keyring::Error::NoEntry)
+        });
+        assert!(matches!(nothing, Err(keyring::Error::NoEntry)));
+        assert_eq!(tries.get(), 1);
     }
 }

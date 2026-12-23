@@ -64,7 +64,7 @@ test.if(HAS_OWN && MINUTES > 0)(
     let latest = 0;
     let complained = app.complaints().length;
     await app.stood();
-    while (Date.now() < until_ && wrong.length < 200) {
+    while (Date.now() < until_ && wrong.length < 2_000) {
       const doing = next();
       turns += 1;
       const from = Date.now();

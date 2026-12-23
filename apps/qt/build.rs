@@ -342,7 +342,7 @@ fn main() {
         // three.js for widgets that ask for it (`libs="three"`, `tools/widget-qt.ts`): loaded by the widget's page.
         "qml/widgetlibs/three.js",
     ])
-    .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs", "src/robot.rs", "src/formulas.rs"])
+    .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs", "src/robot.rs", "src/formulas.rs", "src/pace.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
     .qt_module("Gui")
     // The probes find the item a click landed on (`cpp/applog.cpp`).
@@ -363,6 +363,8 @@ fn main() {
     .cpp_file("cpp/robot.cpp")
     // The formulas in a reply's words, drawn before the words are shown (`src/formulas.rs`).
     .cpp_file("cpp/formulas.cpp")
+    // What the person waits for, built in parts (`src/pace.rs`).
+    .cpp_file("cpp/pace.cpp")
     .build();
     // Qt Quick again after the generated code: the link is `--as-needed` and names Qt Quick before the archive whose
     // probes (`cpp/applog.cpp`) use it, so the linker dropped it as unused and the probes' calls had nothing to link to.

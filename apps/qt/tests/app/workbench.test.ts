@@ -35,14 +35,12 @@ async function tool(app: Desktop, name: string, args: object): Promise<string> {
     (await app.all({ text: /tool said:/, in: await app.transcript() })).map(
       (one) => one.text ?? "",
     );
-  const before = (await said()).length;
+  // By its words, not by how many there are: a long call sends the earlier answers out of the view.
+  const before = new Set(await said());
   await app.say(`call_tool ${name} ${JSON.stringify(args)}`);
   return until(
     `${name}'s answer`,
-    async () => {
-      const now = await said();
-      return now.length > before ? now.at(-1) : undefined;
-    },
+    async () => (await said()).find((words) => !before.has(words)),
     40_000,
   );
 }
@@ -84,6 +82,53 @@ check(
     await app.gone({ text: /Waiting on you ·/ }, 20_000);
     await until("the answer in the chat", () => saidOnServer(server, "Keep it small") > 0, 40_000);
     await app.gone({ name: /^Workbench, 1 waiting/ });
+  },
+  120_000,
+);
+
+check(
+  "a question stands under the text posted after it, its explanation above it; its thread opens at the words not read yet, and what you write shows",
+  async ({ app }) => {
+    const lines = (count: number, of: string): string =>
+      Array.from({ length: count }, (_, at) => `Line ${at + 1} of ${of}.`).join("\n\n");
+    const opened = await tool(app, "thread_open", {
+      title: "New config",
+      kind: "task",
+      text: "First words.",
+    });
+    const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+    // Its card is taller than the view.
+    await tool(app, "thread_ask", {
+      id,
+      questions: [{ id: "opens", question: "Does it open now?", context: lines(30, "why") }],
+    });
+    await tool(app, "thread_update", { id, text: lines(30, "what to know") });
+
+    await list(app);
+    await app.press(row("New config"));
+    const seen = async (text: RegExp): Promise<Item[]> =>
+      app.all({ text, in: await app.one({ id: "thread-entries" }) });
+    const shows = (text: RegExp): Promise<Item | undefined> =>
+      until(String(text), async () => (await seen(text))[0], 3_000);
+    await shows(/First words/);
+    expect(await seen(/Does it open now/)).toEqual([]);
+    app.wheel(await app.one({ id: "thread-entries" }), 200);
+    const question = await shows(/Does it open now/);
+    expect((await seen(/Line 30 of why/))[0]?.y).toBeLessThan(question?.y ?? 0);
+
+    await app.press(REPLY);
+    app.type("Trying it now");
+    app.key("Return");
+    await shows(/Trying it now/);
+    await app.settle();
+    expect(await seen(/Trying it now/)).toHaveLength(1);
+    expect(await seen(/Waiting on you · 1 question/)).toHaveLength(1);
+
+    // All read by now: it opens at what it asks.
+    await app.press(BACK);
+    await app.press(row("New config"));
+    await shows(/Waiting on you · 1 question/);
+    expect(await seen(/Trying it now/)).toEqual([]);
   },
   120_000,
 );

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { type Desktop, type Item, keep } from "./desktop";
+import { type Desktop, type Item, keep, type Which } from "./desktop";
 import { boxOf, first } from "./features";
 import { NAME_AT } from "./front";
 import { chatFiles, chatRow, close, type OverLine, overLine, saidOnServer } from "./line";
@@ -178,6 +178,39 @@ for (const { also, into, meanwhile } of ORDERS)
     },
   );
 
+/** Somewhere else to type while a new chat is on its way, and the way out of it. */
+const ELSEWHERE: { where: string; field: Which; into?: (app: Desktop) => Promise<void> }[] = [
+  {
+    where: "a dialog",
+    field: { name: "Folder path", kind: /Field/ },
+    into: async (app) => {
+      await app.press({ id: "folder" });
+      await app.press({ says: /^Open a folder/, top: true });
+    },
+  },
+  { where: "the chats' search", field: { id: "search-chats" } },
+];
+for (const { where, field, into } of ELSEWHERE)
+  check(`what is typed in ${where} stays there when a new chat opens`, async ({ app, line }) => {
+    await app.newChat();
+    line.become({ delayMs: 500, bytesPerSecond: 1e9 });
+    await app.say("a chat slow to open");
+    await into?.(app);
+    await app.press(field);
+    let typed = "";
+    const answered = async (): Promise<boolean> =>
+      (await app.all({ text: "pong", in: await app.transcript() })).length > 0;
+    for (let at = 0; !(await answered()); at++) {
+      if (at > 150) throw new Error("the chat did not open");
+      app.type(`/part${at}`);
+      typed += `/part${at}`;
+      await Bun.sleep(100);
+    }
+    await until("the last words", async () => (await app.one(field)).text === typed, 3_000);
+    expect((await app.all(BOXES)).map((box) => box.text)).toEqual([""]);
+    app.key("ctrl+a", "BackSpace", "Escape");
+  });
+
 check("Enter once more in the empty box does not stop the reply asked for", async ({ app }) => {
   await app.newChat();
   await app.say("stream_steady");
@@ -275,7 +308,7 @@ check("a window that closed lets its link to the server go", async ({ app, serve
   await until("the first links", () => links(server) > 0);
   await Bun.sleep(2_000);
   const before = links(server);
-  for (const name of ["Seeded chat 28", "Seeded chat 27"]) {
+  for (const name of ["Seeded chat 30", "Seeded chat 29"]) {
     app.key("ctrl+shift+o");
     await app.one({ text: /^Start a new chat, or open one/ });
     await open(app, name, name);

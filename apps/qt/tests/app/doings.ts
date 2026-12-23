@@ -65,7 +65,10 @@ async function openWorkbench(app: Desktop): Promise<Item | undefined> {
       await app.settle(300);
     }
     if ((await app.all({ kind: "ThreadRow", in: panel })).length > 0) return true;
-    return (await app.all({ text: /^No (?:open )?threads/, in: panel })).length > 0;
+    return (
+      (await app.all({ text: /^(?:No (?:open )?threads|Open a chat to see)/, in: panel })).length >
+      0
+    );
   });
   return (await app.all({ kind: "ThreadRow", in: panel })).length > 0 ? panel : undefined;
 }
@@ -204,8 +207,10 @@ export const DOINGS: readonly Doing[] = [
       }
       await app.press(row);
       await until("the other chat", async () => (await app.one(BOX)).text !== words);
-      // By its place: many chats have the same name after some hours.
-      await app.press(here);
+      await app.settle(500);
+      // By its place, as many chats have the same name after some hours; a workspace more above the list moves them all.
+      const pressed = (await app.all({ kind: "ChatListRow" })).find((each) => each.selected);
+      await app.press({ ...here, y: here.y + (pressed === undefined ? 0 : pressed.y - row.y) });
       await until("the words again", async () => (await app.one(BOX)).text === words, 15_000);
       await app.press(BOX);
       app.key("ctrl+a", "BackSpace");

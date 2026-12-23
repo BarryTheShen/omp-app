@@ -27,8 +27,6 @@ Popup {
     property var listed: null
     // The page's lines: a tab's head, its sections and rows, or a search's results. Rebuilt only when what shows
     // changes, so a value written does not rebuild the rows (or move the page); the rows that stay keep their items.
-    property var all: []
-    /** Those of them that are in the list by now (`grow`). */
     property var lines: []
     function lineKey(line) {
         const what = line.def ? line.def.key : line.tab ? line.tab.id || line.tab.label : line.id || line.text || ""
@@ -86,7 +84,7 @@ Popup {
     /** `keep`: the same page with other rows (a setting shows or hides the ones that depend on it) stays where it is. */
     function layout(keep) {
         if (!filled) return
-        if (listed === null) { all = []; lines = []; return }
+        if (listed === null) { lines = []; return }
         const out = []
         if (needle !== "") {
             const found = shownDefs.filter((def) => S.matches(def, needle))
@@ -122,30 +120,14 @@ Popup {
                 for (const def of section.defs) out.push({ kind: "row", def: def })
             }
         }
-        all = out
-        // Another page comes in from its top down, for 40 ms in each turn of the event loop: its sections in one go held the
-        // window still for 0.2 s.
-        lines = keep === true || goTo !== "" ? out : out.slice(0, 1)
-        if (lines.length < all.length) growing.start()
-        if (keep !== true) page.positionViewAtBeginning()
+        if (keep !== true) page.clear()
+        lines = out
+        if (keep === true) return
         // Kept until the App page itself is laid out: the search clears first, then the page comes.
-        if (goTo !== "" && needle === "" && tabId === "app") {
-            const at = out.findIndex((each) => each.kind === goTo)
-            goTo = ""
-            if (at >= 0) Qt.callLater(() => page.positionViewAtIndex(at, ListView.Beginning))
-        }
+        const there = goTo !== "" && needle === "" && tabId === "app"
+        page.show(there ? Math.max(0, out.findIndex((each) => each.kind === goTo)) : 0)
+        if (there) goTo = ""
     }
-    function grow() {
-        const began = Date.now()
-        while (lines.length < all.length && Date.now() - began < 40) {
-            // Those under what the list builds past its view cost nothing yet.
-            const full = page.contentHeight > page.height + page.cacheBuffer
-            lines = full ? all : all.slice(0, lines.length + 1)
-            page.forceLayout()
-        }
-        if (lines.length < all.length) growing.start()
-    }
-    Timer { id: growing; interval: 1; onTriggered: sheet.grow() }
     function write(key, value) {
         said = ({})
         session.writeConfig(key, value)
@@ -246,7 +228,7 @@ Popup {
                     // Enter opens the first App section the search found, as the web's field does: from the field a
                     // keyboard reached a result only after tabbing through every section (live test, round 13).
                     onAccepted: {
-                        const first = sheet.all.find((line) => line.kind === "appLink")
+                        const first = sheet.lines.find((line) => line.kind === "appLink")
                         if (first !== undefined) sheet.openSection(first.id)
                     }
                     Keys.onEscapePressed: (event) => {
@@ -394,25 +376,20 @@ Popup {
                 }
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
 
-            // A list, so only the rows in view are made: a search over every tab can find hundreds.
-            ListView {
+            // The page's sections and rows, and a search's results (hundreds, at times): what the view shows is made first.
+            SteadyList {
                 id: page
-                SmoothScroll {}
+                objectName: "settings-page"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-                // The page's side margins: the list places its rows at its own left, so they come from here.
-                leftMargin: 20
-                rightMargin: 20
-                KeyedRows { id: rows; view: page; keyOf: sheet.lineKey; items: sheet.lines }
+                sides: 20
+                spacing: 0
+                KeyedRows { id: rows; keyOf: sheet.lineKey; items: sheet.lines }
                 model: rows.model
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: AppScrollBar {}
                 Accessible.role: Accessible.List
                 Accessible.name: sheet.needle !== "" ? "Search results" : "Settings"
                 header: Item {
-                    width: page.width - 40
-                    height: problemText.visible ? problemText.implicitHeight + 24 : 20
+                    implicitHeight: problemText.visible ? problemText.implicitHeight + 24 : 20
                     WaitProbe {
                         name: "settings: the page"
                         screen: "settings"
@@ -429,12 +406,12 @@ Popup {
                         wrapMode: Text.Wrap
                     }
                 }
-                footer: Item { width: page.width - 40; height: 32 }
-                delegate: Loader {
+                footer: Item { implicitHeight: 32 }
+                delegate: SteadyRow {
                             id: line
+                            list: page
                             required property string json
                             readonly property var modelData: JSON.parse(json)
-                            width: page.width - 40
                             sourceComponent: modelData.kind === "head" ? headLine : modelData.kind === "group" ? groupLine
                                            : modelData.kind === "found" ? foundLine : modelData.kind === "note" ? noteLine
                                            : modelData.kind === "appLink" ? appLinkLine

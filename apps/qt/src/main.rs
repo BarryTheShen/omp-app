@@ -8,6 +8,7 @@ mod access_hub;
 mod applog;
 mod clipboard;
 mod formulas;
+mod pace;
 mod palette;
 mod robot;
 mod runtime;
@@ -54,7 +55,8 @@ fn main() {
     applog::ffi::use_app_icon();
     robot::install();
     let mut engine = QQmlApplicationEngine::new();
-    if let Some(engine) = engine.as_mut() {
+    if let Some(mut engine) = engine.as_mut() {
+        pace::ffi::prepare_engine(engine.as_mut());
         engine.load(&QUrl::from("qrc:/qt/qml/app/omp/desktop/qml/main.qml"));
     }
     if let Some(app) = app.as_mut() {

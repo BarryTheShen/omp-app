@@ -285,12 +285,43 @@ export function asksIn(entries) {
   return asks;
 }
 
-/** Where the first ask of the timeline `entries` that still waits on the person is among the `shown` ones; -1 when none does. */
-export function waitingIn(shown, entries) {
-  const asks = asksIn(entries);
-  return shown.findIndex(
+/**
+ * A thread's entries as they are read: an ask stands where it was answered, under everything posted while it waited, and
+ * at the end for as long as it waits (the text it belongs to often came after it). Answers and their sending show in
+ * their ask's card, not as entries of their own.
+ */
+export function readingOrder(entries) {
+  const read = [];
+  // The asks still without their place, each with its questions not answered yet.
+  const waiting = new Map();
+  for (const entry of entries) {
+    if (entry.type === "question")
+      waiting.set(entry.id, { ask: entry, open: new Set(entry.questions.map((question) => question.id)) });
+    else if (entry.type === "sent") {
+      const answered = waiting.get(entry.ask);
+      for (const id of entry.questionIds) answered?.open.delete(id);
+      if (answered?.open.size !== 0) continue;
+      read.push(answered.ask);
+      waiting.delete(entry.ask);
+    } else if (entry.type !== "answer") read.push(entry);
+  }
+  return read.concat(Array.from(waiting.values()).map((one) => one.ask));
+}
+
+/** The entries that hold words to read, not one line about what changed. */
+const WORDS = ["created", "update", "message", "question"];
+
+/**
+ * Where a thread opens, of its entries in reading order: while it waits on the person, at the first words they have not
+ * read (`seenAt`: when they last looked), so they read before they answer, else at what it asks. Null: at its end.
+ */
+export function opensAt(shown, asks, seenAt) {
+  const waits = shown.find(
     (entry) => entry.type === "question" && entry.questions.some((question) => !asks.get(entry.id).sent.has(question.id)),
   );
+  if (waits === undefined) return null;
+  const unread = shown.find((entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.includes(entry.type));
+  return unread ?? waits;
 }
 
 /** A link as words: a page by its title, a commit by its short sha, a release by its version, a chat by its name. */

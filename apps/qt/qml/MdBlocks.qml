@@ -25,6 +25,8 @@ ColumnLayout {
             sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, proposal: proposalBlock, quote: quote, table: table,
                                 hr: rule, math: equation, figure: figure, chart: figure, card: figure,
                                 widget: figure })[modelData.kind] || paragraph
+            // Its cells are in by now, however it was built: the row it is in has its height from the start.
+            onLoaded: if (item.measure !== undefined) item.measure()
         }
     }
 
@@ -299,7 +301,9 @@ ColumnLayout {
              * table's last column off in a panel that had room for all of it once wrapped.)
              */
             property var widths: []
+            property bool whole: false
             function measure() {
+                whole = true
                 const columns = cells.columns
                 const cell = []
                 // (A cell on its way out, as the table's rows change, has no functions any more.)
@@ -322,9 +326,7 @@ ColumnLayout {
                 }
                 if (JSON.stringify(next) !== JSON.stringify(widths)) widths = next
             }
-            // At once as it is made, so the row it is in has its height from the start; later (a reply still coming) soon.
-            Component.onCompleted: measure()
-            onWidthChanged: measure()
+            onWidthChanged: if (whole) measure()
             FontMetrics { id: cellFont; font.family: list.owner.fontFamily; font.pixelSize: Math.round(list.owner.fontSize * Md.TABLE_PX / 14) }
             GridLayout {
                 id: cells
@@ -349,7 +351,8 @@ ColumnLayout {
                             // Words in bold are a little wider than they measure here.
                             return Math.min(wanted, Math.ceil(longest * (header || /<b>|<strong>/.test(cellText.html) ? 1.08 : 1)) + 17)
                         }
-                        onWantedChanged: Qt.callLater(tableView.measure)
+                        // In a reply still coming.
+                        onWantedChanged: if (tableView.whole) Qt.callLater(tableView.measure)
                         implicitWidth: tableView.widths[column] ?? Math.min(wanted, 360)
                         implicitHeight: cellText.implicitHeight + 6
                         color: header ? Theme.card : "transparent"

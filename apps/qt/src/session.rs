@@ -1653,7 +1653,7 @@ use omp_core::download;
 use omp_core::files;
 use omp_core::save::{self, Saved};
 use omp_core::upload;
-use omp_core::follow::{self, Followed, Leaf};
+use omp_core::follow::{self, Followed, Leaf, OlderAsked};
 use omp_core::outbox::{self, Outbox, Outgoing};
 use omp_core::owed::Look;
 use omp_core::times::SendLost;
@@ -1757,6 +1757,8 @@ struct OpenChat {
     open: Arc<AtomicBool>,
     /// The time of its newest message here (ms, the server's clock); 0 before any.
     newest: Arc<AtomicU64>,
+    /// The older messages its view asks for while it opens.
+    older: Arc<OlderAsked>,
 }
 
 impl OpenChat {
@@ -2606,7 +2608,7 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
         let known = if thread_id.is_empty() {
             None
         } else {
-            match follow::open(&connection, &thread_id, file.as_deref(), &mut held, |_| {}).await {
+            match follow::open(&connection, &thread_id, file.as_deref(), &mut held, |_| {}, &OlderAsked::default()).await {
                 // A new chat nothing was said in is gone with the window that opened it.
                 Err(CallError::App(error)) if error.code == "not_found" && messages[0].starts => None,
                 other => Some(other),
@@ -2759,7 +2761,7 @@ async fn send_once(
             }
             // The window shows another chat by now and let this one go: it opens beside that, and `once` sends again.
             Err(CallError::App(error)) if error.code == "not_found" && !shows() => {
-                let opened = follow::open(&connection, thread_id, file, &mut ChatState::new(now), |_| {}).await;
+                let opened = follow::open(&connection, thread_id, file, &mut ChatState::new(now), |_| {}, &OlderAsked::default()).await;
                 if matches!(&opened, Err(CallError::Ended(_))) {
                     return Err(CallError::App(error));
                 }
@@ -4107,6 +4109,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
     let task_open = Arc::clone(&open);
     let newest = Arc::new(AtomicU64::new(0));
     let task_newest = Arc::clone(&newest);
+    let older = Arc::new(OlderAsked::default());
+    let task_older = Arc::clone(&older);
     let task_shared = Arc::clone(&shared);
     let task_qt = qt.clone();
     let task_chats = Arc::clone(&chats);
@@ -4136,6 +4140,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
     let (thread_id, session_file) = existing.clone().unwrap_or_default();
     let handle = runtime().spawn(async move {
         let (qt, shared, chats, working, link, open) = (task_qt, task_shared, task_chats, task_working, task_link, task_open);
+        let older = task_older;
         // A message sent from here on is told from what the chat holds now.
         let holds = |state: &ChatState| task_newest.store(state.newest_time().unwrap_or(0.0) as u64, Ordering::SeqCst);
         let name = task_name;
@@ -4216,23 +4221,33 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                 }
             }
         }
-        // The file's window shows as soon as it is read, while the open may still wait on the chat's omp.
+        // The file's window shows as soon as it is read, while the open may still wait on the chat's omp; and the older ones
+        // its view asks for meanwhile.
+        let window_shown = AtomicBool::new(false);
         let shown = |state: &ChatState| {
             holds(state);
             if let Some((id, _)) = &existing {
                 settle_sending(&shared, id, state);
             }
-            if !stands {
+            let first = !window_shown.swap(true, Ordering::SeqCst);
+            // Over its next link the chat stands as it is until it is open again.
+            if !stands || !first {
                 let mut keys = HashMap::new();
                 apply_chat(
                     &qt,
                     &chats,
                     mine,
-                    vec![ChatChange::Rows(rows_json(state, &mut keys, shared.grouping())), ChatChange::HasOlder(state.has_older())],
+                    vec![
+                        ChatChange::LoadingOlder(false),
+                        ChatChange::Rows(rows_json(state, &mut keys, shared.grouping())),
+                        ChatChange::HasOlder(state.has_older()),
+                    ],
                 );
             }
-            mark("file_window_ms");
-            recorder::noted("newest messages landed");
+            if first {
+                mark("file_window_ms");
+            }
+            recorder::noted(if first { "newest messages landed" } else { "older messages landed" });
         };
         // A new chat asked for before the server named its folder (the app has just started) waits for that name: it was
         // opened in no folder, which the server refuses, and the first message came back with that refusal's words.
@@ -4270,12 +4285,12 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             let (opened, early_rest) = match &existing {
                 Some((id, file)) if early => {
                     let (opened, rest) = tokio::join!(
-                        follow::open(&connection, id, file.as_deref(), &mut state, &shown),
+                        follow::open(&connection, id, file.as_deref(), &mut state, &shown, &older),
                         read_rest(&connection, id, file.as_deref()),
                     );
                     (opened, Some((id.clone(), rest)))
                 }
-                Some((id, file)) => (follow::open(&connection, id, file.as_deref(), &mut state, &shown).await, None),
+                Some((id, file)) => (follow::open(&connection, id, file.as_deref(), &mut state, &shown, &older).await, None),
                 None => (follow::open_new(&connection, &folder).await, None),
             };
             if matches!(&opened, Err(CallError::Ended(_))) {
@@ -4292,6 +4307,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     ChatChange::State("failed"),
                     ChatChange::Problem(open_failure_text(&error)),
                     ChatChange::Action(open_failure_action(&error).as_str()),
+                    ChatChange::LoadingOlder(false),
                 ];
                 if !stands {
                     changes.insert(0, ChatChange::Rows(rows_json(&state, &mut HashMap::new(), shared.grouping())));
@@ -4309,6 +4325,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     take_off(&qt, &shared, message.id, Some(error.to_string()));
                 }
                 keep_unsent();
+                // Its messages can still be read, the older ones too.
+                if let Some((_, Some(file))) = &existing {
+                    older.serve(&connection, file, &mut state, &shown).await;
+                }
                 return;
             }
         };
@@ -4438,6 +4458,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         let busy = state.snapshot().working;
         holds(&state);
         working.store(busy, Ordering::SeqCst);
+        let older_left = older.take();
         apply_chat(
             &qt,
             &chats,
@@ -4445,6 +4466,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             vec![
                 ChatChange::Id(thread_id.clone()),
                 ChatChange::State("open"),
+                ChatChange::LoadingOlder(older_left),
                 ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
                 ChatChange::Working(busy),
                 ChatChange::HasOlder(state.has_older()),
@@ -4513,7 +4535,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // before, so scrolling up shows it without waiting on the link (the owner, Dec 21: older messages "should be in
         // milliseconds"). A window shown meanwhile from elsewhere has another oldest entry, and the read goes unused.
         let mut ahead: Option<(String, Vec<Value>, bool)> = None;
-        let (mut older_wanted, mut older_out, mut read_ahead) = (false, false, false);
+        // Asked for while the chat opened and not read then: now.
+        let (mut older_wanted, mut older_out, mut read_ahead) = (older_left, false, false);
         let mut tick = tokio::time::interval(PUBLISH_EVERY);
         // How far this chat is, said every few seconds, and what is done when the server finds it behind: a chat that had
         // stopped updating showed nothing wrong (the owner, Dec 22; the web's `ShownSaid`).
@@ -5070,6 +5093,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
     });
     *shared.chat.lock().unwrap() = Some(OpenChat {
         thread_id, name, session_file, folder: open_folder, working, task: handle.abort_handle(), commands, link, open, newest,
+        older,
     });
 }
 
@@ -5921,8 +5945,19 @@ impl qobject::Session {
             let _ = log.older.send(());
             return;
         }
-        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
-            let _ = chat.commands.send(Command::Older);
+        let opening = match self.rust().shared.chat.lock().unwrap().as_ref() {
+            Some(chat) if !chat.open.load(Ordering::SeqCst) => {
+                chat.older.ask();
+                true
+            }
+            Some(chat) => {
+                let _ = chat.commands.send(Command::Older);
+                false
+            }
+            None => false,
+        };
+        if opening {
+            self.set_loading_older(true);
         }
     }
 

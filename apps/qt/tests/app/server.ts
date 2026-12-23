@@ -113,6 +113,8 @@ export class Server {
       OMP_APP_CHAT_HOST_BIN: join(pkg, "usr/lib/omp-app/chat-host"),
       OMP_APP_UI_ROOT: join(pkg, "usr/share/omp-app/ui"),
       ...(FRONT === undefined ? {} : { OMP_APP_REMOTE_ORIGIN: this.origin }),
+      // It finds no newer version of itself: the card about one lay over what a test looks at.
+      HTTPS_PROXY: "http://127.0.0.1:9",
     };
   }
 

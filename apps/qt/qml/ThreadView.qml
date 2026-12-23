@@ -9,8 +9,9 @@ import "wbkeys.mjs" as WbKeys
 // row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags;
 // its steps folded to one line; its links; the thread it is part of. Then the timeline: what stops the chat when it is
 // this chat's, its sub-threads, each entry (words under their author, yours on a card; events as one muted line) and
-// its asks to answer. The reply box at the foot. Opened, it shows what waits on you, else its newest entry; a new entry
-// while you read at the end keeps the end in view. Shown, the thread counts as read on every device.
+// its asks to answer, one that waits at the end. The reply box at the foot. Opened, a thread that waits on you shows the
+// first words you have not read, else what it asks; any other its newest entry. A new entry while you read at the end keeps
+// the end in view. Shown, the thread counts as read on every device.
 FocusScope {
     id: view
     required property var bench
@@ -23,7 +24,7 @@ FocusScope {
         return shown !== null && shown.summary.id === threadId ? shown : null
     }
     readonly property var summary: read ? read.summary : null
-    readonly property var entries: read ? read.entries.filter((entry) => entry.type !== "answer" && entry.type !== "sent") : []
+    readonly property var entries: read ? T.readingOrder(read.entries) : []
     readonly property var asks: read ? T.asksIn(read.entries) : new Map()
     readonly property var all: bench.all
     readonly property bool busy: bench.threadBusy || sending
@@ -56,6 +57,7 @@ FocusScope {
         timeline.clear()
         stepsOpen = false
         renaming = false
+        wrote = false
     }
 
     function focusReply() { reply.focusText() }
@@ -119,8 +121,7 @@ FocusScope {
                 rows.push({ json: json })
             }
             entryRows.append(rows)
-            // What waits on you (its first unanswered ask) is at the top, else the newest entry at the end.
-            timeline.show(T.waitingIn(list, view.read.entries))
+            timeline.show(list.indexOf(T.opensAt(list, T.asksIn(view.read.entries), view.summary.seenAt ?? 0)))
             return
         }
         for (let at = 0; at < list.length; at++) {
@@ -153,13 +154,22 @@ FocusScope {
             ids.length = list.length
             jsons.length = list.length
         }
+        if (!view.wrote) return
+        view.wrote = false
+        // An ask that still waits stands under what you wrote, and may fill the view.
+        let mine = list.length - 1
+        while (mine >= 0 && list[mine].by.kind !== "person") mine -= 1
+        if (mine < list.length - 1) timeline.show(mine)
     }
-    // What you wrote goes: the box keeps what was typed meanwhile, and the end comes into view.
+    /** You just wrote: your words come into view as the thread gets them. */
+    property bool wrote: false
+    // What you wrote goes: the box keeps what was typed meanwhile, and what you wrote comes into view.
     Connections {
         target: view.bench
         function onReplied(id, sent) {
             if (id !== view.threadId) return
             reply.clearSent(sent)
+            view.wrote = true
             timeline.toEnd()
         }
     }

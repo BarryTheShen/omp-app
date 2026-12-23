@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import QtQuick.Dialogs
 import "attach.mjs" as Attach
 import "dashboard.mjs" as D
@@ -478,15 +479,43 @@ Rectangle {
         clipboard.text = ""
     }
 
+    /** What a row shows, in the middle of its room. */
+    component RowBody: Loader {
+        property string json: "{}"
+        readonly property var row: JSON.parse(json)
+        x: parent ? (parent.width - width) / 2 : 0
+        y: 10
+        width: Math.min(view.column, transcript.width - 32)
+        sourceComponent: {
+            switch (row.kind) {
+            case "user": return userRow
+            case "assistant": return assistantRow
+            case "group": return groupRow
+            case "tools": return toolsRow
+            case "working": return workingRow
+            case "shell": return shellRow
+            case "failure": return failureRow
+            case "notice": return noticeRow
+            case "custom": return customRow
+            case "divider": return dividerRow
+            case "marker": return dividerRow
+            default: return lineRow
+            }
+        }
+    }
+
     ListModel { id: rowsModel }
     // What `rowsModel` holds, row by row: each key and JSON, read here rather than with the model's `get`, which builds
     // an object on each call (three a row on each change, and one a row for the bar's tops after it).
     property var heldKeys: []
     property var heldJsons: []
-    // The rows that wait to go in above those, of a chat just opened or older ones just read: some in each turn of the
-    // event loop, from the last one up (`fillUp`). The list builds each one that goes in near the view at once: all of
-    // them together held a wide window still for 0.3 s.
+    // The rows that wait to go in above those, and under them: of a chat just opened, older ones just read, or long new
+    // ones. Some go in in each turn of the event loop, the nearest first (`fillUp`), each with its body made before
+    // (`ready`): the list would make it in one go, which held a wide window still for 0.3 s.
     property var above: []
+    property var below: []
+    /** The place a chat just opened is read at (`places`), until its rows fill the view there. */
+    property var placing: null
     /** The view of a chat just opened is not full yet. */
     property bool filling: false
     /** The band over the first message has its room: set by what puts rows in, as a binding on the list's own count ran in
@@ -517,34 +546,41 @@ Rectangle {
         view.barTopsStale = true
         const keys = view.heldKeys
         const jsons = view.heldJsons
-        // What stands above the first row that is in goes in by itself (`fillUp`).
+        // What stands above the first row that is in goes in by itself (`fillUp`), and so does what stands under the last one
+        // while a place in the chat fills, or when it is long.
         const first = keys.length > 0 ? rows.findIndex((row) => row[0] === keys[0]) : -1
         view.above = first > 0 ? rows.slice(0, first) : []
-        if (first > 0) {
-            rows = rows.slice(first)
-            fillSoon.start()
-        }
+        if (first > 0) rows = rows.slice(first)
+        const last = keys.length > 0 ? rows.findIndex((row) => row[0] === keys[keys.length - 1]) : -1
+        const after = last >= 0 ? rows.slice(last + 1) : []
+        const many = after.length > 6 || after.reduce((sum, row) => sum + row[1].length, 0) > 4000
+        view.below = view.below.length > 0 || many ? after : []
+        if (view.below.length > 0) rows = rows.slice(0, last + 1)
+        if (view.above.length + view.below.length > 0) fillSoon.start()
         const held = new Set(keys)
         // A chat just opened (or another in its place).
         const fresh = rows.length > 0 && !rows.some((row) => held.has(row[0]))
         const firstBefore = keys.length > 0 ? keys[0] : null
         const anchor = transcript.follow || fresh ? null : onScreen()
         if (fresh) {
-            // Opened at its end, it begins with the last row. One that has room in the view goes in whole, and one come
-            // back to a place in it, which needs the rows around that.
-            const last = placeWanted !== null || fits(rows) ? 0 : rows.length - 1
-            view.above = rows.slice(0, last)
-            view.filling = last > 0
-            rows = rows.slice(last)
+            // It begins with the row that was read when it was left, else with its last one; one that has room in the
+            // view with its first. (A row it no longer holds: it opens at its end.)
+            const wanted = placeWanted ?? placing
+            const read = wanted === null ? -1 : rows.findIndex((row) => row[0] === wanted.key)
+            view.placing = read >= 0 ? wanted : null
+            placeWanted = null
+            if (read >= 0) transcript.follow = false
+            const from = fits(rows) ? 0 : read >= 0 ? read : rows.length
+            view.above = rows.slice(0, from)
+            view.below = rows.slice(from)
+            view.filling = true
             rowsModel.clear()
-            rowsModel.append(rows.map((row) => ({ key: row[0], json: row[1] })))
             keys.length = 0
             jsons.length = 0
-            for (const row of rows) {
-                keys.push(row[0])
-                jsons.push(row[1])
-            }
-            fillUp()
+            rows = []
+            // Not while this view is being made itself.
+            if (standing) fillUp()
+            else fillSoon.start()
         }
         for (let at = 0; !fresh && at < rows.length; at++) {
             const key = rows[at][0]
@@ -581,16 +617,6 @@ Rectangle {
         // (at the very top the list itself would show the new rows and push it down).
         if (anchor !== null && firstBefore !== null && keys.length > 0 && keys[0] !== firstBefore)
             putBack(anchor)
-        // A chat come back to: where it was read, once its rows are here; a row no longer held opens it at its end.
-        if (placeWanted !== null && keys.length > 0) {
-            const wanted = placeWanted
-            placeWanted = null
-            if (keys.indexOf(wanted.key) >= 0) {
-                transcript.follow = false
-                putBack(wanted, false)
-                transcript.readAt = wanted
-            }
-        }
         // A slow pass shows in the app's log (sent to the server with the other probe lines).
         const took = Date.now() - started
         if (took > 100) console.info("probe chat-sync " + JSON.stringify({ ms: took, rows: rows.length, fresh: fresh }))
@@ -599,34 +625,81 @@ Rectangle {
     function fits(rows) {
         return rows.reduce((tall, row) => tall + (heights[row[0]] ?? 60), 0) < transcript.height
     }
-    /** The next rows above those that are in, for 40 ms; all that are left once they are too far from the view for the
-     *  list to build them at once. */
+    /** How far the rows that are in go on under the view; less than nothing while they do not fill it. */
+    function under() { return transcript.originY + transcript.contentHeight - transcript.contentY - transcript.height }
+    // A row's body made ahead of it (`body`), the row it is for, and whether it is `whole`. Plain values: a row looks for its
+    // body in a binding, which must not run again as the body goes on.
+    readonly property var hand: ({ body: null, key: "", json: "", whole: false })
+    Component { id: bodyMaker; RowBody { asynchronous: true } }
+    Item { id: bench; visible: false; width: transcript.width }
+    /** Whether the body of `row` is whole; it is made for what is left of this turn's 40 ms. */
+    function ready(row, began) {
+        if (hand.body === null || hand.key !== row[0] || hand.json !== row[1]) {
+            if (hand.body !== null) hand.body.destroy()
+            hand.key = row[0]
+            hand.json = row[1]
+            hand.whole = false
+            hand.body = bodyMaker.createObject(bench, { json: row[1] })
+        }
+        if (hand.body.status === Loader.Loading) Pace.build(view, Math.max(1, 40 - (Date.now() - began)))
+        hand.whole = hand.body.status !== Loader.Loading
+        if (hand.whole) Pace.settle(hand.body)
+        return hand.whole
+    }
+    function takeMade(key) {
+        if (hand.body === null || !hand.whole || hand.key !== key) return null
+        const body = hand.body
+        hand.body = null
+        return body
+    }
+    /** The next rows around those that are in, for 40 ms: first what the view shows, then those above it, then those under
+     *  it; all that are left on a side once they are too far from the view for the list to build them at once. */
     function fillUp() {
         const began = Date.now()
         // A reader up in the chat stays at the row they read.
-        const anchor = transcript.follow || above.length === 0 ? null : onScreen()
-        while (above.length > 0 && Date.now() - began < 40) {
-            const far = transcript.follow ? transcript.contentHeight - transcript.height : transcript.contentY - transcript.originY
-            const count = far > transcript.cacheBuffer ? above.length : 1
-            const rows = above.slice(above.length - count)
-            above = above.slice(0, above.length - count)
-            rowsModel.insert(0, rows.map((row) => ({ key: row[0], json: row[1] })))
-            heldKeys.unshift(...rows.map((row) => row[0]))
-            heldJsons.unshift(...rows.map((row) => row[1]))
+        const anchor = placing !== null ? placing
+            : transcript.follow || above.length + below.length === 0 ? null : onScreen()
+        if (placing !== null) putBack(placing)
+        const items = (rows) => rows.map((row) => ({ key: row[0], json: row[1] }))
+        while (above.length + below.length > 0 && Date.now() - began < 40) {
+            const left = under()
+            if (below.length > 0 && (left < 0 || above.length === 0 || transcript.follow)) {
+                const rows = below.slice(0, left > transcript.cacheBuffer ? below.length : 1)
+                if (rows.length === 1 && !ready(rows[0], began)) break
+                below = below.slice(rows.length)
+                rowsModel.append(items(rows))
+                heldKeys.push(...rows.map((row) => row[0]))
+                heldJsons.push(...rows.map((row) => row[1]))
+            } else {
+                const far = transcript.follow ? transcript.contentHeight - transcript.height : transcript.contentY - transcript.originY
+                const rows = above.slice(far > transcript.cacheBuffer ? 0 : above.length - 1)
+                if (rows.length === 1 && !ready(rows[0], began)) break
+                above = above.slice(0, above.length - rows.length)
+                rowsModel.insert(0, items(rows))
+                heldKeys.unshift(...rows.map((row) => row[0]))
+                heldJsons.unshift(...rows.map((row) => row[1]))
+            }
             transcript.forceLayout()
             if (anchor !== null) putBack(anchor)
         }
         barTopsStale = true
-        if (above.length === 0 || transcript.contentHeight >= transcript.height) filling = false
+        const full = rowsModel.count > 0 && (placing !== null ? under() >= 0 : transcript.contentHeight >= transcript.height)
+        if (above.length + below.length === 0 || full) filling = false
         banded = rowsModel.count > 0 && !filling
         foot()
-        if (above.length > 0) fillSoon.start()
+        if (anchor !== null) putBack(anchor)
+        if (placing !== null && !filling) {
+            transcript.readAt = placing
+            placing = null
+        }
+        if (above.length + below.length > 0) fillSoon.start()
         else aboveNow.start()
     }
-    // While a chat just opened is put in from its end up, what is in stands at the foot of the view.
+    // While a chat just opened at its end is put in from there up, what is in stands at the foot of the view.
     function foot() {
         transcript.forceLayout()
-        transcript.topMargin = filling ? Math.max(0, transcript.height - transcript.contentHeight - transcript.bottomMargin) : 0
+        transcript.topMargin = filling && transcript.follow && above.length > 0
+            ? Math.max(0, transcript.height - transcript.contentHeight - transcript.bottomMargin) : 0
     }
     Timer { id: fillSoon; interval: 1; onTriggered: view.fillUp() }
     // All that was read is in: the next older messages, if the view still nears the top.
@@ -755,16 +828,17 @@ Rectangle {
         function onChatIdChanged() {
             // The chat left keeps its reading place, and the one shown comes back to its own, as the web's keep theirs:
             // a chat switched away from and back to opened at its end (live test, round 7).
-            if (view.placeChat !== "") view.places[view.placeChat] = transcript.follow ? null : transcript.readAt
+            if (view.placeChat !== "") view.places[view.placeChat] = transcript.follow ? null : view.placing ?? transcript.readAt
             // The new chat in front got its id: what waits in its box for it to open still waits.
             const named = view.placeChat === "" && view.session.fresh
             view.placeChat = view.session.chatId
             view.placeWanted = view.places[view.placeChat] || null
+            view.placing = null
             transcript.readAt = null
             transcript.follow = true
             if (!named) view.waitingToSend = false
             view.boxProblem = ""
-            box.forceActiveFocus()
+            if (!view.keysTaken(named)) box.forceActiveFocus()
         }
         // An answer taken (its card went) or refused (the problem says why): the card can be answered again.
         function onAsksChanged() { view.answering = "" }
@@ -816,13 +890,16 @@ Rectangle {
             box.text = shown.text
             view.givingBack = false
             box.cursorPosition = shown.caret
-            box.forceActiveFocus()
+            if (!view.keysTaken(true)) box.forceActiveFocus()
         }
     }
     // The message box takes the keys when a chat opens, as the web app's does.
     Component.onCompleted: {
         drawRows()
+        standing = true
     }
+    /** This view is made. */
+    property bool standing: false
     // What the chat says is drawn as it comes, except while something in the app scrolls: then once that has settled, or
     // a second later. A chat just opened, and the older messages a scroll up asks for, never wait.
     property string drawnChat: ""
@@ -853,6 +930,16 @@ Rectangle {
         function onScrollingChanged() { if (!Motion.scrolling && view.heldSince !== 0) view.drawRows() }
     }
     function focusBox() { box.forceActiveFocus() }
+    // Whether the keys are in a menu or a dialog over the window or, with `texts`, in a text being written: what comes to
+    // this chat by itself leaves them there. A new chat gets its id a second after its first message, and many on a slow
+    // line: a path typed into "Open a folder" by then went into the chat's box, and its Enter sent it (Dec 23).
+    function keysTaken(texts) {
+        const at = view.Window.activeFocusItem
+        if (at === null) return false
+        if (texts && at.cursorPosition !== undefined) return true
+        for (let item = at; item !== null; item = item.parent) if (item === view.Overlay.overlay) return true
+        return false
+    }
 
     // The chat's own waits, by the web's names: its first messages, then (over what this computer kept) its newest.
     readonly property bool stillOpening: session.chatState === "opening" && session.chatId !== ""
@@ -1131,33 +1218,23 @@ Rectangle {
                 id: slot
                 required property string json
                 required property string key
-                readonly property var row: JSON.parse(json)
-                width: ListView.view.width
-                height: body.height + 20
+                /** Its body when that was made ahead, else null: it is made with the row. */
+                readonly property RowBody made: view.takeMade(key)
+                width: transcript.width
+                height: (made ?? own).height + 20
                 onHeightChanged: view.measured(key, height)
-                Component.onCompleted: view.measured(key, height)
-                Loader {
-                    id: body
-                    y: 10
-                    width: Math.min(view.column, slot.width - 32)
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    property var row: slot.row
-                    sourceComponent: {
-                        switch (slot.row.kind) {
-                        case "user": return userRow
-                        case "assistant": return assistantRow
-                        case "group": return groupRow
-                        case "tools": return toolsRow
-                        case "working": return workingRow
-                        case "shell": return shellRow
-                        case "failure": return failureRow
-                        case "notice": return noticeRow
-                        case "custom": return customRow
-                        case "divider": return dividerRow
-                        case "marker": return dividerRow
-                        default: return lineRow
-                        }
-                    }
+                Component.onCompleted: {
+                    if (made !== null) {
+                        made.parent = slot
+                        made.json = Qt.binding(() => slot.json)
+                    } else Pace.settle(own)
+                    view.measured(key, height)
+                }
+                Component.onDestruction: if (made !== null) made.destroy()
+                RowBody {
+                    id: own
+                    active: slot.made === null
+                    json: active ? slot.json : "{}"
                 }
             }
 
@@ -1169,7 +1246,7 @@ Rectangle {
                 width: Math.min(view.column, parent.width - 32)
                 // A chat with nothing in it yet (the web's `controller.isNew`), from the moment it is asked for: it went as
                 // soon as the chat had opened, and left an empty window.
-                visible: !view.readOnly && rowsModel.count === 0 && (view.session.chatState === "open" || (view.session.fresh && view.session.chatState !== "failed"))
+                visible: !view.readOnly && rowsModel.count === 0 && !view.filling && (view.session.chatState === "open" || (view.session.fresh && view.session.chatState !== "failed"))
                 spacing: 12
                 Image {
                     Layout.alignment: Qt.AlignHCenter
@@ -2078,11 +2155,23 @@ Rectangle {
             height: sentColumn.height + 16
             HoverHandler { id: messageHover }
             Timer { id: copiedFor; interval: 1500; onTriggered: r.copied = false }
+            // Edit comes and goes at Copy's left, so Copy never moves: with Edit at its right, the click meant for Copy
+            // landed on an Edit that had just come, and took the message back out of the chat (Dec 23).
             Row {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 spacing: 2
                 opacity: messageHover.hovered || copyButton.activeFocus || editButton.activeFocus ? 1 : 0
+                MessageButton {
+                    id: editButton
+                    visible: r.canEdit
+                    shape: "pencil"
+                    label: "Edit this message"
+                    onClicked: {
+                        view.editing = true
+                        view.session.edit(r.row.entryId)
+                    }
+                }
                 MessageButton {
                     id: copyButton
                     shape: r.copied ? "check" : "copy"
@@ -2092,16 +2181,6 @@ Rectangle {
                         else view.copyText(r.sent.text)
                         r.copied = true
                         copiedFor.restart()
-                    }
-                }
-                MessageButton {
-                    id: editButton
-                    visible: r.canEdit
-                    shape: "pencil"
-                    label: "Edit this message"
-                    onClicked: {
-                        view.editing = true
-                        view.session.edit(r.row.entryId)
                     }
                 }
             }

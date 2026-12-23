@@ -63,7 +63,7 @@ async fn a_turn_followed_live_and_read_back_from_the_file() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     let second = Connection::open(&origin, &key, me, WELCOME_WITHIN).await.unwrap();
     let mut again = ChatState::new(now);
-    let reopened = follow::open(&second, &followed.thread_id, None, &mut again, |_| {}).await.expect("opened again");
+    let reopened = follow::open(&second, &followed.thread_id, None, &mut again, |_| {}, &follow::OlderAsked::default()).await.expect("opened again");
     assert!(reopened.session_file.is_some(), "the chat has its file now");
     let from_file: Vec<Value> = transcript(&again.snapshot(), &mut HashMap::new(), true).iter().map(shape).collect();
     eprintln!("file rows: {}", serde_json::to_string(&from_file).unwrap());

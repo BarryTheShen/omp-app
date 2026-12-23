@@ -18,7 +18,24 @@ ColumnLayout {
     function change(patch) {
         session.changeLook(JSON.stringify(Object.assign({}, look, patch)))
     }
-    Component.onCompleted: Theme.everyFace = true
+    // Each style's card is in its own faces: one file at a time, as all of them held the window still for 0.2 s.
+    Timer {
+        interval: 1
+        repeat: true
+        running: Theme.moreFaces < Theme.facesOfStyles
+        onTriggered: Theme.moreFaces += 1
+    }
+    /** The theme card the pointer rests on: the app shows in it. Each change draws all of the app again, so the cards a
+     *  pointer passes, and those the page brings under it, do not count. */
+    property string pointed: ""
+    property point pointer: Qt.point(-1, -1)
+    function moved(at) {
+        const before = pointer
+        pointer = at
+        return !Motion.scrolling && (before.x !== at.x || before.y !== at.y)
+    }
+    onPointedChanged: rests.restart()
+    Timer { id: rests; interval: 150; onTriggered: Theme.previewId = lookSection.pointed }
     /** Why the server did not take the last change; the look it keeps shows again. */
     property string problem: ""
     Connections {
@@ -216,7 +233,8 @@ ColumnLayout {
                             Accessible.checked: chosen
                             HoverHandler {
                                 id: themeHover
-                                onHoveredChanged: Theme.previewId = hovered ? themeCard.modelData : (Theme.previewId === themeCard.modelData ? "" : Theme.previewId)
+                                onPointChanged: if (hovered && lookSection.moved(point.scenePosition)) lookSection.pointed = themeCard.modelData
+                                onHoveredChanged: if (!hovered && lookSection.pointed === themeCard.modelData) lookSection.pointed = ""
                             }
                             TapHandler { onTapped: session.changeLook(JSON.stringify(Look.pickedLook(lookSection.look, themeCard.modelData, modeBlock.modelData.mode))) }
                             Component.onDestruction: if (Theme.previewId === modelData) Theme.previewId = ""

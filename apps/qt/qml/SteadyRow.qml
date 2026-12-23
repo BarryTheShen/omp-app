@@ -1,4 +1,5 @@
 import QtQuick
+import app.omp.desktop
 
 // A row of a `SteadyList`: its `sourceComponent` is built when the list comes to it, and stays.
 Loader {
@@ -6,13 +7,14 @@ Loader {
     required property int index
     required property SteadyList list
 
-    width: list.width
+    width: list.width - 2 * list.sides
     active: index >= list.first && index < list.last
-    asynchronous: !list.atOnce
+    asynchronous: true
     visible: status === Loader.Ready
     onLoaded: {
         // For good, wherever the list goes from here.
         active = true
+        Pace.settle(row)
         list.rowBuilt()
     }
 }

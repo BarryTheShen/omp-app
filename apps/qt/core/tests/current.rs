@@ -8,7 +8,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use omp_core::client::Connection;
 use omp_core::current::{refresh_grown, refresh_listed, Chat};
-use omp_core::kept::{extend_chat, keep_chat, kept_chat, kept_end};
+use omp_core::kept::{extend_chat, keep_chat, kept_chat, kept_end, settle};
 use omp_core::protocol::ClientInfo;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
@@ -114,6 +114,7 @@ async fn the_lists_chats_that_changed_are_read_from_their_copies_on_and_the_othe
     calls.lock().unwrap().clear();
     refresh_listed(&connection, &dir, &chats, &|id| id == "shown").await.unwrap();
     assert_eq!(asked(&calls), []);
+    settle();
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -133,6 +134,7 @@ async fn chats_that_grew_are_read_together_and_one_the_answer_had_no_room_for_ag
     assert_eq!(again, [chat("full-two", None)]);
     // An answer that brings nothing at all was not full: that file cannot be read, and is not asked for forever.
     assert_eq!(refresh_grown(&connection, &dir, again, &nowhere).await, []);
+    settle();
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -146,5 +148,6 @@ fn what_came_after_a_copy_joins_it_only_while_it_still_ends_there() {
     extend_chat(&dir, "chat", "a", vec![json!({ "id": "x" })], None);
     assert_eq!(held(&dir, "chat"), ["a", "b"]);
     assert!(kept_chat(&dir, "chat").unwrap().1);
+    settle();
     std::fs::remove_dir_all(&dir).unwrap();
 }
