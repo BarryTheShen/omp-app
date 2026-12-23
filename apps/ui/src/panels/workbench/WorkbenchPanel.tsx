@@ -66,7 +66,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
-import { postOnce } from "../../chat/sendOnce";
 import { useOnScreen } from "../../dashboard/useSeen";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
@@ -83,7 +82,7 @@ import {
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
-import { useKeptPictures, useKeptText, useKeptValue } from "./kept";
+import { formBack, useKeptPictures, useKeptText, useKeptValue } from "./kept";
 import {
   type Draft,
   EMPTY_FORM,
@@ -328,7 +327,47 @@ export function WorkbenchPanel({
   if (shownFor !== here) {
     setShownFor(here);
     setShownView(viewOf(here));
+    setRowProblem(null);
   }
+  /** What the panel shows now, for a send that comes back. */
+  const now = useRef<{ readonly here: ThreadId | null; readonly view: View } | null>(null);
+  useEffect(() => {
+    now.current = { here, view };
+    return () => {
+      now.current = null;
+    };
+  }, [here, view]);
+  /**
+   * As the message box sends: the thread is in the list from the press on and goes on also after a reload (`outbox.ts`),
+   * and what the server refuses comes back into the form. The form waited for the answer, and left meanwhile it kept
+   * what had been sent, and its thread opened in the Workbench of the chat shown by then.
+   */
+  const openFromForm = (chat: ThreadId, form: NewThreadForm): void => {
+    const list: View = { kind: "list" };
+    setView(list);
+    setRowProblem(null);
+    const trace = traceWorkbench(client, "workbench-open");
+    const pressed = Date.now();
+    const { title, kind, text } = form;
+    const box = `new:${chat}` as const;
+    outboxOf(client)
+      .send({ kind: "thread", chat, title, formKind: kind, text, images: [], box })
+      .then(
+        (thread) => {
+          trace.done({ images: 0 });
+          if (now.current?.view === list && Date.now() - pressed < OPENS_WITHIN_MS)
+            opened(thread.id);
+        },
+        (failure: unknown) => {
+          trace.cancel();
+          void formBack(client, box, form);
+          if (now.current?.here === chat)
+            setRowProblem(
+              `The thread was not opened: ${failureText(failure)} What you wrote is in New thread.`,
+            );
+        },
+      );
+  };
   useEffect(() => {
     const shown = (chat: ThreadId, next: View): void => {
       if (chat === here) setShownView(next);
@@ -369,7 +408,7 @@ export function WorkbenchPanel({
       <NewThread
         client={client}
         here={here}
-        onOpened={opened}
+        onSend={(form) => openFromForm(here, form)}
         onCancel={() => setView({ kind: "list" })}
       />
     );
@@ -450,7 +489,8 @@ export function WorkbenchPanel({
           </ul>
         )}
       </div>
-      <WorkbenchMessage client={client} here={here} chat={chat} onOpened={opened} />
+      {/* Another chat's box is another box: a send under way opens and tells of itself in its own chat's Workbench only. */}
+      <WorkbenchMessage key={here} client={client} here={here} chat={chat} onOpened={opened} />
     </section>
   );
 }
@@ -1924,16 +1964,17 @@ export function AskCard({
 function NewThread({
   client,
   here,
-  onOpened,
+  onSend,
   onCancel,
 }: {
   readonly client: AppClient;
   /** The chat whose Workbench it is. */
   readonly here: ThreadId;
-  readonly onOpened: (id: WorkThreadId) => void;
+  /** Takes the form's words, which are kept there no longer. */
+  readonly onSend: (form: NewThreadForm) => void;
   readonly onCancel: () => void;
 }): ReactNode {
-  // The form is kept until the thread opens, as every Workbench box is.
+  // The form is kept until it is sent, as every Workbench box is.
   const [form, keepForm, forgetForm] = useKeptValue<NewThreadForm>(
     client,
     `new:${here}`,
@@ -1941,37 +1982,11 @@ function NewThread({
     keptForm,
   );
   const { title, kind, text } = form;
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
   const ok = title.trim() !== "";
   const open = (): void => {
-    if (!ok || busy) return;
-    setBusy(true);
-    setProblem(null);
-    const trace = traceWorkbench(client, "workbench-open");
-    timedSend(
-      client,
-      "workbench thread",
-      postOnce(client, (once) =>
-        client.port(WorkThreadsPort).open({
-          title: title.trim(),
-          kind,
-          text: text.trim(),
-          to: { kind: "chat", threadId: here },
-          ...once,
-        }),
-      ),
-    )
-      .then((thread) => {
-        trace.done({ images: 0 });
-        forgetForm();
-        onOpened(thread.id);
-      })
-      .catch((failure: unknown) => {
-        trace.cancel();
-        setProblem(failureText(failure));
-      })
-      .finally(() => setBusy(false));
+    if (!ok) return;
+    forgetForm();
+    onSend({ title: title.trim(), kind, text: text.trim() });
   };
   return (
     <section
@@ -2030,19 +2045,14 @@ function NewThread({
         onChange={(event) => keepForm({ ...form, text: event.target.value })}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={busy || !ok} onClick={open}>
-          {busy ? "Opening…" : "Open the thread"}
+        <Button size="sm" disabled={!ok} onClick={open}>
+          Open the thread
         </Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <span className="text-xs text-t3">Enter in the title, or Ctrl+Enter, opens it</span>
       </div>
-      {problem !== null && (
-        <span role="alert" className="text-xs text-bad-ink">
-          {problem}
-        </span>
-      )}
     </section>
   );
 }

@@ -193,6 +193,37 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
+    "New thread sends at the press: the thread is in the list on its way, the form is empty again, and nothing jumps",
+    async ({ realApp }) => {
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: (page) => link.attach(page) });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(page, "hello");
+      await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
+      await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
+      const panel = workbench(page);
+      await panel.getByRole("button", { name: "New thread" }).click();
+      const form = panel.getByRole("region", { name: "New thread" });
+      await form.getByRole("textbox", { name: "Title" }).fill("Late one");
+      link.hold((call) => call.port === "A0.threads" && call.method === "open");
+      await form.getByRole("button", { name: "Open the thread" }).click();
+      const row = panel.getByRole("button", { name: /^Late one, Open/ });
+      await expect(row).toBeVisible();
+      await expect.poll(() => link.waiting).toBeGreaterThan(0);
+      await panel.getByRole("button", { name: "New thread" }).click();
+      await expect(form.getByRole("textbox", { name: "Title" })).toHaveValue("");
+      await form.getByRole("textbox", { name: "Title" }).fill("The next one");
+      link.release();
+      // The answer is in once the row says when it moved, and the form being written stays.
+      await expect(form.getByRole("textbox", { name: "Title" })).toHaveValue("The next one");
+      await panel.getByRole("button", { name: "Threads" }).click();
+      await expect(panel.getByText("Sending…")).toHaveCount(0);
+      await expect(row).toHaveCount(1);
+    },
+  );
+
+  realTest(
     "a thread you open is this chat's: the chat gets it as a notice, another page in the chat follows it live, and another chat's Workbench has its own list",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
