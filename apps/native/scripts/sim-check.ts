@@ -346,12 +346,17 @@ function lastStepWords(name: string): string | null {
 /**
  * A flow's time limit: five minutes, one more for each time it starts the app again (`break-hard`: four times), and four
  * seconds for each step past forty: `break-burst`, of nearly sixty, takes 250 to 320 s on a busy runner (four runs of
- * 2026-12-22 and 23) and was stopped at the five minutes with nothing wrong.
+ * 2026-12-22 and 23) and was stopped at the five minutes with nothing wrong. A step that may take three minutes (a whole
+ * long reply) gives one minute more: `f15-inbox` was stopped at the five minutes with its every step completed (run
+ * 51340192563).
  */
 function flowLimitMs(name: string): number {
-  const steps = readFileSync(join(FLOWS, `${name}.yaml`), "utf8").match(/^- .*/gm) ?? [];
+  const text = readFileSync(join(FLOWS, `${name}.yaml`), "utf8");
+  const steps = text.match(/^- .*/gm) ?? [];
+  const longWaits = text.match(/^\s+timeout: 180000$/gm) ?? [];
   const starts = steps.filter((step) => step.startsWith("- launchApp")).length;
-  return 300_000 + 60_000 * Math.max(0, starts - 1) + 4_000 * Math.max(0, steps.length - 40);
+  const minutesMore = Math.max(0, starts - 1) + longWaits.length;
+  return 300_000 + 60_000 * minutesMore + 4_000 * Math.max(0, steps.length - 40);
 }
 
 /** A build Mac (3 cores) busier than this misses touches and takes a minute to start a chat. */
@@ -863,18 +868,19 @@ await step(
       const hung = flow("ipad-stream");
       const logged = async () =>
         (await readFile(join(dirs.logs, "omp-app.log"), "utf8")).split("\n");
+      const mark = (line: string | undefined, name: string) =>
+        Number(new RegExp(`mark_${name}=(\\d+)`).exec(line ?? "")?.[1]);
       let drawn: string | undefined;
       // The reply streams for a minute and more on a busy runner, and the app sends its reports once a minute.
       for (const until = Date.now() + 240_000; drawn === undefined && Date.now() < until; ) {
         await sleep(2_000);
+        // The short answers before it are reported late too, with 6 to 22 draws; the long reply takes about a thousand.
         drawn = (await logged()).findLast(
-          (line) => line > from && /supported=\S*pane-draws/.test(line),
+          (line) => line > from && /supported=\S*pane-draws/.test(line) && mark(line, "own") > 100,
         );
       }
-      const mark = (name: string) =>
-        Number(new RegExp(`mark_${name}=(\\d+)`).exec(drawn ?? "")?.[1]);
-      const [own, beside] = [mark("own"), mark("beside")];
-      if (!(own > 0)) throw new Error(`no report of what was drawn: ${drawn ?? "none"}`);
+      if (drawn === undefined) throw new Error("no report of what was drawn during the long reply");
+      const [own, beside] = [mark(drawn, "own"), mark(drawn, "beside")];
       // A handful for what is the quiet chat's own (its scroll button, its place in the list), never one for each word.
       if (beside > Math.max(12, own / 10))
         throw new Error(
