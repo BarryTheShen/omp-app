@@ -169,6 +169,12 @@ interface ChatEntry {
   appliedMessageUpdates?: MessageUpdates;
   /** Arbitrations run one after another. */
   arbitration: Promise<void>;
+  /**
+   * Settles once the agent's last call of the app's own tools (Workbench, the to-do list) is answered: they run one after
+   * another, in the order it made them. A text and its question, posted to a thread in one go, were answered side by side,
+   * and the question, less work, stood above the text it belongs to: 64 times in the owner's threads (2026-12-24).
+   */
+  ownCalls: Promise<unknown>;
   /** What the server itself watches on the chat's stream (the A1 gateway's commands): told every payload published. */
   readonly payloadListeners: Set<(payload: ChatSessionEvent) => void>;
   /** The gateway's commands running now: a panel asked for them, and what they print is the panel's (`#publish`). */
@@ -2179,6 +2185,7 @@ export class ChatSessionPortRuntime {
       formDialogOptedIn: false,
       preferences: new Map(),
       arbitration: Promise.resolve(),
+      ownCalls: Promise.resolve(),
       payloadListeners: new Set(),
       panelCommands: 0,
     };
@@ -2384,7 +2391,7 @@ export class ChatSessionPortRuntime {
 
   /**
    * A host request waits in the open requests until the browser answers it or the host gives it up. The to-do list's
-   * tool (`app.todos`) is answered here, from the list, and reaches no page. A call of a tool or URI scheme that no open
+   * tool (`app.todos`) and Workbench's (`app.threads`) are answered here (`#ownCall`), and reach no page. A call of a tool or URI scheme that no open
    * page gives fails at once: no page may answer it, and a page that gives it again runs only the calls that come after,
    * so it would wait until you stop the turn.
    */
@@ -2397,12 +2404,7 @@ export class ChatSessionPortRuntime {
           isError: true,
         });
       }
-      const { threadId, folderPath } = entry.bootstrap;
-      return todos.agentCall(
-        { threadId, folder: folderPath },
-        request.params,
-        callName(entry, request),
-      );
+      return this.#ownCall(entry, request, todos.agentCall);
     }
     if (request.method === "app.threads") {
       const threads = this.#context.threads;
@@ -2412,12 +2414,7 @@ export class ChatSessionPortRuntime {
           isError: true,
         });
       }
-      const { threadId, folderPath } = entry.bootstrap;
-      return threads.agentCall(
-        { threadId, folder: folderPath },
-        request.params,
-        callName(entry, request),
-      );
+      return this.#ownCall(entry, request, threads.agentCall);
     }
     if (answererOf(entry, request) === undefined) {
       void this.#dropLeftovers(entry, isHostToolCall(request) ? "tools" : "schemes");
@@ -2428,6 +2425,21 @@ export class ChatSessionPortRuntime {
       this.#waitingChanged();
       this.#receive(entry, { kind: "host_request", request });
     });
+  }
+
+  /** Answers a call of one of the app's own tools once those the agent made before it are (`ChatEntry.ownCalls`). */
+  #ownCall(
+    entry: ChatEntry,
+    request: HostRequest,
+    answer: NonNullable<A0PortContext["threads"]>["agentCall"],
+  ): Promise<unknown> {
+    const { threadId, folderPath } = entry.bootstrap;
+    const name = callName(entry, request);
+    const answered = entry.ownCalls.then(() =>
+      answer({ threadId, folder: folderPath }, request.params, name),
+    );
+    entry.ownCalls = answered.catch(() => undefined);
+    return answered;
   }
 
   /** The host gave a request up (omp's abort or timeout, or the process ended): an answer would reach nothing. */

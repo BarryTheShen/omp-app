@@ -2408,9 +2408,9 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
 
 describe("the chat session runtime: the host's requests and UI state", () => {
   /** Opens a new chat and returns its handlers, its host and a read of its replayed frames. */
-  async function openChat() {
+  async function openChat(more: Partial<A0PortContext> = {}) {
     const created: FakeChatHost[] = [];
-    const runtimeContext = context(created);
+    const runtimeContext = { ...context(created), ...more };
     const handlers = handlersFor(runtimeContext);
     await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
     const process = created[0];
@@ -2467,6 +2467,39 @@ describe("the chat session runtime: the host's requests and UI state", () => {
         .map((frame) => processStatus(frame.payload))
         .filter(Boolean),
     ).toContain("exited");
+  });
+
+  test("a text and its question posted to a thread in one go are answered in that order, and one that fails holds up none", async () => {
+    const order: string[] = [];
+    const { process } = await openChat({
+      threads: {
+        agentCall: async (_chat, call) => {
+          const { tool, slow = 0 } = call as { tool: string; slow?: number };
+          order.push(`${tool} begins`);
+          for (let turn = 0; turn < slow; turn += 1) await Promise.resolve();
+          order.push(`${tool} ends`);
+          if (tool === "thread_link") throw new Error("no such thread");
+          return { content: [{ type: "text", text: tool }] };
+        },
+      },
+    });
+    process.emitRequest("host-1", "app.threads", { tool: "thread_update", slow: 5 });
+    process.emitRequest("host-2", "app.threads", { tool: "thread_link" });
+    process.emitRequest("host-3", "app.threads", { tool: "thread_ask" });
+    await ticks();
+    expect(order).toEqual([
+      "thread_update begins",
+      "thread_update ends",
+      "thread_link begins",
+      "thread_link ends",
+      "thread_ask begins",
+      "thread_ask ends",
+    ]);
+    expect(process.responses.map(({ id, ok }) => [id, ok])).toEqual([
+      ["host-1", true],
+      ["host-2", false],
+      ["host-3", true],
+    ]);
   });
 
   /** The code of the failure an answer is refused with, or `answered`. */
