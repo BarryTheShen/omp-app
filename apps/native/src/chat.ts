@@ -88,6 +88,7 @@ import { type OpenWatch, watchOpen } from "../../ui/src/perf/openWatch";
 import { timedWait } from "../../ui/src/perf/waits";
 import { keepShareLink } from "../../ui/src/shares/link";
 import { stepDone } from "./appTimes";
+import { boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
 import type { ChatCache } from "./chatCache";
 import type { ChatHistory, KeptEntries } from "./chatHistory";
 import { linkSpeed } from "./linkSpeed";
@@ -148,7 +149,7 @@ const operationId = (): string =>
   `mcp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /** The phone shows one new chat at a time, and a relaunch finds what it had on its way under the same name. */
-const NEW_CHAT = newChatHome("phone");
+const NEW_CHAT = newChatHome(NEW_CHAT_BOX);
 
 export class NativeChat {
   readonly store = new ChatStore();
@@ -159,6 +160,14 @@ export class NativeChat {
   olderCount: { readonly above: string; readonly entries: number } | null = null;
   /** What is typed in this chat's box, kept on the phone and on the server (the web's `ChatDraft`). */
   readonly draft: ChatDraft;
+  /**
+   * Where what is attached in this chat's box is kept (`boxAttachments`): under its id, and for a new chat, as its text,
+   * under one name until its first message is sent.
+   */
+  get box(): string {
+    return this.#box;
+  }
+  #box: string;
   /** The chat's side questions (omp's `/btw`): their answers stream here, not into the chat's store. */
   readonly btw = new BtwStore((text) => this.store.toast(text, "info"));
   #threadId: ThreadId | null;
@@ -247,7 +256,8 @@ export class NativeChat {
     this.draft =
       target.kind === "existing"
         ? new ChatDraft(client, target.threadId)
-        : ChatDraft.forNewChat(client, "phone");
+        : ChatDraft.forNewChat(client, NEW_CHAT_BOX);
+    this.#box = target.kind === "existing" ? target.threadId : NEW_CHAT_BOX;
     this.#sender = this.#newSender();
     this.#stopLinkWatch = this.#holdAcrossLinks();
     // The owner saw his newest messages vanish after coming back to the app (2026-12-22): a window that takes the
@@ -378,6 +388,7 @@ export class NativeChat {
     noteStep("opens chat");
     notePlace({ chat: this.target.kind === "existing" ? this.target.threadId : null });
     if (this.#opens++ > 0) this.#openedAt = performance.now();
+    else if (this.target.kind === "new") boxAttachments.beginNewChat();
     this.#openWatch?.stop();
     this.#openWatch = watchOpen(this.client, ["native", "react-native"], () => this.#marks);
     const chat = this.#chat();
@@ -505,6 +516,15 @@ export class NativeChat {
     await this.#sender.send(text, mode === "followUp" ? "followUp" : "auto", images);
     // Sent: the chat is its own now, and the next new chat starts with an empty box.
     if (this.target.kind === "new") this.draft.leaveNewChatKey();
+    // (Left meanwhile, what is under the new chat's name is the next one's.)
+    if (!this.#disposed && this.#threadId !== null) this.#keepBoxUnder(this.#threadId);
+  }
+
+  #keepBoxUnder(threadId: ThreadId): void {
+    if (this.#box === threadId) return;
+    const before = this.#box;
+    this.#box = threadId;
+    boxAttachments.move(before, threadId);
   }
 
   /** Once nothing of this chat is on its way any more. */
@@ -1738,6 +1758,7 @@ export class NativeChat {
         unsentMessages.move(threadHome(this.#threadId), threadHome(payload.threadId));
       this.#threadId = payload.threadId;
       this.draft.keepFor(payload.threadId);
+      if (this.#box !== NEW_CHAT_BOX) this.#keepBoxUnder(payload.threadId);
       this.#sessionFile = payload.sessionFile;
       this.btw.reset();
       for (const listener of [...this.#moved]) listener(payload.threadId);

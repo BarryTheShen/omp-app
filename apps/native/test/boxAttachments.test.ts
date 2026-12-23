@@ -1,0 +1,133 @@
+/**
+ * What is attached in a chat's message box, kept on the phone (`boxAttachments`), and what comes back to a box whose
+ * chat may have been left meanwhile (`backToBox`).
+ */
+import { beforeEach, describe, expect, test } from "bun:test";
+import type { AppClient } from "@omp-app/client";
+import type { ThreadId } from "@omp-app/contracts";
+import { ChatDraft, keepDraftsIn } from "../../ui/src/chat/drafts";
+import { files } from "./fakeFiles";
+
+const { BoxAttachments, NEW_CHAT_BOX, boxAttachments, pictureChip } = await import(
+  "../src/boxAttachments"
+);
+const { backToBox, inFront, showsBox } = await import("../src/boxBack");
+
+const picture = (data: string) => ({ type: "image", data, mimeType: "image/jpeg" }) as const;
+const file = (key: string, done: boolean) =>
+  ({
+    kind: "file",
+    key,
+    folder: "/chat/local" as never,
+    name: `${key}.pdf`,
+    size: 10,
+    sent: done ? 10 : 4,
+    done,
+    failed: null,
+  }) as const;
+/** A box's attachments in a few words. */
+const seen = (box: string, from = boxAttachments): string[] =>
+  from
+    .of(box)
+    .map((item) =>
+      item.kind === "image"
+        ? item.picked.image.data
+        : `${item.name} ${item.failed ?? (item.done ? "done" : "on its way")}`,
+    );
+
+const phone = new Map<string, string>();
+beforeEach(() => {
+  phone.clear();
+  keepDraftsIn({
+    get: async (key) => phone.get(key),
+    set: async (key, text) => void phone.set(key, text),
+    del: async (key) => void phone.delete(key),
+  });
+});
+
+describe("what is attached in a box", () => {
+  test("is there again after iOS ended the app, pictures and all; an upload that was cut off says so", async () => {
+    const chip = {
+      ...pictureChip(picture("one")),
+      picked: { ...pictureChip(picture("one")).picked, size: { width: 8, height: 6 } },
+    };
+    boxAttachments.change("t-kept", () => [chip, file("up", true), file("cut", false)]);
+    await boxAttachments.whenKept();
+    const next = new BoxAttachments();
+    expect(seen("t-kept", next)).toEqual([
+      "one",
+      "up.pdf done",
+      "cut.pdf The app was closed before it was sent.",
+    ]);
+    const [first] = next.of("t-kept");
+    expect(first?.kind === "image" ? first.picked.size : null).toEqual({ width: 8, height: 6 });
+    // Nothing is left on the phone of one taken out, nor of a box that was sent.
+    const ofBox = () => [...files.keys()].filter((name) => name.includes("t-kept"));
+    boxAttachments.change("t-kept", (now) => now.slice(1));
+    await boxAttachments.whenKept();
+    expect(ofBox()).toHaveLength(1);
+    boxAttachments.change("t-kept", () => []);
+    await boxAttachments.whenKept();
+    expect(ofBox()).toEqual([]);
+  });
+
+  test("goes with a new chat to its id, an upload's progress after it", () => {
+    boxAttachments.change(NEW_CHAT_BOX, () => [pictureChip(picture("two")), file("f1", false)]);
+    boxAttachments.move(NEW_CHAT_BOX, "t-new");
+    boxAttachments.uploaded("f1", { done: true });
+    expect([seen(NEW_CHAT_BOX), seen("t-new")]).toEqual([[], ["two", "f1.pdf done"]]);
+  });
+
+  test("a new chat begins with the last one's pictures; its files went elsewhere and are not named as sent", () => {
+    boxAttachments.change(NEW_CHAT_BOX, () => [pictureChip(picture("three")), file("f2", true)]);
+    boxAttachments.beginNewChat();
+    expect(seen(NEW_CHAT_BOX)).toEqual([
+      "three",
+      "f2.pdf It went to another new chat: add it again.",
+    ]);
+    boxAttachments.change(NEW_CHAT_BOX, () => []);
+  });
+});
+
+describe("a message that comes back to its box", () => {
+  const client = {
+    port: () => ({
+      get: async () => ({ draft: { text: "see [Image #1]", revision: "r1" } }),
+      save: async () => ({ revision: "r2" }),
+    }),
+  } as unknown as AppClient;
+  const chat = { threadId: "t-left" as ThreadId, box: "t-left" };
+  const back = [
+    { text: "first [Image #1]", images: [picture("a")] },
+    { text: "second [Image #1]", images: [picture("b")] },
+  ];
+  const text = "first [Image #1]\n\nsecond [Image #2]\n\nsee [Image #3]";
+
+  test("goes into the box on screen, in front of what it holds, each marker still naming its own picture", async () => {
+    const box = { text: "see [Image #1]", pictures: ["c"] };
+    const stop = showsBox({
+      // The chat was left and opened again: another screen of the same chat.
+      chat: { ...chat },
+      take: (message) => {
+        const now = inFront(message, box.text);
+        box.text = now.text;
+        box.pictures.unshift(
+          ...now.attached.flatMap((item) =>
+            item.kind === "image" ? [item.picked.image.data] : [],
+          ),
+        );
+      },
+    });
+    await backToBox(client, chat, back);
+    stop();
+    expect(box).toEqual({ text, pictures: ["a", "b", "c"] });
+    expect(phone.size).toBe(0);
+  });
+
+  test("is kept for the chat's next opening when the person left it", async () => {
+    boxAttachments.change("t-left", () => [pictureChip(picture("c"))]);
+    await backToBox(client, chat, back);
+    expect(seen("t-left")).toEqual(["a", "b", "c"]);
+    expect(await new ChatDraft(client, chat.threadId).load()).toBe(text);
+  });
+});

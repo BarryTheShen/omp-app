@@ -11,7 +11,11 @@ import {
 } from "@omp-app/client";
 import { AppFailure, ChatSessionPort, lightEntry, SessionFileStore } from "@omp-app/contracts";
 import { keepDraftsIn } from "../../ui/src/chat/drafts";
-import { NativeChat } from "../src/chat";
+import type { NativeChat as Chat } from "../src/chat";
+import "./fakeFiles";
+
+const { NativeChat } = await import("../src/chat");
+type NativeChat = Chat;
 
 const IDLE = {
   queuedMessages: { steering: [], followUp: [] },

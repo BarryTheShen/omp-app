@@ -11,13 +11,12 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
-  type FolderPath,
   type TaskWhen,
   WorkspaceFilesPort,
   WorkspaceRelativePath,
   withAttached,
 } from "@omp-app/contracts";
-import type { ChatHostImage, PlanModeStatus } from "@omp-app/contracts/chat-host";
+import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import {
   type ReactNode,
@@ -73,6 +72,8 @@ import {
   uploadFile,
 } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
+import { type Attached, attachedKey, boxAttachments } from "./boxAttachments";
+import { backToBox, inFront, showsBox } from "./boxBack";
 import { BoxDraft } from "./boxDraft";
 import { useBoxJumps } from "./boxJumps";
 import { BoxMarks } from "./boxMarks";
@@ -109,10 +110,6 @@ const INPUT_MAX = 160;
 /** The ⚡ panel opens and closes in about the keyboard's time, easing out as it does. */
 const PANEL_TIMING = { duration: 250, easing: Easing.bezier(0.2, 0.8, 0.2, 1) } as const;
 
-/** `next` before `current` in the box, a blank line between. */
-const joined = (next: string, current: string): string =>
-  current === "" ? next : `${next}\n\n${current}`;
-
 /**
  * Sends through `chat`, with the flight recorder's lines for it (never the words): whether it starts a turn or goes
  * into one the app thinks runs, and how it ended. Messages sent after a server restart once went nowhere with nothing to
@@ -133,40 +130,12 @@ async function recordedSend(
   }
 }
 
-interface AttachedFile {
-  readonly kind: "file";
-  readonly key: string;
-  readonly folder: FolderPath;
-  /** The name in the chat's folder (another one when the folder held it). */
-  readonly name: string;
-  readonly size: number;
-  readonly sent: number;
-  readonly done: boolean;
-  readonly failed: string | null;
-}
-type Attached =
-  | { readonly kind: "image"; readonly key: string; readonly picked: PickedImage }
-  | AttachedFile;
-
-/**
- * What goes back into the box: an Edit's text and pictures (in place of what is there), or a mention from Files
- * (`append`: after what is typed). `n` counts them, each applied once.
- */
-export interface Refill {
+/** A mention from Files, which goes into the box after what is typed. `n` counts them, each applied once. */
+export interface Mention {
   readonly text: string;
-  readonly images: readonly ChatHostImage[];
   readonly n: number;
-  readonly append?: boolean;
 }
 
-let attachments = 0;
-const nextKey = () => `attached-${++attachments}`;
-/** A message's picture, a chip of the box again. */
-const pictureChip = (image: ChatHostImage): Attached => ({
-  kind: "image",
-  key: nextKey(),
-  picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
-});
 export function Composer({
   client,
   chat,
@@ -180,7 +149,7 @@ export function Composer({
   model,
   thinking,
   planMode,
-  refill,
+  mention,
   sheetAsked,
   pausedAt,
   held,
@@ -205,7 +174,7 @@ export function Composer({
   model: ChatModel | null;
   thinking: string | null;
   planMode: PlanModeStatus | null;
-  refill: Refill | null;
+  mention: Mention | null;
   /** Counts the asks to open the ＋ sheet from elsewhere (a failed request's Switch model); each opens it once. */
   sheetAsked: number;
   /** When omp's pause began (epoch ms), or null; what was sent while paused waits (`held`). */
@@ -364,23 +333,34 @@ export function Composer({
     closePanel();
     box.current?.focus();
   }
-  const [attached, setAttached] = useState<readonly Attached[]>([]);
-  const attachedNow = useRef(attached);
-  attachedNow.current = attached;
-  // An Edit: the box holds the message again, its pictures as chips, ready to change and send.
+  // Kept with the text, while other chats are looked at and after iOS ended the app (`boxAttachments`).
+  const attached = useSyncExternalStore(boxAttachments.subscribe, () =>
+    boxAttachments.of(chat.box),
+  );
+  const setAttached = (next: (now: readonly Attached[]) => readonly Attached[]) =>
+    boxAttachments.change(chat.box, next);
+  // What comes back to the box (an Edit, a queued message, one that did not go) goes in front of what it holds.
+  useEffect(
+    () =>
+      showsBox({
+        chat,
+        take: (message) => {
+          const back = inFront(message, textNow.current);
+          textNow.current = shortenMentions(back.text, 0, chat.draft.links).text;
+          setText(textNow.current);
+          boxAttachments.change(chat.box, (now) => [...back.attached, ...now]);
+        },
+      }),
+    [chat],
+  );
   const applied = useRef(0);
   useEffect(() => {
-    if (refill === null || refill.n === applied.current) return;
-    applied.current = refill.n;
-    if (refill.append === true) {
-      setText((was) =>
-        was === "" || /\s$/.test(was) ? `${was}${refill.text}` : `${was} ${refill.text}`,
-      );
-      return;
-    }
-    setText(refill.text);
-    setAttached(refill.images.map(pictureChip));
-  }, [refill]);
+    if (mention === null || mention.n === applied.current) return;
+    applied.current = mention.n;
+    setText((was) =>
+      was === "" || /\s$/.test(was) ? `${was}${mention.text}` : `${was} ${mention.text}`,
+    );
+  }, [mention]);
   const insets = useSafeAreaInsets();
   // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
   // plus 8 pt, with no step when the keyboard is announced (`keyboard.ts`).
@@ -501,20 +481,7 @@ export function Composer({
   const takeBack = useTakeBack(queue, going, (message, queueName) => {
     setProblem(null);
     chat.takeQueued(message, queueName).then(
-      (back) => {
-        if (back === null) return;
-        setText((current) => shortenMentions(joined(back.text, current), 0, taken).text);
-        setAttached((current) => [
-          ...back.images.map(
-            (image): Attached => ({
-              kind: "image",
-              key: nextKey(),
-              picked: { image, uri: `data:${image.mimeType};base64,${image.data}` },
-            }),
-          ),
-          ...current,
-        ]);
-      },
+      (back) => (back === null ? undefined : backToBox(client, chat, [back])),
       (error: unknown) =>
         setProblem(
           `Could not take it back: ${error instanceof Error ? error.message : String(error)}`,
@@ -565,18 +532,9 @@ export function Composer({
   useEffect(() => boxDraft.current?.changed(text), [chat, text]);
   // A message Stop took back before omp started its turn (or one omp refused) comes back into the box.
   useEffect(
-    () =>
-      chat.store.onSendDropped((sent) => {
-        setText((current) => shortenMentions(joined(sent.text, current), 0, chat.draft.links).text);
-        setAttached((current) => [...sent.images.map(pictureChip), ...current]);
-      }),
-    [chat],
+    () => chat.store.onSendDropped((sent) => void backToBox(client, chat, [sent])),
+    [client, chat],
   );
-
-  const change = (key: string, next: Partial<AttachedFile>) =>
-    setAttached((list) =>
-      list.map((each) => (each.key === key && each.kind === "file" ? { ...each, ...next } : each)),
-    );
 
   /**
    * Photos go into the box as they are, each named at the caret by its marker (`[Image #N, WxH]`), as the web's box
@@ -585,9 +543,8 @@ export function Composer({
   /** Pictures into the box, each named at the caret by its marker; their keys there. */
   function addImages(images: PickedImage[]): string[] {
     if (images.length === 0) return [];
-    const first = attachedNow.current.filter((each) => each.kind === "image").length + 1;
-    const added = images.map((picked): Attached => ({ kind: "image", key: nextKey(), picked }));
-    attachedNow.current = [...attachedNow.current, ...added];
+    const first = boxAttachments.of(chat.box).filter((each) => each.kind === "image").length + 1;
+    const added = images.map((picked): Attached => ({ kind: "image", key: attachedKey(), picked }));
     setAttached((list) => [...list, ...added]);
     insertAtCaret(
       markersFor(
@@ -610,9 +567,9 @@ export function Composer({
       if (files.length === 0) return;
       const folder = await chat.localFolder();
       for (const file of files) {
-        const key = nextKey();
+        const key = attachedKey();
         const reserved = new Set(
-          attachedNow.current.flatMap((each) => (each.kind === "file" ? [each.name] : [])),
+          boxAttachments.of(chat.box).flatMap((each) => (each.kind === "file" ? [each.name] : [])),
         );
         setAttached((list) => [
           ...list,
@@ -629,12 +586,14 @@ export function Composer({
         ]);
         uploadFile(client, folder, file, {
           reserved,
-          onName: (name) => change(key, { name }),
-          onProgress: (sent) => change(key, { sent }),
+          onName: (name) => boxAttachments.uploaded(key, { name }),
+          onProgress: (sent) => boxAttachments.uploaded(key, { sent }),
         }).then(
-          () => change(key, { done: true }),
+          () => boxAttachments.uploaded(key, { done: true }),
           (error: unknown) =>
-            change(key, { failed: error instanceof Error ? error.message : String(error) }),
+            boxAttachments.uploaded(key, {
+              failed: error instanceof Error ? error.message : String(error),
+            }),
         );
       }
     } catch (error) {
@@ -682,7 +641,7 @@ export function Composer({
       each.kind === "file" && each.done ? [{ name: each.name, size: sizeText(each.size) }] : [],
     );
     setText("");
-    setAttached([]);
+    setAttached(() => []);
     setProblem(null);
     // omp's `/pause`, caught here, so a chat that works does not get it as a steer.
     if (PAUSE_TEXT.test(value.trim()) && items.length === 0) {
@@ -701,7 +660,7 @@ export function Composer({
         chat.btw.reveal(record.id);
         onBtw();
       } catch (error) {
-        setText((current) => joined(value, current));
+        await backToBox(client, chat, [{ text: value }]);
         setProblem(error instanceof Error ? error.message : String(error));
       }
       return;
@@ -712,7 +671,7 @@ export function Composer({
       try {
         await chat.runShell(run);
       } catch (error) {
-        setText((current) => joined(value, current));
+        await backToBox(client, chat, [{ text: value }]);
         setProblem(error instanceof Error ? error.message : String(error));
       }
       return;
@@ -723,8 +682,7 @@ export function Composer({
     try {
       await recordedSend(chat, mode, () => chat.send(message, mode, images));
     } catch (error) {
-      setText((current) => joined(value, current));
-      setAttached((current) => [...items, ...current]);
+      await backToBox(client, chat, [{ text: value, attached: items }]);
       setProblem(error instanceof Error ? error.message : String(error));
     }
   }
@@ -746,12 +704,7 @@ export function Composer({
     setProblem(null);
     try {
       const back = await chat.stop();
-      if (back.length > 0) {
-        const texts = back.map((queued) => queued.text);
-        setText((current) => [...texts, current].filter((part) => part !== "").join("\n\n"));
-        const pictures = back.flatMap((queued) => queued.images ?? []);
-        setAttached((current) => [...pictures.map(pictureChip), ...current]);
-      }
+      await backToBox(client, chat, back);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     }
@@ -1036,7 +989,7 @@ export function Composer({
               attachedKeys={new Set(attached.map((each) => each.key))}
               onPhoto={(picture) => addImages([picture])[0] ?? null}
               onRemove={(key) => {
-                const item = attachedNow.current.find((each) => each.key === key);
+                const item = boxAttachments.of(chat.box).find((each) => each.key === key);
                 if (item !== undefined) detach(item);
               }}
               onCamera={() => void attach("camera")}

@@ -48,8 +48,9 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import { contentText } from "../../ui/src/vendor/collab-web/lib/notices";
 import { WholeEntryContext, WholeStepContext } from "../../ui/src/vendor/collab-web/lib/whole";
 import { stepDone } from "./appTimes";
+import { backToBox } from "./boxBack";
 import { ChatPills } from "./ChatPills";
-import { Composer, type Refill } from "./Composer";
+import { Composer, type Mention } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat, SLOW_FILL_WINDOW_BYTES } from "./chat";
 import { chatActions } from "./chatActions";
 import { chatCache } from "./chatCache";
@@ -259,23 +260,19 @@ export function ChatScreen({
     void preloadOpenThreads(client, liveOwner);
     return client.onOutage(() => void preloadOpenThreads(client, liveOwner));
   }, [client, liveOwner]);
-  // Edit: the chat goes back to just before the message, and its text and pictures go into the box (`refill`).
-  const [refill, setRefill] = useState<Refill | null>(null);
+  // Edit: the chat goes back to just before the message, and its text and pictures go into the box.
   const canEdit = !snapshot.working && snapshot.phase === "live";
   const edit = (entryId: string) => {
     chat.rewind(entryId).then(
-      (back) => {
-        if (back !== null)
-          setRefill((was) => ({ text: back.text, images: back.images, n: (was?.n ?? 0) + 1 }));
-      },
+      (back) => (back === null ? undefined : backToBox(client, chat, [back])),
       (error: unknown) =>
         Alert.alert("Could not edit it", error instanceof Error ? error.message : String(error)),
     );
   };
   // Mention in chat (Files): `@path ` goes into the box after what is typed.
+  const [mention, setMention] = useState<Mention | null>(null);
   const takeMention = useCallback(
-    (text: string) =>
-      setRefill((was) => ({ text, images: [], n: (was?.n ?? 0) + 1, append: true })),
+    (text: string) => setMention((was) => ({ text, n: (was?.n ?? 0) + 1 })),
     [],
   );
   useMentions(takeMention);
@@ -1102,7 +1099,7 @@ export function ChatScreen({
                                       model={snapshot.model}
                                       thinking={snapshot.thinkingLevel}
                                       planMode={snapshot.planMode}
-                                      refill={refill}
+                                      mention={mention}
                                       sheetAsked={sheetAsked}
                                       pausedAt={snapshot.pausedAt}
                                       held={snapshot.held}

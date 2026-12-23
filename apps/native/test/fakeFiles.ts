@@ -12,14 +12,17 @@ const pathOf = (parent: unknown): string =>
 export class FakeDirectory {
   readonly key: string;
   readonly name: string;
-  constructor(parent: unknown, name: string) {
-    this.name = name;
-    this.key = `${pathOf(parent)}/${name}`;
+  constructor(parent: unknown, ...names: string[]) {
+    this.name = names.at(-1) ?? "";
+    this.key = [pathOf(parent), ...names].join("/");
   }
   get exists(): boolean {
     return [...files.keys()].some((key) => key.startsWith(`${this.key}/`));
   }
   create(): void {}
+  delete(): void {
+    for (const key of [...files.keys()]) if (key.startsWith(`${this.key}/`)) files.delete(key);
+  }
   list(): FakeFile[] {
     return [...files.keys()]
       .filter((key) => key.startsWith(`${this.key}/`))
@@ -47,6 +50,10 @@ export class FakeFile {
     return files.get(this.key) ?? "";
   }
   async text(): Promise<string> {
+    return this.textSync();
+  }
+  /** As written: a picture's base64 text comes back as it went in. */
+  base64Sync(): string {
     return this.textSync();
   }
   write(content: string | Uint8Array): void {
