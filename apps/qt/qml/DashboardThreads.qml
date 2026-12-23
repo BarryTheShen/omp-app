@@ -64,13 +64,6 @@ Item {
     /** The list's rows: each chat's name, then its threads. */
     readonly property var rows: groups.reduce((all, group) => all.concat([{ owner: group.owner, thread: null, under: false }],
         T.nested(group.threads).map((one) => ({ owner: group.owner, thread: one.thread, under: one.under }))), [])
-    // The list keeps its place when a thread moves: a new list starts at its top.
-    onRowsChanged: {
-        const y = threads.contentY - threads.originY
-        threads.model = rows
-        threads.forceLayout()
-        threads.contentY = threads.originY + Math.max(0, Math.min(y, threads.contentHeight - threads.height))
-    }
 
     /** A workspace of its own height, so a thread's head and its reply box are on the screen together. */
     readonly property real paneHeight: Math.max(320, Math.min(Theme.px(736), (Window.height || 800) - Theme.px(96)))
@@ -135,6 +128,14 @@ Item {
         }
         ListView {
             id: threads
+            SmoothScroll {}
+            KeyedRows {
+                id: threadRows
+                view: threads
+                items: every.rows
+                keyOf: (item) => item.thread === null ? "chat " + item.owner : item.thread.id
+            }
+            model: threadRows.model
             Layout.fillWidth: true
             Layout.fillHeight: every.wide
             Layout.preferredHeight: every.wide ? -1 : Math.min(contentHeight, every.paneHeight)
@@ -144,8 +145,9 @@ Item {
             ScrollBar.vertical: AppScrollBar {}
             delegate: Loader {
                 id: line
-                required property var modelData
+                required property string json
                 required property int index
+                readonly property var modelData: JSON.parse(json)
                 width: ListView.view.width
                 sourceComponent: modelData.thread === null ? chatLine : threadLine
                 Component {

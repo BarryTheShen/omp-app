@@ -81,6 +81,7 @@ Popup {
     Overlay.modal: Scrim {}
 
     contentItem: Flickable {
+        SmoothScroll {}
         clip: true
         contentWidth: width
         contentHeight: content.implicitHeight

@@ -42,6 +42,7 @@ Popup {
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
         ListView {
             id: updates
+            SmoothScroll {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

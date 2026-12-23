@@ -31,6 +31,7 @@ ToolButton {
 
     Popup {
         id: detail
+        focus: true
         parent: Overlay.overlay
         x: Math.max(8, Math.min(chip.mapToItem(detail.parent, 0, 0).x, detail.parent.width - width - 8))
         y: Math.max(8, chip.mapToItem(detail.parent, 0, 0).y - height - 6)

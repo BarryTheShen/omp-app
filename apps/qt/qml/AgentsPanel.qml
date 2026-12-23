@@ -48,6 +48,7 @@ Item {
 
         ScrollView {
             id: list
+            readonly property Item wheel: SmoothScroll { parent: list; anchors.fill: parent; z: 10; flickable: list.contentItem as Flickable }
             Layout.fillWidth: true
             Layout.fillHeight: panel.chosen === null
             Layout.preferredHeight: panel.chosen === null ? -1 : Math.round(panel.height * 0.4)
@@ -80,11 +81,12 @@ Item {
                     color: Theme.t3
                     font.pixelSize: Theme.px(12)
                 }
-                Repeater {
-                    model: panel.session.chatId !== "" ? panel.agents : []
+                KeyedRepeater {
+                    items: panel.session.chatId !== "" ? panel.agents : []
                     delegate: ItemDelegate {
                         id: row
-                        required property var modelData
+                        required property string json
+                        readonly property var modelData: JSON.parse(json)
                         readonly property var said: D.AGENT_SAID[modelData.status] || D.AGENT_SAID.pending
                         readonly property string name: modelData.description || modelData.id
                         readonly property string now: D.doingNow(modelData)

@@ -29,12 +29,12 @@ ToolButton {
     // The web's chip: a brain, then the level.
     contentItem: Row {
         spacing: 6
-        Icon { anchors.verticalCenter: parent.verticalCenter; shape: "brain"; size: 14; color: chip.hovered ? Theme.t1 : Theme.t2 }
+        Icon { anchors.verticalCenter: parent.verticalCenter; shape: "brain"; size: 14; color: chip.hovered || popup.visible ? Theme.t1 : Theme.t2 }
         Label {
             visible: !chip.compact
             anchors.verticalCenter: parent.verticalCenter
             text: chip.session.thinking
-            color: chip.hovered ? Theme.t1 : Theme.t2
+            color: chip.hovered || popup.visible ? Theme.t1 : Theme.t2
             font.pixelSize: Math.round(12.8 * Theme.rem)
             font.weight: Font.Medium
         }
@@ -45,15 +45,38 @@ ToolButton {
     Popup {
         id: popup
         objectName: "thinking-menu"
+        // Escape closes it and the arrows go through it, as in the web's menu.
+        focus: true
+        /** The level the arrows are at. */
+        property int at: -1
+        function choose(level) {
+            popup.close()
+            chip.session.chooseThinking(level)
+        }
         y: -height - 6
         // Inside the window (see the model menu).
         margins: 8
         width: 176
         padding: 4
-        onOpened: chip.session.readThinkingLevels()
+        onOpened: {
+            chip.session.readThinkingLevels()
+            at = (chip.levels || []).indexOf(chip.session.thinking)
+        }
         background: PopSurface { radius: Theme.radius(8) }
         contentItem: ColumnLayout {
             spacing: 0
+            focus: true
+            Keys.onPressed: (event) => {
+                const levels = chip.levels || []
+                if (levels.length === 0) return
+                if (event.key === Qt.Key_Down) popup.at = (popup.at + 1) % levels.length
+                else if (event.key === Qt.Key_Up) popup.at = popup.at <= 0 ? levels.length - 1 : popup.at - 1
+                else if (event.key === Qt.Key_Home) popup.at = 0
+                else if (event.key === Qt.Key_End) popup.at = levels.length - 1
+                else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key) && popup.at >= 0) popup.choose(levels[popup.at])
+                else return
+                event.accepted = true
+            }
             Label {
                 leftPadding: 6
                 topPadding: 4
@@ -77,20 +100,16 @@ ToolButton {
                 model: chip.levels || []
                 delegate: Rectangle {
                     required property string modelData
+                    required property int index
                     Layout.fillWidth: true
                     implicitHeight: Theme.px(26)
                     radius: Theme.radius(6)
-                    color: levelHover.hovered ? Theme.l1 : "transparent"
+                    color: popup.at === index ? Theme.l1 : "transparent"
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData
                     Accessible.checked: modelData === chip.session.thinking
-                    HoverHandler { id: levelHover }
-                    TapHandler {
-                        onTapped: {
-                            popup.close()
-                            chip.session.chooseThinking(modelData)
-                        }
-                    }
+                    HoverHandler { onHoveredChanged: if (hovered) popup.at = index }
+                    TapHandler { onTapped: popup.choose(modelData) }
                     // The chosen level's check at the row's end, as the web's menus have it.
                     RowLayout {
                         anchors.fill: parent

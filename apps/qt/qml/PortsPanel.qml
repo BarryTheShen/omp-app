@@ -9,6 +9,7 @@ import "ports.mjs" as P
 // services and the shared ones come first; every other listening port folds away under "Other services on this machine".
 ScrollView {
     id: panel
+    readonly property Item wheel: SmoothScroll { parent: panel; anchors.fill: parent; z: 10; flickable: panel.contentItem as Flickable }
     required property var session
     /** Whether the panel shows: it reads the shares then, and again as they change. */
     property bool shown: false
@@ -239,10 +240,12 @@ ScrollView {
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
-            Repeater {
-                model: panel.groups.ours
+            KeyedRepeater {
+                items: panel.groups.ours
+                keyOf: (item) => item.port
                 delegate: ServiceRow {
-                    required property var modelData
+                    required property string json
+                    readonly property var modelData: JSON.parse(json)
                     service: modelData
                 }
             }
@@ -258,19 +261,22 @@ ScrollView {
                 Accessible.checked: panel.showOthers
                 onClicked: panel.showOthers = !panel.showOthers
             }
-            Repeater {
-                model: panel.showOthers ? panel.groups.others : []
+            KeyedRepeater {
+                items: panel.showOthers ? panel.groups.others : []
+                keyOf: (item) => item.port
                 delegate: ServiceRow {
-                    required property var modelData
+                    required property string json
+                    readonly property var modelData: JSON.parse(json)
                     service: modelData
                 }
             }
             Heading { visible: panel.groups.pages.length > 0; text: "Pages" }
-            Repeater {
-                model: panel.groups.pages
+            KeyedRepeater {
+                items: panel.groups.pages
                 delegate: ColumnLayout {
                     id: pageRow
-                    required property var modelData
+                    required property string json
+                    readonly property var modelData: JSON.parse(json)
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16

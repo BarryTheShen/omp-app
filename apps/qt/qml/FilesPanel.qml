@@ -459,6 +459,7 @@ Item {
 
         ListView {
             id: treeView
+            SmoothScroll {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 84

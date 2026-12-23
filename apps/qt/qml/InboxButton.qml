@@ -65,7 +65,7 @@ ToolButton {
         objectName: "inbox"
         // Above the bell, its left edge at the bell's (the web's side="top", align="start").
         x: 0
-        y: -height - 6
+        y: -height - 4
         width: 320
         padding: 6
         focus: true
@@ -87,7 +87,7 @@ ToolButton {
                 }
                 AppButton {
                     variant: "ghost"
-                    words: Theme.t3
+                    words: Theme.t1
                     size: "sm"
                     text: "Clear"
                     enabled: bell.settled
@@ -105,16 +105,19 @@ ToolButton {
             }
             ListView {
                 id: inboxList
+                SmoothScroll {}
                 visible: bell.rows.length > 0
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(contentHeight, 384)
                 clip: true
                 Accessible.role: Accessible.List
                 Accessible.name: "Chats that need a look"
-                model: bell.rows
+                KeyedRows { id: inboxRows; view: inboxList; items: bell.rows; keyOf: (item) => item.threadId }
+                model: inboxRows.model
                 delegate: ItemDelegate {
                     id: rowItem
-                    required property var modelData
+                    required property string json
+                    readonly property var modelData: JSON.parse(json)
                     width: inboxList.width
                     padding: 6
                     Accessible.name: rowItem.modelData.title + ", " + I.SAID[rowItem.modelData.state]

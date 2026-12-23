@@ -101,6 +101,7 @@ ColumnLayout {
             spacing: 8
             Label { text: "Address (an OpenAI-style /embeddings service)"; color: Theme.t2; font.pixelSize: Theme.small }
             AppField {
+                enters: saveService
                 Layout.fillWidth: true
                 text: meaning.address
                 placeholderText: "https://embed.example.com/v1"
@@ -110,6 +111,7 @@ ColumnLayout {
             }
             Label { text: "Model"; color: Theme.t2; font.pixelSize: Theme.small }
             AppField {
+                enters: saveService
                 Layout.fillWidth: true
                 text: meaning.embeddingModel
                 placeholderText: "qwen3-embedding-0.6b"
@@ -123,6 +125,7 @@ ColumnLayout {
                 font.pixelSize: Theme.small
             }
             AppField {
+                enters: saveService
                 Layout.fillWidth: true
                 text: meaning.key
                 echoMode: TextInput.Password
@@ -136,6 +139,7 @@ ColumnLayout {
                 Layout.topMargin: 4
                 spacing: 8
                 AppButton {
+                    id: saveService
                     size: "sm"
                     variant: "secondary"
                     enabled: !meaning.saving && meaning.changed

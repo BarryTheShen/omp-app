@@ -30,6 +30,7 @@ RowLayout {
         Popup {
             id: todoPopup
             objectName: "todo-list"
+            focus: true
             y: -height - 4
             // Inside the window, above the pill.
             margins: 8
@@ -39,6 +40,7 @@ RowLayout {
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
             background: PopSurface { radius: Theme.radius(8) }
             contentItem: Flickable {
+                SmoothScroll {}
                 clip: true
                 contentWidth: width
                 contentHeight: list.implicitHeight

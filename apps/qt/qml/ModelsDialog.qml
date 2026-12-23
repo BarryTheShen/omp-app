@@ -13,6 +13,8 @@ Popup {
     objectName: "model-hub"
     property var hub: null
     property string problem: ""
+    /** The session of the chat it is for: the one you are in as it opens. */
+    required property var session
     property string picked: "default"
     property string query: ""
     property string scope: "project"
@@ -414,6 +416,7 @@ Popup {
             // The roles, in omp's two groups.
             ListView {
                 id: rolesList
+                SmoothScroll {}
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -862,6 +865,7 @@ Popup {
                 }
                 ListView {
                     id: modelsList
+                    SmoothScroll {}
                     visible: !hubDialog.searchShown
                     Layout.fillWidth: true
                     Layout.fillHeight: true

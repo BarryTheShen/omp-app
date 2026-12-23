@@ -338,8 +338,16 @@ Item {
         const part = provider === undefined ? undefined : provider.chats.find((each) => each.threadId === threadId)
         return part === undefined ? "" : ` · ${D.partWords(part.share)} of ${modelInfo.provider}'s 5-hour window, ${D.spendWords(part.cost)}`
     }
-    Component.onCompleted: { read(); readStatsDetail() }
-    onVisibleChanged: if (visible) read()
+    /** It may be made ahead of its first showing (`main.qml`): nothing is asked of the server until it shows. */
+    function show() {
+        if (!visible) return
+        // Opened, it stands at its start, as the web's.
+        scroll.contentY = 0
+        read()
+        if (statsDetail === null) readStatsDetail()
+    }
+    Component.onCompleted: show()
+    onVisibleChanged: show()
     // Read again every 30 seconds, as the web's dashboard (`READ_EVERY_MS`), and at once when omp's questions or the
     // to-do list change. It read its 22 calls every 3 seconds, each answer drawing the page again: the owner's laptop
     // lagged everywhere while the dashboard showed (round 28).
@@ -355,6 +363,7 @@ Item {
             if (!dashboard.visible) return
             dashboard.calls.call("A0.questions", "list", {}, (answer) => { dashboard.questions = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
             dashboard.calls.call("A0.todos", "list", {}, (answer) => { dashboard.board = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
+            dashboard.calls.call("A0.tasks", "list", {}, (answer) => { dashboard.tasks = answer; dashboard.stamp++ }, (words) => dashboard.problem = words)
         }
     }
     Timer {
@@ -410,6 +419,7 @@ Item {
         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
         Flickable {
             id: scroll
+            SmoothScroll {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
@@ -453,7 +463,7 @@ Item {
                             anchors.rightMargin: 12
                             anchors.topMargin: 10
                             spacing: 2
-                            Label { text: "Chats running"; color: Theme.t3; font.pixelSize: Theme.body }
+                            Label { text: "Chats running"; color: Theme.t3; font.pixelSize: Theme.small }
                             Label { text: String(dashboard.running.length); color: Theme.t1; font.pixelSize: Math.round(20 * Theme.rem); font.weight: Font.Medium }
                             Flow {
                                 Layout.fillWidth: true
@@ -663,10 +673,12 @@ Item {
                     spacing: 0
                     Label { visible: !dashboard.runningReady; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: running chats"; screen: "dashboard"; waiting: !dashboard.runningReady } }
                     Label { visible: dashboard.runningReady && dashboard.running.length === 0; text: "No chat is running now."; color: Theme.t3; font.pixelSize: Theme.body }
-                    Repeater {
-                        model: dashboard.running
+                    KeyedRepeater {
+                        items: dashboard.running
+                        keyOf: (item) => item.threadId
                         delegate: ColumnLayout {
-                            required property var modelData
+                            required property string json
+                            readonly property var modelData: JSON.parse(json)
                             required property int index
                             Layout.fillWidth: true
                             spacing: 0
@@ -933,10 +945,11 @@ Item {
                             }
                         }
                     }
-                    Repeater {
-                        model: dashboard.tasks === null ? [] : dashboard.tasks.tasks
+                    KeyedRepeater {
+                        items: dashboard.tasks === null ? [] : dashboard.tasks.tasks
                         delegate: ColumnLayout {
-                            required property var modelData
+                            required property string json
+                            readonly property var modelData: JSON.parse(json)
                             Layout.fillWidth: true
                             Label { Layout.fillWidth: true; text: D.taskWords(modelData); color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
                             Label {
@@ -1022,6 +1035,7 @@ Item {
                         spacing: 8
                         AppField {
                             id: newTodo
+                            enters: addTodo
                             Layout.fillWidth: true
                             placeholderText: "Add a to-do"
                             Accessible.name: "New to-do"
@@ -1029,6 +1043,7 @@ Item {
                             onTextChanged: dashboard.todoDraft = text
                         }
                         AppField {
+                            enters: addTodo
                             Layout.preferredWidth: 200
                             placeholderText: "To the list"
                             Accessible.name: "To the list"
@@ -1036,6 +1051,7 @@ Item {
                             onTextChanged: dashboard.todoList = text
                         }
                         AppButton {
+                            id: addTodo
                             variant: "default"
                             text: "Add"
                             enabled: dashboard.todoDraft.trim() !== ""
@@ -1244,9 +1260,10 @@ Item {
                             wrapMode: Text.Wrap
                         }
                         Label { text: "SiYuan's address"; color: Theme.t3; font.pixelSize: Theme.small }
-                        AppField { Layout.fillWidth: true; text: dashboard.mirrorAddress; onTextChanged: dashboard.mirrorAddress = text }
+                        AppField { enters: saveMirror; Layout.fillWidth: true; text: dashboard.mirrorAddress; onTextChanged: dashboard.mirrorAddress = text }
                         Label { text: "API token"; color: Theme.t3; font.pixelSize: Theme.small }
                         AppField {
+                            enters: saveMirror
                             Layout.fillWidth: true
                             echoMode: TextInput.Password
                             autoScroll: false
@@ -1255,9 +1272,10 @@ Item {
                             onTextChanged: dashboard.mirrorToken = text
                         }
                         Label { Layout.fillWidth: true; text: "The page's id (its block id, as Copy ID gives it)"; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-                        AppField { Layout.fillWidth: true; placeholderText: "20240101120000-abcdefg"; text: dashboard.mirrorTarget; onTextChanged: dashboard.mirrorTarget = text }
+                        AppField { enters: saveMirror; Layout.fillWidth: true; placeholderText: "20240101120000-abcdefg"; text: dashboard.mirrorTarget; onTextChanged: dashboard.mirrorTarget = text }
                         RowLayout {
                             AppButton {
+                                id: saveMirror
                                 size: "sm"
                                 text: dashboard.mirrorSaving ? "Writing…" : "Save and write it"
                                 enabled: !dashboard.mirrorSaving && dashboard.mirrorAddress.trim() !== "" && dashboard.mirrorTarget.trim() !== "" && (dashboard.todoMirror.tokenSaved || dashboard.mirrorToken.trim() !== "")
@@ -1506,6 +1524,7 @@ Item {
                     spacing: 4
                     Label { text: "Name"; color: Theme.t3; font.pixelSize: Theme.small }
                     AppField {
+                        enters: saveRule
                         Layout.fillWidth: true
                         Accessible.name: "Name"
                         maximumLength: 120
@@ -1537,6 +1556,7 @@ Item {
                             }
                             Label { height: 36; verticalAlignment: Text.AlignVCenter; text: condition.modelData.label; color: Theme.t1; font.pixelSize: Theme.body }
                             AppField {
+                                enters: saveRule
                                 visible: condition.on
                                 width: 56
                                 Accessible.name: condition.modelData.field
@@ -1556,9 +1576,9 @@ Item {
                         spacing: 8
                         AppSwitch { height: 36; checked: dashboard.ruleHoursOn; Accessible.name: "the clock is between"; onToggled: dashboard.ruleHoursOn = checked }
                         Label { height: 36; verticalAlignment: Text.AlignVCenter; text: "the clock is between"; color: Theme.t1; font.pixelSize: Theme.body }
-                        AppField { visible: dashboard.ruleHoursOn; width: 72; Accessible.name: "From"; placeholderText: "08:00"; inputMask: "99:99"; text: dashboard.ruleFrom; onTextChanged: dashboard.ruleFrom = text }
+                        AppField { enters: saveRule; visible: dashboard.ruleHoursOn; width: 72; Accessible.name: "From"; placeholderText: "08:00"; inputMask: "99:99"; text: dashboard.ruleFrom; onTextChanged: dashboard.ruleFrom = text }
                         Label { visible: dashboard.ruleHoursOn; height: 36; verticalAlignment: Text.AlignVCenter; text: "and"; color: Theme.t3; font.pixelSize: Theme.body }
-                        AppField { visible: dashboard.ruleHoursOn; width: 72; Accessible.name: "To"; placeholderText: "23:00"; inputMask: "99:99"; text: dashboard.ruleTo; onTextChanged: dashboard.ruleTo = text }
+                        AppField { enters: saveRule; visible: dashboard.ruleHoursOn; width: 72; Accessible.name: "To"; placeholderText: "23:00"; inputMask: "99:99"; text: dashboard.ruleTo; onTextChanged: dashboard.ruleTo = text }
                     }
                     Label {
                         Layout.fillWidth: true
@@ -1615,7 +1635,7 @@ Item {
                     }
                     RowLayout {
                         Layout.topMargin: 4
-                        SettingRow.Plain { filled: true; text: "Save rule"; onClicked: dashboard.saveRule() }
+                        SettingRow.Plain { id: saveRule; filled: true; text: "Save rule"; onClicked: dashboard.saveRule() }
                         SettingRow.Plain { text: "Cancel"; onClicked: { dashboard.ruleForm = false; dashboard.ruleDraft = null } }
                     }
                 }

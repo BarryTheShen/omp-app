@@ -239,11 +239,21 @@ Rectangle {
     }
     readonly property bool holding: held.pictures.length > 0 || held.files.length > 0
     readonly property bool uploading: held.files.some((file) => file.progress !== null)
-    // Send pressed while a file uploads: the message goes once the files are up, as the web box holds it.
+    /** The chat is still opening: a message goes at once (the session holds it), a command or a shell run waits here. */
+    readonly property bool starting: view.session.chatState === "opening"
+    // Send pressed while a file uploads, or on a command while the chat opens: it goes once that is over, as the web box
+    // holds it.
     property bool waitingToSend: false
     // ...as a follow-up (Ctrl+Enter) or not.
     property bool waitingFollowUp: false
-    onUploadingChanged: if (!uploading && waitingToSend) sendMessage(waitingFollowUp)
+    // Once what changed has been taken in by everything: sent from within that change, what the box holds changed again
+    // under it, and a file sent with Enter while it was uploading stayed in the box.
+    onUploadingChanged: Qt.callLater(sendWaiting)
+    onStartingChanged: Qt.callLater(sendWaiting)
+    function sendWaiting() {
+        if (waitingToSend && !uploading && !starting) sendMessage(waitingFollowUp)
+    }
+    readonly property string waitingWords: starting ? "Sends once the chat is open" : "Sends once the files are uploaded"
     // What waits for the reply: the steering messages omp has queued, its follow-ups, then those on their way there
     // (`session.queue`: `{message, queue, notice, pictures, going}` each).
     readonly property var queuedRows: session && session.queue !== "" ? JSON.parse(session.queue) : []
@@ -251,6 +261,7 @@ Rectangle {
     function takeQueued(row) { session.takeQueued(row.message, row.queue, box.text) }
     // What the box itself says went wrong (a file too large), over the chat's problem.
     property string boxProblem: ""
+    readonly property string boxSays: boxProblem !== "" ? boxProblem : waitingToSend ? waitingWords : ""
     // A `/btw` question on its way, as the box held it when sent: once omp took it, only that leaves the box.
     property string btwSent: ""
     Connections {
@@ -368,6 +379,7 @@ Rectangle {
     function sendMessage(followUp) {
         const behind = followUp === true
         view.boxProblem = ""
+        view.waitingToSend = false
         // omp's `/pause` (it takes no arguments and ignores any), caught here, so a chat that works does not get it as
         // a steer.
         if (/^\/pause(?:\s|$)/.test(box.text.trim()) && view.session.chatId !== "") {
@@ -388,7 +400,13 @@ Rectangle {
             return
         }
         const run = Triggers.shellRun(box.text)
-        if (run !== null && (run.input === "" || view.session.chatId === "")) return
+        if (run !== null && run.input === "") return
+        if (view.starting && (run !== null || /^\s*\//.test(box.text))) {
+            view.waitingToSend = true
+            view.waitingFollowUp = behind
+            return
+        }
+        if (run !== null && view.session.chatId === "") return
         if (run !== null) {
             view.session.runShell(run.method === "python", run.input, run.excludeFromContext)
         } else if (!view.holding) {
@@ -403,7 +421,6 @@ Rectangle {
             const files = view.held.files.map((file) => ({ name: file.name, size: file.size }))
             view.session.sendWith(Attach.withAttached(pointers.expanded(compacted.text), files), JSON.stringify(compacted.keep), behind)
         }
-        view.waitingToSend = false
         if (view.paused && run === null) view.heldMessages = view.heldMessages.concat([box.text])
         box.text = ""
         transcript.follow = true
@@ -661,11 +678,13 @@ Rectangle {
             // The chat left keeps its reading place, and the one shown comes back to its own, as the web's keep theirs:
             // a chat switched away from and back to opened at its end (live test, round 7).
             if (view.placeChat !== "") view.places[view.placeChat] = transcript.follow ? null : transcript.readAt
+            // The new chat in front got its id: what waits in its box for it to open still waits.
+            const named = view.placeChat === "" && view.session.fresh
             view.placeChat = view.session.chatId
             view.placeWanted = view.places[view.placeChat] || null
             transcript.readAt = null
             transcript.follow = true
-            view.waitingToSend = false
+            if (!named) view.waitingToSend = false
             view.boxProblem = ""
             box.forceActiveFocus()
         }
@@ -898,12 +917,14 @@ Rectangle {
             // the earlier messages loading.
             header: Item {
                 width: ListView.view.width
-                height: transcript.count > 0 ? 44 : 0
+                // Under the band the web's list has 22 px of its own before the first message.
+                height: transcript.count > 0 ? 66 : 0
                 RowLayout {
                     id: edge
                     // A chat still opening shows what was just sent into it before its own messages are here.
                     readonly property bool opening: view.session.chatState === "opening" && view.session.chatId !== ""
-                    anchors.centerIn: parent
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: (44 - height) / 2
                     visible: transcript.count > 0
                     spacing: 8
                     // Turns only while a read of them is under way: a running animation makes the window draw a frame
@@ -1046,9 +1067,9 @@ Rectangle {
                 parent: transcript
                 anchors.centerIn: parent
                 width: Math.min(view.column, parent.width - 32)
-                // A chat with nothing in it yet (the web's `controller.isNew`): asked for and not started, or started for
-                // its window (a workspace's New chat makes the chat at once) and still empty.
-                visible: !view.readOnly && rowsModel.count === 0 && (view.session.fresh ? view.session.chatState === "none" : view.session.chatState === "open")
+                // A chat with nothing in it yet (the web's `controller.isNew`), from the moment it is asked for: it went as
+                // soon as the chat had opened, and left an empty window.
+                visible: !view.readOnly && rowsModel.count === 0 && (view.session.chatState === "open" || (view.session.fresh && view.session.chatState !== "failed"))
                 spacing: 12
                 Image {
                     Layout.alignment: Qt.AlignHCenter
@@ -1198,11 +1219,15 @@ Rectangle {
                 spacing: 4
                 Accessible.role: Accessible.List
                 Accessible.name: "Queued messages"
-                Repeater {
-                    model: view.queuedRows
+                KeyedRepeater {
+                    items: view.queuedRows
+                    // omp's queue names none of its messages: by their words, so the others stay as one goes.
+                    keyOf: (item) => item.queue + " " + item.message
                     delegate: Rectangle {
                         id: queuedRow
-                        required property var modelData
+                        required property string json
+                        readonly property var modelData: JSON.parse(json)
+                        objectName: modelData.going ? "queued-going" : "queued"
                         readonly property bool isNotice: modelData.notice !== null
                         property bool late: false
                         Layout.fillWidth: true
@@ -1671,9 +1696,9 @@ Rectangle {
                         Label {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignRight
-                            visible: view.session.chatState === "open" || view.boxProblem !== ""
-                            text: view.boxProblem !== "" ? view.boxProblem : view.session.chatProblem
-                            color: Theme.bad
+                            visible: view.session.chatState === "open" || view.boxSays !== ""
+                            text: view.boxSays !== "" ? view.boxSays : view.session.chatProblem
+                            color: view.waitingToSend ? Theme.t3 : Theme.bad
                             font.pixelSize: Theme.px(12)
                             elide: Text.ElideRight
                             ToolTip.visible: problemHover.hovered && truncated
@@ -1681,7 +1706,7 @@ Rectangle {
                             ToolTip.text: text
                             HoverHandler { id: problemHover }
                         }
-                        Item { Layout.fillWidth: true; visible: view.session.chatState !== "open" && view.boxProblem === "" }
+                        Item { Layout.fillWidth: true; visible: view.session.chatState !== "open" && view.boxSays === "" }
 
                         // Queue for later, as the web box's clock beside the mic (`QueueLater.tsx`, #14): once words
                         // alone are typed in a chat that is open, the message becomes a task for this chat, sent as
@@ -1707,6 +1732,7 @@ Rectangle {
                             }
                             Popup {
                                 id: laterPopup
+                                focus: true
                                 property string when: "free"
                                 property string at: ""
                                 property string problem: ""
@@ -1832,7 +1858,7 @@ Rectangle {
                             Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
                             ToolTip.visible: hovered || view.waitingToSend
                             ToolTip.delay: Theme.tipDelay
-                            ToolTip.text: view.waitingToSend ? "Sends once the files are uploaded"
+                            ToolTip.text: view.waitingToSend ? view.waitingWords
                                           : stopping ? "Stopping…" : stops ? "Stop" : view.session.working ? "Steer the reply  Enter · Follow-up  Ctrl+Enter" : "Send  Enter"
                             onClicked: {
                                 if (!enabled) return

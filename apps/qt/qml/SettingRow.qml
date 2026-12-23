@@ -454,6 +454,9 @@ Item {
     /** A text field as the app's others: no fill, a line that takes the accent while it has the keys. */
     component Field: TextField {
         id: fieldLook
+        /** The button Enter presses, as in a form on the web (`AppField.enters`). */
+        property var enters: null
+        onAccepted: if (enters !== null && enters.enabled) enters.clicked()
         color: Theme.t1
         placeholderTextColor: Theme.t3
         selectByMouse: true

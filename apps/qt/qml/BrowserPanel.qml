@@ -5,6 +5,7 @@ import "browser.mjs" as Browser
 
 ScrollView {
     id: panel
+    readonly property Item wheel: SmoothScroll { parent: panel; anchors.fill: parent; z: 10; flickable: panel.contentItem as Flickable }
     objectName: "browser-panel"
     required property var session
     contentWidth: availableWidth

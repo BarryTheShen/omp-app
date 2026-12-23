@@ -35,8 +35,9 @@ Rectangle {
         }
         ListView {
             id: list
+            SmoothScroll {}
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(contentHeight, 280)
+            Layout.preferredHeight: Math.min(contentHeight, 288)
             ScrollBar.vertical: AppScrollBar {}
             visible: menu.rows.length > 0
             clip: true

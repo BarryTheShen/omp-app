@@ -46,6 +46,7 @@ mod tests {
 
     fn sending(text: &str, queue: Option<&'static str>) -> Sending {
         Sending {
+            send_id: String::new(),
             id: 1,
             thread_id: "a".into(),
             text: text.into(),

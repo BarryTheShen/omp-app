@@ -62,7 +62,7 @@ ColumnLayout {
     }
 
     Label {
-        Layout.topMargin: 8
+        Layout.topMargin: 24
         text: "Sign-in"
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -116,8 +116,9 @@ ColumnLayout {
             Accessible.name: "Provider to sign in to"
             onActivated: (index) => signIn.choice = signIn.lists.choices[index].id
         }
-        SettingRow.Plain {
-            outlined: true
+        AppButton {
+            size: "sm"
+            variant: "outline"
             text: signIn.busy === null ? "Sign in" : "Waiting…"
             enabled: signIn.busy === null && providerPick.currentIndex >= 0
             onClicked: signIn.login(signIn.lists.choices[providerPick.currentIndex])

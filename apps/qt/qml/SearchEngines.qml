@@ -175,6 +175,7 @@ ColumnLayout {
             }
             // A long order scrolls in its own box (the web's 8rem), leaving the engines room.
             Flickable {
+                SmoothScroll {}
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(orderRows.implicitHeight, 128)
                 clip: true
@@ -280,6 +281,7 @@ ColumnLayout {
     }
     // The engines by standing, then the chat models that search.
     Flickable {
+        SmoothScroll {}
         visible: page.listed !== null
         Layout.fillWidth: true
         Layout.fillHeight: true

@@ -95,24 +95,15 @@ ApplicationWindow {
             if (!problem) listSaidFor.restart()
         }
         // A window that shows the deleted chat moves on to a new chat.
-        onChatDeleted: (id) => { if (session.chatId === id) session.blankChat() }
-        // A file a link opened shows in the side panel; closed, the panel shown before it comes back. While Files shows,
-        // the file opens in its preview instead, under the tree.
-        onViewedFileChanged: {
-            if (root.panel === "files") return
-            if (session.viewedFile !== "") {
-                if (root.panel !== "file") root.panelBeforeFile = root.panel
-                root.panel = "file"
-            } else if (root.panel === "file") root.panel = root.panelBeforeFile
-        }
+        onChatDeleted: (id) => paneArea.chatSessions().filter((each) => each.chatId === id).forEach((each) => each.blankChat())
         // A file saved for the system's app: the system opens it.
         onOpenExternally: (url) => Qt.openUrlExternally(url)
     }
     // A theme or look change: links drawn from here on take its accent.
     readonly property color linkColour: Theme.accent
     onLinkColourChanged: session.setLinkColour(String(linkColour))
-    // The open chat's files stay in its own folder when the sidebar shows another one.
-    readonly property string chatFolder: session.chatFolder || session.folder
+    // The front chat's files stay in its own folder when the sidebar shows another one.
+    readonly property string chatFolder: root.chatSession.chatFolder || session.folder
     /** What a list action did: a problem stays until the next action; a notice for a moment (the web's 4 s). */
     property var listSaid: null
     Timer { id: listSaidFor; interval: 4000; onTriggered: root.listSaid = null }
@@ -182,7 +173,7 @@ ApplicationWindow {
     // What the side panels show of the open chat (todos, goal, subagents), or null.
     readonly property var chatDetails: {
         try {
-            return session.chatDetails === "" ? null : JSON.parse(session.chatDetails)
+            return root.chatSession.chatDetails === "" ? null : JSON.parse(root.chatSession.chatDetails)
         } catch (error) {
             return null
         }
@@ -203,17 +194,55 @@ ApplicationWindow {
     }
     // The session as the chat view takes it (inside that view, `session` names its own property).
     readonly property var appSession: session
-    // The focused pane's session (#14): the chat list, the palette's chats and the chat's side panels act on it.
+    // The focused pane's session (#14) and its view: the chat list, the palette, the Models dialog and the side panels act
+    // on the chat you are in, whichever window it is in.
     readonly property var chatSession: paneArea.focusedSession
+    readonly property var frontView: paneArea.focusedView
+    // A file a link opened shows in the side panel; closed, the panel shown before it comes back. While Files shows, the
+    // file opens in its preview instead, under the tree.
+    Connections {
+        target: root.chatSession
+        function onViewedFileChanged() {
+            if (root.panel === "files") return
+            if (root.chatSession.viewedFile !== "") {
+                if (root.panel !== "file") root.panelBeforeFile = root.panel
+                root.panel = "file"
+            } else if (root.panel === "file") root.panel = root.panelBeforeFile
+        }
+    }
+    // The window gone to has no file open: the panel shown before the other's file is there.
+    onChatSessionChanged: {
+        if (root.panel === "file" && root.chatSession.viewedFile === "") root.panel = root.panelBeforeFile
+        root.keepThreads()
+    }
+    // The threads of the chat you are in, whichever window it is in: the Workbench shows them from the first window's
+    // session. A window beside it read its chat's threads for itself, and each one opened from there was read again.
+    function keepThreads() {
+        const chat = root.chatSession
+        if (chat && chat.chatId !== "") session.keepThreads(chat.chatId, chat.chatState === "open")
+    }
+    Connections {
+        target: root.chatSession
+        function onChatIdChanged() { root.keepThreads() }
+        function onChatStateChanged() { root.keepThreads() }
+    }
+    Connections {
+        target: session
+        function onStateChanged() { if (session.state === "connected") root.keepThreads() }
+    }
     /** New chat: under the dashboard (in the first window's place) in a workspace of its own, as a chat opened there. */
     function newChat() {
         if (root.chatSession === session && paneArea.firstPane !== null && paneArea.firstPane.dashboard) session.newWorkspace()
-        else root.chatSession.newChat()
+        root.chatSession.newChat()
     }
     /** A chat from the list, the palette or a search: the window that shows it comes to the front (one window shows
      *  each chat, as the web's `openChat`); otherwise it opens in the window in use. It opened a second copy before. */
     function openChat(id, file) {
-        if (!session.frontShownChat(id)) root.chatSession.openChat(id, file)
+        if (session.frontShownChat(id)) return
+        // A window beside the first keeps the chat with its file at once: a chat opened by its id alone can fail to open
+        // again (`dropChat`). The first window's session keeps its own.
+        if (root.chatSession !== session) session.setPaneChat(paneArea.focusedId, id, file)
+        root.chatSession.openChat(id, file)
     }
 
     // omp's notifications while the window is in the background, as the web app's desktop window raises them
@@ -235,7 +264,7 @@ ApplicationWindow {
         target: session
         // Where the server kept the app's log, said where the person reads the chat's notes.
         function onAppLogSent(fileName, problem) {
-            chatView.say(problem !== "" ? "The app's log was not sent: " + problem
+            root.frontView.say(problem !== "" ? "The app's log was not sent: " + problem
                                         : "Sent the app's log: the server keeps it as " + fileName + ".")
         }
         function onAsksChanged() {
@@ -369,7 +398,7 @@ ApplicationWindow {
     // the binding lists them), cycle, resize the focused pane, share the space equally, swap with the next.
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("splitRight").hotkey); enabled: root.paired; onActivated: { session.splitPane("right"); root.keyUsed("splitRight") } }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("splitDown").hotkey); enabled: root.paired; onActivated: session.splitPane("down") }
-    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closePane").hotkey); enabled: paneArea.split; onActivated: { session.closePane(paneArea.focusedId); root.keyUsed("closePane") } }
+    Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("closePane").hotkey); enabled: root.paired; onActivated: { session.closePane(paneArea.focusedId); root.keyUsed("closePane") } }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("equalize").hotkey); enabled: paneArea.split; onActivated: session.equalizePanes() }
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("swapPane").hotkey); enabled: paneArea.split; onActivated: session.swapPane() }
     Repeater {
@@ -439,7 +468,7 @@ ApplicationWindow {
     // The keyboard through the chat list: the chat row `step` rows on from item `from` (-1: before the first) takes the
     // focus, scrolled into view; false when there is none that way.
     function focusChatRow(from, step) {
-        const items = chatList.model
+        const items = chatList.shown
         for (let index = from + step; index >= 0 && index < items.length; index += step) {
             if (items[index].kind !== "row") continue
             chatList.positionViewAtIndex(index, ListView.Contain)
@@ -468,6 +497,19 @@ ApplicationWindow {
     }
     /** The dashboard in its window (`DashboardView`), while a workspace has it; null otherwise. */
     property var dashboardView: null
+    /**
+     * The dashboard is made ahead, a little at a time, once the app has rested for some seconds, and stays: made each
+     * time it opened, it held the window still for 0.2 s.
+     */
+    property bool dashboardAhead: false
+    Timer {
+        interval: 4000
+        running: root.paired && session.state === "connected" && !root.dashboardAhead
+        onTriggered: {
+            root.dashboardAhead = true
+            settingsSheet.prepare()
+        }
+    }
     /** Ctrl+Shift+D, the rail's gauge, the palette: the dashboard's workspace (a new one named Dashboard if none). */
     function openDashboard(then) {
         session.openDashboard()
@@ -579,11 +621,12 @@ ApplicationWindow {
     // Alt+M: the Models dialog (`ModelsDialog.qml`), each role's model, as the web's; it takes the open chat.
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("modelHub").hotkey)
-        enabled: root.paired && session.chatId !== ""
+        enabled: root.paired && root.chatSession.chatId !== ""
         onActivated: modelsDialog.opened ? modelsDialog.close() : modelsDialog.show("")
     }
     ModelsDialog {
         id: modelsDialog
+        session: root.chatSession
     }
     Palette {
         id: commandPalette
@@ -591,7 +634,7 @@ ApplicationWindow {
         folder: root.chatFolder
         rows: root.paletteRows
         onSearched: (query, scope) => {
-            if (query.trim() !== "" && (scope === "All" || scope === "Files") && session.chatId !== "") paletteFiles.restart()
+            if (query.trim() !== "" && (scope === "All" || scope === "Files") && root.chatSession.chatId !== "") paletteFiles.restart()
             if (query.trim() !== "" && (scope === "All" || scope === "Chats")) paletteMeaning.restart()
         }
     }
@@ -599,16 +642,17 @@ ApplicationWindow {
     Connections {
         target: commandPalette
         function onOpened() {
-            if (session.chatId === "") return
-            if (session.commands === "") session.readCommands()
-            session.openModelMenu()
+            const chat = root.chatSession
+            if (chat.chatId === "") return
+            if (chat.commands === "") chat.readCommands()
+            chat.openModelMenu()
         }
     }
     // The folder's files and the chats by meaning for the palette's words, asked once typing pauses (the web's).
     Timer {
         id: paletteFiles
         interval: 120
-        onTriggered: session.searchFiles(commandPalette.query.trim())
+        onTriggered: root.chatSession.searchFiles(commandPalette.query.trim())
     }
     Timer {
         id: paletteMeaning
@@ -682,15 +726,17 @@ ApplicationWindow {
                     detail: "A few questions, then the settings that fit",
                     run: () => settingsSheet.openSetup() })
         // The focused chat's modes (`chatModes`): plan mode, its pause, a goal, the models, a secret.
-        if (session.chatId !== "") {
-            const plan = chatView.planStatus
+        const chat = root.chatSession
+        const view = root.frontView
+        if (chat.chatId !== "") {
+            const plan = view.planStatus
             if (plan !== null && plan !== undefined && plan.available === true)
                 rows.push({ key: "chat:plan", group: "Commands", label: plan.enabled ? "Turn plan mode off" : "Turn plan mode on",
-                            keys: keycap("planMode"), run: () => session.setPlanMode(!plan.enabled) })
-            const paused = chatView.paused
+                            keys: keycap("planMode"), run: () => chat.setPlanMode(!plan.enabled) })
+            const paused = view.paused
             rows.push({ key: "chat:pause", group: "Commands", label: paused ? "Resume this chat" : "Pause this chat",
                         detail: paused ? undefined : "Every agent holds at its next step",
-                        run: () => paused ? session.resumeChat() : session.pauseChat() })
+                        run: () => paused ? chat.resumeChat() : chat.pauseChat() })
             const goal = root.chatDetails !== null ? root.chatDetails.goal : null
             if (goal === null || goal === undefined || goal.status === "dropped" || goal.status === "complete")
                 rows.push({ key: "chat:goal", group: "Commands", label: "Set a goal for this chat…",
@@ -700,9 +746,9 @@ ApplicationWindow {
                                 Qt.callLater(() => progressPanel.openGoal())
                             } })
             rows.push({ key: "chat:models", group: "Commands", label: KeyTable.binding("modelHub").label, keys: keycap("modelHub"),
-                        run: () => modelsDialog.show(session.role === "" ? "default" : session.role) })
+                        run: () => modelsDialog.show(chat.role === "" ? "default" : chat.role) })
             rows.push({ key: "chat:secret", group: "Commands", label: "Add a secret…",
-                        detail: "The AI sees only its placeholder", run: () => chatView.openSecret() })
+                        detail: "The AI sees only its placeholder", run: () => view.openSecret() })
         }
         rows.push({ key: "chats:pauseAll", group: "Commands", label: "Pause all chats", detail: "Every running chat holds at its next step",
                     run: () => session.pauseAll(true) })
@@ -746,22 +792,22 @@ ApplicationWindow {
                                 run: () => session.switchServer(known.origin) })
         }
         // omp's commands, found by typing; each goes into the box.
-        const commands = parsed(session.commands) || []
+        const commands = parsed(chat.commands) || []
         for (const command of commands)
             rows.push({ key: "omp:" + command.name, group: "Commands", label: "/" + command.name, detail: command.description, typed: true,
-                        run: () => chatView.insertText("/" + command.name + " ") })
+                        run: () => view.insertText("/" + command.name + " ") })
         // The folder's files for the words, each a mention in the box.
-        const files = parsed(session.foundFiles)
+        const files = parsed(chat.foundFiles)
         if (query !== "" && files !== null)
             for (const file of files.found.slice(0, 20))
-                rows.push({ key: "file:" + file.path, group: "Files", label: file.path, run: () => chatView.insertText(Triggers.mentionText(file.path)) })
+                rows.push({ key: "file:" + file.path, group: "Files", label: file.path, run: () => view.insertText(Triggers.mentionText(file.path)) })
         // The chats by title, then the ones whose talk is closest in meaning.
         const titled = new Set()
         // The older chats a search read (`searchOlderChats`, marked `older` in the Chats section) join for the words.
-        for (const chat of root.chats.concat(query === "" ? [] : root.olderChats())) {
-            const title = chat.title === "" ? "Untitled chat" : chat.title
-            if (query !== "" && title.toLowerCase().indexOf(query.toLowerCase()) !== -1) titled.add(chat.id)
-            rows.push({ key: "chat:" + chat.id, group: "Chats", label: title, run: () => root.openChat(chat.id, chat.sessionFile || "") })
+        for (const one of root.chats.concat(query === "" ? [] : root.olderChats())) {
+            const title = one.title === "" ? "Untitled chat" : one.title
+            if (query !== "" && title.toLowerCase().indexOf(query.toLowerCase()) !== -1) titled.add(one.id)
+            rows.push({ key: "chat:" + one.id, group: "Chats", label: title, run: () => root.openChat(one.id, one.sessionFile || "") })
         }
         const meaning = parsed(session.meaning)
         if (meaning !== null && meaning.kind === "found" && meaning.query === query)
@@ -770,12 +816,12 @@ ApplicationWindow {
                             detail: Meaning.snippet(match.passage, query).map((part) => part.text).join(""), found: true,
                             run: () => root.openChat(match.threadId, match.sessionFile) })
         // The models of the chat's model menu, chosen for the chat.
-        const listing = parsed(session.modelMenu)
+        const listing = parsed(chat.modelMenu)
         if (listing !== null)
             for (const section of listing.sections)
                 for (const model of section.models)
                     rows.push({ key: "model:" + model.provider + "/" + model.id, group: "Models", label: model.name,
-                                detail: model.provider + "/" + model.id, run: () => session.chooseModel(model.provider, model.id) })
+                                detail: model.provider + "/" + model.id, run: () => chat.chooseModel(model.provider, model.id) })
         return rows
     }
     // The window's keys from the web app's table (`keys.mjs`): New chat, the chat list, the side panel, Workbench.
@@ -802,14 +848,15 @@ ApplicationWindow {
     function showWorkspacePanel() {
         if (frontWorkspace === null || frontWorkspace.id === panelOf) return
         panelOf = frontWorkspace.id
-        panel = fileIn === panelOf && session.viewedFile !== "" ? "file" : (frontWorkspace.panel ?? "")
+        panel = fileIn === panelOf && root.chatSession.viewedFile !== "" ? "file" : (frontWorkspace.panel ?? "")
     }
-    // The panel a file's viewer took the place of (`session.viewedFile`).
+    // The panel a file's viewer took the place of (the front chat's `viewedFile`).
     property string panelBeforeFile: ""
-    // The open file's name, for the panel's header (`session.viewedFile` is JSON: its last "/" fell inside the text).
+    // The open file's name, for the panel's header (`viewedFile` is JSON: its last "/" fell inside the text).
     readonly property string viewedName: {
         try {
-            return session.viewedFile === "" ? "" : (JSON.parse(session.viewedFile).name ?? "")
+            const viewed = root.chatSession.viewedFile
+            return viewed === "" ? "" : (JSON.parse(viewed).name ?? "")
         } catch (error) {
             return ""
         }
@@ -871,9 +918,9 @@ ApplicationWindow {
     function saveDebugLog() {
         debugCalls.call("A0.app", "debugReport", {}, (answer) => {
             const saved = JSON.parse(session.saveDownload(answer.fileName, answer.text))
-            chatView.say(saved.error !== undefined ? "The debug log could not be saved: " + saved.error
+            root.frontView.say(saved.error !== undefined ? "The debug log could not be saved: " + saved.error
                 : "Saved " + saved.path.slice(saved.path.lastIndexOf("/") + 1) + " to your downloads. Attach it to an issue.")
-        }, (words) => chatView.say(words !== "" ? words : "The debug log could not be saved. Try again."))
+        }, (words) => root.frontView.say(words !== "" ? words : "The debug log could not be saved. Try again."))
     }
     /** The workspace being renamed in the list (its id), or "". */
     property string renamingWorkspace: ""
@@ -1261,6 +1308,7 @@ ApplicationWindow {
 
                 ListView {
                     id: chatList
+                    SmoothScroll {}
                     // The tours' "chat-list": the list under the search, as the web's `data-tour="chat-list"`.
                     objectName: "chat-list"
                     Layout.fillWidth: true
@@ -1270,21 +1318,15 @@ ApplicationWindow {
                     clip: true
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
-                    // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`). A new list
-                    // that says the same as the one shown is not taken: each new one made every row again (opening a
-                    // chat, which touches the workspaces, redrew the whole list, round 28).
-                    readonly property var wanted: root.workspaceItems.concat(ChatList.listItems(root.chatSections, search.text, root.foldedSections))
-                    property var shown: []
-                    property string shownKey: ""
-                    function take() {
-                        const key = JSON.stringify(wanted)
-                        if (key === shownKey) return
-                        shownKey = key
-                        shown = wanted
+                    // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`).
+                    readonly property var shown: root.workspaceItems.concat(ChatList.listItems(root.chatSections, search.text, root.foldedSections))
+                    KeyedRows {
+                        id: chatRows
+                        view: chatList
+                        items: chatList.shown
+                        keyOf: (item) => item.kind + " " + (item.kind === "header" ? item.label : item.kind === "workspace" ? item.tab.id : item.id)
                     }
-                    onWantedChanged: take()
-                    Component.onCompleted: take()
-                    model: shown
+                    model: chatRows.model
                     ScrollBar.vertical: AppScrollBar {}
                     // The tours' "tabs": the Workspaces section (its header and rows, the web's `WorkspaceList`), an
                     // empty item over them, placed again while a tour runs (rows are made and moved as the list scrolls).
@@ -1304,8 +1346,9 @@ ApplicationWindow {
                     }
                     delegate: Loader {
                         id: entry
-                        required property var modelData
+                        required property string json
                         required property int index
+                        readonly property var modelData: JSON.parse(json)
                         width: ListView.view.width
                         sourceComponent: modelData.kind === "header" ? sectionHeader : modelData.kind === "workspace" ? workspaceRow : chatRow
                         Component {
@@ -1510,7 +1553,7 @@ ApplicationWindow {
                     Label {
                         anchors.centerIn: parent
                         // Only with no chat at all (a folded section's chats are still there).
-                        visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.model) : root.chatSections.every((section) => section.rows.length === 0))
+                        visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.shown) : root.chatSections.every((section) => section.rows.length === 0))
                                  && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
                         WaitProbe { name: "chats: list"; screen: "chats"; waiting: session.chats === "" }
                         text: search.text.trim() !== "" ? (session.readingOlder ? "Looking through older chats…" : "No chat's title has \"" + search.text.trim() + "\".")
@@ -1527,7 +1570,7 @@ ApplicationWindow {
                     // (`ByMeaning` of the web app's `Sidebar.tsx`).
                     footer: ColumnLayout {
                         readonly property var found: root.meaning
-                        readonly property var shownByTitle: new Set(ChatList.shownIds(chatList.model))
+                        readonly property var shownByTitle: new Set(ChatList.shownIds(chatList.shown))
                         readonly property var matches: found !== null && found.kind === "found" ? found.matches.filter((match) => !shownByTitle.has(match.threadId)) : []
                         width: chatList.width
                         spacing: 2
@@ -1771,6 +1814,25 @@ ApplicationWindow {
                         }
                         return session
                     }
+                    /** The view of the chat you are in, as `focusedSession` is its session. */
+                    readonly property var focusedView: {
+                        sessionsChanged
+                        if (!split || firstPane === null || focusedId === firstPane.id) return chatView
+                        for (let i = 0; i < extraPanes.count; ++i) {
+                            const item = extraPanes.itemAt(i)
+                            if (item !== null && item.paneId === focusedId && item.view !== null) return item.view
+                        }
+                        return chatView
+                    }
+                    /** Every window's session that shows a chat. */
+                    function chatSessions() {
+                        const out = [session]
+                        for (let i = 0; i < extraPanes.count; ++i) {
+                            const item = extraPanes.itemAt(i)
+                            if (item !== null && item.view !== null) out.push(item.paneSession)
+                        }
+                        return out
+                    }
                     function sync() {
                         const wanted = paneList
                         for (let i = paneModel.count - 1; i >= 0; --i) {
@@ -1792,6 +1854,9 @@ ApplicationWindow {
                         try { tab = (JSON.parse(session.workspaces || "[]").find((each) => each.active) || {}).id || "" } catch (error) { tab = "" }
                         const otherTab = tab !== paneArea.shownTab
                         paneArea.shownTab = tab
+                        // Its only window closed: another one, blank, stands in its place.
+                        const otherPane = firstPane !== null && firstPane.id !== paneArea.shownPane
+                        paneArea.shownPane = firstPane === null ? "" : firstPane.id
                         // Under the dashboard the window's chat does not show: it is left as it is (opening a chat there
                         // goes to a workspace of its own, `Session::open_chat`), and a chat the dashboard's pane was left
                         // holding is not opened hidden under it.
@@ -1799,12 +1864,14 @@ ApplicationWindow {
                             if ((firstPane.threadId || "") !== session.chatId) {
                                 if (firstPane.threadId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
                                 else session.blankChat()
-                            } else if (!firstPane.threadId && otherTab && session.fresh) session.blankChat()
+                            } else if (!firstPane.threadId && (otherTab || otherPane) && session.fresh) session.blankChat()
                         }
                         sessionsChanged++
                     }
                     /** The workspace the panes show now, to tell a switch of workspace from a change inside one. */
                     property string shownTab: ""
+                    /** The first of them, to tell a window closed from a chat changed in it. */
+                    property string shownPane: ""
                     ListModel { id: paneModel }
                     ListModel { id: handleModel }
                     // The first pane keeps the window's chat once it has something in it (`PaneKeep.keptChat`).
@@ -1869,7 +1936,7 @@ ApplicationWindow {
                         width: (place === null ? 1 : place.width) * paneArea.width
                         height: (place === null ? 1 : place.height) * paneArea.height - headerRoom
                         session: root.appSession
-                        chatFolder: root.chatFolder
+                        chatFolder: session.chatFolder || session.folder
                         onOpenThread: (id) => {
                             root.panel = "workbench"
                             workbench.openThread(id)
@@ -1882,18 +1949,28 @@ ApplicationWindow {
                     }
                     // The dashboard, in the first window's place when the layout puts it there (the web's dashboard pane).
                     Loader {
-                        active: paneArea.firstPane !== null && paneArea.firstPane.dashboard === true
+                        id: firstDashboard
+                        readonly property bool wanted: paneArea.firstPane !== null && paneArea.firstPane.dashboard === true
+                        function tell() {
+                            if (item === null) return
+                            if (wanted) root.dashboardView = item
+                            else if (root.dashboardView === item) root.dashboardView = null
+                        }
+                        active: wanted || root.dashboardAhead
+                        // Opened before all of it is made: the rest of it at once.
+                        asynchronous: !wanted
+                        onWantedChanged: tell()
+                        onLoaded: tell()
                         x: chatView.x
                         y: chatView.y
                         width: chatView.width
                         height: chatView.height
-                        visible: chatView.place.shown
+                        visible: wanted && chatView.place.shown
                         sourceComponent: DashboardView {
                             appSession: session
                             folder: root.chatFolder
                             onWorkbenchWanted: root.panel = "workbench"
                             onSaid: (text) => chatView.say(text)
-                            Component.onCompleted: root.dashboardView = this
                             Component.onDestruction: if (root.dashboardView === this) root.dashboardView = null
                         }
                     }
@@ -2063,14 +2140,15 @@ Rectangle {
                             id: workbench
                             objectName: "workbench-panel"
                             session: root.appSession
+                            chat: root.chatSession
                             folder: root.chatFolder
-                            onSaid: (text) => chatView.say(text)
+                            onSaid: (text) => root.frontView.say(text)
                         }
                         AccessPanel {
                             objectName: "access-panel"
                             session: root.appSession
                             chats: root.chats
-                            current: root.appSession.chatId
+                            current: root.chatSession.chatId
                             onOpenChat: (threadId) => {
                                 const row = root.chats.find((chat) => chat.id === threadId)
                                 root.appSession.openChat(threadId, row && row.sessionFile ? row.sessionFile : "")
@@ -2122,13 +2200,13 @@ Rectangle {
                             session: root.chatSession
                             folder: root.chatFolder
                             shown: root.panel === "files"
-                            onMention: (text) => chatView.insertText(text)
+                            onMention: (text) => root.frontView.insertText(text)
                         }
                         BrowserPanel {
                             session: root.appSession
                         }
                     }
-                    // One viewer for the open file (`session.viewedFile`), so its unsaved edits stay one: in the Files panel's
+                    // One viewer for the front chat's open file (`viewedFile`), so its unsaved edits stay one: in the Files panel's
                     // preview while Files shows, else in the side panel's place for it.
                     FileViewer {
                         parent: root.panel === "files" ? filesPanel.preview : fileSlot
@@ -2144,7 +2222,7 @@ Rectangle {
                             root.panel = "workbench"
                             workbench.openThread(id)
                         }
-                        onSaid: (text) => chatView.say(text)
+                        onSaid: (text) => root.frontView.say(text)
                     }
                 }
             }

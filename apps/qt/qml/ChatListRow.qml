@@ -32,7 +32,7 @@ Rectangle {
     radius: Theme.radius(6)
     color: selected ? Theme.l2 : hover.hovered || menuOpen ? Theme.l1 : "transparent"
     Accessible.role: Accessible.Button
-    Accessible.name: ChatList.spoken(item)
+    Accessible.name: ChatList.spoken(pending === "" ? item : Object.assign({}, item, { title: pending }))
     // By keyboard as the web's row buttons: Tab reaches it, Enter or Space opens the chat, the Menu key or Shift+F10
     // its menu. The rows took no focus, so the list could not be used without a mouse (live test, round 7).
     activeFocusOnTab: !renaming
@@ -66,6 +66,12 @@ Rectangle {
     /** The next (1) or previous (-1) row should take the focus (the list knows where that is). */
     signal stepFocus(int step)
     onItemChanged: if (pending !== "" && item.title === pending) pending = ""
+    // Refused, or no server to ask: the old name is back (the list says why).
+    Connections {
+        target: row.session
+        enabled: row.pending !== ""
+        function onListSaid(text, problem) { if (problem) row.pending = "" }
+    }
 
     function act(action) {
         if (action === "pin") session.setPinned(item.id, !item.pinned)

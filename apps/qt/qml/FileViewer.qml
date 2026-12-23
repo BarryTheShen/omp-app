@@ -609,6 +609,8 @@ Rectangle {
         }
         // The source being edited (Ctrl+S saves).
         ScrollView {
+            id: readScroll
+            readonly property Item wheel: SmoothScroll { parent: readScroll; anchors.fill: parent; z: 10; flickable: readScroll.contentItem as Flickable }
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: viewer.showsSource && viewer.editing
@@ -662,6 +664,7 @@ Rectangle {
         }
         Flickable {
             id: page
+            SmoothScroll {}
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: viewer.ready && viewer.kind !== "other" && viewer.kind !== "pdf" && !(viewer.showsSource && viewer.editing)
@@ -738,6 +741,7 @@ Rectangle {
         id: textFile
         ListView {
             id: sourceList
+            SmoothScroll {}
             clip: true
             spacing: 0
             boundsBehavior: Flickable.StopAtBounds
@@ -844,6 +848,8 @@ Rectangle {
                 Label { text: "On disk now"; color: Theme.t3; font.pixelSize: Theme.px(12); Layout.fillWidth: true }
                 Label { text: "Yours: merge here"; color: Theme.t3; font.pixelSize: Theme.px(12); Layout.fillWidth: true }
                 ScrollView {
+                    id: diskScroll
+                    readonly property Item wheel: SmoothScroll { parent: diskScroll; anchors.fill: parent; z: 10; flickable: diskScroll.contentItem as Flickable }
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1
@@ -863,6 +869,8 @@ Rectangle {
                     }
                 }
                 ScrollView {
+                    id: mergedScroll
+                    readonly property Item wheel: SmoothScroll { parent: mergedScroll; anchors.fill: parent; z: 10; flickable: mergedScroll.contentItem as Flickable }
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 1

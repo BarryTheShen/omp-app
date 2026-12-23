@@ -153,6 +153,7 @@ Popup {
         }
         ListView {
             id: list
+            SmoothScroll {}
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(contentHeight, (paletteBox.parent ? paletteBox.parent.height : 600) * 0.5)
             clip: true

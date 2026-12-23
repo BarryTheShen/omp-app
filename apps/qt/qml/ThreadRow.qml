@@ -175,24 +175,31 @@ Rectangle {
         }
     }
 
-    // The row's actions, over the time while the row is hovered.
+    // The row's actions, over the time while the row is hovered: a small icon each, as the web's, so a press anywhere else
+    // in the row opens the thread (as words they covered half of a narrow row, and its middle pinned it).
+    Rectangle {
+        anchors.fill: actions
+        visible: actions.visible
+        radius: Theme.radius(6)
+        color: Theme.panel
+    }
     Row {
         id: actions
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.topMargin: 5
+        anchors.topMargin: 6
         anchors.rightMargin: 4
         // One still on its way to the server has nothing to change yet.
         visible: row.showActions && row.thread.sending !== true
         spacing: 2
         RowAction {
-            text: row.pinned ? "Unpin" : "Pin"
+            shape: row.pinned ? "pin-off" : "pin"
             tip: row.pinned ? "Unpin" : "Pin to the top"
             onClicked: row.bench.edit("setPinned", { id: row.thread.id, pinned: !row.pinned })
         }
         RowAction {
             visible: row.canEdit
-            text: "Rename"
+            shape: "pencil"
             tip: "Rename"
             onClicked: {
                 rename.done = false
@@ -224,7 +231,7 @@ Rectangle {
             }
         }
         RowAction {
-            text: row.thread.state === "open" ? "Close" : "Reopen"
+            shape: row.thread.state === "open" ? "circle-check" : "circle-dot"
             tip: row.thread.state === "open" ? "Close" : "Reopen"
             onClicked: row.bench.edit("setState", { id: row.thread.id, state: row.thread.state === "open" ? "closed" : "open" })
         }
@@ -233,29 +240,15 @@ Rectangle {
     component RowAction: ToolButton {
         id: action
         property string tip: ""
-        /** An icon instead of the text (`Icon.qml`). */
         property string shape: ""
-        implicitHeight: 22
-        leftPadding: 5
-        rightPadding: 5
-        font.pixelSize: Theme.px(12)
+        implicitWidth: 24
+        implicitHeight: 24
+        padding: 0
         Accessible.name: tip
         ToolTip.visible: hovered
         ToolTip.delay: Theme.tipDelay
         ToolTip.text: tip
-        contentItem: Item {
-            implicitWidth: action.shape !== "" ? glyph.implicitWidth : words.implicitWidth
-            implicitHeight: words.implicitHeight
-            Icon { id: glyph; anchors.centerIn: parent; visible: action.shape !== ""; shape: action.shape; size: 14; color: action.hovered ? Theme.t1 : Theme.t3 }
-            Label {
-                id: words
-                anchors.verticalCenter: parent.verticalCenter
-                visible: action.shape === ""
-                text: action.text
-                color: action.hovered ? Theme.t1 : Theme.t3
-                font.pixelSize: Theme.px(12)
-            }
-        }
-        background: Rectangle { radius: Theme.radius(4); color: parent.hovered ? Theme.l2 : Theme.panel }
+        contentItem: Item { Icon { anchors.centerIn: parent; shape: action.shape; size: 14; color: action.hovered ? Theme.t1 : Theme.t3 } }
+        background: Rectangle { radius: Theme.radius(4); color: action.hovered ? Theme.l2 : "transparent" }
     }
 }

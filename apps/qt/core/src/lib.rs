@@ -58,6 +58,7 @@ pub mod recorder;
 pub mod relay_carrier;
 pub mod tabs;
 pub mod threads;
+pub mod unsent;
 pub mod update;
 pub mod upload;
 pub mod view;

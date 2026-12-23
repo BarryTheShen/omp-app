@@ -1,0 +1,235 @@
+import { expect } from "bun:test";
+import { spawnSync } from "node:child_process";
+import type { Desktop, Item, Which } from "./desktop";
+import { menuOf, saidOnServer } from "./line";
+import { until } from "./server";
+import { world } from "./world";
+
+/** What a person does with chats and messages, as the web's own tests check it. */
+const check = world({ size: [1600, 900] });
+
+const SEND: Which = { id: "send-button", name: "Send" };
+const rows = (app: Desktop, name: RegExp): Promise<Item[]> =>
+  app.all({ kind: "ChatListRow", name });
+const clipboard = (): string =>
+  spawnSync("xclip", ["-o", "-selection", "clipboard"], { encoding: "utf8", timeout: 5_000 })
+    .stdout;
+const inChat = async (app: Desktop, text: string | RegExp): Promise<Which> => ({
+  text,
+  in: await app.transcript(),
+});
+/** A new chat in which omp has answered `words`. */
+async function chatOf(app: Desktop, words: string): Promise<void> {
+  await app.newChat();
+  await app.say(words);
+  await app.one(await inChat(app, "pong"), 30_000);
+  await app.one(SEND, 20_000);
+}
+
+check(
+  "a chat is renamed in its row: Escape leaves it, Enter keeps it, also after a start",
+  async ({ app }) => {
+    await chatOf(app, "to be renamed");
+    const open = async (name: RegExp): Promise<void> => {
+      await menuOf(app, { kind: "ChatListRow", name, at: 0 });
+      await app.press({ says: "Rename", top: true });
+      await until(
+        "its field",
+        async () => (await app.all({ name: "Rename", kind: /Field|TextInput/ }))[0]?.focus === true,
+      );
+      app.key("ctrl+a");
+    };
+    const first = /^(?:to be renamed|Fake chat title marker)/;
+    await open(first);
+    app.type("not this");
+    app.key("Escape");
+    await app.one({ kind: "ChatListRow", name: first });
+    await open(first);
+    app.type("My own name");
+    app.key("Return");
+    await app.one({ kind: "ChatListRow", name: /^My own name/ });
+    await Bun.sleep(2_000);
+    await app.quit();
+    await app.start();
+    await app.one({ kind: "ChatListRow", name: /^My own name/ });
+  },
+);
+
+check(
+  "a chat is deleted after a question: its row and its window go, and it stays gone",
+  async ({ app }) => {
+    await chatOf(app, "to be deleted");
+    const row = /^(?:to be deleted|Fake chat title marker)/;
+    await menuOf(app, { kind: "ChatListRow", name: row, at: 0 });
+    await app.press({ says: /^Delete/, top: true });
+    await app.one({ text: "Delete this chat?" });
+    app.key("Escape");
+    await app.gone({ text: "Delete this chat?" });
+    expect((await rows(app, row)).length).toBe(1);
+    await menuOf(app, { kind: "ChatListRow", name: row, at: 0 });
+    await app.press({ says: /^Delete/, top: true });
+    await app.press({ says: "Delete", kind: /Button/, top: true });
+    await app.gone({ kind: "ChatListRow", name: row });
+    await app.gone({ kind: "Rich", text: "to be deleted" });
+    await app.quit();
+    await app.start();
+    await app.one({ kind: "ChatListRow", name: /^My own name/ });
+    expect((await rows(app, row)).length).toBe(0);
+  },
+);
+
+check("Pin keeps a chat at the top, in a section of its own", async ({ app }) => {
+  const row = await app.one({ kind: "ChatListRow", name: /^My own name/ });
+  app.move(row.x + 40, row.y + row.h / 2);
+  await app.press({ name: /^Pin/, in: row, at: 0 });
+  await app.one({ text: "Pinned", in: await app.one({ id: "chat-list" }) });
+  const pinned = await app.one({ kind: "ChatListRow", name: /^My own name/ });
+  app.move(pinned.x + 40, pinned.y + pinned.h / 2);
+  await app.press({ name: /^Unpin/, in: pinned, at: 0 });
+  await app.gone({ text: "Pinned", in: await app.one({ id: "chat-list" }) });
+});
+
+check(
+  "Edit takes a message back into the box, and what is sent instead goes on from there",
+  async ({ app, server }) => {
+    await chatOf(app, "the first words");
+    await app.say("the wrong words");
+    await until(
+      "two answers",
+      async () => (await app.all(await inChat(app, "pong"))).length === 2,
+      30_000,
+    );
+    await app.one(SEND, 20_000);
+    const wrong = await app.one(await inChat(app, "the wrong words"));
+    app.move(wrong.x + wrong.w / 2, wrong.y + wrong.h / 2);
+    await app.press({ name: "Edit this message", at: -1 });
+    await until("the words in the box", async () => (await app.box()).text === "the wrong words");
+    await app.gone(await inChat(app, "the wrong words"));
+    app.key("ctrl+a");
+    app.type("the right words");
+    app.key("Return");
+    await app.one(await inChat(app, "the right words"));
+    await until(
+      "its answer",
+      async () => (await app.all(await inChat(app, "pong"))).length === 2,
+      30_000,
+    );
+    await app.gone(await inChat(app, "the wrong words"));
+    expect(saidOnServer(server, "the right words")).toBe(1);
+  },
+);
+
+check(
+  "a message's Copy and a code block's Copy put exactly that on the clipboard",
+  async ({ app }) => {
+    const said = await app.one(await inChat(app, "the right words"));
+    app.move(said.x + said.w / 2, said.y + said.h / 2);
+    await app.press({ name: "Copy this message", at: -1 });
+    await until("the message on the clipboard", () => clipboard() === "the right words", 5_000);
+    await app.newChat();
+    await app.say("stream_code");
+    await app.one(SEND, 40_000);
+    await app.settle();
+    const block = await app.one({ kind: "CodeBlock", in: await app.transcript(), at: 0 });
+    const seen = block.seen ?? block;
+    app.move(seen.x + seen.w / 2, seen.y + seen.h / 2);
+    await app.press({ says: "Copy", in: block, at: 0 });
+    await until("the code on the clipboard", () => clipboard() !== "the right words", 5_000);
+    expect(clipboard()).not.toContain("```");
+    expect(clipboard().length).toBeGreaterThan(10);
+  },
+);
+
+check(
+  "a request that fails says why once, and Retry asks again",
+  async ({ app }) => {
+    await app.newChat();
+    await app.say("provider_failure_long");
+    const failure = { text: "The request failed" };
+    await app.one(failure, 60_000);
+    expect((await app.all(failure)).length).toBe(1);
+    await app.press({ says: /^Retry/, kind: /Button/, at: -1 });
+    // The first one stays where it was in the chat; asked again, the fake provider refuses again.
+    await until("a second refusal", async () => (await app.all(failure)).length === 2, 60_000);
+    // Nothing of it went back into the box.
+    expect((await app.box()).text).toBe("");
+  },
+  180_000,
+);
+
+check("/pause holds a chat: what is sent waits, and Resume lets it go", async ({ app, server }) => {
+  await chatOf(app, "before the pause");
+  await app.say("/pause ");
+  await app.one({ text: "Paused" });
+  await app.say("held words");
+  await Bun.sleep(3_000);
+  expect(saidOnServer(server, "held words")).toBe(0);
+  await app.press({ says: "Resume", at: -1 });
+  await until("it to go", () => saidOnServer(server, "held words") === 1, 20_000);
+  await app.gone({ text: "Paused" });
+});
+
+check("a goal shows over the box until it is dropped", async ({ app }) => {
+  await app.newChat();
+  await app.say("/goal reach the end");
+  const chip = { kind: "GoalChip" };
+  await app.one(chip, 20_000);
+  await app.press(chip);
+  await app.one({ text: /reach the end/, top: true });
+  await app.press({ says: "Drop", top: true });
+  await app.gone(chip, 20_000);
+});
+
+check(
+  "a side question is answered in its panel, and the chat goes on without it",
+  async ({ app, server }) => {
+    await chatOf(app, "beside a question");
+    await app.say("/btw what is this for");
+    await app.one(
+      { text: /what is this for/, in: await app.one({ id: "side-panel" }, 20_000) },
+      20_000,
+    );
+    await app.one({ text: /pong/, in: await app.one({ id: "side-panel" }) }, 30_000);
+    expect((await app.all(await inChat(app, /what is this for/))).length).toBe(0);
+    expect(saidOnServer(server, "/btw")).toBe(0);
+    app.key("ctrl+alt+b");
+    await app.gone({ id: "side-panel" });
+  },
+);
+
+check("omp's to-do list stands over the box and opens whole", async ({ app }) => {
+  await app.newChat();
+  await app.say("make_todos");
+  const chip = { text: /^0\/2$|^0\/2 / };
+  await app.one(chip, 30_000);
+  await app.one(SEND, 20_000);
+  await app.press(chip);
+  await app.one({ text: "Write the thing", top: true });
+  await app.one({ text: "Test the thing", top: true });
+  app.key("Escape");
+  await app.gone({ text: "Test the thing", kind: "Label", top: true });
+});
+
+check(
+  "a file is attached, its chip stands in the box, and the model gets it",
+  async ({ app, server }) => {
+    await app.newChat();
+    await app.press(await app.box());
+    spawnSync(
+      "bash",
+      [
+        "-c",
+        `printf 'file://%s\\n' ${server.folder}/README.md | xclip -i -selection clipboard -t text/uri-list`,
+      ],
+      { timeout: 5_000 },
+    );
+    app.key("ctrl+v");
+    await app.one({ name: "Attachments" });
+    await app.one({ text: /README\.md/, in: await app.one({ id: "message-box" }) });
+    app.type("read_attached_file");
+    app.key("Return");
+    await app.one(await inChat(app, /README\.md/), 20_000);
+    await app.one(SEND, 40_000);
+    await app.gone({ name: "Attachments" });
+  },
+);

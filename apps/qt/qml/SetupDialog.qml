@@ -215,6 +215,7 @@ Popup {
 
     contentItem: Flickable {
         id: scroller
+        SmoothScroll {}
         clip: true
         implicitHeight: body.implicitHeight + 32
         contentWidth: width

@@ -1,0 +1,77 @@
+import { expect } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Desktop, Which } from "./desktop";
+import { until } from "./server";
+import { world } from "./world";
+
+/** Settings: what the web's `v2-settings`, `v2-look` and `v2-look-scope` specs check, in the desktop app. */
+const check = world({ size: [1600, 900] });
+
+const SHEET: Which = { id: "settings-sheet" };
+const inIt = async (app: Desktop, which: Which): Promise<Which> => ({
+  ...which,
+  in: await app.one(SHEET),
+});
+const section = async (app: Desktop, name: string): Promise<void> =>
+  app.press(await inIt(app, { kind: "ItemDelegate", name: new RegExp(`^${name}(?:,|$)`) }));
+/** omp's own file of settings, as it stands. */
+const written = (root: string): string => {
+  const path = join(root, "agent/config.yml");
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+};
+
+check(
+  "a switch moves at once, is written to omp's file, is marked with Reset, and stays after a start",
+  async ({ app, server }) => {
+    app.key("ctrl+comma");
+    await section(app, "Interaction");
+    const first = await app.one(await inIt(app, { kind: "AppSwitch", at: 0 }), 20_000);
+    const name = first.name ?? "";
+    const one: Which = { kind: "AppSwitch", name };
+    const was = first.checked === true;
+    const before = written(server.root);
+    await app.press(first);
+    await until("it moved", async () => ((await app.one(one)).checked === true) === !was, 1_000);
+    await until("omp's file", () => written(server.root) !== before, 20_000);
+    await app.one(await inIt(app, { name: `Reset ${name}` }));
+    await app.quit();
+    await app.start();
+    app.key("ctrl+comma");
+    await section(app, "Interaction");
+    expect((await app.one(one, 20_000)).checked === true).toBe(!was);
+    await app.press(await inIt(app, { name: `Reset ${name}` }));
+    await until("it back", async () => ((await app.one(one)).checked === true) === was, 10_000);
+    await app.gone(await inIt(app, { name: `Reset ${name}` }));
+  },
+  90_000,
+);
+
+check("search finds a setting by its words, in every section", async ({ app }) => {
+  await app.press(await inIt(app, { name: "Search settings" }));
+  app.type("thinking");
+  await until("what it found", async () => {
+    const words = (await app.words(SHEET)) ?? "";
+    return /thinking/i.test(words) && !/This server runs/.test(words);
+  });
+  app.key("ctrl+a");
+  app.type("no such setting at all");
+  await app.one(await inIt(app, { text: /^No settings match/ }));
+  app.key("ctrl+a", "BackSpace");
+});
+
+check("light and dark change the whole window at once, and stay after a start", async ({ app }) => {
+  if ((await app.all(SHEET)).length > 0) app.key("Escape");
+  await app.gone(SHEET);
+  const words = async (): Promise<string | undefined> =>
+    (await app.all({ kind: "Label", in: await app.one({ id: "chat-list" }), at: 0 }))[0]?.color;
+  const dark = await words();
+  await app.press({ name: /^Light/, at: -1 });
+  await until("light words", async () => (await words()) !== dark, 2_000);
+  const light = await words();
+  await app.quit();
+  await app.start();
+  expect(await words()).toBe(light as string);
+  await app.press({ name: /^Dark/, at: -1 });
+  await until("dark words", async () => (await words()) === dark, 2_000);
+});

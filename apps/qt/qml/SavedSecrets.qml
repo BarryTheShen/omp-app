@@ -42,7 +42,7 @@ ColumnLayout {
     }
 
     RowLayout {
-        Layout.topMargin: 18
+        Layout.topMargin: 24
         Layout.fillWidth: true
         Label {
             Layout.fillWidth: true
@@ -52,8 +52,9 @@ ColumnLayout {
             font.weight: Font.Medium
             Accessible.role: Accessible.Heading
         }
-        SettingRow.Plain {
-            outlined: true
+        AppButton {
+            size: "sm"
+            variant: "outline"
             shape: "plus"
             text: "Add a secret"
             onClicked: addPopup.open()

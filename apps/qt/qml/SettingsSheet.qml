@@ -36,7 +36,7 @@ Popup {
     readonly property var entries: config !== null && config.entries ? config.entries : ({})
     /** The setup alone over the page, as the web's; what it reads and writes is followed while the sheet is closed too. */
     function openSetup() {
-        if (listed === null) listed = JSON.parse(session.ompSettings())
+        prepare()
         if (!opened) session.followConfig("")
         setupDialog.open()
     }
@@ -64,7 +64,21 @@ Popup {
         search.text = ""
     }
 
+    /** omp's settings list, read ahead of the first opening (`main.qml`, once the app has rested) or at it. */
+    function prepare() { if (listed === null) listed = JSON.parse(session.ompSettings()) }
+    /** The first page is made a frame after the sheet itself: both in one held the window still for 0.2 s. */
+    property bool filled: false
+    Timer {
+        id: fill
+        interval: 16
+        onTriggered: {
+            sheet.filled = true
+            sheet.layout()
+        }
+    }
+
     function layout() {
+        if (!filled) return
         if (listed === null) { lines = []; return }
         const out = []
         if (needle !== "") {
@@ -123,15 +137,21 @@ Popup {
     onThisFolderChanged: follow()
     onFolderChanged: if (folder === "") thisFolder = false
     onOpened: {
-        if (listed === null) listed = JSON.parse(session.ompSettings())
+        prepare()
         if (tabId === "") tabId = "app"
         query = ""
         search.text = ""
         follow()
-        layout()
+        if (filled) layout()
+        else fill.start()
         search.forceActiveFocus()
     }
-    onClosed: session.stopConfig()
+    // It opens on the App page the next time, for every folder, as the web's does.
+    onClosed: {
+        thisFolder = false
+        tabId = "app"
+        session.stopConfig()
+    }
     Connections {
         target: session
         function onConfigSaidChanged() {
@@ -234,6 +254,7 @@ Popup {
                 }
                 ListView {
                     id: tabs
+                    SmoothScroll {}
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
@@ -354,6 +375,7 @@ Popup {
             // A list, so only the rows in view are made: a search over every tab can find hundreds.
             ListView {
                 id: page
+                SmoothScroll {}
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -505,7 +527,7 @@ Popup {
                                     Accessible.role: Accessible.Grouping
                                     Accessible.name: "Web search keys"
                                     Label {
-                                        Layout.topMargin: 16
+                                        Layout.topMargin: 24
                                         text: "Web search keys"
                                         color: Theme.t3
                                         font.pixelSize: Theme.small
@@ -524,8 +546,9 @@ Popup {
                                             font.pixelSize: Theme.body
                                             wrapMode: Text.Wrap
                                         }
-                                        SettingRow.Plain {
-                                            outlined: true
+                                        AppButton {
+                                            size: "sm"
+                                            variant: "outline"
                                             enabled: session.chatId !== ""
                                             text: "Search engines…"
                                             onClicked: {

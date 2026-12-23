@@ -285,6 +285,7 @@ ColumnLayout {
         description: "Name the servers this app has opened, or forget one. A forgotten server can be opened again with its address."
         wide: 448
         ListView {
+            SmoothScroll {}
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(320, contentHeight)
             clip: true

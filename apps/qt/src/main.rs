@@ -7,7 +7,9 @@
 mod access_hub;
 mod applog;
 mod clipboard;
+mod formulas;
 mod palette;
+mod robot;
 mod runtime;
 mod session;
 
@@ -50,6 +52,7 @@ fn main() {
     applog::install_probes();
     omp_core::probe::set_sink(|kind, fields| applog::ffi::log_probe(kind, &fields.to_string()));
     applog::ffi::use_app_icon();
+    robot::install();
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from("qrc:/qt/qml/app/omp/desktop/qml/main.qml"));

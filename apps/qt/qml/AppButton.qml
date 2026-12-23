@@ -19,8 +19,9 @@ Button {
     readonly property color ink: variant === "default" ? "#ffffff" : variant === "destructive" ? Theme.bad
         : link || (variant === "ghost" && !hovered) ? words : Theme.t1
     implicitHeight: size === "xs" ? 24 : size === "sm" ? 28 : 32
-    leftPadding: link ? 0 : size === "xs" ? 8 : 10
-    rightPadding: link ? 0 : size === "xs" ? 8 : 10
+    // The web's paddings and its border's pixel, which a button has whether it is drawn or not.
+    leftPadding: link ? 0 : size === "xs" ? 9 : 11
+    rightPadding: leftPadding
     opacity: enabled ? 1 : 0.5
     Accessible.name: text
     // In the middle of a button wider than its words.

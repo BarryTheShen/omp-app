@@ -8,6 +8,7 @@ import "details.mjs" as D
 // it works on, and plan mode with Turn on or off.
 ScrollView {
     id: panel
+    readonly property Item wheel: SmoothScroll { parent: panel; anchors.fill: parent; z: 10; flickable: panel.contentItem as Flickable }
     required property var session
     /** `session.chatDetails`, parsed: `{todos, goal, agents}`. */
     property var details: null

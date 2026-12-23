@@ -33,6 +33,8 @@ Item {
     required property var windowSession
     /** This pane's own session while it has one. */
     readonly property var paneSession: loader.item === null ? null : loader.item.session
+    /** This pane's chat view while it shows a chat. */
+    readonly property var view: loader.item === null || loader.item.view === undefined ? null : loader.item.view
 
     signal openThread(string id)
     signal hubWanted(string role)
@@ -105,6 +107,7 @@ Item {
         id: chatContent
         Item {
             readonly property alias session: own
+            readonly property alias view: chat
             Session {
                 id: own
                 property bool opened: false
@@ -119,14 +122,18 @@ Item {
                     else own.blankChat()
                 }
                 // The pane keeps its chat once the chat has something in it: a new chat has no file until its first
-                // message, and is gone once this pane's session lets it go. Only once this session is linked and has
-                // opened the pane's chat: a start while the server could not be reached forgot every such pane's chat
-                // (live test, round 19).
+                // message, and is gone once this pane's session lets it go. It forgets one only while this session is
+                // linked: a start while the server could not be reached forgot every such pane's chat (live test,
+                // round 19), and a chat opened before the link was up was never kept at all.
                 function keep() {
-                    if (!own.opened || own.state !== "connected") return
+                    if (!own.opened) return
                     const wanted = PaneKeep.keptChat(own.chatId, own.transcript)
-                    if (wanted !== null && wanted !== pane.threadId) pane.windowSession.setPaneChat(pane.paneId, wanted, "")
+                    // New chat asked for while the link was away left the window down as showing the chat before it, and a
+                    // click on that one in the list then opened nothing.
+                    if (wanted === null || wanted === pane.threadId || (wanted === "" && !own.fresh && own.state !== "connected")) return
+                    pane.windowSession.setPaneChat(pane.paneId, wanted, "")
                 }
+                onStateChanged: keep()
                 onChatIdChanged: keep()
                 onTranscriptChanged: {
                     keep()
@@ -134,10 +141,16 @@ Item {
                 }
                 onChatNamed: (threadId, title) => pane.chatNamed(threadId, title)
             }
+            // New chat opens in the folder chosen in the list, in this window too: it opened in the one the app had started in.
+            Connections {
+                target: pane.windowSession
+                function onFolderChanged() { if (pane.windowSession.folder !== "") own.chooseFolder(pane.windowSession.folder) }
+            }
             ChatView {
+                id: chat
                 anchors.fill: parent
                 session: own
-                chatFolder: pane.chatFolder
+                chatFolder: own.chatFolder || pane.chatFolder
                 onOpenThread: (id) => pane.openThread(id)
                 onHubWanted: (role) => pane.hubWanted(role)
                 onSetupWanted: (text) => pane.setupWanted(text)

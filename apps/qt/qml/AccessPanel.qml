@@ -10,6 +10,7 @@ import "access.mjs" as A
 // list is the server's (`machines`, `machinesCall`). The system asks the person's password for each grant.
 ScrollView {
     id: panel
+    readonly property Item wheel: SmoothScroll { parent: panel; anchors.fill: parent; z: 10; flickable: panel.contentItem as Flickable }
     required property var session
     /** The chats of the folder (the chat list's rows), offered to give access and naming what ran. */
     property var chats: []
@@ -523,6 +524,7 @@ ScrollView {
                             color: Theme.l1
                             clip: true
                             Flickable {
+                                SmoothScroll {}
                                 anchors.fill: parent
                                 anchors.margins: 6
                                 contentHeight: output.implicitHeight
@@ -764,10 +766,12 @@ ScrollView {
                 visible: panel.feed.length === 0
                 text: "No activity since this panel was opened."
             }
-            Repeater {
-                model: panel.feed
+            KeyedRepeater {
+                items: panel.feed
+                keyOf: (item) => item.record.machineId + " " + item.record.seq
                 delegate: ActivityRow {
-                    required property var modelData
+                    required property string json
+                    readonly property var modelData: JSON.parse(json)
                     activity: modelData
                     alias: {
                         const found = panel.machines === null ? undefined : panel.machines.find((each) => each.id === modelData.record.machineId)

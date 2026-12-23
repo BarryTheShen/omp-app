@@ -11,6 +11,8 @@ Item {
     id: bench
     visible: false
     required property var session
+    /** The session of the chat whose Workbench it is: its questions. */
+    property var chat: session
     /** Its thread is the dashboard's, open beside whatever the side panel shows. */
     property bool dashboard: false
     /** The chat whose Workbench it is; "" on the dashboard. */
@@ -49,7 +51,7 @@ Item {
     readonly property var chatAsks: {
         if (dashboard) return []
         try {
-            return JSON.parse(session.asks || "[]")
+            return JSON.parse(chat.asks || "[]")
         } catch (error) {
             return []
         }
@@ -196,7 +198,7 @@ Item {
                 request: bench.chatAsks.length > 0 ? bench.chatAsks[0] : ({ id: "", method: "", params: {}, title: "" })
                 waiting: Math.max(0, bench.chatAsks.length - 1)
                 maxHeight: 420
-                onAnswered: (answer) => bench.session.answer(request.id, JSON.stringify(answer))
+                onAnswered: (answer) => bench.chat.answer(request.id, JSON.stringify(answer))
             }
         }
     }

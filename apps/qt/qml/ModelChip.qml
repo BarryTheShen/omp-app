@@ -42,6 +42,16 @@ ToolButton {
         }
     }
     readonly property string named: model !== null && session.role !== "" && session.role !== "default" ? session.role : ""
+    /** For each model (`provider/id`), omp's roles that use it, as tags on its row (the web's `roleTagsOf`). */
+    readonly property var roleTags: {
+        const tags = {}
+        if (roles.length > 1)
+            for (const each of roles) {
+                const key = each.provider + "/" + each.modelId
+                tags[key] = (tags[key] || []).concat([each.role])
+            }
+        return tags
+    }
     property bool showHidden: false
     // Which row the arrow keys are on, among the rows that can be picked (Qt's buttons have a `highlighted` of their own).
     property int cursorRow: 0
@@ -99,12 +109,12 @@ ToolButton {
         Label {
             Layout.fillWidth: true
             text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model")
-            color: chip.hovered ? Theme.t1 : Theme.t2
+            color: chip.hovered || popup.visible ? Theme.t1 : Theme.t2
             font.pixelSize: Math.round(12.8 * Theme.rem)
             font.weight: Font.Medium
             elide: Text.ElideRight
         }
-        Icon { shape: "chevron-down"; size: 14; color: chip.hovered ? Theme.t1 : Theme.t2 }
+        Icon { shape: "chevron-down"; size: 14; color: chip.hovered || popup.visible ? Theme.t1 : Theme.t2 }
     }
     background: Rectangle { radius: Theme.radius(6); color: chip.hovered || popup.visible ? Theme.l1 : "transparent" }
     onClicked: popup.visible ? popup.close() : popup.open()
@@ -116,6 +126,7 @@ ToolButton {
             return
         }
         popup.close()
+        if (row.inUse) return
         if (row.kind === "role") session.chooseRole(JSON.stringify(row.role))
         else session.chooseModel(row.model.provider, row.model.id)
     }
@@ -123,6 +134,7 @@ ToolButton {
     Popup {
         id: popup
         objectName: "model-menu"
+        focus: true
         y: -height - 6
         // Inside the window, as the web's popover keeps to the screen: at 480 px wide the 384 px menu ran past the
         // window's right edge (round 27). `margins` moves it in; the width gives way on a narrower window.
@@ -146,13 +158,31 @@ ToolButton {
             TextField {
                 id: search
                 Layout.fillWidth: true
-                Layout.margins: 8
+                Layout.margins: 4
+                Layout.bottomMargin: 0
                 placeholderText: "Find a model"
                 Accessible.name: "Find a model"
                 color: Theme.t1
                 placeholderTextColor: Theme.t3
                 font.pixelSize: Theme.px(13)
-                background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: search.activeFocus ? Theme.accent : Theme.l3 }
+                leftPadding: 10
+                rightPadding: 32
+                // The web's `CommandInput`: 32 px, a faint edge, a looking glass at its end.
+                background: Rectangle {
+                    implicitHeight: 32
+                    radius: Theme.radius(8)
+                    color: "transparent"
+                    border.color: search.activeFocus ? Theme.accent : Theme.alpha(Theme.l3, 0.3)
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        shape: "search"
+                        size: 16
+                        opacity: 0.5
+                        color: Theme.t1
+                    }
+                }
                 onTextEdited: {
                     chip.cursorRow = 0
                     chip.session.findModels(text)
@@ -165,13 +195,14 @@ ToolButton {
                 Keys.onShortcutOverride: (event) => {
                     const row = chip.cursorItem
                     if ((event.modifiers & Qt.AltModifier) && event.key === Qt.Key_H && row !== undefined
-                            && row.kind === "model")
+                            && row.kind === "model" && !row.inUse)
                         event.accepted = true
                 }
                 // Alt+S stars and Alt+H hides the model the keys are on; Alt+P closes the menu, as it opened it.
                 Keys.onPressed: (event) => {
                     if (!(event.modifiers & Qt.AltModifier)) return
-                    const row = chip.cursorItem
+                    const at = chip.cursorItem
+                    const row = at === undefined || at.inUse ? undefined : at
                     if (event.key === Qt.Key_P) {
                         popup.close()
                         event.accepted = true
@@ -185,9 +216,9 @@ ToolButton {
                 }
             }
             Label {
-                Layout.leftMargin: 14
-                Layout.bottomMargin: 8
-                Layout.rightMargin: 14
+                Layout.leftMargin: 12
+                Layout.topMargin: 8
+                Layout.rightMargin: 12
                 Layout.fillWidth: true
                 visible: text !== ""
                 WaitProbe {
@@ -202,10 +233,12 @@ ToolButton {
             }
             ListView {
                 id: list
+                SmoothScroll {}
                 Layout.fillWidth: true
-                Layout.leftMargin: 6
-                Layout.rightMargin: 6
-                Layout.preferredHeight: Math.min(360, contentHeight)
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+                Layout.preferredHeight: Math.min(288, contentHeight)
+                bottomMargin: 4
                 clip: true
                 model: chip.rows
                 boundsBehavior: Flickable.StopAtBounds
@@ -228,18 +261,20 @@ ToolButton {
             // omp's model panel at the chat's role.
             Rectangle {
                 Layout.fillWidth: true
-                Layout.topMargin: 6
-                implicitHeight: 30
+                implicitHeight: footWords.implicitHeight + 9
                 color: "transparent"
                 Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.l2 }
                 Label {
-                    anchors.verticalCenter: parent.verticalCenter
+                    id: footWords
+                    y: 5
                     x: 12
                     width: parent.width - rolesLink.width - 28
                     text: "Alt+S star · Alt+H hide · kept on every device"
                     color: Theme.t3
-                    font.pixelSize: Theme.px(11)
-                    elide: Text.ElideRight
+                    font.pixelSize: Theme.px(12)
+                    lineHeight: Theme.px(16)
+                    lineHeightMode: Text.FixedHeight
+                    wrapMode: Text.Wrap
                 }
                 SettingRow.Plain {
                     id: rolesLink
@@ -264,12 +299,13 @@ ToolButton {
         id: heading
         Label {
             readonly property var row: parent ? parent.row : ({})
-            topPadding: 8
-            bottomPadding: 2
+            // A group's own 4 px (and the one before's) around the heading's 6 (the web's `CommandGroup`).
+            topPadding: row === chip.rows[0] ? 10 : 14
+            bottomPadding: 6
             leftPadding: 8
             text: row.text
             color: Theme.t3
-            font.pixelSize: Theme.px(11)
+            font.pixelSize: Theme.px(12)
             font.weight: Font.Medium
         }
     }
@@ -306,7 +342,7 @@ ToolButton {
             readonly property var row: parent ? parent.row : ({})
             readonly property bool lit: parent ? parent.lit : false
             readonly property var role: row.role
-            implicitHeight: Math.max(30, roleName.implicitHeight + 12)
+            implicitHeight: 30
             radius: Theme.radius(6)
             color: lit || roleHover.hovered ? Theme.l2 : "transparent"
             Accessible.role: Accessible.MenuItem
@@ -317,15 +353,11 @@ ToolButton {
                 anchors.fill: parent
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
-                spacing: 6
-                Item {
-                    implicitWidth: Theme.px(16)
-                    implicitHeight: Theme.px(16)
-                    Icon { anchors.centerIn: parent; visible: roleItem.role.role === chip.session.role; shape: "check"; color: Theme.accent }
-                }
-                Label { Layout.minimumWidth: 64; text: roleItem.role.role; color: Theme.t2; font.pixelSize: Theme.px(13) }
-                Label { id: roleName; Layout.fillWidth: true; text: roleItem.role.name; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
+                spacing: 8
+                Label { Layout.preferredWidth: 64; text: roleItem.role.role; color: Theme.t2; font.pixelSize: Theme.px(13); elide: Text.ElideRight }
+                Label { Layout.fillWidth: true; text: roleItem.role.name; color: Theme.t1; font.pixelSize: Theme.px(13); elide: Text.ElideRight }
                 Label { visible: roleItem.role.thinkingLevel !== null; text: roleItem.role.thinkingLevel || ""; color: Theme.t3; font.pixelSize: Theme.px(11) }
+                Icon { shape: "check"; size: 16; opacity: roleItem.role.role === chip.session.role ? 1 : 0; color: Theme.t1 }
             }
         }
     }
@@ -337,31 +369,69 @@ ToolButton {
             readonly property bool lit: parent ? parent.lit : false
             readonly property var entry: row.model
             readonly property bool current: chip.model !== null && chip.model.provider === entry.provider && chip.model.id === entry.id
-            implicitHeight: Math.max(30, itemName.implicitHeight + 12)
+            implicitHeight: 30
             radius: Theme.radius(6)
             color: lit || itemHover.hovered ? Theme.l2 : "transparent"
             Accessible.role: Accessible.MenuItem
             Accessible.name: entry.name
             HoverHandler { id: itemHover }
             TapHandler { onTapped: chip.pick(item.row) }
+            // Its name, omp's roles that use it, its id and the chat's check, with room for the two buttons at the end. Where
+            // a row is short of room the id gives way first, then the roles (the web's `MenuRow`).
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 8
-                anchors.rightMargin: 4
-                spacing: 6
-                Item {
-                    implicitWidth: Theme.px(16)
-                    implicitHeight: Theme.px(16)
-                    Icon { anchors.centerIn: parent; visible: item.current; shape: "check"; color: Theme.accent }
-                }
+                anchors.rightMargin: item.row.inUse ? 8 : 64
+                spacing: 8
                 Label {
                     id: itemName
                     Layout.fillWidth: true
+                    Layout.minimumWidth: Math.min(implicitWidth, item.width - 96)
                     text: item.entry.name || item.entry.id
-                    color: item.entry.hidden ? Theme.t3 : Theme.t1
+                    color: item.entry.hidden && !item.lit ? Theme.t3 : Theme.t1
                     font.pixelSize: Theme.px(13)
-                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
                 }
+                Repeater {
+                    model: item.row.inUse ? [] : chip.roleTags[item.entry.key] || []
+                    delegate: Rectangle {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: tag.implicitWidth + 8
+                        implicitWidth: tag.implicitWidth + 8
+                        implicitHeight: Theme.px(18)
+                        radius: Theme.radius(4)
+                        color: Theme.l2
+                        Label {
+                            id: tag
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: 4
+                            width: parent.width - 8
+                            text: parent.modelData
+                            color: Theme.t2
+                            font.pixelSize: Theme.px(11)
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+                Label {
+                    visible: !item.row.inUse
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Math.min(128, implicitWidth)
+                    text: item.entry.id
+                    color: item.lit ? Theme.t2 : Theme.t3
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(11)
+                    elide: Text.ElideRight
+                }
+                Icon { shape: "check"; size: 16; opacity: item.current ? 1 : 0; color: Theme.t1 }
+            }
+            Row {
+                visible: !item.row.inUse
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
                 // Star and hide, on the server for every device; shown on the row the pointer or the keys are on (a
                 // star always shows).
                 ToolButton {
@@ -382,7 +452,8 @@ ToolButton {
                     onClicked: chip.session.starModel(item.entry.key)
                 }
                 ToolButton {
-                    visible: itemHover.hovered || item.lit
+                    // Its place stays, so a star that is on stands in one column.
+                    opacity: itemHover.hovered || item.lit ? 1 : 0
                     implicitWidth: 24
                     implicitHeight: 24
                     Accessible.name: item.entry.hidden ? "Show in the list" : "Hide from the list"

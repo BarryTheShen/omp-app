@@ -163,6 +163,7 @@ Item {
         // The topics, newest first.
         ListView {
             id: list
+            SmoothScroll {}
             visible: panel.open && panel.records !== null && panel.records.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(contentHeight + 12, panel.height * 0.38)
@@ -249,6 +250,7 @@ Item {
         // The topic picked: its question and answer, then its follow-ups.
         Flickable {
             id: thread
+            SmoothScroll {}
             /** Whether the thread follows its newest text: until the reader scrolls up. */
             property bool following: true
             visible: list.visible
@@ -267,11 +269,13 @@ Item {
                 y: 12
                 width: thread.width - 32
                 spacing: 20
-                Repeater {
-                    model: panel.turns
+                KeyedRepeater {
+                    items: panel.turns
+                    keyOf: (item, index) => index
                     delegate: ColumnLayout {
                         id: turnBox
-                        required property var modelData
+                        required property string json
+                        readonly property var modelData: JSON.parse(json)
                         required property int index
                         readonly property bool answered: modelData.answer.trim() !== ""
                         readonly property var status: B.statusWords(modelData.status)

@@ -80,6 +80,10 @@ pub struct WorkspaceTabs {
     pub active: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub closed: Vec<ClosedTab>,
+    /// The workspace each one was opened in front of: closing it goes back there, until you go to another one yourself
+    /// (the web's `owners`; not kept over a restart).
+    #[serde(skip)]
+    pub owners: std::collections::BTreeMap<String, String>,
 }
 impl Default for WorkspaceTabs {
     fn default() -> Self {
@@ -93,6 +97,7 @@ impl WorkspaceTabs {
             tabs: vec![tab.clone()],
             active: tab.id,
             closed: vec![],
+            owners: Default::default(),
         }
     }
     pub fn load(raw: &str) -> Self {
@@ -139,6 +144,7 @@ impl WorkspaceTabs {
             tabs,
             active,
             closed,
+            owners: Default::default(),
         }
     }
     pub fn to_json(&self) -> String {
@@ -154,15 +160,37 @@ impl WorkspaceTabs {
             .unwrap_or(0);
         s.tabs.insert(at + 1, tab.clone());
         if activate {
+            s.owners.insert(tab.id.clone(), self.active.clone());
             s.active = tab.id;
         }
         s
+    }
+    /// Closes a window the person asked to close (its ×, Ctrl+Shift+W; the web's `closeWindowAsked`). A workspace's only
+    /// window takes its workspace with it, as a browser tab goes with its page, and Reopen brings it back with that
+    /// window; the only workspace stays, blank. A window with nothing in it (`blank`) that is its workspace's only one
+    /// stays too.
+    pub fn close_window(&self, pane: &str, blank: bool) -> Self {
+        let Some((id, layout)) = self.tabs.iter().find_map(|tab| {
+            let layout = tab.layout.as_ref()?;
+            layout.panes().iter().any(|each| each == pane).then_some((&tab.id, layout))
+        }) else {
+            return self.clone();
+        };
+        if layout.panes().len() > 1 {
+            return self.save_layout(id, layout.close(pane));
+        }
+        if blank && layout.is_blank() {
+            return self.clone();
+        }
+        if self.tabs.len() > 1 { self.close(id, None) } else { self.save_layout(id, layout.close(pane)) }
     }
     pub fn close(&self, key: &str, owner: Option<&str>) -> Self {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == key) else {
             return self.clone();
         };
         let mut s = self.clone();
+        let opened_from = s.owners.remove(key);
+        let owner = owner.or(opened_from.as_deref());
         let tab = s.tabs.remove(index);
         if !tab.is_blank() {
             s.closed.push(ClosedTab { tab, index });
@@ -205,6 +233,7 @@ impl WorkspaceTabs {
         };
         let Some(tab) = tab else { return self.clone() };
         let mut s = self.clone();
+        s.owners.clear();
         s.active = tab.id.clone();
         s
     }
@@ -218,6 +247,7 @@ impl WorkspaceTabs {
             .position(|tab| tab.id == self.active)
             .unwrap_or(0) as isize;
         let mut s = self.clone();
+        s.owners.clear();
         s.active = self.tabs[(index + step as isize).rem_euclid(self.tabs.len() as isize) as usize]
             .id
             .clone();
@@ -253,6 +283,7 @@ impl WorkspaceTabs {
             return self.clone();
         }
         let mut s = self.clone();
+        s.owners.clear();
         s.active = key.into();
         s
     }
@@ -420,6 +451,7 @@ mod tests {
                 .collect(),
             active: "b".into(),
             closed: vec![],
+            owners: Default::default(),
         }
     }
     #[test]
@@ -475,6 +507,45 @@ mod tests {
     fn closing_a_tab_goes_back_to_the_one_it_was_opened_from() {
         assert_eq!(three().close("b", Some("a")).active, "a");
         assert_eq!(three().close("b", Some("gone")).active, "c");
+    }
+    #[test]
+    fn a_workspace_opened_in_front_goes_back_to_the_one_it_was_opened_from_until_you_go_elsewhere() {
+        let opened = three().insert(held("new"), "b", true);
+        assert_eq!(ids(&opened), vec!["a", "b", "new", "c"]);
+        assert_eq!(opened.close("new", None).active, "b");
+        assert_eq!(opened.activate("a").activate("new").close("new", None).active, "c");
+        assert_eq!(opened.step(1).step(-1).close("new", None).active, "c");
+    }
+    #[test]
+    fn a_workspaces_only_window_closes_its_workspace_too_and_the_only_workspace_stays_blank() {
+        let mut two = three();
+        two.tabs = vec![held("a"), held("b")];
+        two.active = "b".into();
+        let pane = |s: &WorkspaceTabs, id: &str| {
+            s.tabs.iter().find(|tab| tab.id == id).unwrap().layout.as_ref().unwrap().focused.clone()
+        };
+        let one = two.close_window(&pane(&two, "b"), false);
+        assert_eq!((ids(&one), one.active.as_str()), (vec!["a".to_owned()], "a"));
+        assert_eq!(ids(&one.reopen()), vec!["a", "b"], "Reopen brings it back with its chat");
+        let blank = one.close_window(&pane(&one, "a"), false);
+        assert_eq!(ids(&blank), vec!["a"]);
+        assert!(blank.tabs[0].layout.as_ref().unwrap().is_blank());
+        // A window among several goes alone.
+        let layout = two.tabs[1].layout.as_ref().unwrap();
+        let (split, added) = layout.split(&layout.focused, crate::panes::Direction::Right);
+        let split = two.save_layout("b", split).close_window(&added, true);
+        assert_eq!(ids(&split), vec!["a", "b"]);
+        assert_eq!(split.tabs[1].layout.as_ref().unwrap().panes().len(), 1);
+    }
+    #[test]
+    fn a_blank_window_alone_in_its_workspace_stays_and_one_with_a_new_chat_goes() {
+        let layout = Layout::blank();
+        let pane = layout.focused.clone();
+        let opened = three().insert(WorkspaceTab::blank(), "b", true);
+        let key = opened.active.clone();
+        let opened = opened.save_layout(&key, layout);
+        assert_eq!(opened.close_window(&pane, true), opened);
+        assert_eq!(opened.close_window(&pane, false).active, "b");
     }
     #[test]
     fn closing_the_last_tab_leaves_one_empty_tab() {
@@ -560,6 +631,7 @@ mod tests {
             tabs: vec![held("a"), held("b"), held("c")],
             active: "b".into(),
             closed: vec![],
+            owners: Default::default(),
         }
         .close("b", None)
         .close("a", None);
@@ -574,6 +646,7 @@ mod tests {
             tabs,
             active: "workspace-1".into(),
             closed: vec![],
+            owners: Default::default(),
         };
         for n in 0..12 {
             s = s.close(&format!("t{n}"), None);
@@ -592,6 +665,7 @@ mod tests {
             tabs: vec![held("held")],
             active: "held".into(),
             closed: vec![],
+            owners: Default::default(),
         }
         .close("held", None);
         assert_eq!(s.reopen().tabs[0].id, "held");
@@ -602,6 +676,7 @@ mod tests {
             tabs: vec![held("a"), held("b")],
             active: "a".into(),
             closed: vec![],
+            owners: Default::default(),
         }
         .close("b", None);
         assert_eq!(WorkspaceTabs::load(&s.to_json()), s)
@@ -643,6 +718,7 @@ mod tests {
             tabs: vec![held("a"), tab],
             active: "p".into(),
             closed: vec![],
+            owners: Default::default(),
         }
         .close("p", None);
         let reopened = s.reopen();

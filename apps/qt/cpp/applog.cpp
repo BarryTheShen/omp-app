@@ -153,8 +153,10 @@ QString kindOf(const QObject *object)
 /** What a person or a screen reader would call the item: its Accessible.name, else its text, else its objectName. */
 QString nameOf(QQuickItem *item)
 {
+    // An item on its way out (a row just taken from its list) is still in the window with a context that is no longer
+    // valid, and reading an attached property through that one crashes.
     QQmlContext *context = qmlContext(item);
-    if (context) {
+    if (context && context->isValid()) {
         const QVariant accessible = QQmlProperty(item, QStringLiteral("Accessible.name"), context).read();
         if (accessible.isValid() && !accessible.toString().isEmpty())
             return accessible.toString();
@@ -720,10 +722,12 @@ private:
                                {QStringLiteral("doing"), doingSince(monotonicMs() - waited - 300)}};
             if (frozeTold)
                 fields.insert(QStringLiteral("told"), true);
-            probe("stall", fields);
             QJsonObject held{{QStringLiteral("ms"), waited}};
-            if (const QJsonArray where = takeWhere(); !where.isEmpty())
+            if (const QJsonArray where = takeWhere(); !where.isEmpty()) {
+                fields.insert(QStringLiteral("where"), where);
                 held.insert(QStringLiteral("where"), where);
+            }
+            probe("stall", fields);
             moment(waited >= 2000 ? "freeze" : "hitch", held, waited);
         }
     }

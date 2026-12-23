@@ -22,6 +22,7 @@ Popup {
 
     // A popup is no Item, so its content carries the dialog's role and name.
     Flickable {
+        SmoothScroll {}
         anchors.fill: parent
         Accessible.role: Accessible.Dialog
         Accessible.name: "Keys"

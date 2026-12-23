@@ -1,0 +1,270 @@
+//! The person's messages to chats that the server has not answered yet, kept on this computer until it has (the web's
+//! `unsentMessages`), so that none is lost. A message written while its new chat was still opening went with the chat's
+//! task when the person left the chat, closed its window or quit the app (found by the desktop's own tests, Dec 23).
+//!
+//! Each is sent by one sender at a time: it is `Held` while its chat opens, `Going` once a window sends it, and `Left` when
+//! that window let its chat go, closed, or belonged to an earlier run of the app. The ones left are sent apart from any
+//! window (`session.rs` `send_left`), under the same id, which the server takes once.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde_json::{json, Value};
+use tokio::sync::Notify;
+
+use crate::kept;
+
+/// Where they are kept (`kept::state_file`).
+pub const FILE: &str = "unsent-messages.json";
+/// One older than this is not sent any more: its words go back into its chat's box.
+pub const KEPT_FOR_MS: u64 = 24 * 60 * 60_000;
+/// Before the names of new chats the server has given no id yet; no id of a chat starts so.
+const NEW: &str = "new:";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum With {
+    /// It waits in a window for its chat to open.
+    Held,
+    /// A sender has it.
+    Going,
+    /// Nobody has it: the next one to look sends it.
+    Left,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unsent {
+    pub send_id: String,
+    /// The server it goes to.
+    pub server: String,
+    /// The chat's id, or the name of a new one that has none yet (`new_chat`).
+    pub chat: String,
+    /// It was written in a new chat: with that chat gone from the server, it starts another in `folder`.
+    pub starts: bool,
+    pub folder: String,
+    pub text: String,
+    /// omp's image blocks.
+    pub images: Vec<Value>,
+    /// When it was sent, ms.
+    pub at: u64,
+}
+
+impl Unsent {
+    fn of(kept: &Value) -> Option<Unsent> {
+        let text = |key: &str| kept[key].as_str().map(str::to_owned);
+        Some(Unsent {
+            send_id: text("sendId")?,
+            server: text("server")?,
+            chat: text("chat")?,
+            starts: kept["starts"] == true,
+            folder: text("folder")?,
+            text: text("text")?,
+            images: kept["images"].as_array().cloned().unwrap_or_default(),
+            at: kept["at"].as_u64()?,
+        })
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "sendId": self.send_id, "server": self.server, "chat": self.chat, "starts": self.starts,
+            "folder": self.folder, "text": self.text, "images": self.images, "at": self.at,
+        })
+    }
+
+    /// The chat's id, once it has one.
+    pub fn thread_id(&self) -> Option<&str> {
+        (!self.chat.starts_with(NEW)).then_some(self.chat.as_str())
+    }
+}
+
+/// The name of a new chat until it has an id: `mark` tells it from every other of this run and of earlier ones.
+pub fn new_chat(mark: &str) -> String {
+    format!("{NEW}{mark}")
+}
+
+#[derive(Default)]
+struct State {
+    messages: Vec<(Unsent, With)>,
+}
+
+#[derive(Default)]
+pub struct Messages {
+    state: Mutex<State>,
+    /// One write at a time, each of what is held then.
+    file: Mutex<Option<PathBuf>>,
+    left: Notify,
+}
+
+impl Messages {
+    /// With what an earlier run of the app still had on its way.
+    pub fn kept_in(file: Option<PathBuf>) -> Messages {
+        let kept = file.as_deref().map(kept::read).unwrap_or(Value::Null);
+        let messages = kept.as_array().into_iter().flatten().filter_map(Unsent::of).map(|one| (one, With::Left)).collect();
+        Messages { state: Mutex::new(State { messages }), file: Mutex::new(file), left: Notify::new() }
+    }
+
+    /// Writes what is on its way now: from a thread that may wait for the disk.
+    pub fn save(&self) {
+        let file = self.file.lock().unwrap();
+        let Some(file) = file.as_deref() else { return };
+        let held: Vec<Value> = self.state.lock().unwrap().messages.iter().map(|(one, _)| one.json()).collect();
+        if held.is_empty() {
+            let _ = std::fs::remove_file(file);
+        } else {
+            kept::write(file, &Value::from(held));
+        }
+    }
+
+    /// A message of a window's, from the press on.
+    pub fn hold(&self, message: Unsent) {
+        self.state.lock().unwrap().messages.push((message, With::Held));
+    }
+
+    /// Whether the window that held it may send it: not when it was let go meanwhile, and another sends it.
+    pub fn goes(&self, send_id: &str) -> bool {
+        let mut state = self.state.lock().unwrap();
+        match state.messages.iter_mut().find(|(one, with)| one.send_id == send_id && *with == With::Held) {
+            Some((_, with)) => {
+                *with = With::Going;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The server has it, or it is back in its box.
+    pub fn done(&self, send_id: &str) {
+        self.state.lock().unwrap().messages.retain(|(one, _)| one.send_id != send_id);
+    }
+
+    /// The new chat `name` has its id.
+    pub fn named(&self, name: &str, thread_id: &str) {
+        for (one, _) in self.state.lock().unwrap().messages.iter_mut().filter(|(one, _)| one.chat == name) {
+            thread_id.clone_into(&mut one.chat);
+        }
+    }
+
+    /// The window lets the chat go (its id, or its name before it had one): what it still held for it is left to the next
+    /// one to look. Their ids.
+    pub fn leave_chat(&self, chat: &str) -> Vec<String> {
+        self.leave(|one, with| with == With::Held && one.chat == chat)
+    }
+
+    /// A sender that cannot go on (its window closed) leaves its message to the next one to look.
+    pub fn leave_message(&self, send_id: &str) {
+        self.leave(|one, _| one.send_id == send_id);
+    }
+
+    fn leave(&self, which: impl Fn(&Unsent, With) -> bool) -> Vec<String> {
+        let mut left = Vec::new();
+        for (one, with) in self.state.lock().unwrap().messages.iter_mut() {
+            if which(one, *with) {
+                *with = With::Left;
+                left.push(one.send_id.clone());
+            }
+        }
+        if !left.is_empty() {
+            self.left.notify_waiters();
+        }
+        left
+    }
+
+    /// Takes those left for `server` (`same`: whether another address is this server's too), a chat's in the order they
+    /// were written.
+    pub fn take_left(&self, same: impl Fn(&str) -> bool) -> Vec<Vec<Unsent>> {
+        let mut chats: Vec<Vec<Unsent>> = Vec::new();
+        for (one, with) in self.state.lock().unwrap().messages.iter_mut() {
+            if *with != With::Left || !same(&one.server) {
+                continue;
+            }
+            *with = With::Going;
+            match chats.iter_mut().find(|chat| chat[0].chat == one.chat) {
+                Some(chat) => chat.push(one.clone()),
+                None => chats.push(vec![one.clone()]),
+            }
+        }
+        chats
+    }
+
+    /// Told when some are left.
+    pub fn left(&self) -> tokio::sync::futures::Notified<'_> {
+        self.left.notified()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(send_id: &str, chat: &str) -> Unsent {
+        Unsent {
+            send_id: send_id.into(),
+            server: "https://a".into(),
+            chat: chat.into(),
+            starts: chat.starts_with(NEW),
+            folder: "/w".into(),
+            text: format!("words of {send_id}"),
+            images: Vec::new(),
+            at: 5,
+        }
+    }
+
+    fn ids(chats: &[Vec<Unsent>]) -> Vec<Vec<&str>> {
+        chats.iter().map(|chat| chat.iter().map(|one| one.send_id.as_str()).collect()).collect()
+    }
+
+    #[test]
+    fn a_new_chat_left_while_it_opens_leaves_its_messages_to_be_sent_once() {
+        let messages = Messages::default();
+        let (first, second) = (new_chat("1"), new_chat("2"));
+        messages.hold(message("a", &first));
+        messages.hold(message("b", &first));
+        messages.hold(message("c", &second));
+        assert_eq!(messages.leave_chat(&first), ["a", "b"]);
+        // The window's own task ends as it is let go, but may have begun already: one of the two sends.
+        assert!(!messages.goes("a"));
+        assert_eq!(ids(&messages.take_left(|server| server == "https://a")), [["a", "b"]]);
+        assert!(messages.take_left(|_| true).is_empty());
+        assert!(messages.goes("c"));
+        assert!(messages.leave_chat(&second).is_empty(), "a sender has it");
+    }
+
+    #[test]
+    fn a_chat_is_known_by_its_id_once_it_has_one() {
+        let messages = Messages::default();
+        let name = new_chat("1");
+        messages.hold(message("a", &name));
+        assert_eq!(message("a", &name).thread_id(), None);
+        messages.named(&name, "t1");
+        assert_eq!(messages.leave_chat("t1"), ["a"]);
+        let left = messages.take_left(|_| true);
+        assert_eq!((left[0][0].thread_id(), left[0][0].starts), (Some("t1"), true));
+    }
+
+    #[test]
+    fn the_next_run_of_the_app_finds_what_was_on_its_way() {
+        let dir = std::env::temp_dir().join(format!("unsent-{}", std::process::id()));
+        let file = dir.join(FILE);
+        let messages = Messages::kept_in(Some(file.clone()));
+        messages.hold(message("a", "t1"));
+        messages.hold(message("b", "t2"));
+        assert!(messages.goes("b"));
+        messages.save();
+        let next = Messages::kept_in(Some(file.clone()));
+        assert!(next.take_left(|server| server == "https://other").is_empty());
+        assert_eq!(ids(&next.take_left(|_| true)), [["a"], ["b"]]);
+        next.done("a");
+        next.done("b");
+        next.save();
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_window_that_closed_leaves_the_message_it_was_sending() {
+        let messages = Messages::default();
+        messages.hold(message("a", "t1"));
+        assert!(messages.goes("a"));
+        messages.leave_message("a");
+        assert_eq!(ids(&messages.take_left(|_| true)), [["a"]]);
+    }
+}

@@ -3,12 +3,25 @@ import "scroll.mjs" as Scroll
 
 // The wheel and touchpad on a list, as Zen scrolls (`scroll.mjs`): a wheel notch moves the aim and the list follows it
 // on a spring, notches in a row carrying on its speed; a touchpad follows the fingers, scaled as Zen does, and glides on
-// after they lift. Lay it over the Flickable or ListView it scrolls (`flickable`; it takes only the wheel, clicks pass
-// to the list). Its own dragging, bar and keys stay.
+// after they lift. Every list and page that scrolls up and down has one: with Qt's own wheel a list glides on by itself
+// after a notch, and a press meanwhile only stops it, so the row pressed right after scrolling did not open (the tests'
+// robot, 2026-12-23). Declared in a ListView or Flickable without more it scrolls that one; over a ScrollView it is laid
+// by name (`flickable`). It takes only the wheel, clicks pass to the list. Its own dragging, bar and keys stay.
 // `moved(up)` says the reader moved it (up: away from the end); `settled()` when a move or glide ended.
 Item {
     id: smooth
-    required property Flickable flickable
+    property Flickable flickable: null
+    Component.onCompleted: {
+        Motion.lists.push(smooth)
+        if (flickable !== null) return
+        // Declared in a list, it lies over the list, not in what the list scrolls.
+        let list = parent
+        while (list !== null && !(list instanceof Flickable)) list = list.parent
+        parent = list
+        anchors.fill = list
+        z = 10
+        flickable = list
+    }
     /** Pixels a wheel notch moves. */
     property real notchPixels: Scroll.WHEEL_NOTCH_PX
     signal moved(bool up)
@@ -30,7 +43,28 @@ Item {
     readonly property bool moves: mode !== "" || fingers
     property bool told: false
     onMovesChanged: tell(moves)
-    Component.onDestruction: tell(false)
+    Component.onDestruction: {
+        tell(false)
+        const at = Motion.lists.indexOf(smooth)
+        if (at !== -1) Motion.lists.splice(at, 1)
+    }
+    /** Whether a move of `delta` px (down when positive) moves the list at all. */
+    function canMove(delta) {
+        return flickable !== null && visible && (delta > 0 ? flickable.contentY < maxY() - 0.5 : flickable.contentY > minY() + 0.5)
+    }
+    /** A list in this one, under `scene` (the pointer, in the window), that can move by `delta`: it moves first, and this
+     *  one once it is at its end. (Found by place: a hover handler here took the hover from the rows under it.) */
+    function inner(delta, scene) {
+        const lies = (each) => {
+            for (let up = each.parent; up !== null; up = up.parent) if (up === smooth.flickable) return true
+            return false
+        }
+        const under = (each) => {
+            const at = each.mapFromItem(null, scene.x, scene.y)
+            return at.x >= 0 && at.y >= 0 && at.x < each.width && at.y < each.height
+        }
+        return Motion.lists.find((each) => each !== smooth && each.canMove(delta) && lies(each) && under(each))
+    }
     function tell(moving) {
         if (moving === told) return
         told = moving
@@ -65,19 +99,24 @@ Item {
         }
     }
 
-    function wheel(event) {
+    /** Takes the wheel, turned at `scene`; false when it is another list's to take. */
+    function wheel(event, scene) {
         const now = Date.now()
         const pixels = event.pixelDelta.y
         const phase = event.phase
+        const down = -(pixels !== 0 ? pixels : event.angleDelta.y)
+        if (down !== 0) {
+            const first = inner(down, scene)
+            if (first !== undefined) return first.wheel(event, scene)
+            // At its end with nothing running: the list around it, if there is one, moves on.
+            if (!moves && !canMove(down)) return false
+        }
         if (pixels !== 0 || phase === Qt.ScrollBegin || phase === Qt.ScrollEnd) {
             touchpad(phase, pixels, now)
-            return
+            return true
         }
-        if (event.angleDelta.y === 0) return
+        if (event.angleDelta.y === 0) return true
         const delta = -event.angleDelta.y / 120 * notchPixels
-        // Down at the end with nothing running: nothing to move, and a move there fought a list that keeps itself at
-        // its end as it grows (a streaming reply).
-        if (delta > 0 && mode === "" && flickable.contentY >= maxY() - 0.5) return
         let speed = 0
         let aim = flickable.contentY
         if (mode === "wheel") {
@@ -93,6 +132,7 @@ Item {
         lastFrame = now
         mode = "wheel"
         moved(delta < 0)
+        return true
     }
 
     function touchpad(phase, pixels, now) {
@@ -129,11 +169,11 @@ Item {
     }
 
     WheelHandler {
+        id: turned
         target: null
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: (event) => {
-            smooth.wheel(event)
-            event.accepted = true
+            event.accepted = smooth.flickable !== null && smooth.wheel(event, turned.point.scenePosition)
         }
     }
 

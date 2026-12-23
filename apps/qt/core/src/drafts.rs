@@ -307,7 +307,8 @@ impl DraftState {
         let text = if from_here { mine.map(|mine| mine.text).unwrap_or_default() } else { there.to_owned() };
         // The server's copy could not be read: a text it may lack goes there all the same, once it can be reached.
         let lacks = from_here && if theirs.is_some() { text != there } else { self.home.is_some() && unsent };
-        if lacks && self.pending.is_none() {
+        // Something typed since is newer than both copies, and goes there itself.
+        if lacks && self.pending.is_none() && self.text.is_none() {
             self.pending = Some(text.clone());
             self.waiting = true;
         }
@@ -461,6 +462,21 @@ mod tests {
         assert_eq!(draft.loaded(None, Some(&copy("alpha", "r1"))).text, "alpha");
         assert_eq!(draft.theirs(&changed(None, "")), Some(("alpha".into(), String::new())));
         assert_eq!(draft.theirs(&changed(Some("a plan"), "r2")), Some((String::new(), "a plan".into())));
+    }
+
+    #[test]
+    fn a_copy_read_late_does_not_go_over_what_was_typed_and_written_meanwhile() {
+        // Typed on a slow line before the first read answered: the older text of this computer's is not written again.
+        let mut draft = chat();
+        draft.change("typed since");
+        assert_eq!(write_all(&mut draft, "r1").map(|write| write.text).as_deref(), Some("typed since"));
+        draft.loaded(unsent("from the last time"), Some(&copy("typed since", "r1")));
+        assert!(!draft.is_waiting(), "nothing is left to write");
+        // Sent: the server's copy goes too.
+        draft.change("");
+        let cleared = draft.take_write().unwrap();
+        assert!(cleared.is_needed());
+        assert_eq!(cleared.args()["expectedRevision"], "r1");
     }
 
     #[test]

@@ -456,6 +456,7 @@ ColumnLayout {
             horizontalAlignment: Text.AlignHCenter
         }
         ListView {
+            SmoothScroll {}
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(contentHeight, (recentDialog.parent ? recentDialog.parent.height : 600) - 220)
             clip: true

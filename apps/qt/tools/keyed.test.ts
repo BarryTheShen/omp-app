@@ -1,0 +1,60 @@
+import { describe, expect, test } from "bun:test";
+import { named, steps } from "../qml/keyed.mjs";
+
+type Row = { key: string; json: string };
+const rows = (keys: string): Row[] => named(keys.split(""), (key: string) => key);
+
+/** Does the steps as a ListModel does. */
+function done(held: Row[], next: Row[]): Row[] {
+  const list = held.map((row) => ({ ...row }));
+  for (const step of steps(held, next)) {
+    if (step.kind === "remove") list.splice(step.at, 1);
+    else if (step.kind === "insert") list.splice(step.at, 0, { ...step.row });
+    else if (step.kind === "move") list.splice(step.to, 0, ...list.splice(step.from, 1));
+    else (list[step.at] as Row).json = step.json;
+  }
+  return list;
+}
+
+describe("a list's rows by their keys", () => {
+  test("become the next list's, whatever came, went and moved", () => {
+    const some = [
+      "",
+      "a",
+      "abc",
+      "cba",
+      "bdca",
+      "xaybzc",
+      "abcdefgh",
+      "hgfedcba",
+      "bcdefgha",
+      "habcdefg",
+    ];
+    for (const from of some)
+      for (const to of some) expect(done(rows(from), rows(to))).toEqual(rows(to));
+  });
+
+  test("a chat that goes to the top is one move, and one that sinks is too", () => {
+    expect(steps(rows("abcdefgh"), rows("gabcdefh"))).toEqual([{ kind: "move", from: 6, to: 0 }]);
+    expect(steps(rows("abcdefgh"), rows("bcdefgah"))).toEqual([{ kind: "move", from: 0, to: 6 }]);
+  });
+
+  test("what a row says changes in its place", () => {
+    const say = (title: string) =>
+      named(
+        [
+          { id: 1, title },
+          { id: 2, title: "same" },
+        ],
+        (item: { id: number }) => item.id,
+      );
+    expect(steps(say("one"), say("two"))).toEqual([
+      { kind: "set", at: 0, json: JSON.stringify({ id: 1, title: "two" }) },
+    ]);
+    expect(steps(say("one"), say("one"))).toEqual([]);
+  });
+
+  test("two of one name stay apart", () => {
+    expect(rows("aba").map((row) => row.key)).toEqual(["a", "b", "a 2"]);
+  });
+});

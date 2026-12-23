@@ -1,0 +1,103 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type Desktop, keep } from "./desktop";
+import { boxOf } from "./features";
+import { chatRow, close, type OverLine, overLine, saidOnServer } from "./line";
+import { until } from "./server";
+
+/**
+ * No message is lost, and none goes twice, whatever the person does right after Enter: on the owner's line of an evening,
+ * where a new chat takes seconds to open and all of this comes in between.
+ */
+let world: OverLine | undefined;
+beforeAll(async () => {
+  world = await overLine("evening");
+}, 240_000);
+afterAll(async () => {
+  if (world !== undefined) await close(world);
+}, 60_000);
+
+/** Writes in the message box of the window you are in, and Enter. */
+async function send(app: Desktop, words: string): Promise<void> {
+  await app.press(await boxOf(app));
+  app.type(words);
+  await until("the words in the box", async () => (await boxOf(app)).text === words, 30_000);
+  app.key("Return");
+}
+const newChat = async (app: Desktop): Promise<void> => {
+  app.key("ctrl+o");
+  await app.one({ text: "What are we working on?" }, 60_000);
+};
+
+function arrives(
+  after: string,
+  before: (app: Desktop) => Promise<void>,
+  then: (world: OverLine, words: string) => Promise<void> | void,
+): void {
+  test(`a message arrives, once, when ${after}`, async () => {
+    if (world === undefined) throw new Error("the app did not open");
+    const { app, server } = world;
+    const words = `sent before ${after}`;
+    try {
+      await before(app);
+      await send(app, words);
+      await then(world, words);
+      await until("it to arrive", () => saidOnServer(server, words) > 0, 90_000);
+      await Bun.sleep(4_000);
+      expect(saidOnServer(server, words)).toBe(1);
+    } catch (failure) {
+      await keep(app, after);
+      if (app.ended !== undefined) await app.start();
+      throw failure;
+    }
+  }, 240_000);
+}
+
+arrives("another new chat is asked for at once", newChat, async ({ app }, words) => {
+  await newChat(app);
+  expect((await app.all({ kind: "Rich", text: words })).length).toBe(0);
+});
+arrives("another chat is opened at once", newChat, async ({ app }) => {
+  await app.press(chatRow("Seeded chat 30"));
+  await app.one({ kind: "Rich", text: "Seeded chat 30" }, 60_000);
+});
+arrives(
+  "its window is closed at once",
+  async (app) => {
+    app.key("ctrl+shift+o");
+    await until(
+      "three windows",
+      async () => (await app.all({ name: "Message", kind: "TextArea" })).length === 3,
+    );
+  },
+  async ({ app }) => {
+    app.key("ctrl+shift+w");
+    await until(
+      "two windows",
+      async () => (await app.all({ name: "Message", kind: "TextArea" })).length === 2,
+    );
+  },
+);
+arrives("the app is quit at once", newChat, async ({ app }) => {
+  await app.quit();
+  await app.start();
+});
+arrives("the app is quit while the server is away", newChat, async ({ app, server }) => {
+  await app.quit();
+  await server.halt();
+  await app.start();
+  await Bun.sleep(3_000);
+  await app.quit();
+  await server.run();
+  await app.start();
+});
+arrives(
+  "the server starts again under it",
+  async (app) => {
+    await app.press(chatRow("Seeded chat 29"));
+    await app.one({ kind: "Rich", text: "Seeded chat 29" }, 60_000);
+  },
+  async ({ server }) => {
+    await server.halt("SIGKILL");
+    await server.run();
+  },
+);

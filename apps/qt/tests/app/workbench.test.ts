@@ -1,0 +1,221 @@
+import { expect } from "bun:test";
+import type { Desktop, Item, Which } from "./desktop";
+import { saidOnServer, writtenOnServer } from "./line";
+import { until } from "./server";
+import { world } from "./world";
+
+/** The Workbench as the owner uses it all day: what the web's `v2-workbench.spec.ts` checks, in the desktop app. */
+const check = world({ size: [1600, 900] });
+
+const PANEL: Which = { id: "side-panel" };
+const BOX: Which = { kind: "TextArea", name: "Message the Workbench" };
+const REPLY: Which = { kind: "TextArea", name: "Write in the thread" };
+const ANSWER: Which = { kind: "AnswerBox", name: /^Your answer/ };
+const BACK: Which = { kind: "PanelButton", name: "Threads" };
+const rail = (name: string): Which => ({
+  kind: /RailButton|ToolButton/,
+  name: new RegExp(`^${name}`),
+  top: true,
+});
+const row = (title: string): Which => ({ kind: "ThreadRow", name: new RegExp(`^${title},`) });
+const there = async (app: Desktop, which: Which): Promise<boolean> =>
+  (await app.all(which)).length > 0;
+
+/** The Workbench, its list in front. */
+async function list(app: Desktop): Promise<Item> {
+  if (!(await there(app, PANEL)) || !(await there(app, { ...PANEL })))
+    await app.press(rail("Workbench"));
+  if (await there(app, REPLY)) await app.press(BACK);
+  await app.one(BOX);
+  return app.one(PANEL);
+}
+/** The agent calls one of its tools: what it said. */
+async function tool(app: Desktop, name: string, args: object): Promise<string> {
+  const said = async (): Promise<string[]> =>
+    (await app.all({ text: /tool said:/, in: await app.transcript() })).map(
+      (one) => one.text ?? "",
+    );
+  const before = (await said()).length;
+  await app.say(`call_tool ${name} ${JSON.stringify(args)}`);
+  return until(
+    `${name}'s answer`,
+    async () => {
+      const now = await said();
+      return now.length > before ? now.at(-1) : undefined;
+    },
+    40_000,
+  );
+}
+
+let asked = "";
+check(
+  "the agent opens a thread and asks in it: the button counts it, you answer there, the chat gets it",
+  async ({ app, server }) => {
+    await app.newChat();
+    const opened = await tool(app, "thread_open", {
+      title: "Slow new chat",
+      kind: "bug",
+      text: "It takes long to list",
+    });
+    asked = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+    expect(asked).not.toBe("");
+    await tool(app, "thread_ask", {
+      id: asked,
+      questions: [
+        {
+          id: "order",
+          header: "Order",
+          question: "Build it before or after?",
+          options: [{ label: "Before" }, { label: "After" }],
+          recommended: 1,
+        },
+        { id: "change", question: "Anything to change?" },
+      ],
+    });
+    await app.one({ name: /^Workbench, 1 waiting/ });
+    await list(app);
+    await app.press(row("Slow new chat"));
+    await app.one({ text: /It takes long to list/, in: await app.one(PANEL) });
+    await app.one({ text: /Waiting on you · 2 questions/ });
+    await app.press({ says: /^After/, in: await app.one(PANEL), at: 0 });
+    await app.press({ ...ANSWER, at: 0 });
+    app.type("Keep it small");
+    await app.press({ kind: /Button/, says: /^Send/, in: await app.one(PANEL), at: 0 });
+    await app.gone({ text: /Waiting on you ·/ }, 20_000);
+    await until("the answer in the chat", () => saidOnServer(server, "Keep it small") > 0, 40_000);
+    await app.gone({ name: /^Workbench, 1 waiting/ });
+  },
+  120_000,
+);
+
+check(
+  "what you write in the box opens a thread at once, and what you write in it stands there at once",
+  async ({ app, server }) => {
+    await list(app);
+    await app.press(BOX);
+    app.type("When is the job app done");
+    app.key("Return");
+    await app.one({ text: "When is the job app done", in: await app.one(PANEL) }, 2_000);
+    await app.one(REPLY, 20_000);
+    for (const words of ["a first reply", "and a second one"]) {
+      await app.press(REPLY);
+      app.type(words);
+      app.key("Return");
+      await app.one({ text: words, in: await app.one(PANEL) }, 2_000);
+      expect((await app.one(REPLY)).text).toBe("");
+      await until("it on the server", () => writtenOnServer(server, words) === 1, 20_000);
+    }
+  },
+  90_000,
+);
+
+check(
+  "a row pins, renames, sorts and closes its thread without opening it",
+  async ({ app }) => {
+    const inRow = async (name: string | RegExp): Promise<Which> => {
+      const place = await app.one(row("Slow new chat"));
+      app.move(place.x + 60, place.y + 10);
+      return { name, in: await app.one(row("Slow new chat")) };
+    };
+    await list(app);
+    await app.press(await inRow("Pin to the top"));
+    await app.one({ kind: "ThreadRow", name: /^Slow new chat, .*pinned/ });
+    await app.press(await inRow("Unpin"));
+    await app.gone({ kind: "ThreadRow", name: /^Slow new chat, .*pinned/ });
+
+    await app.press(await inRow("Rename"));
+    const field: Which = { name: "Thread name", kind: /TextField|TextInput|AppField/ };
+    await until("the name's field", async () => (await app.all(field))[0]?.focus === true);
+    app.key("ctrl+a");
+    app.type("Not this");
+    app.key("Escape");
+    await app.one(row("Slow new chat"));
+    await app.press(await inRow("Rename"));
+    await until("the name's field", async () => (await app.all(field))[0]?.focus === true);
+    app.key("ctrl+a");
+    app.type("Slow list of chats");
+    app.key("Return");
+    await app.one(row("Slow list of chats"));
+
+    const renamed = await app.one(row("Slow list of chats"));
+    app.move(renamed.x + 60, renamed.y + 10);
+    await app.press({ name: "Close", in: await app.one(row("Slow list of chats")) });
+    await app.gone(row("Slow list of chats"));
+    await app.press({ text: /^Closed/, in: await app.one(PANEL), at: 0 });
+    await app.one(row("Slow list of chats"));
+    await app.press(row("Slow list of chats"));
+    await app.press({ says: "Reopen", in: await app.one(PANEL), at: 0 });
+    await app.one({ says: /^Close(?: thread)?$/, in: await app.one(PANEL) });
+    await list(app);
+    await app.press({ text: /^Open \d/, in: await app.one(PANEL), at: 0 });
+    await app.one(row("Slow list of chats"));
+  },
+  120_000,
+);
+
+check(
+  "search finds a thread by the words in it, and by its kind",
+  async ({ app }) => {
+    await list(app);
+    await app.press({ name: "Search threads" });
+    app.type("takes long");
+    await app.gone(row("When is the job app done"));
+    await app.one(row("Slow list of chats"));
+    app.key("ctrl+a");
+    app.type("kind:bug");
+    await app.gone(row("When is the job app done"));
+    await app.one(row("Slow list of chats"));
+    app.key("ctrl+a", "BackSpace");
+    await app.one(row("When is the job app done"));
+  },
+  60_000,
+);
+
+check(
+  "its keys: arrows go through the threads, Enter opens one, r replies, Escape goes back, Alt+N begins one",
+  async ({ app }) => {
+    await app.press(rail("Workbench"));
+    await app.gone(PANEL);
+    app.key("alt+w");
+    await app.one(PANEL);
+    await app.settle();
+    app.key("Down");
+    app.key("Return");
+    await app.one(REPLY);
+    app.key("r");
+    await until("the reply's box", async () => (await app.one(REPLY)).focus === true);
+    expect((await app.one(REPLY)).text).toBe("");
+    app.key("Escape");
+    app.key("Escape");
+    await app.one(BOX);
+    app.key("alt+n");
+    await app.one({ name: "Title" });
+    app.key("Escape");
+    await app.gone({ name: "Title" });
+  },
+  60_000,
+);
+
+check(
+  "a question waits in the dashboard's Workbench under its chat, and its answer there reaches the chat",
+  async ({ app, server }) => {
+    await app.press(await app.box());
+    await tool(app, "thread_ask", {
+      id: asked,
+      questions: [{ id: "again", header: "Again", question: "One more thing?" }],
+    });
+    app.key("ctrl+shift+d");
+    const area: Which = { id: "dashboard" };
+    await app.one(area);
+    await app.press({ text: "Workbench", kind: "Label", in: await app.one(area), at: 0 });
+    await app.press({ kind: "ThreadRow", name: /^Slow list of chats,/, in: await app.one(area) });
+    await app.one({ text: /Waiting on you · 1 question/ });
+    await app.press(ANSWER);
+    app.type("Nothing else");
+    await app.press({ kind: /Button/, says: /^Send/, in: await app.one(area), at: 0 });
+    await until("the answer in the chat", () => saidOnServer(server, "Nothing else") > 0, 40_000);
+    app.key("ctrl+shift+w");
+    await app.gone(area);
+  },
+  90_000,
+);

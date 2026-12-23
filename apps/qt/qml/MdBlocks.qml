@@ -280,8 +280,9 @@ ColumnLayout {
 
     Component {
         id: table
-        // As wide as its words, up to the column; a wider one scrolls sideways (`.tr-md table`): 12.5 px words, the head
-        // on the raised fill at weight 550, 3 × 8 px cells, the border's lines.
+        // As wide as its words, up to the column, where its cells wrap; one that cannot be that narrow (a long address in a
+        // cell) scrolls sideways (`.tr-md table`): 12.5 px words, the head on the raised fill at weight 550, 3 × 8 px
+        // cells, the border's lines.
         Flickable {
             id: tableView
             readonly property var grid: parent ? parent.modelData : ({ head: [], rows: [], align: [] })
@@ -292,6 +293,38 @@ ColumnLayout {
             boundsBehavior: Flickable.StopAtBounds
             clip: true
             interactive: contentWidth > width
+            /**
+             * Each column's width, as a browser lays a table out: its widest cell's while all of them fit; else between its
+             * longest word and that, each by how much more it wants. (At most 360 px a column, whatever the room, cut a
+             * table's last column off in a panel that had room for all of it once wrapped.)
+             */
+            property var widths: []
+            function measure() {
+                const columns = cells.columns
+                const cell = []
+                for (const each of cells.children) if (each.wanted !== undefined) cell.push(each)
+                const widest = (of) => {
+                    const out = Array(columns).fill(0)
+                    for (const each of cell) out[each.column] = Math.max(out[each.column], of(each))
+                    return out
+                }
+                const sum = (all) => all.reduce((total, each) => total + each, 0)
+                // Neighbours share a line.
+                const room = tableView.width + columns - 1
+                const most = widest((each) => each.wanted)
+                let next = most
+                if (tableView.width > 0 && sum(most) > room) {
+                    const least = widest((each) => each.needed())
+                    const [wide, narrow] = [sum(most), sum(least)]
+                    next = narrow >= room ? least
+                        : most.map((each, at) => Math.floor(least[at] + (each - least[at]) * (room - narrow) / (wide - narrow)))
+                }
+                if (JSON.stringify(next) !== JSON.stringify(widths)) widths = next
+            }
+            // At once as it is made, so the row it is in has its height from the start; later (a reply still coming) soon.
+            Component.onCompleted: measure()
+            onWidthChanged: measure()
+            FontMetrics { id: cellFont; font.family: list.owner.fontFamily; font.pixelSize: Math.round(list.owner.fontSize * Md.TABLE_PX / 14) }
             GridLayout {
                 id: cells
                 columns: tableView.grid.head.length
@@ -307,7 +340,16 @@ ColumnLayout {
                         readonly property bool header: row === 0
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        implicitWidth: Math.min(cellText.implicitWidth, 360) + 16
+                        /** As wide as its words on one line, and as its longest word. */
+                        readonly property real wanted: Math.ceil(cellText.implicitWidth) + 16
+                        function needed() {
+                            let longest = 0
+                            for (const word of cellText.getText(0, cellText.length).split(/\s+/)) longest = Math.max(longest, cellFont.advanceWidth(word))
+                            // Words in bold are a little wider than they measure here.
+                            return Math.min(wanted, Math.ceil(longest * (header || /<b>|<strong>/.test(cellText.html) ? 1.08 : 1)) + 17)
+                        }
+                        onWantedChanged: Qt.callLater(tableView.measure)
+                        implicitWidth: tableView.widths[column] ?? Math.min(wanted, 360)
                         implicitHeight: cellText.implicitHeight + 6
                         color: header ? Theme.card : "transparent"
                         border.width: 1

@@ -104,6 +104,7 @@ Rectangle {
 
     Flickable {
         id: scroller
+        SmoothScroll {}
         visible: !card.hidden
         anchors.top: parent.top
         anchors.left: parent.left
@@ -179,6 +180,7 @@ Rectangle {
                 color: Theme.codeBg
                 clip: true
                 Flickable {
+                    SmoothScroll {}
                     anchors.fill: parent
                     anchors.margins: 10
                     contentHeight: details.implicitHeight
@@ -344,6 +346,8 @@ Rectangle {
         ColumnLayout {
             spacing: 8
             ScrollView {
+                id: choiceScroll
+                readonly property Item wheel: SmoothScroll { parent: choiceScroll; anchors.fill: parent; z: 10; flickable: choiceScroll.contentItem as Flickable }
                 Layout.fillWidth: true
                 Layout.preferredHeight: 160
                 TextArea {

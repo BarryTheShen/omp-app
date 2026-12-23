@@ -70,7 +70,7 @@ const LARGEST: usize = 1024 * 1024;
 
 pub struct Answers {
     dir: Option<PathBuf>,
-    /// The version of the app that reads and writes them: another one may read an answer in another way.
+    /// The shape they are kept in: one kept in another shape is not read.
     by: String,
     memory: Mutex<HashMap<String, Arc<str>>>,
 }

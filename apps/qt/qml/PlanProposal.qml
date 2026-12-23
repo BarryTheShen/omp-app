@@ -34,6 +34,8 @@ Rectangle {
         Label { Layout.fillWidth: true; text: card.proposal ? InChat.planName(card.proposal.title) : ""; color: Theme.t2; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
         Label { visible: card.session.planContent === "" && card.session.planProblem === ""; text: "Reading the plan…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "plan: its text"; screen: "chat"; waiting: card.session.planContent === "" && card.session.planProblem === "" } }
         ScrollView {
+            id: planScroll
+            readonly property Item wheel: SmoothScroll { parent: planScroll; anchors.fill: parent; z: 10; flickable: planScroll.contentItem as Flickable }
             visible: card.session.planContent !== ""
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(220, planText.implicitHeight)
@@ -54,6 +56,7 @@ Rectangle {
     onProposalChanged: loadPlan()
     Popup {
         id: fullPlan
+        focus: true
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: Math.min(900, parent.width - 32)
@@ -67,6 +70,8 @@ Rectangle {
             DialogTitle { Layout.fillWidth: true; text: card.proposal ? InChat.planName(card.proposal.title) : "" }
             Label { text: "Plan ready for review"; color: Theme.t2; font.pixelSize: Theme.body }
             ScrollView {
+                id: wholeScroll
+                readonly property Item wheel: SmoothScroll { parent: wholeScroll; anchors.fill: parent; z: 10; flickable: wholeScroll.contentItem as Flickable }
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true

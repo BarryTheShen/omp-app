@@ -125,6 +125,7 @@ ColumnLayout {
             spacing: 4
             Label { text: "Bark server"; color: Theme.t2; font.pixelSize: Theme.small }
             SettingRow.Field {
+                enters: saveBark
                 Layout.fillWidth: true
                 text: notifications.server
                 placeholderText: "https://api.day.app"
@@ -134,6 +135,7 @@ ColumnLayout {
             }
             Label { text: "Device key"; color: Theme.t2; font.pixelSize: Theme.small }
             SettingRow.Field {
+                enters: saveBark
                 Layout.fillWidth: true
                 text: notifications.deviceKey
                 echoMode: TextInput.Password
@@ -149,6 +151,7 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
             SettingRow.Field {
+                enters: saveBark
                 Layout.fillWidth: true
                 text: notifications.encryptionKey
                 echoMode: TextInput.Password
@@ -157,6 +160,7 @@ ColumnLayout {
                 onTextEdited: notifications.encryptionKey = text
             }
             SettingRow.Plain {
+                id: saveBark
                 Layout.topMargin: 2
                 outlined: true
                 enabled: !notifications.busy && notifications.server.trim() !== "" && notifications.deviceKey.trim() !== ""

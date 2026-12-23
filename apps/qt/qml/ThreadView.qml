@@ -445,6 +445,7 @@ FocusScope {
                         onClicked: tagPopup.open()
                         Popup {
                             id: tagPopup
+                            focus: true
                             y: parent.height + 4
                             width: 220
                             padding: 8
@@ -604,6 +605,7 @@ FocusScope {
         // —— The timeline ——
         SteadyList {
             id: timeline
+            objectName: "thread-entries"
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: entryRows

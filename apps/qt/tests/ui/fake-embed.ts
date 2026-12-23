@@ -30,7 +30,10 @@ Bun.serve({
       return new Response("not found", { status: 404 });
     const body = (await request.json()) as { model?: string; input?: unknown };
     const input = Array.isArray(body.input) ? body.input : [body.input];
-    return Response.json({ model: body.model, data: input.map((text, index) => ({ index, embedding: vector(String(text)) })) });
+    return Response.json({
+      model: body.model,
+      data: input.map((text, index) => ({ index, embedding: vector(String(text)) })),
+    });
   },
 });
 console.log("READY 4460");

@@ -7,4 +7,6 @@ import QtQuick
 QtObject {
     property int moving: 0
     readonly property bool scrolling: moving > 0
+    /** Every list's wheel (`SmoothScroll`), for one that lies in another. */
+    readonly property var lists: []
 }

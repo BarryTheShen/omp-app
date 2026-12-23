@@ -123,57 +123,69 @@ async fn call(connection: &Connection, write: &Write) -> Result<Option<String>, 
     Ok(answer["revision"].as_str().map(str::to_owned))
 }
 
-/// Writes the server's copy if a write is due; a write another writer turned down is made once more at the revision the
-/// server has now. Answers whether a write did not get through and waits to go again.
-async fn write_now(shared: &Shared, origin: &str, state: &mut DraftState, local: Option<&LocalDrafts>) -> bool {
-    let Some(write) = state.take_write() else { return false };
-    let done = |state: &mut DraftState, revision: Option<String>| {
-        state.written(revision);
-        if let Some(local) = local {
-            for key in state.keys() {
-                local.written(key, &write.text);
-            }
-        }
-    };
+/// How a write of the server's copy ended.
+enum Wrote {
+    /// The server's copy holds it now, at this revision (none: there is no copy).
+    Done(Option<String>),
+    /// It is not one the server keeps (too long, or refused as such).
+    Refused,
+    /// It did not get through; with the revision the server's copy has, if that was read meanwhile.
+    Failed(Option<Option<String>>),
+}
+
+/// Writes the server's copy; a write another writer turned down is made once more at the revision the server has now.
+async fn put(connection: Option<Arc<Connection>>, write: Write) -> (Write, Wrote) {
     if !write.is_needed() {
-        done(state, None);
-        return false;
+        return (write, Wrote::Done(None));
     }
     if write.too_long() {
-        state.refused();
-        return false;
+        return (write, Wrote::Refused);
     }
-    let Some(connection) = link(shared, origin) else {
-        state.write_failed(write.clone());
-        return true;
-    };
+    let Some(connection) = connection else { return (write, Wrote::Failed(None)) };
     match call(&connection, &write).await {
-        Ok(revision) => done(state, revision),
+        Ok(revision) => return (write, Wrote::Done(revision)),
         // Refused for what it is (a server with a smaller limit): reading the copy and writing again would not help.
-        Err(CallError::App(error)) if error.code == "invalid_args" => state.refused(),
-        Err(_) => {
-            // Out of reach as well (a slow or dropped link): the revision stays as it was, and the write goes again.
-            let Some(current) = read(Some(Arc::clone(&connection)), Some(write.home.clone())).await else {
-                state.write_failed(write.clone());
-                return true;
-            };
-            let revision = current["draft"]["revision"].as_str().map(str::to_owned);
-            state.retry_with(revision.clone());
-            let again = Write { expected: revision, known: true, ..write.clone() };
-            if !again.is_needed() {
-                done(state, None);
-                return false;
-            }
-            match call(&connection, &again).await {
-                Ok(revision) => done(state, revision),
-                Err(_) => {
-                    state.write_failed(again);
-                    return true;
+        Err(CallError::App(error)) if error.code == "invalid_args" => return (write, Wrote::Refused),
+        Err(_) => {}
+    }
+    // Out of reach as well (a slow or dropped link): the revision stays as it was, and the write goes again.
+    let Some(current) = read(Some(Arc::clone(&connection)), Some(write.home.clone())).await else {
+        return (write, Wrote::Failed(None));
+    };
+    let revision = current["draft"]["revision"].as_str().map(str::to_owned);
+    let again = Write { expected: revision.clone(), known: true, ..write };
+    let wrote = if !again.is_needed() {
+        Wrote::Done(None)
+    } else {
+        call(&connection, &again).await.map_or(Wrote::Failed(Some(revision)), Wrote::Done)
+    };
+    (again, wrote)
+}
+
+/// Takes in how a write ended. Answers whether it waits to go again.
+fn settle(state: &mut DraftState, local: Option<&LocalDrafts>, write: Write, wrote: Wrote) -> bool {
+    match wrote {
+        Wrote::Done(revision) => {
+            state.written(revision);
+            for key in state.keys() {
+                if let Some(local) = local {
+                    local.written(key, &write.text);
                 }
             }
+            false
+        }
+        Wrote::Refused => {
+            state.refused();
+            false
+        }
+        Wrote::Failed(revision) => {
+            if let Some(revision) = revision {
+                state.retry_with(revision);
+            }
+            state.write_failed(write);
+            true
         }
     }
-    false
 }
 
 /// Keeps `text` here under each key the draft has.
@@ -209,12 +221,19 @@ async fn run(
         Some(Box::pin(read(link(&shared, &origin), state.load_home().cloned())));
     let mut followed = None;
     follow(&shared, &origin, &state, &mut followed);
+    // The write under way. What the server tells meanwhile is taken in as it comes (and left, `DraftState::theirs`), and
+    // before the write's own answer (`biased`): read after it, an answer from before the write was taken for news, and
+    // the words written while the link was down went from the box once it was back.
+    let mut writing: Option<Pin<Box<dyn std::future::Future<Output = (Write, Wrote)> + Send>>> = None;
+    // The revision told last while a write was under way: another one than the write's own is another writer's.
+    let mut told: Option<Option<String>> = None;
     let mut due: Option<Instant> = None;
     // Writes that did not get through since the last that did, or since typing.
     let mut failures: u32 = 0;
     let mut typed = false;
     loop {
         tokio::select! {
+            biased;
             command = commands.recv() => match command {
                 Some(DraftCommand::Change(text)) => {
                     typed = true;
@@ -239,7 +258,14 @@ async fn run(
                     follow(&shared, &origin, &state, &mut followed);
                 }
                 Some(DraftCommand::Close) | None => {
-                    write_now(&shared, &origin, &mut state, local).await;
+                    if let Some(writing) = writing.take() {
+                        let (write, wrote) = writing.await;
+                        settle(&mut state, local, write, wrote);
+                    }
+                    if let Some(write) = state.take_write() {
+                        let (write, wrote) = put(link(&shared, &origin), write).await;
+                        settle(&mut state, local, write, wrote);
+                    }
                     return;
                 }
             },
@@ -269,17 +295,11 @@ async fn run(
                     }
                 }
             }
-            () = async { tokio::time::sleep_until(due.unwrap_or_else(Instant::now)).await }, if due.is_some() => {
-                due = None;
-                if !write_now(&shared, &origin, &mut state, local).await {
-                    failures = 0;
-                } else if failures < RETRIES {
-                    due = Some(Instant::now() + retry_after(failures));
-                    failures += 1;
-                }
-            }
             changed = next_change(&mut followed) => match changed {
                 Some(changed) => {
+                    if writing.is_some() {
+                        told = Some(changed["draft"]["revision"].as_str().map(str::to_owned));
+                    }
                     if let Some((before, next)) = state.theirs(&changed) {
                         keep_here(local, &state, &next, false);
                         holder.followed(&qt, &shared, before, next);
@@ -287,6 +307,36 @@ async fn run(
                 }
                 None => followed = None,
             },
+            (write, wrote) = async { writing.as_mut().expect("guarded").as_mut().await }, if writing.is_some() => {
+                writing = None;
+                let revision = if let Wrote::Done(revision) = &wrote { Some(revision.clone()) } else { None };
+                if !settle(&mut state, local, write, wrote) {
+                    failures = 0;
+                } else if due.is_none() && failures < RETRIES {
+                    due = Some(Instant::now() + retry_after(failures));
+                    failures += 1;
+                }
+                // Typed meanwhile, and its wait is over.
+                if state.is_waiting() && due.is_none() && failures == 0 {
+                    due = Some(Instant::now());
+                }
+                // A read still on its way was asked before the write ended and may tell of the time before it; and another
+                // writer's copy came after ours: how it stands now is read.
+                let theirs = told.take().is_some_and(|told| revision.is_some_and(|revision| told != revision));
+                if reading.is_some() || theirs {
+                    let home = if kept_here.is_some() { state.load_home() } else { state.home() };
+                    reading = Some(Box::pin(read(link(&shared, &origin), home.cloned())));
+                }
+            }
+            () = async { tokio::time::sleep_until(due.unwrap_or_else(Instant::now)).await }, if due.is_some() => {
+                due = None;
+                // One write at a time: what is typed during one goes once it has ended.
+                if writing.is_none() {
+                    if let Some(write) = state.take_write() {
+                        writing = Some(Box::pin(put(link(&shared, &origin), write)));
+                    }
+                }
+            }
             // A new link: the server's copy is followed over it, and read once for what changed without it.
             Ok(()) = linked.changed() => {
                 follow(&shared, &origin, &state, &mut followed);

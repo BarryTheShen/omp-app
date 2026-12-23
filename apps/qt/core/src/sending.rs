@@ -12,6 +12,8 @@ const WORKING: &str = "[\"live:working\",";
 #[derive(Clone, Debug)]
 pub struct Sending {
     pub id: u64,
+    /// The server's name for it, and its name among those not sent yet (`unsent`).
+    pub send_id: String,
     /// The chat it goes to; empty for a new one that has no id yet.
     pub thread_id: String,
     pub text: String,
@@ -76,7 +78,7 @@ mod tests {
     use super::*;
 
     fn message(rows: &str) -> Sending {
-        Sending { id: 1, thread_id: "a".into(), text: "hi".into(), images: Vec::new(), after: 5.0, taken: false, queue: None, rows: rows.into() }
+        Sending { id: 1, send_id: "send-1".into(), thread_id: "a".into(), text: "hi".into(), images: Vec::new(), after: 5.0, taken: false, queue: None, rows: rows.into() }
     }
 
     #[test]

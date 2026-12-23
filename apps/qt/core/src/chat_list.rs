@@ -58,6 +58,8 @@ pub struct ChatList {
     /// shows the first page only, and a search for an older chat's title found nothing; live test, round 6).
     older: Vec<Saved>,
     searching: bool,
+    /// `listSessions` has answered for this folder: before that the list holds none of its chats, and is not shown.
+    read: bool,
 }
 
 /// A chat's title as the list shows it: the name omp saved, else its first message, else "New chat".
@@ -96,6 +98,16 @@ impl ChatList {
     pub fn chat_folder(&self, id: &str) -> Option<&str> {
         self.saved.iter().find(|chat| chat.id == id).map(|chat| chat.cwd.as_str())
             .or_else(|| self.on_server.iter().find(|chat| chat.id == id).map(|chat| chat.folder.as_str()))
+    }
+
+    /// Every listed chat's folder, by its id.
+    pub fn folders(&self) -> impl Iterator<Item = (&str, &str)> {
+        let saved = self.saved.iter().chain(&self.older).map(|chat| (chat.id.as_str(), chat.cwd.as_str()));
+        saved.chain(self.on_server.iter().map(|chat| (chat.id.as_str(), chat.folder.as_str())))
+    }
+
+    pub fn is_read(&self) -> bool {
+        self.read
     }
 
     /// The file a listed chat is saved in, so its newest window can be read while it opens.
@@ -144,6 +156,7 @@ impl ChatList {
 
     /// `listSessions`' answer: the saved chats, the ones starting, and which run a turn.
     pub fn read_sessions(&mut self, listed: &Value) {
+        self.read = true;
         self.saved = listed["sessions"].as_array().into_iter().flatten().filter_map(|session| self.saved_of(session)).collect();
         self.first_cursor = listed["nextCursor"].as_str().map(str::to_owned);
         let starting = ids_of(listed, "running");

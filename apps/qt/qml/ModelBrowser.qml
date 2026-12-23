@@ -74,6 +74,7 @@ RowLayout {
     // The lists.
     ListView {
         id: listsView
+        SmoothScroll {}
         Layout.fillWidth: false
         Layout.preferredWidth: 288
         Layout.fillHeight: true
@@ -241,6 +242,7 @@ RowLayout {
         }
         ListView {
             id: modelList
+            SmoothScroll {}
             visible: !(browser.provider !== undefined && browser.provider.locked)
             Layout.fillWidth: true
             Layout.fillHeight: true

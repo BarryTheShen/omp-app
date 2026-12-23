@@ -25,8 +25,9 @@ ToolButton {
     /** An icon after the text: a menu's chevron, a removal's x. */
     property string trailing: ""
     implicitHeight: tiny ? 24 : 28
-    leftPadding: tiny ? 8 : 10
-    rightPadding: tiny ? 8 : 10
+    // The web's paddings; a button's border takes a pixel more on each side, drawn or not (a choice has none).
+    leftPadding: (tiny ? 8 : 10) + (choice ? 0 : 1)
+    rightPadding: leftPadding
     font.pixelSize: Theme.px(tiny ? 12 : 12.8)
     font.weight: Font.Medium
     Accessible.name: tip !== "" ? tip : text

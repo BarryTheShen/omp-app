@@ -1,8 +1,10 @@
 import QtQuick
+import app.omp.desktop
 import "mdblocks.mjs" as Md
 
 // The chips behind the code spans of `words` (a rich text, from `html`): filled and outlined as the web's `.tr-md code`,
-// which Qt's rich text cannot draw round words. Under the words, so their selection shows over it.
+// which Qt's rich text cannot draw round words. Under the words, so their selection shows over it. And the formulas in
+// the words, which are pictures: drawn before the words are shown (`src/formulas.rs`).
 Item {
     id: chips
     required property TextEdit words
@@ -32,7 +34,14 @@ Item {
         }
         if (next.length > 0 || found.length > 0) found = next
     }
-    Component.onCompleted: measure()
+    function draw() { if (html.includes("<img ")) Formulas.draw(words.textDocument) }
+    // The words are set from the same `html`, before or after this: whichever comes last finds both.
+    onHtmlChanged: draw()
+    Component.onCompleted: { draw(); measure() }
+    Connections {
+        target: chips.words
+        function onTextChanged() { chips.draw() }
+    }
     Connections {
         target: chips.words
         enabled: chips.codes.length > 0 || chips.found.length > 0

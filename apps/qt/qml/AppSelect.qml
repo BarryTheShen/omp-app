@@ -70,6 +70,7 @@ ComboBox {
     popup.background: PopSurface { radius: Theme.radius(8) }
     // The list itself, as the style would make it but without the Basic style's square frame inside the rounded one.
     popup.contentItem: ListView {
+        SmoothScroll {}
         clip: true
         implicitHeight: contentHeight
         model: picker.popup.visible ? picker.delegateModel : null

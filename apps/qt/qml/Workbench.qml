@@ -14,16 +14,20 @@ import "wbkeys.mjs" as WbKeys
 FocusScope {
     id: wb
     required property var session
+    /** The session of the chat you are in: another one than the window's own (`session`, which follows the threads) while
+     *  you are in a window beside the first. */
+    required property var chat
     /** The chat's folder, which file links in threads open in. */
     property string folder: ""
     /** Why a link in a thread did not open: the window says it. */
     signal said(string text)
 
     /** The chat you are in: the Workbench is its. */
-    readonly property string here: session.chatId
+    readonly property string here: chat.chatId
     Bench {
         id: shared
         session: wb.session
+        chat: wb.chat
         here: wb.here
         folder: wb.folder
         onOpenThread: (id) => wb.openThread(id)
@@ -236,12 +240,14 @@ FocusScope {
                 }
                 ListView {
                     id: threadList
+                    SmoothScroll {}
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
                     spacing: 4
                     boundsBehavior: Flickable.StopAtBounds
-                    model: wb.shownThreads
+                    KeyedRows { id: threadRows; view: threadList; items: wb.shownThreads; keyOf: (item) => item.thread.id }
+                    model: threadRows.model
                     // The keys move through the threads by `moveThrough` (the web's keys), and Enter opens the one they
                     // are on.
                     keyNavigationEnabled: false
@@ -303,7 +309,8 @@ FocusScope {
                         }
                     }
                     delegate: ThreadRow {
-                        required property var modelData
+                        required property string json
+                        readonly property var modelData: JSON.parse(json)
                         x: modelData.under ? 24 : 8
                         width: threadList.width - (modelData.under ? 32 : 16)
                         bench: shared

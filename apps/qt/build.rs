@@ -80,6 +80,8 @@ fn main() {
         QmlFile::from("qml/PaneExtra.qml"),
         QmlFile::from("qml/PressWatch.qml"),
         QmlFile::from("qml/SteadyRepeater.qml"),
+        QmlFile::from("qml/KeyedRows.qml"),
+        QmlFile::from("qml/KeyedRepeater.qml"),
         QmlFile::from("qml/WorkspaceStrip.qml"),
         QmlFile::from("qml/DebugLogSection.qml"),
         QmlFile::from("qml/Workbench.qml"),
@@ -179,6 +181,7 @@ fn main() {
         QmlFile::from("qml/look.mjs"),
         QmlFile::from("qml/update.mjs"),
         QmlFile::from("qml/scroll.mjs"),
+        QmlFile::from("qml/keyed.mjs"),
         QmlFile::from("qml/triggers.mjs"),
         QmlFile::from("qml/chatlist.mjs"),
         QmlFile::from("qml/folder.mjs"),
@@ -335,7 +338,7 @@ fn main() {
         // three.js for widgets that ask for it (`libs="three"`, `tools/widget-qt.ts`): loaded by the widget's page.
         "qml/widgetlibs/three.js",
     ])
-    .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs"])
+    .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs", "src/robot.rs", "src/formulas.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
     .qt_module("Gui")
     // The probes find the item a click landed on (`cpp/applog.cpp`).
@@ -345,16 +348,22 @@ fn main() {
     .qt_module("WebEngineQuick")
     // Voice input records with Qt Multimedia (`qml/VoiceRecorder.qml`).
     .qt_module("Multimedia")
+    // The tests' eyes answer on a local socket (`cpp/robot.cpp`).
+    .qt_module("Network")
     .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
     .cpp_file("cpp/clipboard.cpp")
     // Links in Markdown text in the theme's accent (`src/palette.rs`).
     .cpp_file("cpp/palette.cpp")
     // The app's own log: Qt's messages kept in a file too (`src/applog.rs`).
     .cpp_file("cpp/applog.cpp")
+    .cpp_file("cpp/robot.cpp")
+    // The formulas in a reply's words, drawn before the words are shown (`src/formulas.rs`).
+    .cpp_file("cpp/formulas.cpp")
     .build();
     // Qt Quick again after the generated code: the link is `--as-needed` and names Qt Quick before the archive whose
     // probes (`cpp/applog.cpp`) use it, so the linker dropped it as unused and the probes' calls had nothing to link to.
     println!("cargo:rustc-link-arg-bins=-lQt6Quick");
     // Widgets run in Qt's web view (`qml/WidgetView.qml`), set up before the application (`init_web_engine`).
     println!("cargo:rustc-link-arg-bins=-lQt6WebEngineQuick");
+    println!("cargo:rustc-link-arg-bins=-lQt6Network");
 }

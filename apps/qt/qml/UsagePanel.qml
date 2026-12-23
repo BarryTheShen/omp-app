@@ -10,6 +10,7 @@ import "working.mjs" as W
 // 20 s after, when the model changes; the limits come as the server reads them.
 ScrollView {
     id: panel
+    readonly property Item wheel: SmoothScroll { parent: panel; anchors.fill: parent; z: 10; flickable: panel.contentItem as Flickable }
     required property var session
     /** Whether the panel shows: it reads only then. */
     property bool shown: false
@@ -190,7 +191,7 @@ ScrollView {
             if (checkedNow) changedTo(percent)
         }
         Layout.fillWidth: true
-        spacing: 6
+        spacing: 8
         RowLayout {
             Layout.fillWidth: true
             Label { Layout.fillWidth: true; text: field.label; color: Theme.t1; font.pixelSize: Theme.px(13); wrapMode: Text.Wrap }
@@ -222,7 +223,8 @@ ScrollView {
             spacing: 8
             Label { text: "At"; color: Theme.t2; font.pixelSize: Theme.px(13) }
             TextField {
-                implicitWidth: 56
+                implicitWidth: 64
+                implicitHeight: 32
                 horizontalAlignment: Text.AlignRight
                 enabled: field.enabledNow
                 inputMethodHints: Qt.ImhDigitsOnly

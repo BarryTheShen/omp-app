@@ -1,0 +1,140 @@
+import { expect } from "bun:test";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Desktop, Item, Which } from "./desktop";
+import { until } from "./server";
+import { world } from "./world";
+
+/** The Files panel and its viewer, as the web's `v2-files.spec.ts` checks them. */
+const check = world({
+  size: [1600, 900],
+  server: {
+    files: {
+      "README.md": "# Read me\n\nWords to read.\n\n- [ ] a task\n",
+      "docs/plan.md": "# Plan\n\nThe first step.\n",
+      "src/main.ts": "export const answer = 42;\n",
+      "long.txt": `${Array.from({ length: 4_000 }, (_, at) => `line ${at + 1}`).join("\n")}\n`,
+      "drop.txt": "to be dropped\n",
+    },
+  },
+});
+
+const PANEL: Which = { id: "side-panel" };
+const inPanel = async (app: Desktop, which: Which): Promise<Which> => ({
+  ...which,
+  in: await app.one(PANEL),
+});
+/** A row of the tree, by its name. */
+const file = async (app: Desktop, name: string): Promise<Item> =>
+  app.one(await inPanel(app, { name, kind: "Rectangle", at: 0 }));
+const menuOf = async (app: Desktop, name: string, says: string): Promise<void> => {
+  // Its menu's button shows with the pointer on the row.
+  const row = await file(app, name);
+  app.move(row.x + 40, row.y + row.h / 2);
+  await app.press(await inPanel(app, { name: `More for ${name}` }));
+  await app.press({ says, top: true });
+};
+
+check(
+  "a file opens from its folder, drawn; Edit writes in it, and Ctrl+S saves it",
+  async ({ app, server }) => {
+    await app.newChat();
+    await app.say("hello");
+    await app.one({ kind: "Rich", text: "pong" }, 20_000);
+    await app.press({ kind: /RailButton|ToolButton/, name: /^Files/, top: true });
+    await app.press(await file(app, "docs"));
+    await app.press(await file(app, "plan.md"));
+    await app.one(await inPanel(app, { text: /The first step\./ }));
+    await app.press(await inPanel(app, { says: "Edit", kind: /Button/ }));
+    const editor: Which = { name: /^Edit plan\.md/ };
+    await until("the editor", async () => (await app.all(editor))[0]?.focus === true);
+    app.key("ctrl+End");
+    app.type("The second step.");
+    app.key("ctrl+s");
+    await until("the file", () =>
+      readFileSync(join(server.folder, "docs/plan.md"), "utf8").includes("The second step."),
+    );
+    await app.press(await inPanel(app, { says: /^(?:Rendered|Done|View)/, at: 0 }));
+    await app.one(await inPanel(app, { text: /The second step\./, kind: "Rich" }));
+  },
+);
+
+check(
+  "a change made outside shows by itself; one under what is typed asks",
+  async ({ app, server }) => {
+    const path = join(server.folder, "docs/plan.md");
+    writeFileSync(path, "# Plan\n\nWritten outside.\n");
+    await app.one(await inPanel(app, { text: /Written outside\./ }), 20_000);
+    // It is still being edited, under what is drawn of it.
+    await app.press(await inPanel(app, { says: "Source", kind: /Button/ }));
+    await app.press(await inPanel(app, { name: /^Edit plan\.md/ }));
+    const editor: Which = { name: /^Edit plan\.md/ };
+    await until("the editor", async () => (await app.all(editor))[0]?.focus === true);
+    app.key("ctrl+End");
+    app.type("Mine.");
+    await Bun.sleep(1_500);
+    writeFileSync(path, "# Plan\n\nWritten outside again.\n");
+    await app.one(
+      { text: /^(?:Changed on disk while you were editing|This file changed since)/ },
+      20_000,
+    );
+    await app.press({ says: "Reload", at: -1 });
+    await app.one(await inPanel(app, { text: /Written outside again\./ }));
+    expect(readFileSync(path, "utf8")).toBe("# Plan\n\nWritten outside again.\n");
+    await app.press(await inPanel(app, { name: "Close the file" }));
+  },
+);
+
+check("a long file opens at once and scrolls to its end", async ({ app }) => {
+  await app.press(await file(app, "long.txt"));
+  await app.one(await inPanel(app, { text: /line 1\b/ }), 3_000);
+  await app.settle();
+  await app.stood();
+  const place = await app.one(await inPanel(app, { text: /line 1\b/ }));
+  for (let turn = 0; turn < 10; turn += 1) app.wheel(place.seen ?? place, 10);
+  await app.settle();
+  expect(await app.stood()).toBeLessThan(200);
+  await app.press(await inPanel(app, { name: "Close the file" }));
+});
+
+check(
+  "a new file, a new folder and a new name; Delete, and Undo puts it back",
+  async ({ app, server }) => {
+    await app.press(await inPanel(app, { name: "New file", at: 0 }));
+    await until(
+      "its name's field",
+      async () => (await app.all({ name: "Name" }))[0]?.focus === true,
+    );
+    app.type("notes.md");
+    app.key("Return");
+    await file(app, "notes.md");
+    await until("the file", () => existsSync(join(server.folder, "notes.md")));
+    await menuOf(app, "notes.md", "Rename");
+    await until(
+      "its name's field",
+      async () => (await app.all({ name: "Name" }))[0]?.focus === true,
+    );
+    app.key("ctrl+a");
+    app.type("kept.md");
+    app.key("Return");
+    await file(app, "kept.md");
+    await until(
+      "the new name",
+      () =>
+        existsSync(join(server.folder, "kept.md")) && !existsSync(join(server.folder, "notes.md")),
+    );
+    await menuOf(app, "drop.txt", "Delete");
+    await until("it gone", () => !existsSync(join(server.folder, "drop.txt")));
+    await app.press(await inPanel(app, { says: "Undo" }));
+    await until("it back", () => existsSync(join(server.folder, "drop.txt")));
+    expect(readFileSync(join(server.folder, "drop.txt"), "utf8")).toBe("to be dropped\n");
+    await file(app, "drop.txt");
+  },
+);
+
+check("Mention in chat puts the file into the message", async ({ app }) => {
+  await menuOf(app, "README.md", "Mention in chat");
+  await until("it in the box", async () => /README\.md/.test((await app.box()).text ?? ""));
+  await app.press(await app.box());
+  app.key("ctrl+a", "BackSpace");
+});

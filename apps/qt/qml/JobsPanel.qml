@@ -75,7 +75,10 @@ Item {
         // Pause all and Resume all, and what the last one did.
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.margins: 12
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.topMargin: 8
+            Layout.bottomMargin: 8
             spacing: 4
             RowLayout {
                 spacing: 8
@@ -138,11 +141,12 @@ Item {
                 color: Theme.t3
                 font.pixelSize: Theme.px(12)
             }
-            Repeater {
-                model: panel.jobs
+            KeyedRepeater {
+                items: panel.jobs
                 delegate: ItemDelegate {
                     id: row
-                    required property var modelData
+                    required property string json
+                    readonly property var modelData: JSON.parse(json)
                     readonly property var said: D.JOB_SAID[modelData.status] || D.JOB_SAID.running
                     readonly property bool mono: modelData.type !== "task"
                     readonly property string age: D.ageOf(modelData, panel.now)
@@ -293,6 +297,7 @@ Item {
                 color: Theme.l1
                 ScrollView {
                     id: outputScroll
+                    readonly property Item wheel: SmoothScroll { parent: outputScroll; anchors.fill: parent; z: 10; flickable: outputScroll.contentItem as Flickable }
                     anchors.fill: parent
                     anchors.margins: 6
                     contentWidth: availableWidth
