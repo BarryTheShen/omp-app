@@ -1149,27 +1149,33 @@ export class ChatController {
     if (!this.#disposed && switches === this.#planSwitches) this.store.setPlanMode(status);
   }
 
-  /** The read of the agents under way, and the link it went over. */
-  #agentsRead: { readonly link: number; readonly done: Promise<void> } | null = null;
+  /** The read of the agents under way; `link` is the one the server tells of them on, null while it is still asked to. */
+  #agentsRead: { link: number | null; done: Promise<void> } | null = null;
 
-  /** As `#readAgents`; what asks for them while a read on this link is under way gets that one (a link that comes back). */
+  /**
+   * As `#readAgents`. As a link comes back, what was lost with the last one and the chat joining again both ask: the
+   * second gets the first one's read, unless that has its news over a link that is gone.
+   */
   #followAgents(threadId: ThreadId): Promise<void> {
-    if (this.#agentsRead?.link === this.#link) return this.#agentsRead.done;
-    const done: Promise<void> = this.#readAgents(threadId).finally(() => {
-      if (this.#agentsRead?.done === done) this.#agentsRead = null;
+    const going = this.#agentsRead;
+    if (going !== null && (going.link === null || going.link === this.#link)) return going.done;
+    const read = { link: null as number | null, done: Promise.resolve() };
+    read.done = this.#readAgents(threadId, read).finally(() => {
+      if (this.#agentsRead === read) this.#agentsRead = null;
     });
-    this.#agentsRead = { link: this.#link, done };
-    return done;
+    this.#agentsRead = read;
+    return read.done;
   }
 
   /**
    * omp's roster of this chat's subagents, kept current by its lifecycle and progress events, with the ones that ended
    * before: omp's roster forgets them when the chat's omp starts again, but their transcripts stay beside its file.
    */
-  async #readAgents(threadId: ThreadId): Promise<void> {
+  async #readAgents(threadId: ThreadId, read: { link: number | null }): Promise<void> {
     await this.client
       .port(ChatSessionPort)
       .setSubagentSubscription({ threadId, level: "progress" });
+    read.link = this.#link;
     const [{ subagents }, ended] = await Promise.all([
       this.#request("get_subagents", {}),
       this.#endedAgents(),
