@@ -308,6 +308,34 @@ describe("this device's copy of a draft", () => {
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("fresh words");
   });
 
+  test("a box shown again at once and sent stays empty: what it wrote as it went is still on its way", async () => {
+    const copy = appCopy("");
+    await copy.theyCleared();
+    const store = copy.client.port(undefined as never) as unknown as {
+      save: (args: unknown) => Promise<unknown>;
+    };
+    const save = store.save;
+    store.save = async (args) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return save(args);
+    };
+    const first = new ChatDraft(copy.client, threadId);
+    await first.load();
+    first.change("a message");
+    first.dispose();
+    const again = new ChatDraft(copy.client, threadId);
+    const early = vi.fn();
+    const loading = again.load(early);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(early).toHaveBeenCalledWith("a message");
+    again.change("");
+    again.dispose();
+    await vi.runAllTimersAsync();
+    await loading;
+    expect(copy.text).toBeNull();
+    expect(await new ChatDraft(copy.client, threadId).load()).toBe("");
+  });
+
   test("on a slow link, text typed while a write waits for its answer is written after it, without a conflict", async () => {
     // The app's copy as the server keeps it: a write must name the revision it replaces, and each answer is held.
     let revision = "r1";

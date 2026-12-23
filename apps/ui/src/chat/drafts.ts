@@ -81,6 +81,9 @@ const RETRY_MS = 2_000;
 const RETRY_MAX_MS = 30_000;
 const RETRIES = 20;
 
+/** What the boxes that went are still writing to the app's copy, by the scope's key. */
+const LEAVING = new WeakMap<AppClient, Map<string, Promise<void>>>();
+
 /**
  * A chat's unsent text, kept so typed text is never lost (H2): every change goes to this device's own copy at once (a
  * browser's IndexedDB, the phone app's files: `keepDraftsIn`), and to the app's draft store a moment later, where
@@ -120,6 +123,13 @@ export class ChatDraft {
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** A write to the app's copy is under way: what the app says meanwhile may be that write. */
   #writing = false;
+  /** The writes under way, until the last of them is through. */
+  #writes: Promise<void> | null = null;
+  /**
+   * What the box before this one wrote as it went. Read ahead of it, the app's copy looked empty: a message sent at once
+   * from the box shown again then cleared nothing there, and came back in the box later.
+   */
+  #before: Promise<void> | undefined;
   /** This device's copy holds text typed here that the app's copy may lack (`KeptHere.unsent`). */
   #unsentHere = false;
   /** Who hears texts other writers saved (`follow`), and the stop of the subscription for the scope followed now. */
@@ -150,6 +160,8 @@ export class ChatDraft {
     }
     this.#keys = [this.#loadKey];
     this.#loadScope = this.#scope;
+    this.#before =
+      this.#scope === null ? undefined : LEAVING.get(client)?.get(scopeKey(this.#scope));
   }
 
   /** The draft of a new chat: kept under its pane's key, which the saved layout keeps across a reload. */
@@ -186,8 +198,8 @@ export class ChatDraft {
       here,
       loadScope === null
         ? null
-        : this.#port()
-            .get({ scope: loadScope })
+        : this.#afterBefore()
+            .then(() => this.#port().get({ scope: loadScope }))
             .catch(() => null),
     ]);
     const mine = decodeKept(raw);
@@ -278,9 +290,23 @@ export class ChatDraft {
     this.#follower = null;
     this.#stopFollowing?.();
     this.#stopFollowing = null;
-    if (this.#timer === undefined) return;
     clearTimeout(this.#timer);
-    void this.#flush();
+    if (this.#timer !== undefined) void this.#flush();
+    const going = this.#writes;
+    if (going === null || this.#scope === null) return;
+    const key = scopeKey(this.#scope);
+    const leaving = LEAVING.get(this.#client) ?? new Map<string, Promise<void>>();
+    LEAVING.set(this.#client, leaving);
+    leaving.set(key, going);
+    void going.finally(() => {
+      if (leaving.get(key) === going) leaving.delete(key);
+    });
+  }
+
+  async #afterBefore(): Promise<void> {
+    if (this.#before === undefined) return;
+    await this.#before;
+    this.#before = undefined;
   }
 
   #followScope(): void {
@@ -350,12 +376,18 @@ export class ChatDraft {
     this.#timer = setTimeout(() => void this.#flush(), SERVER_DELAY_MS);
   }
 
-  async #flush(): Promise<void> {
+  #flush(): Promise<void> {
     this.#timer = undefined;
     // One write at a time: a second one sent before the first's answer carried the revision before it and always lost
     // the race ("the draft changed in another window"), costing a read and a write more on every slow link. What is typed
     // meanwhile waits in `#pending` and goes when the write under way has answered.
-    if (this.#writing) return;
+    this.#writes ??= this.#writeOut().finally(() => {
+      this.#writes = null;
+    });
+    return this.#writes;
+  }
+
+  async #writeOut(): Promise<void> {
     const text = this.#pending;
     const scope = this.#scope;
     // A new chat without an id has no app copy to write; `keepFor` queues its text again once it has one.
@@ -364,6 +396,10 @@ export class ChatDraft {
     this.#writing = true;
     let written = false;
     try {
+      if (this.#before !== undefined) {
+        await this.#afterBefore();
+        this.#revision = undefined;
+      }
       await this.#write(scope, text);
       written = true;
     } catch {
@@ -394,7 +430,7 @@ export class ChatDraft {
       this.#failures += 1;
     }
     // Typed (or sent) while the write was under way and its wait is over: written now.
-    if (this.#pending !== null && this.#timer === undefined) void this.#flush();
+    if (this.#pending !== null && this.#timer === undefined) await this.#writeOut();
     // The app's copy has what was typed here now: from here a newer one written elsewhere wins over this device's.
     if (written && this.#unsentHere && this.#pending === null && this.#text === text) {
       this.#unsentHere = false;
