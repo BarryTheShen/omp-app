@@ -21,6 +21,8 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Progress"
     timeout: 10000
+# The panel opens on the tab it was left on: a second try of this flow finds it on Usage.
+- tapOn: "Progress"
 - assertVisible: "Set a goal…"
 - takeScreenshot: f9-progress
 - tapOn: "More modules"
