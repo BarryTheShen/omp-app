@@ -10,6 +10,7 @@ import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { type Attached, boxAttachments, NEW_CHAT_BOX, pictureChip } from "./boxAttachments";
+import { spokenAt } from "./spoken";
 
 export interface Returned {
   readonly text: string;
@@ -37,10 +38,14 @@ export function inFront(
   return { text: held.trim() === "" ? text : `${text}\n\n${rest}`, attached };
 }
 
-/** A chat's box on screen: `take` puts messages in front of what it holds. */
+/**
+ * A chat's box on screen: `take` puts messages in front of what it holds, `hear` puts what was said in at the caret (and
+ * sends it).
+ */
 export interface BoxOnScreen {
   readonly chat: BoxOwner;
   readonly take: (message: Returned) => void;
+  readonly hear: (words: string, send: boolean) => void;
 }
 const onScreen = new Set<BoxOnScreen>();
 
@@ -53,6 +58,32 @@ const boxOf = (chat: BoxOwner): BoxOnScreen | undefined =>
   [...onScreen].find(
     (box) => box.chat === chat || (chat.threadId !== null && box.chat.threadId === chat.threadId),
   );
+
+const draftOf = (client: AppClient, { threadId }: BoxOwner): ChatDraft =>
+  threadId === null ? ChatDraft.forNewChat(client, NEW_CHAT_BOX) : new ChatDraft(client, threadId);
+
+/**
+ * Puts what was said into the box it was recorded for, or after what is kept of it once the person left its chat: false
+ * then, and nothing is sent.
+ */
+export async function saidTo(
+  client: AppClient,
+  chat: BoxOwner,
+  words: string,
+  send: boolean,
+): Promise<boolean> {
+  const shown = boxOf(chat);
+  if (shown !== undefined) {
+    shown.hear(words, send);
+    return true;
+  }
+  const draft = draftOf(client, chat);
+  const held = await draft.load();
+  const next = spokenAt(held, held.length, words).text;
+  if (next !== held) draft.change(next);
+  draft.dispose();
+  return false;
+}
 
 /** Puts `messages` back into the chat's box, in their order. */
 export async function backToBox(
@@ -67,10 +98,7 @@ export async function backToBox(
     for (const message of from) shown.take(message);
     return;
   }
-  const draft =
-    chat.threadId === null
-      ? ChatDraft.forNewChat(client, NEW_CHAT_BOX)
-      : new ChatDraft(client, chat.threadId);
+  const draft = draftOf(client, chat);
   const held = await draft.load();
   // Its chat was opened again while the server said what it holds.
   const since = boxOf(chat);

@@ -11,7 +11,7 @@ import { files } from "./fakeFiles";
 const { BoxAttachments, NEW_CHAT_BOX, boxAttachments, pictureChip } = await import(
   "../src/boxAttachments"
 );
-const { backToBox, inFront, showsBox } = await import("../src/boxBack");
+const { backToBox, inFront, saidTo, showsBox } = await import("../src/boxBack");
 
 const picture = (data: string) => ({ type: "image", data, mimeType: "image/jpeg" }) as const;
 const file = (key: string, done: boolean) =>
@@ -89,6 +89,36 @@ describe("what is attached in a box", () => {
   });
 });
 
+describe("what was said for a chat's box", () => {
+  const client = {
+    port: () => ({ get: async () => ({ draft: null }), save: async () => ({ revision: "r1" }) }),
+  } as unknown as AppClient;
+  const chat = { threadId: "t-said" as ThreadId, box: "t-said" };
+
+  test("goes into that chat's box, not into the one on screen, and is sent only from its own", async () => {
+    const heard: unknown[] = [];
+    const box = (of: string) =>
+      showsBox({
+        chat: { threadId: of as ThreadId, box: of },
+        take: () => undefined,
+        hear: (words, send) => heard.push([of, words, send]),
+      });
+    const stops = [box("t-other"), box("t-said")];
+    expect(await saidTo(client, chat, "hello", true)).toBe(true);
+    expect(heard).toEqual([["t-said", "hello", true]]);
+    stops[1]?.();
+    // The chat was left: kept for its next opening, behind what was typed there.
+    const draft = new ChatDraft(client, chat.threadId);
+    await draft.load();
+    draft.change("typed");
+    draft.dispose();
+    expect(await saidTo(client, chat, "and said", true)).toBe(false);
+    stops[0]?.();
+    expect(heard).toHaveLength(1);
+    expect(await new ChatDraft(client, chat.threadId).load()).toBe("typed and said");
+  });
+});
+
 describe("a message that comes back to its box", () => {
   const client = {
     port: () => ({
@@ -108,6 +138,7 @@ describe("a message that comes back to its box", () => {
     const stop = showsBox({
       // The chat was left and opened again: another screen of the same chat.
       chat: { ...chat },
+      hear: () => undefined,
       take: (message) => {
         const now = inFront(message, box.text);
         box.text = now.text;

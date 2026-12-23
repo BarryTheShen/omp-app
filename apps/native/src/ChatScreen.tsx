@@ -1114,6 +1114,7 @@ export function ChatScreen({
                                     <Composer
                                       client={client}
                                       chat={chat}
+                                      title={title}
                                       working={snapshot.working}
                                       queue={snapshot.queue}
                                       going={snapshot.going}

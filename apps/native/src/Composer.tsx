@@ -18,17 +18,11 @@ import {
 } from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
+  Alert,
   Image,
   Keyboard,
   Linking,
@@ -72,8 +66,8 @@ import {
   uploadFile,
 } from "./attachments";
 import { BoxMenuPanel } from "./BoxMenuPanel";
-import { type Attached, attachedKey, boxAttachments } from "./boxAttachments";
-import { backToBox, inFront, showsBox } from "./boxBack";
+import { type Attached, attachedKey, boxAttachments, NEW_CHAT_BOX } from "./boxAttachments";
+import { backToBox, inFront, saidTo, showsBox } from "./boxBack";
 import { BoxDraft } from "./boxDraft";
 import { useBoxJumps } from "./boxJumps";
 import { BoxMarks } from "./boxMarks";
@@ -93,6 +87,7 @@ import { useBoxMenu } from "./useBoxMenu";
 import {
   MicButton,
   RecentRecordings,
+  RecordingElsewhere,
   RecordingKeys,
   RecordingLine,
   useRecordingHere,
@@ -139,6 +134,7 @@ export interface Mention {
 export function Composer({
   client,
   chat,
+  title,
   working,
   queue,
   going,
@@ -160,6 +156,8 @@ export function Composer({
 }: {
   client: AppClient;
   chat: NativeChat;
+  /** The chat's name, for other boxes while this one records. */
+  title: string;
   working: boolean;
   queue: ChatQueue;
   going: readonly GoingMessage[];
@@ -258,10 +256,18 @@ export function Composer({
   // (`panelStyle`); `shownPanel` is what it shows meanwhile.
   const [panel, setPanel] = useState<"quick" | "attach" | "voice" | null>(null);
   const shownPanel = useRef<"quick" | "attach" | "voice">("quick");
+  const titleNow = useRef(title);
+  titleNow.current = title;
   /** Whether the keyboard was up when recording began: it comes back when the recording ends. */
   const voiceFromKeyboard = useRef(false);
   // While this box records, it shows the recording in place of its text and keys (`RecordingLine`, `RecordingKeys`).
-  const recording = useRecordingHere(client, "chat");
+  const [voiceOwner] = useState(() => ({
+    key: () => `chat:${chat.threadId ?? NEW_CHAT_BOX}`,
+    get title() {
+      return titleNow.current;
+    },
+  }));
+  const recording = useRecordingHere(client, voiceOwner);
   if (panel !== null) shownPanel.current = panel;
   const quick = panel === "quick";
   const [closing, setClosing] = useState(false);
@@ -340,10 +346,12 @@ export function Composer({
   const setAttached = (next: (now: readonly Attached[]) => readonly Attached[]) =>
     boxAttachments.change(chat.box, next);
   // What comes back to the box (an Edit, a queued message, one that did not go) goes in front of what it holds.
+  const spokenNow = useRef<(words: string, send: boolean) => void>(() => undefined);
   useEffect(
     () =>
       showsBox({
         chat,
+        hear: (words, send) => spokenNow.current(words, send),
         take: (message) => {
           const back = inFront(message, textNow.current);
           textNow.current = shortenMentions(back.text, 0, chat.draft.links).text;
@@ -687,17 +695,24 @@ export function Composer({
     }
   }
 
-  // What voice input heard, put in the box at the caret; Send now sends it at once. The recording keeps the handler it
-  // started with, so it goes through a ref to this render's `send` and `working` (attachments added meanwhile go too).
-  const sendNow = useRef<(text: string) => void>(() => undefined);
-  sendNow.current = (value: string) => void send(working ? "followUp" : "steer", value);
-  const spoken = useCallback((words: string, andSend: boolean) => {
+  // What voice input heard, put in the box at the caret; Send now sends it at once, through this render's `send` and
+  // `working` (attachments added meanwhile go too).
+  spokenNow.current = (words, andSend) => {
     const next = spokenAt(textNow.current, caretNow.current, words);
     setText(next.text);
     setCaret(next.caret);
     setPlaceCaret({ start: next.caret, end: next.caret });
-    if (andSend) sendNow.current(next.text);
-  }, []);
+    if (andSend) void send(working ? "followUp" : "steer", next.text);
+  };
+  // The recording keeps the handler it started with, and may be written out once this box is gone.
+  const spoken = (words: string, andSend: boolean) =>
+    void saidTo(client, chat, words, andSend).then((shown) => {
+      if (!shown && andSend)
+        Alert.alert(
+          "Not sent",
+          `You left ${titleNow.current} before the recording was written out. Its words are in the message box there.`,
+        );
+    });
 
   async function stop() {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -726,6 +741,7 @@ export function Composer({
         <PausedRow pausedAt={pausedAt} held={held} reason={pauseReason} onResume={pauseOrResume} />
       )}
       {pills}
+      <RecordingElsewhere client={client} owner={voiceOwner} />
       <QueueRows queue={queue} going={going} onEdit={takeBack} />
       {problem === null ? null : (
         <Text style={styles.problem}>
@@ -807,7 +823,7 @@ export function Composer({
             {text === "" || text.endsWith("\n") ? `${text} ` : text}
           </Text>
           {recording ? (
-            <RecordingLine client={client} owner="chat" textStyle={styles.input} />
+            <RecordingLine client={client} owner={voiceOwner} textStyle={styles.input} />
           ) : (
             <>
               <BoxMarks
@@ -862,7 +878,12 @@ export function Composer({
         </Animated.View>
         {recording ? (
           <View style={styles.bar}>
-            <RecordingKeys client={client} owner="chat" onText={spoken} keyStyle={styles.button} />
+            <RecordingKeys
+              client={client}
+              owner={voiceOwner}
+              onText={spoken}
+              keyStyle={styles.button}
+            />
           </View>
         ) : (
           <View style={styles.bar}>
@@ -920,7 +941,7 @@ export function Composer({
             {voiceOn ? (
               <MicButton
                 client={client}
-                owner="chat"
+                owner={voiceOwner}
                 style={[styles.button, styles.idle]}
                 onStart={() => {
                   jumps.tag("voice");
@@ -981,7 +1002,7 @@ export function Composer({
       {panel !== null || closing || leaving ? (
         <Animated.View style={[styles.panel, panelStyle]}>
           {shownPanel.current === "voice" ? (
-            <VoicePanel client={client} owner="chat" />
+            <VoicePanel client={client} owner={voiceOwner} />
           ) : shownPanel.current === "quick" ? (
             <QuickPanel history={sent} disabled={false} onSend={sendQuick} onPut={putQuick} />
           ) : (

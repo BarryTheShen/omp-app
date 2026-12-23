@@ -529,6 +529,7 @@ export function WorkbenchScreen({
             <ThreadBox
               client={client}
               box="workbench"
+              place="Workbench"
               label="Message the Workbench"
               placeholder="Tell this chat what you want…"
               sendLabel="Open a thread for it"

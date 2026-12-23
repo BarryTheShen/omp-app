@@ -1,9 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  type SpeechRecording,
-  type SpeechSettingsRead,
-  SpeechToTextPort,
-} from "@omp-app/contracts";
+import { type SpeechRecording, SpeechToTextPort } from "@omp-app/contracts";
 import { useAudioStream } from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -25,7 +21,7 @@ import Svg, { Rect } from "react-native-svg";
 import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { Icon, type IconName } from "./chrome";
 import { colors, translucent } from "./theme";
-import { type NativeVoice, voiceFor, voiceUsable } from "./voice";
+import { type NativeVoice, recordsFor, type VoiceOwner, voiceFor, voiceUsable } from "./voice";
 
 export function VoiceHost({ client }: { client: AppClient }) {
   const voice = voiceFor(client);
@@ -57,7 +53,7 @@ export function MicButton({
   style,
 }: {
   client: AppClient;
-  owner: string;
+  owner: VoiceOwner;
   onText: (text: string, send: boolean) => void;
   onStart?: () => void;
   /** The key's shape where the box draws its keys alike (the main box's end key); else a plain round mic. */
@@ -292,10 +288,10 @@ function SmallButton({
 }
 
 /** Whether `owner`'s box is recording now: the box shows the recording's line and keys (`RecordingLine`, `RecordingKeys`). */
-export function useRecordingHere(client: AppClient, owner: string): boolean {
+export function useRecordingHere(client: AppClient, owner: VoiceOwner): boolean {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
-  return snapshot.owner === owner && snapshot.phase !== "idle";
+  return recordsFor(snapshot, owner);
 }
 
 function clock(ms: number): string {
@@ -354,12 +350,12 @@ export function RecordingLine({
   textStyle,
 }: {
   client: AppClient;
-  owner: string;
+  owner: VoiceOwner;
   textStyle: StyleProp<TextStyle>;
 }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
-  if (snapshot.owner !== owner || snapshot.phase === "idle") return null;
+  if (!recordsFor(snapshot, owner)) return null;
   const words = wordsOf(snapshot);
   return (
     <View style={styles.line} accessibilityLabel={words === "" ? "Voice input" : `Heard: ${words}`}>
@@ -392,14 +388,14 @@ export function RecordingKeys({
   keyStyle,
 }: {
   client: AppClient;
-  owner: string;
+  owner: VoiceOwner;
   onText?: (text: string, send: boolean) => void;
   keyStyle: StyleProp<ViewStyle>;
 }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
   const [sendAfter, setSendAfter] = useState(false);
-  if (snapshot.owner !== owner || snapshot.phase === "idle") return null;
+  if (!recordsFor(snapshot, owner)) return null;
   const running = snapshot.phase === "recording";
   const paused = snapshot.phase === "paused";
   const stopped = snapshot.phase === "stopped";
@@ -507,13 +503,50 @@ function Key({
 }
 
 /**
+ * Above every other box while one records: where the recording is for, ✕ Cancel and ✓ Done, which puts its words into
+ * that box. Another chat's box showed the recording as its own, and its Send now sent the words into the chat it was
+ * begun in.
+ */
+export function RecordingElsewhere({ client, owner }: { client: AppClient; owner: VoiceOwner }) {
+  const voice = voiceFor(client);
+  const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  if (snapshot.phase === "idle" || snapshot.owner === null || recordsFor(snapshot, owner))
+    return null;
+  const finishing = snapshot.phase === "finishing";
+  return (
+    <View style={styles.elsewhere}>
+      {snapshot.phase === "recording" ? <View style={styles.dot} /> : null}
+      <Text style={styles.elsewhereWords} numberOfLines={1}>
+        {finishing ? "Writing it out for" : "Recording in"} {snapshot.owner.title}
+      </Text>
+      <Text style={styles.timeText}>{clock(snapshot.ms)}</Text>
+      <Key
+        label="Cancel: keep the recording in Recent recordings"
+        icon="xmark"
+        style={styles.elsewhereKey}
+        disabled={finishing}
+        onPress={() => void voice.cancel()}
+      />
+      <Key
+        label={`Done: put the text in the box of ${snapshot.owner.title}`}
+        icon="checkmark"
+        style={styles.elsewhereKey}
+        busy={finishing}
+        disabled={finishing || snapshot.phase === "error"}
+        onPress={() => void voice.done(false, snapshot.phase === "review")}
+      />
+    </View>
+  );
+}
+
+/**
  * The big voice display, in the keyboard's place under the box while it records: the level line drawn large, the
  * timer, what is going on, and every word heard so far, with Retry for a part that could not be written out.
  */
-export function VoicePanel({ client, owner }: { client: AppClient; owner: string }) {
+export function VoicePanel({ client, owner }: { client: AppClient; owner: VoiceOwner }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
-  if (snapshot.owner !== owner || snapshot.phase === "idle") return null;
+  if (!recordsFor(snapshot, owner)) return null;
   const running = snapshot.phase === "recording";
   const status = statusOf(snapshot);
   const parts = partsOf(snapshot);
@@ -648,6 +681,18 @@ function LevelLine({
 }
 
 const styles = StyleSheet.create({
+  elsewhere: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 36,
+    paddingLeft: 12,
+    paddingRight: 4,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  elsewhereWords: { flex: 1, color: colors.text, fontSize: 14 },
+  elsewhereKey: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   mic: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   line: { flex: 1, overflow: "hidden", justifyContent: "flex-end" },
   lineQuiet: { color: colors.muted },

@@ -15,7 +15,7 @@ import { follow } from "../../ui/src/follow";
 import { loudness, loudnessDb } from "../../ui/src/voice/capture";
 import { PieceCutter } from "../../ui/src/voice/cutter";
 import { encodeWav, RATE, Resampler } from "../../ui/src/voice/wav";
-import { fromBase64, toBase64 } from "./utf8";
+import { toBase64 } from "./utf8";
 import { voiceLocal } from "./voiceLocal";
 
 export interface MicStream {
@@ -32,10 +32,18 @@ export type VoicePhase =
   | "review"
   | "error";
 
+/** The box a recording is for. */
+export interface VoiceOwner {
+  /** The same for every screen of one chat or thread, and another for each; a new chat's changes once it has its id. */
+  readonly key: () => string;
+  /** What it is called, for the other boxes (`RecordingElsewhere`). */
+  readonly title: string;
+}
+
 export interface VoiceSnapshot {
   readonly phase: VoicePhase;
   readonly recordingId: string | null;
-  readonly owner: string | null;
+  readonly owner: VoiceOwner | null;
   readonly ms: number;
   readonly level: number;
   readonly pieces: number;
@@ -141,7 +149,7 @@ export class NativeVoice {
     await this.#drain();
   }
 
-  async start(owner: string, onText: (text: string, send: boolean) => void): Promise<void> {
+  async start(owner: VoiceOwner, onText: (text: string, send: boolean) => void): Promise<void> {
     if (!["idle", "error"].includes(this.#snapshot.phase)) return;
     if (this.#snapshot.phase === "error" && this.#snapshot.recordingId !== null) await this.#end();
     this.#id = `phone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -412,6 +420,10 @@ export class NativeVoice {
     for (const listener of this.#listeners) listener();
   }
 }
+
+/** Whether the recording under way is `owner`'s. */
+export const recordsFor = (snapshot: VoiceSnapshot, owner: VoiceOwner): boolean =>
+  snapshot.phase !== "idle" && snapshot.owner?.key() === owner.key();
 
 const sessions = new WeakMap<AppClient, NativeVoice>();
 export function voiceFor(client: AppClient): NativeVoice {

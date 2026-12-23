@@ -128,7 +128,7 @@ export async function changeKept(
   key: WorkDraftKey,
   change: (held: string) => string,
 ): Promise<void> {
-  const kept = ChatDraft.forWork(client, key);
+  const kept = ChatDraft.forWork(client, homeOf(key));
   const held = await kept.load();
   const next = change(held);
   if (next !== held) kept.change(next);

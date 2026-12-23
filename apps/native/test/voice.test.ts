@@ -4,7 +4,7 @@ import { files } from "./fakeFiles";
 import "./fakeReactNative";
 
 // The modules are loaded after the Bun fakes are registered, so native APIs stay out of these session tests.
-const { NativeVoice } = await import("../src/voice");
+const { NativeVoice, recordsFor } = await import("../src/voice");
 const { voiceLocal } = await import("../src/voiceLocal");
 
 type Piece = {
@@ -135,7 +135,8 @@ function setup() {
     voice,
     stream,
     onText,
-    start: () => voice.start("chat", (text, send) => onText.push([text, send])),
+    start: () =>
+      voice.start({ key: () => "chat", title: "Chat" }, (text, send) => onText.push([text, send])),
   };
 }
 function speak(voice: InstanceType<typeof NativeVoice>, seconds = 12): void {
@@ -169,6 +170,19 @@ function tone(db: number): Float32Array {
     (_, i) => amplitude * Math.sin((2 * Math.PI * 220 * i) / 16_000),
   );
 }
+
+test("a recording is its own chat's alone, also once a new chat has its id", async () => {
+  const { voice } = setup();
+  let id = "new";
+  const mine = { key: () => `chat:${id}`, title: "Mine" };
+  await voice.start(mine, () => undefined);
+  expect(recordsFor(voice.getSnapshot(), { key: () => "chat:other", title: "Other" })).toBe(false);
+  id = "t-1";
+  // Another screen of the same chat.
+  expect(recordsFor(voice.getSnapshot(), { key: () => "chat:t-1", title: "Mine" })).toBe(true);
+  await voice.cancel();
+  expect(recordsFor(voice.getSnapshot(), mine)).toBe(false);
+});
 
 test("speech at an ordinary loudness fills most of the level line, silence and room noise none of it", async () => {
   const { voice, start } = setup();
