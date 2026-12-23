@@ -405,6 +405,14 @@ export const ChatScreen = memo(function ChatScreen({
   const metrics = useRef({ offset: 0, content: 0, view: 0 });
   /** The rows' height as last laid out: a scroll event comes only with the next move. */
   const contentHeight = useRef(0);
+  /**
+   * The list or its rows took another height without a move. The keyboard going down made the list taller than its rows
+   * for a moment, the last scroll event said so, and from then on the end was never brought in view (`pinEnd` took it for
+   * iOS's bounce): the last lines stayed under the box (iPad, 2026-12-23).
+   */
+  const resized = (size: { readonly view: number } | { readonly content: number }) => {
+    if (metrics.current.view > 0) metrics.current = { ...metrics.current, ...size };
+  };
   // The top bar (the chat's name, its buttons) holds still while the chat loads; a move is told (`jump`).
   const topJumps = useViewJumps(client, "chat-top");
   // How smoothly it scrolls under the finger, and whether what is read stays put while nobody moves it.
@@ -986,6 +994,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           viewabilityConfig={FIRST_ROW_SEEN}
                                           onViewableItemsChanged={fillList}
                                           onLayout={({ nativeEvent }) => {
+                                            resized({ view: nativeEvent.layout.height });
                                             widths.current.list = nativeEvent.layout.width;
                                             checkWidths("layout");
                                           }}
@@ -994,6 +1003,7 @@ export const ChatScreen = memo(function ChatScreen({
                                           onContentSizeChange={(width, height) => {
                                             widths.current.content = width;
                                             contentHeight.current = height;
+                                            resized({ content: height });
                                             checkWidths("content");
                                             reading.changed();
                                             fillList();
