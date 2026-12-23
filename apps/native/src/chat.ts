@@ -929,7 +929,7 @@ export class NativeChat {
       // A read ahead was asked before this wait began: its time says nothing of the link.
       if (ahead === null) linkSpeed.note(bytes, read - asked);
       // The one read ahead is kept by its reader.
-      this.#showOlder(ahead === null ? before : null, window);
+      this.#showOlder(before, window, ahead === null);
       this.store.setOlderLoad("idle");
       // How long the spinner above showed, split into the read and the store taking the window in (an `older-load`
       // line in the server's log): a slow load on the phone said nothing of where its time went (2026-12-02).
@@ -967,7 +967,7 @@ export class NativeChat {
     const asked = performance.now();
     const kept = this.#history?.before(before) ?? null;
     if (kept === null) return false;
-    this.#showOlder(null, kept);
+    this.#showOlder(before, kept, false);
     this.#trace(["older-kept"], {
       entries: kept.entries.length,
       shown: this.store.getSnapshot().entries.length,
@@ -977,12 +977,21 @@ export class NativeChat {
     return true;
   }
 
-  /** Shows older entries above the ones shown; those read from the server before entry `keptBefore` stay on the phone. */
-  #showOlder(keptBefore: string | null, window: KeptEntries): void {
+  /** Shows the entries before entry `before` above it; with `keep`, those read from the server stay on the phone. */
+  #showOlder(before: string, window: KeptEntries, keep: boolean): void {
+    if (keep) this.#history?.keep(before, window);
+    // The list hears the count with the entries.
+    const count = this.olderCount;
     if (window.olderEntries !== undefined && window.oldestId !== null)
       this.olderCount = { above: window.oldestId, entries: window.olderEntries };
-    if (keptBefore !== null) this.#history?.keep(keptBefore, window);
-    this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
+    if (
+      !this.store.prependWindow(
+        before,
+        window.entries as unknown as SessionEntry[],
+        window.hasOlder,
+      )
+    )
+      this.olderCount = count;
   }
 
   #readOlder(

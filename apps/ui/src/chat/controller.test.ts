@@ -1,6 +1,12 @@
 /** `ChatController` over a fake link: what it reads again when its chat's events were lost. */
 import { type AppClient, LinkLost, type ResyncEvent } from "@omp-app/client";
-import { AppFailure, ChatSessionPort, type FolderPath, type ThreadId } from "@omp-app/contracts";
+import {
+  AppFailure,
+  ChatSessionPort,
+  type FolderPath,
+  SessionFileStore,
+  type ThreadId,
+} from "@omp-app/contracts";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ChatController } from "./controller";
 import { keepDraftsIn } from "./drafts";
@@ -10,7 +16,7 @@ const STREAM = `A0.chatSession/event/${THREAD}`;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 /** A server whose omp waits on the questions in `waiting`; every request made to it is counted by its method. */
-function setUp(waiting: { ids: string[] } = { ids: [] }) {
+function setUp(waiting: { ids: string[] } = { ids: [] }, sessionFile: string | null = null) {
   const asked: string[] = [];
   const resyncs = new Set<(event: ResyncEvent) => void>();
   const states = new Set<(event: { state: string }) => void>();
@@ -26,7 +32,7 @@ function setUp(waiting: { ids: string[] } = { ids: [] }) {
     open: async () => {
       asked.push("open");
       await chat.opens();
-      return { threadId: THREAD, sessionFile: null };
+      return { threadId: THREAD, sessionFile };
     },
     opens: async (): Promise<void> => undefined,
     close: async () => {
@@ -57,13 +63,41 @@ function setUp(waiting: { ids: string[] } = { ids: [] }) {
   };
   /** Every other port answers with nothing in it. */
   const empty = new Proxy({}, { get: () => async () => ({ chats: [], entries: [], shares: [] }) });
+  /** The chat's file: `written` entries in one line, of which a window holds ten. */
+  const file = {
+    written: 0,
+    readEntryWindow: async (args: { leafId?: string; before?: string; since?: string }) => {
+      const at = (id: string) => Number(id.slice(1));
+      const end =
+        args.before !== undefined
+          ? at(args.before) - 1
+          : args.leafId !== undefined
+            ? at(args.leafId)
+            : file.written;
+      const since = args.since === undefined ? 0 : at(args.since);
+      const from = Math.max(1, since + 1, end - 9);
+      asked.push("window");
+      return {
+        entries: Array.from({ length: end - from + 1 }, (_, n) => ({
+          type: "message",
+          id: `e${from + n}`,
+          parentId: from + n === 1 ? null : `e${from + n - 1}`,
+          timestamp: new Date(from + n).toISOString(),
+          message: { role: "user", content: `m${from + n}`, timestamp: from + n },
+        })),
+        hasOlder: from > 1,
+        ...(args.since === undefined ? {} : { since: from === since + 1 ? "found" : "missing" }),
+      };
+    },
+  };
   const client = {
     instanceId: "server-1",
     noteTrace: () => undefined,
     noteEvent: () => undefined,
     noteSend: () => undefined,
-    hasCapability: () => false,
-    port: (port: unknown) => (port === ChatSessionPort ? chat : empty),
+    hasCapability: (key: string) => key === "host.window-since",
+    port: (port: unknown) =>
+      port === ChatSessionPort ? chat : port === SessionFileStore ? file : empty,
     subscribe: async () => ({
       stream: STREAM,
       lastSeq: 0,
@@ -87,12 +121,15 @@ function setUp(waiting: { ids: string[] } = { ids: [] }) {
   } as unknown as AppClient;
   const controller = new ChatController(
     client,
-    { kind: "existing", threadId: THREAD, sessionFile: null } as never,
+    { kind: "existing", threadId: THREAD, sessionFile } as never,
     "/work" as FolderPath,
     "pane-1",
   );
   return {
     controller,
+    file,
+    /** The entries shown, by their numbers. */
+    entries: () => controller.store.getSnapshot().entries.map((entry) => Number(entry.id.slice(1))),
     /** What an open waits on, or fails with, before its answer. */
     opens: (next: () => Promise<void>) => {
       chat.opens = next;
@@ -129,10 +166,11 @@ describe("ChatController", () => {
       hasFocus: () => true,
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
-      documentElement: { dataset: {} },
+      documentElement: { dataset: {}, hasAttribute: () => false },
     });
     vi.stubGlobal("window", globalThis);
     vi.stubGlobal("screen", { width: 1_200, height: 800 });
+    vi.stubGlobal("location", { pathname: "/", search: "", hash: "" });
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined }));
     vi.stubGlobal("requestAnimationFrame", (draw: () => void) => setTimeout(draw, 0));
     vi.stubGlobal("cancelAnimationFrame", (frame: number) => clearTimeout(frame));
@@ -191,6 +229,44 @@ describe("ChatController", () => {
     await settle();
     expect([count("open"), held]).toEqual([2, 2]);
     await controller.dispose();
+  });
+
+  describe("after a time away in which more came than one window holds", () => {
+    const numbers = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, n) => from + n);
+
+    test("a reader further up keeps what is shown, and the messages between are read", async () => {
+      const { controller, entries, eventsLost, file } = setUp({ ids: [] }, "/chats/a.jsonl");
+      file.written = 20;
+      await controller.open();
+      await settle();
+      expect(entries()).toEqual(numbers(11, 20));
+      controller.noteFollows(false);
+      file.written = 55;
+      eventsLost();
+      await settle();
+      expect(entries()).toEqual(numbers(11, 55));
+      await controller.dispose();
+    });
+
+    test("a reader at the end has the newest at once, and one further up past a few windows", async () => {
+      const { controller, count, entries, eventsLost, file } = setUp({ ids: [] }, "/chats/a.jsonl");
+      file.written = 20;
+      await controller.open();
+      await settle();
+      const before = count("window");
+      file.written = 55;
+      eventsLost();
+      await settle();
+      expect(entries()).toEqual(numbers(46, 55));
+      expect(count("window")).toBe(before + 1);
+      controller.noteFollows(false);
+      file.written = 500;
+      eventsLost();
+      await settle();
+      expect(entries()).toEqual(numbers(491, 500));
+      await controller.dispose();
+    });
   });
 
   test("two spares shortly after each other: the first one's lost answer does not undo the second one's hold", async () => {

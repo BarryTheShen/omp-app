@@ -148,6 +148,11 @@ const OLDER_WINDOW_BYTES = 1024 * 1024;
 /** The same as light (`windowCuts`): a few hundred entries, as many as 1 MB held before. */
 const LIGHT_OLDER_WINDOW_BYTES = 256 * 1024;
 const PHONE_OLDER_WINDOW_BYTES = 128 * 1024;
+/**
+ * How many windows are read by themselves between what is shown and the chat's end, after a time away in which more came
+ * than one window holds: some 1,500 entries.
+ */
+const GAP_WINDOWS = 5;
 
 /** A chat's usage for the side panel: omp's session statistics (its `/session` numbers) and the last reply's speed. */
 export interface ChatUsage {
@@ -271,6 +276,8 @@ export class ChatController {
    * is left unused.
    */
   #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
+  /** The reader reads further up in the chat, not its end (`noteFollows`). */
+  #readerAbove = false;
   #stopFirstAhead: (() => void) | undefined;
   /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
   readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
@@ -466,6 +473,11 @@ export class ChatController {
   /** What the view drew last, and what this chat says of it to the server (`shownReport.ts`). */
   #drawn: ChatSnapshot | null = null;
   readonly shown: ShownSaid;
+
+  /** The view follows the chat's end, or its reader is further up. */
+  readonly noteFollows = (follows: boolean): void => {
+    this.#readerAbove = !follows;
+  };
 
   /** The view has `snapshot` on the screen. */
   readonly noteShown = (snapshot: ChatSnapshot): void => {
@@ -2101,8 +2113,14 @@ export class ChatController {
       const window = await (ahead ?? this.#readOlder(sessionFile, before));
       this.#loadingOlder = false;
       if (this.#disposed) return;
-      this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
-      this.#readAhead();
+      if (
+        this.store.prependWindow(
+          before,
+          window.entries as unknown as SessionEntry[],
+          window.hasOlder,
+        )
+      )
+        this.#readAhead();
     } catch (failure) {
       this.#loadingOlder = false;
       if (this.#disposed) return;
@@ -2115,14 +2133,16 @@ export class ChatController {
     return this.client.port(SessionFileStore).readEntryWindow({
       sessionFile,
       before: before as EntryId,
-      byteBudget:
-        smallWindows() || slowLink(this.client)
-          ? PHONE_OLDER_WINDOW_BYTES
-          : this.client.hasCapability("host.window-light")
-            ? LIGHT_OLDER_WINDOW_BYTES
-            : OLDER_WINDOW_BYTES,
+      byteBudget: this.#olderBytes(),
       ...windowCuts(this.client),
     });
+  }
+
+  #olderBytes(): number {
+    if (smallWindows() || slowLink(this.client)) return PHONE_OLDER_WINDOW_BYTES;
+    return this.client.hasCapability("host.window-light")
+      ? LIGHT_OLDER_WINDOW_BYTES
+      : OLDER_WINDOW_BYTES;
   }
 
   /**
@@ -2361,6 +2381,35 @@ export class ChatController {
     });
   }
 
+  /**
+   * The file's entries after `since`, when its newest window `newest` does not reach back to it; null when they are more
+   * than a few windows, or another branch's. For a reader further up in the chat: without them the newest window took the
+   * place of all that was shown, the message being read among it (773 rows went on Dec 22). A reader at the end has the
+   * newest window at once, and what is before it as they scroll up.
+   */
+  async #readGap(
+    sessionFile: SessionFilePath,
+    since: string,
+    newest: SessionEntry[],
+  ): Promise<SessionEntry[] | null> {
+    let entries = newest;
+    for (let read = 0; read < GAP_WINDOWS; read += 1) {
+      const leafId = entries[0]?.parentId ?? null;
+      if (leafId === null || this.#disposed) return null;
+      const window = await this.client.port(SessionFileStore).readEntryWindow({
+        sessionFile,
+        leafId: leafId as EntryId,
+        since: since as EntryId,
+        byteBudget: this.#olderBytes(),
+        ...windowCuts(this.client),
+      });
+      entries = [...(window.entries as unknown as SessionEntry[]), ...entries];
+      if (window.since === "found") return entries;
+      if (!window.hasOlder) return null;
+    }
+    return null;
+  }
+
   async #reloadWindow(cause = "open"): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
@@ -2400,7 +2449,17 @@ export class ChatController {
       return;
     }
     if (this.#disposed) return;
-    const entries = window.entries as unknown as SessionEntry[];
+    let entries = window.entries as unknown as SessionEntry[];
+    if (since !== null && window.since === "missing" && this.#readerAbove) {
+      const joined = await this.#readGap(sessionFile, since, entries);
+      if (this.#disposed) return;
+      // Read again meanwhile, by a turn's end: what the file has after that is asked for once more.
+      if (this.store.newestFileId !== since) return this.#reloadWindow(cause);
+      if (joined !== null) {
+        entries = joined;
+        window = { ...window, since: "found" };
+      }
+    }
     this.#windowCause = cause;
     const extended =
       since !== null && window.since === "found" && this.store.extendWindow(since, entries);

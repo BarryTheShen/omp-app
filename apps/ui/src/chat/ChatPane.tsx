@@ -315,6 +315,7 @@ export function ChatPane({
               place={controller.threadId}
               client={controller.client}
               onDrawn={controller.noteShown}
+              onFollows={controller.noteFollows}
             />
           </WholeEntryContext>
         </WholeStepContext>

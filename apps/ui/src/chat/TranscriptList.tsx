@@ -627,6 +627,7 @@ export function TranscriptList({
   place,
   client = UNTIMED,
   onDrawn,
+  onFollows,
 }: {
   readonly snapshot: ChatSnapshot;
   /** Reads the next older window (the chat's `loadOlder`); also Try again's. */
@@ -654,6 +655,8 @@ export function TranscriptList({
   readonly client?: Pick<AppClient, "noteEvent">;
   /** Hears each state of the chat once it is on the screen. */
   readonly onDrawn?: (snapshot: ChatSnapshot) => void;
+  /** Hears whether the list follows the chat's end, or the reader is further up in it. */
+  readonly onFollows?: (follows: boolean) => void;
 }): ReactNode {
   useDrawn("transcript");
   useEffect(() => onDrawn?.(snapshot), [onDrawn, snapshot]);
@@ -815,6 +818,7 @@ export function TranscriptList({
     virtualizer,
     kept === undefined,
   );
+  useEffect(() => onFollows?.(follows), [onFollows, follows]);
   const atEnd = virtualizer.isAtEnd();
   useFollowTrace(scrollRef, virtualizer, {
     atEnd,

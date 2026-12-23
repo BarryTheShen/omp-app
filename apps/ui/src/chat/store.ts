@@ -806,8 +806,16 @@ export class ChatStore {
     return this.#beyondWindow;
   }
 
-  /** Adds an older window of the session file in front of the transcript; the read of it has ended. */
-  prependWindow(older: readonly SessionEntry[], hasOlder: boolean): void {
+  /**
+   * Adds an older window of the session file, read before entry `before`, in front of the transcript; the read of it has
+   * ended. Whether it did: not when another entry is the oldest shown by now (the file read again after a long time away,
+   * another branch), as the two would not join: after entry 49 came entry 400, with no sign of those between (2026-12-24).
+   */
+  prependWindow(before: string, older: readonly SessionEntry[], hasOlder: boolean): boolean {
+    if (this.oldestId !== before) {
+      this.setOlderLoad("idle");
+      return false;
+    }
     const shown = new Set(this.#entries.map((entry) => entry.id));
     // Each once: a part the phone kept may hold entries twice (two reads at once each added them, until Dec 23).
     const fresh = older.filter((entry) => {
@@ -824,6 +832,7 @@ export class ChatStore {
     this.#hasOlder = hasOlder;
     this.#olderLoad = "idle";
     this.#publish();
+    return true;
   }
 
   /** The read of the next older window started, or failed. */

@@ -658,6 +658,7 @@ describe("ChatStore", () => {
     const store = new ChatStore();
     store.setWindow([fileEntry("e3", { role: "user", content: "c", timestamp: T + 3 })], true);
     store.prependWindow(
+      "e3",
       [
         fileEntry("e1", { role: "user", content: "a", timestamp: T + 1 }),
         fileEntry("e2", { role: "user", content: "b", timestamp: T + 2 }),
@@ -675,6 +676,7 @@ describe("ChatStore", () => {
       fileEntry(id, { role: "user", content: id, timestamp: T + at });
     store.setWindow([said("e4", 4)], true);
     store.prependWindow(
+      "e4",
       [said("e1", 1), said("e2", 2), said("e3", 3), said("e2", 2), said("e3", 3)],
       false,
     );
@@ -686,10 +688,30 @@ describe("ChatStore", () => {
     store.setWindow([fileEntry("e3", { role: "user", content: "c", timestamp: T + 3 })], true);
     store.setOlderLoad("loading");
     expect(store.getSnapshot().olderLoad).toBe("loading");
-    store.prependWindow([fileEntry("e2", { role: "user", content: "b", timestamp: T + 2 })], true);
+    store.prependWindow(
+      "e3",
+      [fileEntry("e2", { role: "user", content: "b", timestamp: T + 2 })],
+      true,
+    );
     // The transcript's top says Loading earlier messages no more, and reads the next window when the reader is near.
     expect(store.getSnapshot().olderLoad).toBe("idle");
     expect(store.getSnapshot().entries.map((entry) => entry.id)).toEqual(["e2", "e3"]);
+  });
+
+  test("an older part whose place is gone is left out, and the older messages may be read again", () => {
+    const store = new ChatStore();
+    const said = (n: number) =>
+      fileEntry(`e${n}`, { role: "user", content: `m${n}`, timestamp: T + n });
+    store.setWindow([said(50), said(51)], true);
+    store.setOlderLoad("loading");
+    store.setWindow([said(400), said(401)], true);
+    expect(store.prependWindow("e50", [said(48), said(49)], false)).toBe(false);
+    const { entries, hasOlder, olderLoad } = store.getSnapshot();
+    expect([entries.map(({ id }) => id), hasOlder, olderLoad]).toEqual([
+      ["e400", "e401"],
+      true,
+      "idle",
+    ]);
   });
 
   test("an older window that failed to read may be read again once the chat's window is read again", () => {
@@ -708,7 +730,7 @@ describe("ChatStore", () => {
       fileEntry(`e${n}`, { role: "user", content: `m${n}`, timestamp: T + n });
     const ids = () => store.getSnapshot().entries.map((entry) => entry.id);
     store.setWindow([message(3), message(4)], true);
-    store.prependWindow([message(1), message(2)], false);
+    store.prependWindow("e3", [message(1), message(2)], false);
     // A turn ended: the newest window is read again, one entry further on. What the reader loaded above stays.
     store.setWindow([message(4), message(5)], true);
     expect(ids()).toEqual(["e1", "e2", "e3", "e4", "e5"]);
