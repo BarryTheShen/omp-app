@@ -434,6 +434,8 @@ export const Composer = memo(function Composer({
   const uploading = attached.some(
     (each) => each.kind === "file" && !each.done && each.failed === null,
   );
+  /** Send now was pressed on a recording while a file is still on its way. */
+  const [sendsOnceThere, setSendsOnceThere] = useState(false);
   // A file that did not get there is nothing to send.
   const typed =
     text.trim() !== "" || attached.some((each) => each.kind === "image" || each.failed === null);
@@ -676,8 +678,19 @@ export const Composer = memo(function Composer({
     setText(next.text);
     setCaret(next.caret);
     setPlaceCaret({ start: next.caret, end: next.caret });
-    if (andSend) void send(working ? "followUp" : "steer", next.text);
+    if (andSend && uploading) setSendsOnceThere(true);
+    else if (andSend) void send(working ? "followUp" : "steer", next.text);
   };
+  // Send now, with a file still on its way: the message waits for it, as the Send button does. It went without the file
+  // before, whose chip was gone with it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sends once, when the last file is there or has failed
+  useEffect(() => {
+    if (!sendsOnceThere || uploading) return;
+    setSendsOnceThere(false);
+    if (attached.some((each) => each.kind === "file" && each.failed !== null))
+      setProblem("Not sent yet: a file did not get there.");
+    else void send(working ? "followUp" : "steer");
+  }, [sendsOnceThere, uploading]);
   // The recording keeps the handler it started with, and may be written out once this box is gone.
   const spoken = (words: string, andSend: boolean) =>
     void saidTo(client, chat, words, andSend).then((shown) => {
@@ -716,6 +729,11 @@ export const Composer = memo(function Composer({
       )}
       {pills}
       <RecordingElsewhere client={client} owner={voiceOwner} />
+      {sendsOnceThere ? (
+        <Text style={styles.waits} onPress={() => setSendsOnceThere(false)}>
+          Sends once the file is there. Tap to keep it in the box.
+        </Text>
+      ) : null}
       <RecoveredRecording client={client} onText={(words) => spoken(words, false)} />
       <QueueRows queue={queue} going={going} onEdit={takeBack} />
       {problem === null ? null : (
@@ -1072,6 +1090,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   problem: { color: colors.danger, fontSize: 13, paddingHorizontal: 8 },
+  waits: { color: colors.muted, fontSize: 13, paddingHorizontal: 8 },
   problemAction: { color: colors.accent, fontWeight: "600" },
   card: {
     backgroundColor: colors.surface,
