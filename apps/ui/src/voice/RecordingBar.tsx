@@ -203,7 +203,9 @@ export function RecordingBar({
                 ? `Sending the last ${snapshot.unsent === 1 ? "part" : `${snapshot.unsent} parts`}… they are saved on this device`
                 : "Writing out the last part…"
               : snapshot.phase === "review"
-                ? "A part couldn't be transcribed. Retry it, or press Done to use the rest: the part stays in Recent recordings with its audio."
+                ? pieces.some((piece) => piece.state === "failed")
+                  ? "A part couldn't be transcribed. Retry it, or press Done to use the rest: the part stays in Recent recordings with its audio."
+                  : "Written out. Done puts it in the box."
                 : snapshot.unsent > 1
                   ? `${snapshot.unsent} parts saved on this device; they go when the connection is back`
                   : null;
@@ -318,7 +320,9 @@ export function RecordingBar({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => void session.start(snapshot.owner ?? "")}
+                onClick={() => {
+                  if (snapshot.place !== null) void session.start(snapshot.place);
+                }}
               >
                 <Mic /> Try again
               </Button>

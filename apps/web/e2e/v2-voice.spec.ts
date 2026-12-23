@@ -254,6 +254,55 @@ realTest.describe("new UI voice input", () => {
   );
 
   realTest(
+    "a recording begun in Workbench pauses when its box goes; another box's microphone says where it is, and goes there or stops it",
+    async ({ realApp }) => {
+      const asr = await transcriber();
+      try {
+        const page = await realApp.open({ path: "/", context });
+        await turnOn(page, asr.url);
+        await startNewChat(page);
+        const message = page.getByRole("textbox", { name: "Message", exact: true });
+        await expect(message).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await message.fill("hello");
+        await message.press("Enter");
+        await expect(
+          page.getByRole("region", { name: "Transcript" }).getByText("pong"),
+        ).toBeVisible({ timeout: 90_000 });
+        await page.getByRole("button", { name: "Workbench", exact: true }).click();
+        const panel = page.getByRole("tabpanel", { name: "Workbench" });
+        await panel.getByRole("button", { name: "New thread" }).click();
+        await panel.getByRole("textbox", { name: "Title" }).fill("Spoken to");
+        await panel.getByRole("button", { name: "Open the thread" }).click();
+        const thread = panel.getByRole("region", { name: "Thread: Spoken to" });
+        await thread.getByRole("button", { name: "Voice input" }).click();
+        await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
+        await page.waitForTimeout(2_000);
+
+        await thread.getByRole("button", { name: "Threads" }).click();
+        await expect(bar(page)).toHaveCount(0);
+        const mic = page.locator('[data-tour="voice-input"]');
+        await mic.click();
+        const elsewhere = page.getByRole("status", { name: "Recording elsewhere" });
+        await expect(elsewhere).toContainText("A recording waits in a Workbench thread.");
+        await elsewhere.getByRole("button", { name: "Go there" }).click();
+        await expect(thread.getByRole("group", { name: "Voice input" })).toContainText("Paused");
+        await thread.getByRole("button", { name: "Resume" }).click();
+        await expect(thread.getByRole("button", { name: "Pause" })).toBeVisible();
+
+        // From the chat's box again: stopped there, the microphone is free for this box.
+        await mic.click();
+        await expect(elsewhere).toContainText("You are recording in a Workbench thread.");
+        await elsewhere.getByRole("button", { name: "Stop it" }).click();
+        await expect(bar(page)).toHaveCount(0);
+        await mic.click();
+        await expect(bar(page).getByText("Listening…")).toBeVisible({ timeout: 30_000 });
+      } finally {
+        await asr.close();
+      }
+    },
+  );
+
+  realTest(
     "opening the app a second time leaves a recording going on alone: it is not told as cut off, and none of it is lost",
     async ({ realApp }) => {
       const asr = await transcriber();

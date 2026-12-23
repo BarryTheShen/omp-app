@@ -18,6 +18,7 @@ import {
   type ReactNode,
   use,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -48,6 +49,7 @@ import { matchesHotkey } from "../tour/keys";
 import { onScreenKeyboard } from "../viewport";
 import { RecentRecordings } from "../voice/RecentRecordings";
 import { RecordingBar } from "../voice/RecordingBar";
+import { RecordingElsewhere } from "../voice/RecordingElsewhere";
 import { useVoiceInput, withSpoken } from "../voice/useVoice";
 import { type AttachedFile, MAX_FILE_BYTES, pastesCopiedFiles } from "./attachedFiles";
 import { type Attachment, readImages } from "./attachments";
@@ -288,10 +290,13 @@ export const Composer = memo(function Composer({
   const {
     available: voiceAvailable,
     recordingHere,
-    recordingElsewhere,
     start: startVoice,
     ...voice
-  } = useVoiceInput(controller.client);
+  } = useVoiceInput(controller.client, {
+    kind: "chat",
+    threadId: controller.threadId,
+    pane: useId(),
+  });
   const [recentOpen, setRecentOpen] = useState(false);
   // On a phone the model chip is in the ＋ sheet: what opens the model menu (a failed request's "Switch model") opens
   // the sheet too, so the menu has its chip.
@@ -1114,7 +1119,7 @@ export const Composer = memo(function Composer({
             className={phone ? PHONE_BOX_KEY : "text-t3 hover:text-t1 tablet:size-11"}
             aria-label="Voice input"
             data-tour="voice-input"
-            disabled={closed || recordingElsewhere}
+            disabled={closed}
             onClick={startVoice}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -1303,6 +1308,13 @@ export const Composer = memo(function Composer({
         )}
         {lite !== null && <EmbedContextChip />}
         <ExtensionWidgets widgets={widgets} placement="aboveEditor" />
+        {voice.elsewhere && (
+          <RecordingElsewhere
+            session={voice.session}
+            snapshot={voice.snapshot}
+            onClose={voice.closeElsewhere}
+          />
+        )}
         {recordingHere ? (
           <RecordingBar
             session={voice.session}

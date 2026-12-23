@@ -2,9 +2,10 @@ import type { AppClient } from "@omp-app/client";
 import { type SessionFilePath, ThreadId, WorkThreadId } from "@omp-app/contracts";
 import { useCallback, useMemo } from "react";
 import type { ChatTarget } from "../../chat/controller";
+import type { VoicePlace } from "../../voice/place";
 import { showPanel } from "../panel-state";
 import { useWorkThreadList } from "./threads";
-import { showThreadIn } from "./WorkbenchPanel";
+import { showListIn, showThreadIn } from "./WorkbenchPanel";
 
 /**
  * Shows a Workbench thread where it lives: its chat (`chat`, else the thread's owner, else the main chat) opened, with
@@ -18,6 +19,8 @@ export function useShowThread(
 ): {
   readonly show: (thread: string, chat?: string | null) => void;
   readonly known: ReadonlySet<string>;
+  /** Shows the box a recording belongs to (`GoToVoiceContext`). */
+  readonly goToVoice: (place: VoicePlace) => void;
 } {
   const { list } = useWorkThreadList(client);
   const threads = list?.threads;
@@ -49,5 +52,21 @@ export function useShowThread(
       ]),
     [threads, left],
   );
-  return { show, known };
+  const goToVoice = useCallback(
+    (place: VoicePlace): void => {
+      if (place.kind === "thread") {
+        show(place.id);
+        return;
+      }
+      const chat = place.kind === "chat" ? place.threadId : place.chat;
+      if (chat === null) return;
+      if (place.kind === "workbench") {
+        showListIn(chat);
+        showPanel("workbench");
+      }
+      openChat({ kind: "existing", threadId: chat, sessionFile: sessionFileOf(chat) });
+    },
+    [show, openChat, sessionFileOf],
+  );
+  return { show, known, goToVoice };
 }

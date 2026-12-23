@@ -30,8 +30,10 @@ import { KEYS } from "../../keys/table";
 import { isPhone } from "../../phone";
 import { matchesHotkey } from "../../tour/keys";
 import { onScreenKeyboard } from "../../viewport";
+import type { VoicePlace } from "../../voice/place";
 import { RecentRecordings } from "../../voice/RecentRecordings";
 import { RecordingBar } from "../../voice/RecordingBar";
+import { RecordingElsewhere } from "../../voice/RecordingElsewhere";
 import { useVoiceInput, withSpoken } from "../../voice/useVoice";
 
 /**
@@ -58,8 +60,11 @@ export function WorkbenchBox({
   images,
   mentions = null,
   links,
+  place: voicePlace,
 }: {
   readonly client: AppClient;
+  /** Which box it is, for a recording begun in it. */
+  readonly place: VoicePlace;
   readonly label: string;
   readonly placeholder: string;
   readonly text: string;
@@ -81,7 +86,7 @@ export function WorkbenchBox({
   /** What each mention's label in the text stands for (`useKeptText`): the link the text goes out with. */
   readonly links: Map<string, string>;
 }): ReactNode {
-  const voice = useVoiceInput(client);
+  const voice = useVoiceInput(client, voicePlace);
   const [recentOpen, setRecentOpen] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const phone = isPhone();
@@ -280,6 +285,13 @@ export function WorkbenchBox({
   const oneRow = phone && picked.length === 0;
   return (
     <div className="flex flex-col gap-1.5">
+      {voice.elsewhere && (
+        <RecordingElsewhere
+          session={voice.session}
+          snapshot={voice.snapshot}
+          onClose={voice.closeElsewhere}
+        />
+      )}
       {voice.recordingHere ? (
         <RecordingBar
           session={voice.session}
@@ -442,7 +454,6 @@ export function WorkbenchBox({
                       size="icon-sm"
                       className="text-t3 hover:text-t1 tablet:size-11"
                       aria-label="Voice input"
-                      disabled={voice.recordingElsewhere}
                       onClick={voice.start}
                       onContextMenu={(event) => {
                         event.preventDefault();

@@ -235,6 +235,12 @@ export function showThreadIn(chat: ThreadId, thread: WorkThreadId): void {
   for (const listener of SHOWN_LISTENERS) listener(chat, view);
 }
 
+/** Shows the list of `chat`'s Workbench, with the box at its foot, as `showThreadIn` shows a thread. */
+export function showListIn(chat: ThreadId): void {
+  SHOWN.set(chat, { kind: "list" });
+  for (const listener of SHOWN_LISTENERS) listener(chat, { kind: "list" });
+}
+
 /** Esc from a Workbench view goes back, unless it leaves a text box with words in it (or a menu takes it first). */
 const onEscBack =
   (back: () => void) =>
@@ -550,6 +556,7 @@ function WorkbenchMessage({
         images={{ list: images, set: (next) => setImages(() => next) }}
         mentions={chat}
         links={links}
+        place={{ kind: "workbench", chat: here }}
       />
       {problem !== null && (
         <span role="alert" className="text-xs text-bad-ink">
@@ -1466,6 +1473,7 @@ export function ThreadView({
           // A thread of the chat you are in: `@` offers that chat's files and extensions' rows.
           mentions={summary.owner !== null && summary.owner === chat?.threadId ? chat : null}
           links={replyLinks}
+          place={{ kind: "thread", id }}
         />
         {problem !== null && (
           <span role="alert" className="text-xs text-bad-ink">
