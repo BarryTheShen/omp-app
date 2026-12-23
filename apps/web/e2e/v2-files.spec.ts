@@ -343,6 +343,44 @@ realTest.describe("new UI: the Files panel", () => {
   );
 
   realTest(
+    "an upload goes on and is told of with another panel in front, and a taken name is asked about before it starts",
+    async ({ realApp }) => {
+      await writeFile(join(realApp.folder, "taken.txt"), "there\n");
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: (page) => link.attach(page) });
+      await openFiles(page);
+      await expect(row(page, "taken.txt")).toBeVisible();
+      link.hold(({ method }) => method === "beginWrite");
+      const dropped = await page.evaluateHandle(() => {
+        const transfer = new DataTransfer();
+        for (const name of ["first.txt", "taken.txt"])
+          transfer.items.add(new File([`${name}\n`], name, { type: "text/plain" }));
+        return transfer;
+      });
+      await panel(page).dispatchEvent("drop", { dataTransfer: dropped });
+      const question = page.getByRole("dialog", { name: "taken.txt is already there" });
+      await expect(question).toBeVisible();
+      expect(link.waiting).toBe(0);
+      await question.getByRole("button", { name: "Keep both" }).click();
+
+      const tray = page.getByRole("region", { name: "Uploads" });
+      await expect(tray.getByRole("progressbar", { name: "Uploading first.txt" })).toBeVisible();
+      await page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: "Usage", exact: true })
+        .click();
+      await expect(row(page, "taken.txt")).toHaveCount(0);
+      await expect(tray.getByText("Waiting…")).toBeVisible();
+      link.release();
+      await expect(tray.getByText("Uploaded to the folder").last()).toBeVisible();
+      await expect
+        .poll(() => readFile(join(realApp.folder, "taken (1).txt"), "utf8").catch(() => ""))
+        .toBe("taken.txt\n");
+      expect(await readFile(join(realApp.folder, "taken.txt"), "utf8")).toBe("there\n");
+    },
+  );
+
+  realTest(
     "an HTML preview runs sandboxed: it reaches neither the app's page, its cookies, its storage, its socket nor its address",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
