@@ -966,6 +966,7 @@ export async function createCompositionServer(
     stats: ompStats,
     // Whether a chat's service is shared by itself (Settings → App → Sharing).
     settingsFile: join(appDataDir, "shares-settings.json"),
+    keptFile: join(appDataDir, "shares.json"),
     logger,
   });
   // The chats that run, from every folder, and an event each time that changes (D1).

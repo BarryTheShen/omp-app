@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import {
@@ -38,7 +38,22 @@ export interface GateOptions {
   readonly logger?: Logger;
   /** A device opened the share for the first time: the list of devices it was opened on changed. */
   readonly onOpened?: () => void;
+  /** Who is signed in changed (`Gate.signedIn`). */
+  readonly onSigned?: () => void;
+  /** As the share was before the server was started again: who was signed in, who had opened it, and its last use. */
+  readonly before?: {
+    readonly signedIn: readonly KeptSession[];
+    readonly openedBy: readonly string[];
+    readonly usedAt: number;
+  };
   readonly now?: () => number;
+}
+
+/** A device signed in to a share, as it is kept on disk: by its cookie's hash, never by the cookie. */
+export interface KeptSession {
+  readonly hash: string;
+  readonly deviceId: string | null;
+  readonly deviceName: string;
 }
 
 /** One share's own address (#2788): only devices signed in through a ticket from the app get past it. */
@@ -49,6 +64,7 @@ export interface Gate {
   ticket(deviceId: string | null, deviceName: string): string;
   /** Ends a device's sessions: it was removed from the paired devices. */
   forget(deviceId: string): void;
+  signedIn(): readonly KeptSession[];
   lastUsedAt(): number;
   openedBy(): readonly string[];
   stop(): void;
@@ -78,6 +94,7 @@ interface SocketData {
 }
 
 const token = (): string => randomBytes(32).toString("base64url");
+const hashOf = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 const escapeHtml = (text: string): string =>
   text.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -128,10 +145,16 @@ export async function openGate(options: GateOptions): Promise<Gate> {
   const { shareId, target } = options;
   const cookieName = `${SHARE_COOKIE_PREFIX}${shareId}`;
   const tickets = new Map<string, Ticket>();
-  const sessions = new Map<string, Session>();
+  /** By the hash of the cookie that names them. */
+  const sessions = new Map<string, Session>(
+    options.before?.signedIn.map(({ hash, deviceId, deviceName }) => [
+      hash,
+      { deviceId, deviceName, ended: new AbortController() },
+    ]),
+  );
   const sockets = new Set<ServerWebSocket<SocketData>>();
-  const opened = new Set<string>();
-  let used = now();
+  const opened = new Set<string>(options.before?.openedBy);
+  let used = options.before?.usedAt ?? now();
   let lastRefusalLog = Number.NEGATIVE_INFINITY;
   const pageRoot = target.kind === "page" ? await realpath(target.root) : null;
   const upstreamHost =
@@ -149,7 +172,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     const value = cookiesOf(request.headers.get("cookie")).find(
       ([name]) => name === cookieName,
     )?.[1];
-    return value === undefined ? null : (sessions.get(value) ?? null);
+    return value === undefined ? null : (sessions.get(hashOf(value)) ?? null);
   };
 
   const isReserved = (name: string): boolean =>
@@ -317,11 +340,12 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       }
       const value = token();
       const { deviceId, deviceName } = ticket;
-      sessions.set(value, { deviceId, deviceName, ended: new AbortController() });
+      sessions.set(hashOf(value), { deviceId, deviceName, ended: new AbortController() });
       const known = opened.size;
       opened.add(ticket.deviceName);
       if (opened.size > known) options.onOpened?.();
       used = now();
+      options.onSigned?.();
       options.logger?.info("share.opened", { share: shareId, device: ticket.deviceName });
       const first = target.kind === "page" ? `/${encodeURI(target.entry)}` : "/";
       return new Response(null, {
@@ -466,6 +490,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
           socket.close(4401, "This device was removed from the app.");
       for (const [id, ticket] of tickets) if (ticket.deviceId === deviceId) tickets.delete(id);
     },
+    signedIn: () =>
+      [...sessions].map(([hash, { deviceId, deviceName }]) => ({ hash, deviceId, deviceName })),
     lastUsedAt: () => used,
     openedBy: () => [...opened],
     stop() {
