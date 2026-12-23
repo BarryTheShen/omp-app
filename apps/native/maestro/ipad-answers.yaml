@@ -21,6 +21,10 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "hello from the left chat"
     timeout: 20000
+# The keyboard covers the other chat's box; a tap in that chat puts the keyboard away and brings the chat to the front.
+- tapOn:
+    point: "1200, 260"
+- waitForAnimationToEnd
 - tapOn:
     id: "message-box"
     index: 1

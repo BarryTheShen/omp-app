@@ -41,21 +41,42 @@ appId: app.ompapp.native
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-list-hidden
-- tapOn: "Show the chat list"
-- extendedWaitUntil:
-    visible: "Plan the trip, .*"
-    timeout: 10000
+# ＋ opens its panel in the keyboard's place, across the whole chat with its rows in the middle.
 - tapOn: "Details.*"
 - extendedWaitUntil:
     notVisible: "Close the details"
     timeout: 10000
-- tapOn: "Model: .*"
+- tapOn: "Attach"
 - extendedWaitUntil:
-    visible: "Roles and models…"
+    visible: "Close attach"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-attach
+- tapOn: "Close attach"
+# The keyboard is back with the box: a tap in the chat puts it away.
+- tapOn:
+    point: "50%,30%"
+- waitForAnimationToEnd
+- tapOn: "Show the chat list"
+- extendedWaitUntil:
+    visible: "Plan the trip, .*"
+    timeout: 10000
+- tapOn: "Model: .*"
+# The menu's own rows are not exposed under its backdrop: the screenshot shows them.
+- extendedWaitUntil:
+    visible: "Close the model menu"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-model-menu
-- tapOn: "Close the model menu"
+- tapOn:
+    point: "50%,10%"
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Spent in 24 hours.*"
+    timeout: 20000
+- assertVisible: "Plan the trip, .*"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-dashboard
 - tapOn: "Settings"
 - extendedWaitUntil:
     visible: "Appearance.*"

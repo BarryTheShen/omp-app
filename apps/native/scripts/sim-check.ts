@@ -343,10 +343,15 @@ function lastStepWords(name: string): string | null {
   return shot === null ? null : `Take screenshot ${shot[1]}`;
 }
 
-/** A flow's time limit: five minutes, and one more for each time it starts the app again (`break-hard`: four times). */
+/**
+ * A flow's time limit: five minutes, one more for each time it starts the app again (`break-hard`: four times), and four
+ * seconds for each step past forty: `break-burst`, of nearly sixty, takes 250 to 320 s on a busy runner (four runs of
+ * 2026-12-22 and 23) and was stopped at the five minutes with nothing wrong.
+ */
 function flowLimitMs(name: string): number {
-  const starts = readFileSync(join(FLOWS, `${name}.yaml`), "utf8").match(/^- launchApp/gm) ?? [];
-  return 300_000 + 60_000 * Math.max(0, starts.length - 1);
+  const steps = readFileSync(join(FLOWS, `${name}.yaml`), "utf8").match(/^- .*/gm) ?? [];
+  const starts = steps.filter((step) => step.startsWith("- launchApp")).length;
+  return 300_000 + 60_000 * Math.max(0, starts - 1) + 4_000 * Math.max(0, steps.length - 40);
 }
 
 /** A build Mac (3 cores) busier than this misses touches and takes a minute to start a chat. */
@@ -882,6 +887,15 @@ await step("iPad: turned upright and back; what does not fit comes back with the
 
 await step("iPad: closed and opened again, the same chats and columns are there", async () =>
   flow("ipad-again"),
+);
+
+await step(
+  "iPad: New chat takes the window in front; a thread written in the side panel opens over the chats, the panel beside it",
+  async () => {
+    const hung = flow("ipad-panel");
+    await chatHolds("hello in a new chat", "pong");
+    return `${hung}the new chat answered`;
+  },
 );
 
 serverClient.dispose();

@@ -1,0 +1,68 @@
+# New chat takes the place of the chat in front, beside the other. In the side panel's Workbench a thread is written: only
+# the panel goes up with the keyboard; the thread opens over the chats, with its Workbench still beside it, and a chat
+# tapped in the list comes back from there.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Close Long chat"
+    timeout: 60000
+- tapOn: "Start a new chat"
+- extendedWaitUntil:
+    visible: "What should omp do\\?"
+    timeout: 20000
+- assertVisible: "Close New chat"
+- assertVisible: "Close Fix the build"
+- assertNotVisible: "Close Long chat"
+- takeScreenshot: ipad-new-chat
+- tapOn:
+    id: "message-box"
+    index: 1
+- inputText: "hello in a new chat"
+- tapOn:
+    text: "Send"
+    index: 1
+- extendedWaitUntil:
+    visible: "pong"
+    timeout: 90000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-new-answered
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible:
+      id: "workbench-message"
+    timeout: 20000
+- tapOn:
+    id: "workbench-message"
+- inputText: "Thread from the iPad"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-typing-panel
+- tapOn: "Open a thread for it"
+# It opens by itself when the server answers within a moment; on a slow runner it is only in the list.
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: "thread-reply"
+    commands:
+      - tapOn: "Thread from the iPad, .*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 30000
+- assertVisible:
+    id: "workbench-message"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-thread
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Close Fix the build"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-thread-back
