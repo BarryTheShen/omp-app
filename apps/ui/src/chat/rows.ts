@@ -1,7 +1,8 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
+import { thinkingKey } from "../vendor/collab-web/lib/fold";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
-import { type ThinkingFrom, thinkingFrom } from "../vendor/collab-web/lib/whole";
+import { partOf, type ThinkingFrom, thinkingFrom } from "../vendor/collab-web/lib/whole";
 import type { ChatNotice, ChatSnapshot } from "./store";
 
 /** A `!` (bash) or `$` (Python) run: the command, what it printed and how it ended; `running` while omp runs it. */
@@ -521,6 +522,16 @@ function replyOf(
     : { message, pending: false };
 }
 
+const THINKING: ReadonlySet<string> = new Set(["thinking", "redactedThinking"]);
+
+/** Some of a reply's blocks, each thinking with its place in the reply (`partOf`), by which it stays open. */
+const pick = (content: AssistantMessage["content"], indices: readonly number[]) =>
+  indices.flatMap((index) => {
+    const block = content[index];
+    if (block === undefined) return [];
+    return THINKING.has(block.type) ? { ...block, part: partOf(block, index) } : block;
+  });
+
 /** The pieces of saved entries' rows, which never change. */
 const PIECES = new WeakMap<TranscriptRow, readonly Piece[]>();
 
@@ -570,7 +581,8 @@ function makePieces(row: TranscriptRow): Piece[] {
       index,
       item: blockItem(
         block,
-        `${row.key}:${index}`,
+        (THINKING.has(block.type) ? thinkingKey(reply.message, partOf(block, index)) : undefined) ??
+          `${row.key}:${index}`,
         reply.pending,
         !reply.pending || index < reply.message.content.length - 1,
         row.kind === "entry" ? thinkingFrom(block, row.entry.id, index) : undefined,
@@ -592,7 +604,7 @@ function keptEntry(entry: SessionEntry, indices: readonly number[]): SessionEntr
   const message = (entry as Extract<SessionEntry, { type: "message" }>).message as AssistantMessage;
   const derived = {
     ...entry,
-    message: { ...message, content: indices.map((index) => message.content[index]) },
+    message: { ...message, content: pick(message.content, indices) },
   } as SessionEntry;
   byEntry.set(sign, derived);
   return derived;
@@ -613,7 +625,7 @@ function partRow(source: TranscriptRow, indices: readonly number[], key: string)
         key,
         message: {
           ...source.message,
-          content: indices.flatMap((index) => source.message.content[index] ?? []),
+          content: pick(source.message.content, indices),
         },
       };
     case "entry":

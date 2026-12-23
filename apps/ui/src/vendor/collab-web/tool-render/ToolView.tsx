@@ -5,7 +5,7 @@
 import { INTENT_FIELD, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useState } from "react";
-import { FoldContext } from "../lib/fold";
+import { useFold } from "../lib/fold";
 import { useWhole, WholeStepContext } from "../lib/whole";
 import { resolveToolRenderer } from "./registry";
 import type { ToolRenderHost, ToolRenderProps, ToolResultLike } from "./types";
@@ -125,15 +125,11 @@ function useShownAfter(on: boolean, delayMs: number): boolean {
 
 export function ToolView(props: ToolViewProps): ReactNode {
 	// omp-app: a pane's Alt+O opens or folds every card; a card drawn later starts as the last request said.
-	const fold = useContext(FoldContext).tools;
-	const [open, setOpen] = useState(fold.epoch > 0 ? fold.open : (props.defaultOpen ?? false));
-	useEffect(() => {
-		if (fold.epoch > 0) setOpen(fold.open);
-	}, [fold.epoch, fold.open]);
-	// omp-app: an opened card whose arguments, output or details came cut reads them whole, once.
-	const wholeOf = useContext(WholeStepContext);
 	const { toolCallId, nested } = props;
 	const partKey = nested === undefined ? (toolCallId ?? "") : `${toolCallId}#${nested.index}`;
+	const [open, toggle] = useFold("tools", toolCallId === undefined ? undefined : `step:${partKey}`, props.defaultOpen);
+	// omp-app: an opened card whose arguments, output or details came cut reads them whole, once.
+	const wholeOf = useContext(WholeStepContext);
 	const readable = wholeOf !== null && toolCallId !== undefined;
 	const readCommand = async (): Promise<ToolCommandRecord | undefined> =>
 		readable && nested !== undefined ? toolCommandRecords(await wholeOf.result(toolCallId))[nested.index] : undefined;
@@ -193,7 +189,7 @@ export function ToolView(props: ToolViewProps): ReactNode {
 					type="button"
 					className="tv-head"
 					aria-expanded={open}
-					onClick={() => setOpen(v => !v)}
+					onClick={toggle}
 					title={label}
 				>
 					{status === "run" ? (

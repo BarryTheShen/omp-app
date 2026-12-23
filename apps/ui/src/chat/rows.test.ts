@@ -422,6 +422,23 @@ describe("groupToolRuns", () => {
     expect(groupToolRuns(plain)).toBe(plain);
   });
 
+  test("a thinking in a group has one key while its reply is written and once it is done, so it stays open", () => {
+    const saved = [reply("a1", 1, [call("c1"), call("c2")])];
+    const content = [{ type: "thinking", thinking: "hm" }, call("c3")];
+    const thinkings = (source: Partial<Parameters<typeof buildRows>[0]>) =>
+      groupToolRuns(buildRows({ ...idle, entries: saved, working: true, ...source })).flatMap(
+        (row) =>
+          row.kind === "toolgroup"
+            ? row.items.flatMap((item) => (item.kind === "thinking" ? [item.key] : []))
+            : [],
+      );
+    const writing = thinkings({
+      stream: { role: "assistant", content, timestamp: T + 3 } as never,
+    });
+    expect(writing).toHaveLength(1);
+    expect(thinkings({ entries: [...saved, reply("a2", 3, content)] })).toEqual(writing);
+  });
+
   test("a lead-in still being written joins only once a call follows it", () => {
     const saved = [reply("a1", 1, [call("c1"), call("c2")]), result("r1", "c2", 2)];
     const writing = (content: unknown[]) =>
