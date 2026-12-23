@@ -51,6 +51,10 @@ export function defineDialogChecks(engine: "chromium" | "webkit"): void {
         expect(at.translate).toBe("none");
         expect(Math.abs(at.left - at.right)).toBeLessThanOrEqual(1);
         expect(Math.abs(at.top - at.bottom)).toBeLessThanOrEqual(1);
+        // Its × is in its own corner: it stood in the window's, outside a dialog narrower than that (2026-12-23).
+        const close = await settled(keys.getByRole("button", { name: "Close" }));
+        expect(close.right - at.right).toBe(8);
+        expect(close.top - at.top).toBe(8);
         await page.screenshot({ path: join(screenshots, `dialog-keys-${engine}.png`) });
         await page.keyboard.press("Escape");
         await expect(keys).toHaveCount(0);

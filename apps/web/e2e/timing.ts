@@ -1,25 +1,25 @@
 import type { Page } from "@playwright/test";
 
 /**
- * How long after the page's next click an element matching `selector` is in it: measured in the page, from the click's
- * own time to the change that put the element there. Start it before the click, await it after.
+ * How many frames the browser paints between the page's next click and the change that puts an element matching
+ * `selector` in it: 0 when the click itself draws it, however slow the machine (a limit in milliseconds failed on a busy
+ * one), many when the page waits for its code first. Start it before the click, await it after.
  */
-export function drawnAfterClick(page: Page, selector: string): Promise<number> {
+export function framesAfterClick(page: Page, selector: string): Promise<number> {
   return page.evaluate(
     (wanted) =>
       new Promise<number>((resolve) => {
-        let clicked: number | undefined;
-        addEventListener(
-          "click",
-          (event) => {
-            clicked = event.timeStamp;
-          },
-          { capture: true, once: true },
-        );
+        let frames: number | undefined;
+        addEventListener("click", () => (frames = 0), { capture: true, once: true });
+        const count = (): void => {
+          if (frames !== undefined) frames++;
+          requestAnimationFrame(count);
+        };
+        requestAnimationFrame(count);
         const observer = new MutationObserver(() => {
-          if (clicked === undefined || document.querySelector(wanted) === null) return;
+          if (frames === undefined || document.querySelector(wanted) === null) return;
           observer.disconnect();
-          resolve(performance.now() - clicked);
+          resolve(frames);
         });
         observer.observe(document.body, { childList: true, subtree: true });
       }),

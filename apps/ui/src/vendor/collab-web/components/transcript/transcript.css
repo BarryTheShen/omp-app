@@ -727,8 +727,12 @@
 	padding: 3px 8px;
 	border: 1px solid var(--border);
 	overflow-wrap: break-word;
-	text-align: left;
 	word-break: keep-all;
+}
+
+/* omp-app: a column the text aligns itself (`---:`, numbers at the right) keeps that. */
+.tr-md :is(th, td):not([align]) {
+	text-align: left;
 }
 
 .tr-md th {

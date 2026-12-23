@@ -435,7 +435,16 @@ export const SENT: readonly Sent[] = [
       await near.getByText(text, { exact: true }).first().waitFor({ timeout: 60_000 });
       const times = await near.getByText(text, { exact: true }).count();
       await quiet(app);
-      // What Stop took out of the queue is in the box again.
+      // What Stop took out of the queue comes into the box again with its answer, after the reply's end on a slow line:
+      // cleared before that, it stood in the box beside what the next step wrote.
+      await app.page
+        .waitForFunction(
+          (said) =>
+            [...document.querySelectorAll("textarea")].some((box) => box.value.includes(said)),
+          text,
+          { timeout: 15_000 },
+        )
+        .catch(() => undefined);
       await boxOf(app.page).fill("");
       return times;
     },

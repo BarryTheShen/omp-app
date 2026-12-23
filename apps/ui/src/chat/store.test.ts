@@ -154,6 +154,9 @@ describe("ChatStore", () => {
     // An older window put in place of it: the question and the reply went from the screen.
     store.setWindow([fileEntry("o1", { ...user, timestamp: T })], false);
     expect(heard).toEqual([{ lost: 2, before: 3, after: 1, window: 1, liveKept: 0 }]);
+    // The chat went on past what is shown (a copy kept from yesterday): its newest messages take that one's place.
+    store.setWindow([fileEntry("n1", { ...user, timestamp: T + 9_000 })], true);
+    expect(heard).toHaveLength(1);
   });
 
   test("a message the file already holds is not added again when the live stream ends it", () => {
@@ -905,6 +908,49 @@ describe("ChatStore", () => {
     // A state read without a todo list leaves the one shown.
     store.setState({ queuedMessages: { steering: [], followUp: [] } } as never, store.activityMark);
     expect(store.getSnapshot().todos).toHaveLength(1);
+  });
+
+  test("a state read asked before a message reached omp's queue does not take it from view", () => {
+    const store = new ChatStore();
+    const state = (steering: readonly string[]) =>
+      ({
+        queuedMessages: { steering, followUp: [], liveSteered: 0 },
+        isStreaming: true,
+        model: { provider: "one", id: "old", name: "Old" },
+        thinkingLevel: "low",
+      }) as never;
+    const queued = (steering: readonly string[]) =>
+      event({ type: "queue_update", steering, followUp: [], liveSteered: 0 });
+    store.apply(event({ type: "agent_start" }));
+    // The link came back: the page asks for the chat's state and sends the message it kept, right after each other.
+    const asked = store.activityMark;
+    store.addGoing({ sendId: "s1", text: "and this", images: [], queue: "steering" });
+    store.apply(queued(["and this"]));
+    store.setThinkingLevel("high");
+    store.setState(state([]), asked);
+    expect(store.getSnapshot().queue.steering).toEqual(["and this"]);
+    expect(store.getSnapshot().going).toEqual([]);
+    // What nothing changed since is the read's.
+    expect(store.getSnapshot().thinkingLevel).toBe("high");
+    expect(store.getSnapshot().model?.id).toBe("old");
+    // A read asked since counts: its turn came while the page heard nothing.
+    store.setState(state([]), store.activityMark);
+    expect(store.getSnapshot().queue.steering).toEqual([]);
+  });
+
+  test("a message that a state read finds in omp's queue is on its way no more", () => {
+    const store = new ChatStore();
+    store.apply(event({ type: "agent_start" }));
+    store.addGoing({ sendId: "s1", text: "and this", images: [], queue: "steering" });
+    store.setState(
+      {
+        queuedMessages: { steering: ["and this"], followUp: [], liveSteered: 0 },
+        isStreaming: true,
+      } as never,
+      store.activityMark,
+    );
+    expect(store.getSnapshot().going).toEqual([]);
+    expect(store.getSnapshot().queue.steering).toEqual(["and this"]);
   });
 
   test("a state read says whether omp works and compacts, unless a turn or a compaction started or ended after it was asked", () => {

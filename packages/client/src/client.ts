@@ -361,6 +361,10 @@ interface PendingRequest {
   readonly socket: WebSocketLike;
   /** When its frame went out, for the link's speed (`kbPerSecond`). */
   readonly sentAt: number;
+  /** Its place among what was asked: an answer to a later one shows that this one got there too. */
+  readonly order: number;
+  /** It is asked again by itself on the next link, or counts once with its `sendId`: the link may be replaced under it. */
+  readonly repeats: boolean;
   /** What it asked, and when by `performance.now()`, for the recording. */
   readonly kind: string;
   readonly askedAt: number;
@@ -534,6 +538,12 @@ const NUDGE_REPLACES_AFTER_MS = 2_000;
 const SPARE_AFTER_MS = 1_500;
 /** A spare welcomed and kept ready is closed after this long if the open link never needed it. */
 const SPARE_KEPT_MS = 30_000;
+/**
+ * A spare whose socket has not opened after this long, or after the time tries usually take when that is longer, is made
+ * anew, the next one after twice as long: a handshake's first packet that a dead line lost is sent again only after 1, 3,
+ * 7 and 15 s, however soon the line is back.
+ */
+const SPARE_RENEWED_AFTER_MS = 3_000;
 /** How often a link of a server that beats is looked at for silence (`LINK_BEAT_EVERY_MS`). */
 const SILENCE_LOOK_MS = 1_000;
 /** The same while the app goes on behind others (`rest`): each look wakes its phone. */
@@ -548,6 +558,24 @@ const SPARE_BEFORE_DEAD_MS = 4_000;
  * for a new one no faster.
  */
 const SILENT_KEPT_TIMES = 3;
+/**
+ * No answer to anything for this long, while a call waits that nothing shows to have got there, has the link asked at once
+ * whether it still carries what is sent on it (`askLink`). A bad link often stalls one way only, or wakes one way first: the
+ * server's beats, or answers it had sent before, then keep the link counted alive while nothing asked on it gets there (a
+ * message written as the line dropped for 8 s arrived after 25, Dec 22).
+ */
+const OWED_ASKS_AFTER_MS = 2_500;
+/** That question without an answer this long gets a spare beside the link, which takes its place once it is welcomed. */
+const ASKED_SPARE_AFTER_MS = 2_500;
+/**
+ * Both wait this many of the link's round trips (its quickest of late, two seconds at most) when that is longer: on a far
+ * link nothing answers sooner. The usual one will not do: on a slow link small answers wait behind large ones, and their
+ * median was over two seconds on a line whose round trip was a third of one.
+ */
+const OWED_ROUND_TRIPS = 4;
+const OWED_ROUND_TRIP_MOST_MS = 2_000;
+/** What is sent is taken to go up at this speed at least: a large call (a picture) is on its way that long, not owed. */
+const SENDING_KB_PER_SECOND = 8;
 /** The longest a try may take once earlier ones were dropped for taking long (`ReconnectOptions.tryTimeoutMs`). */
 const LONGEST_TRY_MS = 32_000;
 /** A running average's weight for its newest sample. */
@@ -572,6 +600,13 @@ function averaged(current: number | undefined, sample: number): number {
   return current === undefined ? sample : current + (sample - current) * AVERAGE_WEIGHT;
 }
 
+/** Whether a call the link loses is asked again by itself (`askedAgain`), or by its sender under the same `sendId`. */
+function repeatsItself(frame: RequestFrame): boolean {
+  if (frame.type !== "call") return true;
+  const sendId = (frame.args as { readonly sendId?: unknown } | null | undefined)?.sendId;
+  return typeof sendId === "string" || askedAgain(frame.port, frame.method, frame.args);
+}
+
 /** What a welcome says is available. */
 function availableIn(capabilities: CapabilityMap): ReadonlySet<CapabilityKey> {
   const available = new Set<CapabilityKey>();
@@ -588,6 +623,8 @@ interface Spare {
   welcome?: z.output<typeof WelcomeFrame>;
   welcomedAt?: number;
   timer?: TimerHandle;
+  /** Makes it anew when its socket does not open (`SPARE_RENEWED_AFTER_MS`). */
+  renewTimer?: TimerHandle;
 }
 
 /** An outage of a link that worked, while the next one is being made. */
@@ -628,6 +665,8 @@ class AppClientImpl implements AppClient {
   /** The failure that closed the connection for good: a refused token, or the reconnect budget used up. */
   private closedFailure: AppFailure | undefined;
   private requestCounter = 0;
+  /** How many calls went out, on every link (`PendingRequest.order`). */
+  private asked = 0;
   private readonly timers: TimerScheduler;
   private readonly times: CallTimes | undefined;
   private readonly pings: Pings | undefined;
@@ -674,6 +713,15 @@ class AppClientImpl implements AppClient {
   private busyUntil = 0;
   /** How many announced messages have not come yet. */
   private comingLeft = 0;
+  /** The newest of the link's calls that was answered (`PendingRequest.order`): all asked before it got there. */
+  private carriedOrder = 0;
+  /** Since when the link is asked whether it carries what is sent on it, without an answer (`askLink`), and as which. */
+  private linkAskedAt: number | undefined;
+  private linkAskedOrder = 0;
+  /** Until when what was sent may still be on its way up (`SENDING_KB_PER_SECOND`). */
+  private sendingUntil = 0;
+  /** When the link last brought an answer: those to what was asked later stand behind it. */
+  private answeredAt = 0;
 
   constructor(options: CreateAppClientOptions) {
     this.options = options;
@@ -1130,6 +1178,9 @@ class AppClientImpl implements AppClient {
     this.lastFrameAt = undefined;
     this.busyUntil = 0;
     this.comingLeft = 0;
+    this.linkAskedAt = undefined;
+    this.sendingUntil = 0;
+    this.answeredAt = 0;
     this.tryStartedAt = startedAt;
     this.tryOpenedAt = openedAt;
     if (this.outage !== undefined) this.outage.tries += 1;
@@ -1165,9 +1216,12 @@ class AppClientImpl implements AppClient {
     socket.onmessage = (event) => {
       if (!this.isCurrent(socket, generation)) return;
       this.lastFrameAt = this.clock();
-      // A frame on a link that was welcomed shows it works: a spare opened for it is not needed.
-      if (this.welcomeReceived) this.dropSpare();
-      void this.receiveMessage(event.data).catch(() => this.protocolFailure(socket));
+      const welcomed = this.welcomeReceived;
+      void this.receiveMessage(event.data)
+        .then(() => {
+          if (welcomed && this.isCurrent(socket, generation)) this.linkBrought();
+        })
+        .catch(() => this.protocolFailure(socket));
     };
     socket.onerror = () => {
       // Standard WebSockets follow error with close; waiting for close avoids duplicate reconnects.
@@ -1221,8 +1275,72 @@ class AppClientImpl implements AppClient {
     };
   }
 
+  /**
+   * A frame came on the welcomed link: it works, and a spare opened for it is not needed. Unless something asked on it
+   * still waits, with nothing asked after it answered: then the frame says only that the way here works, and the link is
+   * asked whether the way there does.
+   */
+  private linkBrought(): void {
+    if (this.spare === undefined) return;
+    if (this.owedSince() === undefined) this.dropSpare();
+    else this.askLink();
+  }
+
+  /** When the oldest of the calls went out that may not have got there: none asked after it was answered. */
+  private owedSince(): number | undefined {
+    for (const pending of this.pending.values())
+      if (pending.socket === this.socket && pending.order > this.carriedOrder)
+        return pending.sentAt;
+    return undefined;
+  }
+
+  /** Asks the link whether what is sent on it gets there: any answer to it shows that all asked before it did. */
+  private askLink(): void {
+    if (this.linkAskedAt !== undefined) return;
+    this.linkAskedAt = this.clock();
+    const frame = CallFrame.parse({
+      type: "call",
+      id: this.nextRequestId(),
+      port: AppPort.name,
+      method: "health",
+      args: {},
+    });
+    this.request(frame, AppPort.methods.health.result).catch(() => undefined);
+    this.linkAskedOrder = this.asked;
+  }
+
+  /**
+   * The link's look (`watchSilence`) at what was asked on it and may not have got there: the link is asked, then gets a
+   * spare, which takes its place as soon as it is welcomed. Whether it did.
+   */
+  private lookAtOwed(): boolean {
+    const since = this.owedSince();
+    if (since === undefined) return false;
+    const trips =
+      OWED_ROUND_TRIPS *
+      Math.min(...(this.roundTrips.length === 0 ? [0] : this.roundTrips), OWED_ROUND_TRIP_MOST_MS);
+    const now = this.clock();
+    /** How long it has waited since `from` and the last answer, not counting what the link or the page was busy with. */
+    const waited = (from: number): number =>
+      now -
+      Math.max(from, this.answeredAt, this.busyUntil, this.sendingUntil, this.silenceFrom ?? 0);
+    if (this.linkAskedAt === undefined) {
+      if (waited(since) >= Math.max(OWED_ASKS_AFTER_MS, trips)) this.askLink();
+      return false;
+    }
+    if (waited(this.linkAskedAt) < Math.max(ASKED_SPARE_AFTER_MS, trips)) return false;
+    // A call that would be lost with the link keeps it: it is replaced only once it is silent.
+    for (const pending of this.pending.values()) if (!pending.repeats) return false;
+    if (this.spare?.welcome === undefined) {
+      this.startSpare();
+      return false;
+    }
+    this.reconnectNow("no-answer", { waitedMs: now - this.linkAskedAt });
+    return true;
+  }
+
   /** Opens a spare link (`Spare`) unless one is open: it says hello and waits for its welcome, apart from the link. */
-  private startSpare(): void {
+  private startSpare(renewed = 0): void {
     if (this.spare !== undefined || this.disposed || this.terminal) return;
     let socket: WebSocketLike;
     try {
@@ -1244,6 +1362,21 @@ class AppClientImpl implements AppClient {
       );
     };
     keep(LONGEST_TRY_MS, spare.startedAt);
+    spare.renewTimer = this.after(
+      Math.min(
+        LONGEST_TRY_MS / 2,
+        Math.max(SPARE_RENEWED_AFTER_MS * 2 ** renewed, 1.5 * (this.connectMs ?? 0)),
+      ),
+      spare.startedAt,
+      () => this.spare === spare && spare.openedAt === undefined,
+      (handle) => {
+        spare.renewTimer = handle;
+      },
+      () => {
+        this.dropSpare();
+        this.startSpare(renewed + 1);
+      },
+    );
     socket.onopen = () => {
       if (this.spare !== spare) return;
       spare.openedAt = this.clock();
@@ -1269,6 +1402,7 @@ class AppClientImpl implements AppClient {
           }
           if (spare.timer !== undefined) this.timers.clearTimeout?.(spare.timer);
           keep(SPARE_KEPT_MS, spare.welcomedAt);
+          if (this.silenceTimer !== undefined) this.lookAtOwed();
         })
         .catch(() => {
           if (this.spare === spare) this.dropSpare();
@@ -1277,9 +1411,14 @@ class AppClientImpl implements AppClient {
     socket.onerror = () => {};
     socket.onclose = () => {
       if (this.spare !== spare) return;
-      if (spare.timer !== undefined) this.timers.clearTimeout?.(spare.timer);
+      this.clearSpareTimers(spare);
       this.spare = undefined;
     };
+  }
+
+  private clearSpareTimers(spare: Spare): void {
+    for (const timer of [spare.timer, spare.renewTimer])
+      if (timer !== undefined) this.timers.clearTimeout?.(timer);
   }
 
   /** Closes the spare link, if any: the link it was opened for answered, or the client is done. */
@@ -1287,7 +1426,7 @@ class AppClientImpl implements AppClient {
     const spare = this.spare;
     if (spare === undefined) return;
     this.spare = undefined;
-    if (spare.timer !== undefined) this.timers.clearTimeout?.(spare.timer);
+    this.clearSpareTimers(spare);
     spare.socket.onopen = null;
     spare.socket.onmessage = null;
     spare.socket.onclose = null;
@@ -1303,7 +1442,7 @@ class AppClientImpl implements AppClient {
     const spare = this.spare;
     if (spare === undefined) return;
     this.spare = undefined;
-    if (spare.timer !== undefined) this.timers.clearTimeout?.(spare.timer);
+    this.clearSpareTimers(spare);
     const old = this.socket;
     if (old !== undefined) {
       if (this.welcomeReceived)
@@ -1352,6 +1491,7 @@ class AppClientImpl implements AppClient {
         return;
       }
       if (quiet >= limit - SPARE_BEFORE_DEAD_MS) this.startSpare();
+      if (!resting && this.lookAtOwed()) return;
       this.silenceTimer = this.timers.setTimeout?.(look, lookEvery);
     };
     this.silenceTimer = this.timers.setTimeout(look, lookEvery);
@@ -1623,6 +1763,8 @@ class AppClientImpl implements AppClient {
         this.averageKbPerSecond,
         chars / 1024 / Math.max(0.001, ms / 1000),
       );
+    } else if (this.linkAskedAt !== undefined && pending.order < this.linkAskedOrder) {
+      // It waited for a link that stalled: how long that took says nothing of the link's usual round trip.
     } else if (chars <= DELAY_SAMPLE_CHARS && Number.isFinite(ms) && ms >= 0) {
       this.roundTrips.push(ms);
       if (this.roundTrips.length > ROUND_TRIP_SAMPLES) this.roundTrips.shift();
@@ -1633,6 +1775,11 @@ class AppClientImpl implements AppClient {
     const pending = this.pending.get(frame.id);
     if (!pending) return;
     this.pending.delete(frame.id);
+    if (pending.socket === this.socket) {
+      this.answeredAt = this.clock();
+      this.carriedOrder = Math.max(this.carriedOrder, pending.order);
+      if (this.owedSince() === undefined) this.linkAskedAt = undefined;
+    }
     pending.settled = true;
     this.removeAbortListener(pending);
     if (!frame.ok) {
@@ -1966,11 +2113,14 @@ class AppClientImpl implements AppClient {
     if (options.signal?.aborted)
       return Promise.reject(appFailure("cancelled", "Call cancelled", false));
     const id = frame.id;
+    this.asked += 1;
     const pending: PendingRequest = {
       deferred: createDeferred(),
       result,
       socket,
       sentAt: this.clock(),
+      order: this.asked,
+      repeats: repeatsItself(frame),
       kind: callKind(frame),
       askedAt: performance.now(),
       signal: options.signal,
@@ -1986,8 +2136,12 @@ class AppClientImpl implements AppClient {
     };
     pending.abortListener = abortListener;
     options.signal?.addEventListener("abort", abortListener, { once: true });
+    const text = serializeFrame(frame);
+    if (text.length > 1024 * SENDING_KB_PER_SECOND)
+      this.sendingUntil =
+        Math.max(this.clock(), this.sendingUntil) + text.length / 1.024 / SENDING_KB_PER_SECOND;
     try {
-      socket.send(serializeFrame(frame));
+      socket.send(text);
     } catch {
       this.pending.delete(id);
       pending.settled = true;

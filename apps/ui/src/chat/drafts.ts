@@ -194,14 +194,11 @@ export class ChatDraft {
     const kept = fromHere ? mine.text : (theirs?.draft?.text ?? "");
     if (!fromHere && mine !== undefined && mine.text !== kept) this.#keepHere(kept, false);
     this.#text ??= kept;
-    // Typed (or sent, which empties it) here while the app's copy was out of reach: it goes there now, so another
-    // device, and this one's next open, do not find the older text.
-    if (
-      fromHere &&
-      theirs !== null &&
-      kept !== (theirs.draft?.text ?? "") &&
-      this.#pending === null
-    ) {
+    // Typed (or sent, which empties it) here while the app's copy was out of reach: it goes there now, or once that can be
+    // reached again, so another device, and this one's next open, do not find the older text, and the older text heard
+    // meanwhile (`#theirs`) does not take its place.
+    const lacks = theirs === null ? mine?.unsent === true : kept !== (theirs.draft?.text ?? "");
+    if (fromHere && loadScope !== null && lacks && this.#pending === null) {
       this.#unsentHere = true;
       this.#queue(kept);
     }

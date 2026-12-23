@@ -91,10 +91,18 @@ export interface ChatActivity {
   readonly label: string;
 }
 
-/** `ChatStore.activityMark`: the counts of turn starts and ends, and of compaction starts and ends, taken so far. */
+/**
+ * `ChatStore.activityMark`: how often each point of the chat's state changed so far: turns that started or ended,
+ * compactions that did, the queue, the model, its thinking level, the todo list, a pause.
+ */
 export interface ActivityMark {
   readonly turn: number;
   readonly compaction: number;
+  readonly queue: number;
+  readonly model: number;
+  readonly thinking: number;
+  readonly todos: number;
+  readonly pause: number;
 }
 
 /** A `!` or `$` run while omp runs it; once it ends, the transcript holds it with omp's result. */
@@ -460,7 +468,8 @@ export interface TailLost {
 /**
  * How many of the rows shown newest in `before` the list `after` lost: counted from the newest down to the first one
  * `after` still has (the same entry, or the same message under the file's id). The message shown since Send is left out:
- * it goes by itself once omp sends it back.
+ * it goes by itself once omp sends it back. None when `after` ends with something newer than all of them: the chat went
+ * on past the copy shown, which its newest messages took the place of.
  */
 function tailLost(
   before: readonly SessionEntry[],
@@ -477,7 +486,12 @@ function tailLost(
     if (ids.has(entry.id) || (key !== null && keys.has(key))) break;
     lost += 1;
   }
-  return lost;
+  const newest = (some: readonly SessionEntry[]): number =>
+    some.reduce((latest, entry) => {
+      if (entry === pending) return latest;
+      return Math.max(latest, timeOf(entry) ?? 0, Date.parse(entry.timestamp) || 0);
+    }, 0);
+  return lost > 0 && newest(after) > newest(before) ? 0 : lost;
 }
 
 /** A message's role and time: how a message from the live stream is matched with the same message read from the file. */
@@ -559,8 +573,15 @@ export class ChatStore {
   #activeTools: ReadonlyMap<string, ActiveTool> = new Map();
   #jobs: ReadonlyMap<string, unknown> = new Map();
   #working = false;
-  #turnMark = 0;
-  #compactionMark = 0;
+  #mark: ActivityMark = {
+    turn: 0,
+    compaction: 0,
+    queue: 0,
+    model: 0,
+    thinking: 0,
+    todos: 0,
+    pause: 0,
+  };
   #phase: ConnectionPhase = "connecting";
   #process: ProcessStatus | null = null;
   #model: ChatModel | null = null;
@@ -783,38 +804,46 @@ export class ChatStore {
   }
 
   /**
-   * Counts the starts and ends of turns, and of compactions, this store has taken, apart. A state read is asked at one
-   * mark and answers at a later one: a count that moved in between is newer than the read, on its own point only.
+   * Counts what this store has taken of each point of the chat's state, apart. A state read is asked at one mark and
+   * answers at a later one: a count that moved in between is newer than the read, on its own point only.
    */
   get activityMark(): ActivityMark {
-    return { turn: this.#turnMark, compaction: this.#compactionMark };
+    return this.#mark;
+  }
+
+  #moved(what: keyof ActivityMark): void {
+    this.#mark = { ...this.#mark, [what]: this.#mark[what] + 1 };
   }
 
   /**
-   * The chat's state as `get_state` read it: its model, thinking level, queue and (when given) todo list. `asked` is
-   * `activityMark` when the read was asked. Unless a turn started or ended since, the read also says whether omp works,
-   * and unless a compaction did, whether it compacts: for a page that opened in the middle of a turn or missed events in
-   * a reconnect. Kept apart, a read asked before the replay of a long turn still says omp works when the replay holds a
-   * compaction but not the turn's start (#2768).
+   * The chat's state as `get_state` read it: its model, thinking level, queue and (when given) todo list, whether omp
+   * works and whether it compacts, for a page that opened in the middle of a turn or missed events in a reconnect. `asked`
+   * is `activityMark` when the read was asked: a point that changed since is not taken from the read, which is older. A
+   * message sent as the link came back stood in the queue already when that link's first read came, asked before it: the
+   * queue read empty, and the message was nowhere until its turn came (68 s, Dec 22). Kept apart, a read asked before the
+   * replay of a long turn still says omp works when the replay holds a compaction but not the turn's start (#2768).
    */
   setState(
     state: Pick<ChatHostState, "model" | "thinkingLevel" | "queuedMessages"> &
       Partial<Pick<ChatHostState, "todoPhases" | "isStreaming" | "isCompacting" | "pausedAt">>,
     asked: ActivityMark,
   ): void {
-    this.#model = state.model === undefined ? null : toChatModel(state.model);
-    this.#thinkingLevel = state.thinkingLevel ?? null;
-    this.#queue = takeBackable(state.queuedMessages);
-    if (state.todoPhases !== undefined) this.#todos = state.todoPhases;
-    // A full read: no `pausedAt` is a chat that runs.
-    this.#pausedAt = state.pausedAt ?? null;
-    if (this.#pausedAt === null) this.#held = [];
-    if (asked.turn === this.#turnMark) {
+    const same = (what: keyof ActivityMark): boolean => asked[what] === this.#mark[what];
+    if (same("model")) this.#model = state.model === undefined ? null : toChatModel(state.model);
+    if (same("thinking")) this.#thinkingLevel = state.thinkingLevel ?? null;
+    if (same("queue")) this.#setQueue(state.queuedMessages);
+    if (state.todoPhases !== undefined && same("todos")) this.#todos = state.todoPhases;
+    if (same("pause")) {
+      // A full read: no `pausedAt` is a chat that runs.
+      this.#pausedAt = state.pausedAt ?? null;
+      if (this.#pausedAt === null) this.#held = [];
+    }
+    if (same("turn")) {
       if (state.isStreaming === true) this.#startWorking();
       // A message still on its way begins a reply yet: the chat goes on saying so.
       if (state.isStreaming === false && this.#pendingTaken) this.#stopWorking();
     }
-    if (asked.compaction === this.#compactionMark && state.isCompacting !== undefined)
+    if (same("compaction") && state.isCompacting !== undefined)
       this.#setCompacting(state.isCompacting);
     this.#publish();
   }
@@ -827,7 +856,7 @@ export class ChatStore {
 
   /** omp turned out to be in a turn this page did not see start: what is sent now steers it. */
   markWorking(): void {
-    this.#turnMark += 1;
+    this.#moved("turn");
     this.#startWorking();
     this.#publish();
   }
@@ -866,7 +895,7 @@ export class ChatStore {
       if (!this.#pendingTaken) this.#publish();
     }, SAID_AFTER_MS);
     this.#entries = [...this.#entries, entry];
-    this.#turnMark += 1;
+    this.#moved("turn");
     this.#startWorking();
     this.#publish();
   }
@@ -929,6 +958,13 @@ export class ChatStore {
     else setTimeout(over, GOING_STAYS_MS);
   }
 
+  /** What waits in omp's queue now; a message there is on its way no more. */
+  #setQueue(queue: Parameters<typeof takeBackable>[0]): void {
+    this.#queue = takeBackable(queue);
+    const queued = new Set([...queue.steering, ...queue.followUp]);
+    this.#takeGoing((going) => queued.has(going.text));
+  }
+
   /** Takes the messages on their way that `gone` says; whether there were any. */
   #takeGoing(gone: (message: GoingMessage) => boolean): boolean {
     const left = this.#going.filter((message) => !gone(message));
@@ -953,7 +989,7 @@ export class ChatStore {
   takeBackSent(): void {
     if (this.#pending === null) return;
     this.#dropPending();
-    this.#turnMark += 1;
+    this.#moved("turn");
     this.#stopWorking();
     this.#publish();
   }
@@ -985,11 +1021,13 @@ export class ChatStore {
 
   setModel(model: ChatModel): void {
     this.#model = model;
+    this.#moved("model");
     this.#publish();
   }
 
   setThinkingLevel(level: string | null): void {
     this.#thinkingLevel = level;
+    this.#moved("thinking");
     this.#publish();
   }
 
@@ -1013,7 +1051,11 @@ export class ChatStore {
   ): void {
     this.#role = role;
     this.#model = model;
-    if (thinkingLevel !== null) this.#thinkingLevel = thinkingLevel;
+    this.#moved("model");
+    if (thinkingLevel !== null) {
+      this.#thinkingLevel = thinkingLevel;
+      this.#moved("thinking");
+    }
     if (order.length > 0)
       this.#roleTrack = { order, current: role, id: (this.#roleTrack?.id ?? 0) + 1 };
     this.#publish();
@@ -1186,8 +1228,8 @@ export class ChatStore {
           payload.status === "stopped" ||
           payload.status === "error"
         ) {
-          this.#turnMark += 1;
-          this.#compactionMark += 1;
+          this.#moved("turn");
+          this.#moved("compaction");
           this.#stopWorking();
           this.#dropPending();
           this.#compacting = false;
@@ -1318,13 +1360,16 @@ export class ChatStore {
           const phases = (
             event.result as { readonly details?: { readonly phases?: unknown } } | undefined
           )?.details?.phases;
-          if (Array.isArray(phases)) this.#todos = phases as ChatHostState["todoPhases"];
+          if (Array.isArray(phases)) {
+            this.#todos = phases as ChatHostState["todoPhases"];
+            this.#moved("todos");
+          }
         }
         return false;
       }
       case "agent_start":
         this.#pendingTaken = true;
-        this.#turnMark += 1;
+        this.#moved("turn");
         this.#working = true;
         this.#continuing = false;
         this.#workingSince = Date.now();
@@ -1333,7 +1378,7 @@ export class ChatStore {
           this.#dropReplayed(new Set(event.resumedToolCallIds));
         return false;
       case "agent_end":
-        this.#turnMark += 1;
+        this.#moved("turn");
         this.#stopWorking();
         this.#continuing = event.isTerminal === false && event.awaitingAsyncWork !== true;
         this.#dropPending();
@@ -1347,7 +1392,7 @@ export class ChatStore {
         const pending = this.#pending;
         if (pending === null) return false;
         this.#dropPending();
-        this.#turnMark += 1;
+        this.#moved("turn");
         this.#stopWorking();
         if (event.status === "aborted" || event.status === "error")
           for (const listener of this.#sendDropped) listener(pending.sent);
@@ -1357,19 +1402,19 @@ export class ChatStore {
       }
       case "thinking_level_changed":
         this.#thinkingLevel = event.configured ?? event.thinkingLevel ?? null;
+        this.#moved("thinking");
         return false;
       case "queue_update": {
-        this.#queue = takeBackable(event);
-        const queued = new Set([...event.steering, ...event.followUp]);
-        this.#takeGoing((going) => queued.has(going.text));
+        this.#setQueue(event);
+        this.#moved("queue");
         return false;
       }
       case "auto_compaction_start":
-        this.#compactionMark += 1;
+        this.#moved("compaction");
         this.#setCompacting(true);
         return false;
       case "auto_compaction_end":
-        this.#compactionMark += 1;
+        this.#moved("compaction");
         this.#setCompacting(false);
         return false;
       case "auto_retry_start":
@@ -1456,6 +1501,7 @@ export class ChatStore {
       }
       case "pause_changed":
         this.#pausedAt = event.pausedAt;
+        this.#moved("pause");
         if (event.pausedAt === null) this.#held = [];
         return false;
       default:

@@ -145,6 +145,8 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
     listen: { host: LINE_HOST, port },
     to: { host: "127.0.0.1", port },
     weather: CLEAR,
+    // The same packets are lost in every run, so two versions compare; another number is another evening.
+    seed: Number(process.env.BAD_LINES_SEED ?? 1),
   });
   await newChat(near, "hello");
   await rail(near, "Workbench").click();

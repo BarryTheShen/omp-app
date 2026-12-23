@@ -22,6 +22,13 @@ test("the last queued message is the one still on its way, then omp's last follo
   expect(lastQueued(queue(["a"], ["b", "c"]), [])).toEqual({ message: "c", queue: "followUp" });
   expect(lastQueued(queue(["a"], []), [])).toEqual({ message: "a", queue: "steering" });
   expect(lastQueued(queue([], []), [])).toBeNull();
+  // What a program sent into the chat stays where it is.
+  const notice = '<app-notice source="wake">\nIt is nine.\n</app-notice>';
+  expect(lastQueued(queue(["a", notice], [notice]), [])).toEqual({
+    message: "a",
+    queue: "steering",
+  });
+  expect(lastQueued(queue([notice], []), [])).toBeNull();
 });
 
 test("a message asked back waits while it is on its way, is taken once omp has it, and stays sent when it has begun", () => {

@@ -265,6 +265,26 @@ describe("this device's copy of a draft", () => {
     expect(await new ChatDraft(copy.client, threadId).load()).toBe("typed while offline");
   });
 
+  test("a text typed here wins over an older one also when the app's copy could not be read at first", async () => {
+    const copy = appCopy("older words");
+    const before = new ChatDraft(copy.client, threadId);
+    await before.load();
+    copy.offline(true);
+    before.change("typed while offline");
+    await vi.advanceTimersByTimeAsync(1_000);
+    before.dispose();
+    // The page is opened again with the line still down, and hears the app's older copy once it is back.
+    const here = new ChatDraft(copy.client, threadId);
+    expect(await here.load()).toBe("typed while offline");
+    const heard: [string, string][] = [];
+    here.follow((held, next) => heard.push([held, next]));
+    copy.offline(false);
+    copy.announce();
+    await vi.runAllTimersAsync();
+    expect(heard).toEqual([]);
+    expect(copy.text).toBe("typed while offline");
+  });
+
   test("a copy kept as bare text by an older version gives way to the app's copy, and stands in while it is out of reach", async () => {
     kept.set(threadId, "stale words");
     const copy = appCopy("fresh words");
