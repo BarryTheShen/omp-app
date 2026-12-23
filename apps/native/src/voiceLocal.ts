@@ -90,7 +90,12 @@ export const voiceLocal = {
     }
     return recovered;
   },
-  pending(): readonly { id: string; startedAt: number; pieceCount?: number; pieces: readonly LocalPiece[] }[] {
+  pending(): readonly {
+    id: string;
+    startedAt: number;
+    pieceCount?: number;
+    pieces: readonly LocalPiece[];
+  }[] {
     if (!folder.exists) return [];
     return folder.list().flatMap((entry) => {
       if (!(entry instanceof File) || !entry.name.endsWith(".recording.json")) return [];
@@ -98,17 +103,23 @@ export const voiceLocal = {
       const record = load(id);
       if (record === null) return [];
       const prefix = `${keyOf(id)}.piece.`;
-      const pieces = folder.list().flatMap((pieceFileEntry) => {
-        if (!(pieceFileEntry instanceof File) || !pieceFileEntry.name.startsWith(prefix)) return [];
-        const piece = loadPiece(pieceFileEntry);
-        return piece === null ? [] : [piece];
-      }).sort((a, b) => a.index - b.index);
+      const pieces = folder
+        .list()
+        .flatMap((pieceFileEntry) => {
+          if (!(pieceFileEntry instanceof File) || !pieceFileEntry.name.startsWith(prefix))
+            return [];
+          const piece = loadPiece(pieceFileEntry);
+          return piece === null ? [] : [piece];
+        })
+        .sort((a, b) => a.index - b.index);
       if (record.pieceCount !== undefined) {
         const partial = partialFile(id);
         const saved = partial.exists ? loadPiece(partial) : null;
         if (saved !== null) pieces.push(saved);
       }
-      return [{ id: record.id, startedAt: record.startedAt, pieceCount: record.pieceCount, pieces }];
+      return [
+        { id: record.id, startedAt: record.startedAt, pieceCount: record.pieceCount, pieces },
+      ];
     });
   },
   pieceBytes(piece: LocalPiece): Uint8Array {

@@ -14,7 +14,7 @@ import { Linking } from "react-native";
 import { follow } from "../../ui/src/follow";
 import { loudness, loudnessDb } from "../../ui/src/voice/capture";
 import { PieceCutter } from "../../ui/src/voice/cutter";
-import { RATE, encodeWav, Resampler } from "../../ui/src/voice/wav";
+import { encodeWav, RATE, Resampler } from "../../ui/src/voice/wav";
 import { fromBase64, toBase64 } from "./utf8";
 import { voiceLocal } from "./voiceLocal";
 
@@ -46,15 +46,24 @@ export interface VoiceSnapshot {
 }
 
 const IDLE: VoiceSnapshot = {
-  phase: "idle", recordingId: null, owner: null, ms: 0, level: 0, pieces: 0, unsent: 0,
-  recording: null, error: null, recovered: [],
+  phase: "idle",
+  recordingId: null,
+  owner: null,
+  ms: 0,
+  level: 0,
+  pieces: 0,
+  unsent: 0,
+  recording: null,
+  error: null,
+  recovered: [],
 };
 const WRITING_MS = 120_000;
 const MIN_PIECE = Math.round(RATE * 0.3);
 
 function failureWords(failure: unknown): string {
   const message = failure instanceof Error ? failure.message : String(failure);
-  if (/permission|denied|not allowed/i.test(message)) return "The microphone is not allowed. Allow it in Settings.";
+  if (/permission|denied|not allowed/i.test(message))
+    return "The microphone is not allowed. Allow it in Settings.";
   if (/not found|no device/i.test(message)) return "No microphone was found.";
   return `The microphone could not start: ${message}`;
 }
@@ -68,7 +77,9 @@ const PHONE_QUIET_DB = -52;
 const PHONE_LOUD_DB = -24;
 
 /** The middle and loud end of a recording's blocks above the noise, in whole dB, for the `voice-level` report. */
-function levelSpread(counts: readonly number[]): { p50: number; p90: number; blocks: number } | null {
+function levelSpread(
+  counts: readonly number[],
+): { p50: number; p90: number; blocks: number } | null {
   const blocks = counts.reduce((sum, count) => sum + count, 0);
   if (blocks === 0) return null;
   const at = (share: number) => {
@@ -113,13 +124,16 @@ export class NativeVoice {
       if (recording.id === this.#snapshot.recordingId) this.#set({ recording });
     });
   }
-  setStream(stream: MicStream | null): void { this.#stream = stream; }
+  setStream(stream: MicStream | null): void {
+    this.#stream = stream;
+  }
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   };
   readonly getSnapshot = (): VoiceSnapshot => this.#snapshot;
-  readonly levelNow = (): number => this.#snapshot.phase === "recording" ? this.#snapshot.level : 0;
+  readonly levelNow = (): number =>
+    this.#snapshot.phase === "recording" ? this.#snapshot.level : 0;
 
   async recover(): Promise<void> {
     const recovered = voiceLocal.recover();
@@ -138,7 +152,13 @@ export class NativeVoice {
     this.#cutter = new PieceCutter();
     this.#resampler = null;
     this.#onText = onText;
-    this.#set({ ...IDLE, recovered: this.#snapshot.recovered, phase: "starting", recordingId: this.#id, owner });
+    this.#set({
+      ...IDLE,
+      recovered: this.#snapshot.recovered,
+      phase: "starting",
+      recordingId: this.#id,
+      owner,
+    });
     voiceLocal.begin(this.#id, this.#startedAt);
     await this.#openMic();
   }
@@ -147,8 +167,12 @@ export class NativeVoice {
     this.#set({ phase: "starting" });
     await this.#openMic();
   }
-  pause(): void { this.#stopMic("paused"); }
-  stopped(): void { this.#stopMic("stopped"); }
+  pause(): void {
+    this.#stopMic("paused");
+  }
+  stopped(): void {
+    this.#stopMic("stopped");
+  }
 
   readonly take = (buffer: AudioStreamBuffer): void => {
     if (this.#snapshot.phase !== "recording") return;
@@ -175,10 +199,14 @@ export class NativeVoice {
     const index = this.#pieces++;
     voiceLocal.piece(this.#id, this.#startedAt, index, samples);
     this.#set({ pieces: this.#pieces });
-    this.#sending = this.#sending.then(() => this.#uploadPiece(this.#id, this.#startedAt, index, encodeWav(samples))).catch(() => {
-      const unsent = voiceLocal.pending().reduce((sum, recording) => sum + recording.pieces.filter(Boolean).length, 0);
-      this.#set({ unsent });
-    });
+    this.#sending = this.#sending
+      .then(() => this.#uploadPiece(this.#id, this.#startedAt, index, encodeWav(samples)))
+      .catch(() => {
+        const unsent = voiceLocal
+          .pending()
+          .reduce((sum, recording) => sum + recording.pieces.filter(Boolean).length, 0);
+        this.#set({ unsent });
+      });
   }
   #stopMic(next: "paused" | "stopped"): void {
     if (this.#snapshot.phase !== "recording") return;
@@ -190,10 +218,14 @@ export class NativeVoice {
     this.#partialTimer = null;
     this.#sendPiece(this.#cutter.flush());
     voiceLocal.partial(this.#id, this.#startedAt, this.#pieces, new Int16Array());
-    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
+    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+      () => undefined,
+    );
     this.#set({ phase: next, ms: this.#recordedMs, level: 0 });
     // How loud the owner's voice reached the microphone, to keep the line's range right (`voice-level` in the log).
-    const spread = levelSpread(Array.from({ length: LEVEL_FLOOR + 1 }, (_, db) => this.#levels[db] ?? 0));
+    const spread = levelSpread(
+      Array.from({ length: LEVEL_FLOOR + 1 }, (_, db) => this.#levels[db] ?? 0),
+    );
     this.#levels = [];
     if (spread !== null)
       this.#client.noteTrace({
@@ -222,10 +254,18 @@ export class NativeVoice {
       }
       this.#since = Date.now();
       this.#set({ phase: "recording", error: null });
-      this.#ticker = setInterval(() => this.#set({ ms: this.#recordedMs + Date.now() - this.#since }), 250);
-      this.#partialTimer = setInterval(() => voiceLocal.partial(this.#id, this.#startedAt, this.#pieces, this.#cutter.peek()), 5_000);
+      this.#ticker = setInterval(
+        () => this.#set({ ms: this.#recordedMs + Date.now() - this.#since }),
+        250,
+      );
+      this.#partialTimer = setInterval(
+        () => voiceLocal.partial(this.#id, this.#startedAt, this.#pieces, this.#cutter.peek()),
+        5_000,
+      );
     } catch (failure) {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+        () => undefined,
+      );
       this.#set({ phase: "error", error: failureWords(failure) });
     }
   }
@@ -262,8 +302,12 @@ export class NativeVoice {
     await this.#client.port(SpeechToTextPort).discard({ recordingId: id });
     voiceLocal.remove(id);
   }
-  dismissRecovered(): void { this.#set({ recovered: [] }); }
-  async openSettings(): Promise<void> { await Linking.openSettings(); }
+  dismissRecovered(): void {
+    this.#set({ recovered: [] });
+  }
+  async openSettings(): Promise<void> {
+    await Linking.openSettings();
+  }
   #end(): Promise<void> {
     if (this.#ended) return this.#sending;
     this.#ended = true;
@@ -277,7 +321,9 @@ export class NativeVoice {
     this.#partialTimer = null;
     this.#sendPiece(this.#cutter.flush());
     voiceLocal.end(this.#id, this.#startedAt, this.#pieces);
-    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
+    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+      () => undefined,
+    );
     return this.#sending.then(() => this.#drain());
   }
   async #waitForText(id: string, count: number): Promise<SpeechRecording | null> {
@@ -285,11 +331,18 @@ export class NativeVoice {
     const deadline = Date.now() + WRITING_MS;
     while (Date.now() < deadline) {
       await this.#drain();
-      const recording = await this.#client.port(SpeechToTextPort).list({})
+      const recording = await this.#client
+        .port(SpeechToTextPort)
+        .list({})
         .then((result) => result.recordings.find((each) => each.id === id) ?? null)
         .catch(() => null);
       if (recording !== null) this.#set({ recording, unsent: 0 });
-      if (recording !== null && recording.pieces.length >= count && recording.pieces.every((piece) => piece.state === "done" || piece.state === "failed")) return recording;
+      if (
+        recording !== null &&
+        recording.pieces.length >= count &&
+        recording.pieces.every((piece) => piece.state === "done" || piece.state === "failed")
+      )
+        return recording;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     this.#set({ phase: "error", error: "The text did not come back in time." });
@@ -300,29 +353,48 @@ export class NativeVoice {
     let offset = 0;
     while (offset < wav.length) {
       const chunk = wav.subarray(offset, offset + MAX_FILE_CHUNK_BYTES);
-      const result = await port.putPiece({ recordingId: id, startedAt, index, offset, data: toBase64(chunk), size: wav.length });
+      const result = await port.putPiece({
+        recordingId: id,
+        startedAt,
+        index,
+        offset,
+        data: toBase64(chunk),
+        size: wav.length,
+      });
       if (result.complete) break;
       offset = result.received > offset ? result.received : offset + chunk.length;
     }
     voiceLocal.removePiece(id, index);
   }
   async #drain(): Promise<void> {
-    this.#draining = this.#draining.then(async () => {
-      const pending = voiceLocal.pending();
-      const unsent = pending.reduce((sum, recording) => sum + recording.pieces.filter(Boolean).length, 0);
-      if (this.#snapshot.recordingId !== null) this.#set({ unsent });
-      for (const recording of pending) {
-        for (const piece of recording.pieces) {
-          if (piece === undefined) continue;
-          await this.#uploadPiece(recording.id, recording.startedAt, piece.index, voiceLocal.pieceBytes(piece));
+    this.#draining = this.#draining
+      .then(async () => {
+        const pending = voiceLocal.pending();
+        const unsent = pending.reduce(
+          (sum, recording) => sum + recording.pieces.filter(Boolean).length,
+          0,
+        );
+        if (this.#snapshot.recordingId !== null) this.#set({ unsent });
+        for (const recording of pending) {
+          for (const piece of recording.pieces) {
+            if (piece === undefined) continue;
+            await this.#uploadPiece(
+              recording.id,
+              recording.startedAt,
+              piece.index,
+              voiceLocal.pieceBytes(piece),
+            );
+          }
+          if (recording.pieceCount !== undefined) {
+            await this.#client
+              .port(SpeechToTextPort)
+              .finish({ recordingId: recording.id, pieceCount: recording.pieceCount });
+            voiceLocal.remove(recording.id);
+          }
         }
-        if (recording.pieceCount !== undefined) {
-          await this.#client.port(SpeechToTextPort).finish({ recordingId: recording.id, pieceCount: recording.pieceCount });
-          voiceLocal.remove(recording.id);
-        }
-      }
-      if (this.#snapshot.recordingId !== null) this.#set({ unsent: 0 });
-    }).catch(() => undefined);
+        if (this.#snapshot.recordingId !== null) this.#set({ unsent: 0 });
+      })
+      .catch(() => undefined);
     return this.#draining;
   }
   #reset(): void {
@@ -330,7 +402,9 @@ export class NativeVoice {
     clearInterval(this.#partialTimer ?? undefined);
     this.#ticker = null;
     this.#partialTimer = null;
-    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
+    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+      () => undefined,
+    );
     this.#set({ ...IDLE, recovered: this.#snapshot.recovered });
   }
   #set(change: Partial<VoiceSnapshot>): void {
@@ -342,7 +416,10 @@ export class NativeVoice {
 const sessions = new WeakMap<AppClient, NativeVoice>();
 export function voiceFor(client: AppClient): NativeVoice {
   let session = sessions.get(client);
-  if (session === undefined) { session = new NativeVoice(client); sessions.set(client, session); }
+  if (session === undefined) {
+    session = new NativeVoice(client);
+    sessions.set(client, session);
+  }
   return session;
 }
 export function voiceUsable(read: SpeechSettingsRead | null): boolean {

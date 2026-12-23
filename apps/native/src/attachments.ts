@@ -84,7 +84,11 @@ export async function pickImages(from: "library" | "camera"): Promise<PickedImag
  * A picture made ready for the model: shrunk so its longest side is at most `LONGEST_SIDE`, as a JPEG (a HEIC from the
  * library too); null when it could not be read.
  */
-export async function shrunk(uri: string, width: number, height: number): Promise<PickedImage | null> {
+export async function shrunk(
+  uri: string,
+  width: number,
+  height: number,
+): Promise<PickedImage | null> {
   const scale = Math.min(1, LONGEST_SIDE / Math.max(width, height, 1));
   const context = ImageManipulator.manipulate(uri);
   if (scale < 1) context.resize({ width: Math.round(width * scale) });
