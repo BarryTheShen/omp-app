@@ -341,6 +341,9 @@ export function WorkbenchPanel({
   if (view.kind === "thread")
     return (
       <ThreadView
+        // Another thread opened from this one is a view of its own: in this one's it kept its scroll, not its own place,
+        // and the entries of this one asked for their pictures under its id.
+        key={view.id}
         client={client}
         id={view.id}
         chat={chat}
