@@ -182,7 +182,10 @@ jobs:
   # The simulator app, built once for the check jobs: for this runner's chip only (`ARCHS=arm64`; a Release build
   # for a generic simulator otherwise builds every simulator chip). Signed ad hoc: an unsigned app has no Keychain in
   # the simulator, which pairing needs. Zipped with `ditto`, which keeps the bundle's permissions an artifact drops.
+  # On main, and on a branch when asked for by hand: a run of the checks takes every Mac there is for an hour, and the
+  # release's own jobs waited for them.
   sim-build:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -354,10 +357,11 @@ jobs:
       # The simulator's first boot wakes dozens of the system's own extensions and daemons (widgets, diagnosticd,
       # shortcuts): they held the 3-CPU, 7.5 GB runner at a load of 150-750 for minutes, swapping, and pairing timed out
       # under it (`load.log`, 2026-12-04). The builds above run before the boot for the same reason. The checks start once
-      # the 1-minute load is under 40, or after 6 minutes.
+      # the 1-minute load is under 40, or after 2 minutes: 334 of 527 waits ran to
+      # their end when that was 6.
       - name: Let the simulator settle
         run: |
-          for _ in $(seq 1 72); do
+          for _ in $(seq 1 24); do
             load=$(sysctl -n vm.loadavg | awk '{print $2}')
             echo "$(date -u +%H:%M:%S) load $load"
             awk -v l="$load" 'BEGIN { exit !(l < 40) }' && break
