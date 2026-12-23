@@ -17,7 +17,13 @@ export interface OpenedChat {
 export interface ChatPane extends OpenedChat {
   /** Its part of the width, against the other chats' parts. */
   readonly share: number;
+  /** Its folder, once the server named it for a chat opened without one (`folderOf`). */
+  readonly folder?: FolderPath;
 }
+
+/** The folder a chat is of; null while it is not known. */
+export const folderOf = ({ folder, target }: ChatPane): FolderPath | null =>
+  folder ?? target.folder;
 
 export interface ChatPanes {
   /** From the left to the right. */
@@ -41,6 +47,8 @@ export type PanesAction =
   | { readonly type: "gone"; readonly key: string; readonly next: OpenedChat | null }
   /** The server gave the chat its id, or a new one. */
   | { readonly type: "named"; readonly key: string; readonly threadId: ThreadId }
+  /** The server named the chat's folder. */
+  | { readonly type: "folder"; readonly key: string; readonly folder: FolderPath }
   /** The widths the chats on the screen have now, after a line between two was dragged. */
   | { readonly type: "widths"; readonly widths: ReadonlyMap<string, number> }
   | { readonly type: "restore"; readonly panes: ChatPanes };
@@ -124,6 +132,13 @@ export function chatPanes(state: ChatPanes, action: PanesAction): ChatPanes {
         ),
       };
     }
+    case "folder":
+      return {
+        ...state,
+        panes: state.panes.map((pane) =>
+          pane.key === action.key ? { ...pane, folder: action.folder } : pane,
+        ),
+      };
     case "widths": {
       // The chats on the screen share among themselves what they had together; one that does not fit now keeps its part.
       const shown = state.panes.filter((pane) => action.widths.has(pane.key));
@@ -182,8 +197,10 @@ export function keptOf(state: ChatPanes): KeptChats | null {
   if (frontPane(state)?.threadId == null) return null;
   const ids = new Map(state.panes.map((pane) => [pane.key, pane.threadId]));
   return {
-    chats: state.panes.flatMap(({ threadId, target, share }) =>
-      threadId === null ? [] : [{ threadId, folder: target.folder, share }],
+    chats: state.panes.flatMap((pane) =>
+      pane.threadId === null
+        ? []
+        : [{ threadId: pane.threadId, folder: folderOf(pane), share: pane.share }],
     ),
     recent: state.recent.flatMap((key) => ids.get(key) ?? []),
   };

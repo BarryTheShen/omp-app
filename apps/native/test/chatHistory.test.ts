@@ -70,6 +70,7 @@ function fakeServer(count: number) {
       if (port === SessionFileStore)
         return {
           readEntryWindow,
+          readSessionRow: async () => ({ cwd: "/work" }),
           listContinuing: async () => ({ chats: [] }),
           listUsagePauses: async () => ({ chats: [] }),
         };

@@ -146,7 +146,14 @@ function fakeLink(options: {
             if (entry === undefined) throw notFound(`Entry ${args.entryId}`);
             return { entry };
           },
-          listContinuing: async () => ({ chats: options.continuing ?? [] }),
+          listContinuing: async (args: Record<string, unknown>) => {
+            calls.push({ what: "listContinuing", args });
+            return { chats: options.continuing ?? [] };
+          },
+          readSessionRow: async (args: Record<string, unknown>) => {
+            calls.push({ what: "readSessionRow", args });
+            return { cwd: "/its/own" };
+          },
           listUsagePauses: async () => ({ chats: [] }),
         };
       throw new Error("unexpected port");
@@ -899,6 +906,39 @@ describe("a chat kept on the phone", () => {
     expect(shown.filter((entry) => entry.includes("first"))).toHaveLength(1);
     expect(shown.join()).toContain("newer");
     expect(keep.saved.map((each) => [each.threadId, each.entries.length])).toEqual([["t-1", 2]]);
+  });
+
+  test("opened by its id alone, a chat takes the folder the server says it is of; one with a folder asks nothing", async () => {
+    const link = fakeLink({
+      opens: [opened("t-1")],
+      continuing: [{ id: "t-1", continuesAt: 5_000 }],
+    });
+    const chat = new NativeChat(link.client, {
+      kind: "existing",
+      threadId: "t-1" as never,
+      folder: null,
+    });
+    const heard: unknown[] = [];
+    chat.onFolder(() => heard.push(chat.folder));
+    await chat.open();
+    await settle();
+    expect(heard).toEqual(["/its/own"]);
+    // What is asked by folder comes with it: here when the chat continues after a usage limit.
+    expect(link.calls.filter((call) => call.what === "listContinuing").map((c) => c.args)).toEqual([
+      { folder: "/its/own" },
+    ]);
+    expect(chat.store.getSnapshot().continuesAt).toBe(5_000);
+
+    const known = fakeLink({ opens: [opened("t-2")] });
+    const listed = new NativeChat(known.client, {
+      kind: "existing",
+      threadId: "t-2" as never,
+      folder: "/work" as never,
+    });
+    await listed.open();
+    await settle();
+    expect(known.count("readSessionRow")).toBe(0);
+    expect(String(listed.folder)).toBe("/work");
   });
 
   test("a new chat shows nothing kept", () => {

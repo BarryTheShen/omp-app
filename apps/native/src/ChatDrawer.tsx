@@ -10,7 +10,7 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import type { ChatSearchMatch, ThreadId } from "@omp-app/contracts";
+import type { ChatSearchMatch, FolderPath, ThreadId } from "@omp-app/contracts";
 import { useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -105,7 +105,7 @@ export function ChatDrawer({
   waiting: number;
   onDashboard: () => void;
   /** A chat by its id: an inbox row, a match by meaning. */
-  onOpenChatId: (threadId: ThreadId) => void;
+  onOpenChatId: (threadId: ThreadId, folder?: FolderPath) => void;
   onSettings: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -429,7 +429,7 @@ function ByMeaning({
   search: ReturnType<typeof useMeaningSearch>;
   query: string;
   shownByTitle: ReadonlySet<string>;
-  onOpen: (threadId: ThreadId) => void;
+  onOpen: (threadId: ThreadId, folder: FolderPath) => void;
   onSettings: () => void;
 }) {
   if (search.kind === "idle") return null;
@@ -456,7 +456,7 @@ function ByMeaning({
           key={match.threadId}
           accessibilityRole="button"
           accessibilityLabel={match.title === "" ? "Untitled chat" : match.title}
-          onPress={() => onOpen(match.threadId)}
+          onPress={() => onOpen(match.threadId, match.folder)}
           style={({ pressed }) => [styles.meaningRow, pressed && styles.pressed]}
         >
           <Text style={styles.title} numberOfLines={1}>

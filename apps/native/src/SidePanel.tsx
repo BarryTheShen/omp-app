@@ -10,7 +10,7 @@ import type {
   WorkspaceRelativePath,
   WorkThreadSummary,
 } from "@omp-app/contracts";
-import { type ComponentProps, useMemo } from "react";
+import { type ComponentProps, useMemo, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import type { NativeChat } from "./chat";
 import { DetailsPanel } from "./DetailsPanel";
@@ -39,7 +39,8 @@ function ChatDetails({
   ...panel
 }: Omit<ComponentProps<typeof DetailsPanel>, "threadId" | "folder">) {
   const threadId = useChatPart(chat.store, () => chat.threadId);
-  return <DetailsPanel {...panel} chat={chat} threadId={threadId} folder={chat.folder} />;
+  const folder = useSyncExternalStore(chat.onFolder, () => chat.folder);
+  return <DetailsPanel {...panel} chat={chat} threadId={threadId} folder={folder} />;
 }
 
 export function SidePanel({

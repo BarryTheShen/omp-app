@@ -17,7 +17,15 @@ import {
 } from "@omp-app/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -157,6 +165,8 @@ export interface ChatHost {
   readonly close: (key: string) => void;
   /** The chat's id once the server gave it (a new chat gets one when it opens). */
   readonly named: (key: string, threadId: ThreadId) => void;
+  /** The server named the folder of a chat opened without one. */
+  readonly inFolder: (key: string, folder: FolderPath) => void;
   /** The server lost this new, empty chat (it restarted): a new one takes its place. */
   readonly lost: (key: string) => void;
   /** The chat was deleted from its own menu. */
@@ -234,6 +244,10 @@ export const ChatScreen = memo(function ChatScreen({
     () => new NativeChat(client, target, chatCache(serverOrigin())),
     [client, target],
   );
+  const folder = useSyncExternalStore(chat.onFolder, () => chat.folder);
+  useEffect(() => {
+    if (folder !== null && folder !== target.folder) host.inFolder(paneKey, folder);
+  }, [folder, target, host, paneKey]);
   // Settings signs in and runs MCP commands through the chat on screen (the one in front).
   useEffect(() => {
     if (front) setFocusedChat(chat);
@@ -927,9 +941,7 @@ export const ChatScreen = memo(function ChatScreen({
           ...(action.destructive === true ? { destructive: true } : {}),
         }));
   const menuTitle =
-    target.folder === null
-      ? "This chat"
-      : (target.folder.split("/").filter(Boolean).pop() ?? target.folder);
+    folder === null ? "This chat" : (folder.split("/").filter(Boolean).pop() ?? folder);
   const agentIds = useMemo(() => snapshot.agents.map((agent) => agent.id), [snapshot.agents]);
   // This chat's Workbench threads that wait on you (amber, counted) or have news (an accent dot), on the Details button,
   // as the web's Workbench button shows them.
@@ -1012,7 +1024,7 @@ export const ChatScreen = memo(function ChatScreen({
 
   return (
     <SelectTextContext.Provider value={setSelecting}>
-      <LinkPlace folder={target.folder} onOpenFile={host.openFile}>
+      <LinkPlace folder={folder} onOpenFile={host.openFile}>
         <ThreadLinks onOpenThread={openLinkedThread}>
           <KnownThreadsContext.Provider value={knownThreads}>
             <EditContext.Provider value={canEdit ? edit : null}>
@@ -1416,7 +1428,7 @@ export const ChatScreen = memo(function ChatScreen({
                     client={client}
                     chat={chat}
                     threadId={here}
-                    folder={target.folder}
+                    folder={folder}
                     tab={details ?? firstTab}
                     onTab={setDetails}
                     onClose={shutDetails}

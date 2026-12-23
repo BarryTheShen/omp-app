@@ -248,6 +248,7 @@ export class NativeChat {
     windows: Pick<ChatCache, "window" | "keepShown" | "history"> | null = null,
   ) {
     this.#threadId = target.kind === "existing" ? target.threadId : null;
+    this.#folder = target.folder;
     this.#windows = windows;
     openChats(client).add(this);
     // What the phone kept of this chat shows at once instead of a spinner (over a slow link the open takes seconds to
@@ -360,7 +361,35 @@ export class NativeChat {
 
   /** The folder the chat works in; null when the app does not know it. */
   get folder(): FolderPath | null {
-    return this.target.folder;
+    return this.#folder;
+  }
+  #folder: FolderPath | null;
+  readonly #placed = new Set<() => void>();
+  /** Hears that the chat's folder is known now. Returns what stops it. */
+  readonly onFolder = (listener: () => void): (() => void) => {
+    this.#placed.add(listener);
+    return () => this.#placed.delete(listener);
+  };
+
+  /**
+   * A chat opened by its id alone (a search by meaning, a notification, a link): the server says which folder it is of.
+   * It was taken for one of the folder the list shows, whose files `@` and a file's link then offered.
+   */
+  #askFolder(): void {
+    const sessionFile = this.#sessionFile;
+    if (this.#folder !== null || sessionFile === null) return;
+    this.client
+      .port(SessionFileStore)
+      .readSessionRow({ sessionFile: sessionFile as SessionFilePath })
+      .then(({ cwd }) => {
+        if (this.#disposed) return;
+        this.#folder = cwd;
+        this.#followContinue();
+        this.#followUsagePause();
+        for (const listener of [...this.#placed]) listener();
+      })
+      // Not known then, as before the chat opened: its next opening asks again.
+      .catch(() => undefined);
   }
 
   /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
@@ -485,6 +514,7 @@ export class NativeChat {
     });
     this.#followContinue();
     this.#followUsagePause();
+    this.#askFolder();
     this.#followShares();
     this.#followAgents(opened.threadId).catch(() => undefined);
     this.#readRequests(opened.threadId).catch(() => undefined);
@@ -556,7 +586,9 @@ export class NativeChat {
     return new MessageSender({
       client: this.client,
       store: this.store,
-      folder: this.target.folder,
+      get folder() {
+        return chat.#folder;
+      },
       get home() {
         return chat.#home;
       },
@@ -1250,7 +1282,7 @@ export class NativeChat {
 
   /** Files and folders of the chat's folder that match an `@` mention (none when its folder is not known). */
   async searchFiles(query: string): Promise<readonly FileSearchCandidate[]> {
-    const folder = this.target.folder;
+    const folder = this.#folder;
     if (folder === null) return [];
     const found = await this.client.port(FileSearchPort).search({ folder, query, limit: 30 });
     return found.results;
@@ -1286,7 +1318,7 @@ export class NativeChat {
    * A change heard before the read answers is newer than it. A chat whose folder is not known has no such line.
    */
   #followContinue(): void {
-    const folder = this.target.folder;
+    const folder = this.#folder;
     this.#stopContinue();
     if (folder === null) return;
     let heard = false;
@@ -1348,7 +1380,7 @@ export class NativeChat {
    * budget holds has no mark, so its hold is read from the held chats' queue. A chat whose folder is not known has none.
    */
   #followUsagePause(): void {
-    const folder = this.target.folder;
+    const folder = this.#folder;
     this.#stopUsagePause();
     if (folder === null) return;
     let heard = false;

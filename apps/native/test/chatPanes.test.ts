@@ -153,6 +153,20 @@ describe("the next start", () => {
     expect(back.panes.recent).toEqual(["c"]);
   });
 
+  test("a chat opened without its folder is kept with the one the server named; its screen stays the same", () => {
+    const byId: OpenedChat = {
+      key: "far",
+      target: { kind: "existing", threadId: "far" as never, folder: null },
+      threadId: "far" as never,
+    };
+    const state = after(
+      { type: "open", chat: byId },
+      { type: "folder", key: "far", folder: "/far" as never },
+    );
+    expect(state.panes[0]?.target).toBe(byId.target);
+    expect(keptOf(state)?.chats.map((each) => String(each.folder))).toEqual(["/far"]);
+  });
+
   test("while the chat in front has no id yet, what was kept before stays", () => {
     expect(keptOf(after(open("a"), { type: "beside", chat: fresh("new-1") }))).toBeNull();
     expect(keptOf(NO_CHATS)).toBeNull();

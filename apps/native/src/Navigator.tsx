@@ -69,6 +69,7 @@ import { chatOfLink, threadOfLink } from "./chatLink";
 import {
   type ChatPane,
   chatPanes,
+  folderOf,
   freeHome,
   frontPane,
   keptOf,
@@ -356,7 +357,7 @@ export function Navigator({
 
   /**
    * A chat by its id (a thread's chat, a link to one, the dashboard's): its row when the list has it, else in `folder`
-   * when known, else the list's.
+   * when known, else in the one it runs in; else the chat itself asks for it as it opens (`NativeChat.folder`).
    */
   function chatOf(threadId: ThreadId, folder: FolderPath | null = null): OpenedChat {
     const row = [...list.rows, ...list.elsewhere].find((each) => each.id === threadId);
@@ -364,7 +365,11 @@ export function Navigator({
       ? existing(row, list.folder)
       : {
           key: threadId,
-          target: { kind: "existing", threadId, folder: folder ?? list.folder },
+          target: {
+            kind: "existing",
+            threadId,
+            folder: folder ?? running.find((each) => each.threadId === threadId)?.folder ?? null,
+          },
           threadId,
         };
   }
@@ -432,6 +437,7 @@ export function Navigator({
       }
     },
     named: (key, threadId) => act({ type: "named", key, threadId }),
+    inFolder: (key, folder) => act({ type: "folder", key, folder }),
     lost: (key) => {
       const target = chats.panes.find((each) => each.key === key)?.target;
       if (target?.kind !== "new") return;
@@ -452,7 +458,7 @@ export function Navigator({
         id: thread.id,
         title: thread.title,
         chatId: pane?.threadId ?? null,
-        folder: pane?.target.folder ?? null,
+        folder: pane == null ? null : folderOf(pane),
       });
     },
     openChat: (threadId) => showChat(threadId),
@@ -505,7 +511,12 @@ export function Navigator({
     nav.dispatch(DrawerActions.closeDrawer());
     (nav.navigate as (route: string, params: object) => void)("Main", {
       screen: "Thread",
-      params: { id: thread.thread, title: "", chatId: thread.chat, folder: list.folder },
+      params: {
+        id: thread.thread,
+        title: "",
+        chatId: thread.chat,
+        folder: thread.chat === null ? null : chatOf(thread.chat).target.folder,
+      },
     });
   };
   useEffect(() => {
@@ -577,10 +588,11 @@ export function Navigator({
   useEffect(() => {
     for (const row of rows) seen.add(row.id);
     if (!loaded || rows.length >= 50) return;
-    for (const { key, threadId, target } of chats.panes) {
+    for (const pane of chats.panes) {
+      const { key, threadId } = pane;
       if (threadId === null || !seen.has(threadId)) continue;
       if (rows.some((row) => row.id === threadId)) continue;
-      const listed = rows.some((row) => row.file?.folder === target.folder);
+      const listed = rows.some((row) => row.file?.folder === folderOf(pane));
       if ((wide || chats.panes.length > 1) && !listed) continue;
       const row = newest(rows);
       let next: OpenedChat | null = null;
@@ -778,8 +790,8 @@ export function Navigator({
                         toChats();
                         chatsRoute.current?.navigate("Dashboard", { fromDrawer: true });
                       }}
-                      onOpenChatId={(threadId) => {
-                        openChat(threadId);
+                      onOpenChatId={(threadId, folder) => {
+                        openChat(threadId, folder);
                         toChats();
                       }}
                       onSettings={() => {
@@ -817,8 +829,8 @@ export function Navigator({
                           });
                           navigation.closeDrawer();
                         }}
-                        onOpenChatId={(threadId) => {
-                          openChat(threadId);
+                        onOpenChatId={(threadId, folder) => {
+                          openChat(threadId, folder);
                           navigation.navigate("Main", { screen: "Chat" });
                           navigation.closeDrawer();
                         }}
