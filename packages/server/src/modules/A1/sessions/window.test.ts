@@ -382,7 +382,8 @@ describe("session entry windows", () => {
       const newest = await readEntryWindow(file, { byteBudget: 3500 });
       expect(ids(newest.entries)).toEqual(["u8", "u9", "u10"]);
       // Every line after the first entry's moves.
-      await writeFile(file, chain(["longer than before", ...texts.slice(1)]), "utf8");
+      await writeFile(file, chain(["longer than before", ...texts.slice(1), "new"]), "utf8");
+      expect(textOf(await readEntryOutput(file, EntryId.parse("u9")))).toBe(texts[8] ?? "");
       const older = await readEntryWindow(file, {
         byteBudget: 3500,
         before: newest.oldestId ?? undefined,

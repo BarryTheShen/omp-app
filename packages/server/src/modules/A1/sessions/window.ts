@@ -809,45 +809,53 @@ async function readImageBlob(blobsDir: string, hex: string): Promise<Buffer | un
   }
 }
 
-/** The oldest entry of a window: where its line starts, and the line's first bytes, to know it again. */
-interface Edge {
-  readonly offset: number;
-  readonly head: Buffer;
-  readonly parentId: EntryId | null;
-}
-
 /**
- * Of each file, the oldest entries of the windows read last. The window before one of them is read back from its line, as
- * the newest window is from the file's end. Found through the index, the first scroll up in a chat of 1.9 GB waited 8 s
- * after each start of the server, until all of its file had been read.
+ * Of the files read last, where the entries of their last windows are. The window before one of them is read back from
+ * its line, as the newest window is from the file's end, and one of them whole at its place. Found through the index, the
+ * first scroll up in a chat of 1.9 GB waited 3 to 8 s, until all of its file had been read: after each start of the
+ * server, and again once four other chats had been opened (Dec 23).
  */
-const edges = new Map<string, Map<EntryId, Edge>>();
-const EDGE_FILES = 32;
-const EDGES_OF_A_FILE = 64;
+const served = new Map<string, Map<EntryId, EntryRecord>>();
+const SERVED_FILES = 16;
+const SERVED_OF_A_FILE = 4_000;
 
-function keepEdge(file: string, id: EntryId, edge: Edge): void {
-  const of = edges.get(file) ?? new Map<EntryId, Edge>();
-  of.delete(id);
-  of.set(id, edge);
-  edges.delete(file);
-  edges.set(file, of);
-  for (const oldest of of.keys()) if (of.size > EDGES_OF_A_FILE) of.delete(oldest);
-  for (const oldest of edges.keys()) if (edges.size > EDGE_FILES) edges.delete(oldest);
+function keepServed(file: string, entries: ReadonlyMap<EntryId, EntryRecord>): void {
+  const all = served.get(file) ?? new Map<EntryId, EntryRecord>();
+  for (const [id, record] of entries) {
+    all.delete(id);
+    all.set(id, record);
+  }
+  for (const oldest of all.keys()) {
+    if (all.size <= SERVED_OF_A_FILE) break;
+    all.delete(oldest);
+  }
+  served.delete(file);
+  served.set(file, all);
+  for (const oldest of served.keys()) {
+    if (served.size <= SERVED_FILES) break;
+    served.delete(oldest);
+  }
 }
 
-/** Where `id` starts, when a window ended at it and its line is still there: omp rewrites a file in place at times. */
-async function edgeAt(handle: FileHandle, file: string, id: EntryId): Promise<Edge | undefined> {
-  const edge = edges.get(file)?.get(id);
-  if (edge === undefined) return undefined;
-  const there = await readBytes(handle, edge.offset, edge.head.length);
-  if (there.equals(edge.head)) return edge;
-  edges.get(file)?.delete(id);
-  return undefined;
+/** An entry of a window read lately with where it is, when it still is there: omp rewrites a file in place at times. */
+async function readServed(
+  file: string,
+  id: EntryId,
+): Promise<{ record: EntryRecord; entry: Record<string, unknown> } | undefined> {
+  const record = served.get(file)?.get(id);
+  if (record === undefined) return undefined;
+  try {
+    return { record, entry: await readEntry(file, id, record) };
+  } catch (failure) {
+    if (!(failure instanceof StaleIndex)) throw failure;
+    served.delete(file);
+    return undefined;
+  }
 }
 
 /**
- * Reads the newest entries of one branch that fit the byte budget, oldest first; those before `request.before`, when a
- * window ended at that entry. Undefined when it is not known where that one is.
+ * Reads the newest entries of one branch that fit the byte budget, oldest first; or those before `request.before`,
+ * undefined when it is not known where that one is (`served`).
  */
 async function readEntryWindowFromEnd(
   file: string,
@@ -857,7 +865,7 @@ async function readEntryWindowFromEnd(
   const chosen: Record<string, unknown>[] = [];
   let used = 0;
   let oldestId: EntryId | null = null;
-  let oldest: Edge | undefined;
+  const places = new Map<EntryId, EntryRecord>();
   let fileLastId: EntryId | null = null;
   let leafId: EntryId | null = request.leafId ?? null;
   let leafFound = false;
@@ -870,15 +878,15 @@ async function readEntryWindowFromEnd(
     const { size } = await handle.stat();
     let end = size;
     if (request.before !== undefined) {
-      const edge = await edgeAt(handle, file, request.before);
-      if (edge === undefined) return undefined;
+      const before = await readServed(file, request.before);
+      if (before === undefined) return undefined;
       const last = await readFileEnd(handle, size);
       fileLastId = last.fileLastId;
       leafId ??= last.leafId;
       if (leafId === null) return undefined;
       leafFound = true;
-      nextParent = edge.parentId;
-      end = nextParent === null ? 0 : edge.offset;
+      nextParent = before.record.parentId;
+      end = nextParent === null ? 0 : before.record.offset;
     }
     for await (const line of readLinesBackwards(handle, end)) {
       const parsed = parseEntryLine(line.line, line.offset, line.length);
@@ -920,16 +928,12 @@ async function readEntryWindowFromEnd(
       chosen.push(entry);
       used += size;
       oldestId = parsed.id;
-      oldest = {
-        offset: line.offset,
-        head: Buffer.from(line.line.subarray(0, ENTRY_HEAD_BYTES)),
-        parentId: nextParent,
-      };
+      places.set(parsed.id, parsed.record);
       if (nextParent === null) break;
     }
     // The branch broke off before its start: the file was rewritten since that window.
     if (request.before !== undefined && !hasOlder && nextParent !== null) return undefined;
-    if (hasOlder && oldestId !== null && oldest !== undefined) keepEdge(file, oldestId, oldest);
+    keepServed(file, places);
 
     if (leafId === null) {
       return {
@@ -988,6 +992,7 @@ async function readEntryWindowFromIndex(
     const chosen: Record<string, unknown>[] = [];
     let used = 0;
     let oldestId: EntryId | null = null;
+    const places = new Map<EntryId, EntryRecord>();
     /** Entries of the branch from `from` through the oldest one kept, those left out among them. */
     let walked = 0;
     for (let next = from; next < path.length; next += 1) {
@@ -1005,8 +1010,10 @@ async function readEntryWindowFromIndex(
       chosen.push(entry);
       used += size;
       oldestId = id;
+      places.set(id, record);
       walked = next - from + 1;
     }
+    keepServed(file, places);
     const olderEntries = path.length - (from + walked);
     return {
       leafId,
@@ -1103,6 +1110,8 @@ export async function readEntryOutput(
   entryId: EntryId,
   blobsDir?: string,
 ): Promise<Record<string, unknown>> {
+  const shown = await readServed(file, entryId);
+  if (shown !== undefined) return withImageBlobs(shown.entry, blobsDir);
   return withIndex(file, async (index) => {
     const record = index.records.get(entryId);
     if (record === undefined) throw notFound("That entry is not in this session file");
