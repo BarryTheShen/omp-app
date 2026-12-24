@@ -2508,8 +2508,8 @@ Rectangle {
                     implicitHeight: 20
                     implicitWidth: stopChip.implicitWidth + 16
                     radius: height / 2
-                    color: Qt.alpha(Theme.warn, 0.10)
-                    border.color: Qt.tint(Theme.l2, Qt.alpha(Theme.warn, 0.5))
+                    color: Qt.alpha(Theme.warnBase, 0.10)
+                    border.color: Qt.tint(Theme.l2, Qt.alpha(Theme.warnBase, 0.5))
                     Label {
                         id: stopChip
                         anchors.centerIn: parent

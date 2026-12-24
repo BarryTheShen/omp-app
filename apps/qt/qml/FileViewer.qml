@@ -515,7 +515,7 @@ Rectangle {
             visible: viewer.banner === "changed"
             implicitHeight: changedRow.implicitHeight + 8
             radius: Theme.radius(6)
-            color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.1)
+            color: Qt.rgba(Theme.warnBase.r, Theme.warnBase.g, Theme.warnBase.b, 0.1)
             Accessible.role: Accessible.AlertMessage
             RowLayout {
                 id: changedRow
@@ -538,7 +538,7 @@ Rectangle {
             visible: viewer.banner === "deleted"
             implicitHeight: deletedWords.implicitHeight + 12
             radius: Theme.radius(6)
-            color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.1)
+            color: Qt.rgba(Theme.warnBase.r, Theme.warnBase.g, Theme.warnBase.b, 0.1)
             Accessible.role: Accessible.AlertMessage
             Label {
                 id: deletedWords

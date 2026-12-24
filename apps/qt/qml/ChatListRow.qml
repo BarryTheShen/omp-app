@@ -174,7 +174,7 @@ Rectangle {
                 width: 6
                 height: 6
                 radius: 3
-                color: row.item.mark === "waiting" ? Theme.warn : Theme.live
+                color: row.item.mark === "waiting" ? Theme.warnBase : Theme.live
             }
         }
 

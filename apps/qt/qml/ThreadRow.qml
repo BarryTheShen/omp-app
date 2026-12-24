@@ -33,7 +33,7 @@ Rectangle {
     // a bar at its edge (`DashboardWorkbench.tsx`).
     property bool reading: false
 
-    readonly property color warned: Theme.faded(Theme.warn, 0.05)
+    readonly property color warned: Theme.faded(Theme.warnBase, 0.05)
     implicitHeight: column.implicitHeight + 16
     radius: Theme.radius(6)
     color: hover.hovered && !renaming ? Theme.l1 : reading ? (waiting ? Qt.tint(Theme.l2, warned) : Theme.l2) : waiting ? warned : "transparent"
@@ -46,7 +46,7 @@ Rectangle {
 
     // What waits on you, as a bar on the row's left edge; the thread being read has one in the accent (the web's
     // waiting bar is drawn over it).
-    Rectangle { visible: row.waiting || row.reading; width: 2; height: parent.height; color: row.waiting ? Theme.warn : Theme.accent }
+    Rectangle { visible: row.waiting || row.reading; width: 2; height: parent.height; color: row.waiting ? Theme.warnBase : Theme.accent }
     Rectangle { visible: row.under; x: -8; width: 1; height: parent.height; color: Theme.l2 }
 
     HoverHandler { id: hover }
@@ -128,7 +128,7 @@ Rectangle {
                 font.weight: Font.Medium
                 leftPadding: 6
                 rightPadding: 6
-                background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.15) }
+                background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warnBase.r, Theme.warnBase.g, Theme.warnBase.b, 0.15) }
             }
             Label {
                 visible: row.thread.progress !== null

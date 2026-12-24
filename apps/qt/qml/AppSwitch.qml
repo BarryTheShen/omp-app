@@ -25,7 +25,7 @@ Switch {
         x: 0
         y: (control.height - height) / 2
         radius: height / 2
-        color: control.checked ? Theme.accentFill : Theme.alpha(Theme.l3, 0.8)
+        color: control.checked ? Theme.accentFill : Theme.dark ? Theme.alpha(Theme.l3, 0.8) : Theme.l3
         border.color: control.visualFocus ? Theme.accent : "transparent"
         Rectangle {
             width: 16
@@ -33,7 +33,7 @@ Switch {
             radius: 8
             y: (parent.height - height) / 2
             x: control.checked ? parent.width - width - 1.2 : 1.2
-            color: control.checked ? "#ffffff" : Theme.t1
+            color: !Theme.dark ? Theme.panel : control.checked ? "#ffffff" : Theme.t1
             Behavior on x { NumberAnimation { duration: 150 } }
         }
     }

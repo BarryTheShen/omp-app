@@ -549,8 +549,8 @@ Item {
                                 Repeater {
                                     model: [
                                         { state: "working", label: "working", color: Theme.live },
-                                        { state: "waiting", label: "wait for you", color: Theme.warn },
-                                        { state: "paused", label: "paused", color: Theme.warn },
+                                        { state: "waiting", label: "wait for you", color: Theme.warnBase },
+                                        { state: "paused", label: "paused", color: Theme.warnBase },
                                         { state: "idle", label: "idle", color: Theme.t4 }
                                     ]
                                     delegate: RowLayout {
@@ -783,7 +783,7 @@ Item {
                                             Layout.preferredWidth: 8
                                             Layout.preferredHeight: 8
                                             radius: 4
-                                            color: modelData.state === "working" ? Theme.live : modelData.state === "idle" ? Theme.t4 : Theme.warn
+                                            color: modelData.state === "working" ? Theme.live : modelData.state === "idle" ? Theme.t4 : Theme.warnBase
                                         }
                                         Label { Layout.fillWidth: true; text: modelData.title || "New chat"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium; elide: Text.ElideRight }
                                     }

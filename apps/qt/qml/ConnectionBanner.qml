@@ -75,7 +75,7 @@ Item {
             Layout.preferredWidth: 6
             Layout.preferredHeight: 6
             radius: 3
-            color: banner.info !== null && banner.info.kind === "reconnecting" ? Theme.warn : Theme.bad
+            color: banner.info !== null && banner.info.kind === "reconnecting" ? Theme.warnBase : Theme.badBase
         }
         Label {
             Layout.fillWidth: true

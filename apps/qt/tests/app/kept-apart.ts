@@ -152,27 +152,27 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
   },
   {
     on: /./,
-    what: /(?:missing  box 57\d×42 .* no fill line #1affffff|extra    box .* no fill line #ff2e2e30)$/,
+    what: /(?:missing  box 57\d×42 .* no fill line #1affffff|missing  box 57\d×42 #ffffffff line #17162121|extra    box .* (?:no fill line #ff2e2e30|#ffffffff line #ffeaebeb))$/,
     why: "Code in a message that goes over two lines: the web tells one frame around both, the app one for each line.",
   },
   {
     on: /./,
-    what: /extra    box [45]×[45] at .* #ffededed$/,
+    what: /extra    box [45]×[45] at .* #ff(?:ededed|1b1c20)$/,
     why: "A list's dots: the web's are the browser's own marks, which it does not tell.",
   },
   {
     on: /./,
-    what: /extra    box 2×\d+ at .* #ff(?:f5a524|5a8cff)$/,
+    what: /extra    box 2×\d+ at .* #ff(?:f5a524|5a8cff|7f5300|d98a0b|3d6fff)$/,
     why: "The bar at a row's edge: the web draws it as a shadow, which is not told.",
   },
   {
     on: /^Dialog-(?:models|search-engines)$/,
-    what: /extra    box .* no fill line #26ffffff$/,
+    what: /extra    box .* no fill line #(?:26ffffff|241b1c20)$/,
     why: "The web draws the line of these selects as a shadow, which is not told.",
   },
   {
     on: /./,
-    what: /line #1aededed for none|line #(?:3dffffff|805a8cff|ff5a8cff) for|box .* no fill line #805a8cff$/,
+    what: /line #1aededed for none|line #(?:3dffffff|805a8cff|ff5a8cff|ff3d6fff|803d6fff) for|line #ffeaebeb for #17162121|box .* no fill line #805a8cff$/,
     why: "Rings (a popup's edge, the field with the keys) are shadows on the web, which are not told.",
   },
   {

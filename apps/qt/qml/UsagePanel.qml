@@ -170,7 +170,7 @@ ScrollView {
             width: parent.width * Math.min(100, Math.max(0, parent.percent)) / 100
             height: parent.height
             radius: 3
-            color: parent.tone === "danger" ? Theme.bad : parent.tone === "warning" ? Theme.warn : Theme.accentInk
+            color: parent.tone === "danger" ? Theme.badBase : parent.tone === "warning" ? Theme.warnBase : Theme.accentInk
         }
     }
     // A percent field and its switch: the usage pause's and the budget's.

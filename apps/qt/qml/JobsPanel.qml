@@ -166,7 +166,7 @@ Item {
                                 implicitWidth: 6
                                 implicitHeight: 6
                                 radius: 3
-                                color: row.said.dot === "ok" ? Theme.ok : row.said.dot === "bad" ? Theme.bad
+                                color: row.said.dot === "ok" ? Theme.okBase : row.said.dot === "bad" ? Theme.badBase
                                      : row.said.dot === "faint" ? Theme.t3 : Theme.accentInk
                             }
                             Label {
@@ -230,7 +230,7 @@ Item {
                         implicitWidth: 6
                         implicitHeight: 6
                         radius: 3
-                        color: jobView.said === null ? Theme.t3 : jobView.said.dot === "ok" ? Theme.ok : jobView.said.dot === "bad" ? Theme.bad
+                        color: jobView.said === null ? Theme.t3 : jobView.said.dot === "ok" ? Theme.okBase : jobView.said.dot === "bad" ? Theme.badBase
                              : jobView.said.dot === "faint" ? Theme.t3 : Theme.accentInk
                     }
                     Label { text: jobView.said !== null ? jobView.said.said : ""; color: Theme.t1; font.pixelSize: Theme.px(13) }

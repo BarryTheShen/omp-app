@@ -44,6 +44,9 @@ QtObject {
     readonly property color bad: c["bad-ink"]
     /** The bad colour itself, for tints (a destructive button's 10 % fill); `bad` is its readable shade for text. */
     readonly property color badBase: c["bad"]
+    /** The same of the good and the warning colour: dots, bars and tints. */
+    readonly property color okBase: c["ok"]
+    readonly property color warnBase: c["warn"]
     readonly property color live: c["live"]
 
     readonly property color synString: c["syn-string"]

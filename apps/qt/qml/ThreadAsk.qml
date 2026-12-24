@@ -51,7 +51,7 @@ Rectangle {
     implicitHeight: body.implicitHeight + 22
     radius: Theme.radius(8)
     color: folded ? Theme.l1 : Theme.card
-    border.color: folded ? Theme.over(Theme.l1, Theme.l2) : Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.4)
+    border.color: folded ? Theme.over(Theme.l1, Theme.l2) : Qt.rgba(Theme.warnBase.r, Theme.warnBase.g, Theme.warnBase.b, 0.4)
     Accessible.name: folded ? "Answered questions" : "Questions: " + open.map((question) => question.header ?? question.question).join(", ")
 
     ColumnLayout {

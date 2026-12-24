@@ -21,8 +21,8 @@ ColumnLayout {
     readonly property string connectionWords: session.state === "connected" ? "Connected"
         : session.state === "connecting" || session.state === "starting" ? "Connecting…"
         : session.state === "reconnecting" ? "Reconnecting…" : "Disconnected"
-    readonly property color dotColour: session.state === "connected" ? Theme.ok
-        : session.state === "disconnected" || session.state === "unpaired" ? Theme.bad : Theme.warn
+    readonly property color dotColour: session.state === "connected" ? Theme.okBase
+        : session.state === "disconnected" || session.state === "unpaired" ? Theme.badBase : Theme.warnBase
     function hostOf(origin) { return origin.replace(/^[a-z]+:\/\//, "") }
     function isLocal(origin) { return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|$|\/)/.test(origin) }
     function labelOf(origin) {
@@ -191,7 +191,7 @@ ColumnLayout {
                 implicitWidth: 8
                 implicitHeight: 8
                 radius: 4
-                color: choice.reach === undefined ? Theme.l2 : choice.reach ? Theme.ok : Theme.bad
+                color: choice.reach === undefined ? Theme.l2 : choice.reach ? Theme.okBase : Theme.badBase
                 ToolTip.visible: dotHover.hovered
                 ToolTip.delay: Theme.tipDelay
                 ToolTip.text: choice.reach === undefined ? "Checking" : choice.reach ? "Reachable" : "Not reachable"

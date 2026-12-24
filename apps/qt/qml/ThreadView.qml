@@ -342,7 +342,7 @@ FocusScope {
                         implicitWidth: badgeRow.implicitWidth + 16
                         implicitHeight: badgeRow.implicitHeight + 4
                         radius: height / 2
-                        color: open ? Qt.rgba(Theme.ok.r, Theme.ok.g, Theme.ok.b, 0.15) : Theme.l2
+                        color: open ? Qt.rgba(Theme.okBase.r, Theme.okBase.g, Theme.okBase.b, 0.15) : Theme.l2
                         Row {
                             id: badgeRow
                             anchors.centerIn: parent
@@ -369,7 +369,7 @@ FocusScope {
                         rightPadding: 8
                         topPadding: 2
                         bottomPadding: 2
-                        background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.15) }
+                        background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warnBase.r, Theme.warnBase.g, Theme.warnBase.b, 0.15) }
                     }
                 }
                 // The kind is the person's to give too: the thread's chat is told to keep it.

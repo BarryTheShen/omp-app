@@ -226,7 +226,7 @@ function frames(boxes: readonly Web[]): Web[] {
     if (one.sides === "RightBottom" || (one.w === 6 && one.h === 6 && one.radius === 0)) return [];
     // Qt tells black for a frame that is not drawn.
     const line = one.line === "#ff000000" ? "" : (one.line ?? "");
-    const fill = one.fill !== undefined && one.fill !== "" && unlike(one.fill, "") > 8 ? one.fill : "";
+    const fill = one.fill !== undefined && one.fill !== "" && !(SURFACES.has(one.fill) && one.w * one.h > 600) && (unlike(one.fill, "") > 8 || Math.min(one.w, one.h) <= 1.5) ? one.fill : "";
     const some = (one.sides ?? "") !== "" && one.sides !== "TopRightBottomLeft";
     const parts: Web[] = [];
     if (some && line !== "") {
@@ -242,6 +242,8 @@ function frames(boxes: readonly Web[]): Web[] {
     return parts;
   });
 }
+/** The light theme's page and panel: one on another shows nothing. */
+const SURFACES = new Set(["#fffbfbfa", "#ffefefec"]);
 /** A box may stand a little further off than words: what is told of the words holds its place. */
 const BOX_OFF = 5;
 /** Frames, fills and lines: those only one of the two has, and those drawn otherwise. */
