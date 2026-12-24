@@ -8,7 +8,7 @@ use std::collections::HashSet;
 pub struct Details {
     todos: Vec<Value>,
     goal: Option<Value>,
-    /// The subagents in the order first heard of; `view` lists them by their index (a stable sort, as the web's).
+    /// The subagents in the order they started; `view` lists them as `in_order` has them.
     agents: Vec<Value>,
     now: Box<dyn Fn() -> i64 + Send>,
 }
@@ -34,8 +34,11 @@ impl Details {
     /// `setAgents`.
     pub fn set_agents(&mut self, live: &[Value], ended: &[Value]) {
         let ids: HashSet<&str> = live.iter().filter_map(|agent| agent["id"].as_str()).collect();
+        let ended = ended.iter().filter(|agent| !agent["id"].as_str().is_some_and(|id| ids.contains(id)));
+        let mut read: Vec<&Value> = ended.chain(live).collect();
+        read.sort_by_key(|agent| started(agent));
         self.agents.clear();
-        for agent in ended.iter().filter(|agent| !agent["id"].as_str().is_some_and(|id| ids.contains(id))).chain(live) {
+        for agent in read {
             self.put(agent.clone());
         }
     }
@@ -116,9 +119,7 @@ impl Details {
 
     /// What the panels draw: `{ todos, goal, agents }`, the agents by their index.
     pub fn view(&self) -> Value {
-        let mut agents = self.agents.clone();
-        agents.sort_by_key(|agent| agent["index"].as_f64().map_or(i64::MAX, |index| index as i64));
-        json!({ "todos": self.todos, "goal": self.goal, "agents": agents })
+        json!({ "todos": self.todos, "goal": self.goal, "agents": in_order(&self.agents) })
     }
 
     fn known(&self, id: Option<&str>) -> Map<String, Value> {
@@ -136,6 +137,29 @@ impl Details {
             None => self.agents.push(agent),
         }
     }
+}
+
+fn runs(agent: &Value) -> bool {
+    agent["status"] == "running" || agent["status"] == "pending"
+}
+
+fn last_heard(agent: &Value) -> i64 {
+    agent["lastUpdate"].as_f64().unwrap_or_default() as i64
+}
+
+/// When it started, as near as omp's last report on it says.
+fn started(agent: &Value) -> i64 {
+    last_heard(agent) - agent["progress"]["durationMs"].as_f64().unwrap_or_default() as i64
+}
+
+/// The agents as the list shows them, as the web's `agentsInOrder`: those that run on top, the ended ones under them, in
+/// both the latest first. `known` holds them in the order they started: by its last report, which one that runs gives all
+/// the time, the list would never stand still.
+fn in_order(known: &[Value]) -> Vec<&Value> {
+    let (mut agents, mut ended): (Vec<&Value>, Vec<&Value>) = known.iter().rev().partition(|agent| runs(agent));
+    ended.sort_by_key(|agent| std::cmp::Reverse(last_heard(agent)));
+    agents.append(&mut ended);
+    agents
 }
 
 /// A key the web sets whether or not its value is there: an absent value leaves no key (as `JSON.stringify` drops one

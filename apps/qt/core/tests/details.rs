@@ -42,18 +42,24 @@ fn every_mark_shows_the_web_apps_details() {
 }
 
 #[test]
-fn a_live_agent_replaces_its_ended_copy_and_ended_ones_come_first() {
+fn a_live_agent_replaces_its_ended_copy_and_those_that_run_stand_on_top_the_latest_first() {
     let mut details = Details::new(|| 0);
     let ended = vec![
         json!({ "id": "a", "index": 0, "agent": "task", "agentSource": "bundled", "status": "completed", "lastUpdate": 1 }),
-        json!({ "id": "x", "index": 0, "agent": "task", "agentSource": "bundled", "status": "failed", "lastUpdate": 2 }),
+        json!({ "id": "x", "index": 0, "agent": "task", "agentSource": "bundled", "status": "failed", "lastUpdate": 200 }),
+        json!({ "id": "y", "index": 0, "agent": "task", "agentSource": "bundled", "status": "completed", "lastUpdate": 400 }),
     ];
-    let live = vec![json!({ "id": "a", "index": 1, "agent": "task", "agentSource": "bundled", "status": "running", "lastUpdate": 3 })];
+    // omp gives its own by name: `a` started last, `b` long before it.
+    let live = vec![
+        json!({ "id": "a", "index": 0, "agent": "task", "agentSource": "bundled", "status": "running", "lastUpdate": 900, "progress": { "durationMs": 50 } }),
+        json!({ "id": "b", "index": 0, "agent": "task", "agentSource": "bundled", "status": "running", "lastUpdate": 910, "progress": { "durationMs": 800 } }),
+    ];
     details.set_agents(&live, &ended);
-    let agents = details.view()["agents"].clone();
-    assert_eq!(agents.as_array().unwrap().len(), 2);
-    assert_eq!(agents[0]["id"], "x");
-    assert_eq!(agents[1]["status"], "running");
+    let ids = |details: &Details| -> Vec<String> {
+        details.view()["agents"].as_array().unwrap().iter().map(|agent| agent["id"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(ids(&details), ["a", "b", "y", "x"]);
+    assert_eq!(details.view()["agents"][0]["status"], "running");
 }
 
 #[test]
