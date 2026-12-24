@@ -25,7 +25,7 @@ Flow {
     width: {
         let all = add.visible ? add.implicitWidth : -spacing
         for (let i = 0; i < chips.count; i++) all += (chips.itemAt(i)?.implicitWidth ?? 0) + spacing
-        return Math.max(0, Math.min(Math.ceil(all), room))
+        return Math.max(0, Math.min(Math.ceil(all) + 4, room))
     }
     Accessible.role: Accessible.List
     Accessible.name: "Shared with"

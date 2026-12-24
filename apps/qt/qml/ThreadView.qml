@@ -457,7 +457,8 @@ FocusScope {
                     width: {
                         let all = addTag.implicitWidth
                         for (let i = 0; i < tagPills.count; i++) all += (tagPills.itemAt(i)?.implicitWidth ?? 0) + spacing
-                        return Math.min(Math.ceil(all), facts.width)
+                        // 4 px more before what follows, as a `Fact`.
+                        return Math.min(Math.ceil(all) + 4, facts.width)
                     }
                     Repeater {
                         id: tagPills
