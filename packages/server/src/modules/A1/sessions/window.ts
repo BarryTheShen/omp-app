@@ -18,7 +18,8 @@ const SCAN_CHUNK_BYTES = 1024 * 1024;
 const HEAD_FINGERPRINT_BYTES = 256;
 /** Bytes kept from just before an index's end: a rewrite that moved anything before them changes them. */
 const TAIL_FINGERPRINT_BYTES = 256;
-const CACHED_FILES = 4;
+/** The entries of the indexes kept, all files together: a chat of months holds 300,000. */
+const CACHED_ENTRIES = 1_000_000;
 const NEWLINE = 10;
 const CLOSE_BRACE = 0x7d;
 /**
@@ -66,7 +67,11 @@ export interface FileIndex {
   readonly scannedTo: number;
   /** The bytes just before `scannedTo` when it was indexed. */
   readonly tail: Buffer;
-  readonly records: ReadonlyMap<EntryId, EntryRecord>;
+  /**
+   * Grows with the file: the next index of a file that was only appended to has the same map. A copy of a long chat's for
+   * each opening held the server for a tenth of a second.
+   */
+  readonly records: Map<EntryId, EntryRecord>;
   readonly fileLastId: EntryId | null;
   /** Where the chat goes on, by its last entry (`leafAfter`). */
   readonly leafId: EntryId | null;
@@ -106,7 +111,31 @@ export interface WindowResult {
   readonly since?: "found" | "missing";
 }
 
+/** The index of each file, the least recently read first. */
 const cache = new Map<string, FileIndex>();
+
+function keepIndex(file: string, index: FileIndex): FileIndex {
+  cache.delete(file);
+  cache.set(file, index);
+  let entries = 0;
+  for (const { records } of cache.values()) entries += records.size;
+  for (const [oldest, { records }] of cache) {
+    if (entries <= CACHED_ENTRIES || oldest === file) break;
+    cache.delete(oldest);
+    entries -= records.size;
+  }
+  return index;
+}
+
+/**
+ * The last branch a window was read along, by the entries it is in: a reader paging up reads along one branch, and walking
+ * a long chat's again for each window, and each time it had grown, took a tenth of a second.
+ */
+interface WalkedBranch {
+  readonly leafId: EntryId;
+  readonly path: EntryId[];
+}
+const branches = new WeakMap<ReadonlyMap<EntryId, EntryRecord>, WalkedBranch>();
 
 function notFound(message: string): AppFailure {
   return new AppFailure({ code: "not_found", message, retryable: false });
@@ -290,8 +319,12 @@ async function scanRange(
       const shaped = indexShape(lineHead, lineTail);
       const indexed = shaped === WHOLE_LINE ? await indexWhole(handle, lineStart, length) : shaped;
       if (indexed !== undefined) {
-        records.set(indexed.id, { parentId: indexed.parentId, offset: lineStart, length });
-        lastId = indexed.id;
+        const { id, parentId } = indexed;
+        const before = records.get(id);
+        // The same entry again, elsewhere in the chat: the branch walked may go another way now.
+        if (before !== undefined && before.parentId !== parentId) branches.delete(records);
+        records.set(id, { parentId, offset: lineStart, length });
+        lastId = id;
       }
       lineStart = position + newline + 1;
       head = NO_BYTES;
@@ -367,7 +400,7 @@ async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
     const { size, mtimeMs } = await handle.stat();
     const previous = fresh ? undefined : cache.get(file);
     if (previous !== undefined && previous.size === size && previous.mtimeMs === mtimeMs) {
-      return previous;
+      return keepIndex(file, previous);
     }
     const head = await readBytes(handle, 0, HEAD_FINGERPRINT_BYTES);
     const extend =
@@ -377,10 +410,10 @@ async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
       (
         await readBytes(handle, previous.scannedTo - previous.tail.length, previous.tail.length)
       ).equals(previous.tail);
-    const records = extend ? new Map(previous.records) : new Map<EntryId, EntryRecord>();
+    const records = extend ? previous.records : new Map<EntryId, EntryRecord>();
     const scan = await scanRange(handle, extend ? previous.scannedTo : 0, size, records);
     const tailLength = Math.min(TAIL_FINGERPRINT_BYTES, scan.scannedTo);
-    const index: FileIndex = {
+    return keepIndex(file, {
       size,
       mtimeMs,
       head,
@@ -394,15 +427,7 @@ async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
           : extend
             ? previous.leafId
             : null,
-    };
-    cache.delete(file);
-    cache.set(file, index);
-    while (cache.size > CACHED_FILES) {
-      const oldest = cache.keys().next();
-      if (oldest.done) break;
-      cache.delete(oldest.value);
-    }
-    return index;
+    });
   } finally {
     await handle.close();
   }
@@ -430,16 +455,21 @@ async function leafOf(
   return null;
 }
 
-/** The branch from `leafId` back to its root, newest first. Undefined when the leaf is not in the file. */
+/**
+ * The branch from `leafId` back to its root, newest first. Undefined when the leaf is not in the file. One that leads to
+ * the end of the branch `walked` before goes on as that did.
+ */
 export function branchPath(
   records: ReadonlyMap<EntryId, EntryRecord>,
   leafId: EntryId,
+  walked?: WalkedBranch,
 ): EntryId[] | undefined {
   if (!records.has(leafId)) return undefined;
   const path: EntryId[] = [];
   const seen = new Set<EntryId>();
   let current: EntryId | null = leafId;
   while (current !== null && !seen.has(current)) {
+    if (current === walked?.leafId) return path.concat(walked.path);
     const record = records.get(current);
     if (record === undefined) break;
     seen.add(current);
@@ -449,18 +479,11 @@ export function branchPath(
   return path;
 }
 
-/**
- * The last branch a window was read along, kept with its index: a reader paging up reads along one branch, and walking a
- * long chat's branch again for each window took tens of milliseconds. An index is current only while its file is
- * unchanged, so its branches are too.
- */
-const branches = new WeakMap<FileIndex, { readonly leafId: EntryId; readonly path: EntryId[] }>();
-
-function branchOf(index: FileIndex, leafId: EntryId): EntryId[] | undefined {
-  const kept = branches.get(index);
-  if (kept?.leafId === leafId) return kept.path;
-  const path = branchPath(index.records, leafId);
-  if (path !== undefined) branches.set(index, { leafId, path });
+function branchOf({ records }: FileIndex, leafId: EntryId): EntryId[] | undefined {
+  const walked = branches.get(records);
+  if (walked?.leafId === leafId) return walked.path;
+  const path = branchPath(records, leafId, walked);
+  if (path !== undefined) branches.set(records, { leafId, path });
   return path;
 }
 
