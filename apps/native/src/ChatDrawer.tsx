@@ -128,7 +128,9 @@ export function ChatDrawer({
   const meaning = useMeaningSearch(client, query);
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
-  const firstJumps = useViewJumps(client, "chat-list-first", () => scrolling.current);
+  const firstJumps = useViewJumps(client, "chat-list-first", {
+    scrolling: () => scrolling.current,
+  });
   const shownByTitle = new Set(
     items.flatMap((item) => (item.kind === "header" || item.kind === "note" ? [] : [item.row.id])),
   );

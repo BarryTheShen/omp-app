@@ -46,17 +46,21 @@ export interface ViewJumps {
   readonly onLayout: () => void;
 }
 
-/**
- * `scrolling`: whether the list the part sits in is being scrolled now (its moves are then the reader's). `describe`:
- * what the part showed when it moved, as words for the report (sizes alone did not tell which of a chip's lines it was).
- * `of`: what it is the part of (the chat's id): with another, it is another part in the same place.
- */
+export interface WatchedPart {
+  /** Whether the list the part sits in is being scrolled now: its moves are then the reader's. */
+  readonly scrolling?: () => boolean;
+  /** What it showed when it moved, as words for the report: sizes alone did not tell which of a chip's lines it was. */
+  readonly describe?: () => readonly string[];
+  /** What it is the part of (the chat's id): with another, it is another part in the same place. */
+  readonly of?: string | null;
+  /** It stands in the message box: what moves up and down is the box, with the keyboard, and `boxJumps.ts` tells of it. */
+  readonly inBox?: boolean;
+}
+
 export function useViewJumps(
   client: AppClient | null,
   part: "model-chip" | "model-menu" | "chat-top" | "chat-list-first",
-  scrolling?: () => boolean,
-  describe?: () => readonly string[],
-  of?: string | null,
+  { scrolling, describe, of, inBox = false }: WatchedPart = {},
 ): ViewJumps {
   const ref = useAnimatedRef<View>();
   const last = useSharedValue({ x: 0, y: 0, width: -1, height: -1 });
@@ -101,7 +105,7 @@ export function useViewJumps(
     last.value = { x: shape.pageX, y: shape.pageY, width: shape.width, height: shape.height };
     if (was.width < 0) return;
     const dx = shape.pageX - was.x;
-    const dy = shape.pageY - was.y;
+    const dy = inBox ? 0 : shape.pageY - was.y;
     const dw = shape.width - was.width;
     const dh = shape.height - was.height;
     const seen = watchMove(watch.value, { dx, dy, dw, dh }, JUMP_PT);

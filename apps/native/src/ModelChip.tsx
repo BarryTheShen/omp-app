@@ -49,7 +49,11 @@ export function ModelChip({
   // opens after the line was kept (Dec 22), and sizes alone did not tell which part came and went.
   const shown = useRef<readonly string[]>([]);
   const describe = useCallback(() => shown.current, []);
-  const jumps = useViewJumps(chat.client, "model-chip", undefined, describe, chat.threadId);
+  const jumps = useViewJumps(chat.client, "model-chip", {
+    describe,
+    of: chat.threadId,
+    inBox: true,
+  });
   const live = [
     inUse[0]?.role,
     model?.name ?? "…",
