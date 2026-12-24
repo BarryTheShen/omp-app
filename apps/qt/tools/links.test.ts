@@ -1,6 +1,8 @@
 // The link rules of replies, as the web app's (`fileLinks.test.ts`, `Markdown.test.ts` there): the same cases.
 import { describe, expect, test } from "bun:test";
-import { headingIndex, headingSlug, isFileHref, linkKind, resolveFileLink } from "../qml/links.mjs";
+import { filesOf } from "../../ui/src/links/fileLinks";
+import * as web from "../../ui/src/vendor/collab-web/components/transcript/fileHref";
+import { filesIn, headingIndex, headingSlug, isFileHref, linkedFiles, linkKind, resolveFileLink } from "../qml/links.mjs";
 
 const folder = "/home/user/work";
 
@@ -27,6 +29,21 @@ describe("what a link does", () => {
 		expect(linkKind("mailto:a@b.c").kind).toBe("system");
 		for (const href of ["javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,x", "siyuan://plugins/x", "vscode://x"])
 			expect(linkKind(href)).toEqual({ kind: "none" });
+	});
+});
+
+describe("the files a text links to, before it is clicked", () => {
+	test("are the web's: each once, the folder's own alone", () => {
+		const text = [
+			"See [the plan](docs/plan.md), [again](docs/plan.md) and [its line](src/main.ts:42 \"a title\").",
+			"[spaces](<my notes.md>) [page](https://example.com/a.md) [part](#part) ![shot](shot.png) [out](/etc/hosts)",
+			"[odd](a(b).md) [mail](mailto:a@b.c) [up](../other/x.md)",
+		].join("\n\n");
+		expect(linkedFiles(text)).toEqual(web.linkedFiles(text));
+		expect(linkedFiles(text)).toContain("my notes.md");
+		for (const from of ["", "docs"])
+			expect(filesIn(text, folder, from)).toEqual(filesOf(web.linkedFiles(text), folder, from) as string[]);
+		expect(linkedFiles("no link at all")).toEqual([]);
 	});
 });
 

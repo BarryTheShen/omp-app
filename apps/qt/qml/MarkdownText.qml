@@ -112,6 +112,20 @@ ColumnLayout {
         }
     }
 
+    // The files it links to are loaded ahead while it stands on the screen, once it is written whole.
+    readonly property string ahead: streaming || folder === "" || session === null || !markdown.includes("](") ? "[]"
+        : JSON.stringify(Links.filesIn(markdown, folder, from))
+    property string asked: "[]"
+    function askAhead() {
+        if (asked === ahead) return
+        if (asked !== "[]") session.filesAhead(folder, asked, false)
+        asked = ahead
+        if (asked !== "[]") session.filesAhead(folder, asked, true)
+    }
+    onAheadChanged: Qt.callLater(askAhead)
+    Component.onCompleted: Qt.callLater(askAhead)
+    Component.onDestruction: if (asked !== "[]" && session) session.filesAhead(folder, asked, false)
+
     function follow(href) {
         const link = Links.linkKind(href)
         if (link.kind === "thread") md.openThread(link.value)

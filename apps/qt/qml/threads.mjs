@@ -194,7 +194,7 @@ export function whenText(at) {
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** A time of day, as "8:00 PM". */
-function clockText(at) {
+export function clockText(at) {
   const date = new Date(at);
   const hours = date.getHours();
   const minutes = date.getMinutes();

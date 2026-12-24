@@ -100,6 +100,13 @@ check(
   },
 );
 
+check("a file opened again shows what the folder holds now", async ({ app, server }) => {
+  writeFileSync(join(server.folder, "docs/plan.md"), "# Plan\n\nWritten while it was shut.\n");
+  await app.press(await file(app, "plan.md"));
+  await app.one(await inPanel(app, { text: /Written while it was shut\./ }), 5_000);
+  await app.press(await inPanel(app, { name: "Close the file" }));
+});
+
 check("a long file opens at once and scrolls to its end", async ({ app }) => {
   const row = await file(app, "long.txt");
   await app.settle();

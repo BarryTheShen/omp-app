@@ -594,6 +594,18 @@ impl Connection {
         self.shared.heard.lock().unwrap().elapsed()
     }
 
+    /// Resolves once no call waits for its answer, whatever else comes over the link, at most `NO_LONGER`: for what is read
+    /// before anyone asks for it, one small call after the other (the web's `whenNoneWaits`). A file clicked while the
+    /// threads were read ahead stood seconds behind them on a slow line.
+    pub async fn when_none_waits(&self) {
+        const LOOK: Duration = Duration::from_millis(100);
+        const NO_LONGER: Duration = Duration::from_secs(10);
+        let asked = std::time::Instant::now();
+        while !self.shared.waiting.lock().unwrap().is_empty() && asked.elapsed() < NO_LONGER {
+            tokio::time::sleep(LOOK).await;
+        }
+    }
+
     /// How long a check waits for its answer: `ANSWER_WITHIN`, or six of the link's usual round trips when that is
     /// longer (a satellite link answers in seconds), at most a minute.
     pub fn check_within(&self) -> Duration {

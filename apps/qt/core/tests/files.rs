@@ -121,7 +121,15 @@ fn port(files: &'static [(&'static str, &'static str, &'static [u8])]) -> impl F
 
 #[tokio::test]
 async fn a_linked_file_is_shown_as_its_kind() {
-    use omp_core::files::view;
+    use omp_core::files::open;
+    async fn view<C, F>(folder: &str, path: &str, cache: Option<&std::path::Path>, all: bool, call: C) -> Result<serde_json::Value, String>
+    where
+        C: Fn(&'static str, serde_json::Value) -> F,
+        F: std::future::Future<Output = Result<serde_json::Value, String>>,
+    {
+        let opened = open(folder, path, 512 * 1024, false, &call).await?;
+        omp_core::files::view(folder, path, cache, all, &opened, call).await
+    }
     let call = port(&[
         ("docs/guide.md", "text/markdown", b"# Guide\n[next](next.md)"),
         ("src/app.ts", "text/typescript", b"const a = 1;"),
@@ -147,7 +155,7 @@ async fn a_linked_file_is_shown_as_its_kind() {
     assert!(paper["pdf"].as_str().unwrap().ends_with("/paper.pdf"));
     let page = view("/work", "site/index.html", None, false, &call).await.unwrap();
     assert_eq!((page["viewer"].as_str(), page["text"].as_str(), page["editable"].as_bool()), (Some("html"), Some("<p>hi</p>"), Some(true)));
-    let saved = omp_core::files::save("/work", "paper.pdf", &dir, &call).await.unwrap();
+    let saved = omp_core::files::save("/work", "paper.pdf", &dir, false, &call).await.unwrap();
     assert!(saved.ends_with("/paper.pdf"));
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(view("/work", "gone.md", None, false, &call).await, Err("not found".to_owned()));
@@ -174,4 +182,39 @@ fn a_source_has_its_colours_by_where_each_starts() {
     assert!(runs.iter().any(|(name, words)| name == "keyword" && words == "let"), "{runs:?}");
     assert_eq!(runs.iter().map(|(_, words)| words.as_str()).collect::<String>(), text);
     assert_eq!(colouring("words", "notes.nothing"), None);
+}
+
+#[tokio::test]
+async fn a_small_file_opens_in_one_answer_and_a_longer_one_by_its_parts() {
+    use omp_core::files::{open, view, Kept};
+    use std::sync::Arc;
+    let calls = RefCell::new(Vec::new());
+    let stat = |size: u64| serde_json::json!({ "kind": "file", "size": size, "modifiedMs": 1.0, "hash": "a", "mediaType": "text/plain" });
+    let call = |method: &'static str, args: serde_json::Value| {
+        calls.borrow_mut().push(method);
+        std::future::ready(Ok(match (method, args["path"].as_str().unwrap()) {
+            ("open", "short.txt") => serde_json::json!({ "stat": stat(5), "text": "Hello" }),
+            ("open", "logo.png") => serde_json::json!({ "stat": stat(2), "bytes": "aGk=" }),
+            ("open", _) => serde_json::json!({ "stat": stat(3) }),
+            _ => serde_json::json!({ "bytes": "YWJj", "size": 3, "modifiedMs": 1.0 }),
+        }))
+    };
+    let short = Arc::new(open("/work", "short.txt", 512 * 1024, true, call).await.unwrap());
+    assert_eq!(view("/work", "short.txt", None, false, &short, call).await.unwrap()["text"], "Hello");
+    assert_eq!(*calls.borrow(), ["open"]);
+    assert_eq!(open("/work", "logo.png", 512 * 1024, true, call).await.unwrap().bytes.as_deref(), Some(b"hi".as_slice()));
+    let long = Arc::new(open("/work", "long.txt", 1, true, call).await.unwrap());
+    assert_eq!(view("/work", "long.txt", None, false, &long, call).await.unwrap()["text"], "abc");
+    assert_eq!(*calls.borrow(), ["open", "open", "open", "read"]);
+
+    // The next time it is here, until it is written or another version is there.
+    let mut kept = Kept::default();
+    kept.keep("short", &short);
+    kept.keep("long", &long);
+    assert_eq!(kept.get("long"), None);
+    let again = kept.get("short").unwrap();
+    assert!(again.is_of(&stat(5)));
+    assert!(!again.is_of(&stat(6)));
+    kept.drop("short");
+    assert_eq!(kept.get("short"), None);
 }

@@ -17,6 +17,23 @@ export function isFileHref(href) {
     return scheme === null || scheme[1].toLowerCase() === "file";
 }
 
+/** The files a Markdown text links to (`[name](path)`), each once: known from the text alone, before it is drawn. */
+export function linkedFiles(markdown) {
+    const found = new Set();
+    const link = /\]\((?:<([^>\n]+)>|([^()\s]+))(?:\s+"[^"\n]*")?\)/g;
+    for (let one = link.exec(markdown); one !== null; one = link.exec(markdown)) {
+        const href = one[1] !== undefined ? one[1] : one[2];
+        if (isFileHref(href)) found.add(href);
+    }
+    return Array.from(found);
+}
+
+/** The files of the folder that a text links to, by their paths in it (`resolveFileLink`). */
+export function filesIn(markdown, folder, from) {
+    return linkedFiles(markdown).map((href) => resolveFileLink(href, folder, from))
+        .filter((link) => link.kind === "file").map((link) => link.path);
+}
+
 /**
  * What a link does: `{kind: "thread", value: id}`, `{kind: "anchor", value: fragment}`, `{kind: "file", value: href}`,
  * `{kind: "system", value: url}` (a SiYuan block, http, https, mail), or `{kind: "none"}`. The scheme is read as a
