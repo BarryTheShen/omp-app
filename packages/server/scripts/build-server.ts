@@ -27,7 +27,8 @@ const output = await Bun.build({
   // omp's legacy-module registry is a module only omp's own builds supply (`build-chat-host.ts` builds it for the chat
   // host); omp imports it lazily, to load old pi extensions in a compiled omp, which the server never does.
   external: ["omp-legacy-pi-modules"],
-  minify: true,
+  // With the functions' own names: the log's stacks and `held` lines are read by them (`logging/holds.ts`).
+  minify: { whitespace: true, syntax: true, identifiers: false },
   define: { OMP_APP_VERSION: JSON.stringify(version) },
   compile: { target: COMPILE_TARGET, outfile: resolve(outfile) },
 });

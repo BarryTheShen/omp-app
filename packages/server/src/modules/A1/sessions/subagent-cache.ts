@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "../fs/atomic-file";
 import type { RecordedOutcomeState } from "./recorded-outcomes";
-import type { TranscriptFacts } from "./subagent-scanner";
+import type { TranscriptFacts, TranscriptResume } from "./subagent-scanner";
 
 /*
  * What a chat's finished-worker listing remembers between reads: each worker transcript's facts, and each parent
@@ -58,6 +58,8 @@ export interface SubagentScanCacheOptions {
 interface TranscriptRecord {
   readonly identity: TranscriptIdentity;
   readonly facts: TranscriptFacts;
+  /** Where the read stopped. Not in the cache file: a restart reads a transcript that grew once from its start. */
+  readonly resume?: TranscriptResume;
 }
 
 /**
@@ -114,10 +116,27 @@ export class SubagentScanCache {
       : undefined;
   }
 
+  /** Where the last read of this transcript stopped, for the same file (the reader checks that it only grew). */
+  resume(realFile: string, identity: TranscriptIdentity): TranscriptResume | undefined {
+    const record = this.#transcripts.get(realFile);
+    return record?.identity.dev === identity.dev && record.identity.ino === identity.ino
+      ? record.resume
+      : undefined;
+  }
+
   /** Stores the facts of a transcript read with this identity. Ignored once the cache is closed. */
-  putTranscript(realFile: string, identity: TranscriptIdentity, facts: TranscriptFacts): void {
+  putTranscript(
+    realFile: string,
+    identity: TranscriptIdentity,
+    facts: TranscriptFacts,
+    resume?: TranscriptResume,
+  ): void {
     if (this.#closed) return;
-    this.#transcripts.set(realFile, { identity: { ...identity }, facts });
+    this.#transcripts.set(realFile, {
+      identity: { ...identity },
+      facts,
+      ...(resume === undefined ? {} : { resume }),
+    });
     this.#markDirty();
   }
 

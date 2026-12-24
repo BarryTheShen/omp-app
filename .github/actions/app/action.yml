@@ -42,7 +42,14 @@ runs:
       working-directory: apps/web
       env:
         BROWSERS: ${{ inputs.browsers }}
-      run: bunx playwright install --with-deps $BROWSERS
+      # The libraries come from the machine's mirror, which now and then sends 80 KB a second: on December 24 two of forty
+      # jobs stood here for ten minutes. After four, Ubuntu's own takes its place.
+      run: |
+        timeout 240 bunx playwright install --with-deps $BROWSERS && exit 0
+        sudo pkill -x apt-get || true
+        sudo sed -i 's|azure\.archive\.ubuntu|archive.ubuntu|g' /etc/apt/apt-mirrors.txt || true
+        sleep 2
+        bunx playwright install --with-deps $BROWSERS
 
     # The program chats run on is compiled once for each version of what it is built from (`e2e/global-setup.ts`).
     - name: Keep the compiled chat host

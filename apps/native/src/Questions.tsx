@@ -526,6 +526,7 @@ function AskCard({
           automaticallyAdjustsScrollIndicatorInsets={false}
           horizontal
           showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.tabs}
         >
           {[...questions.map((question, index) => questionName(question, index)), "Review"].map(

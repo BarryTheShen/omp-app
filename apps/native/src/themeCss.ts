@@ -12,9 +12,9 @@ export interface NativeTheme {
   readonly mode: ThemeMode;
   readonly colors: Colors;
   /**
-   * The theme's colours for the app's web views (a tool step's view): CSS custom properties by the names their
-   * stylesheets read (`--fg`, `--err`, the code colours `--syn-*`, …), as the theme writes them. Missing in a theme kept
-   * before they were; the views then take `colors`.
+   * The theme's colours for the app's web views (a tool step's view, a figure): CSS custom properties by the names their
+   * stylesheets read (`--fg`, `--err`, the code colours `--syn-*`, …), as the theme writes them. A theme an older app
+   * kept has fewer, or none (`webWhole`).
    */
   readonly web?: Readonly<Record<string, string>>;
 }
@@ -56,6 +56,10 @@ const WEB_TOKENS: readonly (readonly [string, readonly string[]])[] = [
   ["--live", ["--live"]],
   ...SYNTAX.map((kind) => [`--syn-${kind}`, [`--syn-${kind}`]] as const),
 ];
+
+/** Whether a theme has every colour the web views read now: one an older app kept lacks the names added since. */
+export const webWhole = (web: Readonly<Record<string, string>>): boolean =>
+  WEB_TOKENS.every(([name]) => web[name] !== undefined);
 
 function webTokens(tokens: Record<string, string>): Record<string, string> {
   const web: Record<string, string> = {};

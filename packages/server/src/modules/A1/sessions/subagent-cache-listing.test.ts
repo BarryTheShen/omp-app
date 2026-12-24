@@ -264,6 +264,52 @@ describe("subagent listing through the cache", () => {
     expect(workerOf(await cachedListing(), "Failed").status).toBe("stopped");
     await rm(path.join(tree.workers, "Aborted.jsonl.tombstone"));
     expect(workerOf(await cachedListing(), "Aborted").status).toBe("stopped");
+    // Its last line has no end yet: the line's rest, then more lines, then half a line.
+    const messy = path.join(tree.workers, "Messy.jsonl");
+    await appendFile(messy, `\n${line(assistant("error", "Later"))}\n`);
+    expect(workerOf(await cachedListing(), "Messy").status).toBe("failed");
+    const last = line(yieldResult("success"));
+    await appendFile(messy, last.slice(0, 40));
+    expect(workerOf(await cachedListing(), "Messy").status).toBe("failed");
+    await appendFile(messy, `${last.slice(40)}\n`);
+    expect(workerOf(await cachedListing(), "Messy").status).toBe("completed");
+    // Written anew under the same inode, and longer than before.
+    await writeRecords(messy, [
+      header("Messy"),
+      init("scout"),
+      ...Array.from({ length: 20 }, () => userMessage()),
+    ]);
+    expect(workerOf(await cachedListing(), "Messy")).toMatchObject({
+      agent: "scout",
+      entryCount: 21,
+    });
+  });
+
+  test("a worker that runs is read on from where the last listing stopped", async () => {
+    const tree = await makeTree();
+    const running = path.join(tree.workers, "Unknown.jsonl");
+    await appendFile(running, `${line(userMessage())}\n`.repeat(2_000));
+    let bytes = 0;
+    const cache = new SubagentScanCache({
+      onError: (error) => {
+        throw error;
+      },
+      schedule: () => () => undefined,
+      onRead: (file, read) => {
+        if (file === running) bytes += read;
+      },
+    });
+    await collectSubagentTranscripts(tree.chat, undefined, cache);
+    expect(bytes).toBeGreaterThan(100_000);
+    for (const record of [userMessage(), assistant("stop"), yieldResult("success")]) {
+      const appended = `${line(record)}\n`;
+      await appendFile(running, appended);
+      bytes = 0;
+      expect(await collectSubagentTranscripts(tree.chat, undefined, cache)).toEqual(
+        await uncachedOf(tree.chat),
+      );
+      expect(bytes).toBe(Buffer.byteLength(appended));
+    }
   });
 
   test("after a restart, a listing reads no transcript and no parent that is unchanged", async () => {

@@ -124,8 +124,8 @@ async function outcomesOf(
 }
 
 /**
- * A transcript's facts: from the cache while the file keeps the identity it was read with, else read again. Throws when
- * the file cannot be read.
+ * A transcript's facts: from the cache while the file keeps the identity it was read with, else read on from where the
+ * last read stopped. Throws when the file cannot be read.
  */
 async function factsOf(
   cache: SubagentScanCache,
@@ -136,11 +136,11 @@ async function factsOf(
   const identity = { dev: info.dev, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs };
   const known = cache.transcript(realFile, identity);
   if (known !== undefined) return known;
-  const facts = await readTranscriptFacts(sessionFile, (bytes) =>
+  const read = await readTranscriptFacts(sessionFile, cache.resume(realFile, identity), (bytes) =>
     cache.onRead?.(sessionFile, bytes),
   );
-  cache.putTranscript(realFile, identity, facts);
-  return facts;
+  cache.putTranscript(realFile, identity, read.facts, read.resume);
+  return read.facts;
 }
 
 async function walkSubagentDirectory(context: WalkContext): Promise<void> {

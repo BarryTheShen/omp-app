@@ -59,8 +59,10 @@ export function chartValueLabel(value: number, unit?: string): string {
   return "$€£¥".includes(unit) ? `${unit}${text}` : unit === "%" ? `${text}%` : `${text} ${unit}`;
 }
 
+/** Two decimals, and under 1 two digits that count: 0.003 is not 0. */
 function trim(value: number): string {
-  return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+  if (Number.isInteger(value)) return String(value);
+  return String(Math.abs(value) < 1 ? Number(value.toPrecision(2)) : Math.round(value * 100) / 100);
 }
 
 /** Round axis steps: the smallest of 1, 2, 2.5, 5 × 10ⁿ giving at most 5 lines. */
@@ -95,25 +97,18 @@ function legendColumns(chart: TableChart, width: number): 1 | 2 {
   return widest <= half ? 2 : 1;
 }
 
-/** The chart's size before it draws (its proportions, for the room it reserves). */
-export function chartSize(
-  chart: TableChart,
-  options: ChartOptions = {},
-): { width: number; height: number } {
-  const legend = chart.series.length > 1;
-  const width = options.width ?? 480;
-  const lines = legend ? Math.ceil(chart.series.length / legendColumns(chart, width)) : 0;
-  return { width, height: options.height ?? 220 + 24 * lines };
+/** A row's name in at most two lines of `most` characters, broken between words; what is over that is cut with "…". */
+function nameLines(name: string, most: number): string[] {
+  const cut = (text: string) =>
+    text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text;
+  if (name.length <= most) return [name];
+  const at = name.lastIndexOf(" ", most);
+  return at <= 0 ? [cut(name)] : [name.slice(0, at), cut(name.slice(at + 1))];
 }
 
-/** The chart as SVG text. */
-export function chartSvg(
-  chart: TableChart,
-  colors: ChartColors,
-  options: ChartOptions = {},
-): string {
-  const { width, height } = chartSize(chart, options);
-  const legend = chart.series.length > 1;
+/** Where everything of a chart goes: its size, axis, rows' names and legend. */
+function layout(chart: TableChart, options: ChartOptions) {
+  const width = options.width ?? 480;
   const values = chart.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const unit = chart.series.length === 1 ? chart.series[0]?.unit : undefined;
   const low = Math.min(0, ...values);
@@ -126,14 +121,71 @@ export function chartSvg(
     ticks.push(Math.round(tick * 1e6) / 1e6);
   const tickLabels = ticks.map((tick) => chartValueLabel(tick, unit));
   const left = 12 + 7.5 * Math.max(...tickLabels.map((label) => label.length));
-  const columns = legendColumns(chart, width);
-  const legendHeight = legend ? 24 * Math.ceil(chart.series.length / columns) : 0;
-  const plotTop = 12;
-  const plotBottom = height - 28 - legendHeight;
   const plotRight = width - 8;
+  const slot = (plotRight - left) / chart.labels.length;
+
+  // Row names fit the room their rows give (8 units a character at 13 px, 8 between names): every row while that leaves
+  // 8 characters or the longest name, else every second, third… row.
+  const longest = Math.min(14, Math.max(...chart.labels.map((label) => label.length)));
+  let every = 1;
+  while (every < chart.labels.length && (slot * every - 8) / 8 < Math.min(8, longest)) every++;
+  const fits = Math.max(3, Math.floor((slot * every - 8) / 8));
+  const names = chart.labels.map((label, row) => (row % every === 0 ? nameLines(label, fits) : []));
+  const secondLine = names.some((lines) => lines.length > 1) ? 15 : 0;
+
+  const columns = legendColumns(chart, width);
+  const legend = chart.series.length > 1 ? 24 * Math.ceil(chart.series.length / columns) : 0;
+  const height = options.height ?? 220 + secondLine + legend;
+  return {
+    width,
+    height,
+    top,
+    bottom,
+    ticks,
+    tickLabels,
+    left,
+    plotRight,
+    plotBottom: height - 28 - secondLine - legend,
+    slot,
+    names,
+    secondLine,
+    columns,
+  };
+}
+
+/** The chart's size before it draws (its proportions, for the room it reserves). */
+export function chartSize(
+  chart: TableChart,
+  options: ChartOptions = {},
+): { width: number; height: number } {
+  const { width, height } = layout(chart, options);
+  return { width, height };
+}
+
+/** The chart as SVG text. */
+export function chartSvg(
+  chart: TableChart,
+  colors: ChartColors,
+  options: ChartOptions = {},
+): string {
+  const {
+    width,
+    height,
+    top,
+    bottom,
+    ticks,
+    tickLabels,
+    left,
+    plotRight,
+    plotBottom,
+    slot,
+    names,
+    secondLine,
+    columns,
+  } = layout(chart, options);
+  const plotTop = 12;
   const y = (value: number) =>
     plotBottom - ((value - bottom) / (top - bottom)) * (plotBottom - plotTop);
-  const slot = (plotRight - left) / chart.labels.length;
   const x = (index: number) => left + slot * (index + 0.5);
   const color = (index: number) => colors.series[index % colors.series.length] ?? colors.text;
   const parts: string[] = [];
@@ -191,29 +243,21 @@ export function chartSvg(
     delay += 400;
   }
 
-  // Row names fit the room their rows give (8 units a character at 13 px, 8 between names): every row while that leaves
-  // 8 characters or the longest name, else every second, third… row. They used to take up to 14 characters whatever the
-  // room, and 11 rows on a phone printed over each other (2026-12-10).
-  const longest = Math.min(14, Math.max(...chart.labels.map((label) => label.length)));
-  let every = 1;
-  while (every < chart.labels.length && (slot * every - 8) / 8 < Math.min(8, longest)) every++;
-  const fits = Math.max(3, Math.floor((slot * every - 8) / 8));
-  for (const [row, label] of chart.labels.entries()) {
-    if (row % every !== 0) continue;
-    const most = Math.min(14, fits);
-    const short = label.length > most ? `${label.slice(0, most - 1).trimEnd()}…` : label;
-    parts.push(
-      `<text class="vc-axis" style="--d:${Math.round(delay)};fill:${colors.muted}" x="${x(row).toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle">${escapeXml(short)}</text>`,
-    );
+  for (const [row, lines] of names.entries()) {
+    for (const [line, words] of lines.entries()) {
+      parts.push(
+        `<text class="vc-axis" style="--d:${Math.round(delay)};fill:${colors.muted}" x="${x(row).toFixed(1)}" y="${plotBottom + 18 + 15 * line}" text-anchor="middle">${escapeXml(words)}</text>`,
+      );
+    }
   }
   delay += 150;
 
-  if (legend) {
+  if (chart.series.length > 1) {
     for (const [index, series] of chart.series.entries()) {
       const column = index % columns;
       const line = Math.floor(index / columns);
       const lx = left + column * ((plotRight - left) / columns);
-      const ly = plotBottom + 40 + line * 24;
+      const ly = plotBottom + 40 + secondLine + line * 24;
       const range = legendRange(series);
       parts.push(
         `<g class="vc-key" style="--d:${Math.round(delay)}"><rect x="${lx}" y="${ly - 9}" width="10" height="10" rx="2" style="fill:${color(index)}"/><text x="${lx + 16}" y="${ly}" style="fill:${colors.text}">${escapeXml(series.name)}</text></g>`,

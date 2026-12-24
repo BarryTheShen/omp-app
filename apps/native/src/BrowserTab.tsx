@@ -168,6 +168,7 @@ export function BrowserTab({ client }: { client: AppClient }) {
             automaticallyAdjustsScrollIndicatorInsets={false}
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             style={styles.pagesBar}
             contentContainerStyle={styles.pages}
             accessibilityRole="tablist"

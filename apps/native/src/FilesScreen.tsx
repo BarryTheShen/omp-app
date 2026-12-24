@@ -36,6 +36,7 @@ import { type PickedFile, pickFiles, sizeText } from "./attachments";
 import { Icon, type IconName } from "./chrome";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
 import { failureText, sendFile, writeBytes } from "./fileTransfer";
+import { keepList, keptList } from "./keptFiles";
 import { mentionInChat } from "./mention";
 import { colors } from "./theme";
 
@@ -108,10 +109,12 @@ export function FilesScreen({
   onOpenFile: (path: WorkspaceRelativePath) => void;
   onOpenDir: (dir: string) => void;
 }) {
-  const [entries, setEntries] = useState<readonly WorkspaceEntry[] | null>(null);
+  // As this phone showed it last, until the server's list is here.
+  const [before] = useState(() => keptList(folder, dir, showIgnoredNow));
+  const [entries, setEntries] = useState<readonly WorkspaceEntry[] | null>(before?.entries ?? null);
   const [counts, setCounts] = useState<{ truncated: boolean; total: number }>({
-    truncated: false,
-    total: 0,
+    truncated: before?.truncated ?? false,
+    total: before?.total ?? 0,
   });
   const [problem, setProblem] = useState<string | null>(null);
   useWaitProbe(client, "files: a folder", entries === null && problem === null, "files");
@@ -141,6 +144,7 @@ export function FilesScreen({
         showIgnored,
         ...(typed === "" ? {} : { match: typed }),
       });
+      if (typed === "") keepList(folder, dir, showIgnored, listed);
       if (mine !== asked.current) return;
       setEntries(listed.entries);
       setCounts({ truncated: listed.truncated, total: listed.total });

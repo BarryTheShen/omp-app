@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import {
   FolderPath,
@@ -9,6 +9,7 @@ import {
   type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createWorkThreadsRuntime } from "../ports/A0/work-threads";
 import { answerThreadCall } from "./agent";
 import { SET_ASIDE_MS } from "./set-aside";
@@ -18,7 +19,7 @@ import { WorkThreadStore } from "./store";
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 const chat = (id: string, title: string) => ({

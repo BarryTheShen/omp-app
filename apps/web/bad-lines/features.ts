@@ -559,8 +559,8 @@ export const SENT: readonly Sent[] = [
   },
   {
     name: "Write in a thread",
+    before: ({ page }) => toThread(page),
     act: async ({ page }, text) => {
-      await toThread(page);
       const box = thread(page, THREAD).getByRole("textbox", { name: "Write in the thread" });
       await box.fill(text);
       await box.press("Enter");

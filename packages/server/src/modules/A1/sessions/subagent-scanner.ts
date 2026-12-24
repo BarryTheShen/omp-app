@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { isJsonObject, normalizeHeader, parseTitleSlotLine } from "./parser";
+import { tailHashAt } from "./summary-resume";
 import type { ParseWarning, SessionHeader } from "./types";
 
 const CHUNK_BYTES = 1024 * 1024;
@@ -29,7 +30,25 @@ export interface TranscriptFacts {
   readonly warnings: readonly TranscriptWarning[];
 }
 
+/**
+ * Where a read stopped, for the next one to go on from: a transcript only grows while its worker runs, and the tens of
+ * megabytes a long one holds were read and parsed again each time its chat was opened.
+ */
+export interface TranscriptResume {
+  /** The byte after the last complete line; a partial last line is read again. */
+  readonly offset: number;
+  /** A hash of that line (`tailHashAt`): the file still holds what was read. */
+  readonly tailHash: string;
+  readonly state: Readonly<Accumulator>;
+}
+
+export interface TranscriptRead {
+  readonly facts: TranscriptFacts;
+  readonly resume: TranscriptResume;
+}
+
 interface Accumulator {
+  lineNumber: number;
   header: SessionHeader | undefined;
   logicalIndex: number;
   entryCount: number;
@@ -51,7 +70,9 @@ function warning(
   return { code, message, line, ...(partial ? { partial: true } : {}) };
 }
 
-function consumeLine(raw: string, lineNumber: number, final: boolean, state: Accumulator): void {
+function consumeLine(raw: string, final: boolean, state: Accumulator): void {
+  state.lineNumber += 1;
+  const { lineNumber } = state;
   const line = raw.replace(/\r$/, "");
   if (line.trim().length === 0) return;
   let value: unknown;
@@ -105,15 +126,23 @@ function consumeLine(raw: string, lineNumber: number, final: boolean, state: Acc
   }
 }
 
+const copyOf = (state: Readonly<Accumulator>): Accumulator => ({
+  ...state,
+  warnings: [...state.warnings],
+});
+
 /**
- * Reads one worker transcript line by line and returns what its records say. `onRead` is called with the byte count of
- * each read. Throws when the file cannot be read.
+ * Reads one worker transcript line by line and returns what its records say. With `prior` (where an earlier read of the
+ * file stopped) only what was written since is read, while the file still holds the rest. `onRead` is called with the byte
+ * count of each read. Throws when the file cannot be read.
  */
 export async function readTranscriptFacts(
   file: string,
+  prior?: TranscriptResume,
   onRead?: (bytes: number) => void,
-): Promise<TranscriptFacts> {
-  const state: Accumulator = {
+): Promise<TranscriptRead> {
+  let state: Accumulator = {
+    lineNumber: 0,
     header: undefined,
     logicalIndex: 0,
     entryCount: 0,
@@ -128,32 +157,36 @@ export async function readTranscriptFacts(
   const handle = await fs.open(file, "r");
   const decoder = new StringDecoder("utf8");
   let carry = "";
-  let lineNumber = 0;
+  let offset = 0;
+  let resume: TranscriptResume;
   try {
+    if (prior !== undefined && (await tailHashAt(handle, prior.offset)) === prior.tailHash) {
+      state = copyOf(prior.state);
+      offset = prior.offset;
+    }
     const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
-    for (;;) {
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+    for (let position = offset; ; ) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
       if (bytesRead === 0) break;
       onRead?.(bytesRead);
-      const lines = (carry + decoder.write(buffer.subarray(0, bytesRead))).split("\n");
+      const bytes = buffer.subarray(0, bytesRead);
+      const lines = (carry + decoder.write(bytes)).split("\n");
       carry = lines.pop() ?? "";
-      for (const line of lines) {
-        lineNumber += 1;
-        consumeLine(line, lineNumber, false, state);
-      }
+      for (const line of lines) consumeLine(line, false, state);
+      const newline = bytes.lastIndexOf(0x0a);
+      if (newline !== -1) offset = position + newline + 1;
+      position += bytesRead;
     }
+    resume = { offset, tailHash: await tailHashAt(handle, offset), state: copyOf(state) };
     carry += decoder.end();
-    if (carry.length > 0) {
-      lineNumber += 1;
-      consumeLine(carry, lineNumber, true, state);
-    }
+    if (carry.length > 0) consumeLine(carry, true, state);
   } finally {
     await handle.close();
   }
   if (state.header === undefined) {
     state.warnings.push({ code: "invalid_header", message: "No valid session header found" });
   }
-  return {
+  const facts: TranscriptFacts = {
     ...(state.header === undefined ? {} : { header: state.header }),
     entryCount: state.entryCount,
     leafId: state.leafId,
@@ -164,4 +197,5 @@ export async function readTranscriptFacts(
     endedNormally: state.endedNormally,
     warnings: state.warnings,
   };
+  return { facts, resume };
 }

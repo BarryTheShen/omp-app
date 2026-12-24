@@ -1084,6 +1084,56 @@ describe("session entry windows", () => {
     }
   });
 
+  test("a branch read before is right after the chat grew, went back to an earlier message, or names an entry again", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "grown.jsonl");
+      await writeFile(file, chain(["one", "two", "three", "four", "five"]), "utf8");
+      /** All that is above the chat's end, through the index: the end, and the entries before it. */
+      const above = async (): Promise<unknown[]> => {
+        const { leafId } = await indexSessionFile(file);
+        if (leafId === null) throw new Error("The chat has no end.");
+        const window = await readEntryWindow(file, { before: leafId, countOlder: true });
+        expect(window.olderEntries).toBe(0);
+        return [...ids(window.entries), leafId];
+      };
+      expect(await above()).toEqual(["u1", "u2", "u3", "u4", "u5"]);
+      const { records } = await indexSessionFile(file);
+      await appendFile(file, `${message("u6", "u5", "six")}\n${message("u7", "u6", "seven")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "u4", "u5", "u6", "u7"]);
+      // Edited back at the third.
+      await appendFile(file, `${message("w4", "u3", "other")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "w4"]);
+      await appendFile(file, `${message("w5", "w4", "five")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "w4", "w5"]);
+      // An entry written again, under another one.
+      await appendFile(file, `${message("w4", "u1", "moved")}\n${message("w6", "w5", "six")}\n`);
+      expect(await above()).toEqual(["u1", "w4", "w5", "w6"]);
+      // The same entries all the way, never a copy of them.
+      expect((await indexSessionFile(file)).records).toBe(records);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the indexes of many short chats stay, so that going around them reads none again", async () => {
+    const root = await makeTempRoot();
+    try {
+      const files = Array.from({ length: 12 }, (_, index) => path.join(root, `chat${index}.jsonl`));
+      const readAll = async () => {
+        const indexes = [];
+        for (const file of files) indexes.push(await indexSessionFile(file));
+        return indexes;
+      };
+      for (const file of files) await writeFile(file, chain(["one", "two"]), "utf8");
+      const first = await readAll();
+      const again = await readAll();
+      expect(again.map((index, at) => index === first[at])).toEqual(files.map(() => true));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("refuses a leaf that is not in the file, and a before id that is not on the branch", async () => {
     const root = await makeTempRoot();
     try {

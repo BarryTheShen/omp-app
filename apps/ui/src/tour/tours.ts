@@ -5119,6 +5119,21 @@ const IPHONE_OVER_THE_AIR_TOUR: Tour = {
   ],
 };
 
+const LONG_PASTE_TOUR: Tour = {
+  id: "long-paste",
+  title: "A very long paste goes as a file",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "A very long paste goes as a file",
+      text: "Text of more than 50,000 characters pasted into a message box, such as a long log, becomes the file <b>pasted-text.txt</b>. The chat reads it from there, and the box stays free for your message.",
+      action: next,
+    },
+  ],
+};
+
 const THREAD_BOX_TOUR: Tour = {
   id: "thread-box",
   title: "Files, photos and voice in threads",
@@ -5244,6 +5259,12 @@ const SHARED_THREADS_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-24-long-paste",
+    when: "2026-12-24T17:40:00Z",
+    summary: "Text of more than 50,000 characters pasted into a message box goes as a file.",
+    tours: [LONG_PASTE_TOUR],
+  },
   {
     id: "2026-12-24-one-question",
     when: "2026-12-24T17:38:00Z",
