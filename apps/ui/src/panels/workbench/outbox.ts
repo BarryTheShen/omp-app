@@ -6,6 +6,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  attachedSummary,
   type ThreadId,
   type WorkDraftKey,
   type WorkThreadEntry,
@@ -121,7 +122,8 @@ export function threadOf(going: Outgoing & { readonly post: NewThreadPost }): Wo
     progress: null,
     unanswered: 0,
     links: [],
-    last: post.text === "" ? null : { type: "created", text: post.text, at },
+    // As the server says it: files by their names, not the paragraph that tells the chat where they are.
+    last: post.text === "" ? null : { type: "created", text: attachedSummary(post.text), at },
     entries: 1,
     ...(post.formKind === undefined ? { named: "first-words" } : {}),
   };

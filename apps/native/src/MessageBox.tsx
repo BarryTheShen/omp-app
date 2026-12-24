@@ -212,8 +212,9 @@ export function MessageBox({
   readonly sendLabel?: string;
   readonly testID?: string;
   /**
-   * A send puts the keyboard, or the panel in its place, away, where a message may open another screen: a box left focused got the keyboard back
-   * when the reader swiped back to it, and the thread they came from jumped up for it mid-swipe.
+   * A send puts the keyboard, or the panel in its place, away, where a message may open another screen: a box left
+   * focused got the keyboard back when the reader swiped back to it, and the thread they came from jumped up for it
+   * mid-swipe.
    */
   readonly downOnSend?: boolean;
   /** The message left the box. One that does not go is put back by the owner, who knows where when the box is gone. */

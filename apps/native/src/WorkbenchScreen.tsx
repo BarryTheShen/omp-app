@@ -7,7 +7,6 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
-  attachedSummary,
   type FolderPath,
   type ThreadId,
   type WorkThreadSummary,
@@ -522,7 +521,7 @@ export function WorkbenchScreen({
                   {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
                   {thread.last === null ? null : (
                     <Text style={styles.last} numberOfLines={1}>
-                      {attachedSummary(thread.last.text)}
+                      {thread.last.text}
                     </Text>
                   )}
                 </Pressable>

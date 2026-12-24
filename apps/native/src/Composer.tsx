@@ -124,7 +124,6 @@ export const Composer = memo(function Composer({
   pills: ReactNode;
   /** The empty room at each side of the box in a wide chat: a panel in the keyboard's place fills it too. */
   gutter: number;
-  /** A recording that runs shows here: of several chats' boxes, in the one it was started in. */
 }) {
   const [sheet, setSheet] = useState(false);
   // The sheet opened from the model chip's All models…: straight on the model menu.
