@@ -131,7 +131,7 @@ Below 640 pixels wide the app uses the phone layout, and a touch screen wider th
 
 **Undo:** remove the icon from the Home Screen, and remove the device in Settings → App → Devices.
 
-**An app instead:** each release also has an iPhone app, `omp-app_<version>.ipa`, installed with a free Apple ID from a computer. It keeps the server's address and key in the iPhone's Keychain and takes the server's newer pages by itself; see [The iPhone app](ios.md).
+**An app instead:** each release also has an iPhone app, `omp-app_<version>.ipa`, installed with a free Apple ID from a computer. It keeps the server's address and key in the iPhone's Keychain and takes the app's updates from the server; see [The iPhone app](ios.md).
 
 ## How do I get notifications on a device?
 
