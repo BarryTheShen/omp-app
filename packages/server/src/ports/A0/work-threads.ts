@@ -461,7 +461,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     if (now() - known.at >= CHAT_TITLE_KEPT_MS) void readChat(threadId);
     return known;
   };
-  let listing: Promise<WorkThreadList> | null = null;
+  /** A list being made, and how many changes there had been as it was begun. */
+  type Listing = { readonly at: number; readonly list: Promise<WorkThreadList> };
+  let listing: Listing | null = null;
   /**
    * The list, or with `owner` that chat's threads alone (and no briefing); with `recent`, the closed threads a page's
    * start does not show only by id (`closed: "recent"`).
@@ -491,7 +493,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       ...(left === undefined ? {} : { left }),
     };
   };
-  let listingRecent: Promise<WorkThreadList> | null = null;
+  let listingRecent: Listing | null = null;
   /** The list for a page that keeps it: whole with a stamp, or only what changed since the stamp it asked with. */
   const listSince = async (since: string, recent: boolean): Promise<WorkThreadList> => {
     // Taken before the list is made: what changes meanwhile is sent once more next time, never missed.
@@ -552,17 +554,18 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       const recent = closed === "recent";
       if (owner !== undefined) return makeList(owner, recent);
       if (since !== undefined) return listSince(since, recent);
-      // Pages that ask at once share one read of the list, and one of the recent list.
-      if (recent) {
-        listingRecent ??= makeList(undefined, true).finally(() => {
-          listingRecent = null;
-        });
-        return listingRecent;
-      }
-      listing ??= makeList().finally(() => {
-        listing = null;
+      // Pages that ask at once share one read of the list, and one of the recent list; not one begun before the latest
+      // change, which it lacks: with the stamp of now, that change was never sent to the page (a new chat's name is
+      // long to read, and its thread did not show).
+      const going = recent ? listingRecent : listing;
+      if (going?.at === changes) return going.list;
+      const made = { at: changes, list: makeList(undefined, recent) };
+      if (recent) listingRecent = made;
+      else listing = made;
+      return made.list.finally(() => {
+        if (listingRecent === made) listingRecent = null;
+        if (listing === made) listing = null;
       });
-      return listing;
     },
     read: (args: unknown, call?: Pick<PortHandlerContext, "client">) => {
       const { id, have } = args as { id: string; have?: number };

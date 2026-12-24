@@ -191,6 +191,30 @@ describe("a list a page keeps (since)", () => {
     expect(restarted.stamp).toBe(news.stamp as string);
   });
 
+  test("a thread opened while another page's list is being made comes with the next one", async () => {
+    let named = (): void => {};
+    const naming = new Promise<void>((resolve) => {
+      named = resolve;
+    });
+    const { call } = await setup({ titleOf: () => naming.then(() => "A chat") });
+    const open = (title: string) =>
+      call<WorkThreadSummary>("open", {
+        title,
+        kind: "task",
+        text: "What it is about",
+        to: { kind: "chat", threadId: CHAT },
+      });
+    const list = (since: string) => call<WorkThreadList>("list", { closed: "recent", since });
+    await open("First");
+    // Its chat's name is still being read as the second thread comes.
+    const early = list("");
+    await open("Second");
+    const late = list("");
+    named();
+    await early;
+    expect((await late).threads.map((thread) => thread.title).sort()).toEqual(["First", "Second"]);
+  });
+
   test("a new briefing comes with it once", async () => {
     const { store, call, refreshed } = await setup();
     const since = async (stamp?: string) =>
