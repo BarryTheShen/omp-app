@@ -3294,6 +3294,37 @@ async fn ask(shared: &Shared, port: &str, method: &str, args: Value) -> Result<V
     }
 }
 
+/// A step of writing a file (`upload::write_file`), asked again over the next link while its answer is lost with the line,
+/// until `stop`.
+async fn files_step(
+    shared: &Shared,
+    server: &str,
+    method: &'static str,
+    args: Value,
+    stop: impl Fn() -> bool,
+) -> Result<Value, CallError> {
+    let since = std::time::Instant::now();
+    let mut lost: Option<Arc<Connection>> = None;
+    let stopped = async {
+        while !stop() && !shared.closed.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::pin!(stopped);
+    for _ in 0..follow::SEND_TRIES {
+        let link = tokio::select! {
+            link = next_link(shared, server, lost.as_ref(), since) => link,
+            () = &mut stopped => None,
+        };
+        let Some(connection) = link else { break };
+        match connection.call(files::WORKSPACE_FILES, method, args.clone()).await {
+            Err(CallError::Ended(_)) => lost = Some(connection),
+            answered => return answered,
+        }
+    }
+    Err(CallError::Ended(Ended::Lost(NO_LINK.to_owned())))
+}
+
 /// What the window's own panels were shown last, kept as the pages' answers are, under names of their own.
 #[derive(Clone)]
 struct LastShown {
@@ -7629,13 +7660,26 @@ impl qobject::Session {
         F: FnOnce(Arc<Connection>) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = Result<String, (String, String)>> + Send + 'static,
     {
-        let (qt, connection) = (self.qt_thread(), self.rust().shared.connection());
-        runtime().spawn(async move {
-            // Without a link it says so, as any other failure: a transfer's row would stay, and a delete seem done.
-            let ended = match connection {
+        let connection = self.rust().shared.connection();
+        self.files_acting(action, folder, path, async move {
+            // Without a link it says so, as any other failure: a delete would seem done.
+            match connection {
                 Some(connection) => work(connection).await,
                 None => Err((String::new(), NO_LINK.to_owned())),
-            };
+            }
+        });
+    }
+
+    fn files_acting(
+        self: Pin<&mut Self>,
+        action: &'static str,
+        folder: String,
+        path: String,
+        work: impl std::future::Future<Output = Result<String, (String, String)>> + Send + 'static,
+    ) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let ended = work.await;
             let (detail, code, message) = match ended {
                 Ok(detail) => (detail, String::new(), String::new()),
                 Err((code, message)) => (String::new(), code, message),
@@ -7658,9 +7702,10 @@ impl qobject::Session {
     pub fn make_file(self: Pin<&mut Self>, folder: &QString, path: &QString) {
         let (folder, path) = (folder.to_string(), path.to_string());
         let (at, name) = (folder.clone(), path.clone());
-        self.files_act("newfile", folder, path, move |connection| async move {
-            let mut empty: &[u8] = &[];
-            upload::write_file(&|method, args| connection.call(files::WORKSPACE_FILES, method, args), &at, &name, &mut empty, 0, &upload::Expect::Absent, |_| (), || false)
+        let (shared, server) = (Arc::clone(&self.rust().shared), self.server().to_string());
+        self.files_act("newfile", folder, path, move |_| async move {
+            let mut empty = std::io::empty();
+            upload::write_file(&|method, args| files_step(&shared, &server, method, args, || false), &at, &name, &mut empty, 0, &upload::Expect::Absent, |_| (), || false)
                 .await
                 .map_err(|failure| (failure.code, failure.message))
         });
@@ -7824,7 +7869,9 @@ impl qobject::Session {
         let (folder, path, local) = (folder.to_string(), path.to_string(), PathBuf::from(local.to_string()));
         let (at, name) = (folder.clone(), path.clone());
         let qt = self.qt_thread();
-        self.files_act("upload", folder, path, move |connection| async move {
+        let server = self.server().to_string();
+        // One picked while the line is away goes once it is back.
+        self.files_acting("upload", folder, path, async move {
             let written = async {
                 let mut file = std::fs::File::open(&local).map_err(|error| (String::new(), format!("{}: {error}", local.display())))?;
                 let size = file.metadata().map_err(|error| (String::new(), error.to_string()))?.len();
@@ -7833,7 +7880,7 @@ impl qobject::Session {
                     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.upload_sent(id, bytes as f64, size as f64));
                 };
                 let stop = || cancelled.load(Ordering::SeqCst);
-                upload::write_file(&|method, args| connection.call(files::WORKSPACE_FILES, method, args), &at, &name, &mut file, size, &expect, sent, &stop)
+                upload::write_file(&|method, args| files_step(&shared, &server, method, args, &stop), &at, &name, &mut file, size, &expect, sent, &stop)
                     .await
                     .map_err(|failure| (if stop() { "cancelled".to_owned() } else { failure.code }, failure.message))
             }
@@ -7991,12 +8038,12 @@ impl qobject::Session {
         let (folder, path, text, hash) = (folder.to_string(), path.to_string(), text.to_string(), hash.to_string());
         FILES.lock().unwrap().forget(&files_place(&self.server().to_string(), &folder, &path));
         let qt = self.qt_thread();
-        let connection = self.rust().shared.connection();
+        let (shared, server) = (Arc::clone(&self.rust().shared), self.server().to_string());
         runtime().spawn(async move {
-            let (outcome, hash, message) = match connection {
+            let (outcome, hash, message) = match shared.connection() {
                 None => ("failed", String::new(), NO_LINK.to_owned()),
-                Some(connection) => {
-                    let call = |method: &'static str, args: Value| connection.call(files::WORKSPACE_FILES, method, args);
+                Some(_) => {
+                    let call = |method: &'static str, args: Value| files_step(&shared, &server, method, args, || false);
                     let expected = (!absent).then_some(hash.as_str());
                     match save::save_text(&call, &folder, &path, &text, expected).await {
                         Ok(Saved::Saved(hash)) => ("saved", hash, String::new()),
@@ -8022,12 +8069,12 @@ impl qobject::Session {
         let (folder, path, mine) = (folder.to_string(), path.to_string(), mine.to_string());
         FILES.lock().unwrap().forget(&files_place(&self.server().to_string(), &folder, &path));
         let qt = self.qt_thread();
-        let connection = self.rust().shared.connection();
+        let (shared, server) = (Arc::clone(&self.rust().shared), self.server().to_string());
         runtime().spawn(async move {
-            let settled = match connection {
+            let settled = match shared.connection() {
                 None => Err(NO_LINK.to_owned()),
-                Some(connection) => {
-                    let call = |method: &'static str, args: Value| connection.call(files::WORKSPACE_FILES, method, args);
+                Some(_) => {
+                    let call = |method: &'static str, args: Value| files_step(&shared, &server, method, args, || false);
                     save::resolve_conflict(choice, &call, &folder, &path, &mine, save::At::now())
                         .await
                         .map_err(|failure| failure.message)

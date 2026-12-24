@@ -52,7 +52,8 @@ The version given is the package's; the app compares it with a newer release's t
 
 - **Files:** any other file goes up into the chat's folder, and the message names it. Text of more than 50,000 characters
   pasted into a box that takes files goes as one, `pasted-text.txt`. One that did not get there stays in the box, **Not
-  uploaded**, with **Try again** while this computer has it.
+  uploaded**, with **Try again** while this computer has it. A file goes on over
+  the next link when the line drops, here and in the Files panel, and begins anew at a server that was replaced.
 - **Boxes after a quit:** what stands beside a box's text, its pictures and files, is kept on this computer as the text is
   (`core/src/kept_boxes.rs`), until it is sent or taken out: at most 64 MB of pictures, the box touched longest ago gives
   up its own first. What of a recording the server had not got is kept too (`core/src/voice.rs`), and goes at the next start.

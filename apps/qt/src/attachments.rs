@@ -3,7 +3,7 @@
 //! is attached, then named in a paragraph after the text. The rules for the text (markers, the paragraph, a paste of
 //! copied files) are QML's `attach.mjs`, held to the web's; this keeps what the box holds and moves the bytes.
 
-use super::{ask, pictures_ahead, qobject, start_picture, OnWindow, Qt, Shared};
+use super::{ask, files_step, pictures_ahead, qobject, start_picture, OnWindow, Qt, Shared};
 use crate::clipboard::ffi as clipboard;
 use crate::runtime::runtime;
 use core::pin::Pin;
@@ -230,7 +230,10 @@ async fn chat_ready(shared: &Shared, into: &Into, cancelled: &AtomicBool) -> Res
 /// names and the box's other files), showing its progress. One that does not get there stays in the box, with why.
 async fn upload_file(qt: Qt, shared: Arc<Shared>, into: Into, id: u32, wanted: String, path: PathBuf, cancelled: Arc<AtomicBool>) {
     let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0).max(1);
-    let result: Result<(Arc<Connection>, String, String), String> = async {
+    let server = shared.server.lock().unwrap().clone();
+    let stop = || cancelled.load(Ordering::SeqCst);
+    let call = |method: &'static str, args: Value| files_step(&shared, &server, method, args, stop);
+    let result: Result<(String, String), String> = async {
         let (connection, thread_id) = chat_ready(&shared, &into, &cancelled).await?;
         // The chat may be left by now: a server that names the folder of any chat is asked that.
         let folder = if connection.has_capability("host.chat-folder") {
@@ -238,14 +241,14 @@ async fn upload_file(qt: Qt, shared: Arc<Shared>, into: Into, id: u32, wanted: S
         } else {
             upload::local_folder(&connection, &thread_id).await?
         };
-        let mut taken = upload::names(&connection, &folder).await?;
+        let mut taken = upload::names(&call, &folder).await?;
         taken.extend(shared.held.lock().unwrap().files.iter().filter(|file| file.id != id).map(|file| file.name.clone()));
         let name = upload::free_name(&wanted, &taken);
         with_file(&shared, id, |file| file.name.clone_from(&name)).ok_or_else(String::new)?;
         show(&qt);
         let (progress_qt, progress_shared) = (qt.clone(), Arc::clone(&shared));
         upload::upload(
-            &connection,
+            &call,
             &folder,
             &name,
             &path,
@@ -253,24 +256,24 @@ async fn upload_file(qt: Qt, shared: Arc<Shared>, into: Into, id: u32, wanted: S
                 with_file(&progress_shared, id, |file| file.progress = Some(sent as f64 / size as f64));
                 show(&progress_qt);
             },
-            || cancelled.load(Ordering::SeqCst),
+            stop,
         )
         .await?;
-        Ok((connection, folder, name))
+        Ok((folder, name))
     }
     .await;
     match result {
-        Ok((connection, folder, name)) => {
+        Ok((folder, name)) => {
             let there = with_file(&shared, id, |file| {
                 file.progress = None;
                 file.folder = Some(folder.clone());
             });
             // Taken out of the box while its last chunk went: it leaves the folder too.
-            if there.is_none() {
+            if let (None, Some(connection)) = (there, shared.connection()) {
                 let _ = upload::trash(&connection, &folder, &name).await;
             }
         }
-        Err(_) if cancelled.load(Ordering::SeqCst) => {}
+        Err(_) if stop() => {}
         Err(why) => {
             with_file(&shared, id, |file| {
                 file.progress = None;
@@ -331,10 +334,12 @@ async fn send_up(qt: Qt, shared: Arc<Shared>, id: i32, chat: String, wanted: Str
         let change = QString::from(change.to_string().as_str());
         let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.box_file(id, change));
     };
+    let server = shared.server.lock().unwrap().clone();
+    let stop = || cancelled.load(Ordering::SeqCst);
+    let call = |method: &'static str, args: Value| files_step(&shared, &server, method, args, stop);
     let sent = async {
         let folder = chat_folder(&shared, &chat).await?;
-        let connection = shared.connection().ok_or_else(|| "Not connected to the server.".to_owned())?;
-        let mut taken = upload::names(&connection, &folder).await?;
+        let mut taken = upload::names(&call, &folder).await?;
         let name = {
             let mut going = shared.going_up.lock().unwrap();
             taken.extend(going.values().filter_map(|file| file.place.as_ref()).filter(|(into, _)| *into == folder).map(|(_, name)| name.clone()));
@@ -344,18 +349,20 @@ async fn send_up(qt: Qt, shared: Arc<Shared>, id: i32, chat: String, wanted: Str
         };
         tell(json!({ "name": name, "progress": 0 }));
         let progress = |sent: u64| tell(json!({ "progress": sent as f64 / size as f64 }));
-        upload::upload(&connection, &folder, &name, &path, progress, || cancelled.load(Ordering::SeqCst)).await?;
-        Ok::<_, String>((connection, folder, name))
+        upload::upload(&call, &folder, &name, &path, progress, stop).await?;
+        Ok::<_, String>((folder, name))
     }
     .await;
     shared.going_up.lock().unwrap().remove(&id);
     match sent {
         // Taken out of the box while its last chunk went: it leaves the folder too.
-        Ok((connection, folder, name)) if cancelled.load(Ordering::SeqCst) => {
-            let _ = upload::trash(&connection, &folder, &name).await;
+        Ok((folder, name)) if stop() => {
+            if let Some(connection) = shared.connection() {
+                let _ = upload::trash(&connection, &folder, &name).await;
+            }
         }
-        Ok((_, folder, _)) => tell(json!({ "progress": null, "folder": folder })),
-        Err(_) if cancelled.load(Ordering::SeqCst) => {}
+        Ok((folder, _)) => tell(json!({ "progress": null, "folder": folder })),
+        Err(_) if stop() => {}
         Err(why) => tell(json!({ "problem": why })),
     }
 }

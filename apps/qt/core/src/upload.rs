@@ -9,7 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::future::Future;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 const CHAT: &str = "A0.chatSession";
@@ -46,12 +46,13 @@ pub async fn local_folder(connection: &Connection, thread_id: &str) -> Result<St
     answer["folder"].as_str().map(str::to_owned).ok_or_else(|| "The server named no folder for the chat.".to_owned())
 }
 
-/// The names in the chat's folder.
-pub async fn names(connection: &Connection, folder: &str) -> Result<HashSet<String>, String> {
-    let listed = connection
-        .call(FILES, "list", json!({ "folder": folder, "showIgnored": true }))
-        .await
-        .map_err(|error| error.to_string())?;
+/// The names in the chat's folder, with `call(method, args)` on the files port.
+pub async fn names<C, Fut>(call: &C, folder: &str) -> Result<HashSet<String>, String>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, CallError>>,
+{
+    let listed = call("list", json!({ "folder": folder, "showIgnored": true })).await.map_err(|error| error.to_string())?;
     Ok(listed["entries"]
         .as_array()
         .into_iter()
@@ -153,16 +154,24 @@ impl WriteFailure {
     }
 }
 
+/// What a write reads, from its beginning again when the server lost what it had.
+pub trait Source: Read + Seek + Send {}
+impl<T: Read + Seek + Send> Source for T {}
+
+/// An upload whose server let go of it (it was replaced, or the line was away for too long) begins anew this often.
+const BEGINS: u32 = 5;
+
 /// Writes `size` bytes from `source` to `path` in `folder` (`transfer.ts` `uploadChunks`) with `call(method, args)` on
 /// the files port: begun with what it expects of the file there, in 512 KB chunks, committed once all went; `sent`
 /// hears the bytes sent after each chunk, and `cancelled` is asked between chunks (then nothing is committed and the
-/// server drops the upload). The file's new hash.
+/// server drops the upload). `call` may ask a step again whose answer was lost: the server knows one it did already. The
+/// file's new hash.
 #[allow(clippy::too_many_arguments)]
 pub async fn write_file<C, Fut>(
     call: &C,
     folder: &str,
     path: &str,
-    source: &mut (dyn Read + Send),
+    source: &mut dyn Source,
     size: u64,
     expect: &Expect,
     sent: impl Fn(u64),
@@ -178,8 +187,44 @@ where
         Expect::Any => {}
         Expect::Hash(hash) => begin["expectedHash"] = json!(hash),
     }
-    let begun = call("beginWrite", begin).await.map_err(WriteFailure::of)?;
+    let mut begins = 1;
+    loop {
+        let mut whole = false;
+        let failure = match write_once(call, &begin, source, size, &sent, &cancelled, &mut whole).await {
+            Err(failure) if failure.code == "not_found" && begins < BEGINS => failure,
+            ended => return ended,
+        };
+        begins += 1;
+        // The server that was replaced may have written it already, its answer lost with the line.
+        if whole && *expect != Expect::Any {
+            let there = call("stat", json!({ "folder": folder, "path": path })).await.unwrap_or_default();
+            let hash = there["hash"].as_str().filter(|hash| *expect != Expect::Hash((*hash).to_owned()));
+            if let (Some(hash), Some(true)) = (hash, there["size"].as_u64().map(|now| now == size)) {
+                return Ok(hash.to_owned());
+            }
+        }
+        if cancelled() {
+            return Err(failure);
+        }
+    }
+}
+
+async fn write_once<C, Fut>(
+    call: &C,
+    begin: &Value,
+    source: &mut dyn Source,
+    size: u64,
+    sent: &impl Fn(u64),
+    cancelled: &impl Fn() -> bool,
+    whole: &mut bool,
+) -> Result<String, WriteFailure>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, CallError>>,
+{
+    let begun = call("beginWrite", begin.clone()).await.map_err(WriteFailure::of)?;
     let upload_id = begun["uploadId"].as_str().ok_or_else(|| WriteFailure::local("The server gave no upload.".into()))?.to_owned();
+    source.seek(SeekFrom::Start(0)).map_err(|error| WriteFailure::local(error.to_string()))?;
     let mut chunk = vec![0u8; CHUNK_BYTES];
     let mut offset: u64 = 0;
     while offset < size {
@@ -198,24 +243,28 @@ where
     if cancelled() {
         return Err(WriteFailure::local("The upload was cancelled.".into()));
     }
+    *whole = true;
     let committed = call("commit", json!({ "uploadId": upload_id })).await.map_err(WriteFailure::of)?;
     Ok(committed["hash"].as_str().unwrap_or_default().to_owned())
 }
 
 /// Uploads the file at `path` as `name` into `folder`, never over a file there; `sent` hears the bytes sent after each
 /// chunk, and `cancelled` is asked between chunks (then nothing is committed and the server drops the upload).
-pub async fn upload(
-    connection: &Connection,
+pub async fn upload<C, Fut>(
+    call: &C,
     folder: &str,
     name: &str,
     path: &Path,
     sent: impl Fn(u64),
     cancelled: impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), String>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, CallError>>,
+{
     let mut file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
-    let call = |method: &'static str, args: Value| connection.call(FILES, method, args);
-    write_file(&call, folder, name, &mut file, size, &Expect::Absent, sent, cancelled)
+    write_file(call, folder, name, &mut file, size, &Expect::Absent, sent, cancelled)
         .await
         .map(|_| ())
         .map_err(|failure| failure.message)
@@ -230,6 +279,41 @@ pub async fn trash(connection: &Connection, folder: &str, name: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::AppError;
+    use std::cell::RefCell;
+
+    /// A server that is replaced once: before the chunk at 512 KB, or right after it wrote the file.
+    fn replaced(after_commit: bool) -> (Result<String, WriteFailure>, Vec<String>) {
+        let bytes = vec![7u8; CHUNK_BYTES + 10];
+        let (asked, gone) = (RefCell::new(Vec::new()), RefCell::new(false));
+        let call = |method: &'static str, args: Value| {
+            asked.borrow_mut().push(format!("{method} {}", args["offset"].as_u64().unwrap_or_default()));
+            let last = if after_commit { method == "commit" } else { method == "writeChunk" && args["offset"] != 0 };
+            let lost = last && !gone.replace(*gone.borrow() || last);
+            let answer = match method {
+                _ if lost => Err(CallError::App(AppError { code: "not_found".into(), message: "gone".into(), retryable: false, details: Default::default() })),
+                "stat" => Ok(json!({ "hash": "new", "size": CHUNK_BYTES + 10 })),
+                "commit" => Ok(json!({ "hash": "new" })),
+                _ => Ok(json!({ "uploadId": "u" })),
+            };
+            std::future::ready(answer)
+        };
+        let mut source = std::io::Cursor::new(&bytes[..]);
+        let written = write_file(&call, "/f", "big.bin", &mut source, bytes.len() as u64, &Expect::Absent, |_| (), || false);
+        let written = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(written);
+        (written, asked.into_inner())
+    }
+
+    #[test]
+    fn a_file_whose_server_was_replaced_begins_anew_and_one_written_already_is_not_written_twice() {
+        let (written, asked) = replaced(false);
+        assert_eq!(written, Ok("new".to_owned()));
+        let whole = ["beginWrite 0", "writeChunk 0", "writeChunk 524288"];
+        assert_eq!(asked, [&whole[..], &whole[..], &["commit 0"]].concat());
+        let (written, asked) = replaced(true);
+        assert_eq!(written, Ok("new".to_owned()));
+        assert_eq!(asked, [&whole[..], &["commit 0", "stat 0"]].concat());
+    }
 
     fn taken(names: &[&str]) -> HashSet<String> {
         names.iter().map(|name| (*name).to_owned()).collect()

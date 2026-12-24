@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Desktop, type Item, keep, type Which } from "./desktop";
 import { boxOf, first } from "./features";
 import { NAME_AT } from "./front";
@@ -319,3 +321,39 @@ check("a picture in the box stays with its chat", async ({ app, server }) => {
   await app.press(chip);
   await emptyBox(app);
 });
+
+check(
+  "a file on its way up goes on after the line dropped, and begins anew at a server that was replaced",
+  async (world) => {
+    const { app, server, line } = world;
+    await first(app);
+    const words = Buffer.alloc(8 * 1024 * 1024, "words of a long log\n");
+    const file = join(server.root, "long.log");
+    writeFileSync(file, words);
+    line.become({ delayMs: 50, bytesPerSecond: 1_000_000 });
+    const before = line.bytes.up;
+    await app.press(await boxOf(app));
+    app.copyFile(file);
+    app.key("ctrl+v");
+    const gone = (bytes: number): Promise<unknown> =>
+      until("a part of the file", () => line.bytes.up > before + bytes, 60_000);
+    await gone(2_500_000);
+    await away(world);
+    expect(await app.all({ text: "Not uploaded" })).toEqual([]);
+    await back(world);
+    await gone(5_000_000);
+    await server.halt("SIGKILL");
+    await server.run();
+    await app.one({ text: "8.0 MB" }, 90_000);
+    await app.press(await boxOf(app));
+    app.type("read the log");
+    app.key("Return");
+    await until("the message", () => saidOnServer(server, "read the log") === 1, 30_000);
+    const there = spawnSync("find", [server.root, "-path", "*local*", "-name", "long*.log"], {
+      encoding: "utf8",
+    }).stdout.trim();
+    expect(there.split("\n")).toHaveLength(1);
+    expect(readFileSync(there).equals(words)).toBe(true);
+  },
+  240_000,
+);
