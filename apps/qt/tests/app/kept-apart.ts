@@ -66,6 +66,21 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "The app draws the models in sight only.",
   },
   {
+    on: /^Reply-(?:stream_math|math_shapes)$/,
+    what: /missing .*word "[^ "]{1,3}"|extra .*word ".*\uFFFC/,
+    why: "The app draws an equation as one picture; the browser's is made of letters.",
+  },
+  {
+    on: /^Settings$/,
+    what: /"(?:127\.0\.0\.1|desk\.test|Open(?: now| another server)?|Type (?:its|the other)|Connect|One-time|ABCD|https:\/\/omp\.example|Notifications on this device|A question waiting|This desktop app|Pair|Remove)/,
+    why: "The app keeps several servers and pairs with a code, and notifies by itself.",
+  },
+  {
+    on: /^Settings-(?:Shell|Model)$/,
+    what: /word "(?:Refuse git commands|Keep a Claude subscription).*: y -?\d+, tall/,
+    why: "A long description breaks into a line more or less than in a browser.",
+  },
+  {
     on: /^Inbox$/,
     what: /word "(?:\d+:\d+ [AP]M|Done|Nothing needs you\.)"|"Clear"/,
     why: "Whether the last reply counts as seen depends on the moment it came: the list holds it or is empty.",
@@ -82,8 +97,43 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
   },
 ];
 
-/** Where a line more, or a line that breaks elsewhere, moves all that stands under it: from `from` on, by `by` px. */
-export const ROOM: readonly { readonly on: RegExp; readonly from: RegExp; readonly by: number; readonly right?: number; readonly why: string }[] = [
+/** Where a line more, or a line that breaks elsewhere, moves all that stands under it: from `from` on, by `by` px; left of and above `end` alone where the rest of the window stands still. */
+export const ROOM: readonly { readonly on: RegExp; readonly from: RegExp; readonly by: number; readonly right?: number; readonly end?: readonly [number, number]; readonly why: string }[] = [
+  {
+    on: /^Settings$/,
+    from: /^For an iPhone app that cannot get/,
+    by: -36,
+    right: 440,
+    why: "The app says how it notifies instead of asking the browser for leave.",
+  },
+  {
+    on: /^Settings$/,
+    from: /^Type its address: this page/,
+    by: 74,
+    right: 440,
+    why: "The app keeps several servers and pairs with a code: its Server section is taller.",
+  },
+  {
+    on: /^Reply-stream_math$/,
+    from: /^The wave function in display form/,
+    by: 8,
+    end: [1300, 780],
+    why: "Another engine draws the equations: one in the words above is taller than the browser's.",
+  },
+  {
+    on: /^Reply-math_shapes$/,
+    from: /^That is all of the shapes/,
+    by: 11,
+    end: [1300, 780],
+    why: "Another engine draws the equations: the box round one is taller than the browser's.",
+  },
+  {
+    on: /^Settings-Shell$/,
+    from: /^Bash Approval Patterns$/,
+    by: -19,
+    right: 440,
+    why: "The description of Git Guard breaks into seven lines, a browser's into eight.",
+  },
   { on: /^Settings$/, from: /^The newest release/, by: 22, right: 440, why: "The line with the desktop app's own release." },
   {
     on: /^Settings-Model$/,

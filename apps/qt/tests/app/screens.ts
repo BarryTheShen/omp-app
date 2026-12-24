@@ -415,7 +415,7 @@ export async function lists(hand: Hand): Promise<void> {
       await hand.press("New task", { in: "main", at: 0 });
       await hand.press("Message", { in: "main", at: 0 });
       await hand.type("Tidy the desk");
-      await hand.press(/^After its provider/);
+      await hand.press("At a time", { in: "main" });
       await hand.press("Queue it");
       await hand.sees("Send now");
       await hand.rest(500);

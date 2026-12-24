@@ -113,7 +113,7 @@ function look(): unknown {
   });
   /** On screen it must be the thing under the pointer, or another lies over it; what a dialog dims is left out. */
   const dialogs = [...document.querySelectorAll("[role=dialog], [role=alertdialog]")].filter(
-    (each) => each.getBoundingClientRect().width > 0 && getComputedStyle(each).position === "fixed",
+    (each) => each.getBoundingClientRect().width > 0 && each.closest("[data-side]") === null,
   );
   // The one in front: the page has them in the order they were made in, not the one they lie in.
   const over =

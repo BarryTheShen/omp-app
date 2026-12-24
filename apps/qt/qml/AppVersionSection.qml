@@ -124,7 +124,7 @@ ColumnLayout {
         text: section.updates === null ? ""
               : section.updates.checkProblem ? section.updates.checkProblem
               : "This is the newest release" + (section.updates.checkedAt ? ", as of " + section.timeOf(section.updates.checkedAt) : "") + "."
-        color: section.updates !== null && section.updates.checkProblem ? Theme.bad : Theme.t3
+        color: Theme.t3
         font.pixelSize: Theme.small
         wrapMode: Text.Wrap
     }

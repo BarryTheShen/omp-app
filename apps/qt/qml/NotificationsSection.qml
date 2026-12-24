@@ -132,11 +132,11 @@ ColumnLayout {
             AppField {
                 enters: saveBark
                 Layout.fillWidth: true
-                text: notifications.server
+                text: notifications.server === "https://api.day.app" ? "" : notifications.server
                 placeholderText: "https://api.day.app"
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
                 Accessible.name: "Bark server"
-                onTextEdited: notifications.server = text
+                onTextEdited: notifications.server = text === "" ? "https://api.day.app" : text
             }
             Label { text: "Device key"; color: Theme.t2; font.pixelSize: Theme.small }
             AppField {

@@ -237,7 +237,13 @@ for (const name of readdirSync(webFolder)
     const from = wanted.words.find((one) => room.from.test(one.says));
     if (from === undefined) continue;
     const lower = <T extends Rect>(all: readonly T[]): T[] =>
-      all.map((one) => (one.x > (room.right ?? LIST_W) && one.y > from.y + room.by - 6 ? { ...one, y: one.y - room.by } : one));
+      all.map((one) =>
+        one.x > (room.right ?? LIST_W) &&
+        one.y > from.y + room.by - 6 &&
+        (room.end === undefined || (one.x < room.end[0] && one.y < room.end[1]))
+          ? { ...one, y: one.y - room.by }
+          : one,
+      );
     shown = {
       words: lower(shown.words),
       icons: lower(shown.icons),

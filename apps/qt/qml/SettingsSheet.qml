@@ -640,7 +640,8 @@ Popup {
                             Component {
                                 id: foundLine
                                 Label {
-                                    topPadding: 24
+                                    // The first one stands at the page's top.
+                                    topPadding: line.index === 0 ? 4 : 24
                                     text: line.modelData.text
                                     color: Theme.t3
                                     font.pixelSize: Theme.small

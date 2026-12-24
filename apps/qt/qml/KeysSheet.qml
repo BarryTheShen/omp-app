@@ -35,13 +35,7 @@ Popup {
             id: content
             width: parent.width
             spacing: 16
-            Label {
-                text: "Keys"
-                color: Theme.t1
-                font.pixelSize: Math.round(16 * Theme.rem)
-                lineHeight: font.pixelSize
-                font.weight: Font.Medium
-            }
+            DialogTitle { text: "Keys" }
             // Made while the sheet shows: its four groups of rows took ~25 ms of every start (round 33's profile).
             Loader {
                 Layout.fillWidth: true

@@ -967,7 +967,7 @@ Rectangle {
             // band at the top, 16 px under the last.
             spacing: 0
             topMargin: 0
-            bottomMargin: 16
+            bottomMargin: 0
             boundsBehavior: Flickable.StopAtBounds
             // Rows are built this far beyond the view, not ListView's 320 px: it guesses the rows it has not built from
             // the average of those it has, and beside one tall reply the few short rows under it (`model →` lines) were
@@ -1146,7 +1146,8 @@ Rectangle {
             // again would fail the same way (the web app's notice, `openFailure.ts`).
             footer: Item {
                 width: ListView.view.width
-                height: failure.visible ? failure.height + 20 : 0
+                // The 16 px under the last row are the footer's: a list moved to its end leaves its margin out.
+                height: (failure.visible ? failure.height + 20 : 0) + 16
                 // The web's notice (`openFailure.ts`): a raised card with the border's line, the reason in the error's ink,
                 // then New chat or Try again and × at its right.
                 Rectangle {
