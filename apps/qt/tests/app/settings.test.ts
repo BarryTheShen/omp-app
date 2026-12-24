@@ -105,6 +105,8 @@ check(
     await app.settle(1_500);
     app.key("ctrl+comma");
     await app.one(await inIt(app, { says: "Paper", at: 0 }));
+    // The page is made a little at a time.
+    await Bun.sleep(1_500);
     const tern = await drawn();
     await choose("Paper");
     await Bun.sleep(1_500);

@@ -7,6 +7,12 @@ const run = (line: string): void => {
   const { status, stderr } = spawnSync("bash", ["-c", line], { encoding: "utf8", timeout: 20_000 });
   if (status !== 0) throw new Error(`${line}: ${stderr}`);
 };
+/** This bus's own keyring service: the files beside this one, in the same container, have theirs. */
+const signal = (name: "STOP" | "CONT" | "KILL"): void =>
+  run(
+    `kill -${name} "$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \\
+      --method org.freedesktop.DBus.GetConnectionUnixProcessID org.freedesktop.secrets | tr -cd 0-9 | sed s/^32//)"`,
+  );
 const WAITS = { text: /keyring, which has not answered yet/ };
 const OPEN = { text: /^Start a new chat, or open one/ };
 
@@ -16,14 +22,15 @@ check(
     await app.one(OPEN, 20_000);
     // It hangs, and answers later by itself.
     await app.quit();
-    run("pkill -STOP gnome-keyring");
+    signal("STOP");
     await app.start({ settled: false });
     await app.one(WAITS, 8_000);
-    run("pkill -CONT gnome-keyring");
+    signal("CONT");
     await app.one(OPEN, 20_000);
     // It is gone, and the one that comes for it is locked: its question for the password is lost, as nobody is asked here.
     await app.quit();
-    run("pkill -KILL gnome-keyring; sleep 0.5");
+    signal("KILL");
+    await Bun.sleep(500);
     await app.start({ settled: false });
     await app.one(WAITS, 20_000);
     await until("it is unlocked", () => {

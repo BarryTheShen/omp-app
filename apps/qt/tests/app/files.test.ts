@@ -73,7 +73,10 @@ check(
     await until("the file", () =>
       readFileSync(join(server.folder, "docs/plan.md"), "utf8").includes("The second step."),
     );
-    await app.press(await inPanel(app, { says: /^(?:Rendered|Done|View)/, at: 0 }));
+    // Once Save has gone from beside it.
+    await app.press(
+      await app.still(await inPanel(app, { says: /^(?:Rendered|Done|View)/, at: 0 })),
+    );
     await app.one(await inPanel(app, { text: /The second step\./, kind: "Rich" }));
   },
 );
