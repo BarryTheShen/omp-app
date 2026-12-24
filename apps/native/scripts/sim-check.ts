@@ -1155,6 +1155,11 @@ await step(
 );
 
 await step(
+  "F14: every page of the settings, and the menus the other steps do not open (screenshots look-*)",
+  async () => flow("menus-look"),
+);
+
+await step(
   "F14: Roles and models: a role takes a model from its list; the web search role shows its order and engines",
   async () => flow("f14-roles"),
 );

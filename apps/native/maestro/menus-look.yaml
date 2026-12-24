@@ -1,0 +1,111 @@
+# Every page of the settings, and the menus and sheets the other flows do not open, each with a picture (look-*).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "App"
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 20000
+- evalScript: ${output.n = 1}
+- repeat:
+    times: 13
+    commands:
+      - takeScreenshot: look-app-${output.n}
+      - swipe:
+          start: "96%,80%"
+          end: "96%,22%"
+          duration: 700
+      - evalScript: ${output.n = output.n + 1}
+- takeScreenshot: look-app-end
+- tapOn: "Settings"
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Appearance", TIMES: "4" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Model", TIMES: "5" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Interaction", TIMES: "8" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Context", TIMES: "4" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Memory", TIMES: "2" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Files", TIMES: "2" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Shell", TIMES: "4" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Tools", TIMES: "3" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Tasks", TIMES: "4" }
+- runFlow:
+    file: menus-look-page.yaml
+    env: { PAGE: "Providers", TIMES: "4" }
+# What's new, from the App page.
+- tapOn: "App"
+- scrollUntilVisible:
+    element: "What's new"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "What's new"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: look-whats-new
+- tapOn: "Done"
+# A chat's own sheets: its model, its thinking level, a goal.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "hello for the menus"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "Attach"
+- swipe:
+    start: "50%,88%"
+    end: "50%,48%"
+    duration: 300
+- takeScreenshot: look-attach
+- tapOn: "This chat"
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 10000
+- takeScreenshot: look-chat-sheet
+- tapOn:
+    text: "Thinking.*"
+    optional: true
+- takeScreenshot: look-thinking
+- swipe:
+    start: "50%,80%"
+    end: "50%,30%"
+    duration: 500
+- takeScreenshot: look-chat-sheet-end
+- tapOn:
+    text: "Done"
+    optional: true
+- tapOn: "Details"
+- tapOn: "Progress"
+- tapOn: "Set a goal…"
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: look-goal
+- tapOn: "Cancel"
