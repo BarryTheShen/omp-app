@@ -34,8 +34,9 @@ appId: app.ompapp.native
 - waitForAnimationToEnd
 - takeScreenshot: thread-voice
 - tapOn: "Cancel: keep the recording in Recent recordings"
+# "Voice input" is the name of the line that listens too, so its going is what is waited for.
 - extendedWaitUntil:
-    visible: "Voice input"
+    notVisible: "Listening.*"
     timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: thread-voice-over
