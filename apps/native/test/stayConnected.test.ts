@@ -2,7 +2,7 @@
  * The app stays connected a while after its person leaves it (`stayConnected.ts`): silence keeps it going, for the
  * minutes chosen and no longer. iOS itself is not here: a stand-in player says what it was told.
  */
-import { afterAll, beforeEach, describe, expect, setSystemTime, test, vi } from "bun:test";
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { players } from "./fakeAudio";
 import { files } from "./fakeFiles";
 
@@ -40,17 +40,27 @@ describe("staying connected after the app is left", () => {
   });
 
   test("the return ends it and says whether the app went on all the while, by its clock", async () => {
-    vi.useFakeTimers();
-    /** The app going on for `seconds`: its timers fire at their times. */
-    const goesOn = (seconds: number) => {
-      for (let past = 0; past < seconds; past += 1) {
-        setSystemTime(new Date(Date.now() + 1_000));
-        vi.advanceTimersByTime(1_000);
+    let look: () => void = () => undefined;
+    const real = globalThis.setInterval;
+    globalThis.setInterval = ((next: () => void) => {
+      look = next;
+      return 0;
+    }) as unknown as typeof setInterval;
+    let now = START;
+    const pass = (seconds: number) => {
+      now += seconds * 1_000;
+      setSystemTime(new Date(now));
+    };
+    /** The app going on for `minutes`: it looks at the clock every two seconds. */
+    const goesOn = (minutes: number) => {
+      for (let turn = 0; turn < minutes * 30; turn += 1) {
+        pass(2);
+        look();
       }
     };
     try {
       await stayOn();
-      goesOn(180);
+      goesOn(3);
       // Between two stretches of silence nothing plays: it went on all the same.
       const [first] = players;
       if (first === undefined) throw new Error("no stay");
@@ -60,14 +70,18 @@ describe("staying connected after the app is left", () => {
       expect(backInFront()).toBe(false);
       // Frozen for a while, though it plays again since: what it knew of its link is old.
       await stayOn();
-      goesOn(30);
-      setSystemTime(new Date(Date.now() + 60 * 60_000));
-      goesOn(30);
+      goesOn(1);
+      pass(3_600);
+      goesOn(1);
       expect(players[1]?.playing).toBe(true);
       expect(backInFront()).toBe(false);
       expect(players[1]?.removed).toBe(true);
+      // Frozen until this very moment.
+      await stayOn();
+      pass(60);
+      expect(backInFront()).toBe(false);
     } finally {
-      vi.useRealTimers();
+      globalThis.setInterval = real;
     }
   });
 
