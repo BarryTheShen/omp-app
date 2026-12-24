@@ -12,6 +12,8 @@ AbstractButton {
     /** The part that is never cut, before the words. */
     property string lead: ""
     property real widest: 320
+    /** It says that something waits on you. */
+    property bool warns: false
     implicitHeight: Theme.px(24)
     implicitWidth: Math.min(widest, Math.ceil(face.implicitWidth) + 20)
     leftPadding: 10
@@ -25,7 +27,7 @@ AbstractButton {
             id: face
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            readonly property color ink: pill.hovered || pill.down ? Theme.t1 : Theme.t2
+            readonly property color ink: pill.warns ? Theme.warn : pill.hovered || pill.down ? Theme.t1 : Theme.t2
             Rectangle { id: dot; anchors.verticalCenter: parent.verticalCenter; visible: pill.running; width: 6; height: 6; radius: 3; color: Theme.live }
             Icon { id: icon; anchors.verticalCenter: parent.verticalCenter; visible: !pill.running && pill.shape !== ""; shape: pill.shape; size: 14; color: face.ink }
             Label { id: leadWords; anchors.verticalCenter: parent.verticalCenter; visible: text !== ""; text: pill.lead; color: face.ink; font.pixelSize: Theme.small }

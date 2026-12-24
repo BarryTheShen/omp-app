@@ -158,6 +158,13 @@ Flickable {
         hold()
     }
 
+    /** Where row `index` is: above what is in view (-1), below it (1), or with at least `edge` of it in view (0). */
+    function side(index, edge) {
+        const row = index >= first && index < last ? rows.itemAt(index) : null
+        if (row === null) return index < first ? -1 : 1
+        const top = body.y + row.y - contentY
+        return top + row.height < edge ? -1 : top > height - edge ? 1 : 0
+    }
     function most() { return Math.max(-topMargin, contentHeight - height) }
     function put(y) {
         if (y === contentY) return

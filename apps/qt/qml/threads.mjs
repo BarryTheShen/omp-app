@@ -337,43 +337,65 @@ export function asksIn(entries) {
   return asks;
 }
 
+/** A chat's text that lands this soon after its question went out in one go with it (the web's `words.ts`). */
+const TOGETHER_MS = 5000;
+
 /**
- * A thread's entries as they are read: an ask stands where it was answered, under everything posted while it waited, and
- * at the end for as long as it waits (the text it belongs to often came after it). Answers and their sending show in
- * their ask's card, not as entries of their own.
+ * A thread's entries as they are read: in the order they were posted, what was written last at the end, but a text that
+ * a chat posted together with its question before that question. Answers and their sending show in their ask's card, not
+ * as entries of their own.
  */
 export function readingOrder(entries) {
   const read = [];
-  // The asks still without their place, each with its questions not answered yet.
-  const waiting = new Map();
-  for (const entry of entries) {
-    if (entry.type === "question")
-      waiting.set(entry.id, { ask: entry, open: new Set(entry.questions.map((question) => question.id)) });
-    else if (entry.type === "sent") {
-      const answered = waiting.get(entry.ask);
-      for (const id of entry.questionIds) answered?.open.delete(id);
-      if (answered?.open.size !== 0) continue;
-      read.push(answered.ask);
-      waiting.delete(entry.ask);
-    } else if (entry.type !== "answer") read.push(entry);
-  }
-  return read.concat(Array.from(waiting.values()).map((one) => one.ask));
+  for (const entry of entries)
+    if (entry.type === "update") read.splice(beforeItsQuestion(read, entry), 0, entry);
+    else if (entry.type !== "answer" && entry.type !== "sent") read.push(entry);
+  return read;
 }
+
+/** Where a chat's `text` goes in what was `read` before it: ahead of the question it was posted together with, or last. */
+function beforeItsQuestion(read, text) {
+  let place = read.length;
+  for (let at = read.length - 1; at >= 0; at -= 1) {
+    const before = read[at];
+    if (text.at - before.at > TOGETHER_MS || !sameChat(before.by, text.by)) break;
+    if (before.type === "question") place = at;
+  }
+  return place;
+}
+
+const sameChat = (one, other) => one.kind === "chat" && other.kind === "chat" && one.threadId === other.threadId;
+
+/** What a thread still asks the person: the asks with a question not answered yet, in reading order, and how many. */
+export function waitingIn(shown, asks) {
+  const waiting = [];
+  let questions = 0;
+  for (const entry of shown) {
+    if (entry.type !== "question") continue;
+    const open = entry.questions.filter((question) => asks.get(entry.id)?.sent.has(question.id) !== true);
+    questions += open.length;
+    if (open.length > 0) waiting.push(entry.id);
+  }
+  return { asks: waiting, questions: questions };
+}
+
+export const questionsWait = (count) => (count === 1 ? "1 question waits for you" : `${count} questions wait for you`);
 
 /** The entries that hold words to read, not one line about what changed. */
 const WORDS = ["created", "update", "message", "question"];
 
 /**
  * Where a thread opens, of its entries in reading order: while it waits on the person, at the first words they have not
- * read (`seenAt`: when they last looked), so they read before they answer, else at what it asks. Null: at its end.
+ * read (`seenAt`: when they last looked), so they read before they answer, else at what it asks, unless they wrote since.
+ * Null: at its end.
  */
 export function opensAt(shown, asks, seenAt) {
-  const waits = shown.find(
-    (entry) => entry.type === "question" && entry.questions.some((question) => !asks.get(entry.id).sent.has(question.id)),
-  );
+  const waits = waitingIn(shown, asks).asks[0];
   if (waits === undefined) return null;
+  const at = shown.findIndex((entry) => entry.id === waits);
   const unread = shown.find((entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.includes(entry.type));
-  return unread ?? waits;
+  if (unread !== undefined) return unread;
+  return shown.slice(at + 1).some((entry) => entry.type === "message") ? null : shown[at];
 }
 
 /** A link as words: a page by its title, a commit by its short sha, a release by its version, a chat by its name. */

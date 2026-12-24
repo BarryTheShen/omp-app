@@ -323,33 +323,54 @@ describe("Workbench's words as the web app's", () => {
     const opens = (entries: ReturnType<typeof thread>, seenMinute: number) =>
       qt.opensAt(qt.readingOrder(entries), qt.asksIn(entries), seenMinute * 60_000)?.id;
 
-    test("an ask that waits stands at the end, under the text posted after it", () => {
-      expect(read(thread(ask("one"), update, message, ask("two"), update))).toBe("e2 e3 e5 e1 e4");
+    const soon = (seconds: number) => ({ at: 60_000 + seconds * 1_000 });
+
+    test("as it was written: what was written last is at the end, also under a question that waits", () => {
+      expect(read(thread(ask("one"), update, message, ask("two"), update))).toBe("e1 e2 e3 e4 e5");
+      expect(read(thread(ask("one"), { ...message, ...soon(2) }))).toBe("e1 e2");
     });
 
-    test("once every question of it is answered it stands there, and what comes after goes under it", () => {
+    test("a text its chat posted together with its question stands before it, answered or not", () => {
+      const together = [ask("one"), { ...update, ...soon(1) }, { ...update, ...soon(4) }];
       const answer = { type: "answer", ask: "e1", questionId: "one", by: person };
-      const entries = thread(
-        ask("one", "two"),
-        update,
-        answer,
-        sent("e1", "one"),
-        update,
-        sent("e1", "two"),
-        update,
-      );
-      expect(read(entries.slice(0, 5))).toBe("e2 e5 e1");
-      expect(read(entries)).toBe("e2 e5 e1 e7");
+      expect(read(thread(...together))).toBe("e2 e3 e1");
+      expect(read(thread(...together, answer, sent("e1", "one"), update))).toBe("e2 e3 e1 e6");
+      const two = [
+        { ...ask("two"), ...soon(1) },
+        { type: "tags", ...soon(1) },
+      ];
+      expect(read(thread(ask("one"), ...two, { ...update, ...soon(2) }))).toBe("e4 e1 e2 e3");
+      const other = { kind: "chat", threadId: "chat-b", title: "Another chat" };
+      expect(read(thread(ask("one"), { ...update, ...soon(1), by: other }))).toBe("e1 e2");
+      expect(read(thread(ask("one"), { ...update, ...soon(6) }))).toBe("e1 e2");
+    });
+
+    test("what it still asks: the questions without an answer, and the asks that hold them", () => {
+      const waits = (entries: ReturnType<typeof thread>) =>
+        qt.waitingIn(qt.readingOrder(entries), qt.asksIn(entries));
+      const entries = thread(ask("one", "two", "three"), ask("four"), sent("e1", "two"));
+      expect(waits(entries)).toEqual({ asks: ["e1", "e2"], questions: 3 });
+      expect(waits(thread(ask("one"), sent("e1", "one"), message))).toEqual({
+        asks: [],
+        questions: 0,
+      });
+      expect([qt.questionsWait(1), qt.questionsWait(3)]).toEqual([
+        "1 question waits for you",
+        "3 questions wait for you",
+      ]);
     });
 
     test("it opens at the first words not read, else at the question that waits, else at its end", () => {
       const entries = thread(update, message, ask("one"), { type: "tags" }, update);
-      expect(opens(entries, 1)).toBe("e5");
+      expect(opens(entries, 1)).toBe("e3");
       expect(opens(entries, 0)).toBe("e1");
       expect(opens(entries, 5)).toBe("e3");
       expect(opens(thread(ask("one"), update, sent("e1", "one"), ask("two", "three")), 4)).toBe(
         "e4",
       );
+      // They wrote since: at its end, once nothing in it is new.
+      expect(opens(thread(update, ask("one"), message, update), 4)).toBeUndefined();
+      expect(opens(thread(update, ask("one"), message, update), 3)).toBe("e4");
       expect(opens(thread(ask("one"), update, sent("e1", "one"), update), 0)).toBeUndefined();
     });
   });

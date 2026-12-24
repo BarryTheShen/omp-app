@@ -11,9 +11,10 @@ import "wbkeys.mjs" as WbKeys
 // row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags;
 // its steps folded to one line; its links; the thread it is part of. Then the timeline: what stops the chat when it is
 // this chat's, its sub-threads, each entry (words under their author, yours on a card; events as one muted line) and
-// its asks to answer, one that waits at the end. The reply box at the foot. Opened, a thread that waits on you shows the
-// first words you have not read, else what it asks; any other its newest entry. A new entry while you read at the end keeps
-// the end in view. Shown, the thread counts as read on every device.
+// its asks to answer, in the order they were written; while no question that waits is in view, a line under it leads to
+// the nearest (the web's `WaitingAway`). The reply box at the foot. Opened, a thread that waits on you shows the first
+// words you have not read, else what it asks, unless you wrote since; any other its newest entry. A new entry while you
+// read at the end keeps the end in view. Shown, the thread counts as read on every device.
 FocusScope {
     id: view
     required property var bench
@@ -59,7 +60,6 @@ FocusScope {
         timeline.clear()
         stepsOpen = false
         renaming = false
-        wrote = false
     }
 
     function focusReply() { reply.focusText() }
@@ -156,22 +156,44 @@ FocusScope {
             ids.length = list.length
             jsons.length = list.length
         }
-        if (!view.wrote) return
-        view.wrote = false
-        // An ask that still waits stands under what you wrote, and may fill the view.
-        let mine = list.length - 1
-        while (mine >= 0 && list[mine].by.kind !== "person") mine -= 1
-        if (mine < list.length - 1) timeline.show(mine)
     }
-    /** You just wrote: your words come into view as the thread gets them. */
-    property bool wrote: false
+    readonly property var waiting: T.waitingIn(entries, asks)
+    onWaitingChanged: Qt.callLater(view.lookForWaiting)
+    /** The row of the nearest question that waits, while none is in view (-1: one is, or none waits), and its side. */
+    property int away: -1
+    property bool awayAbove: false
+    function lookForWaiting() {
+        let nearest = -1
+        let above = false
+        for (const id of view.waiting.asks) {
+            const row = view.heldIds.indexOf(id)
+            if (row < 0) continue
+            const side = timeline.side(row, 40)
+            if (side < 0) {
+                nearest = row
+                above = true
+            } else {
+                if (side === 0) nearest = -1
+                else if (nearest < 0) nearest = row
+                break
+            }
+        }
+        view.awayAbove = above
+        view.away = nearest
+    }
+    Connections {
+        target: timeline
+        enabled: view.waiting.asks.length > 0
+        function onContentYChanged() { Qt.callLater(view.lookForWaiting) }
+        function onContentHeightChanged() { Qt.callLater(view.lookForWaiting) }
+        function onHeightChanged() { Qt.callLater(view.lookForWaiting) }
+    }
     // What you wrote goes: the box keeps what was typed meanwhile, and what you wrote comes into view.
     Connections {
         target: view.bench
         function onReplied(id, sent) {
             if (id !== view.threadId) return
             reply.clearSent(sent)
-            view.wrote = true
             timeline.toEnd()
         }
     }
@@ -833,6 +855,17 @@ FocusScope {
                     }
                 }
             }
+        }
+
+        BoxPill {
+            objectName: "thread-waiting-away"
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: 4
+            visible: view.away >= 0
+            warns: true
+            shape: view.awayAbove ? "arrow-up" : "arrow-down"
+            text: T.questionsWait(view.waiting.questions)
+            onClicked: timeline.show(view.away)
         }
 
         // —— The reply box ——

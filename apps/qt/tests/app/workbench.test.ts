@@ -87,7 +87,7 @@ check(
 );
 
 check(
-  "a question stands under the text posted after it, its explanation above it; its thread opens at the words not read yet, and what you write shows",
+  "a thread reads in the order it was written: what you write after a question that waits is the last, and a line leads back to the question",
   async ({ app }) => {
     const lines = (count: number, of: string): string =>
       Array.from({ length: count }, (_, at) => `Line ${at + 1} of ${of}.`).join("\n\n");
@@ -97,12 +97,12 @@ check(
       text: "First words.",
     });
     const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+    await tool(app, "thread_update", { id, text: lines(30, "what to know") });
     // Its card is taller than the view.
     await tool(app, "thread_ask", {
       id,
       questions: [{ id: "opens", question: "Does it open now?", context: lines(30, "why") }],
     });
-    await tool(app, "thread_update", { id, text: lines(30, "what to know") });
 
     await list(app);
     await app.press(row("New config"));
@@ -110,25 +110,36 @@ check(
       app.all({ text, in: await app.one({ id: "thread-entries" }) });
     const shows = (text: RegExp): Promise<Item | undefined> =>
       until(String(text), async () => (await seen(text))[0], 3_000);
+    const waits: Which = { kind: "BoxPill", says: "1 question waits for you" };
+    // It opens at the words not read yet, the question far below, and the line over the box leads there.
     await shows(/First words/);
-    expect(await seen(/Does it open now/)).toEqual([]);
+    expect(await seen(/Waiting on you · 1 question/)).toEqual([]);
+    await app.press(waits);
+    await shows(/Waiting on you · 1 question/);
+    await app.gone(waits);
     app.wheel(await app.one({ id: "thread-entries" }), 200);
     const question = await shows(/Does it open now/);
     expect((await seen(/Line 30 of why/))[0]?.y).toBeLessThan(question?.y ?? 0);
 
+    // What you write goes under the question that still waits, and what the chat posts next under that.
     await app.press(REPLY);
     app.type("Trying it now");
     app.key("Return");
-    await shows(/Trying it now/);
+    const mine = await shows(/Trying it now/);
     await app.settle();
     expect(await seen(/Trying it now/)).toHaveLength(1);
-    expect(await seen(/Waiting on you · 1 question/)).toHaveLength(1);
+    expect((await seen(/Does it open now/))[0]?.y).toBeLessThan(mine?.y ?? 0);
+    await tool(app, "thread_update", { id, text: lines(30, "news") });
+    await shows(/Line 30 of news/);
+    await app.press(waits);
+    await shows(/Waiting on you · 1 question/);
+    await app.gone(waits);
 
-    // All read by now: it opens at what it asks.
+    // All read by now, and you wrote since it asked: it opens at its end.
     await app.press(BACK);
     await app.press(row("New config"));
-    await shows(/Waiting on you · 1 question/);
-    expect(await seen(/Trying it now/)).toEqual([]);
+    await shows(/Line 30 of news/);
+    await app.one(waits);
   },
   120_000,
 );
