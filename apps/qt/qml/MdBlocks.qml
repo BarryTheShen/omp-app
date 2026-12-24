@@ -15,6 +15,12 @@ Item {
     property var blocks: []
     /** The MarkdownText these belong to (or a quote's stand-in for it): its faces, colours and link handling. */
     property var owner: null
+    /** The widest block's own width: what holds a short text (a question's card) is as wide as that. */
+    implicitWidth: {
+        let widest = 0
+        for (const each of column.children) if (each.natural !== undefined) widest = Math.max(widest, each.natural)
+        return widest
+    }
     implicitHeight: column.height
 
     Column {
@@ -25,6 +31,7 @@ Item {
             delegate: Item {
                 id: place
                 required property int index
+                readonly property real natural: block.implicitWidth
                 width: list.width
                 height: block.y + block.height
                 Loader {
@@ -56,7 +63,8 @@ Item {
         text: '<p style="margin:0; line-height:' + size * leading + 'px;">' + html + "</p>"
         color: list.owner.color
         font.family: list.owner.fontFamily
-        font.pointSize: Theme.points(size)
+        font.pixelSize: Math.round(size)
+        font.letterSpacing: Theme.tight(size)
         font.italic: list.owner.italic
         font.weight: list.owner.weight
         selectionColor: Theme.accentFill
@@ -343,7 +351,7 @@ Item {
                 if (JSON.stringify(next) !== JSON.stringify(widths)) widths = next
             }
             onWidthChanged: if (whole) measure()
-            FontMetrics { id: cellFont; font.family: list.owner.fontFamily; font.pointSize: Theme.points(Md.TABLE_PX * Theme.rem) }
+            FontMetrics { id: cellFont; font.family: list.owner.fontFamily; font.pixelSize: Math.round(Md.TABLE_PX * Theme.rem); font.letterSpacing: Theme.tight(Md.TABLE_PX * Theme.rem) }
             GridLayout {
                 id: cells
                 columns: tableView.grid.head.length
@@ -393,7 +401,8 @@ Item {
                             text: '<p style="margin:0; line-height:' + Md.TABLE_PX * Theme.rem * 1.55 + 'px;">' + html + "</p>"
                             color: Theme.t1
                             font.family: list.owner.fontFamily
-                            font.pointSize: Theme.points(Md.TABLE_PX * Theme.rem)
+                            font.pixelSize: Math.round(Md.TABLE_PX * Theme.rem)
+                            font.letterSpacing: Theme.tight(Md.TABLE_PX * Theme.rem)
                             font.weight: parent.header ? 550 : Font.Normal
                             selectionColor: Theme.accentFill
                             onLinkActivated: (link) => list.activate(link, cellText, cellHover.point.position)

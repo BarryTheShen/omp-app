@@ -36,7 +36,8 @@ ToolButton {
             anchors.verticalCenter: parent.verticalCenter
             text: chip.session.thinking
             color: chip.hovered || popup.visible ? Theme.t1 : Theme.t2
-            font.pointSize: Theme.points(Theme.control)
+            font.pixelSize: Math.round(Theme.control)
+            font.letterSpacing: Theme.tight(Theme.control)
             font.weight: Font.Medium
         }
     }

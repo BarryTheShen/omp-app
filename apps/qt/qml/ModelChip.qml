@@ -123,7 +123,8 @@ ToolButton {
             Layout.fillWidth: true
             text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model")
             color: chip.hovered || popup.visible ? Theme.t1 : Theme.t2
-            font.pointSize: Theme.points(Theme.control)
+            font.pixelSize: Math.round(Theme.control)
+            font.letterSpacing: Theme.tight(Theme.control)
             font.weight: Font.Medium
             elide: Text.ElideRight
         }
@@ -148,7 +149,7 @@ ToolButton {
         id: popup
         objectName: "model-menu"
         focus: true
-        y: -height - 6
+        y: -height - 4
         // Inside the window, as the web's popover keeps to the screen: at 480 px wide the 384 px menu ran past the
         // window's right edge (round 27). `margins` moves it in; the width gives way on a narrower window.
         margins: 8
@@ -162,7 +163,7 @@ ToolButton {
             chip.session.openModelMenu()
             search.forceActiveFocus()
         }
-        background: PopSurface { radius: Theme.radius(10) }
+        background: PopSurface { radius: Theme.radius(8) }
 
         ColumnLayout {
             id: column
@@ -296,7 +297,7 @@ ToolButton {
                     objectName: "model-roles-link"
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
-                    anchors.rightMargin: 6
+                    anchors.rightMargin: 12
                     implicitHeight: 24
                     leftPadding: 6
                     rightPadding: 6
@@ -315,7 +316,7 @@ ToolButton {
         Label {
             readonly property var row: parent ? parent.row : ({})
             // A group's own 4 px (and the one before's) around the heading's 6 (the web's `CommandGroup`).
-            topPadding: row === chip.rows[0] ? 10 : 14
+            topPadding: parent !== null && parent.index === 0 ? 10 : 14
             bottomPadding: 6
             leftPadding: 8
             text: row.text

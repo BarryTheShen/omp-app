@@ -215,7 +215,15 @@ export async function going(files: Readonly<Record<string, string>>): Promise<Go
       ).catch(() => undefined);
       await app.settle(2_000);
       const file = name.replaceAll(/[^\w]+/g, "-");
-      writeFileSync(join(OUT, `${file}.json`), JSON.stringify(await app.see("whole")));
+      // A long page is built between frames: it is told once it has stopped growing.
+      let whole = await app.see("whole");
+      for (let more = true, looks = 0; more && looks < 20; looks++) {
+        await Bun.sleep(300);
+        const now = await app.see("whole");
+        more = now.length !== whole.length;
+        whole = now;
+      }
+      writeFileSync(join(OUT, `${file}.json`), JSON.stringify(whole));
       app.picture(`places/${file}`);
       console.log(`TOLD ${name}`);
     },

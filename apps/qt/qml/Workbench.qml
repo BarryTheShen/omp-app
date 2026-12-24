@@ -451,7 +451,7 @@ FocusScope {
                         onClicked: wb.openFromForm()
                     }
                     AppButton { size: "sm"; variant: "ghost"; text: "Cancel"; onClicked: wb.back() }
-                    Label { text: "Enter in the title, or Ctrl+Enter, opens it"; color: Theme.t3; font.pixelSize: Theme.px(12); topPadding: 6 }
+                    Label { text: "Enter in the title, or Ctrl+Enter, opens it"; color: Theme.t3; font.pixelSize: Theme.px(12) }
                 }
                 Label {
                     Layout.fillWidth: true

@@ -259,16 +259,17 @@ Item {
             Layout.fillHeight: true
             clip: true
             contentWidth: width
-            contentHeight: turnsColumn.implicitHeight + 24
+            contentHeight: turnsColumn.implicitHeight + 40
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: AppScrollBar {}
             onContentHeightChanged: if (following) contentY = Math.max(0, contentHeight - height)
             onMovementEnded: following = contentHeight - contentY - height < 48
             ColumnLayout {
                 id: turnsColumn
-                x: 16
-                y: 12
-                width: thread.width - 32
+                // The web's `.tr-root` round its transcripts.
+                x: 24
+                y: 24
+                width: thread.width - 48
                 spacing: 20
                 KeyedRepeater {
                     items: panel.turns
@@ -297,29 +298,30 @@ Item {
                         // Your question, on a card as your messages are in the chat.
                         Rectangle {
                             Layout.maximumWidth: turnsColumn.width
-                            Layout.preferredWidth: Math.min(turnsColumn.width, questionText.implicitWidth + 28)
-                            implicitHeight: questionText.implicitHeight + 16
+                            Layout.preferredWidth: Math.min(turnsColumn.width, questionText.implicitWidth + 30)
+                            implicitHeight: questionText.implicitHeight + 18
                             radius: Theme.radius(12)
                             color: Theme.panel
                             border.color: Theme.l2
                             Accessible.name: "Your question"
                             MarkdownText {
                                 id: questionText
-                                x: 14
-                                y: 8
-                                width: parent.width - 28
+                                x: 15
+                                y: 9
+                                width: parent.width - 30
                                 markdown: turnBox.modelData.question
                                 session: panel.session
-                                fontSize: Theme.px(13)
+                                fontSize: Theme.px(14)
                             }
                         }
                         // The answer, as omp's replies; a failed turn with no text says only why it failed.
                         MarkdownText {
                             visible: turnBox.answered
+                            Layout.topMargin: 4
                             Layout.fillWidth: true
                             markdown: turnBox.answered ? turnBox.modelData.answer : ""
                             session: panel.session
-                            fontSize: Theme.px(13)
+                            fontSize: Theme.px(14)
                         }
                         Label {
                             visible: !turnBox.answered && turnBox.modelData.error === undefined

@@ -138,7 +138,7 @@ Popup {
             id: list
             SmoothScroll {}
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(contentHeight, (paletteBox.parent ? paletteBox.parent.height : 600) * 0.5)
+            Layout.preferredHeight: Math.min(contentHeight, (paletteBox.parent ? paletteBox.parent.height : 600) * 0.5 - 4)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: paletteBox.lines
@@ -224,7 +224,7 @@ Popup {
             Layout.leftMargin: 12
             Layout.topMargin: 6
             Layout.bottomMargin: 6
-            spacing: 4
+            spacing: 3
             Label { anchors.verticalCenter: parent.verticalCenter; text: "↑↓ navigate ·"; color: Theme.t3; font.pixelSize: Theme.px(12) }
             Icon { anchors.verticalCenter: parent.verticalCenter; shape: "corner-down-left"; size: 12; color: Theme.t3 }
             Label { anchors.verticalCenter: parent.verticalCenter; text: "run · esc close"; color: Theme.t3; font.pixelSize: Theme.px(12) }

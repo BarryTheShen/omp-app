@@ -1593,21 +1593,6 @@ ApplicationWindow {
                             }
                         }
                     }
-                    Label {
-                        anchors.centerIn: parent
-                        // Only with no chat at all (a folded section's chats are still there).
-                        visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.shown) : root.chatSections.every((section) => section.rows.length === 0))
-                                 && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
-                        WaitProbe { name: "chats: list"; screen: "chats"; waiting: session.chats === "" }
-                        text: search.text.trim() !== "" ? (session.readingOlder ? "Looking through older chats…" : "No chat's title has \"" + search.text.trim() + "\".")
-                                                        : session.state === "connected" ? "No chats here yet." : ""
-                        // Wraps within the list (a long search, or a style with larger text, would run off its sides).
-                        width: parent.width - 24
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        color: Theme.t3
-                        font.pixelSize: Theme.px(12)
-                    }
                     // Under the title matches, the chats whose talk is closest in meaning to the words, each with the
                     // passage that matched and its folder; a chat the titles already show is not listed again
                     // (`ByMeaning` of the web app's `Sidebar.tsx`).
@@ -1618,16 +1603,35 @@ ApplicationWindow {
                         width: chatList.width
                         spacing: 2
                         Label {
+                            // Only with no chat at all (a folded section's chats are still there).
+                            visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.shown) : root.chatSections.every((section) => section.rows.length === 0))
+                                     && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
+                            WaitProbe { name: "chats: list"; screen: "chats"; waiting: session.chats === "" }
+                            Layout.fillWidth: true
+                            leftPadding: 8
+                            rightPadding: 8
+                            topPadding: 4
+                            bottomPadding: 2
+                            text: search.text.trim() !== "" ? (session.readingOlder ? "Looking through older chats…" : "No chat's title has \"" + search.text.trim() + "\".")
+                                                            : session.state === "connected" ? "No chats here yet." : ""
+                            wrapMode: Text.Wrap
+                            color: Theme.t3
+                            font.pixelSize: Theme.px(12)
+                        }
+                        Label {
                             Layout.fillWidth: true
                             visible: parent.found !== null && parent.found.kind !== "found"
                             topPadding: 16
                             leftPadding: 8
                             text: parent.found === null ? ""
                                 : parent.found.kind === "searching" ? "Searching by meaning…"
-                                : parent.found.kind === "off" ? "Search by meaning is off."
+                                : parent.found.kind === "off" ? "Search by meaning is off. <a href=\"settings\" style=\"color:" + Theme.t2 + "\">Settings</a>"
                                 : parent.found.kind === "failed" ? "Search by meaning failed: " + parent.found.message : ""
                             color: Theme.t3
                             font.pixelSize: Theme.px(12)
+                            textFormat: parent.found !== null && parent.found.kind === "off" ? Text.StyledText : Text.PlainText
+                            linkColor: Theme.t2
+                            onLinkActivated: settingsSheet.open()
                             wrapMode: Text.Wrap
                         }
                         Label {

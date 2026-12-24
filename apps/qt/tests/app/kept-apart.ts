@@ -36,6 +36,36 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "A line of source is told in one colour, its base; its words are drawn in the theme's code colours.",
   },
   {
+    on: /^Dashboard-a-to-do/,
+    what: /extra .*word "YYYY-MM-DD"/,
+    why: "A browser writes the empty date in its own date field itself.",
+  },
+  {
+    on: /^Palette/,
+    what: /word "Ctrl\+(?:Shift\+(?:→|←|Q|Tab)|Tab|W)"/,
+    why: "In a browser's tab the browser keeps these keys, so the web tells its second ones; the app has the first.",
+  },
+  {
+    on: /Agent-access-panel$/,
+    what: /word "(?:Agent access is not|Agents can reach a computer|No computers are linked|Recent activity|No activity since)/,
+    why: "The desktop's test server has agent access on, the web's has it off.",
+  },
+  {
+    on: /Browser-panel$/,
+    what: /"(?:The app's own browser runs|Start the browser|No Chrome or Chromium)/,
+    why: "The desktop's test server has no Chrome on it.",
+  },
+  {
+    on: /Ports-panel$/,
+    what: /word "Other services on this machine/,
+    why: "The desktop's test server runs beside other services.",
+  },
+  {
+    on: /^Dialog-models$/,
+    what: /(?:missing|extra) .*\(scrolled\)/,
+    why: "The app draws the models in sight only.",
+  },
+  {
     on: /^Inbox$/,
     what: /word "(?:\d+:\d+ [AP]M|Done|Nothing needs you\.)"|"Clear"/,
     why: "Whether the last reply counts as seen depends on the moment it came: the list holds it or is empty.",
@@ -62,4 +92,19 @@ export const ROOM: readonly { readonly on: RegExp; readonly from: RegExp; readon
     right: 440,
     why: "The description of Anthropic Cache Keepalive breaks into five lines, a browser's into four.",
   },
+];
+
+/** What is each app's own from a line down (at the right of `right`): not held to the other's. */
+export const OWN: readonly { readonly on: RegExp; readonly below: RegExp; readonly right: number; readonly why: string }[] = [
+  {
+    on: /^Dashboard-(?!tab-Speed)/,
+    below: /^The slow moments you could notice/,
+    right: 960,
+    why: "The slow moments are those of the app itself, read when its page comes into sight.",
+  },
+];
+
+/** A page scrolled to a part of it stands where the parts under that let it: it is held from this title. */
+export const HELD: readonly { readonly on: RegExp; readonly from: RegExp; readonly why: string }[] = [
+  { on: /^Dashboard-tab-Speed$/, from: /^The slow moments you could notice/, why: "How long the list of slow moments is differs with each run." },
 ];

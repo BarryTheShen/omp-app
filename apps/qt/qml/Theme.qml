@@ -125,13 +125,12 @@ QtObject {
     // in every style but Roomy, whose root is 17 px instead of 16.
     readonly property real rem: styleId === "roomy" ? 17 / 16 : 1
     readonly property int small: Math.round(12 * rem)
-    /** The web's small buttons' words (`text-[0.8rem]`). Qt takes a size in pixels whole, one in points not (`points`). */
+    /** The web's small buttons' words (`text-[0.8rem]`); `tight` with it. */
     readonly property real control: 12.8 * rem
-    readonly property real perPoint: (Application.screens.length > 0 ? Application.screens[0].logicalPixelDensity * 25.4 : 96) / 72
-    /** A text size in pixels as points, for `font.pointSize`: the way to one with a part of a pixel. */
-    function points(n) { return n / perPoint }
-    /** `px` of a size with a part of a pixel, in points. */
-    function finer(n) { return points(n * style.text / 14) }
+    /** `px` of a size with a part of a pixel. */
+    function fine(n) { return n * style.text / 14 }
+    /** The room between letters that makes words of a whole size as long as they are at `n` px, which Qt rounds. */
+    function tight(n, mono) { return (n - Math.round(n)) * (mono === true ? 0.6 : 0.5) }
     /** The height of a line of words `n` px large, as the web's text sizes have it (1.4 of the size, but for a few), in
      *  whole pixels: a layout gives each part of one a pixel more. */
     function leading(n) {

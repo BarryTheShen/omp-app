@@ -8,5 +8,5 @@ T.Label {
     color: Theme.t1
     linkColor: Theme.accent
     lineHeightMode: Text.FixedHeight
-    lineHeight: Theme.leading(font.pixelSize > 0 ? font.pixelSize : font.pointSize * Theme.perPoint)
+    lineHeight: Theme.leading(font.pixelSize)
 }

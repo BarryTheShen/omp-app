@@ -19,6 +19,11 @@ Popup {
     property string folder: ""
     /** The Model tab's "Roles and models…": Settings closes, and the Models dialog opens at the chat's role. */
     signal hubWanted(string role)
+    /** Asked by a button of a page that closing Settings takes away: the rest of the button's own handler is not run then. */
+    function toHub(role) {
+        close()
+        hubWanted(role)
+    }
     /** The setup's Fine-tune with omp: this message starts the new chat. */
     signal interviewWanted(string text)
     property bool thisFolder: false
@@ -552,10 +557,7 @@ Popup {
                                             variant: "outline"
                                             enabled: session.chatId !== ""
                                             text: "Search engines…"
-                                            onClicked: {
-                                                sheet.close()
-                                                sheet.hubWanted("web")
-                                            }
+                                            onClicked: sheet.toHub("web")
                                         }
                                     }
                                 }
@@ -591,10 +593,7 @@ Popup {
                                             variant: "outline"
                                             enabled: session.chatId !== ""
                                             text: "Roles and models…"
-                                            onClicked: {
-                                                sheet.close()
-                                                sheet.hubWanted(session.role === "" ? "default" : session.role)
-                                            }
+                                            onClicked: sheet.toHub(session.role === "" ? "default" : session.role)
                                         }
                                     }
                                 }

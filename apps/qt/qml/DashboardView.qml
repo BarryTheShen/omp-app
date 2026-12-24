@@ -853,7 +853,12 @@ Item {
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 4
-                                Label { text: "Message"; color: Theme.t3; font.pixelSize: Theme.small }
+                                Label {
+                                    text: "Message"
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.small
+                                    TapHandler { onTapped: taskMessage.forceActiveFocus() }
+                                }
                                 TextArea {
                                     id: taskMessage
                                     Layout.fillWidth: true
@@ -1270,7 +1275,7 @@ Item {
                             font.pixelSize: Theme.small
                             wrapMode: Text.Wrap
                         }
-                        AppButton { size: "xs"; variant: "ghost"; words: Theme.t3; text: "Undo"; onClicked: dashboard.undoTodo(dashboard.todoChanges[0]) }
+                        AppButton { Layout.leftMargin: -2; size: "xs"; variant: "ghost"; words: Theme.t3; text: "Undo"; onClicked: dashboard.undoTodo(dashboard.todoChanges[0]) }
                         Item { Layout.fillWidth: true }
                         AppButton { size: "xs"; variant: "ghost"; words: Theme.t3; text: dashboard.todoCopied ? "Copied" : "Copy as Markdown"; onClicked: dashboard.copyTodos() }
                         AppButton {

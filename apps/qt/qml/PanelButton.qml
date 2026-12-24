@@ -34,7 +34,8 @@ ToolButton {
     // Its words stand in the middle of its height; an icon given as its content keeps its own room.
     topPadding: text === "" && shape === "" ? 6 : 0
     bottomPadding: topPadding
-    font.pointSize: Theme.points(tab ? Theme.body : tiny ? Theme.small : Theme.control)
+    font.pixelSize: Math.round(tab ? Theme.body : tiny ? Theme.small : Theme.control)
+    font.letterSpacing: Theme.tight(tab ? Theme.body : tiny ? Theme.small : Theme.control)
     font.weight: tab ? Font.Normal : Font.Medium
     Accessible.name: tip !== "" ? tip : text
     ToolTip.visible: hovered && tip !== "" && tip !== text
@@ -51,7 +52,8 @@ ToolButton {
             visible: button.text !== ""
             text: button.text
             color: parent.ink
-            font.pointSize: button.font.pointSize
+            font.pixelSize: button.font.pixelSize
+            font.letterSpacing: button.font.letterSpacing
             font.weight: button.font.weight
             elide: Text.ElideRight
         }

@@ -44,7 +44,8 @@ Button {
                 visible: button.text !== ""
                 text: button.text
                 color: button.ink
-                font.pointSize: Theme.points(button.size === "xs" ? Theme.small : button.size === "sm" ? Theme.control : Theme.body)
+                font.pixelSize: Math.round(button.size === "xs" ? Theme.small : button.size === "sm" ? Theme.control : Theme.body)
+                font.letterSpacing: Theme.tight(button.size === "xs" ? Theme.small : button.size === "sm" ? Theme.control : Theme.body)
                 font.weight: button.weight
                 font.underline: button.link && button.hovered
             }

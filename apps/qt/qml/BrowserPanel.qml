@@ -251,7 +251,8 @@ ScrollView {
                             id: choiceLabel
                             text: choiceButton.text
                             color: choiceButton.pressedLook || choiceButton.hovered ? Theme.t1 : Theme.t3
-                            font.pointSize: Theme.points(Theme.control)
+                            font.pixelSize: Math.round(Theme.control)
+                            font.letterSpacing: Theme.tight(Theme.control)
                             font.weight: Font.Medium
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter

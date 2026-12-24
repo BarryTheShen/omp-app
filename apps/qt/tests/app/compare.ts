@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Item, Rect } from "./desktop";
-import { KEPT, ROOM } from "./kept-apart";
+import { HELD, KEPT, OWN, ROOM } from "./kept-apart";
 
 /**
  * Holds the desktop app's screens against the web app's: `bun compare.ts <web folder> <desktop folder> [part of a screen's
@@ -46,8 +46,9 @@ const DRIFT = 8;
 let anyNumber = false;
 const plain = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
 /** What differs from run to run, or because the two servers are two: times, ports, folders, versions, ids. */
-const same = (text: string): string =>
-  (anyNumber ? plain(text).replaceAll(/\d+(?:[.,]\d+)*/g, "0") : plain(text))
+const same = (text: string): string => (anyNumber ? plainer(text).replaceAll(/\d+(?:[.,]\d+)*/g, "0") : plainer(text));
+const plainer = (text: string): string =>
+  plain(text)
     .replaceAll(/\b\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?\b/g, "0:00")
     .replaceAll(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:[a-z]*day)?\b/g, "Mon")
     .replaceAll(
@@ -231,7 +232,7 @@ for (const name of readdirSync(webFolder)
     counts[title] = -1;
     continue;
   }
-  const wanted = web(join(webFolder, name), new Set(shown.words.map((one) => same(one.says))));
+  let wanted = web(join(webFolder, name), new Set(shown.words.map((one) => same(one.says))));
   for (const room of ROOM.filter((each) => each.on.test(title))) {
     const from = wanted.words.find((one) => room.from.test(one.says));
     if (from === undefined) continue;
@@ -244,6 +245,25 @@ for (const name of readdirSync(webFolder)
       boxes: lower(shown.boxes),
     };
   }
+  for (const held of HELD.filter((each) => each.on.test(title))) {
+    const [mine, theirs] = [wanted, shown].map((each) => each.words.find((one) => held.from.test(one.says)));
+    if (mine === undefined || theirs === undefined) continue;
+    const by = theirs.y - mine.y;
+    const up = <T extends Rect>(all: readonly T[]): T[] => all.map((one) => (one.x > LIST_W && (one.y < 0 || one.y > 50) ? { ...one, y: one.y - by } : one));
+    shown = { words: up(shown.words), icons: up(shown.icons), controls: up(shown.controls), boxes: up(shown.boxes) };
+  }
+  const own = (screen: Screen): Screen => {
+    let left = screen;
+    for (const each of OWN.filter((one) => one.on.test(title))) {
+      const from = screen.words.find((one) => each.below.test(one.says));
+      if (from === undefined) continue;
+      const above = <T extends Rect>(all: readonly T[]): T[] => all.filter((one) => one.x < each.right || one.y <= from.y);
+      left = { words: above(left.words), icons: above(left.icons), controls: above(left.controls), boxes: above(left.boxes) };
+    }
+    return left;
+  };
+  shown = own(shown);
+  wanted = own(wanted);
   const counted = (one: Rect): boolean => WITH_LIST.test(title) || one.x > LIST_W;
   const out: string[] = [];
   const words = pairs(wanted.words, shown.words);
@@ -259,6 +279,9 @@ for (const name of readdirSync(webFolder)
     }
     return off;
   };
+  /** Whether a time stands left of it on its line: one is up to 9 px longer than another. */
+  const timed = (one: Rect): boolean =>
+    wanted.words.some((word) => word.x < one.x && Math.abs(middle(word) - middle(one)) < 6 && one.x - word.x < 420 && /\d:\d\d/.test(word.says));
   const hold = (what: string, ours: Thing[], theirs: Thing[]): void => {
     const found = what === "word" ? words : pairs(ours, theirs);
     const left = new Set(theirs);
@@ -270,7 +293,7 @@ for (const name of readdirSync(webFolder)
         continue;
       }
       left.delete(near);
-      const x = aside(near, one);
+      const x = aside(near, one) / (timed(one) ? 3 : 1);
       const y = middle(near) - middle(one);
       const moved = [
         Math.abs(x) > OFF && one.w > 0 && near.w > 0 ? `x ${Math.round(x)}` : "",

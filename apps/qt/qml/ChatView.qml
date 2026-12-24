@@ -2515,7 +2515,8 @@ Rectangle {
                         text: "aborted"
                         color: Theme.warn
                         font.family: Theme.mono
-                        font.pointSize: Theme.finer(11.5)
+                        font.pixelSize: Math.round(Theme.fine(11.5))
+                        font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                     }
                 }
                 Label {
@@ -2524,7 +2525,8 @@ Rectangle {
                     text: r.row.stopMessage ?? ""
                     color: Theme.bad
                     font.family: Theme.mono
-                    font.pointSize: Theme.finer(11.5)
+                    font.pixelSize: Math.round(Theme.fine(11.5))
+                    font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                     wrapMode: Text.Wrap
                 }
             }
@@ -2968,7 +2970,8 @@ Rectangle {
                     text: r.row.delivered ?? ""
                     color: Theme.t2
                     font.family: Theme.mono
-                    font.pointSize: Theme.finer(11.5)
+                    font.pixelSize: Math.round(Theme.fine(11.5))
+                    font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                     clip: true
                 }
             }
@@ -3058,7 +3061,7 @@ Rectangle {
                 contentItem: RowLayout {
                     spacing: 4
                     Icon { shape: "square-pen"; size: 14; color: "#ffffff" }
-                    Label { text: "New chat"; color: "#ffffff"; font.pointSize: Theme.points(Theme.control); font.weight: Font.Medium }
+                    Label { text: "New chat"; color: "#ffffff"; font.pixelSize: Math.round(Theme.control); font.letterSpacing: Theme.tight(Theme.control); font.weight: Font.Medium }
                 }
                 background: Rectangle {
                     implicitHeight: 28

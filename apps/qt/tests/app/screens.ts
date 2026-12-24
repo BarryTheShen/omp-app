@@ -198,8 +198,10 @@ export async function opened(hand: Hand): Promise<void> {
     "Dashboard, Overview",
     async () => {
       await openDashboard(hand);
-      // The first look has omp read every chat.
+      // The first look has omp read every chat: its numbers are waited for where they stand.
+      await dashboardTab("Statistics")(hand);
       await hand.sees("Read from the cache", { within: 60_000 });
+      await dashboardTab("Overview")(hand);
     },
     closeWindow,
   );

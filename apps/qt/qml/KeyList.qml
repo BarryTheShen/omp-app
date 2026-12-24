@@ -68,7 +68,7 @@ GridLayout {
                         Layout.alignment: Qt.AlignTop
                         Layout.maximumWidth: keyList.columnWidth * 0.55
                         // Caps on more than one line take all of it, as a wrapping flex box does.
-                        Layout.minimumWidth: lines.length > 1 ? keyList.columnWidth * 0.55 : 0
+                        Layout.minimumWidth: lines.length > 1 ? keyList.columnWidth * 0.55 : implicitWidth
                         spacing: 4
                         // The caps' indices on each line, from their widths on one line (`natural`).
                         readonly property var lines: {

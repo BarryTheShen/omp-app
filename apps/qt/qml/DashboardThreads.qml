@@ -133,6 +133,7 @@ Item {
         Label {
             Layout.fillWidth: true
             Layout.leftMargin: 4
+            Layout.topMargin: 8
             visible: every.groups.length === 0
             WaitProbe { name: "dashboard: threads"; screen: "dashboard"; waiting: shared.list === null }
             text: shared.list === null ? "Reading the threads…"

@@ -932,7 +932,7 @@ Popup {
                             Icon { shape: "check"; size: 14; color: Theme.accent; opacity: modelRow.assigned ? 1 : 0 }
                             Label { text: modelRow.modelData.name; color: Theme.t1; font.pixelSize: Theme.px(13); elide: Text.ElideRight; Layout.maximumWidth: 280 }
                             Label { Layout.fillWidth: true; text: modelRow.key; color: Theme.t3; font.family: Theme.mono; font.pixelSize: Theme.px(11); elide: Text.ElideRight }
-                            Label { visible: modelRow.inUse; text: "in use"; color: Theme.accent; font.pixelSize: Theme.small }
+                            Label { visible: modelRow.inUse; text: "in use"; color: Theme.accentInk; font.pixelSize: Theme.small }
                             Label {
                                 Layout.preferredWidth: 48
                                 horizontalAlignment: Text.AlignRight

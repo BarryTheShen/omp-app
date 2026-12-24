@@ -204,7 +204,8 @@ ColumnLayout {
             text: parent ? parent.command.help : ""
             color: Theme.t1
             font.family: Theme.mono
-            font.pointSize: Theme.finer(11.5)
+            font.pixelSize: Math.round(Theme.fine(11.5))
+            font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
         }
     }
 
@@ -262,7 +263,8 @@ ColumnLayout {
                         text: out.expanded ? out.block.text : out.block.shown
                         color: out.block.error ? Theme.bad : Theme.t1
                         font.family: Theme.mono
-                        font.pointSize: Theme.finer(11.5)
+                        font.pixelSize: Math.round(Theme.fine(11.5))
+                        font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                         selectionColor: Theme.accentFill
                         SyntaxHighlighter {
                             textEdit: outText
@@ -327,7 +329,8 @@ ColumnLayout {
                                          : modelData.kind === "del" ? Theme.mix(Theme.bad, 0.7, Theme.t1)
                                          : modelData.kind === "" ? Theme.t1 : Theme.t3
                                     font.family: Theme.mono
-                                    font.pointSize: Theme.finer(11.5)
+                                    font.pixelSize: Math.round(Theme.fine(11.5))
+                                    font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                                 }
                             }
                         }
@@ -354,7 +357,8 @@ ColumnLayout {
                 text: "$"
                 color: Theme.accentInk
                 font.family: Theme.mono
-                font.pointSize: Theme.finer(11.5)
+                font.pixelSize: Math.round(Theme.fine(11.5))
+                font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
             }
             TextEdit {
                 Layout.fillWidth: true
@@ -365,7 +369,8 @@ ColumnLayout {
                 text: Tools.cmdHtml(parent.block, Theme.t3, Theme.bad)
                 color: Theme.t1
                 font.family: Theme.mono
-                font.pointSize: Theme.finer(11.5)
+                font.pixelSize: Math.round(Theme.fine(11.5))
+                font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                 selectionColor: Theme.accentFill
             }
         }
@@ -397,7 +402,8 @@ ColumnLayout {
             text: parent ? parent.pair.k : ""
             color: Theme.t3
             font.family: Theme.mono
-            font.pointSize: Theme.finer(11.5)
+            font.pixelSize: Math.round(Theme.fine(11.5))
+            font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
         }
     }
     Component {
@@ -515,7 +521,8 @@ ColumnLayout {
                         text: modelData.icon ?? ""
                         color: modelData.status === "completed" ? Theme.ok : modelData.status === "in_progress" ? Theme.accentInk : Theme.t3
                         font.family: Theme.mono
-                        font.pointSize: Theme.finer(11.5)
+                        font.pixelSize: Math.round(Theme.fine(11.5))
+                        font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                     }
                     Label {
                         Layout.fillWidth: true
@@ -540,7 +547,8 @@ ColumnLayout {
             text: parent ? parent.block.text : ""
             color: Theme.t3
             font.family: Theme.mono
-            font.pointSize: Theme.finer(11.5)
+            font.pixelSize: Math.round(Theme.fine(11.5))
+            font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
             wrapMode: Text.WrapAnywhere
         }
     }
@@ -664,7 +672,7 @@ ColumnLayout {
                 text: one.chip ? one.run.t + (one.agent ? " ↗" : "") : ""
                 color: one.run.tone ? Theme.toneInk(one.run.tone) : Theme.t2
                 font.family: Theme.mono
-                font.pixelSize: Theme.px(10)
+                font.pixelSize: Theme.px(11)
                 font.underline: chipHover.hovered
             }
             Accessible.role: one.agent ? Accessible.Button : Accessible.StaticText
@@ -681,7 +689,8 @@ ColumnLayout {
             color: one.ink
             // A group's title is words, not code (`tv-group-title`).
             font.family: one.run.s === "title" ? Theme.sans : Theme.mono
-            font.pointSize: Theme.finer(one.run.s === "title" ? 13 : 11.5)
+            font.pixelSize: Math.round(Theme.fine(one.run.s === "title" ? 13 : 11.5))
+            font.letterSpacing: Theme.tight(Theme.fine(one.run.s === "title" ? 13 : 11.5), true)
             font.underline: link.hovered
             wrapMode: one.room < 0 ? Text.NoWrap : Text.WrapAnywhere
             HoverHandler { id: link; enabled: one.run.href !== undefined; cursorShape: Qt.PointingHandCursor }
@@ -698,7 +707,8 @@ ColumnLayout {
         text: expanded ? "collapse" : "⋯ " + more + " more lines"
         color: expandHover.hovered ? Theme.t1 : Theme.t3
         font.family: Theme.mono
-        font.pointSize: Theme.finer(10.5)
+        font.pixelSize: Math.round(Theme.fine(10.5))
+        font.letterSpacing: Theme.tight(Theme.fine(10.5), true)
         font.underline: expandHover.hovered
         HoverHandler { id: expandHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: expand.toggled() }

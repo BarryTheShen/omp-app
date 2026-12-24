@@ -9,21 +9,22 @@ ToolButton {
     required property var session
     required property var goal
     implicitHeight: 28
-    leftPadding: 8
-    rightPadding: 8
+    leftPadding: 11
+    rightPadding: 11
     visible: InChat.showGoal(goal)
     Accessible.name: visible ? "Goal: " + goal.objective + " (" + (InChat.GOAL_SAID[goal.status] || "") + ")" : "Goal"
     ToolTip.visible: hovered
     ToolTip.delay: Theme.tipDelay
     ToolTip.text: goal ? InChat.GOAL_SAID[goal.status] || "" : ""
     contentItem: RowLayout {
-        spacing: 5
+        spacing: 6
         Icon { shape: "target"; size: 14; color: chip.goal && chip.goal.status === "active" ? Theme.accentInk : Theme.t2 }
         Label {
             Layout.maximumWidth: 160
             text: chip.goal ? chip.goal.objective : ""
             color: chip.hovered ? Theme.t1 : Theme.t2
-            font.pointSize: Theme.points(Theme.control)
+            font.pixelSize: Math.round(Theme.control)
+            font.letterSpacing: Theme.tight(Theme.control)
             font.weight: Font.Medium
             elide: Text.ElideRight
         }
