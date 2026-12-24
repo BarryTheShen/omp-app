@@ -18,6 +18,7 @@ const FLOWS = join(ROOT, "apps/native/maestro");
 const SERVER_SCRIPT = join(ROOT, "packages/server/scripts/dev.ts");
 const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
 const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.ts");
+const APP_UPDATES = join(ROOT, "packages/server/src/ports/A0/app-updates.ts");
 const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
 const [udid, outArg] = process.argv.slice(2);
 if (udid === undefined || outArg === undefined) {
@@ -185,6 +186,8 @@ const env: Record<string, string> = {
   OMP_APP_DATA_DIR: dirs.data,
   ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
   PI_NO_TITLE: "1",
+  // The build Mac has no Tailscale address: shared pages open on the Mac itself, which the simulator reaches.
+  OMP_APP_SHARE_ADDRESS: "127.0.0.1",
 };
 const provider = spawn("bun", [FAKE_PROVIDER, dirs.agent], {
   cwd: dirs.agent,
@@ -194,15 +197,62 @@ const provider = spawn("bun", [FAKE_PROVIDER, dirs.agent], {
 await waitForLine(provider, (line) => line.startsWith("READY "), 60_000);
 log("fake model ready");
 
+/**
+ * The release the server runs and the newer one it offers, for the check of its own update: written by that step, read by
+ * the server as it starts. The build Mac has no package to install, so the server only says the steps: the download, for
+ * a time a flow can look at, then the install, until the step stops the server and starts it on the new release.
+ */
+const releaseFile = join(root, "release.json");
+const DOWNLOAD_MS = 90_000;
+
 const serverFile = join(root, "server.ts");
 await writeFile(
   serverFile,
   `import { createCompositionServer } from ${JSON.stringify(SERVER_SCRIPT)};
 import { createLogger } from ${JSON.stringify(LOGGING)};
+import { AppUpdater } from ${JSON.stringify(APP_UPDATES)};
+import { existsSync, readFileSync } from "node:fs";
+const release = existsSync(${JSON.stringify(releaseFile)})
+  ? JSON.parse(readFileSync(${JSON.stringify(releaseFile)}, "utf8"))
+  : null;
+if (release !== null) {
+  const at = new Date().toISOString();
+  let begun = null;
+  const job = () =>
+    begun === null
+      ? null
+      : {
+          version: release.latest,
+          step: Date.now() - begun < ${DOWNLOAD_MS} ? "downloading" : "installing",
+          at: new Date(begun).toISOString(),
+        };
+  const total = 60_000_000;
+  Object.assign(AppUpdater.prototype, {
+    read: async () => ({
+      installed: release.installed,
+      latest: { version: release.latest, at },
+      checkedAt: at,
+      install: { possible: true },
+      job: job(),
+      last: release.last ?? null,
+    }),
+    progress: () => {
+      const now = job();
+      if (now === null) return null;
+      const share = Math.min(1, (Date.now() - begun) / ${DOWNLOAD_MS});
+      return { version: now.version, step: now.step, received: Math.round(share * total), total };
+    },
+    update: async function () {
+      begun = Date.now();
+      return this.read();
+    },
+  });
+}
 const server = await createCompositionServer({
   // The same port after a restart (the break-it checks restart the server): the app is paired with its address.
   port: Number(process.env.SIM_PORT ?? 0),
   cwd: ${JSON.stringify(dirs.workspace)},
+  ...(release === null ? {} : { serverVersion: release.installed }),
   env: process.env,
   homeDir: ${JSON.stringify(dirs.home)},
   agentDir: ${JSON.stringify(dirs.agent)},
@@ -290,15 +340,22 @@ const port = (name: string): Port =>
     },
   });
 
-/** Stops the server and starts it again on the same port, as `omp-app` restarting after an update. */
-async function restartServer(): Promise<void> {
+async function stopServer(): Promise<void> {
   serverClient.dispose();
   const stopped = new Promise((done) => child.once("exit", done));
   child.kill("SIGTERM");
   await stopped;
+}
+/** Starts the stopped server again, on the same port. */
+async function startAgain(): Promise<void> {
   ({ child, ...ready } = await startServer(Number(new URL(ready.url).port)));
   serverClient = connectServerClient();
   log("server restarted at", ready.url);
+}
+/** Stops the server and starts it again on the same port, as `omp-app` restarting after an update. */
+async function restartServer(): Promise<void> {
+  await stopServer();
+  await startAgain();
 }
 
 /** A chat's entries as its file holds them, found by its first message; "" until omp wrote it. */
@@ -359,7 +416,7 @@ function flowLimitMs(name: string): number {
   return 300_000 + 60_000 * minutesMore + 4_000 * Math.max(0, steps.length - 40);
 }
 
-/** `notes` in the chats' folder: a Markdown file and a text file. Gives what the text file holds now. */
+/** `notes` in the chats' folder: a Markdown file, a text file and an HTML page. Gives what the text file holds now. */
 async function writeNotes(): Promise<() => Promise<string>> {
   const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
   const notes = join(info.launchFolder, "notes");
@@ -369,7 +426,49 @@ async function writeNotes(): Promise<() => Promise<string>> {
     "# Plan for the phone\n\nSee [the other file](other.txt).\n",
   );
   await writeFile(join(notes, "other.txt"), "hello");
+  await writeFile(
+    join(notes, "page.html"),
+    `<!doctype html>
+<meta name="viewport" content="width=device-width">
+<title>The phone's page</title>
+<h1>The phone's page</h1>
+<p>Shared from the folder of a chat.</p>
+`,
+  );
   return () => readFile(join(notes, "other.txt"), "utf8");
+}
+
+type Share = { id: string; kind: string; path: string | null; openedBy: string[] };
+async function sharesNow(): Promise<Share[]> {
+  const list = (await port("SharesPort").list?.({})) as { shares: Share[] };
+  return list.shares;
+}
+
+/** A voice recording as another device leaves it on the server: two parts of eight seconds, each a tone of its own. */
+async function recordElsewhere(): Promise<void> {
+  const { encodeWav, RATE } = (await import(join(ROOT, "apps/ui/src/voice/wav.ts"))) as {
+    encodeWav: (samples: Int16Array) => Uint8Array;
+    RATE: number;
+  };
+  const recordingId = crypto.randomUUID();
+  const startedAt = Date.now() - 60_000;
+  const tones = [440, 660];
+  for (const [index, pitch] of tones.entries()) {
+    const wav = encodeWav(
+      Int16Array.from({ length: 8 * RATE }, (_, at) =>
+        Math.round(8_000 * Math.sin((2 * Math.PI * pitch * at) / RATE)),
+      ),
+    );
+    await port("SpeechToTextPort").putPiece?.({
+      recordingId,
+      startedAt,
+      index,
+      offset: 0,
+      data: Buffer.from(wav).toString("base64"),
+      size: wav.length,
+    });
+  }
+  await port("SpeechToTextPort").finish?.({ recordingId, pieceCount: tones.length });
 }
 
 /** Where the app keeps each chat as it was read last (`readingPlaces.ts`), written as it is left; the newest last. */
@@ -681,6 +780,34 @@ await step(
 );
 
 await step(
+  "F19: an HTML file is shared as a page from the file itself, opens in Safari, and is stopped there",
+  async () => {
+    await writeNotes();
+    const hung = flow("f19-share");
+    let openedBy: string[] = [];
+    for (const until = Date.now() + 30_000; openedBy.length === 0 && Date.now() < until; ) {
+      await sleep(1_000);
+      openedBy =
+        (await sharesNow()).find((share) => share.path === "notes/page.html")?.openedBy ?? [];
+    }
+    if (openedBy.length === 0) throw new Error("Safari did not open the shared page");
+    const stopped = flow("f19-share-stop");
+    if ((await sharesNow()).some((share) => share.kind === "page"))
+      throw new Error("the page is shared still after Stop sharing");
+    return `${hung}${stopped}opened on ${openedBy.join(", ")}`;
+  },
+);
+
+await step(
+  "F19: omp's own statistics page is started from the dashboard, or says why not",
+  async () => {
+    const hung = flow("f19-statistics");
+    const started = (await sharesNow()).some((share) => share.kind === "service");
+    return `${hung}${started ? "shared" : "not started here: see f19-statistics.png for the reason"}`;
+  },
+);
+
+await step(
   "F12: the folder at the top of the drawer: open another by its path, start a chat there, and pick the first one back",
   async () => {
     const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
@@ -749,6 +876,14 @@ await step(
   () => recorded("banner", async () => flow("f18-banner")),
 );
 
+await step(
+  "F20: Recent recordings plays a recording made on another device, both its parts",
+  async () => {
+    await recordElsewhere();
+    return flow("f20-recordings");
+  },
+);
+
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
 
 await step("the app killed mid-reply reopens into the chat still answering; Stop works", () =>
@@ -793,6 +928,22 @@ await step("the server restarts mid-reply: the app reconnects by itself and send
     await chatHolds("stream_steady restart test", "hello after restart");
     return `${hung}${after}the message after the restart reached omp`;
   }),
+);
+
+await step(
+  "the server updates: its download with its share, the server gone, and back on the new release",
+  () =>
+    recorded("server-update", async () => {
+      await writeFile(releaseFile, JSON.stringify({ installed: "0.4.0", latest: "0.4.1" }));
+      await restartServer();
+      const begun = flow("f14-server-update-1");
+      await stopServer();
+      const gone = flow("f14-server-update-2");
+      const last = { from: "0.4.0", to: "0.4.1", at: new Date().toISOString() };
+      await writeFile(releaseFile, JSON.stringify({ installed: "0.4.1", latest: "0.4.1", last }));
+      await startAgain();
+      return `${begun}${gone}${flow("f14-server-update-3")}`;
+    }),
 );
 
 await step("ten messages queued fast while omp answers all reach omp", () =>
@@ -957,6 +1108,14 @@ await step(
     if (!saved.includes("edited beside the chat"))
       throw new Error(`other.txt holds "${saved}" after the save`);
     return `${hung}saved from the panel`;
+  },
+);
+
+await step(
+  "iPad: an HTML file in the side panel is shared as a page, and stopped, beside the chats",
+  async () => {
+    await writeNotes();
+    return flow("ipad-share");
   },
 );
 

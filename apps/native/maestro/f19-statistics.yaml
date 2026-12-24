@@ -1,0 +1,28 @@
+# omp's own statistics page from the dashboard: started and shared at a tap, or the reason it did not start.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Spent in 24 hours.*"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Show omp's statistics"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: f19-statistics-offer
+- tapOn: "Show omp's statistics"
+# Its first start reads every chat.
+- extendedWaitUntil:
+    visible: "Open omp's statistics|Could not start omp's statistics: .*"
+    timeout: 180000
+- waitForAnimationToEnd
+- takeScreenshot: f19-statistics
