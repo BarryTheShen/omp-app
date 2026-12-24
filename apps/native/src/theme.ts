@@ -62,22 +62,26 @@ export function applyTheme(theme: {
   takeWebLook(theme.web);
 }
 
-let web: Readonly<Record<string, string>> | null = null;
+let web: Readonly<Record<string, string>> = {};
+let look: Readonly<Record<string, string>> | null = null;
 
-/** The theme's colours for the app's web views (`NativeTheme.web`); none: they take the phone's own colours. */
+/** The theme's colours for the app's web views (`NativeTheme.web`). */
 export function takeWebLook(next: Readonly<Record<string, string>> | undefined): void {
-  web = next ?? null;
+  web = next ?? {};
+  look = null;
 }
 
-/** Whether the theme shown came with its web views' colours (one kept before them did not). */
-export const hasWebLook = (): boolean => web !== null;
+/** What the theme shown gives the web views: less than they read when an older app kept it (`webWhole`). */
+export const themeWeb = (): Readonly<Record<string, string>> => web;
 
 /**
- * Code's colours before a theme with its own was kept (a new install, a theme kept before them): the web app's default
- * Tern themes' (`styles/themes.css`, GitHub's own), dark or light, so code is coloured from the first start.
+ * Colours the phone's own do not have, for a theme that came without them (a new install, a theme an older app kept):
+ * the web app's default Tern themes' (`styles/themes.css`, code as GitHub's), dark or light.
  */
-const FIRST_CODE: Readonly<Record<ThemeMode, Readonly<Record<string, string>>>> = {
+const FIRST_WEB: Readonly<Record<ThemeMode, Readonly<Record<string, string>>>> = {
   dark: {
+    "--ok": "#3ecf8e",
+    "--ok-ink": "#3ecf8e",
     "--syn-keyword": "#ff7b72",
     "--syn-string": "#a5d6ff",
     "--syn-number": "#79c0ff",
@@ -89,6 +93,8 @@ const FIRST_CODE: Readonly<Record<ThemeMode, Readonly<Record<string, string>>>> 
     "--syn-operator": "#ff7b72",
   },
   light: {
+    "--ok": "#126840",
+    "--ok-ink": "#126840",
     "--syn-keyword": "#cf222e",
     "--syn-string": "#0a3069",
     "--syn-number": "#0550ae",
@@ -102,29 +108,31 @@ const FIRST_CODE: Readonly<Record<ThemeMode, Readonly<Record<string, string>>>> 
 };
 
 /**
- * The colours a web view in the app (a tool step's view) draws with: CSS custom properties by the names its stylesheets
- * read. The theme's own when kept, else the nearest of the phone's colours and the default themes' code colours.
+ * The colours a web view in the app (a tool step's view, a figure) draws with: CSS custom properties by the names its
+ * stylesheets read. The theme's own, and for a name it was kept without the nearest of the phone's colours: a name left
+ * unset draws black, words on a dark chat too.
  */
 export function webLook(): Readonly<Record<string, string>> {
-  return (
-    web ?? {
-      "--fg": colors.text,
-      "--fg-muted": colors.muted,
-      "--fg-faint": colors.muted,
-      "--accent": colors.accent,
-      "--warn": colors.warning,
-      "--err": colors.danger,
-      "--bad-ink": colors.danger,
-      "--border": colors.border,
-      "--bg-raised": colors.surface,
-      "--panel": colors.background,
-      "--t1": colors.text,
-      "--t2": colors.muted,
-      "--t3": colors.muted,
-      "--l2": colors.border,
-      "--l3": colors.border,
-      "--live": colors.accent,
-      ...FIRST_CODE[mode],
-    }
-  );
+  look ??= {
+    "--fg": colors.text,
+    "--fg-muted": colors.muted,
+    "--fg-faint": colors.muted,
+    "--accent": colors.accent,
+    "--warn": colors.warning,
+    "--err": colors.danger,
+    "--bad-ink": colors.danger,
+    "--border": colors.border,
+    "--bg-raised": colors.surface,
+    "--bg-inset": colors.surface,
+    "--panel": colors.background,
+    "--t1": colors.text,
+    "--t2": colors.muted,
+    "--t3": colors.muted,
+    "--l2": colors.border,
+    "--l3": colors.border,
+    "--live": colors.accent,
+    ...FIRST_WEB[mode],
+    ...web,
+  };
+  return look;
 }

@@ -302,6 +302,15 @@ describe("table chart SVG", () => {
     expect(chartValueLabel(12500, "$")).toBe("$12.5k");
     expect(chartValueLabel(42, "%")).toBe("42%");
     expect(chartValueLabel(3.5, "ms")).toBe("3.5 ms");
+    expect(chartValueLabel(1.234)).toBe("1.23");
+    // Small ones keep their digits: an axis of 0.025 steps, a price of a third of a cent.
+    expect([0, 0.025, 0.05, 0.075].map((tick) => chartValueLabel(tick))).toEqual([
+      "0",
+      "0.025",
+      "0.05",
+      "0.075",
+    ]);
+    expect(chartValueLabel(0.0033, "$")).toBe("$0.0033");
   });
 
   test("labels are escaped", () => {
@@ -334,17 +343,30 @@ describe("table chart SVG", () => {
     );
     const svg = chartSvg(chart as NonNullable<typeof chart>, colors);
     const axis = [
-      ...svg.matchAll(/class="vc-axis"[^>]*x="([\d.]+)" y="[\d.]+" text-anchor="middle">([^<]*)</g),
-    ].map((m) => ({ x: Number(m[1]), text: m[2] ?? "" }));
-    expect(axis.length).toBeGreaterThan(3);
-    for (let i = 1; i < axis.length; i++) {
-      const [a, b] = [axis[i - 1], axis[i]];
-      // Centred names: half of each one's width (8 units a character) must fit between their centres.
-      expect((b?.x ?? 0) - (a?.x ?? 0)).toBeGreaterThanOrEqual(
-        4 * ((a?.text.length ?? 0) + (b?.text.length ?? 0)),
-      );
+      ...svg.matchAll(
+        /class="vc-axis"[^>]*x="([\d.]+)" y="([\d.]+)" text-anchor="middle">([^<]*)</g,
+      ),
+    ].map((m) => ({ x: Number(m[1]), y: Number(m[2]), text: m[3] ?? "" }));
+    const lines = [...new Set(axis.map((name) => name.y))];
+    expect(lines).toHaveLength(2);
+    for (const y of lines) {
+      const line = axis.filter((name) => name.y === y);
+      expect(line.length).toBeGreaterThan(1);
+      for (let i = 1; i < line.length; i++) {
+        const [a, b] = [line[i - 1], line[i]];
+        // Centred names: half of each one's width (8 units a character) must fit between their centres.
+        expect((b?.x ?? 0) - (a?.x ?? 0)).toBeGreaterThanOrEqual(
+          4 * ((a?.text.length ?? 0) + (b?.text.length ?? 0)),
+        );
+      }
     }
-    expect(axis[0]?.text.endsWith("…")).toBe(true);
+    expect(axis.slice(0, 2).map((name) => name.text)).toEqual(["Size and", "Gravity"]);
+    // The legend goes down by the names' second line, and the room reserved holds it.
+    const legendAt = Math.max(
+      ...[...svg.matchAll(/class="vc-val"[^>]*y="([\d.]+)"/g)].map((m) => Number(m[1])),
+    );
+    expect(legendAt).toBeGreaterThan(Math.max(...lines) + 12);
+    expect(chartSize(chart as NonNullable<typeof chart>).height).toBeGreaterThan(legendAt + 8);
   });
 
   test("a long name gets a legend line of its own, so its range never runs into the next entry", () => {
@@ -401,7 +423,35 @@ describe("a reply cut at its figures", () => {
   });
 });
 
-describe("math in a chart's names", () => {
+describe("words in a chart's names", () => {
+  test("a linked or marked name reads as its words, whole where its row has the room", () => {
+    const chart = tableChart(
+      ["Provider", "[Input](https://example.com/a_(b))", "**Cached** input", "`Output`"],
+      [
+        ["[Modal fast](https://modal.com/pricing#gpu)", "$0.25", "$0.003", "$1"],
+        ["[DeepSeek, official](https://example.com)", "$0.15", "$0.002", "$0.6"],
+        ["DeepSeek, *peak* hours", "$0.3", "$0.005", "$1.2"],
+      ],
+    ) as NonNullable<ReturnType<typeof tableChart>>;
+    expect(chart.labels).toEqual(["Modal fast", "DeepSeek, official", "DeepSeek, peak hours"]);
+    expect(chart.series.map((series) => series.name)).toEqual(["Input", "Cached input", "Output"]);
+    const colors = { series: ["#111"], text: "#fff", muted: "#999", grid: "#333", font: "Inter" };
+    const svg = chartSvg(chart, colors);
+    const shown = [...svg.matchAll(/class="vc-axis"[^>]*text-anchor="middle">([^<]*)</g)].map(
+      (m) => m[1],
+    );
+    expect(shown).toEqual(["Modal fast", "DeepSeek,", "official", "DeepSeek, peak", "hours"]);
+  });
+
+  test("words with stars, underlines or brackets of their own stay as they are", () => {
+    const names = ["thread_open", "2 * 3 * 4", "a[0] (first)", "x_1 and y_2"];
+    const chart = tableChart(
+      ["Name", "n"],
+      names.map((name, index) => [name, String(index + 3)]),
+    );
+    expect(chart?.labels).toEqual(names);
+  });
+
   test("a table's math reads as text in its chart, and prices stay prices", () => {
     const chart = tableChart(
       ["Spin $a$", "Horizon $r_+$", "Ergosphere edge at the equator"],

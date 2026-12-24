@@ -13,9 +13,9 @@ import { Appearance, AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
 import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
-import { hasWebLook, takeWebLook } from "./theme";
+import { takeWebLook, themeWeb } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
-import { chosenTheme, nativeTheme, stylesheetPath, themeTokensIn } from "./themeCss";
+import { chosenTheme, nativeTheme, stylesheetPath, themeTokensIn, webWhole } from "./themeCss";
 
 /** A theme heard this soon after launch is shown at once: the person has hardly started reading. */
 const AT_LAUNCH_MS = 8_000;
@@ -50,9 +50,9 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       const id = chosenTheme(look, Appearance.getColorScheme() === "light" ? "light" : "dark");
       if (id === shownThemeId) {
         waiting = false;
-        // A theme kept before the phone kept its web views' colours: they are read once, no reload (the views read them
-        // as they open).
-        if (hasWebLook()) return;
+        // A theme an older app kept lacks colours the web views read now: they are read once, no reload (the views take
+        // them as they open).
+        if (webWhole(themeWeb())) return;
         const same = nativeTheme(themeTokensIn(await stylesheet(origin), id));
         if (!alive || same === null) return;
         keepTheme({ id, theme: same });
