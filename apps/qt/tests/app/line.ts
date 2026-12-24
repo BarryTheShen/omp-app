@@ -243,10 +243,7 @@ async function pourOut(app: Desktop): Promise<void> {
   app.key("Return");
   await app.one({ name: "Stop the command", top: true }, 30_000);
   app.key("ctrl+shift+o");
-  await until(
-    "two windows",
-    async () => (await app.all({ name: "Message", kind: "TextArea" })).length === 2,
-  );
+  await until("two windows", async () => (await app.windows()).length === 2);
   await app.press(chatRow(FIRST));
   await app.one({ text: "hello", kind: "Rich" }, 20_000);
   await Bun.sleep(2_000);

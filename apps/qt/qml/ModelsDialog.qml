@@ -517,7 +517,7 @@ Popup {
                                     font.family: Theme.mono
                                     font.pixelSize: Theme.px(11)
                                     // The web's `tracking-wide`.
-                                    font.letterSpacing: 0.025 * font.pixelSize
+                                    font.letterSpacing: 0.275
                                 }
                                 Label {
                                     visible: roleRow.modelData.kind === "role" && roleRow.modelData.role.tag !== null

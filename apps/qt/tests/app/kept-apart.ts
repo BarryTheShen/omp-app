@@ -31,6 +31,26 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "The row read and waiting has two fills on the web, one over the other; the app draws their mix.",
   },
   {
+    on: /^(?:Jobs-panel-one-running|Agents-panel-one-done)$/,
+    what: /(?:missing|extra) .*word "(?:[\d.]+m?s|\([\d.]+m?s\)|bash · Running · [\d.]+s)"/,
+    why: "How long it took so far: another number each run, and in parts of their own on the web.",
+  },
+  {
+    on: /^A-file-s-window$/,
+    what: /word "(?:\/\/ Answers everyone\.|call_tool thread_)/,
+    why: "The windows' widths (above), and a source's line told in one colour.",
+  },
+  {
+    on: /^Dialog-search-engines$/,
+    what: /extra .*word "No presets yet"/,
+    why: "A native select's words are not told by the web.",
+  },
+  {
+    on: /^Palette-searched$/,
+    what: /missing .*word "Tour: Settings on the phone"/,
+    why: "The phone's tour of Settings is not listed on a computer's app.",
+  },
+  {
     on: /^Dashboard-tab-Speed$/,
     what: /./,
     why: "Counts of each app's own slow moments, and the marks drawn from them.",

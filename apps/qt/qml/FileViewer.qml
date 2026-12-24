@@ -639,11 +639,12 @@ Rectangle {
             visible: viewer.showsSource && viewer.editing
             clip: true
             RowLayout {
-                width: parent.availableWidth
+                width: readScroll.availableWidth
                 spacing: 9
                 Text {
+                    Layout.alignment: Qt.AlignTop
                     topPadding: 4
-                    text: viewer.sourceLineNumbers
+                    text: viewer.wrap ? editor.numbers : viewer.sourceLineNumbers
                     color: Theme.t3
                     font.family: Theme.mono
                     font.pixelSize: Theme.px(13)
@@ -655,6 +656,21 @@ Rectangle {
                 TextArea {
                     id: editor
                     Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    /** Each line's number, and an empty line for each further one a long line wraps to. */
+                    readonly property string numbers: {
+                        if (!viewer.showsSource || !viewer.editing || width <= 0) return ""
+                        const starts = viewer.sourceLineStarts
+                        const high = cursorRectangle.height
+                        let rows = ""
+                        let top = topPadding
+                        for (let line = 0; line < starts.length; line++) {
+                            const next = line + 1 < starts.length ? positionToRectangle(starts[line + 1]).y : contentHeight + topPadding
+                            rows += (line + 1) + "\n".repeat(Math.max(1, Math.round((next - top) / high)))
+                            top = next
+                        }
+                        return rows.trimEnd()
+                    }
                     textFormat: TextEdit.PlainText
                     wrapMode: viewer.wrap ? TextEdit.Wrap : TextEdit.NoWrap
                     selectByMouse: true

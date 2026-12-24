@@ -233,7 +233,11 @@ export class Desktop {
     const line = await Promise.race([answer, Bun.sleep(30_000).then(() => undefined)]);
     if (this.ended !== undefined)
       throw new Error(`the app ended (${this.ended}): ${this.log().slice(-600)}`);
-    if (line === undefined) throw new Error("the app stands still: no answer for 30 s");
+    if (line === undefined) {
+      const where = spawnSync("gdb", ["-q", "-batch", "-p", String(this.#app?.pid), "-ex", "bt 40"], { encoding: "utf8", timeout: 60_000 });
+      console.log(`STANDS STILL\n${where.stdout.split("\n").filter((each) => each.startsWith("#")).join("\n")}`);
+      throw new Error("the app stands still: no answer for 30 s");
+    }
     return JSON.parse(line) as T;
   }
 
@@ -391,6 +395,16 @@ export class Desktop {
     });
     holder.unref();
     await Bun.sleep(300);
+  }
+
+  /** The windows in the frame: those with a header, and the empty ones, which have none. */
+  async windows(): Promise<Item[]> {
+    const all = await this.see();
+    const panel = all.find((item) => item.id === "side-panel");
+    return all.filter(
+      (item) =>
+        (item.kind === "PaneHeader" && item.x !== panel?.x) || item.id === "blank-window",
+    );
   }
 
   /** Turns the wheel over it: notches down, or up when negative. */

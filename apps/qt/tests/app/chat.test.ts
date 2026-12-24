@@ -138,7 +138,7 @@ check("a table wraps its cells into a narrow window's column", async ({ app }) =
   await app.one({ id: "send-button", name: "Send" }, 20_000);
   // The chat beside an empty window: half as wide.
   app.key("ctrl+shift+o");
-  await until("a second window", async () => (await app.all({ kind: "PaneHeader" })).length === 2);
+  await until("a second window", async () => (await app.windows()).length === 2);
   await app.settle();
   const cell = await app.one({ kind: "TextEdit", text: /^A machine's access is never/ });
   const chat = await app.transcript();
