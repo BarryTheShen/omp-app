@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   SIGNED_OUT_TURN,
   STAND_IN_EXTENSION,
@@ -86,6 +86,13 @@ async function throughAway(page: Page): Promise<void> {
   );
 }
 
+/** Answers a sign-in's box with the address its page ends on, as a person does whose browser shows it. */
+async function signInWith(box: Locator, page: Locator, code: string): Promise<void> {
+  const back = new URL((await page.getAttribute("href", { timeout: 60_000 })) ?? "");
+  await box.fill(`${back.searchParams.get("redirect_uri")}?code=${code}`);
+  await box.press("Enter");
+}
+
 realTest.describe("new UI: a chat whose provider is signed out", () => {
   realTest.setTimeout(240_000);
   realTest.beforeEach(async ({ realApp }) => {
@@ -163,21 +170,25 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
     );
 
   realTest(
-    "signed in from one chat, another that stopped for it says so and has Go on",
+    "signed in from one chat, another that stopped for it goes on by itself, and one from before has Go on",
     async ({ realApp }) => {
-      // The same chat a second time, under its own id and words.
+      // The same chat twice more, each under its own id and words.
       const sessions = join(realApp.agentDir, "sessions");
       const [saved = ""] = (await readdir(sessions, { recursive: true })).filter((name) =>
         name.endsWith(".jsonl"),
       );
       const id = "01a33333-0000-7000-8000-000000000003";
-      const second = id.replace(/3$/, "4");
-      await writeFile(
-        join(sessions, dirname(saved), `2026-10-03T00-00-01-000Z_${second}.jsonl`),
-        (await readFile(join(sessions, saved), "utf8"))
-          .replace(id, second)
-          .replace("Say hello", "Wave hello"),
-      );
+      const text = await readFile(join(sessions, saved), "utf8");
+      for (const [last, words] of [
+        ["4", "Wave hello"],
+        ["5", "Nod hello"],
+      ] as const) {
+        const copy = id.replace(/3$/, last);
+        await writeFile(
+          join(sessions, dirname(saved), `2026-10-03T00-00-0${last}-000Z_${copy}.jsonl`),
+          text.replace(id, copy).replace("Say hello", words),
+        );
+      }
       const page = await realApp.open();
       const chats = page.getByRole("navigation", { name: "Chats" });
       const transcript = page.getByRole("region", { name: "Transcript" });
@@ -185,16 +196,26 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
       await chats.getByRole("button", { name: /^Say hello/ }).click();
       await expect(row).toContainText("stand-in is signed out", { timeout: 60_000 });
 
+      // This one stops while the server runs: a message it had, tried again.
+      await chats.getByRole("button", { name: /^Nod hello/ }).click();
+      await expect(transcript).toContainText("Nod hello", { timeout: 60_000 });
+      const stopped = transcript.getByText("The chat stopped here: stand-in is signed out.");
+      await expect(async () => {
+        await row.getByRole("button", { name: "Retry" }).click({ timeout: 5_000 });
+        await expect(stopped).toHaveCount(1, { timeout: 5_000 });
+      }).toPass({ timeout: 60_000 });
+      await expect(row).toContainText("stand-in is signed out");
+
       await chats.getByRole("button", { name: /^Wave hello/ }).click();
       await expect(transcript).toContainText("Wave hello", { timeout: 60_000 });
       await row.getByRole("button", { name: "Sign in", exact: true }).click();
       const card = page.getByRole("dialog", { name: "Sign in to Stand-in" });
       // On the server's own computer the page's address goes in the box, as before.
-      const link = card.getByRole("link", { name: "Open the sign-in page" });
-      const back = new URL((await link.getAttribute("href", { timeout: 60_000 })) ?? "");
-      const answer = card.getByRole("textbox", { name: "Your answer" });
-      await answer.fill(`${back.searchParams.get("redirect_uri")}?code=good-code`);
-      await answer.press("Enter");
+      await signInWith(
+        card.getByRole("textbox", { name: "Your answer" }),
+        card.getByRole("link", { name: "Open the sign-in page" }),
+        "good-code",
+      );
       await expect(transcript).toContainText(REPLY, { timeout: 60_000 });
 
       await chats.getByRole("button", { name: /^Say hello/ }).click();
@@ -205,6 +226,74 @@ realTest.describe("new UI: a chat whose provider is signed out", () => {
       await row.getByRole("button", { name: "Go on" }).click();
       await expect(transcript).toContainText(REPLY, { timeout: 60_000 });
       await expect(row).toHaveCount(0);
+
+      await chats.getByRole("button", { name: /^Nod hello/ }).click();
+      await expect(transcript).toContainText("Nod hello", { timeout: 60_000 });
+      await expect(transcript).toContainText(REPLY, { timeout: 60_000 });
+      await expect(row).toHaveCount(0);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a sign-in that ends within days says so in its chats and in Settings, and is made again there",
+    async ({ realApp }) => {
+      const page = await realApp.open();
+      await page
+        .getByRole("navigation", { name: "Chats" })
+        .getByRole("button", { name: /^Say hello/ })
+        .click();
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      const card = page.getByRole("dialog", { name: "Sign in to Stand-in" });
+      const link = card.getByRole("link", { name: "Open the sign-in page" });
+      const answer = card.getByRole("textbox", { name: "Your answer" });
+      await transcript
+        .getByRole("alert")
+        .getByRole("button", { name: "Sign in", exact: true })
+        .click({ timeout: 60_000 });
+      await signInWith(answer, link, "soon-code");
+      await expect(transcript).toContainText(REPLY, { timeout: 60_000 });
+
+      const soon = page.getByRole("region", { name: "stand-in's sign-in" });
+      await expect(soon).toContainText("stand-in's sign-in ends in 2 days. Its chats stop then.", {
+        timeout: 30_000,
+      });
+      await page.screenshot({ path: join(screenshots, "sign-in-soon-1280.png") });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: join(screenshots, "sign-in-soon-390.png") });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      // Its page is the chat's question, as any sign-in's; given up, the words are back.
+      await soon.getByRole("button", { name: "Sign in again" }).click();
+      await expect(link).toBeVisible({ timeout: 60_000 });
+      await expect(soon).toHaveCount(0);
+      await card.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(soon.getByRole("button", { name: "Sign in again" })).toBeEnabled();
+      // Put off, it stays away over a reload, until the day before.
+      await soon.getByRole("button", { name: "Later" }).click();
+      await expect(soon).toHaveCount(0);
+      await page.reload();
+      await expect(transcript).toContainText(REPLY, { timeout: 60_000 });
+
+      await page.keyboard.press("Control+Comma");
+      const sheet = page.getByRole("dialog", { name: "Settings" });
+      await sheet
+        .getByRole("navigation", { name: "Settings sections" })
+        .getByRole("button", { name: /^Providers/ })
+        .click();
+      const provider = sheet.getByRole("listitem", { name: "Stand-in" });
+      await expect(provider).toContainText(/Signed in until .+\. Its chats stop then\./, {
+        timeout: 30_000,
+      });
+      await expect(soon).toHaveCount(0);
+      await page.screenshot({ path: join(screenshots, "sign-in-soon-settings.png") });
+      await provider.getByRole("button", { name: "Sign in again" }).click();
+      await signInWith(
+        sheet.getByRole("textbox", { name: "Paste its address here" }),
+        sheet.getByRole("link", { name: "Open the sign-in page" }),
+        "good-code",
+      );
+      await expect(provider).not.toContainText("Signed in until", { timeout: 60_000 });
+      await expect(provider.getByRole("button", { name: "Add another account" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );

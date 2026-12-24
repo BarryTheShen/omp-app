@@ -34,6 +34,7 @@ import type { ChatController } from "./controller";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
 import { userText } from "./MessageActions";
+import { SignInSoonStrip } from "./SignInSoonStrip";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
 
@@ -328,6 +329,11 @@ export function ChatPane({
           {snapshot.toast !== null && <Toast toast={snapshot.toast} onDone={hideToast} />}
         </div>
       </div>
+      <SignInSoonStrip
+        controller={controller}
+        provider={(model ?? kept?.model)?.provider}
+        hidden={snapshot.requests.length > 0}
+      />
       <HostRequests controller={controller} requests={snapshot.requests} />
       {/* The lite view has no Questions panel: the questions asked without waiting show here, as omp's requests do. */}
       <LiteQuestions controller={controller} />

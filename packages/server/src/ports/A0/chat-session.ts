@@ -108,6 +108,7 @@ import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
 import type { A0PortContext, ThreadBootstrap } from "./context";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
+import { SignInResume, signInResumeFile } from "./sign-in-resume";
 import { startupReason } from "./startup-reason";
 import type { TaskDelivery } from "./tasks";
 import { UpdateHold, updateHoldFile } from "./update-hold";
@@ -702,6 +703,8 @@ export class ChatSessionPortRuntime {
   #closed = false;
   /** The app's own continue after a usage limit (#2781); absent without its file. */
   readonly #usageResume: UsageResume | undefined;
+  /** The going on of chats a provider's ended sign-in stopped; absent without its file. */
+  readonly #signInResume: SignInResume | undefined;
   /** The usage pause of the chats marked for it (#2781 part 3); absent without its file. */
   readonly #usagePause: UsagePause | undefined;
   /** An omp update's hold on queued tasks and the app's continues; absent without its file. */
@@ -720,15 +723,23 @@ export class ChatSessionPortRuntime {
             now: context.usageResumeClock?.now ?? Date.now,
             timer: context.usageResumeClock?.timer ?? SPARE_TIMER,
             ...usageResumeFile(context.usageResumeFile),
-            // While an omp update moves the chats to the new omp, a continue waits and is looked at again.
-            resume: async (threadId): Promise<ResumeOutcome> => {
-              await this.#updateHoldRestored;
-              if (this.#updateHold?.held() === true) return "held";
-              return this.#continueAfterLimit(threadId);
-            },
+            resume: (threadId) => this.#continueStopped(threadId),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
           });
     void this.#usageResume?.restore();
+    this.#signInResume =
+      context.signInResume === undefined
+        ? undefined
+        : new SignInResume({
+            now: context.usageResumeClock?.now ?? Date.now,
+            timer: context.usageResumeClock?.timer ?? SPARE_TIMER,
+            ...signInResumeFile(context.signInResume.file),
+            signedInAt: context.signInResume.signedInAt,
+            providerOf: (threadId) => this.#providerOf(threadId),
+            resume: (threadId) => this.#continueStopped(threadId),
+            ...(context.logger === undefined ? {} : { logger: context.logger }),
+          });
+    void this.#signInResume?.restore();
     this.#updateHold =
       context.updateHoldFile === undefined
         ? undefined
@@ -790,9 +801,12 @@ export class ChatSessionPortRuntime {
       stopProviderHolds();
     };
     context.processRegistry.setIdleHooks({
-      // A chat the app continues after a usage limit keeps its omp until then, watched or not (#2781).
+      // A chat the app continues after a usage limit, or once somebody signed in, keeps its omp until then, watched or
+      // not (#2781).
       isSettled: async (threadId) =>
-        this.#usageResume?.isWaiting(threadId) !== true && (await this.#isSettled(threadId)),
+        this.#usageResume?.isWaiting(threadId) !== true &&
+        this.#signInResume?.isWaiting(threadId) !== true &&
+        (await this.#isSettled(threadId)),
       stopped: (threadId, process, refusedDelete) =>
         this.#forgetStopped(threadId, process, refusedDelete),
     });
@@ -860,6 +874,7 @@ export class ChatSessionPortRuntime {
   /** "Don't continue": the app does not continue the chat after its usage limit (#2781). */
   cancelContinue(args: { threadId: ThreadId }): null {
     this.#usageResume?.cancel(args.threadId);
+    this.#signInResume?.cancel(args.threadId);
     return null;
   }
 
@@ -1562,6 +1577,7 @@ export class ChatSessionPortRuntime {
     // that stopped for no visible reason is traced to its page (its connection's `connection.open` line names it).
     if (args.method === "abort" || args.method === "abort_and_restore_queue") {
       this.#usageResume?.cancel(args.threadId);
+      this.#signInResume?.cancel(args.threadId);
       this.#context.logger?.info("chat_session.stop_asked", {
         threadId: args.threadId,
         method: args.method,
@@ -2181,6 +2197,7 @@ export class ChatSessionPortRuntime {
     // The new chats kept ready hold no chat: they stop, and no server after this one finds them (D2).
     this.#closed = true;
     this.#usageResume?.close();
+    this.#signInResume?.close();
     this.#stopUsageWatch();
     this.#usagePause?.close();
     this.#updateHold?.close();
@@ -2496,6 +2513,7 @@ export class ChatSessionPortRuntime {
    */
   #trackTurn(threadId: ThreadId, event: ChatEvent): void {
     this.#usageResume?.onEvent(threadId, event);
+    this.#signInResume?.onEvent(threadId, event);
     this.#context.usageShares?.onEvent(threadId, event);
     if (event.type === "agent_start") {
       const entry = this.#entryOrUndefined(threadId);
@@ -2929,13 +2947,16 @@ export class ChatSessionPortRuntime {
   }
 
   /**
-   * Runs a chat's turn that a usage limit stopped again, as its Retry does (omp's `/retry`), once the app's continue is
-   * due (#2781). Only a chat this server still serves under that id, with no turn running and not paused, is continued.
+   * Runs a chat's turn again that a usage limit or a missing sign-in stopped, as its Retry does (omp's `/retry`), once
+   * the app's continue is due (#2781). Only a chat this server still serves under that id, with no turn running and not
+   * paused, is continued; while an omp update moves the chats to the new omp it waits and is looked at again.
    * Whether a turn runs is the chat's host's answer now, not the registry's busy mark: that lasts until the session
    * settles, and a background job still running holds that off for as long as it runs (2026-11-01 19:31: a continue
    * read the mark, found the chat busy and was lost).
    */
-  async #continueAfterLimit(threadId: ThreadId): Promise<ResumeOutcome> {
+  async #continueStopped(threadId: ThreadId): Promise<ResumeOutcome> {
+    await this.#updateHoldRestored;
+    if (this.#updateHold?.held() === true) return "held";
     const registry = this.#context.processRegistry;
     const entry = this.#entryOrUndefined(threadId);
     if (
@@ -3435,6 +3456,7 @@ export class ChatSessionPortRuntime {
     this.#moveProcess(current, identity.threadId);
     this.#usagePause?.move(current, identity.threadId);
     this.#usageResume?.move(current, identity.threadId);
+    this.#signInResume?.move(current, identity.threadId);
     this.#context.usageShares?.move(current, identity.threadId);
     this.#publish(entry, {
       kind: "moved",

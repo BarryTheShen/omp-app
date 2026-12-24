@@ -1,7 +1,8 @@
 /**
  * A provider to sign in to, for the web's tests and the simulator's checks: `stand-in`, whose page and callback are on
  * omp's own computer, as Claude's sign-in ends on omp's port there. Its page has one field and Approve; the code
- * `good-code` signs in. Its model is answered by the fake provider, and only a sign-in gives it a key.
+ * `good-code` signs in for good, `soon-code` for two days, as the provider then says. Its model is answered by the fake
+ * provider, and only a sign-in gives it a key.
  */
 
 /** The extension that adds it, as omp reads one from a file. */
@@ -42,9 +43,18 @@ export default function (pi) {
         ]);
         answered.abort();
         setTimeout(() => server.stop(true), 1000);
+        if (code === "soon-code")
+          return {
+            access: "stand-in-key",
+            refresh: "stand-in-refresh",
+            expires: Date.now() + 8 * 3600_000,
+            refreshExpires: Date.now() + 48 * 3600_000,
+          };
         if (code !== "good-code") throw new Error("No good code");
         return "stand-in-key";
       },
+      refreshToken: async (credentials) => credentials,
+      getApiKey: (credentials) => credentials.access,
     },
   });
 }

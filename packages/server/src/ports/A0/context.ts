@@ -109,6 +109,15 @@ export interface A0PortContext {
    * Absent: continuing is left to omp's own retry.
    */
   readonly usageResumeFile?: string;
+  /**
+   * The chats that stopped for want of a sign-in, which go on by themselves once somebody signed in (`SignInResume`):
+   * where the app keeps them (`<app data>/sign-in-resume.json`), and when somebody last signed in to a provider, null
+   * while nobody is. Absent: each goes on by hand.
+   */
+  readonly signInResume?: {
+    readonly file: string;
+    readonly signedInAt: (provider: string) => number | null;
+  };
   /** The clock and timer of those continues; the real ones when absent (tests move them by hand). */
   readonly usageResumeClock?: { readonly now: () => number; readonly timer: ProcessTimer };
   /**

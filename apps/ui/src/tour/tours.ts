@@ -5245,6 +5245,39 @@ const SIGN_IN_HERE_TOUR: Tour = {
   ],
 };
 
+const SIGN_IN_ENDS_TOUR: Tour = {
+  id: "sign-in-ends",
+  title: "Before a sign-in ends",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: part("settings"),
+      title: "Settings",
+      text: "{settings} or this gear opens settings. Open them.",
+      action: { kind: "appears", selector: SETTINGS_SHEET },
+    },
+    {
+      target: part("settings-tab-providers"),
+      title: "Providers",
+      text: "Your sign-ins are at the top of <b>Providers</b>. Open it.",
+      action: { kind: "appears", selector: part("provider-sign-in") },
+    },
+    {
+      target: part("provider-sign-in"),
+      title: "Until when",
+      text: "A provider that says how long a sign-in lasts (Claude: about a month) has <b>Signed in until</b> under its name, over this. Three days before, and once more the day before, its chats have <b>Sign in again</b> over their message box, and your devices with notifications on get one. <b>Later</b> puts it off.",
+      action: next,
+    },
+    {
+      target: SETTINGS_SHEET,
+      title: "If it ended",
+      text: "Sign in from any one chat: every other one that stopped for it goes on by itself some seconds later. Esc closes settings.",
+      action: { kind: "disappears", selector: SETTINGS_SHEET },
+    },
+  ],
+};
+
 const LONG_PASTE_TOUR: Tour = {
   id: "long-paste",
   title: "A very long paste goes as a file",
@@ -5385,6 +5418,13 @@ const SHARED_THREADS_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-sign-in-ends",
+    when: "2026-12-25T06:00:00Z",
+    summary:
+      "Sign in once, and every chat that stopped for it goes on by itself. Three days before a sign-in ends its chats say so, and Settings → Providers says until when you are signed in.",
+    tours: [SIGN_IN_ENDS_TOUR],
+  },
   {
     id: "2026-12-25-setting-rows",
     when: "2026-12-25T02:10:00Z",

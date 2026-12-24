@@ -201,20 +201,26 @@ describe("buildRows", () => {
   });
 
   test("a chat that stopped as its provider was signed out says so once, however often it is told", () => {
-    const entries = [
-      message("a1", {
+    const stopped = (id: string, timestamp: number) =>
+      message(id, {
         role: "assistant",
         content: [],
         stopReason: "error",
         errorMessage: "No API key for provider: anthropic",
-        timestamp: T,
-      }),
-    ];
+        timestamp,
+      });
+    const entries = [stopped("a1", T)];
     const said = (text: string) => [{ id: 1, text, after: null, level: "warning" as const }];
     const kinds = (text: string) =>
       buildRows({ ...idle, entries, notices: said(text) }).map((row) => row.kind);
     expect(kinds(signedOutWords("Claude"))).toEqual(["failure"]);
     expect(kinds(signedOutWords("ChatGPT"))).toEqual(["failure", "notice"]);
+    // Tried again while still signed out, it stops once more, after what it was told.
+    const twice = [...entries, stopped("a2", T + 2)];
+    const between = said(signedOutWords("Claude")).map((notice) => ({ ...notice, after: "a1" }));
+    expect(buildRows({ ...idle, entries: twice, notices: between }).map((row) => row.kind)).toEqual(
+      ["failure", "failure"],
+    );
     // The chat went on since: what it is told now is news.
     const later = [...entries, message("u1", { role: "user", content: "hi", timestamp: T })];
     const rows = buildRows({ ...idle, entries: later, notices: said(signedOutWords("Claude")) });

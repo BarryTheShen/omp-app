@@ -114,6 +114,7 @@ import {
   readingPlaceOf,
   rowOfPlace,
 } from "./readingPlaces";
+import { SignInSoonStrip } from "./SignInSoonStrip";
 import { useScrollFrames } from "./scrollFrames";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
@@ -1395,6 +1396,13 @@ export const ChatScreen = memo(function ChatScreen({
                                         </Text>
                                       </Pressable>
                                     ) : null}
+                                    <SignInSoonStrip
+                                      chat={chat}
+                                      provider={snapshot.model?.provider}
+                                      hidden={
+                                        snapshot.requests.length > 0 || snapshot.proposal !== null
+                                      }
+                                    />
                                     <TourTarget name={tourName("message-box", front)}>
                                       <Composer
                                         client={client}

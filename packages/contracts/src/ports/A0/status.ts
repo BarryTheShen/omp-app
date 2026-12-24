@@ -11,7 +11,8 @@ import { definePort } from "../../core/envelope";
 
 /**
  * The app's status (`app`), its Workbench's (`threads`, from a server with `host.threads-shared`: what every place that
- * lists threads follows, without the app's running chats and to-dos) or one chat's (`chat:<thread id>`).
+ * lists threads follows, every open chat among them, without the app's running chats and to-dos; so the sign-ins' ends
+ * are in it too) or one chat's (`chat:<thread id>`).
  */
 export const StatusScope = z.string().regex(/^(app|threads|chat:[^/]+)$/);
 export type StatusScope = z.infer<typeof StatusScope>;
