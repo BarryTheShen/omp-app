@@ -198,6 +198,7 @@ ColumnLayout {
     Loader {
         id: recent
         active: false
+        visible: false
         sourceComponent: RecentRecordings { session: shell.session; box: shell }
     }
     Shortcut {
@@ -444,6 +445,7 @@ ColumnLayout {
                 }
                 Label {
                     Layout.fillWidth: true
+                    Layout.rightMargin: 4
                     horizontalAlignment: Text.AlignRight
                     text: shell.waiting !== "" ? shell.waiting : shell.hint
                     color: Theme.t3

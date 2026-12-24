@@ -905,6 +905,7 @@ FocusScope {
             objectName: "thread-waiting-away"
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 4
+            Layout.bottomMargin: -2
             visible: view.away >= 0
             warns: true
             shape: view.awayAbove ? "arrow-up" : "arrow-down"

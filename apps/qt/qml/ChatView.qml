@@ -1531,7 +1531,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
-                Layout.bottomMargin: 4
+                Layout.bottomMargin: 2
                 details: view.chatDetails
                 onAgentsWanted: view.panelWanted("agents")
             }
