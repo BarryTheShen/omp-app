@@ -9,6 +9,7 @@ import "panekeep.mjs" as PaneKeep
 // starts one and opens the chat the layout keeps for it.
 Item {
     id: pane
+    readonly property bool goesInParts: true // its end, by `TakeDown` (cpp/pace.cpp)
     required property string paneId
     required property bool first
     required property bool focused
