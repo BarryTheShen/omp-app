@@ -7,7 +7,8 @@
  *
  * A window of 700 pt and more has columns instead, as the web app's (`layout.ts`; an iPad, by its width and not by its
  * name): the chat list at the left, up to three chats side by side (`chatPanes.ts`), and the details of the one in front
- * at the right (`SidePanel`). Both side columns stay beside what is pushed over the chats. The drawer and its swipes are
+ * at the right (`SidePanel`). Both side columns stay beside what is pushed over the chats; only Settings, which has two
+ * columns itself, lies over them where it needs their room. The drawer and its swipes are
  * then out of use; everything else is the same.
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
@@ -83,6 +84,7 @@ import { columnsChanged } from "./laidOut";
 import { lastChats, rememberChats } from "./lastChat";
 import { useLatest } from "./latest";
 import {
+  besideTwoColumns,
   CHAT_MIN,
   chatWidths,
   columnsFor,
@@ -106,6 +108,7 @@ import { paced } from "./paced";
 import type { DetailsTab } from "./panelTabs";
 import type { PanePlace } from "./panePlace";
 import { SidePanel } from "./SidePanel";
+import { asColumns, asScreens, isSettings, openAt, ROLES } from "./settings/place";
 import { WhatsNewAtLaunch } from "./settings/WhatsNewSheet";
 import { SCROLL_FIRST } from "./sideSwipe";
 import {
@@ -152,6 +155,8 @@ const PANEL_LINE = "panel";
 /** Under a page over the chats only the side panel's edge can be dragged. */
 const panelLine = (lines: readonly ColumnLine[]): readonly ColumnLine[] =>
   lines.filter((line) => line.id === PANEL_LINE);
+
+const NO_LINES: readonly ColumnLine[] = [];
 
 const STATE_WORDS: Record<Exclude<ConnectionState, "open">, string> = {
   connecting: "Connecting…",
@@ -292,6 +297,22 @@ export function Navigator({
   /** The chats' own screen, for what is pushed over it and to come back to it; and whether it is the one on show. */
   const chatsRoute = useRef<ChatsNavigation | null>(null);
   const [onChats, setOnChats] = useState(true);
+  /** Settings is open, which in a wide window has two columns of its own: the columns beside it leave it the room. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const beside = settingsOpen ? besideTwoColumns(columns) : columns;
+  // The window got wide or narrow: Settings is one screen with two columns, or the phone's screens, at the same page.
+  const laidOutWide = useRef(wide);
+  useEffect(() => {
+    if (laidOutWide.current === wide) return;
+    laidOutWide.current = wide;
+    const pages = chatsRoute.current?.getState();
+    if (pages === undefined) return;
+    const routes = wide ? asColumns(pages.routes) : asScreens(pages.routes);
+    if (routes.some((route, at) => route !== pages.routes[at]))
+      chatsRoute.current?.dispatch(
+        CommonActions.reset({ ...pages, routes: [...routes], index: routes.length - 1 }),
+      );
+  }, [wide]);
 
   /**
    * A chat by its id (a thread's chat, a link to one, the dashboard's): its row when the list has it, else in `folder`
@@ -393,6 +414,7 @@ export function Navigator({
     },
     onSettings: () => {
       toChats();
+      setSettingsOpen(true);
       chatsRoute.current?.navigate("Settings", { fromDrawer: true });
     },
     onGo: (place) => {
@@ -402,7 +424,11 @@ export function Navigator({
         return;
       }
       toChats();
-      chatsRoute.current?.navigate(...pageOf(place));
+      if (place.to === "SettingsApp") {
+        setSettingsOpen(true);
+        const open = openAt([{ name: place.to, params: { section: place.section } }]);
+        chatsRoute.current?.navigate("Settings", { open, fromDrawer: true });
+      } else chatsRoute.current?.navigate(...pageOf(place));
     },
     onHide: () => setLayout((was) => withList(was, windowWidth, false)),
     onBeside: (row) => {
@@ -484,7 +510,11 @@ export function Navigator({
       });
     },
     openChat: (threadId) => showChat(threadId),
-    openRoles: () => over("SettingsRoles", undefined),
+    openRoles: () => {
+      if (!wide) return over("SettingsRoles", undefined);
+      setSettingsOpen(true);
+      over("Settings", { open: openAt([ROLES]) });
+    },
     draft: (key) => drafts.get(key) ?? "",
     keepDraft: (key, text) => {
       if (text === "") drafts.delete(key);
@@ -720,8 +750,8 @@ export function Navigator({
 
   // What is pushed over the chats: at the reading width in the middle of a wide window.
   const room = useMemo(
-    (): PanePlace | null => (wide ? { left: columns.list, width: columns.room } : null),
-    [wide, columns.list, columns.room],
+    (): PanePlace | null => (wide ? { left: beside.list, width: beside.room } : null),
+    [wide, beside.list, beside.room],
   );
   const around = useMemo(
     (): PagesAround => ({ status, room, folder: list.folder }),
@@ -733,12 +763,17 @@ export function Navigator({
         client={client}
         origin={origin}
         chatsRoute={chatsRoute}
+        wide={wide}
         onForget={forget}
         onOpenChat={openChatHere}
       />
     ),
-    [client, origin, forget, openChatHere],
+    [client, origin, wide, forget, openChatHere],
   );
+  // How much of the list and of the panel Settings lies over. The chats under it stay where they are in the window, for
+  // the swipe that goes back to them.
+  const listCovered = columns.list - beside.list;
+  const panelCovered = columns.panel - beside.panel;
   const chatsShown =
     current === null ? (
       <View style={[styles.app, styles.center]}>
@@ -749,7 +784,7 @@ export function Navigator({
         )}
       </View>
     ) : (
-      <View style={styles.app}>
+      <View style={[styles.app, { marginLeft: listCovered, marginRight: panelCovered }]}>
         {chats.panes.map((pane) => {
           const place = places.get(pane.key);
           return (
@@ -800,6 +835,8 @@ export function Navigator({
                 nav.dispatch(
                   CommonActions.navigate({ name: "Main", params: { screen: "Settings" } }),
                 );
+                // (There App is at the right as Settings opens first.)
+                if (wide) return;
                 nav.dispatch(
                   CommonActions.navigate({ name: "Main", params: { screen: "SettingsApp" } }),
                 );
@@ -818,16 +855,21 @@ export function Navigator({
                 // The flight recorder's line: where the app is (a crash report says what it was doing last).
                 const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
                 setOnChats(route?.name === "Chat");
+                setSettingsOpen(chatsRoute.current?.getState().routes.some(isSettings) ?? false);
                 const shown = `${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`;
                 crumb(`screen ${shown}`);
                 smoothScreen(shown);
               }}
             >
-              <ColumnLines lines={onChats ? lines : panelLine(lines)} onMoved={lineMoved}>
+              <ColumnLines
+                lines={onChats ? lines : beside.panel === 0 ? NO_LINES : panelLine(lines)}
+                onMoved={lineMoved}
+              >
                 {columns.list === 0 ? null : (
                   <KeyboardArea
                     name="chat list"
                     alone={false}
+                    hidden={listCovered > 0}
                     style={[styles.listColumn, { width: columns.list }]}
                   >
                     <TourTarget name="chats" style={styles.app}>
@@ -841,7 +883,17 @@ export function Navigator({
                     </TourTarget>
                   </KeyboardArea>
                 )}
-                <View style={wide ? styles.middle : styles.whole}>
+                <View
+                  style={
+                    wide
+                      ? [
+                          styles.middle,
+                          { marginLeft: -listCovered, marginRight: -panelCovered },
+                          listCovered + panelCovered > 0 && styles.over,
+                        ]
+                      : styles.whole
+                  }
+                >
                   <PagesAroundContext.Provider value={around}>
                     <ChatsContext.Provider value={chatsShown}>
                       <Drawer.Navigator
@@ -898,6 +950,7 @@ export function Navigator({
                     onOpenWide={(folder, path) => over("File", { folder, path })}
                     onOpenChat={host.openChat}
                     agentAsk={agentAsk?.key === current?.key ? (agentAsk?.ask ?? null) : null}
+                    hidden={panelCovered > 0}
                   />
                 )}
               </ColumnLines>
@@ -924,6 +977,7 @@ const styles = StyleSheet.create({
   whole: { flex: 1 },
   // The chats' room between the columns: a page sliding in over them stays inside it.
   middle: { flex: 1, overflow: "hidden" },
+  over: { zIndex: 1 },
   listColumn: {
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.border,

@@ -1,6 +1,7 @@
 /** The window's columns by its width: the phone's under 700 pt, then the list, one to three chats and the side panel. */
 import { describe, expect, test } from "bun:test";
 import {
+  besideTwoColumns,
   CHAT_MIN,
   chatWidths,
   columnsFor,
@@ -132,4 +133,20 @@ describe("the chats' widths", () => {
     expect(gutterOf(720)).toBe(0);
     expect(gutterOf(1096)).toBe(188);
   });
+});
+
+test("Settings has room for its two columns in every window with columns; what is beside it stays where it can", () => {
+  const beside = (width: number, extra: Partial<LayoutAsk>) =>
+    besideTwoColumns(columnsFor(ask(width, extra)));
+  for (let width = 700; width <= 1400; width += 1)
+    for (const list of [true, false])
+      for (const panel of [true, false]) {
+        const got = beside(width, { list, panel });
+        expect(got.list + got.panel + got.room).toBe(width);
+        expect(got.room).toBeGreaterThanOrEqual(640);
+      }
+  expect(beside(1376, { list: true, panel: true })).toMatchObject({ list: 280, panel: 380 });
+  expect(beside(1032, { list: true, panel: true })).toMatchObject({ list: 280, panel: 0 });
+  expect(beside(744, { list: true })).toMatchObject({ list: 0, room: 744 });
+  expect(beside(600, { list: true })).toMatchObject({ wide: false, room: 600 });
 });
