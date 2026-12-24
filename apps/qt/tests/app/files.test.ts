@@ -34,6 +34,7 @@ const check = world({
       "guide.md": guide(),
       "source.ts": source(3_000),
       "typed.ts": source(5_000),
+      "rows.json": `[\n${Array.from({ length: 6_000 }, (_, id) => `  {\n    "id": ${id},\n    "name": "row ${id}"\n  }`).join(",\n")}\n]\n`,
     },
   },
 });
@@ -251,5 +252,32 @@ check(
     app.key("ctrl+s");
     await until("the end saved", async () => readFileSync(path, "utf8").endsWith("// the end"));
     expect(readFileSync(path, "utf8").split("\n").length).toBe(before.split("\n").length);
+  },
+);
+
+check(
+  "a file of 24,000 short lines comes in whole, and can be written in meanwhile",
+  async ({ app, server }) => {
+    const path = join(server.folder, "rows.json");
+    const before = readFileSync(path, "utf8");
+    await app.press(await file(app, "rows.json"));
+    await app.one(await inPanel(app, { text: /"id": 0/ }));
+    const edit: Which = { name: "Edit rows.json" };
+    const ms = await app.pause(async () => {
+      await app.press(await inPanel(app, { name: "Edit" }));
+      await until("the editor", async () => (await app.all(edit))[0]?.focus === true);
+      app.type(" ");
+      await until(
+        "all of it",
+        async () =>
+          (await app.one(edit)).text?.trimEnd().endsWith('"name": "row 5999"\n  }\n]') === true,
+        20_000,
+      );
+    });
+    // Drawn anew with each part, it was not whole after a minute, and the window stood for seconds.
+    console.log(`24,000 short lines | still ${ms}`);
+    expect(ms).toBeLessThan(1_000);
+    app.key("ctrl+s");
+    await until("it saved", () => readFileSync(path, "utf8") === ` ${before}`);
   },
 );

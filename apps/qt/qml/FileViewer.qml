@@ -165,10 +165,10 @@ Rectangle {
         editor.dark = Theme.dark
         editor.numbers = ""
         editor.typed = false
-        const first = editor.partOf(text, least)
-        editor.rest = text.slice(first)
-        editor.text = text.slice(0, first)
-        Pace.addText(editor.textDocument, "", editor.rest === "")
+        editor.whole = text
+        editor.put = editor.partEnd(text, 0, least)
+        editor.text = text.slice(0, editor.put)
+        Pace.addText(editor.textDocument, "", editor.put === text.length)
         editor.filled = editing
         editor.filling = false
     }
@@ -694,7 +694,7 @@ Rectangle {
                     property int had: 0
                     function count() {
                         // Of the first part at once, then of all of it.
-                        if (rest !== "" && numbers !== "") return
+                        if (comes && numbers !== "") return
                         if (viewer.wrap && viewer.showsSource && viewer.editing && width > 0) numbers = Pace.numbers(textDocument)
                     }
                     onLineCountChanged: Qt.callLater(count)
@@ -725,12 +725,14 @@ Rectangle {
                     /** Its text is being put in, not typed (it is the file's then, its line ends too). */
                     property bool filling: false
                     property bool filled: false
-                    /** What is not in it yet (`fillEditor`), and whether something was typed before all of it was. */
-                    property string rest: ""
+                    /** What it is filled with, how much of that is in, and whether something was typed before all of it was. */
+                    property string whole: ""
+                    property int put: 0
+                    readonly property bool comes: put < whole.length
                     property bool typed: false
-                    /** How much of `text` goes in at once: up to the end of a line, `least` and 300 lines. */
-                    function partOf(text, least) {
-                        let end = 0
+                    /** Where the part of `text` that goes in next ends, from `start` on: with a line, after `least` and 300 lines. */
+                    function partEnd(text, start, least) {
+                        let end = start
                         for (let line = 0; line < 300 || end <= least; line++) {
                             end = text.indexOf("\n", end) + 1
                             if (end === 0) return text.length
@@ -745,15 +747,18 @@ Rectangle {
                     Timer {
                         interval: 1
                         repeat: true
-                        running: editor.rest !== ""
+                        running: editor.comes
                         onTriggered: {
-                            const part = editor.partOf(editor.rest, 0)
-                            const more = editor.rest.slice(0, part)
+                            const text = editor.whole
+                            const start = editor.put
+                            const end = editor.partEnd(text, start, 0)
                             editor.filling = true
-                            editor.rest = editor.rest.slice(part)
-                            Pace.addText(editor.textDocument, more, editor.rest === "")
+                            editor.put = end
+                            Pace.addText(editor.textDocument, text.slice(start, end), end === text.length)
                             editor.filling = false
-                            if (editor.rest !== "") return
+                            if (editor.comes) return
+                            editor.whole = ""
+                            editor.put = 0
                             if (editor.typed) viewer.mine = editor.text
                             Qt.callLater(editor.count)
                         }
@@ -763,7 +768,7 @@ Rectangle {
                     property bool dark: true
                     onTextChanged: {
                         if (!filling) {
-                            viewer.mine = text + rest
+                            viewer.mine = comes ? text + whole.slice(put) : text
                             typed = true
                         }
                         // More than a key: as many lines may break at other places.

@@ -168,6 +168,10 @@ void add_text(QObject *text, const QString &more, bool all)
     QTextDocument *document = quick ? quick->textDocument() : nullptr;
     if (!document)
         return;
+    // Only its lines in the view are drawn. Qt sees to that when a text of over 10,000 characters is set, not when it grows
+    // to that: 24,000 short lines were all drawn anew with each part, for minutes.
+    if (auto *item = qobject_cast<QQuickItem *>(quick->parent()))
+        item->setFlag(QQuickItem::ItemObservesViewport);
     if (!more.isEmpty()) {
         document->setUndoRedoEnabled(false);
         QTextCursor end(document);
