@@ -781,7 +781,6 @@ ApplicationWindow {
             const goal = root.chatDetails !== null ? root.chatDetails.goal : null
             if (goal === null || goal === undefined || goal.status === "dropped" || goal.status === "complete")
                 rows.push({ key: "chat:goal", group: "Commands", label: "Set a goal for this chat…",
-                            detail: "omp keeps working toward it, turn after turn",
                             run: () => {
                                 root.panel = "progress"
                                 Qt.callLater(() => progressPanel.openGoal())

@@ -59,6 +59,7 @@ ToolButton {
 
     // The menu's rows in order: the roles, each section's heading and models, then Hidden (its fold and, opened or
     // searched, its models).
+    readonly property var firstModel: rows.find((row) => row.kind === "model" && row.inUse !== true) ?? null
     readonly property var rows: {
         const out = []
         // The model the chat runs on stands first, also before the list is there.
@@ -384,6 +385,12 @@ ToolButton {
             readonly property var row: parent ? parent.row : ({})
             readonly property bool lit: parent ? parent.lit : false
             readonly property var entry: row.model
+            /** The first model shows its star too while no other's row is picked: the tour points at it. */
+            readonly property bool pointed: {
+                if (row.inUse === true || chip.firstModel === null || entry.key !== chip.firstModel.model.key) return false
+                const at = chip.rows[chip.pickable[chip.cursorRow]]
+                return at === undefined || at.kind !== "model" || at.inUse === true
+            }
             readonly property bool current: chip.model !== null && chip.model.provider === entry.provider && chip.model.id === entry.id
             implicitHeight: Theme.body * 1.4 + 12
             radius: Theme.radius(4)
@@ -451,7 +458,7 @@ ToolButton {
                 // Star and hide, on the server for every device; shown on the row the pointer or the keys are on (a
                 // star always shows).
                 ToolButton {
-                    visible: itemHover.hovered || item.lit || item.entry.starred
+                    visible: itemHover.hovered || item.lit || item.entry.starred || item.pointed
                     objectName: "model-star"
                     implicitWidth: 24
                     implicitHeight: 24

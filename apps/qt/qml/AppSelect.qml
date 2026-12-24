@@ -10,6 +10,8 @@ import app.omp.desktop
 ComboBox {
     id: picker
     property bool large: false
+    /** What it says with none of its choices picked is a value too, not a hint. */
+    property bool told: false
     implicitHeight: large ? 32 : 28
     implicitWidth: Math.max(144, implicitContentWidth + leftPadding + rightPadding)
     font.pixelSize: Theme.body
@@ -18,7 +20,7 @@ ComboBox {
     opacity: enabled ? 1 : 0.5
     contentItem: Label {
         text: picker.displayText
-        color: picker.currentIndex < 0 ? Theme.t3 : Theme.t1
+        color: picker.currentIndex < 0 && !picker.told ? Theme.t3 : Theme.t1
         font: picker.font
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight

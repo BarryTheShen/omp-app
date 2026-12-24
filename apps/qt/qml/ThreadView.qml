@@ -623,8 +623,8 @@ FocusScope {
             model: entryRows
             header: ColumnLayout {
                 spacing: 6
-                Item { implicitHeight: 12 }
-                // What stops the chat, when it is this chat's.
+                // This chat's own has the room over what stops it (the web's `pt-2`), stopped or not.
+                Item { implicitHeight: view.summary !== null && view.bench.here !== "" && view.summary.owner === view.bench.here ? 20 : 12 }
                 Loader {
                     Layout.fillWidth: true
                     Layout.leftMargin: 8

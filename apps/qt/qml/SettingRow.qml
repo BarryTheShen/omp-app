@@ -232,6 +232,7 @@ Item {
             currentIndex: choices.findIndex((choice) => choice.value === S.fieldText(row.value))
             // A value of none of the choices is shown as it is.
             displayText: currentIndex < 0 ? S.fieldText(row.value) : currentText
+            told: true
             Accessible.name: row.def.label
             onActivated: (index) => {
                 const picked = S.choiceWrite(row.def, choices[index].value, row.value)

@@ -96,6 +96,22 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "Both lines of the hint are told as one, each app with its own height for it.",
   },
   {
+    on: /^Palette-searched$/,
+    from: /^Tour: Presets and roles/,
+    by: -30.2,
+    why: "The phone's tour of Settings is not listed on a computer's app.",
+  },
+  {
+    on: /^Reply-math_shapes$/,
+    what: /The result is/,
+    why: "An equation in a line is a picture in the text, told with the line's whole height.",
+  },
+  {
+    on: /^Model-menu$/,
+    what: /Claude Mythos 5\.2|claude-mythos-5-2/,
+    why: "A row under the list's lower edge: one app tells it, the other takes it as covered.",
+  },
+  {
     on: /^Questions-panel-asked$/,
     what: /"\/btw answer ready/,
     why: "A passing note of a few seconds: one app's is told, the other's has gone.",
