@@ -6,13 +6,13 @@
  */
 import type { AppClient } from "@omp-app/client";
 import { type ListeningService, type Share, type SharesList, SharesPort } from "@omp-app/contracts";
-import * as Clipboard from "expo-clipboard";
 import { useCallback, useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { fmtDuration } from "../../ui/src/vendor/collab-web/lib/format";
 import { Icon } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
 import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
+import { SharedRow } from "./SharedRow";
 import { colors } from "./theme";
 
 type Said = { readonly text: string; readonly failed: boolean };
@@ -153,58 +153,6 @@ export function PortsTab({ client }: { client: AppClient }) {
 }
 
 /** A shared service or page: Open, Copy link, Stop sharing, and who opened it; once it ended, a line that says so. */
-function SharedRow({
-  client,
-  share,
-  onStop,
-}: {
-  client: AppClient;
-  share: Share;
-  onStop: () => void;
-}) {
-  const [ended, setEnded] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
-  /** A one-time link, made now: a ticket signs in one device once, within a minute. */
-  const link = (then: (url: string) => Promise<unknown>, done: string | null): void => {
-    client
-      .port(SharesPort)
-      .open({ id: share.id })
-      .then(({ url }) => then(url))
-      .then(
-        () => setSaid(done),
-        (failure: unknown) => {
-          if (isUnknownPort(failure)) setEnded(true);
-          else setSaid(sayFailure(failure));
-        },
-      );
-  };
-  if (ended)
-    return (
-      <Text style={kit.note}>
-        {share.kind === "service" ? "This share ended: the service stopped." : "This share ended."}
-      </Text>
-    );
-  return (
-    <View style={styles.shared}>
-      <View style={[kit.row, styles.wrap]}>
-        <Button label="Open" primary onPress={() => link((url) => Linking.openURL(url), null)} />
-        <Button
-          label="Copy link"
-          onPress={() =>
-            link((url) => Clipboard.setStringAsync(url), "Copied: it works once, within a minute.")
-          }
-        />
-        <Button label="Stop sharing" onPress={onStop} />
-      </View>
-      <Text style={kit.note}>
-        {share.automatic ? "Shared by itself. " : ""}
-        {share.openedBy.length > 0 ? `Opened on ${share.openedBy.join(", ")}.` : "Not opened yet."}
-      </Text>
-      {said === null ? null : <Text style={kit.note}>{said}</Text>}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   tab: { gap: 10 },
   heading: { color: colors.text, fontSize: 13, fontWeight: "600", marginTop: 6 },
@@ -216,6 +164,4 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   port: { color: colors.text, fontSize: 15, fontWeight: "600" },
-  shared: { gap: 6 },
-  wrap: { flexWrap: "wrap" },
 });

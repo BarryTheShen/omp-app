@@ -4,7 +4,7 @@
  * open from its own folder) or as source, pictures to fit or at full size; text up to 2 MB is editable and saved over
  * the version read only, so a file an agent changed meanwhile is never overwritten without asking; a longer text shows
  * its first 2 MB (Load all). Anything else shows its name, size and time, and Share hands it to iOS (Save to Files,
- * another app). The file is watched: a change on disk shows at once, or waits while you edit.
+ * another app). An HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk shows at once, or waits while you edit.
  */
 import type { AppClient } from "@omp-app/client";
 import {
@@ -44,7 +44,10 @@ import { dropEdit, type FileEdit, keepEdit, keptEdit, markUnsaved } from "./file
 import { failureText, readFile, writeBytes } from "./fileTransfer";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
+import { pageOffer, sharePage, stopShare, useShares } from "./pageShares";
+import { sayFailure } from "./panelReads";
 import { Md } from "./Rows";
+import { SharedRow } from "./SharedRow";
 import { colors, webLook } from "./theme";
 import { decodeText, encodeUtf8 } from "./utf8";
 
@@ -151,6 +154,9 @@ export function FileContent({
   const [fit, setFit] = useState(true);
   const [busy, setBusy] = useState(false);
   const download = useDownloadToShare(client, folder);
+  const kind = shown.kind === "open" ? shown.choice.kind : "other";
+  const [shares, readShares] = useShares(client, kind === "html");
+  const page = pageOffer(shares, kind, folder, path);
   // Compare: the disk's text and the hash a merge is saved against (null: the file is gone), and the merge so far.
   const [merging, setMerging] = useState<{
     readonly disk: string;
@@ -444,6 +450,18 @@ export function FileContent({
     void download.start(path, name, setStatus, whole);
   }
 
+  /** Shares the page, or stops: the list says how it is then, and what went wrong is told. */
+  function changeShare(work: Promise<unknown>, failed: string): void {
+    setBusy(true);
+    setStatus(null);
+    work
+      .catch((failure: unknown) => setStatus(`${failed}: ${sayFailure(failure)}`))
+      .finally(() => {
+        setBusy(false);
+        readShares();
+      });
+  }
+
   if (shown.kind === "loading")
     return (
       <View style={styles.center}>
@@ -482,8 +500,27 @@ export function FileContent({
         ) : null}
         {editing && !dirty ? <Button label="Done" onPress={() => setDraft(null)} /> : null}
         <View style={styles.grow} />
+        {page === "share" ? (
+          <Button
+            label="Share as a page"
+            disabled={busy}
+            onPress={() => changeShare(sharePage(client, folder, path), "Could not share the page")}
+          />
+        ) : null}
         <Button label="Share" disabled={busy} onPress={() => void share()} />
       </View>
+      {typeof page === "string" ? null : (
+        <View style={styles.shared} accessibilityLabel="Shared as a page">
+          <SharedRow
+            key={page.id}
+            client={client}
+            share={page}
+            openLabel="Open in browser"
+            onStop={() => changeShare(stopShare(client, page), "Could not stop sharing")}
+            onEnded={readShares}
+          />
+        </View>
+      )}
       {deleted ? <Text style={styles.banner}>Deleted on disk. Saving puts it back.</Text> : null}
       {changedOnDisk ? (
         <View style={styles.bannerRow}>
@@ -684,6 +721,12 @@ const styles = StyleSheet.create({
   buttonLabel: { color: colors.text, fontSize: 14 },
   primaryLabel: { color: colors.onAccent, fontWeight: "600" },
   banner: { color: colors.warning, fontSize: 13, paddingHorizontal: 12, paddingVertical: 6 },
+  shared: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
   bannerRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: 12 },
   status: { color: colors.muted, fontSize: 13, paddingHorizontal: 12, paddingVertical: 4 },
   muted: { color: colors.muted, fontSize: 14, paddingHorizontal: 12 },

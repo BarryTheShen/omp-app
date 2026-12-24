@@ -69,6 +69,9 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
   Agent access. The first four in your order sit in the tab bar at the panel's foot; **More** holds the rest and
   **Edit**, one list of every module with handles to drag and Move up/Move down. Holding a tab in the bar also opens
   Edit. The order is kept on the phone.
+- **Sharing by link:** an HTML file has **Share as a page** in the bar over it, and the dashboard's Statistics have
+  **Show omp's statistics**; both then show **Open** (in Safari), **Copy link** and **Stop sharing** (`src/pageShares.ts`,
+  `src/SharedRow.tsx`). A link works once, within a minute. **Share** on a file hands over the file itself.
 - **Side swipes:** the chats list comes from the left and the details panel from the right, each shut the way it
   came; the details panel only from a swipe that starts at the screen's right edge (32 pt). The whole path decides, not
   its first points: a touch that goes flatter than about 42° is a swipe, steeper is
