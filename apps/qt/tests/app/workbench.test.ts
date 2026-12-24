@@ -285,6 +285,28 @@ check(
 );
 
 check(
+  "a thread's kind is changed from its row, whose menu stays while the pointer goes down it",
+  async ({ app }) => {
+    await app.newChat();
+    await tool(app, "thread_open", { title: "Rows with a kind", kind: "bug", text: "It is one" });
+    await list(app);
+    const kind = { name: /^Kind of Rows with a kind/ };
+    const pointAt = async (): Promise<void> => {
+      const at = await app.still(row("Rows with a kind"));
+      app.move(at.x + at.w / 2, at.y + at.h / 2);
+    };
+    await pointAt();
+    await app.press(kind);
+    const feature = await app.one({ kind: "AppMenuItem", text: "Feature" });
+    await app.settle();
+    await app.press(feature);
+    await pointAt();
+    await app.one({ name: "Kind of Rows with a kind: Feature" });
+  },
+  60_000,
+);
+
+check(
   "a thread two chats share stands in both Workbenches with the other's name, and is one chat's again when it is taken off",
   async ({ app, server }) => {
     if (!serverHas("host.threads-shared")) return;

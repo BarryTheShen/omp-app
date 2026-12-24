@@ -31,7 +31,9 @@ Rectangle {
     readonly property bool pinned: thread.pinnedAt !== undefined
     readonly property string questions: thread.unanswered + " question" + (thread.unanswered === 1 ? "" : "s")
     readonly property bool canEdit: editable && thread.kind !== "briefing"
-    readonly property bool showActions: editable && (hover.hovered || actions.activeFocus) && !renaming
+    readonly property bool showActions: editable && (hover.hovered || actions.activeFocus || choosing) && !renaming
+    /** The menu of kinds is open: the pointer on it is off the row, whose actions it belongs to. */
+    property bool choosing: false
     property bool renaming: false
     // The keys are on this row (Workbench's Up and Down): an outline, as the web's focus ring.
     property bool keyed: false
@@ -263,6 +265,8 @@ Rectangle {
                 KindMenu {
                     kind: row.thread.kind
                     bench: row.bench
+                    onAboutToShow: row.choosing = true
+                    onClosed: row.choosing = false
                     onPicked: (kind) => row.bench.edit("setKind", { id: row.thread.id, kind: kind })
                 }
             }
