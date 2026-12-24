@@ -106,6 +106,17 @@ describe("Workbench's list as the web app's", () => {
         expect(qt.subsOf(threads, thread.id)).toEqual(web.subsOf(threads, thread.id));
   });
 
+  test("the thread the dashboard shows by itself stays while the list has it", () => {
+    for (const threads of LISTS) {
+      const groups = qt.byChat(qt.filtered(threads, "Open"));
+      const last = groups.at(-1)?.threads.at(-1)?.id;
+      for (const shown of [last, "gone", ""])
+        expect(qt.stillFirst(shown ?? "", groups)).toBe(
+          web.stillFirst((shown || null) as never, groups) ?? "",
+        );
+    }
+  });
+
   test("what waits on you, what is new, how it lights up", () => {
     for (const threads of LISTS) {
       for (const thread of threads) {

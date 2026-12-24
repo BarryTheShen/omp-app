@@ -7,7 +7,8 @@ import "threads.mjs" as T
 // Every chat's Workbench on the dashboard, as the web's (`DashboardWorkbench.tsx`): on the left the threads of every
 // chat, under each chat's name, with the side panel's tabs and search and a chat to narrow it to; on the right the
 // thread picked, the side panel's own (`ThreadView`): its questions are answered and written in here as there. A wide
-// page never leaves its right half empty: without a pick it shows the list's first thread. A narrow one shows one at a
+// page never leaves its right half empty: without a pick it shows the list's first thread, which stays while it is in
+// the list and counts as read once you press, write or scroll in it. A narrow one shows one at a
 // time: the list, then the thread with Threads to go back.
 Item {
     id: every
@@ -25,7 +26,7 @@ Item {
     /** The page has room for the list and the thread side by side: 896 px of it, the web's `@4xl`. */
     property bool wide: false
     readonly property bool shownPicked: picked !== "" && shared.all.some((thread) => thread.id === picked)
-    readonly property string reading: !visible || turns < 2 ? "" : shownPicked ? picked : wide ? firstThread : ""
+    readonly property string reading: !visible || turns < 2 ? "" : shownPicked ? picked : wide ? standing : ""
     // Shown for the first time, the page comes first, then its list, then the thread beside that, each in a turn of the
     // event loop of its own: together they held the window still for 0.4 s.
     property int turns: 0
@@ -66,7 +67,12 @@ Item {
     readonly property var ofChat: shared.all.filter((thread) => chat === "" || T.isOf(thread, chat, shared.shares))
     readonly property var mine: ofChat.filter((thread) => T.matchesQuery(thread, query, shared.foundIn(query.words)))
     readonly property var groups: T.byChat(T.filtered(mine, filter))
-    readonly property string firstThread: groups.length > 0 ? groups[0].threads[0].id : ""
+    /** What it shows without a pick. */
+    property string standing: ""
+    onGroupsChanged: standing = T.stillFirst(standing, groups)
+    /** The part of the page it stands in is on the screen. */
+    property bool onScreen: true
+    function take() { if (!shownPicked && reading !== "") pick(reading) }
     /** The list's rows: each chat's name, then its threads. */
     readonly property var rows: groups.reduce((all, group) => all.concat([{ owner: group.owner, thread: null, under: false }],
         T.nested(group.threads).map((one) => ({ owner: group.owner, thread: one.thread, under: one.under }))), [])
@@ -225,7 +231,11 @@ Item {
             bench: shared
             threadId: every.reading
             listBeside: every.wide
+            glance: !every.shownPicked
+            onScreen: every.onScreen
+            onUsed: every.take()
         }
+        PressWatch { anchors.fill: parent; onPressed: every.take() }
         Label {
             anchors.centerIn: parent
             visible: every.reading === ""

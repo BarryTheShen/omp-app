@@ -709,6 +709,10 @@ Item {
                             session: dashboard.appSession
                             folder: dashboard.folder
                             wide: scroll.width >= 896
+                            onScreen: {
+                                const top = body.height > 0 ? mapToItem(body, 0, 0).y + body.y - scroll.contentY : 0
+                                return dashboard.visible && top < scroll.height && top + height > 0
+                            }
                             onSaid: (text) => dashboard.said(text)
                         }
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.l2 }

@@ -469,6 +469,12 @@ export function opensAt(shown, asks, seenAt) {
   return shown.slice(at + 1).some((entry) => entry.type === "message") ? null : shown[at];
 }
 
+/** The thread a page shows by itself: the one it shows already while the list has it, else the list's first; "" for none. */
+export function stillFirst(shown, groups) {
+  if (groups.some((group) => group.threads.some((thread) => thread.id === shown))) return shown;
+  return groups[0]?.threads[0]?.id ?? "";
+}
+
 /** A link as words: a page by its title, a commit by its short sha, a release by its version, a chat by its name. */
 export function linkText(link) {
   switch (link.kind) {

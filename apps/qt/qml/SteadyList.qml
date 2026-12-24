@@ -47,10 +47,16 @@ Flickable {
     property int start: 0
     property int counted: 0
 
+    /** The reader moved the view. */
+    signal moved()
+
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     contentHeight: column.height
-    ScrollBar.vertical: AppScrollBar { id: bar; onPressedChanged: list.atEnd = !pressed && list.atYEnd }
+    ScrollBar.vertical: AppScrollBar { id: bar; onPressedChanged: {
+        list.atEnd = !pressed && list.atYEnd
+        if (pressed) list.moved()
+    } }
 
     Column {
         id: column
@@ -226,7 +232,10 @@ Flickable {
         anchors.fill: parent
         z: 10
         flickable: list
-        onMoved: (up) => { if (up) list.atEnd = false }
+        onMoved: (up) => {
+            if (up) list.atEnd = false
+            list.moved()
+        }
         onSettled: list.atEnd = list.atYEnd
     }
 }

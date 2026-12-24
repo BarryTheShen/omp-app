@@ -23,6 +23,13 @@ FocusScope {
     required property string threadId
     /** The list stands beside it (the dashboard): there is nowhere to go back to. */
     property bool listBeside: false
+    /** The page shows it by itself: it is read once you take it up (`used`). */
+    property bool glance: false
+    /** Its part of the page is on the screen. */
+    property bool onScreen: true
+    /** You work in it: the keys are in it, or you scroll it. */
+    signal used()
+    onActiveFocusChanged: if (activeFocus) used()
 
     readonly property var read: {
         const shown = bench.shown
@@ -95,13 +102,15 @@ FocusScope {
     // Shown, read: what was new is not any more, on every device; a window in the background marks it once looked at.
     function markSeen() {
         // The Workbench stays made behind another panel, its thread open: nobody sees it there.
-        if (!view.visible) return
+        if (!view.visible || view.glance || !view.onScreen) return
         if (summary === null || summary.heardAt == null || summary.heardAt <= (summary.seenAt ?? 0)) return
         if (Qt.application.state !== Qt.ApplicationActive) return
         bench.call("seen", { id: threadId, at: summary.heardAt })
     }
     onSummaryChanged: markSeen()
     onVisibleChanged: markSeen()
+    onGlanceChanged: markSeen()
+    onOnScreenChanged: markSeen()
     Connections {
         target: Qt.application
         function onStateChanged() { view.markSeen() }
@@ -668,6 +677,7 @@ FocusScope {
         SteadyList {
             id: timeline
             objectName: "thread-entries"
+            onMoved: view.used()
             lead: 12
             Layout.fillWidth: true
             Layout.fillHeight: true
