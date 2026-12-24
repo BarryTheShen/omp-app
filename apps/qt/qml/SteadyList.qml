@@ -93,9 +93,11 @@ Flickable {
         filling = true
         more.start()
     }
-    // The rows waited for, for 40 ms: those the view shows, then any new ones under them.
+    // The rows waited for, for up to 40 ms: those the view shows, then any new ones under them.
     function fill() {
         if (!placed) return
+        const room = Pace.room(list, 40)
+        if (room === 0) return more.start()
         const began = Date.now()
         do {
             if (making === null) {
@@ -106,12 +108,12 @@ Flickable {
                 else first -= 1
                 making = rows.itemAt(next)
             }
-            if (making.status === Loader.Loading) Pace.build(list, Math.max(1, 40 - (Date.now() - began)))
+            if (making.status === Loader.Loading) Pace.build(list, Math.max(1, room - (Date.now() - began)))
             if (making === null || making.status === Loader.Loading) break
             if (filling) tall += making.height + spacing
             making = null
             if (tall >= height) filling = false
-        } while (Date.now() - began < 40)
+        } while (Date.now() - began < room)
         if (making === null && last === count && first === 0) filling = false
         if (!atEnd && anchor === null && last > start) anchor = rows.itemAt(start)
         body.forceLayout()

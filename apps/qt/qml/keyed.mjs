@@ -11,6 +11,18 @@ export function named(items, keyOf) {
   });
 }
 
+/** `next` up to where it has more than `most` rows that are not in `held`; whole as far as it has rows that are. */
+export function part(held, next, most) {
+  const known = new Set(held.map((row) => row.key));
+  let fresh = 0;
+  let end = next.length;
+  for (let at = 0; at < next.length; at += 1) {
+    if (known.has(next[at].key)) end = next.length;
+    else if (++fresh > most && end === next.length) end = at;
+  }
+  return end === next.length ? next : next.slice(0, end);
+}
+
 /**
  * What to do, in order, to make the rows `held` into `next`: `remove` and `insert` one `at` its place, `move` one `from` a
  * place `to` another, `set` what one says. A row whose key stays is never made again.

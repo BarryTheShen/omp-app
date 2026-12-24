@@ -1,5 +1,8 @@
 #include "pace.h"
 
+#include <QtCore/QAbstractEventDispatcher>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QPointer>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
 #include <QtQml/QQmlFileSelector>
@@ -13,6 +16,50 @@ void build_for(QObject *item, std::int32_t ms)
     const QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
     if (QQmlIncubationController *controller = engine ? engine->incubationController() : nullptr)
         controller->incubateFor(ms);
+}
+
+namespace {
+/** How long the turn of the event loop has gone on that runs now, and who asked for room in it and got none. */
+struct Turn
+{
+    QElapsedTimer began;
+    QElapsedTimer waits;
+    QPointer<QObject> waiting;
+    int since = 0;
+
+    Turn()
+    {
+        began.start();
+        QAbstractEventDispatcher *const loop = QAbstractEventDispatcher::instance();
+        const auto next = [this] {
+            began.restart();
+            since += 1;
+        };
+        // Either, by the kind of loop, says that a turn begins.
+        QObject::connect(loop, &QAbstractEventDispatcher::aboutToBlock, loop, next);
+        QObject::connect(loop, &QAbstractEventDispatcher::awake, loop, next);
+    }
+};
+}
+
+std::int32_t room_for(QObject *item, std::int32_t ms)
+{
+    static Turn *const turn = new Turn;
+    // One that waited goes first; one that no longer asks is not waited for.
+    const bool other = turn->waiting && turn->waiting != item && turn->since < 6;
+    const std::int32_t left = ms - static_cast<std::int32_t>(qMin<qint64>(turn->began.elapsed(), ms));
+    const bool waited = turn->waiting == item && turn->waits.elapsed() > 60;
+    if (!other && (left >= ms / 2 || waited)) {
+        turn->waiting = nullptr;
+        return qMax(left, ms / 2);
+    }
+    if (!other && turn->waiting != item) {
+        turn->waiting = item;
+        turn->waits.start();
+    }
+    if (turn->waiting == item)
+        turn->since = 0;
+    return 0;
 }
 
 namespace {

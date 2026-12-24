@@ -12,6 +12,9 @@ pub mod ffi {
         /// Builds what `item`'s engine still has to make, for `ms` milliseconds or until all of it is made.
         unsafe fn build_for(item: *mut QObject, ms: i32);
 
+        /// How long `item` may build in this turn of the event loop, of `ms` ms; 0: in a later one.
+        unsafe fn room_for(item: *mut QObject, ms: i32) -> i32;
+
         /// Has every layout in `item` take its size at once.
         unsafe fn settle_sizes(item: *mut QObject);
 
@@ -30,6 +33,13 @@ pub mod ffi {
         #[qinvokable]
         unsafe fn build(self: &Pace, item: *mut QObject, ms: i32);
 
+        /// How many of `ms` milliseconds are left for `item` to build in, as this turn of the event loop goes: what else
+        /// was built, taken down or drawn in it counts. 0: none, it asks again in the next turn, and has it before the
+        /// others then. A chat and the thread beside it each built for 40 ms in one turn, and what both replaced was
+        /// taken down in it too: 0.2 s.
+        #[qinvokable]
+        unsafe fn room(self: &Pace, item: *mut QObject, ms: i32) -> i32;
+
         /// Gives a row just made its height. A layout takes its size once a frame, as the window is drawn: a row put in a
         /// list before that was as tall as its padding, and pushed what was on the screen down once it had its height.
         #[qinvokable]
@@ -45,6 +55,12 @@ impl ffi::Pace {
     /// `item` is an object QML holds during the call, or null.
     pub unsafe fn build(&self, item: *mut cxx_qt::QObject, ms: i32) {
         unsafe { ffi::build_for(item, ms) }
+    }
+
+    /// # Safety
+    /// As for `build`.
+    pub unsafe fn room(&self, item: *mut cxx_qt::QObject, ms: i32) -> i32 {
+        unsafe { ffi::room_for(item, ms) }
     }
 
     /// # Safety

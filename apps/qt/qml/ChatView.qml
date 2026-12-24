@@ -632,8 +632,8 @@ Rectangle {
     readonly property var hand: ({ body: null, key: "", json: "", whole: false })
     Component { id: bodyMaker; RowBody { asynchronous: true } }
     Item { id: bench; visible: false; width: transcript.width }
-    /** Whether the body of `row` is whole; it is made for what is left of this turn's 40 ms. */
-    function ready(row, began) {
+    /** Whether the body of `row` is whole; it is made for what is left of this turn's room, until `end`. */
+    function ready(row, end) {
         if (hand.body === null || hand.key !== row[0] || hand.json !== row[1]) {
             if (hand.body !== null) hand.body.destroy()
             hand.key = row[0]
@@ -641,7 +641,7 @@ Rectangle {
             hand.whole = false
             hand.body = bodyMaker.createObject(bench, { json: row[1] })
         }
-        if (hand.body.status === Loader.Loading) Pace.build(view, Math.max(1, 40 - (Date.now() - began)))
+        if (hand.body.status === Loader.Loading) Pace.build(view, Math.max(1, end - Date.now()))
         hand.whole = hand.body.status !== Loader.Loading
         if (hand.whole) Pace.settle(hand.body)
         return hand.whole
@@ -652,20 +652,22 @@ Rectangle {
         hand.body = null
         return body
     }
-    /** The next rows around those that are in, for 40 ms: first what the view shows, then those above it, then those under
+    /** The next rows around those that are in, for up to 40 ms: first what the view shows, then those above it, then those under
      *  it; all that are left on a side once they are too far from the view for the list to build them at once. */
     function fillUp() {
-        const began = Date.now()
+        const room = Pace.room(view, 40)
+        if (room === 0) return fillSoon.start()
+        const end = Date.now() + room
         // A reader up in the chat stays at the row they read.
         const anchor = placing !== null ? placing
             : transcript.follow || above.length + below.length === 0 ? null : onScreen()
         if (placing !== null) putBack(placing)
         const items = (rows) => rows.map((row) => ({ key: row[0], json: row[1] }))
-        while (above.length + below.length > 0 && Date.now() - began < 40) {
+        while (above.length + below.length > 0 && Date.now() < end) {
             const left = under()
             if (below.length > 0 && (left < 0 || above.length === 0 || transcript.follow)) {
                 const rows = below.slice(0, left > transcript.cacheBuffer ? below.length : 1)
-                if (rows.length === 1 && !ready(rows[0], began)) break
+                if (rows.length === 1 && !ready(rows[0], end)) break
                 below = below.slice(rows.length)
                 rowsModel.append(items(rows))
                 heldKeys.push(...rows.map((row) => row[0]))
@@ -673,7 +675,7 @@ Rectangle {
             } else {
                 const far = transcript.follow ? transcript.contentHeight - transcript.height : transcript.contentY - transcript.originY
                 const rows = above.slice(far > transcript.cacheBuffer ? 0 : above.length - 1)
-                if (rows.length === 1 && !ready(rows[0], began)) break
+                if (rows.length === 1 && !ready(rows[0], end)) break
                 above = above.slice(0, above.length - rows.length)
                 rowsModel.insert(0, items(rows))
                 heldKeys.unshift(...rows.map((row) => row[0]))

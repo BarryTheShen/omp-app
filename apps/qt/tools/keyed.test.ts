@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { named, steps } from "../qml/keyed.mjs";
+import { named, part, steps } from "../qml/keyed.mjs";
 
 type Row = { key: string; json: string };
 const rows = (keys: string): Row[] => named(keys.split(""), (key: string) => key);
@@ -32,6 +32,17 @@ describe("a list's rows by their keys", () => {
     ];
     for (const from of some)
       for (const to of some) expect(done(rows(from), rows(to))).toEqual(rows(to));
+  });
+
+  test("new ones come a few at a time, never at the cost of one that is there", () => {
+    const keys = (from: string, to: string, most: number): string =>
+      part(rows(from), rows(to), most)
+        .map((row: Row) => row.key)
+        .join("");
+    expect(keys("", "abcdef", 2)).toBe("ab");
+    expect(keys("ab", "abcdef", 2)).toBe("abcd");
+    expect(keys("d", "abcdef", 1)).toBe("abcd");
+    expect(keys("xf", "abcdef", 1)).toBe("abcdef");
   });
 
   test("a chat that goes to the top is one move, and one that sinks is too", () => {

@@ -1,4 +1,5 @@
 import QtQuick
+import app.omp.desktop
 import "keyed.mjs" as Keyed
 
 // The rows of a list that changes while it is in use (its `model`): each is known by its key, so one that stays keeps its
@@ -11,26 +12,48 @@ QtObject {
     property var items: []
     /** Names an item: `(item, index) => string`, the same for the same thing in the next list. */
     required property var keyOf
-    /** The view over them, when it scrolls: at its top it stays there as rows come in above. */
+    /** The view over them, when it scrolls: at its top it stays there as rows come in above, and a list of new rows comes
+     *  in a few at a time until the view is full. */
     property var view: null
     readonly property ListModel model: ListModel {}
     property var held: []
+    property var next: []
+    readonly property Timer more: Timer { interval: 1; onTriggered: rows.put() }
 
     onItemsChanged: take()
     Component.onCompleted: take()
     function take() {
-        const next = Keyed.named(items, keyOf)
-        const steps = Keyed.steps(held, next)
-        held = next
+        next = Keyed.named(items, keyOf)
+        put()
+    }
+    function put() {
+        let now = next
+        if (view !== null && view.contentHeight <= view.height + view.cacheBuffer && Keyed.part(held, next, 0) !== next)
+            now = Keyed.part(held, next, Pace.room(rows, 40) === 0 ? 0 : 6)
+        if (now.length < next.length) more.start()
+        const steps = Keyed.steps(held, now)
+        held = now
         const top = view !== null && view.atYBeginning
         let moved = false
-        for (const step of steps) {
+        for (let at = 0; at < steps.length; at += 1) {
+            const step = steps[at]
             moved = moved || step.kind !== "set"
-            if (step.kind === "remove") model.remove(step.at, 1)
-            else if (step.kind === "insert") model.insert(step.at, step.row)
+            // Rows that go or come side by side do so together: each change of the model is worked out by the list anew.
+            let run = 1
+            const beside = (one) => one !== undefined && one.kind === step.kind && one.at === step.at + (step.kind === "insert" ? run : -run)
+            if (step.kind === "remove") {
+                while (beside(steps[at + run])) run += 1
+                model.remove(step.at - run + 1, run)
+                at += run - 1
+            } else if (step.kind === "insert") {
+                while (beside(steps[at + run])) run += 1
+                model.insert(step.at, steps.slice(at, at + run).map((one) => one.row))
+                at += run - 1
+            }
             else if (step.kind === "move") model.move(step.from, step.to, 1)
             else model.setProperty(step.at, "json", step.json)
         }
         if (top && moved) view.positionViewAtBeginning()
+        else if (moved && more.running) view.forceLayout()
     }
 }
