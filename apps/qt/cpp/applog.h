@@ -3,6 +3,8 @@
 
 #include "rust/cxx.h"
 
+#include <QtCore/QtGlobal>
+
 void install_app_log(rust::Str path);
 
 // Probe lines in the same log (`omp.probe`): clicks, key chords, window focus; after the QGuiApplication exists. The
@@ -21,6 +23,9 @@ void log_probe(rust::Str kind, rust::Str fields);
 // Marks what the app is doing now (a chat's rows applied, a thread's entries), named in the next `stall` line; on the
 // window's thread.
 void note_activity(rust::Str kind);
+
+// How long ago the person last did anything in the app, in ms.
+qint64 sinceInput();
 
 // The windows' icon (X11's window switcher): the installed `omp-desktop` theme icon; after the QGuiApplication exists.
 void use_app_icon();

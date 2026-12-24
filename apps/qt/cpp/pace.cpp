@@ -1,8 +1,11 @@
 #include "pace.h"
 
+#include "applog.h"
+
 #include <QtCore/QAbstractEventDispatcher>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
+#include <QtCore/QTimer>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
 #include <QtQml/QQmlFileSelector>
@@ -11,9 +14,34 @@
 #include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickItem>
 
+namespace {
+/**
+ * Qt cleans its JavaScript up whole (`main.rs`) once enough was made, most often in the middle of building a chat: 25 to 80
+ * ms on top of a part that has its 40. Done as soon as the building is over and the person rests, it seldom comes then.
+ */
+void cleanAtRest(QQmlEngine *engine)
+{
+    static QTimer *const rest = [engine] {
+        auto *timer = new QTimer(engine);
+        timer->setSingleShot(true);
+        timer->setInterval(600);
+        QObject::connect(timer, &QTimer::timeout, engine, [engine, timer] {
+            if (sinceInput() < timer->interval())
+                timer->start();
+            else
+                engine->collectGarbage();
+        });
+        return timer;
+    }();
+    rest->start();
+}
+}
+
 void build_for(QObject *item, std::int32_t ms)
 {
-    const QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
+    QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
+    if (engine)
+        cleanAtRest(engine);
     if (QQmlIncubationController *controller = engine ? engine->incubationController() : nullptr)
         controller->incubateFor(ms);
 }
