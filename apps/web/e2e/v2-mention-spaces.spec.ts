@@ -130,9 +130,12 @@ realTest.describe("new UI @ menu: names with spaces", () => {
       await box(page).pressSequentially(" and tell me why");
       await box(page).press("Enter");
       await expect(menu(page)).toHaveCount(0, { timeout: 10_000 });
-      await expect(box(page)).toHaveValue("look at @foo and tell me why");
-      // The next Enter sends it as typed.
-      await box(page).press("Enter");
+      // It leaves the words in the box, and the next Enter sends them as typed; with their answer already here, it sent
+      // them itself.
+      if ((await box(page).inputValue()) !== "") {
+        await expect(box(page)).toHaveValue("look at @foo and tell me why");
+        await box(page).press("Enter");
+      }
       await expect(transcript(page).getByText("look at @foo and tell me why")).toBeVisible({
         timeout: 60_000,
       });
