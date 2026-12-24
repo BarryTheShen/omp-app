@@ -33,11 +33,12 @@ import {
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
+import { keepSameList, keepSameSet } from "../../ui/src/same";
 import { listArgs } from "../../ui/src/sidebar/listArgs";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { chatCache } from "./chatCache";
 import { GROWN_AT_REST_MS, LIST_LIMIT, phoneCopies, refreshChats } from "./chatRefresh";
-import { type ChatRow, chatRows } from "./chatRows";
+import { type ChatRow, chatRows, keepRows } from "./chatRows";
 import { serverOrigin } from "./connection";
 import { keepFolder, keptFolder } from "./keptFolder";
 
@@ -189,7 +190,9 @@ export function useChatList(client: AppClient): ChatList {
     };
     // At once, for a pin that waits on this read (the state reaches the ref only on the next render).
     pinsNow.current = next;
-    setPins(next);
+    setPins((was) =>
+      was.revision === next.revision && keepSameSet(was.ids, next.ids) === was.ids ? was : next,
+    );
   }, [client]);
 
   // The folder shown keeps a new chat ready on the server, so New chat's first message does not wait for its omp, as
@@ -220,7 +223,9 @@ export function useChatList(client: AppClient): ChatList {
         .port(SessionFileStore)
         .listContinuing({ folder })
         .then(
-          (listed) => active && setContinuing(new Set(listed.chats.map((chat) => chat.id))),
+          (listed) =>
+            active &&
+            setContinuing((was) => keepSameSet(was, new Set(listed.chats.map((chat) => chat.id)))),
           () => undefined,
         );
       const [listed] = await Promise.all([
@@ -235,8 +240,9 @@ export function useChatList(client: AppClient): ChatList {
         pins: [...pinsNow.current.ids],
       });
       if (!active) return;
-      setSessions(listed.sessions);
-      setStarting(listed.running ?? []);
+      // What a read brought again is no news: nothing is drawn for it.
+      setSessions((was) => keepSameList(was, listed.sessions));
+      setStarting((was) => keepSameList(was, listed.running ?? []));
       // Chats another device just started show their first message until omp writes their file, as the web's rows do.
       void readFirstPrompts(
         client,
@@ -244,11 +250,14 @@ export function useChatList(client: AppClient): ChatList {
       ).then((named) => {
         if (active && named) setStarting((current) => [...current]);
       });
-      setRunning(
-        new Set([
-          ...listed.sessions.filter((each) => each.turn === "running").map((each) => each.id),
-          ...(listed.running ?? []).map((chat) => chat.id),
-        ]),
+      setRunning((was) =>
+        keepSameSet(
+          was,
+          new Set([
+            ...listed.sessions.filter((each) => each.turn === "running").map((each) => each.id),
+            ...(listed.running ?? []).map((chat) => chat.id),
+          ]),
+        ),
       );
       setLoaded(true);
       setProblem(null);
@@ -271,6 +280,7 @@ export function useChatList(client: AppClient): ChatList {
       follow(client.subscribe(SessionFileStore, "runningChanged"), (change) => {
         if (change.folder !== folder) return;
         setRunning((current) => {
+          if (current.has(change.id) === change.busy) return current;
           const next = new Set(current);
           if (change.busy) next.add(change.id);
           else next.delete(change.id);
@@ -431,44 +441,82 @@ export function useChatList(client: AppClient): ChatList {
     [client, folder],
   );
 
-  const { rows, elsewhere } = chatRows({
-    folder,
-    sessions,
-    starting,
-    running,
-    pinned: pins.ids,
-    runningChats,
-    continuing,
-  });
-  return {
-    rows,
-    elsewhere,
-    loaded,
-    problem,
-    refresh: () => reread.current(),
-    folder,
-    home,
-    notice,
-    chooseFolder: (next) => {
-      keepFolder(next);
-      setNotice(null);
-      setChosen(next);
-    },
-    openFolder: async (next) => {
+  const refresh = useCallback(() => reread.current(), []);
+  const chooseFolder = useCallback((next: FolderPath): void => {
+    keepFolder(next);
+    setNotice(null);
+    setChosen(next);
+  }, []);
+  const openFolder = useCallback(
+    async (next: FolderPath): Promise<void> => {
       await client.port(HostMetadataPort).read({ folder: next });
-      keepFolder(next);
-      setNotice(null);
-      setChosen(next);
+      chooseFolder(next);
     },
-    folders: () =>
+    [client, chooseFolder],
+  );
+  const folders = useCallback(
+    () =>
       client
         .port(SessionFileStore)
         .listFolders({ limit: LIST_LIMIT })
         .then((result) => result.folders),
-    setPinned,
-    rename,
-    remove,
-    stop,
-    addTodo,
-  };
+    [client],
+  );
+
+  const kept = useRef<Pick<ChatList, "rows" | "elsewhere">>({ rows: [], elsewhere: [] });
+  const { rows, elsewhere } = useMemo(() => {
+    const made = chatRows({
+      folder,
+      sessions,
+      starting,
+      running,
+      pinned: pins.ids,
+      runningChats,
+      continuing,
+    });
+    kept.current = {
+      rows: keepRows(kept.current.rows, made.rows),
+      elsewhere: keepRows(kept.current.elsewhere, made.elsewhere),
+    };
+    return kept.current;
+  }, [folder, sessions, starting, running, pins.ids, runningChats, continuing]);
+  // One object for as long as nothing in it changes: the list is drawn again for another.
+  return useMemo(
+    () => ({
+      rows,
+      elsewhere,
+      loaded,
+      problem,
+      refresh,
+      folder,
+      home,
+      notice,
+      chooseFolder,
+      openFolder,
+      folders,
+      setPinned,
+      rename,
+      remove,
+      stop,
+      addTodo,
+    }),
+    [
+      rows,
+      elsewhere,
+      loaded,
+      problem,
+      refresh,
+      folder,
+      home,
+      notice,
+      chooseFolder,
+      openFolder,
+      folders,
+      setPinned,
+      rename,
+      remove,
+      stop,
+      addTodo,
+    ],
+  );
 }

@@ -13,7 +13,7 @@ import {
   type UsageLimitWindow,
   type UsageSharesResult,
 } from "@omp-app/contracts";
-import { type ReactNode, useContext, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
 import { useLimits } from "../../ui/src/dashboard/limits";
@@ -29,7 +29,7 @@ import {
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useStatusSection } from "../../ui/src/status/useStatus";
 import type { NativeChat } from "./chat";
-import { InViewContext, useChatPart } from "./inView";
+import { useChatPart, useInSight } from "./inView";
 import { statusKeep } from "./statusKeep";
 import { colors } from "./theme";
 import { keepUsage, keptUsage } from "./usageCache";
@@ -121,7 +121,7 @@ export function Bar({ percent, tone }: { percent: number; tone: "normal" | "warn
  */
 function ChatUsageSection({ chat }: { chat: NativeChat }) {
   // Out of view nothing is read; the numbers are read again as it is shown.
-  const inView = useContext(InViewContext);
+  const inView = useInSight();
   const live = useChatPart(chat.store, ({ phase }) => phase === "live") && inView;
   const working = useChatPart(chat.store, ({ working }) => working);
   const model = useChatPart(chat.store, ({ model }) =>
@@ -256,7 +256,7 @@ function useWholeChat(
   file: string | undefined,
   working: boolean,
 ): WholeChat | undefined {
-  const inView = useContext(InViewContext);
+  const inView = useInSight();
   const [read, setRead] = useState<{ readonly file: string; readonly whole: WholeChat } | null>(
     null,
   );

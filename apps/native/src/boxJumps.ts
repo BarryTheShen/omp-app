@@ -10,8 +10,7 @@
  * or not yet laid out, has no place to measure (Reanimated warned on each such frame, `LayoutMetrics`, 2026-12-02).
  */
 import type { AppClient } from "@omp-app/client";
-import { NavigationContext } from "@react-navigation/native";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type { View } from "react-native";
 import {
   type MeasuredDimensions,
@@ -26,6 +25,7 @@ import {
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
 import { unlessLaidOut } from "./laidOut";
 import { UNSEEN, watchBox } from "./slides";
+import { useWatching } from "./watching";
 
 /** The bottom edge this much off its place is a jump. */
 const JUMP_PT = 12;
@@ -122,32 +122,16 @@ export function useBoxJumps(
     if (was >= 0 && Math.abs(grew) > GROW_PT) tell("height", grew);
   }, false);
 
-  // Watching only when turned on, while the box is laid out and its screen is in front (a box outside any screen
-  // counts as in front).
-  const on = useBoxJumpsOn();
-  const navigation = useContext(NavigationContext);
-  const [front, setFront] = useState(() => navigation?.isFocused() ?? true);
-  const [laidOut, setLaidOut] = useState(false);
-  useEffect(() => {
-    if (navigation === undefined) return;
-    const shown = navigation.addListener("focus", () => setFront(true));
-    const hidden = navigation.addListener("blur", () => setFront(false));
-    return () => {
-      shown();
-      hidden();
-    };
-  }, [navigation]);
-  const watching = on && front && laidOut;
-  useEffect(() => {
+  // Watching only when turned on, while the box is laid out and its screen is in front.
+  const onLayout = useWatching(useBoxJumpsOn(), (watching) => {
     // Where the box is when watching starts again is not a jump from where it was before.
     last.value = -1;
     watch.value = UNSEEN;
     frames.setActive(watching);
-  }, [watching, frames, last, watch]);
+  });
 
   const tag = useCallback((what: string) => {
     recent.current.push({ what, at: Date.now() });
   }, []);
-  const onLayout = useCallback(() => setLaidOut(true), []);
   return useMemo(() => ({ ref, onLayout, tag }), [ref, onLayout, tag]);
 }

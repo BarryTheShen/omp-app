@@ -54,11 +54,11 @@ import {
   type Round,
 } from "../../ui/src/panels/workbench/round";
 import { RoundRun } from "../../ui/src/panels/workbench/roundRun";
-import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { useRoundItems } from "../../ui/src/panels/workbench/waitingQuestions";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { Icon } from "./chrome";
 import { FileScreen } from "./FileScreen";
+import { useThreads } from "./inView";
 import { KeyboardArea } from "./KeyboardArea";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { LinkPlace } from "./links";
@@ -188,9 +188,9 @@ function RoundScreen({
   useFocusEffect(useCallback(() => run.lookBack(), [run]));
   const state = useSyncExternalStore(run.subscribe, run.getSnapshot);
   const { round } = state;
-  const { list } = useWorkThreadList(client);
+  const chats = useThreads(client, ({ list }) => list?.chats);
   const folderOf = (chat: ThreadId | null): FolderPath | null =>
-    list?.chats?.find((each) => each.threadId === chat)?.folder ?? null;
+    chats?.find((each) => each.threadId === chat)?.folder ?? null;
   const [drawn, setDrawn] = useState(false);
   useWaitProbe(client, "questions: one at a time", !drawn, "questions");
   // The keyboard comes up over the foot's keys, and the box rides on it.

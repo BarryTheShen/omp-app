@@ -1,46 +1,72 @@
 /**
- * What of the chat is drawn only while it can be seen. omp's reply comes in pieces, each a new state of the chat, and
- * each drew every part that follows it: the chat under a thread being read, and every details tab opened before. The
- * phone's one thread for all that work had none left for the finger (Dec 22 and 23: 5 to 26 draws of the covered chat
- * around each stall in a thread).
+ * What can be seen, and what of a store is drawn only while it can. omp's reply comes in pieces and Workbench's threads
+ * change with each thing an agent writes, and each piece drew every part that follows it: the chat and its Workbench
+ * under a thread being read, every details tab opened before, the chat list in its shut drawer. The phone's one thread
+ * for all that work had none left for the finger (Dec 22 to 24: 13 hitches of 200 ms and more in 77 minutes, all as a
+ * chat or a thread opened or closed).
+ *
+ * React Navigation's own `freezeOnBlur` is no way to this: it hides a frozen screen's views, so what shows under the
+ * finger on the way back is empty and its list starts over, and it leaves the screen right under the top one alone.
  */
-import { type ParamListBase, useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import type { AppClient } from "@omp-app/client";
+import { createContext, useCallback, useContext, useRef, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import type { ChatSnapshot, ChatStore } from "../../ui/src/chat/store";
+import { type ListState, sharedListOf } from "../../ui/src/panels/workbench/threads";
+import { Sight } from "./sight";
 
 /** Whether the part of the screen this is drawn in can be seen. */
-export const InViewContext = createContext(true);
+export const SightContext = createContext(new Sight());
+
+/** The same, for what does something else out of sight: drawn again as it changes. */
+export function useInSight(sight = useContext(SightContext)): boolean {
+  return useSyncExternalStore(sight.subscribe, sight.now);
+}
 
 /**
- * What `read` takes from the chat's state, drawn again when that changes. Out of view it stays as it was seen last, and
- * is the newest again with the draw that brings it back.
+ * What `read` takes from a store, drawn again when that changes. Out of sight it stays as it was seen last, nothing is
+ * drawn for it, and as it comes back only what changed meanwhile is, in the same go. The store is followed all along:
+ * Workbench's list reads itself again when nobody follows it any more. `read` gives the same object for the same state.
  */
-export function useChatPart<T>(
-  store: Pick<ChatStore, "subscribe" | "getSnapshot">,
-  read: (snapshot: ChatSnapshot) => T,
-  inView = useContext(InViewContext),
+export function usePart<S, T>(
+  store: { readonly subscribe: (heard: () => void) => () => void; readonly getSnapshot: () => S },
+  read: (state: S) => T,
+  sight = useContext(SightContext),
 ): T {
   const seen = useRef<{ readonly store: typeof store; readonly part: T } | null>(null);
   const subscribe = useCallback(
-    (heard: () => void) => (inView ? store.subscribe(heard) : () => undefined),
-    [store, inView],
+    (heard: () => void) => {
+      const stopNews = store.subscribe(() => {
+        if (sight.now()) heard();
+      });
+      const stopSight = sight.subscribe(heard);
+      return () => {
+        stopNews();
+        stopSight();
+      };
+    },
+    [store, sight],
   );
   const part = useSyncExternalStore(subscribe, () =>
-    !inView && seen.current?.store === store ? seen.current.part : read(store.getSnapshot()),
+    !sight.now() && seen.current?.store === store ? seen.current.part : read(store.getSnapshot()),
   );
   seen.current = { store, part };
   return part;
 }
+
+/** A part of a chat's state, while it can be seen (`usePart`). */
+export const useChatPart = <T>(
+  store: Pick<ChatStore, "subscribe" | "getSnapshot">,
+  read: (snapshot: ChatSnapshot) => T,
+  sight?: Sight,
+): T => usePart(store, read, sight);
+
+/** A part of Workbench's list (`useWorkThreadList`), while it can be seen. */
+export const useThreads = <T>(
+  client: AppClient,
+  read: (threads: ListState) => T,
+  sight?: Sight,
+): T => usePart(sharedListOf(client), read, sight);
 
 /**
  * Whether the part this is drawn in is looked at now: in view, and the app not behind others. What comes over the line
@@ -48,7 +74,7 @@ export function useChatPart<T>(
  * it stays connected, and everything else waited behind those pictures.
  */
 export function useWatched(): boolean {
-  const inView = useContext(InViewContext);
+  const inView = useInSight();
   const front = useSyncExternalStore(
     (heard) => {
       const watch = AppState.addEventListener("change", heard);
@@ -58,30 +84,4 @@ export function useWatched(): boolean {
     () => AppState.currentState !== "background",
   );
   return inView && front;
-}
-
-/**
- * Whether another screen of the app covers this one. It covers once its slide in is over, and no longer from the start
- * of the slide back, a finger's too: what shows under the finger is the newest.
- */
-export function useCovered(): boolean {
-  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
-  const [covered, setCovered] = useState(false);
-  useEffect(() => {
-    const shows = () => setCovered(false);
-    const stops = [
-      navigation.addListener("transitionStart", ({ data }) => {
-        if (!data.closing) shows();
-      }),
-      // (iOS says the same of a chat under a full-screen sheet of its own: that one is still in front here.)
-      navigation.addListener("transitionEnd", ({ data }) => {
-        if (data.closing) setCovered(!navigation.isFocused());
-      }),
-      navigation.addListener("focus", shows),
-    ];
-    return () => {
-      for (const stop of stops) stop();
-    };
-  }, [navigation]);
-  return covered;
 }

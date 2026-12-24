@@ -62,10 +62,12 @@ export function MicButton({
   style: StyleProp<ViewStyle>;
 }) {
   const voice = voiceFor(client);
-  const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  const busy = useSyncExternalStore(voice.subscribe, () => {
+    const { phase } = voice.getSnapshot();
+    return phase !== "idle" && phase !== "error";
+  });
   const usable = voiceUsable(useVoiceSettings(client));
   if (!usable) return null;
-  const busy = snapshot.phase !== "idle" && snapshot.phase !== "error";
   return (
     <Pressable
       accessibilityRole="button"
@@ -338,8 +340,8 @@ function SmallButton({
 /** Whether `owner`'s box is recording now: the box shows the recording's line and keys (`RecordingLine`, `RecordingKeys`). */
 export function useRecordingHere(client: AppClient, owner: VoiceOwner): boolean {
   const voice = voiceFor(client);
-  const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
-  return recordsFor(snapshot, owner);
+  // Not the recording itself, which ticks: each tick drew every message box there is, the covered ones too.
+  return useSyncExternalStore(voice.subscribe, () => recordsFor(voice.getSnapshot(), owner));
 }
 
 function clock(ms: number): string {

@@ -28,6 +28,7 @@ import {
   titleOf,
 } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
+import { useThreads } from "./inView";
 import { colors } from "./theme";
 import { DueText, KindMark, ProgressLine } from "./threadMarks";
 
@@ -40,12 +41,13 @@ const WHEN = new Intl.DateTimeFormat("en", {
   minute: "2-digit",
 });
 
+const NO_THREADS: readonly WorkThreadSummary[] = [];
+
 export function ThreadHead({
   client,
   summary,
   due,
   entries,
-  threads,
   chatId,
   onOpenThread,
   onOpenChat,
@@ -54,13 +56,13 @@ export function ThreadHead({
   summary: WorkThreadSummary;
   due: Due | null;
   entries: readonly WorkThreadEntry[];
-  /** Workbench's whole list: the parent's title, the sub-threads, the tags in use. */
-  threads: readonly WorkThreadSummary[];
   /** The chat the Workbench was opened from; null from the dashboard (every chat's Workbench). */
   chatId: ThreadId | null;
   onOpenThread: (thread: WorkThreadSummary) => void;
   onOpenChat: (threadId: ThreadId) => void;
 }) {
+  // Workbench's whole list: the parent's title, the sub-threads, the tags in use.
+  const threads = useThreads(client, ({ list }) => list?.threads ?? NO_THREADS);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = (work: () => Promise<unknown>) => {

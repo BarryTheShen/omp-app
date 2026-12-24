@@ -17,7 +17,7 @@ import {
   type WorkThreadSummary,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -36,12 +36,7 @@ import {
 } from "../../ui/src/panels/workbench/keptForms";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
-import {
-  outboxOf,
-  useMinute,
-  useRealThreadId,
-  useWorkThreadList,
-} from "../../ui/src/panels/workbench/threads";
+import { outboxOf, useMinute, useRealThreadId } from "../../ui/src/panels/workbench/threads";
 import {
   asksIn,
   authorName,
@@ -58,6 +53,7 @@ import { ago } from "./ChatDrawer";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
+import { useThreads } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace, ThreadLinks } from "./links";
 import { Choice } from "./Questions";
@@ -67,7 +63,8 @@ import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
-import { KnownThreadsContext, useThreadLinks } from "./threadIds";
+import { KnownThreadsContext } from "./threadIds";
+import { useThreadLinks } from "./threadLinks";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -106,13 +103,7 @@ export function ThreadScreen({
   // Opened while on its way to the server, it goes on under the id it got there, its reply box with it (`renameKept`).
   const id = useRealThreadId(client, opened);
   const replyBox = `reply:${id}` as const;
-  const {
-    summary: readSummary,
-    entries,
-    reread,
-    problem,
-    current,
-  } = useThread(client, id, useIsFocused());
+  const { summary: readSummary, entries, reread, problem, current } = useThread(client, id);
   useDrawn("thread");
   // Every thread has its opening entry: with none, its first read is on its way.
   useWaitProbe(
@@ -121,9 +112,13 @@ export function ThreadScreen({
     entries.length === 0 && problem === null,
     "workbench",
   );
-  const { list } = useWorkThreadList(client);
+  // Of Workbench's list only what is drawn from it: it is new with each thing any agent writes in any thread.
+  const listed = useThreads(client, ({ list }) =>
+    readSummary !== null ? undefined : list?.threads.find((thread) => thread.id === id),
+  );
+  const mainChat = useThreads(client, ({ list }) => list?.mainChat);
   // Until its read arrives, the thread's head shows the summary the list already has: its title, state and steps at once.
-  const summary = readSummary ?? list?.threads.find((thread) => thread.id === id) ?? null;
+  const summary = readSummary ?? listed ?? null;
   const etas = useThreadEtas(client);
   const now = useMinute();
   const due = summary === null ? null : dueOf(summary, etas, now);
@@ -140,11 +135,7 @@ export function ThreadScreen({
       });
   }, [navigation, title]);
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
-  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(
-    client,
-    list,
-    onOpenThread,
-  );
+  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(client, onOpenThread);
   const insets = useSafeAreaInsets();
   // The screen gives the keyboard its room frame by frame; the box keeps what is under it itself (`MessageBox`).
   const room = useKeyboardRoom(insets.bottom, 0);
@@ -159,7 +150,7 @@ export function ThreadScreen({
   const focused = useFocusedChat();
   const mentionChat = owner !== null && focused?.threadId === owner ? focused : null;
   // The files sent here are in the folder of the chat the thread's messages go to.
-  const files = threadChat(owner, list?.mainChat);
+  const files = threadChat(owner, mainChat);
   const canFile = client.hasCapability("host.chat-folder");
   // biome-ignore lint/correctness/useExhaustiveDependencies: another server may answer for its folders after an update
   const localFolder = useMemo(() => chatFolder(client, files), [client, files, canFile]);
@@ -392,7 +383,6 @@ export function ThreadScreen({
                 summary={summary}
                 due={due}
                 entries={entries}
-                threads={list?.threads ?? []}
                 chatId={chatId}
                 onOpenThread={(thread) => {
                   setDetails(false);

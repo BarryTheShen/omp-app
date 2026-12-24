@@ -4,54 +4,24 @@
  * threads the app knows: any other word of letters and digits stays text. Code blocks, and the words of links already
  * there, are left as they are.
  */
-import type { AppClient } from "@omp-app/client";
-import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
-import { createContext, useCallback, useEffect, useRef, useState } from "react";
-import { useKnownThreads } from "../../ui/src/panels/workbench/knownThreads";
-import { sharedListOf } from "../../ui/src/panels/workbench/threads";
+import type { WorkThreadList } from "@omp-app/contracts";
+import { createContext } from "react";
+import { threadIdsOf } from "../../ui/src/panels/workbench/knownThreads";
+import { keepSameSet } from "../../ui/src/same";
 
 /** The ids of the threads the app knows, for the texts inside; null: no ids are linked. */
 export const KnownThreadsContext = createContext<ReadonlySet<string> | null>(null);
 
-/**
- * Thread ids in a reply or a thread's entries: the ids the list knows (`known`), those of threads closed long ago too,
- * which the app's start list names by id alone; `open` opens one from its summary, and for one named by id alone reads
- * every thread first, then opens it.
- */
-export function useThreadLinks(
-  client: AppClient,
-  list: WorkThreadList | null,
-  onOpenThread: (thread: WorkThreadSummary) => void,
-): { readonly known: ReadonlySet<string>; readonly open: (id: string) => void } {
-  const known = useKnownThreads(list);
-  // Read when a link is pressed: the list is new with each thing an agent writes, and an `open` made anew with it had
-  // every text of the chat drawn again.
-  const listNow = useRef(list);
-  listNow.current = list;
-  // A thread named by id alone, opened once every thread has been read.
-  const [waiting, setWaiting] = useState<string | null>(null);
-  useEffect(() => {
-    if (waiting === null) return;
-    const thread = list?.threads.find((one) => one.id === waiting);
-    if (thread === undefined) return;
-    setWaiting(null);
-    onOpenThread(thread);
-  }, [list, waiting, onOpenThread]);
-  const open = useCallback(
-    (id: string) => {
-      const now = listNow.current;
-      const thread = now?.threads.find((one) => one.id === id);
-      if (thread !== undefined) {
-        onOpenThread(thread);
-        return;
-      }
-      if (!(now?.left ?? []).some((group) => group.ids.some((one) => one === id))) return;
-      setWaiting(id);
-      sharedListOf(client).needAll();
-    },
-    [client, onOpenThread],
-  );
-  return { known, open };
+/** The ids of the threads the list knows, the same set for as long as they are the same (`keepSameSet`). */
+export function knownIds(): (list: WorkThreadList | null) => ReadonlySet<string> {
+  let read: WorkThreadList | null | undefined;
+  let known: ReadonlySet<string> = new Set();
+  return (list) => {
+    if (list === read) return known;
+    known = keepSameSet(known, threadIdsOf(list));
+    read = list;
+    return known;
+  };
 }
 
 /** A fenced code block, kept whole. */

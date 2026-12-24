@@ -12,7 +12,6 @@ import type {
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useWorkThreadList } from "../../ui/src/panels/workbench/threads";
 import { useRoundItems } from "../../ui/src/panels/workbench/waitingQuestions";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { AnswerQuestions } from "./dashboard/AnswerQuestions";
@@ -24,6 +23,7 @@ import { SpeedPart } from "./dashboard/SpeedPart";
 import { TasksPart } from "./dashboard/TasksPart";
 import { TodoPart } from "./dashboard/TodoPart";
 import { UsagePart } from "./dashboard/UsagePart";
+import { useThreads } from "./inView";
 import { colors } from "./theme";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
@@ -56,7 +56,7 @@ export function DashboardScreen({
 }) {
   const [part, setPart] = useState<Part>("Overview");
   const running = useRunningChats(client);
-  const { list } = useWorkThreadList(client);
+  const list = useThreads(client, (threads) => threads.list);
   const waiting = useRoundItems(client);
   const asks = <AnswerQuestions items={waiting} onOpen={onAnswer} />;
   return (

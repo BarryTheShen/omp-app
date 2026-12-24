@@ -16,6 +16,10 @@ export interface TargetRect {
 const targets = new Map<string, RefObject<ComponentRef<typeof View> | null>>();
 const actions = new Map<string, () => void>();
 
+/** A tour points at the chat in front: the others' parts have names no tour uses. */
+export const tourName = (name: string, front: boolean): string =>
+  front ? name : `${name} (behind)`;
+
 /** Where the part named `name` is on screen now, or null when it is not on screen. */
 export function measureTarget(name: string): Promise<TargetRect | null> {
   const view = targets.get(name)?.current;

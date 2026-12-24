@@ -7,8 +7,7 @@
  * follows the same switch as the box's (Settings → App → Debug log, on unless turned off).
  */
 import type { AppClient } from "@omp-app/client";
-import { useIsFocused } from "@react-navigation/native";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { View } from "react-native";
 import {
   type MeasuredDimensions,
@@ -21,6 +20,7 @@ import {
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
 import { unlessLaidOut } from "./laidOut";
 import { STILL, watchMove } from "./slides";
+import { useWatching } from "./watching";
 
 /** A move or a change of size this much in one frame is a jump. */
 const JUMP_PT = 12;
@@ -113,16 +113,11 @@ export function useViewJumps(
     if (seen.jump !== null) runOnJS(report)(seen.jump.dx, seen.jump.dy, seen.jump.dw, seen.jump.dh);
   }, false);
 
-  const on = useBoxJumpsOn();
-  const [laidOut, setLaidOut] = useState(false);
   // A page over this one (a thread's) hides the part: its screen is moved about under it.
-  const inFront = useIsFocused();
-  const watching = on && laidOut && inFront;
-  useEffect(() => {
+  const onLayout = useWatching(useBoxJumpsOn(), (watching) => {
     last.value = { x: 0, y: 0, width: -1, height: -1 };
     watch.value = STILL;
     frames.setActive(watching);
-  }, [watching, frames, last, watch]);
-  const onLayout = useCallback(() => setLaidOut(true), []);
+  });
   return useMemo(() => ({ ref, onLayout }), [ref, onLayout]);
 }

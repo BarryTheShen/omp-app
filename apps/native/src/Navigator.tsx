@@ -11,14 +11,12 @@
  * then out of use; everything else is the same.
  */
 import type { AppClient, ConnectionState } from "@omp-app/client";
+import { type FolderPath, type ThreadId, WorkThreadsPort } from "@omp-app/contracts";
 import {
-  type FolderPath,
-  type ThreadId,
-  type WorkspaceRelativePath,
-  type WorkThreadSummary,
-  WorkThreadsPort,
-} from "@omp-app/contracts";
-import { createDrawerNavigator, type DrawerNavigationOptions } from "@react-navigation/drawer";
+  createDrawerNavigator,
+  type DrawerContentComponentProps,
+  type DrawerNavigationOptions,
+} from "@react-navigation/drawer";
 import {
   CommonActions,
   createNavigationContainerRef,
@@ -29,11 +27,6 @@ import {
   StackActions,
 } from "@react-navigation/native";
 import {
-  createNativeStackNavigator,
-  type NativeStackNavigationProp,
-} from "@react-navigation/native-stack";
-import {
-  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -51,9 +44,8 @@ import {
   View,
 } from "react-native";
 import { forgetNewChatDraft } from "../../ui/src/chat/drafts";
-import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { follow } from "../../ui/src/follow";
-import { baseName, parentOf } from "../../ui/src/panels/files/names";
+import { parentOf } from "../../ui/src/panels/files/names";
 import { setThreadKeep } from "../../ui/src/panels/workbench/threads";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
@@ -61,7 +53,7 @@ import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
 import { startBackgroundCheck } from "./backgroundCheck";
 import { boxAttachments } from "./boxAttachments";
-import { ChatDrawer, SlidingChats } from "./ChatDrawer";
+import { ChatDrawer, type ChatListCalls, type ColumnCalls, SlidingChats } from "./ChatDrawer";
 import type { ChatHost } from "./ChatScreen";
 import { ChatWindow } from "./ChatWindow";
 import { type ColumnLine, ColumnLines } from "./ColumnLines";
@@ -79,42 +71,40 @@ import {
   shownPanes,
 } from "./chatPanes";
 import type { ChatRow } from "./chatRows";
-import { DashboardScreen } from "./DashboardScreen";
 import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
-import { FileScreen } from "./FileScreen";
-import { FilesScreen } from "./FilesScreen";
 import { goInFiles } from "./filesPlace";
-import type { Place } from "./goTo";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { KeyboardArea } from "./KeyboardArea";
 import { keepLayout, keptLayout, listOpen, withList, withPanel } from "./keptLayout";
 import { columnsChanged } from "./laidOut";
 import { lastChats, rememberChats } from "./lastChat";
+import { useLatest } from "./latest";
 import {
   CHAT_MIN,
   chatWidths,
   columnsFor,
   draggedWidths,
-  gutterOf,
   type LayoutAsk,
   madeRoom,
   PANEL_MAX,
   PANEL_MIN,
   panelWidthWithin,
 } from "./layout";
+import {
+  ChatsContext,
+  type ChatsNavigation,
+  Pages,
+  type PagesAround,
+  PagesAroundContext,
+  pageOf,
+} from "./Pages";
 import { PairPrompt } from "./PairPrompt";
 import { paced } from "./paced";
 import type { DetailsTab } from "./panelTabs";
-import { type PanePlace, PanePlaceContext } from "./panePlace";
-import { QuestionRound } from "./QuestionRound";
-import { SettingsScreen } from "./SettingsScreen";
+import type { PanePlace } from "./panePlace";
 import { SidePanel } from "./SidePanel";
-import { AppScreen } from "./settings/AppScreen";
-import { RoleScreen } from "./settings/models/RoleScreen";
-import { RolesScreen } from "./settings/models/RolesScreen";
-import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { WhatsNewAtLaunch } from "./settings/WhatsNewSheet";
 import { SCROLL_FIRST } from "./sideSwipe";
 import {
@@ -124,7 +114,6 @@ import {
   useSwipeTrack,
 } from "./sideSwipeScroll";
 import { smoothScreen } from "./smoothness";
-import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
 import { takeReopenLook } from "./themeBoot";
 import { phoneThreadKeep } from "./threadKeep";
@@ -133,7 +122,6 @@ import { TourTarget } from "./tours/targets";
 import { UpdateBanner } from "./UpdateBanner";
 import { useChatList } from "./useChatList";
 import { VoiceHost } from "./VoiceControls";
-import { WorkbenchScreen } from "./WorkbenchScreen";
 
 /** How often the widget and watch read Workbench again while it changes (each read is a connection of their own). */
 const GLANCE_EVERY_MS = 2 * 60_000;
@@ -141,71 +129,10 @@ const GLANCE_EVERY_MS = 2 * 60_000;
 // The threads a chat read ahead are kept on the phone between launches (`preloadOpenThreads`).
 setThreadKeep(phoneThreadKeep);
 
-type Screens = {
-  Chat: undefined;
-  Workbench: { readonly chatId: ThreadId; readonly folder: FolderPath | null };
-  Thread: {
-    readonly id: WorkThreadSummary["id"];
-    readonly title: string;
-    /** The chat the Workbench was opened from; null from the dashboard. */
-    readonly chatId: ThreadId | null;
-    /** The folder of the chat the Workbench was opened from. */
-    readonly folder: FolderPath | null;
-  };
-  File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
-  Files: { readonly folder: FolderPath; readonly dir: string };
-  Dashboard: DrawerOpened;
-  /** Every question that waits, one at a time, over everything. */
-  Questions: undefined;
-  Settings: DrawerOpened;
-  SettingsTab: { readonly tabId: string; readonly title: string };
-  /** Opened at one of its sections when a search found it; `back`: what it was opened over, when not the settings. */
-  SettingsApp:
-    | { readonly section?: string; readonly back?: string; readonly fromDrawer?: true }
-    | undefined;
-  SettingsRoles: undefined;
-  SettingsRole: { readonly roleId: string; readonly title: string };
-};
-
-/**
- * A screen the chats drawer opens: it is there at once, under the drawer as it slides shut, so the reader sees one
- * motion; pushed with its slide as well, two screens moved in two directions at once (owner's phone, 2026-12-02). Once
- * it is shown the flag goes, so going back slides as any screen does.
- */
-type DrawerOpened = { readonly fromDrawer?: true } | undefined;
-
-/** The page one of the app's places is, opened from the chat list. */
-function pageOf(place: Exclude<Place, { readonly to: "panel" }>) {
-  return place.to === "SettingsApp"
-    ? ([place.to, { section: place.section, back: "Chat", fromDrawer: true }] as const)
-    : ([place.to, { fromDrawer: true }] as const);
-}
-
-function drawerOpenedOptions(route: { readonly params?: DrawerOpened }) {
-  return {
-    animation: route.params?.fromDrawer === true ? ("none" as const) : ("default" as const),
-  };
-}
-
-function drawerOpenedListeners({
-  navigation,
-  route,
-}: {
-  readonly navigation: { setParams(params: { fromDrawer: undefined }): void };
-  readonly route: { readonly params?: DrawerOpened };
-}) {
-  return {
-    transitionEnd: () => {
-      if (route.params?.fromDrawer === true) navigation.setParams({ fromDrawer: undefined });
-    },
-  };
-}
-
 /** The drawer's swipe, as its `configureGestureHandler` takes it. */
 type DrawerPan = Parameters<NonNullable<DrawerNavigationOptions["configureGestureHandler"]>>[0];
 
 const Drawer = createDrawerNavigator();
-const Stack = createNativeStackNavigator<Screens>();
 
 const theme = {
   ...DarkTheme,
@@ -224,9 +151,6 @@ const PANEL_LINE = "panel";
 /** Under a page over the chats only the side panel's edge can be dragged. */
 const panelLine = (lines: readonly ColumnLine[]): readonly ColumnLine[] =>
   lines.filter((line) => line.id === PANEL_LINE);
-
-/** What the chats' screen is given to push pages over itself. */
-type ChatsNavigation = NativeStackNavigationProp<Screens, "Chat">;
 
 const STATE_WORDS: Record<Exclude<ConnectionState, "open">, string> = {
   connecting: "Connecting…",
@@ -291,7 +215,6 @@ export function Navigator({
   onForget: () => void;
 }) {
   const list = useChatList(client);
-  const waiting = useDashboardWaiting(client);
   const { width } = useWindowDimensions();
   // While the chats list is shut its swipe takes only moves to the right, so a swipe left on the chat reaches the
   // details panel on the right (`RightPanel`); open, it takes both ways (a swipe left shuts it). Shut, it decides as
@@ -418,6 +341,83 @@ export function Navigator({
   function toChats(): void {
     if (!onChats) chatsRoute.current?.popToTop();
   }
+  const openChatHere = useLatest(openChat);
+  const forget = useLatest(onForget);
+  // The chat list's own calls, the same for as long as the app runs: it is drawn again only for what it shows. The
+  // drawer's shut it as they go.
+  const drawerRoute = useRef<DrawerContentComponentProps["navigation"] | null>(null);
+  const toPage = (page: string, params?: object): void => {
+    drawerRoute.current?.navigate("Main", { screen: page, params });
+    drawerRoute.current?.closeDrawer();
+  };
+  const drawerCalls = useSteady<ChatListCalls>({
+    onOpen: (row) => {
+      openRow(row);
+      toPage("Chat");
+    },
+    onNew: () => {
+      startNew();
+      toPage("Chat");
+    },
+    onServer: onForget,
+    onDashboard: () => toPage("Dashboard", { fromDrawer: true }),
+    onOpenChatId: (threadId, folder) => {
+      openChat(threadId, folder);
+      toPage("Chat");
+    },
+    onSettings: () => toPage("Settings", { fromDrawer: true }),
+    onGo: (place) => {
+      if (place.to === "panel") return;
+      const [page, params] = pageOf(place);
+      toPage(page, params);
+    },
+  });
+  const columnCalls = useSteady<ChatListCalls & ColumnCalls>({
+    onOpen: (row) => {
+      openRow(row);
+      toChats();
+    },
+    onNew: () => {
+      startNew();
+      toChats();
+    },
+    onServer: onForget,
+    onDashboard: () => {
+      toChats();
+      chatsRoute.current?.navigate("Dashboard", { fromDrawer: true });
+    },
+    onOpenChatId: (threadId, folder) => {
+      openChat(threadId, folder);
+      toChats();
+    },
+    onSettings: () => {
+      toChats();
+      chatsRoute.current?.navigate("Settings", { fromDrawer: true });
+    },
+    onGo: (place) => {
+      if (place.to === "panel") {
+        setPanelTab(place.tab);
+        setLayout((was) => withPanel(was, true));
+        return;
+      }
+      toChats();
+      chatsRoute.current?.navigate(...pageOf(place));
+    },
+    onHide: () => setLayout((was) => withList(was, windowWidth, false)),
+    onBeside: (row) => {
+      openBeside(row);
+      toChats();
+    },
+  });
+  const openIds = chats.panes.flatMap(({ threadId }) => threadId ?? []).join(" ");
+  const column = useMemo(
+    () => ({
+      onHide: columnCalls.onHide,
+      onBeside: columnCalls.onBeside,
+      openIds: new Set(openIds.split(" ")),
+    }),
+    [columnCalls, openIds],
+  );
   /** A page over the chats; in a wide window the side panel beside it can open the next one, in the place of the first. */
   function over(...page: Parameters<ChatsNavigation["push"]>): void {
     const top = nav.getCurrentRoute() as { readonly name?: string } | undefined;
@@ -722,19 +722,58 @@ export function Navigator({
     (): PanePlace | null => (wide ? { left: columns.list, width: columns.room } : null),
     [wide, columns.list, columns.room],
   );
-  const sides = wide ? { paddingHorizontal: gutterOf(columns.room) } : undefined;
-  const strip = (children: ReactNode) => (
-    <KeyboardArea name="over the chats" alone={!wide} style={[styles.app, sides]}>
-      <PanePlaceContext.Provider value={room}>
-        {status === null ? null : (
-          <Text style={styles.strip} accessibilityLiveRegion="polite">
-            {status}
-          </Text>
-        )}
-        {children}
-      </PanePlaceContext.Provider>
-    </KeyboardArea>
+  const around = useMemo(
+    (): PagesAround => ({ status, room, folder: list.folder }),
+    [status, room, list.folder],
   );
+  const pages = useCallback(
+    () => (
+      <Pages
+        client={client}
+        origin={origin}
+        chatsRoute={chatsRoute}
+        onForget={forget}
+        onOpenChat={openChatHere}
+      />
+    ),
+    [client, origin, forget, openChatHere],
+  );
+  const chatsShown =
+    current === null ? (
+      <View style={[styles.app, styles.center]}>
+        {list.problem === null ? (
+          <ActivityIndicator color={colors.muted} />
+        ) : (
+          <Text style={styles.problem}>{list.problem}</Text>
+        )}
+      </View>
+    ) : (
+      <View style={styles.app}>
+        {chats.panes.map((pane) => {
+          const place = places.get(pane.key);
+          return (
+            <ChatWindow
+              key={pane.key}
+              client={client}
+              paneKey={pane.key}
+              target={pane.target}
+              title={titleOf(pane)}
+              status={status}
+              reconnecting={state === "reconnecting"}
+              host={host}
+              wide={wide}
+              left={place?.left ?? null}
+              windowLeft={columns.list + (place?.left ?? 0)}
+              width={place?.width ?? 0}
+              front={pane.key === current.key}
+              several={shown.length > 1}
+              listButton={wide && columns.list === 0 && place?.left === 0}
+              onTouch={touch}
+            />
+          );
+        })}
+      </View>
+    );
 
   return (
     <TourProvider
@@ -793,417 +832,54 @@ export function Navigator({
                     <ChatDrawer
                       client={client}
                       list={list}
-                      shown
-                      column={{
-                        onHide: () => setLayout((was) => withList(was, windowWidth, false)),
-                        onBeside: (row) => {
-                          openBeside(row);
-                          toChats();
-                        },
-                        openIds: new Set(chats.panes.flatMap(({ threadId }) => threadId ?? [])),
-                      }}
+                      column={column}
                       currentId={current?.threadId ?? null}
-                      onOpen={(row) => {
-                        openRow(row);
-                        toChats();
-                      }}
-                      onNew={() => {
-                        startNew();
-                        toChats();
-                      }}
-                      onServer={onForget}
-                      waiting={waiting}
-                      onDashboard={() => {
-                        toChats();
-                        chatsRoute.current?.navigate("Dashboard", { fromDrawer: true });
-                      }}
-                      onOpenChatId={(threadId, folder) => {
-                        openChat(threadId, folder);
-                        toChats();
-                      }}
-                      onSettings={() => {
-                        toChats();
-                        chatsRoute.current?.navigate("Settings", { fromDrawer: true });
-                      }}
-                      onGo={(place) => {
-                        if (place.to === "panel") {
-                          setPanelTab(place.tab);
-                          setLayout((was) => withPanel(was, true));
-                          return;
-                        }
-                        toChats();
-                        chatsRoute.current?.navigate(...pageOf(place));
-                      }}
+                      calls={columnCalls}
                     />
                   </TourTarget>
                 </KeyboardArea>
               )}
               <View style={wide ? styles.middle : styles.whole}>
-                <Drawer.Navigator
-                  drawerContent={({ navigation }) =>
-                    wide ? null : (
-                      <SlidingChats
-                        client={client}
-                        list={list}
-                        currentId={current?.threadId ?? null}
-                        onOpen={(row) => {
-                          openRow(row);
-                          navigation.navigate("Main", { screen: "Chat" });
-                          navigation.closeDrawer();
-                        }}
-                        onNew={() => {
-                          startNew();
-                          navigation.navigate("Main", { screen: "Chat" });
-                          navigation.closeDrawer();
-                        }}
-                        onServer={onForget}
-                        waiting={waiting}
-                        onDashboard={() => {
-                          navigation.navigate("Main", {
-                            screen: "Dashboard",
-                            params: { fromDrawer: true },
-                          });
-                          navigation.closeDrawer();
-                        }}
-                        onOpenChatId={(threadId, folder) => {
-                          openChat(threadId, folder);
-                          navigation.navigate("Main", { screen: "Chat" });
-                          navigation.closeDrawer();
-                        }}
-                        onSettings={() => {
-                          navigation.navigate("Main", {
-                            screen: "Settings",
-                            params: { fromDrawer: true },
-                          });
-                          navigation.closeDrawer();
-                        }}
-                        onGo={(place) => {
-                          if (place.to === "panel") return;
-                          const [screen, params] = pageOf(place);
-                          navigation.navigate("Main", { screen, params });
-                          navigation.closeDrawer();
-                        }}
-                      />
-                    )
-                  }
-                  screenOptions={{
-                    headerShown: false,
-                    drawerType: "slide",
-                    drawerStyle: { width: "84%", backgroundColor: colors.background },
-                    overlayColor: "rgba(0,0,0,0.45)",
-                    // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
-                    swipeEdgeWidth: width,
-                    configureGestureHandler: rightwardOnly,
-                  }}
-                >
-                  <Drawer.Screen
-                    name="Main"
-                    // A swipe right opens the drawer from the chat; over Workbench it goes back instead; over the chat's
-                    // details panel it shuts the panel.
-                    options={({ route }) => ({
-                      swipeEnabled:
-                        !wide &&
-                        (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat" &&
-                        !detailsOpen,
-                    })}
-                  >
-                    {() => (
-                      <Stack.Navigator>
-                        <Stack.Screen name="Chat" options={{ headerShown: false }}>
-                          {({ navigation }) => {
-                            chatsRoute.current = navigation;
-                            return current === null ? (
-                              <View style={[styles.app, styles.center]}>
-                                {list.problem === null ? (
-                                  <ActivityIndicator color={colors.muted} />
-                                ) : (
-                                  <Text style={styles.problem}>{list.problem}</Text>
-                                )}
-                              </View>
-                            ) : (
-                              <View style={styles.app}>
-                                {chats.panes.map((pane) => {
-                                  const place = places.get(pane.key);
-                                  return (
-                                    <ChatWindow
-                                      key={pane.key}
-                                      client={client}
-                                      paneKey={pane.key}
-                                      target={pane.target}
-                                      title={titleOf(pane)}
-                                      status={status}
-                                      reconnecting={state === "reconnecting"}
-                                      host={host}
-                                      wide={wide}
-                                      left={place?.left ?? null}
-                                      windowLeft={columns.list + (place?.left ?? 0)}
-                                      width={place?.width ?? 0}
-                                      front={pane.key === current.key}
-                                      several={shown.length > 1}
-                                      listButton={wide && columns.list === 0 && place?.left === 0}
-                                      onTouch={touch}
-                                    />
-                                  );
-                                })}
-                              </View>
-                            );
-                          }}
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="Workbench"
-                          options={{
-                            title: "Workbench",
-                            headerBackTitle: "Chat",
-                            fullScreenGestureEnabled: true,
-                          }}
-                        >
-                          {({ route, navigation }) =>
-                            strip(
-                              <WorkbenchScreen
-                                client={client}
-                                chatId={route.params.chatId}
-                                onOpen={(thread) =>
-                                  navigation.push("Thread", {
-                                    id: thread.id,
-                                    title: thread.title,
-                                    chatId: route.params.chatId,
-                                    folder: route.params.folder,
-                                  })
-                                }
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="Thread"
-                          options={({ route }) => ({
-                            title: route.params.title,
-                            fullScreenGestureEnabled: true,
-                          })}
-                        >
-                          {({ route, navigation }) =>
-                            strip(
-                              <ThreadScreen
-                                client={client}
-                                id={route.params.id}
-                                chatId={route.params.chatId}
-                                folder={route.params.folder}
-                                onOpenFile={(folder, path) =>
-                                  navigation.push("File", { folder, path })
-                                }
-                                onOpenThread={(thread) =>
-                                  navigation.push("Thread", {
-                                    id: thread.id,
-                                    title: thread.title,
-                                    chatId: route.params.chatId,
-                                    folder: route.params.folder,
-                                  })
-                                }
-                                onOpenChat={(threadId) => {
-                                  openChat(threadId);
-                                  navigation.popToTop();
-                                }}
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="Files"
-                          options={({ route }) => ({
-                            title: route.params.dir === "" ? "Files" : baseName(route.params.dir),
-                            fullScreenGestureEnabled: true,
-                          })}
-                        >
-                          {({ route, navigation }) =>
-                            strip(
-                              <FilesScreen
-                                client={client}
-                                folder={route.params.folder}
-                                dir={route.params.dir}
-                                onOpenFile={(path) =>
-                                  navigation.push("File", { folder: route.params.folder, path })
-                                }
-                                onOpenDir={(dir) =>
-                                  navigation.push("Files", { folder: route.params.folder, dir })
-                                }
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="File"
-                          options={({ route }) => ({
-                            title: baseName(route.params.path),
-                            fullScreenGestureEnabled: true,
-                          })}
-                        >
-                          {({ route, navigation }) =>
-                            strip(
-                              <FileScreen
-                                client={client}
-                                folder={route.params.folder}
-                                path={route.params.path}
-                                onOpenFile={(folder, path) =>
-                                  navigation.push("File", { folder, path })
-                                }
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="Dashboard"
-                          options={({ route }) => ({
-                            title: "Dashboard",
-                            headerBackTitle: "Chat",
-                            fullScreenGestureEnabled: true,
-                            ...drawerOpenedOptions(route),
-                          })}
-                          listeners={drawerOpenedListeners}
-                        >
-                          {({ navigation }) =>
-                            strip(
-                              <DashboardScreen
-                                client={client}
-                                onOpenChat={(threadId, folder) => {
-                                  openChat(threadId, folder);
-                                  navigation.popToTop();
-                                }}
-                                onOpenFile={(folder, path) =>
-                                  navigation.push("File", { folder, path })
-                                }
-                                onOpenThread={(thread, folder) =>
-                                  navigation.push("Thread", {
-                                    id: thread.id,
-                                    title: thread.title,
-                                    chatId: null,
-                                    folder,
-                                  })
-                                }
-                                onAnswer={() => navigation.navigate("Questions")}
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="Questions"
-                          options={{ headerShown: false, presentation: "fullScreenModal" }}
-                        >
-                          {({ navigation }) => (
-                            <PanePlaceContext.Provider value={null}>
-                              <QuestionRound
-                                client={client}
-                                onClose={() => navigation.goBack()}
-                                onOpenChat={(threadId) => {
-                                  openChat(threadId);
-                                  navigation.popToTop();
-                                }}
-                              />
-                            </PanePlaceContext.Provider>
-                          )}
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="Settings"
-                          options={({ route }) => ({
-                            title: "Settings",
-                            headerBackTitle: "Chat",
-                            fullScreenGestureEnabled: true,
-                            ...drawerOpenedOptions(route),
-                          })}
-                          listeners={drawerOpenedListeners}
-                        >
-                          {({ navigation }) =>
-                            strip(
-                              <SettingsScreen
-                                client={client}
-                                folder={list.folder}
-                                onTab={(tabId, title) =>
-                                  navigation.push("SettingsTab", { tabId, title })
-                                }
-                                onApp={(section) =>
-                                  navigation.push(
-                                    "SettingsApp",
-                                    section === undefined ? undefined : { section },
-                                  )
-                                }
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="SettingsApp"
-                          options={({ route }) => ({
-                            title: "App",
-                            headerBackTitle: route.params?.back ?? "Settings",
-                            fullScreenGestureEnabled: true,
-                            ...drawerOpenedOptions(route),
-                          })}
-                          listeners={drawerOpenedListeners}
-                        >
-                          {({ route }) =>
-                            strip(
-                              <AppScreen
-                                client={client}
-                                origin={origin}
-                                onForget={onForget}
-                                section={route.params?.section}
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="SettingsTab"
-                          options={({ route }) => ({
-                            title: route.params.title,
-                            headerBackTitle: "Settings",
-                            fullScreenGestureEnabled: true,
-                          })}
-                        >
-                          {({ route, navigation }) =>
-                            strip(
-                              <SettingsTabScreen
-                                client={client}
-                                folder={list.folder}
-                                tabId={route.params.tabId}
-                                onRoles={() => navigation.push("SettingsRoles")}
-                                onRole={(roleId, title) =>
-                                  navigation.push("SettingsRole", { roleId, title })
-                                }
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="SettingsRoles"
-                          options={{
-                            title: "Roles and models",
-                            headerBackTitle: "Model",
-                            fullScreenGestureEnabled: true,
-                          }}
-                        >
-                          {({ navigation }) =>
-                            strip(
-                              <RolesScreen
-                                onRole={(roleId, title) =>
-                                  navigation.push("SettingsRole", { roleId, title })
-                                }
-                              />,
-                            )
-                          }
-                        </Stack.Screen>
-                        <Stack.Screen
-                          name="SettingsRole"
-                          options={({ route }) => ({
-                            title: route.params.title,
-                            headerBackTitle: "Back",
-                            fullScreenGestureEnabled: true,
-                          })}
-                        >
-                          {({ route }) => strip(<RoleScreen roleId={route.params.roleId} />)}
-                        </Stack.Screen>
-                      </Stack.Navigator>
-                    )}
-                  </Drawer.Screen>
-                </Drawer.Navigator>
+                <PagesAroundContext.Provider value={around}>
+                  <ChatsContext.Provider value={chatsShown}>
+                    <Drawer.Navigator
+                      drawerContent={({ navigation }) => {
+                        drawerRoute.current = navigation;
+                        return wide ? null : (
+                          <SlidingChats
+                            client={client}
+                            list={list}
+                            currentId={current?.threadId ?? null}
+                            calls={drawerCalls}
+                          />
+                        );
+                      }}
+                      screenOptions={{
+                        headerShown: false,
+                        drawerType: "slide",
+                        drawerStyle: { width: "84%", backgroundColor: colors.background },
+                        overlayColor: "rgba(0,0,0,0.45)",
+                        // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
+                        swipeEdgeWidth: width,
+                        configureGestureHandler: rightwardOnly,
+                      }}
+                    >
+                      <Drawer.Screen
+                        name="Main"
+                        // A swipe right opens the drawer from the chat; over Workbench it goes back instead; over the chat's
+                        // details panel it shuts the panel.
+                        options={({ route }) => ({
+                          swipeEnabled:
+                            !wide &&
+                            (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat" &&
+                            !detailsOpen,
+                        })}
+                      >
+                        {pages}
+                      </Drawer.Screen>
+                    </Drawer.Navigator>
+                  </ChatsContext.Provider>
+                </PagesAroundContext.Provider>
               </View>
               {columns.panel === 0 ? null : (
                 <SidePanel
@@ -1251,11 +927,4 @@ const styles = StyleSheet.create({
   },
   center: { alignItems: "center", justifyContent: "center", padding: 24 },
   problem: { color: colors.danger, fontSize: 15 },
-  strip: {
-    color: colors.text,
-    backgroundColor: colors.surface,
-    fontSize: 13,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-  },
 });

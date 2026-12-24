@@ -4,7 +4,7 @@
  * button; a swipe right on it, a tap on the dimmed chat or its ✕ sends it back. It follows the finger on the UI thread
  * and settles open or shut by how far and how fast the swipe went, as the drawer does.
  */
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -34,6 +34,10 @@ export interface RightPanelState {
   readonly dragging: SharedValue<boolean>;
   /** The swipe left on the chat that pulls the panel in. */
   readonly openSwipe: ReturnType<typeof Gesture.Pan>;
+  /** Told as the panel comes to stand open or shut. */
+  readonly stands: (open: boolean) => void;
+  /** Who is told (`RightPanel`). */
+  readonly standing: { current: (open: boolean) => void };
 }
 
 /**
@@ -41,9 +45,11 @@ export interface RightPanelState {
  * a guard that throws ("Tried to synchronously call a Remote Function"), which ended the app at the end of every
  * swipe (test iPhone, 2026-12-02, cycles 1 and 3); the button's path calls it from React and never did.
  */
-const settle = (to: number, ms: number) => {
+const settle = (to: number, ms: number, stands: (open: boolean) => void) => {
   "worklet";
-  return withTiming(to, { duration: ms, easing: Easing.out(Easing.cubic) });
+  return withTiming(to, { duration: ms, easing: Easing.out(Easing.cubic) }, (there) => {
+    if (there === true) runOnJS(stands)(to === 0);
+  });
 };
 
 /**
@@ -64,6 +70,8 @@ export function useRightPanel(
   const dragging = useSharedValue(false);
   const opened = useLatest(onOpen);
   const closed = useLatest(onClose);
+  const standing = useRef<(open: boolean) => void>(() => undefined);
+  const stands = useLatest((open: boolean) => standing.current(open));
   // The side swipes' flag that stops the transcript's scroll; null outside the app's navigator (no transcript there).
   const side = useSideSwipeScroll();
   const taken = side?.taken ?? null;
@@ -89,36 +97,50 @@ export function useRightPanel(
       })
       .onEnd((event) => {
         const open = -event.translationX > width * SWIPE_DISTANCE || -event.velocityX > SWIPE_SPEED;
-        x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
+        x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS, stands);
         dragging.value = false;
         if (!open) runOnJS(closed)();
       });
     return drawerPan === null ? swipe : swipe.simultaneousWithExternalGesture(drawerPan);
-  }, [width, x, dragging, opened, closed, taken, track, drawerPan, swipes]);
-  return { x, width, dragging, openSwipe };
+  }, [width, x, dragging, opened, closed, stands, taken, track, drawerPan, swipes]);
+  return { x, width, dragging, openSwipe, stands, standing };
 }
 
 export function RightPanel({
   state,
   open,
   onClose,
+  onCovers,
   closeLabel,
   children,
 }: {
   state: RightPanelState;
   open: boolean;
   onClose: () => void;
+  /**
+   * Whether nothing is seen of what it lies over: once it stands open over the whole width, until it starts to shut by
+   * a finger or by `open`.
+   */
+  onCovers: (covers: boolean) => void;
   /** What a screen reader says for the dimmed chat behind it. */
   closeLabel: string;
   /** Drawn while the panel is open or being pulled in. */
   children: ReactNode;
 }) {
-  const { x, width, dragging } = state;
+  const { x, width, dragging, stands, standing } = state;
+  const { width: screen } = useWindowDimensions();
+  // Before the panel is seen to move: what it lay over is drawn in the same go as `open` is let go of.
+  useLayoutEffect(() => {
+    standing.current = (isOpen) => onCovers(open && isOpen && width >= screen);
+    if (!open) onCovers(false);
+  }, [open, width, screen, onCovers, standing]);
+  useEffect(() => () => onCovers(false), [onCovers]);
   useEffect(() => {
     if (dragging.value) return;
-    x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS);
-  }, [open, width, x, dragging]);
+    x.value = settle(open ? 0 : width, open ? OPEN_MS : SHUT_MS, stands);
+  }, [open, width, x, dragging, stands]);
   const closed = useLatest(onClose);
+  const uncovers = useLatest(() => onCovers(false));
   // Made once per width, as the opening swipe (`useRightPanel`).
   const shutSwipe = useMemo(
     () =>
@@ -127,17 +149,18 @@ export function RightPanel({
         .failOffsetY(SCROLL_FIRST)
         .onStart(() => {
           dragging.value = true;
+          runOnJS(uncovers)();
         })
         .onChange((event) => {
           x.value = Math.min(width, Math.max(0, event.translationX));
         })
         .onEnd((event) => {
           const shut = event.translationX > width * SWIPE_DISTANCE || event.velocityX > SWIPE_SPEED;
-          x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS);
+          x.value = settle(shut ? width : 0, shut ? SHUT_MS : OPEN_MS, stands);
           dragging.value = false;
           if (shut) runOnJS(closed)();
         }),
-    [width, x, dragging, closed],
+    [width, x, dragging, closed, stands, uncovers],
   );
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const dimStyle = useAnimatedStyle(() => ({ opacity: 1 - x.value / width }));

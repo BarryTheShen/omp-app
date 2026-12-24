@@ -210,7 +210,7 @@ export function threadFromMessage(
 }
 
 /** What a page knows of Workbench's list: null until first read; `missing` when the server has no Workbench. */
-interface ListState {
+export interface ListState {
   readonly list: WorkThreadList | null;
   readonly missing: boolean;
 }

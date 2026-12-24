@@ -13,7 +13,15 @@ import type {
   WorkThreadSummary,
 } from "@omp-app/contracts";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
-import { memo, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Pressable,
   ScrollView,
@@ -37,12 +45,13 @@ import { FilePane, FilesSplit } from "./FilePane";
 import { FilesScreen } from "./FilesScreen";
 import { goInFiles, useFilesPlace } from "./filesPlace";
 import { GoalCard } from "./GoalCard";
-import { InViewContext, useChatPart } from "./inView";
+import { SightContext, useChatPart } from "./inView";
 import { JobsTab } from "./JobsTab";
 import { PanelTabBar } from "./PanelTabBar";
 import { PortsTab } from "./PortsTab";
 import { type DetailsTab, tabOf } from "./panelTabs";
 import { QuestionsTab } from "./QuestionsTab";
+import { Sight } from "./sight";
 import { colors } from "./theme";
 import { UsageTab } from "./UsageTab";
 import { WorkbenchScreen } from "./WorkbenchScreen";
@@ -100,7 +109,17 @@ export const DetailsPanel = memo(function DetailsPanel({
     shown.current = tab;
     setVisited((before) => (before.has(tab) ? before : new Set([...before, tab])));
   }, [tab]);
-  const inView = useContext(InViewContext);
+  const panelSight = useContext(SightContext);
+  /** Each module's own: out of sight while another one is open, as nothing it follows is then drawn for it. */
+  const sights = useRef(new Map<DetailsTab, Sight>()).current;
+  const sightOf = (id: DetailsTab): Sight => {
+    const made = sights.get(id) ?? new Sight(panelSight);
+    sights.set(id, made);
+    return made;
+  };
+  useLayoutEffect(() => {
+    for (const [id, sight] of sights) sight.hide("another module", id !== tab);
+  }, [tab, sights]);
   /** Each module as it was drawn last. */
   const drawn = useRef(new Map<DetailsTab, ReactNode>()).current;
   // The scrolling body of each module that has one, to take it to its top when its tab is tapped again.
@@ -260,9 +279,7 @@ export const DetailsPanel = memo(function DetailsPanel({
           if (id === tab || !drawn.has(id)) drawn.set(id, module(id));
           return (
             <View key={id} style={id === tab ? styles.fill : styles.hidden}>
-              <InViewContext.Provider value={inView && id === tab}>
-                {drawn.get(id)}
-              </InViewContext.Provider>
+              <SightContext.Provider value={sightOf(id)}>{drawn.get(id)}</SightContext.Provider>
             </View>
           );
         })}
