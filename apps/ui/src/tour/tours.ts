@@ -5209,11 +5209,32 @@ const IPHONE_MORE_TOUR: Tour = {
   ],
 };
 
+const SHARED_THREADS_TOUR: Tour = {
+  id: "shared-threads",
+  title: "Two chats in one thread",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Two chats in one thread",
+      text: "At the head of a thread in Workbench, <b>Share</b> adds another chat. Both then work in it and hear what the other and you write there, and it stands in the Workbench of both.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-shared-threads",
+    when: "2026-12-25T06:07:00Z",
+    summary: "Two chats can work in one Workbench thread: share it with another chat at its head.",
+    tours: [SHARED_THREADS_TOUR],
+  },
   {
     id: "2026-12-25-thread-box",
     when: "2026-12-25T06:06:00Z",
