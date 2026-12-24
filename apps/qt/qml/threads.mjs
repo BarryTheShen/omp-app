@@ -424,6 +424,8 @@ export function readingOrder(entries) {
   return read;
 }
 
+const sameChat = (one, other) => one.kind === "chat" && other.kind === "chat" && one.threadId === other.threadId;
+
 /** Where a chat's `text` goes in what was `read` before it: ahead of the question it was posted together with, or last. */
 function beforeItsQuestion(read, text) {
   let place = read.length;
@@ -434,8 +436,6 @@ function beforeItsQuestion(read, text) {
   }
   return place;
 }
-
-const sameChat = (one, other) => one.kind === "chat" && other.kind === "chat" && one.threadId === other.threadId;
 
 /** What a thread still asks the person: the asks with a question not answered yet, in reading order, and how many. */
 export function waitingIn(shown, asks) {
