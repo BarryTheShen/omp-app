@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
 import { changeKept, useKeptValue } from "../../ui/src/panels/workbench/kept";
 import {
   type Draft,
@@ -31,6 +32,7 @@ import {
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   outboxOf,
+  useMinute,
   useRealThreadId,
   useWorkThreadList,
 } from "../../ui/src/panels/workbench/threads";
@@ -106,6 +108,9 @@ export function ThreadScreen({
   const { list } = useWorkThreadList(client);
   // Until its read arrives, the thread's head shows the summary the list already has: its title, state and steps at once.
   const summary = readSummary ?? list?.threads.find((thread) => thread.id === id) ?? null;
+  const etas = useThreadEtas(client);
+  const now = useMinute();
+  const due = summary === null ? null : dueOf(summary, etas, now);
   // The top bar's title follows the thread's (a rename here, on another device or by the chat shows there too), and a
   // tap on it opens the thread's head, as the bar under it does.
   const navigation = useNavigation();
@@ -219,7 +224,7 @@ export function ThreadScreen({
         <KnownThreadsContext.Provider value={knownThreads}>
           <Animated.View style={[styles.screen, room.screenStyle]}>
             {summary === null ? null : (
-              <ThreadBar summary={summary} onOpen={() => setDetails(true)} />
+              <ThreadBar summary={summary} due={due} onOpen={() => setDetails(true)} />
             )}
             <FlashList<WorkThreadEntry>
               ref={listRef}
@@ -306,6 +311,7 @@ export function ThreadScreen({
               <ThreadHead
                 client={client}
                 summary={summary}
+                due={due}
                 entries={entries}
                 threads={list?.threads ?? []}
                 chatId={chatId}

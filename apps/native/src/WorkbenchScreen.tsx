@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   emptyQuery,
@@ -71,7 +72,7 @@ import { Md } from "./Rows";
 import { SwipeRow } from "./SwipeRow";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
-import { KindMark, litTint, ProgressLine } from "./threadMarks";
+import { DueText, KindMark, litTint, ProgressLine } from "./threadMarks";
 import { TourTarget } from "./tours/targets";
 
 const WHEN = new Intl.DateTimeFormat("en", {
@@ -100,6 +101,7 @@ export function WorkbenchScreen({
   onOpenChat?: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
   const { list, missing } = useWorkThreadList(client);
+  const etas = useThreadEtas(client);
   useDrawn("Workbench");
   useWaitProbe(client, "workbench: list", list === null && !missing, "workbench");
   // This chat's Workbench: `@` in its box offers the chat's files and extensions' rows.
@@ -439,6 +441,7 @@ export function WorkbenchScreen({
             const item = entry;
             const thread = item.thread;
             const waiting = waitsOnYou(thread);
+            const due = dueOf(thread, etas, now);
             const lit = litOf(waiting, isNew(thread));
             const subs = subsOf(own, thread.id);
             const parent = item.under ? null : titleOf(own, thread.parent);
@@ -463,7 +466,7 @@ export function WorkbenchScreen({
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${item.under ? ", sub-thread" : ""}`}
+                  accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${due === null ? "" : `, ${due.text}`}${item.under ? ", sub-thread" : ""}`}
                   accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
                   onPress={() => onOpen(thread)}
                   onLongPress={() => rowMenu(thread)}
@@ -493,7 +496,7 @@ export function WorkbenchScreen({
                       {isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
                     </Text>
                   </View>
-                  {waiting || thread.progress !== null ? (
+                  {waiting || thread.progress !== null || due !== null ? (
                     <View style={styles.line}>
                       {waiting ? (
                         <Text style={styles.waits}>
@@ -504,6 +507,7 @@ export function WorkbenchScreen({
                       {thread.progress === null ? null : (
                         <ProgressLine progress={thread.progress} />
                       )}
+                      <DueText due={due} />
                     </View>
                   ) : null}
                   {subs.total > 0 ? (

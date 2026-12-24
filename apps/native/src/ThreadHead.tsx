@@ -17,6 +17,7 @@ import {
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { ActionSheetIOS, Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import type { Due } from "../../ui/src/panels/workbench/etas";
 import { isOpen, subsOf, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import {
   authorName,
@@ -28,7 +29,7 @@ import {
 } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
 import { colors } from "./theme";
-import { KindMark, ProgressLine } from "./threadMarks";
+import { DueText, KindMark, ProgressLine } from "./threadMarks";
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -42,6 +43,7 @@ const WHEN = new Intl.DateTimeFormat("en", {
 export function ThreadHead({
   client,
   summary,
+  due,
   entries,
   threads,
   chatId,
@@ -50,6 +52,7 @@ export function ThreadHead({
 }: {
   client: AppClient;
   summary: WorkThreadSummary;
+  due: Due | null;
   entries: readonly WorkThreadEntry[];
   /** Workbench's whole list: the parent's title, the sub-threads, the tags in use. */
   threads: readonly WorkThreadSummary[];
@@ -200,6 +203,7 @@ export function ThreadHead({
         </View>
       )}
       {summary.progress === null ? null : <Steps progress={summary.progress} />}
+      <DueText due={due} />
       {(summary.links ?? []).length === 0 ? null : (
         <View style={styles.links} accessibilityLabel="Links">
           {(summary.links ?? []).map((link) => (
