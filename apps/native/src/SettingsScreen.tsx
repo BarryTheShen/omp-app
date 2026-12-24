@@ -3,12 +3,20 @@
  * with ›, each a screen of its own: the app's own (App) and omp's tabs (Appearance, Model, Interaction, …), each with
  * how many of its settings this scope's file changes. Every folder or This folder chooses which file a change goes to.
  * As you type, what the search finds shows in the sections' place, under each tab's name. The omp release the settings
- * were read from is named at the foot.
+ * were read from is named at the foot. A wide window has the same parts beside each other (`settings/SettingsColumns`).
  */
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { type Ref, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  type TextInputInstance,
+  View,
+} from "react-native";
 import { appSectionsMatching } from "../../ui/src/settings/appSections";
 import { changedHere, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
@@ -32,11 +40,7 @@ export function SettingsScreen({
 }) {
   const settings = useSettings(client, folder);
   const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
-  const { data, problem, visible, config, layer } = settings;
-  const changedIn = (tabId: string) =>
-    visible.filter((def) => def.tab === tabId && changedHere(config.entries.get(def.key), layer))
-      .length;
+  const searched = query.trim();
   return (
     <ScrollView
       automaticallyAdjustsScrollIndicatorInsets={false}
@@ -44,67 +48,120 @@ export function SettingsScreen({
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <View style={styles.search}>
-        <Icon name="magnifyingglass" size={14} color={colors.muted} />
-        <TextInput
-          style={styles.searchInput}
-          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
-          onChangeText={setQuery}
-          placeholder="Search the settings"
-          accessibilityLabel="Search the settings"
-          placeholderTextColor={colors.muted}
-          clearButtonMode="while-editing"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-      </View>
+      <SearchField onQuery={setQuery} />
       <ScopeSwitch settings={settings} folder={folder} />
-      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
-      {config.problem === null ? null : <Text style={styles.problem}>{config.problem}</Text>}
-      {needle !== "" ? (
-        <SearchResults settings={settings} needle={needle} query={query.trim()} onApp={onApp} />
+      <Problems settings={settings} />
+      {searched !== "" ? (
+        <SearchResults settings={settings} query={searched} onApp={onApp} />
       ) : (
-        <View style={styles.list}>
-          <SectionRow label="App" onPress={() => onApp()} />
-          <Text style={styles.heading}>omp</Text>
-          {(data?.tabs ?? []).map((tab) => {
-            const changed = changedIn(tab.id);
-            return (
-              <SectionRow
-                key={tab.id}
-                label={tab.label}
-                note={changed === 0 ? undefined : `${changed} changed`}
-                onPress={() => onTab(tab.id, tab.label)}
-              />
-            );
-          })}
-          {data === null ? <Text style={styles.muted}>Reading omp's settings…</Text> : null}
-          {data === null ? null : <Text style={styles.foot}>omp {data.omp}</Text>}
-        </View>
+        <Sections settings={settings} onApp={() => onApp()} onTab={onTab} />
       )}
     </ScrollView>
+  );
+}
+
+export function SearchField({
+  field,
+  onQuery,
+}: {
+  field?: Ref<TextInputInstance>;
+  onQuery: (query: string) => void;
+}) {
+  return (
+    <View style={styles.search}>
+      <Icon name="magnifyingglass" size={14} color={colors.muted} />
+      <TextInput
+        ref={field}
+        style={styles.searchInput}
+        // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
+        onChangeText={onQuery}
+        placeholder="Search the settings"
+        accessibilityLabel="Search the settings"
+        placeholderTextColor={colors.muted}
+        clearButtonMode="while-editing"
+        autoCapitalize="none"
+        autoCorrect={false}
+      />
+    </View>
+  );
+}
+
+/** Why the settings could not be read. */
+export function Problems({ settings: { problem, config } }: { settings: Settings }) {
+  return (
+    <>
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+      {config.problem === null ? null : <Text style={styles.problem}>{config.problem}</Text>}
+    </>
+  );
+}
+
+/** The sections: App, omp's tabs, and the omp release at the foot. */
+export function Sections({
+  settings: { data, visible, config, layer },
+  chosen,
+  onApp,
+  onTab,
+}: {
+  settings: Settings;
+  /** The one that shows beside the list (`sectionOf`); absent where each opens over it. */
+  chosen?: string;
+  onApp: () => void;
+  onTab: (tabId: string, label: string) => void;
+}) {
+  const changedIn = (tabId: string) =>
+    visible.filter((def) => def.tab === tabId && changedHere(config.entries.get(def.key), layer))
+      .length;
+  const lit = (id: string) => (chosen === undefined ? undefined : chosen === id);
+  return (
+    <View style={styles.list}>
+      <SectionRow label="App" chosen={lit("app")} onPress={onApp} />
+      <Text style={styles.heading}>omp</Text>
+      {(data?.tabs ?? []).map((tab) => {
+        const changed = changedIn(tab.id);
+        return (
+          <SectionRow
+            key={tab.id}
+            label={tab.label}
+            note={changed === 0 ? undefined : `${changed} changed`}
+            chosen={lit(tab.id)}
+            onPress={() => onTab(tab.id, tab.label)}
+          />
+        );
+      })}
+      {data === null ? <Text style={styles.muted}>Reading omp's settings…</Text> : null}
+      {data === null ? null : <Text style={styles.foot}>omp {data.omp}</Text>}
+    </View>
   );
 }
 
 function SectionRow({
   label,
   note,
+  chosen,
   onPress,
 }: {
   label: string;
   note?: string;
+  /** Whether its page shows beside the list; undefined: it opens over it (›). */
+  chosen?: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={note === undefined ? label : `${label}, ${note}`}
+      accessibilityState={chosen === undefined ? undefined : { selected: chosen }}
       onPress={onPress}
-      style={({ pressed }) => [styles.section, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.section,
+        chosen === true && styles.chosen,
+        pressed && styles.pressed,
+      ]}
     >
       <Text style={styles.sectionText}>{label}</Text>
       {note === undefined ? null : <Text style={styles.note}>{note}</Text>}
-      <Icon name="chevron.right" size={12} color={colors.muted} />
+      {chosen === undefined ? <Icon name="chevron.right" size={12} color={colors.muted} /> : null}
     </Pressable>
   );
 }
@@ -150,17 +207,17 @@ export function ScopeSwitch({
 }
 
 /** What the search finds: the App screen's sections first, then omp's settings under each tab's name in omp's order. */
-function SearchResults({
+export function SearchResults({
   settings,
-  needle,
   query,
   onApp,
 }: {
   settings: Settings;
-  needle: string;
+  /** What was typed, without spaces around it. */
   query: string;
-  onApp: (section?: string) => void;
+  onApp: (section: string) => void;
 }) {
+  const needle = query.toLowerCase();
   const found = settings.visible.filter((def) => matches(def, needle));
   const sections = appSectionsMatching(needle, true, SECTIONS);
   if (found.length === 0 && sections.length === 0)
@@ -221,6 +278,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  chosen: { backgroundColor: colors.surface },
   pressed: { backgroundColor: colors.surface },
   sectionText: { flex: 1, color: colors.text, fontSize: 16 },
   note: { color: colors.accent, fontSize: 13 },
