@@ -54,7 +54,9 @@ The version given is the package's; the app compares it with a newer release's t
   recording. Every 30 seconds a 16 kHz mono PCM WAV part goes to the server's speech-to-text port, and the words come
   back into the box as they are transcribed. **Done** puts the words in the box, **Send now** sends them, and **Cancel**
   keeps the audio in **Recent recordings**. Settings → App → Voice input holds transcription servers, language, words
-  to recognise and how long the server keeps recordings. `VoiceRecorder.qml` and `VoiceSettings.qml` use Qt Multimedia.
+  to recognise and how long the server keeps recordings. The app has one recording at a time, in the box it was begun in:
+  while that box is not on the screen it is paused, the microphone off, and the microphone of any other box says where it
+  is, with **Go there** and **Stop it**. `Recording.qml`, `VoiceRecorder.qml` and `VoiceSettings.qml` use Qt Multimedia.
 - **The queue:** while omp works, Enter steers the reply and Ctrl+Enter queues the message behind it as a follow-up.
   The queued messages show above the box as Steer or Follow-up, each with ✎ to take it back into the box (Alt+Up takes
   the last one). Esc never stops omp; the Stop button does.

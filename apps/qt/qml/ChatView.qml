@@ -1541,7 +1541,6 @@ Rectangle {
                 Layout.fillWidth: true
                 session: view.session
                 tour: true
-                keepsRecorder: true
                 listens: true
                 commands: view.session.chatId !== ""
                 place: view.session.chatId

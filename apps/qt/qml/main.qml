@@ -266,6 +266,23 @@ ApplicationWindow {
         } else session.openInWorkspace(id, file, false)
     }
 
+    // "Go there" of a recording that another box has: that box, in its chat.
+    Connections {
+        target: Recording
+        function onWanted(place, from) {
+            if (from !== root) return
+            const id = place.slice(place.indexOf(":") + 1)
+            const thread = place.startsWith("reply:")
+            if (thread || place.startsWith("compose:")) {
+                const one = thread ? workbench.all.find((each) => each.id === id) : undefined
+                root.openChat(thread ? one?.owner ?? workbench.list?.mainChat ?? root.chatSession.chatId : id, "")
+                root.panel = "workbench"
+                // Once the panel is that chat's.
+                Qt.callLater(() => thread ? workbench.openThread(id) : workbench.back())
+            } else root.openChat(place, "")
+        }
+    }
+
     // omp's notifications while the window is in the background, as the web app's desktop window raises them
     // (`desktop/notify.ts`): the open chat starts waiting for you (a question, an approval), or its turn ends with what
     // omp notifies (`Complete` while completion.notify is on, `Stopped with error` while error.notify is).

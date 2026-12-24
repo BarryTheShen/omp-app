@@ -8,7 +8,7 @@ import app.omp.desktop
 
 // The message box as it is drawn everywhere, in a chat, in a Workbench thread and at the foot of a chat's Workbench (the
 // web's `MessageBox.tsx`): the text with its references kept whole, the pictures and files that go with it, the `@` (and a
-// chat's `/`) menu, voice input with its recorder in the text's place, and secrets. Enter sends, Shift+Enter or Alt+Enter
+// chat's `/`) menu, voice input with the recording in the text's place, and secrets. Enter sends, Shift+Enter or Alt+Enter
 // starts a line. What only one kind of box has comes in from its owner: a chat's settings, its Stop and queue, its keys.
 ColumnLayout {
     id: shell
@@ -34,8 +34,6 @@ ColumnLayout {
     property string place: ""
     /** Its parts carry their names for a tour's steps: the chat's box alone. */
     property bool tour: false
-    /** The recorder is there from the start: it sends what an earlier run still had of a recording. */
-    property bool keepsRecorder: false
 
     // —— What goes with the text: the owner's, by these ——
     /** `{name, thumb}` each: the Nth is "[Image #N]" in the text. */
@@ -166,14 +164,31 @@ ColumnLayout {
     readonly property var voiceSettings: session.speechSettings === "" ? null : JSON.parse(session.speechSettings).settings
     readonly property bool voiceReady: voiceSettings !== null && voiceSettings !== undefined && voiceSettings.enabled
         && voiceSettings.servers.length > 0
-    readonly property bool recording: recorder.item !== null && recorder.item.phase !== "idle"
+    /** The app's one recording is in this box, in the text's place. */
+    readonly property bool recording: Recording.voice.home === shell && Recording.voice.phase !== "idle"
+    readonly property alias slot: slot
+    /** The microphone was pressed while another box has the recording. */
+    property bool elsewhere: false
     function record() {
-        recorder.active = true
-        recorder.item.start()
+        elsewhere = Recording.taken && !recording
+        if (!elsewhere) Recording.begin(shell)
     }
     function openRecent() {
-        recorder.active = true
-        recorder.item.openRecent()
+        recent.active = true
+        recent.item.open()
+    }
+    function stands() {
+        if (visible) Recording.came(shell)
+        else Recording.went(shell)
+    }
+    onVisibleChanged: stands()
+    onPlaceChanged: Qt.callLater(Recording.look)
+    Component.onCompleted: stands()
+    Component.onDestruction: Recording.went(shell)
+    Loader {
+        id: recent
+        active: false
+        sourceComponent: RecentRecordings { session: shell.session; box: shell }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("voice").hotkey)
@@ -241,6 +256,12 @@ ColumnLayout {
         color: Theme.bad
         font.pixelSize: Theme.px(12)
         wrapMode: Text.Wrap
+    }
+
+    RecordingElsewhere {
+        visible: shell.elsewhere && Recording.taken && !shell.recording
+        Layout.fillWidth: true
+        onClosed: shell.elsewhere = false
     }
 
     Rectangle {
@@ -321,19 +342,11 @@ ColumnLayout {
                 }
             }
 
-            Loader {
-                id: recorder
+            Item {
+                id: slot
                 Layout.fillWidth: true
-                active: shell.keepsRecorder
-                visible: item !== null && item.implicitHeight > 0
-                sourceComponent: VoiceRecorder {
-                    session: shell.session
-                    box: area
-                    place: shell.place
-                    takesAudio: shell.takesFiles
-                    sendText: (text) => shell.spoken(text)
-                    onAttached: (path) => shell.attached([path])
-                }
+                visible: shell.recording
+                implicitHeight: shell.recording ? Recording.voice.implicitHeight : 0
             }
             ScrollView {
                 visible: !shell.recording
@@ -432,7 +445,7 @@ ColumnLayout {
                 // Voice input sits just left of Send, while it is on and a server is named (followed live): the two ways to
                 // say something, side by side.
                 FootKey {
-                    objectName: shell.tour ? "voice-button" : ""
+                    objectName: shell.tour ? "voice-input" : ""
                     visible: shell.voiceReady
                     shape: "mic"
                     label: "Voice input"
