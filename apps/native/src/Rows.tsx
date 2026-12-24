@@ -61,6 +61,7 @@ import { bracketMath } from "./mathDelimiters";
 import { linkMath, TEX_LINK, texOfLink } from "./mathLinks";
 import { openMessageMenu } from "./messageMenu";
 import { replyParts } from "./replyParts";
+import { SentFiles } from "./SentFiles";
 import { styleLook } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
@@ -667,11 +668,7 @@ function UserMessage({
             <View style={styles.grow}>{words}</View>
           </View>
         )}
-        {files.map((file) => (
-          <Text key={`${file.name}:${file.size}`} style={styles.file} numberOfLines={1}>
-            📎 {file.name}
-          </Text>
-        ))}
+        <SentFiles files={files} />
       </Pressable>
       {pictures.length === 0 ? null : (
         <View style={styles.pictures}>
@@ -1229,7 +1226,6 @@ const styles = StyleSheet.create({
   pictureCaption: { color: colors.muted, fontSize: 12 },
   actions: { flexDirection: "row", gap: 22, paddingTop: 2, paddingBottom: 4 },
   tag: { color: colors.muted, fontSize: 12, maxWidth: "86%" },
-  file: { color: colors.muted, fontSize: 14 },
   // As the web's `tr-custom` (transcript.css): no frame or bar, the heading in the text's colour.
   notice: { gap: 4 },
   noticeHead: { color: colors.text, fontSize: 13, fontWeight: "600" },

@@ -2,13 +2,15 @@
  * One Workbench thread, as the omp app shows it: its head (state, kind, tags, steps, links, the thread it is part of and
  * its sub-threads, Close or Reopen), its timeline (the chat's updates as Markdown with their pictures, every event in a
  * line, what the person wrote), its questions answered in place (the answers go to the chat once each has one, or
- * sooner with Send now), and a box for words and pictures over the keyboard. It goes to the chat that owns the thread.
+ * sooner with Send now), and a message box, whose words, pictures and files go to the chat that owns the thread.
  */
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
+  type SentFile,
+  splitAttached,
   type ThreadId,
-  type WorkspaceRelativePath,
+  WorkspaceRelativePath,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadQuestion,
@@ -17,8 +19,8 @@ import {
 } from "@omp-app/contracts";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
@@ -59,11 +61,13 @@ import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace, ThreadLinks } from "./links";
 import { Choice } from "./Questions";
 import { Md } from "./Rows";
+import { SentFiles } from "./SentFiles";
 import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
 import { KnownThreadsContext, useThreadLinks } from "./threadIds";
+import { chatFolder, sentIn, threadChat } from "./threadMessage";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -142,8 +146,8 @@ export function ThreadScreen({
     onOpenThread,
   );
   const insets = useSafeAreaInsets();
-  // The reply box rides the keyboard frame by frame, with the home indicator's room below it when it is down.
-  const room = useKeyboardRoom(insets.bottom, 4);
+  // The screen gives the keyboard its room frame by frame; the box keeps what is under it itself (`MessageBox`).
+  const room = useKeyboardRoom(insets.bottom, 0);
   // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already.
   const answers = new Map<string, AnswerEntry>();
   for (const entry of entries)
@@ -154,6 +158,24 @@ export function ThreadScreen({
   // A thread of the chat under it: `@` in its reply box offers that chat's files and extensions' rows.
   const focused = useFocusedChat();
   const mentionChat = owner !== null && focused?.threadId === owner ? focused : null;
+  // The files sent here are in the folder of the chat the thread's messages go to.
+  const files = threadChat(owner, list?.mainChat);
+  const canFile = client.hasCapability("host.chat-folder");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another server may answer for its folders after an update
+  const localFolder = useMemo(() => chatFolder(client, files), [client, files, canFile]);
+  const openSent =
+    localFolder === undefined
+      ? undefined
+      : (name: string) =>
+          localFolder().then(
+            (where) => onOpenFile(where, WorkspaceRelativePath.parse(name)),
+            (failure: unknown) =>
+              Alert.alert(
+                `Could not open ${name}`,
+                failure instanceof Error ? failure.message : String(failure),
+              ),
+          );
+  const sent = useMemo(() => sentIn(entries), [entries]);
   const send = async (
     text: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
@@ -200,7 +222,7 @@ export function ThreadScreen({
     });
   };
   /**
-   * The keyboard makes the list shorter, and iOS leaves its place: what stood right above the box went under. At its end
+   * The keyboard (or the box's panel in its place) makes the list shorter, and iOS leaves its place: what stood right above the box went under. At its end
    * the list stays there; standing on an entry it moves up as the keyboard does, and stays where that leaves it: a
    * question's field one taps into is as a rule at the foot of the screen.
    */
@@ -324,10 +346,11 @@ export function ThreadScreen({
                   sent={asks.get(item.id)?.sent ?? null}
                   onOpenChat={onOpenChat}
                   onOpenThread={openLinkedThread}
+                  onOpenSent={openSent}
                 />
               )}
             />
-            <Animated.View style={room.homeStyle}>
+            <View>
               {!awayShown ? null : (
                 <Pressable
                   accessibilityRole="button"
@@ -349,17 +372,18 @@ export function ThreadScreen({
               <ThreadBox
                 client={client}
                 box="thread"
-                under={room.under}
-                place={title ?? "the thread"}
+                title={title ?? "the thread"}
                 label="Write in the thread"
                 placeholder="Reply in the thread…"
                 sendLabel="Send reply"
                 kept={replyBox}
+                sent={sent}
+                localFolder={localFolder}
                 onSend={send}
                 chat={mentionChat}
                 testID="thread-reply"
               />
-            </Animated.View>
+            </View>
           </Animated.View>
           {summary === null ? null : (
             <ThreadHeadSheet open={details} onClose={() => setDetails(false)}>
@@ -387,6 +411,15 @@ export function ThreadScreen({
   );
 }
 
+/** An entry's words, and the files named under them when a person wrote it. */
+const written = ({
+  by,
+  text,
+}: Extract<WorkThreadEntry, { type: "created" | "message" }>): {
+  readonly text: string;
+  readonly files: readonly SentFile[];
+} => (by.kind === "person" ? splitAttached(text) : { text, files: [] });
+
 function EntryView({
   client,
   threadId,
@@ -396,6 +429,7 @@ function EntryView({
   sent,
   onOpenChat,
   onOpenThread,
+  onOpenSent,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
@@ -406,6 +440,8 @@ function EntryView({
   sent: ReadonlySet<string> | null;
   onOpenChat: (threadId: ThreadId) => void;
   onOpenThread: (id: WorkThreadSummary["id"]) => void;
+  /** Opens a file a message here named; undefined: its chat's folder is not known. */
+  onOpenSent: ((name: string) => void) | undefined;
 }) {
   const head = (
     <Text style={styles.by}>
@@ -420,18 +456,21 @@ function EntryView({
     </Text>
   );
   switch (entry.type) {
-    case "created":
+    case "created": {
+      const { text, files } = written(entry);
       return entry.text.trim() === "" && (entry.images?.length ?? 0) === 0 ? (
         event("opened it")
       ) : (
         <View style={styles.entry}>
           {head}
-          {entry.text.trim() === "" ? null : <Md text={entry.text} selectable />}
+          {text.trim() === "" ? null : <Md text={text} selectable />}
+          <SentFiles files={files} onOpen={onOpenSent} />
           {(entry.images?.length ?? 0) === 0 ? null : (
             <EntryImages client={client} thread={threadId} entry={entry} />
           )}
         </View>
       );
+    }
     case "update":
       return (
         <View style={styles.entry}>
@@ -448,11 +487,13 @@ function EntryView({
       return event(
         `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
       );
-    case "message":
+    case "message": {
+      const { text, files } = written(entry);
       return entry.by.kind === "person" ? (
         <View style={styles.mineWrap}>
           <View style={styles.mine}>
-            {entry.text === "" ? null : <Md text={entry.text} bubble selectable />}
+            {text === "" ? null : <Md text={text} bubble selectable />}
+            <SentFiles files={files} onOpen={onOpenSent} />
             {(entry.images?.length ?? 0) === 0 ? null : (
               <EntryImages client={client} thread={threadId} entry={entry} />
             )}
@@ -467,6 +508,7 @@ function EntryView({
           )}
         </View>
       );
+    }
     case "question": {
       const waiting = entry.questions.filter(
         (question) =>
@@ -794,6 +836,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 9,
+    gap: 4,
   },
   question: {
     gap: 6,
