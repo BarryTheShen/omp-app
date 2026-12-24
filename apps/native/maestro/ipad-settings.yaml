@@ -1,0 +1,93 @@
+# Settings on the iPad: the sections at the left stay, the chosen one's page is at the right. App first; Model, its roles
+# and back; the search shows what it finds in the page's place; upright, the side panel makes room for both columns.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Close Fix the build"
+    timeout: 60000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance(, .*)?"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-settings-app
+- tapOn: "Model(, .*)?"
+- extendedWaitUntil:
+    visible: "Roles and models"
+    timeout: 20000
+- assertNotVisible: "This server runs .*"
+- tapOn: "Roles and models"
+- extendedWaitUntil:
+    visible: "Back to Model"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Presets"
+    timeout: 30000
+- assertVisible: "Tasks(, .*)?"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-settings-roles
+- tapOn: "Back to Model"
+- extendedWaitUntil:
+    visible: "Roles and models"
+    timeout: 10000
+- assertNotVisible: "Back to Model"
+- tapOn: "Appearance(, .*)?"
+- extendedWaitUntil:
+    visible: "Color-Blind Mode"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-settings-tab
+- tapOn: "Search the settings"
+- inputText: "inline images"
+- extendedWaitUntil:
+    visible: "Show Inline Images"
+    timeout: 10000
+- assertVisible: "Tasks(, .*)?"
+- assertNotVisible: "Color-Blind Mode"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-settings-search
+# Emptied: the page again.
+- eraseText: 20
+- extendedWaitUntil:
+    visible: "Color-Blind Mode"
+    timeout: 10000
+# A section of App that was found opens App at it, and empties the search.
+- inputText: "debug"
+- extendedWaitUntil:
+    visible: "Debug log"
+    timeout: 10000
+- tapOn: "Debug log"
+- extendedWaitUntil:
+    notVisible: "debug"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-settings-found
+- tapOn: "Appearance(, .*)?"
+- extendedWaitUntil:
+    visible: "Color-Blind Mode"
+    timeout: 10000
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd
+- assertVisible: "Tasks(, .*)?"
+- assertVisible: "Color-Blind Mode"
+- takeScreenshot: ipad-settings-upright
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- assertVisible: "Tasks(, .*)?"
+- assertVisible: "Color-Blind Mode"
+- takeScreenshot: ipad-settings-turned-back
+# Back leaves Settings; opened again, it is at the section that was open last.
+- tapOn: "Chat"
+- extendedWaitUntil:
+    visible: "Close Fix the build"
+    timeout: 10000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Color-Blind Mode"
+    timeout: 20000
