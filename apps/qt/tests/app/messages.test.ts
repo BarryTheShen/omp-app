@@ -62,7 +62,8 @@ arrives("another chat is opened at once", newChat, async ({ app }) => {
   await app.one({ kind: "Rich", text: "Seeded chat 30" }, 60_000);
 });
 const windows = async (app: Desktop): Promise<number> =>
-  (await app.all({ name: "Message", kind: "TextArea" })).length;
+  // The only window has no header.
+  Math.max(1, (await app.windows()).length);
 let before = 0;
 arrives(
   "its window is closed at once",

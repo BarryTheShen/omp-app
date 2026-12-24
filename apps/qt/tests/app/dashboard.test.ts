@@ -63,6 +63,7 @@ check(
     await app.settle();
     await app.press(await inIt(app, { says: "Queue it" }));
     await app.gone(await inIt(app, { says: "Queue it" }));
+    await tab(app, "Tasks");
     // An hour from now, as the form offers: it waits.
     await app.one(await inIt(app, { text: "sent from the tasks" }));
     await Bun.sleep(2_000);

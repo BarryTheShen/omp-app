@@ -117,8 +117,7 @@ check("ctrl+shift+space: window mode says so, and Escape ends it", async ({ app 
   await app.one({ text: /[Ww]indow mode/ });
   app.key("Escape");
   await app.gone({ text: /[Ww]indow mode/ });
-  await app.press(await app.box());
-  app.key("ctrl+shift+w");
+  await app.press({ name: "Close the window" });
   await app.settle();
 });
 
