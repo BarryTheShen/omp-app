@@ -150,9 +150,7 @@ realTest.describe("new UI in the desktop window", () => {
       expect(await calls()).toEqual([]);
       // Nothing at all: the window is asked for copied files first, then for a picture, as in the chat's box.
       await paste("");
-      await expect(page.getByRole("list", { name: "Images to send" }).getByRole("img")).toHaveCount(
-        1,
-      );
+      await expect(page.getByRole("button", { name: "Remove Image 1" })).toBeVisible();
       expect(await calls()).toEqual(["list_clipboard_files", "read_clipboard_png"]);
       expect(realApp.problems).toEqual([]);
     },

@@ -7,3 +7,10 @@ export function withRestored(restored: readonly string[], current: string): stri
   const fresh = restored.filter((part) => !held.includes(`\n\n${part}\n\n`));
   return [...fresh, current].filter((part) => part.trim() !== "").join("\n\n");
 }
+
+/**
+ * What stays in the box once its text was sent, asked or queued: what was typed after it while it went (the box's text
+ * then starts with it), else the box as it is when it was changed meanwhile, else nothing.
+ */
+export const afterSend = (now: string, sent: string): string =>
+  now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).trimStart() : now;

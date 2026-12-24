@@ -61,4 +61,31 @@ describe("a message box's pictures and files", () => {
     expect(await page().load(["thread:new"])).toBeDefined();
     expect(kept.has("thread:old")).toBe(false);
   });
+
+  test("what a send that failed held stands in front of what was added since, each thing once", async () => {
+    const { page } = device();
+    const second: Attachment = { ...picture, id: "p2" };
+    const notes = file("notes.txt", null);
+    await page().keep(["thread:t1"], { pictures: [second], files: [notes] });
+    await page().giveBack(["thread:t1"], { pictures: [picture], files: [notes] });
+    expect(await page().load(["thread:t1"])).toEqual({
+      pictures: [picture, second],
+      files: [notes],
+    });
+    await page().giveBack(["thread:t2"], { pictures: [picture], files: [] });
+    expect((await page().load(["thread:t2"]))?.pictures).toEqual([picture]);
+  });
+
+  test("the box of a thread on its way is the thread's own once it has its id", async () => {
+    const { page, kept } = device();
+    const second: Attachment = { ...picture, id: "p2" };
+    await page().keep(["reply:sending1"], { pictures: [picture], files: [] });
+    await page().keep(["reply:real1"], { pictures: [second], files: [] });
+    await page().rename("reply:sending1", "reply:real1");
+    expect((await page().load(["reply:real1"]))?.pictures).toEqual([picture, second]);
+    expect(await page().load(["reply:sending1"])).toBeUndefined();
+    // One with nothing attached changes nothing.
+    await page().rename("reply:sending2", "reply:real1");
+    expect([...kept.keys()].sort()).toEqual(["reply:real1", "times"]);
+  });
 });

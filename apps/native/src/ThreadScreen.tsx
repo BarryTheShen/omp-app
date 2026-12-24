@@ -34,6 +34,7 @@ import {
   withChoice,
   withOther,
 } from "../../ui/src/panels/workbench/keptForms";
+import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   outboxOf,
@@ -67,7 +68,6 @@ import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
 import { KnownThreadsContext, useThreadLinks } from "./threadIds";
-import { chatFolder, sentIn, threadChat } from "./threadMessage";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;

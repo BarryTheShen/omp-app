@@ -316,8 +316,13 @@ function SentContext({
 }
 
 /** omp-app: a sent message's files, one chip each; a chip downloads its file to this device where the host can. */
-function AttachedFiles({ files, host }: { files: readonly SentFile[]; host?: ToolRenderHost }): ReactNode {
-	const download = host?.downloadAttachment;
+export function AttachedFiles({
+	files,
+	download,
+}: {
+	files: readonly SentFile[];
+	download?: ((name: string) => void) | undefined;
+}): ReactNode {
 	return (
 		<ul className="tr-files" aria-label="Attached files">
 			{files.map(file => (
@@ -545,7 +550,7 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 							{hasText || files.length > 0 ? (
 								<>
 									<MsgContent content={text} />
-									{files.length > 0 && <AttachedFiles files={files} host={host} />}
+									{files.length > 0 && <AttachedFiles files={files} download={host?.downloadAttachment} />}
 								</>
 							) : null}
 						</Row>

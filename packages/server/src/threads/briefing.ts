@@ -1,4 +1,5 @@
 import type { ThreadId, WorkBriefing, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
+import type { PutAway } from "./put-away";
 import type { WorkThreadStore } from "./store";
 
 /** The hour of the day the briefing is written, in the server's own time. */
@@ -21,10 +22,6 @@ export function lastBriefingAt(now: number, hour: number = BRIEFING_HOUR): numbe
   return at.getTime();
 }
 
-/** A thread waits on the person while it is open and holds questions with no answer. */
-const waitsOnYou = (thread: WorkThreadSummary): boolean =>
-  thread.state === "open" && thread.unanswered > 0;
-
 /** A chat's name as the chat list shows it; null before omp named it. */
 export type ChatTitleOf = (threadId: ThreadId) => Promise<string | null>;
 
@@ -45,15 +42,26 @@ const SHOWN_ASIDE = 12;
 /** The threads whose questions no longer count as waiting (`set-aside.ts`). */
 export type SetAside = () => Promise<ReadonlySet<WorkThreadId>>;
 
-/** The headers of a thread's questions with no answer yet (the question itself when it has none), oldest first. */
-function openQuestions(store: WorkThreadStore, thread: WorkThreadSummary): string[] {
+/**
+ * The headers of a thread's questions with no answer yet (the question itself when it has none), oldest first; not the
+ * ones the person put away.
+ */
+function openQuestions(
+  store: WorkThreadStore,
+  thread: WorkThreadSummary,
+  away: PutAway | undefined,
+): string[] {
   const headers: string[] = [];
   for (const entry of store.read(thread.id)?.entries ?? []) {
     if (entry.type !== "question") continue;
     const ask = store.askOf(thread.id, entry.id);
     if (ask === null) continue;
     for (const question of ask.questions)
-      if (!ask.answers.has(question.id)) headers.push(question.header ?? question.question);
+      if (
+        !ask.answers.has(question.id) &&
+        away?.until(thread.id, entry.id, question.id) === undefined
+      )
+        headers.push(question.header ?? question.question);
   }
   return headers;
 }
@@ -74,7 +82,13 @@ export async function writeBriefing(
   now: number,
   titleOf?: ChatTitleOf,
   setAside?: SetAside,
+  away?: PutAway,
 ): Promise<WorkBriefing | null> {
+  /** A thread waits on the person while it is open and holds questions with no answer that they did not put away. */
+  const questionsIn = (thread: WorkThreadSummary): number =>
+    away?.waitingIn(thread) ?? thread.unanswered;
+  const waitsOnYou = (thread: WorkThreadSummary): boolean =>
+    thread.state === "open" && questionsIn(thread) > 0;
   const kept = store.briefing();
   if (kept !== null && kept.at >= lastBriefingAt(now)) return null;
   // Briefing threads are from the releases that wrote the briefing into a thread.
@@ -98,7 +112,7 @@ export async function writeBriefing(
   const going = open.filter(recent);
   const quiet = open.filter((thread) => !recent(thread));
   const done = threads.filter((thread) => thread.state === "closed" && recent(thread));
-  const questions = needs.reduce((sum, thread) => sum + thread.unanswered, 0);
+  const questions = needs.reduce((sum, thread) => sum + questionsIn(thread), 0);
 
   const day = new Intl.DateTimeFormat("en", {
     weekday: "long",
@@ -117,8 +131,8 @@ export async function writeBriefing(
       [
         "**Needs you**",
         ...needs.map((thread) => {
-          const asked = openQuestions(store, thread);
-          const what = asked.length > 0 ? asked.join(", ") : `${thread.unanswered} question(s)`;
+          const asked = openQuestions(store, thread, away);
+          const what = asked.length > 0 ? asked.join(", ") : `${questionsIn(thread)} question(s)`;
           return `- ${threadLink(thread)}${chatOf(thread)} — ${what}`;
         }),
       ].join("\n"),
@@ -175,6 +189,7 @@ export interface BriefingSchedule {
   readonly store: WorkThreadStore;
   readonly titleOf?: ChatTitleOf;
   readonly setAside?: SetAside;
+  readonly away?: PutAway;
   /** Told after each briefing is written, so every device reads it. */
   readonly onWritten?: (briefing: WorkBriefing) => void;
   readonly now?: () => number;
@@ -190,7 +205,8 @@ export function startBriefings(schedule: BriefingSchedule): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const run = async (): Promise<void> => {
-    const written = await writeBriefing(schedule.store, now(), schedule.titleOf, schedule.setAside);
+    const { store, titleOf, setAside, away } = schedule;
+    const written = await writeBriefing(store, now(), titleOf, setAside, away);
     if (written !== null) schedule.onWritten?.(written);
   };
   const plan = (): void => {

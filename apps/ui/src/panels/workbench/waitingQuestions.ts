@@ -14,7 +14,7 @@ import type { ThreadChange } from "./threads";
 /**
  * The questions after one change. `sure` is false when the change does not tell enough and they are to be read again: a
  * chat not named among them, or a count that is not the server's own (one put away on another device, or back again).
- * `said`: what the thread's chat wrote just before the change.
+ * `said`: what the thread's chat wrote just before the change, for a question that gives no reason of its own.
  */
 export function withWaitingChange(
   held: readonly WaitingQuestion[],
@@ -53,7 +53,9 @@ export function withWaitingChange(
           ask: entry.id,
           askedAt: entry.at,
           question,
-          ...(said === undefined ? {} : { words: said.slice(0, WAITING_WORDS_MAX) }),
+          ...(said === undefined || question.context !== undefined
+            ? {}
+            : { words: said.slice(0, WAITING_WORDS_MAX) }),
         }),
       ),
     ];

@@ -4,6 +4,7 @@
  * the text (`vendor/collab-web/lib/attached.ts`). omp's tools read such a file as `local://<name>` and move it where
  * they are asked.
  */
+import type { SentFile } from "@omp-app/contracts";
 
 /** The largest file a message takes, in bytes: the server's upload limit (`MAX_UPLOAD_BYTES`). */
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -41,3 +42,12 @@ export interface AttachedFile {
   /** Uploaded from this box and not sent: taking it out of the box takes it out of the folder too. */
   readonly own: boolean;
 }
+
+/** The file of a message that came back, as the box holds it: it is in the chat's folder already. */
+export const asAttachedFile = ({ name, size }: SentFile): AttachedFile => ({
+  id: crypto.randomUUID(),
+  name,
+  size,
+  progress: null,
+  own: false,
+});

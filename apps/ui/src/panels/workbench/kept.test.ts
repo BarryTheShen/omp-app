@@ -1,5 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import type { WorkDraftKey } from "@omp-app/contracts";
+import { splitAttached, type WorkDraftKey, withAttached } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const device = vi.hoisted(() => new Map<string, string>());
@@ -11,7 +11,7 @@ vi.mock("idb-keyval", () => ({
 }));
 
 import { ChatDraft } from "../../chat/drafts";
-import { keepBack, renameKept } from "./kept";
+import { keepAttachedIn, keepBack, postBack, renameKept } from "./kept";
 
 /** A server that keeps each box's text. */
 function server() {
@@ -62,5 +62,31 @@ describe("a reply begun in a thread that is still on its way", () => {
     await keepBack(client, "reply:real2", "came back");
     await settle();
     expect([...texts]).toEqual([["reply:real2", "came back"]]);
+  });
+});
+
+describe("a message of an earlier run that does not go", () => {
+  beforeEach(() => device.clear());
+  const box = "reply:real3" as const;
+  const text = withAttached("[Image #1] and this", [{ name: "a.pdf", size: "2 KB" }]);
+  const images = [{ data: "AAAA", mimeType: "image/png" as const }];
+
+  test("goes back in front of what its box holds, its files still named in it", async () => {
+    const { client, texts } = server();
+    await written(client, box, "more words");
+    await postBack(client, { box, text, images });
+    await settle();
+    expect(texts.get(box)).toBe(`${text}\n\nmore words`);
+  });
+
+  test("with its pictures and files where the app keeps them, the markers typed since behind its own", async () => {
+    const { client, texts } = server();
+    const giveBack = vi.fn((post: { readonly text: string }) => splitAttached(post.text).text);
+    keepAttachedIn({ rename: () => undefined, giveBack });
+    await written(client, box, "[Image #1] typed since");
+    await postBack(client, { box, text, images });
+    await settle();
+    expect(giveBack).toHaveBeenCalledWith({ box, text, images });
+    expect(texts.get(box)).toBe("[Image #1] and this\n\n[Image #2] typed since");
   });
 });

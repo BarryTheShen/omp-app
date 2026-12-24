@@ -3,14 +3,31 @@ import type { AttachedFile } from "./attachedFiles";
 import type { Attachment } from "./attachments";
 
 /**
- * The pictures and files in each chat's message box, kept in this browser as its text is (`ChatDraft`). They lived in the
- * box alone: a reload, or the chat opened afresh, took them while the text still named them (`[Image #1, 800x600]`),
- * and the message went out without them (until 2026-12-24). The bytes stay on this device; they go when they are sent or
- * taken out of the box, and after 30 days.
+ * The pictures and files in each message box, a chat's or a thread's, kept in this browser as its text is (`ChatDraft`).
+ * They lived in the box alone: a reload, or the chat opened afresh, took them while the text still named them
+ * (`[Image #1, 800x600]`), and the message went out without them (until 2026-12-24). The bytes stay on this device; they
+ * go when they are sent or taken out of the box, and after 30 days.
  */
 export interface KeptBox {
   readonly pictures: readonly Attachment[];
   readonly files: readonly AttachedFile[];
+}
+
+export const EMPTY_BOX: KeptBox = { pictures: [], files: [] };
+
+/** What `first` holds, then what only `then` does. */
+export function joined(first: KeptBox, then: KeptBox): KeptBox {
+  const after = <Item extends { readonly id: string }>(
+    held: readonly Item[],
+    more: readonly Item[],
+  ): readonly Item[] => [
+    ...held,
+    ...more.filter((item) => !held.some((each) => each.id === item.id)),
+  ];
+  return {
+    pictures: after(first.pictures, then.pictures),
+    files: after(first.files, then.files),
+  };
 }
 
 /** Where boxes are kept: this browser's IndexedDB, or a test's own. */
@@ -59,24 +76,48 @@ export class KeptBoxes {
 
   /** What the box holds now; with nothing in it, it is forgotten. */
   keep(names: readonly string[], box: KeptBox): Promise<void> {
-    this.#written = this.#written
-      .then(async () => {
-        const times = (await this.#keeper.get<Record<string, number>>(TIMES)) ?? {};
-        const empty = box.pictures.length === 0 && box.files.length === 0;
-        for (const name of names) {
-          if (empty) {
-            delete times[name];
-            await this.#keeper.del(name);
-          } else {
-            times[name] = Date.now();
-            await this.#keeper.set(name, box);
-          }
-        }
-        await this.#keeper.set(TIMES, times);
-      })
-      // No room: they stay for as long as the page does.
-      .catch(() => undefined);
+    return this.#next(() => this.#write(names, box));
+  }
+
+  /** Puts what comes back for a box that is not on the screen (a send that failed) in front of what is kept of it. */
+  giveBack(names: readonly string[], back: KeptBox): Promise<void> {
+    return this.#next(async () => {
+      let held: KeptBox | undefined;
+      for (const name of names) held ??= await this.#keeper.get<KeptBox>(name);
+      await this.#write(names, held === undefined ? back : joined(back, held));
+    });
+  }
+
+  /** The box `from` is found under `to` from now on, with what it holds. */
+  rename(from: string, to: string): Promise<void> {
+    return this.#next(async () => {
+      const held = await this.#keeper.get<KeptBox>(from);
+      if (held === undefined) return;
+      const there = await this.#keeper.get<KeptBox>(to);
+      await this.#write([to], there === undefined ? held : joined(held, there));
+      await this.#write([from], EMPTY_BOX);
+    });
+  }
+
+  #next(work: () => Promise<void>): Promise<void> {
+    // No room: they stay for as long as the page does.
+    this.#written = this.#written.then(work).catch(() => undefined);
     return this.#written;
+  }
+
+  async #write(names: readonly string[], box: KeptBox): Promise<void> {
+    const times = (await this.#keeper.get<Record<string, number>>(TIMES)) ?? {};
+    const empty = box.pictures.length === 0 && box.files.length === 0;
+    for (const name of names) {
+      if (empty) {
+        delete times[name];
+        await this.#keeper.del(name);
+      } else {
+        times[name] = Date.now();
+        await this.#keeper.set(name, box);
+      }
+    }
+    await this.#keeper.set(TIMES, times);
   }
 
   async #forgetOld(): Promise<void> {
@@ -105,3 +146,25 @@ export const keptBoxes = (): KeptBoxes => {
   boxes ??= new KeptBoxes(browserKeeper());
   return boxes;
 };
+
+/** A box on the screen: the names it is kept under now, and how it takes back what a failed send held. */
+interface ShownBox {
+  readonly names: () => readonly string[];
+  readonly take: (back: KeptBox) => void;
+}
+const SHOWN = new Set<ShownBox>();
+
+export function showBox(box: ShownBox): () => void {
+  SHOWN.add(box);
+  return () => SHOWN.delete(box);
+}
+
+/** Gives a box back what a send of its took out: into the box on the screen, or into what is kept of it. */
+export function giveBackTo(names: readonly string[], back: KeptBox): void {
+  for (const box of SHOWN)
+    if (box.names().some((name) => names.includes(name))) {
+      box.take(back);
+      return;
+    }
+  void keptBoxes().giveBack(names, back);
+}

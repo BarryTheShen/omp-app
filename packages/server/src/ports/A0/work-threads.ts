@@ -6,6 +6,9 @@ import {
   type StreamKey,
   streamKey,
   type ThreadId,
+  WAITING_WORDS_MAX,
+  type WaitingQuestion,
+  type WaitingQuestions,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
   type WorkThreadEntry,
@@ -26,6 +29,7 @@ import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
 import { stillNeeds } from "../../threads/agent";
 import { readEta, type ThreadEtas } from "../../threads/etas";
+import type { PutAway } from "../../threads/put-away";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 import { REMEMBERED_SENDS } from "./chat-session";
@@ -58,6 +62,8 @@ export interface WorkThreadsContext {
   readonly lastActiveOf?: LastActiveOf;
   /** The times the threads' chats gave (`eta`). */
   readonly etas?: ThreadEtas;
+  /** The questions the person put away until a time. */
+  readonly away?: PutAway;
 }
 
 /** A page's change is the person's. */
@@ -69,6 +75,27 @@ const APP: WorkThreadAuthor = { kind: "app" };
  * answer (21 threads, 136 KB compressed) held a chat's own window reads behind it for 16-20 s.
  */
 const READ_OPEN_PIECE = 48 * 1024;
+
+/** A text its chat posted this soon after a question belongs to it, as the apps read it (`readingOrder`). */
+const TOGETHER_MS = 5_000;
+/** And the one before it, when it is no older than this: written in the same go. */
+const SAME_GO_MS = 60_000;
+
+/** What a question's chat wrote in the thread together with it; undefined for nothing. */
+function wordsBeside(entries: readonly WorkThreadEntry[], at: number): string | undefined {
+  const asked = entries[at]?.at ?? 0;
+  const wrote = (entry: WorkThreadEntry | undefined, within: number): string | undefined =>
+    (entry?.type === "update" || entry?.type === "message" || entry?.type === "created") &&
+    entry.by.kind === "chat" &&
+    entry.text.trim() !== "" &&
+    Math.abs(entry.at - asked) <= within
+      ? entry.text.trim()
+      : undefined;
+  const words = wrote(entries[at + 1], TOGETHER_MS) ?? wrote(entries[at - 1], SAME_GO_MS);
+  return words === undefined || words.length <= WAITING_WORDS_MAX
+    ? words
+    : `${words.slice(0, WAITING_WORDS_MAX - 1)}…`;
+}
 
 /** How many of a thread's entries a page holds that says it holds `have`: a thread only grows, unless it was put back. */
 const heldOf = (entries: readonly WorkThreadEntry[], have: number): number =>
@@ -314,10 +341,12 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   readonly hook: (args: unknown) => Promise<WorkThreadSummary>;
   /** The threads whose questions are set aside now (`setAsideNow`). */
   readonly setAside: () => Promise<ReadonlySet<WorkThreadId>>;
+  /** Questions of these threads that were put away wait again: every app hears of it. */
+  readonly cameBack: (threads: readonly WorkThreadId[]) => void;
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
-  const { store } = context;
+  const { store, away } = context;
   // For pages that keep the list (`since`): every change is counted, and each thread keeps the count of its last one. A
   // stamp names this run of the server, so one of an earlier run asks for the whole list.
   const run = crypto.randomUUID().slice(0, 8);
@@ -326,11 +355,14 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   const changedAt = new Map<WorkThreadId, number>();
   let aside: Set<WorkThreadId> = new Set();
   /**
-   * A thread as the apps get it: one whose questions are set aside has none that waits. Its count says it, as a field of
-   * its own would make every app from before refuse the whole list.
+   * A thread as the apps get it: one whose questions are set aside has none that waits, and a question the person put
+   * away does not wait before its time. Its count says it, as a field of its own would make every app from before refuse
+   * the whole list.
    */
-  const shown = (summary: WorkThreadSummary): WorkThreadSummary =>
-    aside.has(summary.id) ? { ...summary, unanswered: 0 } : summary;
+  const shown = (summary: WorkThreadSummary): WorkThreadSummary => {
+    const waiting = aside.has(summary.id) ? 0 : (away?.waitingIn(summary) ?? summary.unanswered);
+    return waiting === summary.unanswered ? summary : { ...summary, unanswered: waiting };
+  };
   const tell = (summary: WorkThreadSummary, entry?: WorkThreadEntry): void => {
     changes += 1;
     changedAt.set(summary.id, changes);
@@ -350,7 +382,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   const lookAside = async (): Promise<void> => {
     if (context.lastActiveOf === undefined) return;
     const before = aside;
-    aside = await setAsideNow(store, context.lastActiveOf, now);
+    aside = await setAsideNow(store, context.lastActiveOf, now, away);
     for (const summary of store.list())
       if (before.has(summary.id) !== aside.has(summary.id)) tell(summary);
   };
@@ -742,6 +774,65 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         });
       return image;
     },
+    waiting: async (): Promise<WaitingQuestions> => {
+      await lookedAside;
+      const asking = store
+        .list()
+        .filter(
+          ({ id, state, unanswered }) => state === "open" && unanswered > 0 && !aside.has(id),
+        );
+      const byThread = await Promise.all(
+        asking.map(async (thread) => {
+          const { id, title } = thread;
+          const chat = chatOf(thread);
+          const chatTitle = chat === null ? null : (await chatRead(chat)).title;
+          const entries = store.read(id)?.entries ?? [];
+          return entries.flatMap((entry, at): WaitingQuestion[] => {
+            if (entry.type !== "question") return [];
+            const answers = store.askOf(id, entry.id)?.answers;
+            // A question that says itself why it is asked needs no more.
+            const words = wordsBeside(entries, at);
+            return entry.questions
+              .filter((question) => answers?.has(question.id) !== true)
+              .map((question) => {
+                const until = away?.until(id, entry.id, question.id);
+                return {
+                  thread: id,
+                  title,
+                  chat,
+                  chatTitle,
+                  ask: entry.id,
+                  askedAt: entry.at,
+                  question,
+                  ...(words === undefined || question.context !== undefined ? {} : { words }),
+                  ...(until === undefined ? {} : { until }),
+                };
+              });
+          });
+        }),
+      );
+      const lastAsked = (questions: readonly WaitingQuestion[]): number =>
+        questions.at(-1)?.askedAt ?? 0;
+      return { questions: byThread.sort((a, b) => lastAsked(b) - lastAsked(a)).flat() };
+    },
+    putAway: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, ask, questionId, until } = args as {
+          id: string;
+          ask: string;
+          questionId: string;
+          until: number | null;
+        };
+        const thread = found(id).id;
+        const asked = store.askOf(thread, ask);
+        if (away === undefined || !asked?.questions.some((question) => question.id === questionId))
+          throw new WorkThreadRefused(`Thread ${id} has no such question.`);
+        // Answered from another device meanwhile: there is nothing to come back to.
+        if (!asked.answers.has(questionId)) await away.set(thread, ask, questionId, until);
+        const { summary } = store.read(thread) ?? { summary: found(id) };
+        tell(summary);
+        return shown(summary);
+      }),
     answer: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, ask, questionId, answer } = args as {
@@ -889,6 +980,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     setAside: async () => {
       await lookAside();
       return aside;
+    },
+    cameBack: (threads) => {
+      for (const id of new Set(threads)) {
+        aside.delete(id);
+        const summary = store.read(id)?.summary;
+        if (summary !== undefined) tell(summary);
+      }
     },
   };
 }

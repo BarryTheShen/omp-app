@@ -7,6 +7,7 @@ import {
   type WorkThreadAuthor,
   WorkThreadId,
   type WorkThreadPost,
+  withAttached,
 } from "@omp-app/contracts";
 import { WorkThreadRefused, WorkThreadStore } from "./store";
 
@@ -504,6 +505,10 @@ describe("Workbench threads", () => {
       AGENT,
     );
     expect(posted.summary.last?.text).toBe("Done thread_open and snake_case names stay x * y * z");
+    const files = [{ name: "notes.txt", size: "2 KB" }];
+    const message = { type: "message", text: withAttached("Read **these**", files) } as const;
+    const sent = await store.post(thread.id, message, { kind: "person" });
+    expect(sent.summary.last?.text).toBe("Read these (+ notes.txt)");
   });
 
   test("read complete once closed: steps a chat left unticked show done, also after a restart", async () => {

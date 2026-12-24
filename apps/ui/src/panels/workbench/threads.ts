@@ -17,7 +17,7 @@ import { whenLinkQuiet, whenNoneWaits } from "../../linkQuiet";
 import { clientTags, frameMarks, watchFrames } from "../../perf/frames";
 import { useWaiting } from "../../questions/waiting";
 import { slowLink } from "../../slowLink";
-import { formBack, keepBack, renameKept } from "./kept";
+import { formBack, postBack, renameKept } from "./kept";
 import { entryOf, isStandIn, messagesOnTheWay, Outbox, threadsOnTheWay } from "./outbox";
 
 /** Whether a thread waits on the person: it is open and holds a question with no answer. */
@@ -177,16 +177,6 @@ export function useMinute(): number {
     return () => clearInterval(timer);
   }, []);
   return now;
-}
-
-/**
- * What stays in a box once its text was sent: what was typed after it while it went (the box's text then starts with
- * what was sent), else the box as it is when it was changed meanwhile, else nothing. As the chat's own box: only
- * what was sent leaves it.
- */
-export function afterSend(now: string, sent: string): string {
-  if (now === sent) return "";
-  return now.startsWith(sent) ? now.slice(sent.length).replace(/^\s+/, "") : now;
 }
 
 /** How long a title taken from a message may be. */
@@ -500,7 +490,7 @@ export function outboxOf(client: AppClient): Outbox {
               kind: post.formKind,
               text: post.text,
             })
-          : keepBack(client, post.box, post.text)),
+          : postBack(client, post)),
     });
     OUTBOXES.set(client, outbox);
     void outbox.resume();

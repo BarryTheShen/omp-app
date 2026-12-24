@@ -104,4 +104,21 @@ describe("questions set aside", () => {
     );
     expect([...aside]).toEqual([gone]);
   });
+
+  test("a question the person put away waits again for three days from its time, however old it is", async () => {
+    const { store, clock, active, asks } = await setUp();
+    const wanted = await asks(OVER, "Put away for a week");
+    const look = (now: number) => {
+      clock.now = now;
+      const away = { backAt: () => START + 7 * 24 * HOUR };
+      return setAsideNow(
+        store,
+        async (chat) => active.get(chat) ?? null,
+        () => clock.now,
+        away,
+      );
+    };
+    expect([...(await look(START + 8 * 24 * HOUR))]).toEqual([]);
+    expect([...(await look(START + 7 * 24 * HOUR + SET_ASIDE_MS))]).toEqual([wanted]);
+  });
 });

@@ -1,9 +1,13 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  type FolderPath,
+  type SentFile,
+  splitAttached,
   type ThreadId,
   WORK_THREAD_ANSWERED_IN_CHAT,
   WORK_THREAD_TITLE_MAX,
   WORK_THREAD_WITHDRAWN,
+  WorkspaceRelativePath,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadEtas,
@@ -67,7 +71,9 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Attachment } from "../../chat/attachments";
 import type { ChatController, ChatTarget } from "../../chat/controller";
 import { OmpQuestionCard } from "../../chat/HostRequests";
+import type { Outgoing } from "../../chat/useMessageBox";
 import { useOnScreen } from "../../dashboard/useSeen";
+import { downloads } from "../../downloads/store";
 import { isImeEnter } from "../../keys/ime";
 import { LinkPlace } from "../../links/LinkEngine";
 import { useDrawn } from "../../perf/drawn";
@@ -80,11 +86,12 @@ import {
   Markdown,
   ThreadLinkContext,
 } from "../../vendor/collab-web/components/transcript/Markdown";
+import { AttachedFiles } from "../../vendor/collab-web/components/transcript/Transcript";
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
 import { type Due, dueOf, useThreadEtas } from "./etas";
-import { formBack, useKeptPictures, useKeptText, useKeptValue } from "./kept";
+import { formBack, useKeptValue } from "./kept";
 import {
   type Draft,
   EMPTY_FORM,
@@ -96,13 +103,13 @@ import {
   withoutAnswers,
 } from "./keptForms";
 import { listAction, moveThroughThreads, pressOf, threadAction } from "./keys";
+import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture } from "./pictures";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
 import {
-  afterSend,
   FILTERS,
   type Filter,
   filtered,
@@ -115,7 +122,6 @@ import {
   sinceText,
   subsOf,
   tabName,
-  threadFromMessage,
   traceWorkbench,
   useEveryThread,
   useMinute,
@@ -146,18 +152,13 @@ import {
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-/** The pictures waiting in a box, as a message to the server carries them (nothing for none). */
-const uploadsOf = (
-  images: readonly Attachment[],
-): { images?: { data: string; mimeType: WorkThreadImageUpload["mimeType"] }[] } =>
-  images.length === 0
-    ? {}
-    : {
-        images: images.map((each) => ({
-          data: each.image.data,
-          mimeType: each.image.mimeType as WorkThreadImageUpload["mimeType"],
-        })),
-      };
+/** A box's pictures, as a message to the server carries them. */
+const uploadsOf = (pictures: readonly Attachment[]): WorkThreadImageUpload[] =>
+  pictures.map(({ image }) => ({
+    data: image.data,
+    // Only the types the server takes get into a box (`readImages`).
+    mimeType: image.mimeType as WorkThreadImageUpload["mimeType"],
+  }));
 
 const WHEN = new Intl.DateTimeFormat("en", {
   month: "short",
@@ -550,18 +551,6 @@ function WorkbenchMessage({
   readonly chat: ChatController | null;
   readonly onOpened: (id: WorkThreadId) => void;
 }): ReactNode {
-  const [text, setText, giveBack, links] = useKeptText(client, `compose:${here}`);
-  const [images, setImages] = useKeptPictures<Attachment>(`compose:${here}`);
-  // The box as it is now, for when a send comes back: what was typed meanwhile stays.
-  const latest = useRef({ text, images });
-  latest.current = { text, images };
-  /** The sends under way. */
-  const sending = useRef(0);
-  const [opening, setOpening] = useState(0);
-  const countSends = (by: 1 | -1): void => {
-    sending.current += by;
-    setOpening(sending.current);
-  };
   /** Whether this list is still what the panel shows. */
   const shown = useRef(true);
   useEffect(() => {
@@ -570,77 +559,47 @@ function WorkbenchMessage({
       shown.current = false;
     };
   }, []);
-  const [problem, setProblem] = useState<string | null>(null);
-  const send = (value: string, going: readonly Attachment[], typed: string): void => {
-    // Images alone: the thread is named after them.
-    const message =
-      threadFromMessage(value) ??
-      (going.length === 0
-        ? null
-        : { title: going.length === 1 ? "An image" : `${going.length} images`, text: "" });
-    if (message === null) return;
-    countSends(1);
-    setProblem(null);
-    // What is sent leaves the box at once, as the chat's box does: on a slow link the server's answer can take many
-    // seconds, and a box still holding the message looked unsent (Dec 19, from China). One that fails comes back.
-    setText(afterSend(latest.current.text, typed));
-    // Every picture the box held goes with the send: those whose markers were deleted are dropped, as the chat's message
-    // box drops them.
-    const held = images;
-    setImages(() => []);
+  const send = async (out: Outgoing, isFree: () => boolean): Promise<void> => {
     const trace = traceWorkbench(client, "workbench-open");
     const pressed = Date.now();
-    outboxOf(client)
-      .send({
+    try {
+      const thread = await outboxOf(client).send({
         kind: "thread",
         chat: here,
-        ...message,
-        images: uploadsOf(going).images ?? [],
+        ...threadOpened(out.message, out.pictures.length),
+        images: uploadsOf(out.pictures),
         box: `compose:${here}`,
-      })
-      .then((thread) => {
-        trace.done({ images: going.length });
-        // It is in the list since the press. It opens by itself only while that is still what was just done: seconds
-        // after the send, on a slow link, it took the box away from under the next message being typed (Dec 22).
-        const { text: typing, images: added } = latest.current;
-        const free = sending.current === 1 && typing.trim() === "" && added.length === 0;
-        if (shown.current && free && Date.now() - pressed < OPENS_WITHIN_MS) onOpened(thread.id);
-      })
-      .catch((failure: unknown) => {
-        trace.cancel();
-        giveBack(typed, held.length);
-        setImages((now) => [...held, ...now]);
-        setProblem(failureText(failure));
-      })
-      .finally(() => countSends(-1));
+      });
+      trace.done({ images: out.pictures.length });
+      // It is in the list since the press. It opens by itself only while that is still what was just done: seconds
+      // after the send, on a slow link, it took the box away from under the next message being typed (Dec 22).
+      if (shown.current && isFree() && Date.now() - pressed < OPENS_WITHIN_MS) onOpened(thread.id);
+    } catch (failure) {
+      trace.cancel();
+      throw failure;
+    }
   };
   return (
-    <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
+    <footer className="shrink-0 px-2 pt-1 pb-2">
       <WorkbenchBox
         client={client}
+        kept={`compose:${here}`}
+        to={here}
+        place={{ kind: "workbench", chat: here }}
         label="Message the Workbench"
         placeholder="Tell this chat what you want…"
-        text={text}
-        setText={setText}
-        onSend={send}
         sendLabel="Open a thread for it"
-        hint={
+        hint={(opening) =>
           opening === 0
             ? "Opens a thread"
             : opening === 1
               ? "Opening a thread…"
               : `Opening ${opening} threads…`
         }
-        images={{ list: images, set: (next) => setImages(() => next) }}
-        mentions={chat}
-        links={links}
-        place={{ kind: "workbench", chat: here }}
+        menuOf={chat}
+        sent={null}
+        onSend={send}
       />
-      {problem !== null && (
-        <span role="alert" className="text-xs text-bad-ink">
-          {problem}
-        </span>
-      )}
     </footer>
   );
 }
@@ -1125,19 +1084,14 @@ export function ThreadView({
   const read = useWorkThread(client, id);
   useWaitProbe(client, "workbench: a thread", read === null, "workbench");
   // Its parent and its sub-threads, from the list every part of the page shares.
-  const all = useWorkThreadList(client).list?.threads ?? [];
+  const { list } = useWorkThreadList(client);
+  const all = list?.threads ?? [];
   const etas = useThreadEtas(client);
   const now = useMinute();
   // Until it is read, its head shows as the list has it.
   const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
   const thread = read ?? (listed === undefined ? null : { summary: listed, entries: [] });
   const replyBox = `reply:${id}` as const;
-  const [reply, setReply, giveReplyBack, replyLinks] = useKeptText(client, replyBox);
-  const [replyImages, setReplyImages] = useKeptPictures<Attachment>(replyBox);
-  /** The replies under way: the box is yours again meanwhile, for the next one too. */
-  const [replying, setReplying] = useState(0);
-  const latestReply = useRef(reply);
-  latestReply.current = reply;
   const [working, setBusy] = useState(false);
   const busy = working || arriving;
   const [problem, setProblem] = useState<string | null>(null);
@@ -1243,34 +1197,17 @@ export function ThreadView({
   const due = dueOf(summary, etas, now);
   const asks = asksIn(entries);
   const timed = readingOrder(entries);
-  const send = (value: string, going: readonly Attachment[], typed: string): void => {
-    const text = value.trim();
-    if (text === "" && going.length === 0) return;
-    // What the box held when sent: those whose markers were deleted are dropped with it, as the chat's message box does.
-    const held = replyImages;
-    // What is sent leaves the box at once, as the chat's box does: on a slow link the server's answer can take many
-    // seconds, and a box still holding the reply looked unsent (Dec 19, from China). One that fails comes back, in
-    // front of anything typed since.
-    setReply(afterSend(latestReply.current, typed));
-    setReplyImages((now) => now.filter((each) => !held.includes(each)));
+  const chatId = threadChat(summary.owner, list?.mainChat);
+  const send = (out: Outgoing): Promise<unknown> => {
     // What you wrote shows: the end comes into view, wherever you were reading.
     atEnd.current = true;
-    setProblem(null);
-    setReplying((count) => count + 1);
-    outboxOf(client)
-      .send({
-        kind: "message",
-        thread: id,
-        text,
-        images: uploadsOf(going).images ?? [],
-        box: replyBox,
-      })
-      .catch((failure: unknown) => {
-        giveReplyBack(typed, held.length);
-        setReplyImages((now) => [...held, ...now.filter((each) => !held.includes(each))]);
-        setProblem(failureText(failure));
-      })
-      .finally(() => setReplying((count) => count - 1));
+    return outboxOf(client).send({
+      kind: "message",
+      thread: id,
+      text: out.message,
+      images: uploadsOf(out.pictures),
+      box: replyBox,
+    });
   };
   return (
     <section
@@ -1573,6 +1510,7 @@ export function ThreadView({
                 ask={entry.type === "question" ? asks.get(entry.id) : undefined}
                 openChat={openChat}
                 owner={summary.owner}
+                filesIn={chatId}
               />
             ))}
           </ol>
@@ -1581,19 +1519,18 @@ export function ThreadView({
       <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
         <WaitingAway timeline={timeline} {...waitingIn(timed, asks)} />
         <WorkbenchBox
-          autoFocus={focusReply}
           client={client}
+          kept={replyBox}
+          to={chatId}
+          place={{ kind: "thread", id }}
           label="Write in the thread"
           placeholder="Reply in the thread…"
-          text={reply}
-          setText={setReply}
-          onSend={send}
-          hint={replying > 0 ? "Sending…" : ""}
-          images={{ list: replyImages, set: (next) => setReplyImages(() => next) }}
+          hint={(sending) => (sending === 0 ? null : "Sending…")}
+          autoFocus={focusReply}
           // A thread of the chat you are in: `@` offers that chat's files and extensions' rows.
-          mentions={summary.owner !== null && summary.owner === chat?.threadId ? chat : null}
-          links={replyLinks}
-          place={{ kind: "thread", id }}
+          menuOf={summary.owner !== null && summary.owner === chat?.threadId ? chat : null}
+          sent={sentIn(entries)}
+          onSend={send}
         />
         {problem !== null && (
           <span role="alert" className="text-xs text-bad-ink">
@@ -1684,6 +1621,7 @@ function TimelineEntry({
   ask,
   openChat,
   owner,
+  filesIn,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
@@ -1692,6 +1630,8 @@ function TimelineEntry({
   readonly openChat: ((target: ChatTarget) => void) | undefined;
   /** The chat the thread belongs to: its own entries say "This chat". */
   readonly owner: ThreadId | null;
+  /** The chat whose folder holds the files its messages name. */
+  readonly filesIn: ThreadId | null;
 }): ReactNode {
   const who = authorName(entry.by, owner);
   const event = eventText(entry, openChat);
@@ -1719,7 +1659,7 @@ function TimelineEntry({
         </time>
       </span>
       <div className={mine ? "rounded-lg bg-l1 px-2.5 py-1.5" : undefined}>
-        <EntryBody client={client} thread={thread} entry={entry} ask={ask} />
+        <EntryBody client={client} thread={thread} entry={entry} ask={ask} filesIn={filesIn} />
       </div>
     </li>
   );
@@ -1730,23 +1670,29 @@ function EntryBody({
   thread,
   entry,
   ask,
+  filesIn,
 }: {
   readonly client: AppClient;
   readonly thread: WorkThreadId;
   readonly entry: WorkThreadEntry;
   readonly ask: AskState | undefined;
+  readonly filesIn: ThreadId | null;
 }): ReactNode {
   switch (entry.type) {
     case "created":
-    case "message":
+    case "message": {
+      const { text, files } =
+        entry.by.kind === "person" ? splitAttached(entry.text) : { text: entry.text, files: [] };
       return (
         <div className="flex flex-col gap-1.5 text-sm break-words text-t1">
-          {entry.text !== "" && <Markdown text={entry.text} />}
+          {text !== "" && <Markdown text={text} />}
           {(entry.images?.length ?? 0) > 0 && (
             <EntryImages client={client} thread={thread} entry={entry} />
           )}
+          {files.length > 0 && <EntryFiles client={client} files={files} filesIn={filesIn} />}
         </div>
       );
+    }
     case "update":
       return (
         <div className="flex flex-col gap-0.5 text-sm break-words text-t1">
@@ -1763,6 +1709,41 @@ function EntryBody({
     default:
       return null;
   }
+}
+
+/** The files a message named, as a chat shows its own; a click saves one to this device. */
+function EntryFiles({
+  client,
+  files,
+  filesIn,
+}: {
+  readonly client: AppClient;
+  readonly files: readonly SentFile[];
+  readonly filesIn: ThreadId | null;
+}): ReactNode {
+  const [problem, setProblem] = useState<string | null>(null);
+  const folder = chatFolder(client, filesIn);
+  const download = async (from: () => Promise<FolderPath>, name: string): Promise<void> => {
+    setProblem(null);
+    try {
+      await downloads.start(client, await from(), WorkspaceRelativePath.parse(name));
+    } catch (failure) {
+      setProblem(`${name} did not download: ${failureText(failure)}`);
+    }
+  };
+  return (
+    <>
+      <AttachedFiles
+        files={files}
+        {...(folder === undefined ? {} : { download: (name) => void download(folder, name) })}
+      />
+      {problem !== null && (
+        <span role="alert" className="text-xs text-bad-ink">
+          {problem}
+        </span>
+      )}
+    </>
+  );
 }
 
 const NO_IMAGES: readonly WorkThreadImage[] = [];

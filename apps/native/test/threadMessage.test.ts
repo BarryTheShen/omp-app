@@ -13,11 +13,12 @@ import "./fakeReactNative";
 
 const { boxAttachments, attachedKey } = await import("../src/boxAttachments");
 const { attachFiles } = await import("../src/boxFiles");
-const { chatFolder, sentIn, threadChat, threadOpened, threadPictures } = await import(
-  "../src/threadMessage"
-);
+const { threadPictures } = await import("../src/threadMessage");
 const { keepDraftsIn } = await import("../../ui/src/chat/drafts");
 const { homeOf, renameKept } = await import("../../ui/src/panels/workbench/kept");
+const { chatFolder, sentIn, threadChat, threadOpened } = await import(
+  "../../ui/src/panels/workbench/messages"
+);
 
 const MB = 1024 * 1024;
 const picture = (bytes = 3, mimeType = "image/jpeg") => ({

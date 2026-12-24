@@ -489,7 +489,10 @@ export const WaitingQuestion = z.strictObject({
   ask: z.string().min(1).max(64),
   askedAt: z.number(),
   question: WorkThreadQuestion,
-  /** The start of what its chat wrote in the thread together with the question; absent: nothing. */
+  /**
+   * The start of what its chat wrote in the thread together with a question that has no `context` of its own; absent:
+   * nothing.
+   */
   words: z.string().max(WAITING_WORDS_MAX).optional(),
   /** The person put it away until then (`putAway`): before, it does not count as waiting. */
   until: z.number().optional(),

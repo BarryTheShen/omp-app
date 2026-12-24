@@ -1,6 +1,7 @@
 import { appendFile, mkdir, readdir, readFile, stat, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  attachedSummary,
   type OpenWorkThreadArgs,
   ThreadId,
   WORK_THREAD_IMAGE_BYTES_MAX,
@@ -135,7 +136,8 @@ function wordsOf(entry: WorkThreadEntry): string | null {
     case "created":
     case "message":
       return entry.text !== ""
-        ? entry.text
+        ? // Files sent with it by their names, not the paragraph that tells the chat where they are.
+          attachedSummary(entry.text)
         : (entry.images?.length ?? 0) > 0
           ? imagesWord(entry.images?.length ?? 0)
           : null;

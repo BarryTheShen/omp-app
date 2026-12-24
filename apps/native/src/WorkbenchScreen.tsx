@@ -29,6 +29,7 @@ import {
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
+import { chatFolder, threadOpened } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   emptyQuery,
@@ -73,7 +74,6 @@ import { SwipeRow } from "./SwipeRow";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
 import { DueText, KindMark, litTint, ProgressLine } from "./threadMarks";
-import { chatFolder, threadOpened } from "./threadMessage";
 import { TourTarget } from "./tours/targets";
 
 const WHEN = new Intl.DateTimeFormat("en", {

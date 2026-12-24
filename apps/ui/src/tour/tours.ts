@@ -3681,7 +3681,7 @@ const WORKBENCH_IMAGES_TOUR: Tour = {
     {
       target: SIDE_PANEL_RAIL,
       title: "Send images",
-      text: "<b>Workbench</b>'s message box and a thread's reply box take images: paste, drop or <b>Add images</b>. The thread shows them, and its chat gets them with your message.",
+      text: "<b>Workbench</b>'s message box and a thread's reply box take images: paste, drop or <b>Attach files</b>. The thread shows them, and its chat gets them with your message.",
       action: next,
     },
   ],
@@ -5171,7 +5171,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-30-workbench-images",
     when: "2026-11-30T23:13:00Z",
     summary:
-      "Workbench's message box and a thread's reply box take images (paste, drop or Add images): the thread shows them, and its chat gets them with the message, as from its own message box.",
+      "Workbench's message box and a thread's reply box take images (paste, drop or Attach files): the thread shows them, and its chat gets them with the message, as from its own message box.",
     tours: [WORKBENCH_IMAGES_TOUR],
   },
   {
