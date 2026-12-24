@@ -261,7 +261,7 @@ function ProviderAccountsRow({
   return (
     <li className="border-b border-l1 py-2.5" aria-label={provider.name}>
       <div className="flex items-center justify-between gap-4 text-sm">
-        <span className="min-w-0 truncate font-medium text-t1">{provider.name}</span>
+        <span className="min-w-0 font-medium text-pretty text-t1">{provider.name}</span>
         <Button
           size="sm"
           variant="ghost"

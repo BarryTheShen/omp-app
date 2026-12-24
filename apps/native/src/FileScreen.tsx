@@ -7,6 +7,7 @@
  * another app). An HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk shows at
  * once, or waits while you edit.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
@@ -19,7 +20,6 @@ import { useHeaderHeight } from "@react-navigation/elements";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   AppState,
@@ -38,6 +38,7 @@ import { isWhole, type OpenedFile, openedFiles } from "../../ui/src/panels/files
 import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/panels/files/viewer";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { showSheet } from "./actionSheet";
 import { sizeText } from "./attachments";
 import { CodeView } from "./CodeView";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
@@ -419,7 +420,7 @@ export function FileContent({
   /** The file changed since it was read: nothing is overwritten unless chosen. */
   function conflict(mine: string): void {
     const options = ["Compare", "Discard mine", "Save as copy", "Overwrite", "Cancel"];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "This file changed since you opened it",
         message: `${name} was changed on disk, by an agent or someone else. Nothing is overwritten unless you choose it.`,

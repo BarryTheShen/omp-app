@@ -1,0 +1,335 @@
+diff --git a/src/session/checkpoint-entries.ts b/src/session/checkpoint-entries.ts
+index 6e83356..5275f7a 100644
+--- a/src/session/checkpoint-entries.ts
++++ b/src/session/checkpoint-entries.ts
+@@ -3,6 +3,7 @@ import type { ImageContent, TextContent } from "@oh-my-pi/pi-ai";
+ import { stringProperty } from "@oh-my-pi/pi-utils";
+ import type { CompletedRewindState } from "../tools/checkpoint";
+ import { toolCommandDispatches } from "../tools/tool-commands";
++import { readColdTransiently } from "./cold-store";
+ import { REWIND_REPORT_MESSAGE_TYPE } from "./messages";
+ import type { SessionEntry } from "./session-entries";
+ 
+@@ -76,7 +77,10 @@ export function isSuccessfulCheckpointEntry(
+ 	entry: SessionEntry,
+ ): entry is SessionEntry & { type: "message"; message: Extract<AgentMessage, { role: "toolResult" }> } {
+ 	if (entry.type !== "message" || entry.message.role !== "toolResult") return false;
+-	return semanticToolResult(entry.message.toolName, entry.message)?.toolName === "checkpoint";
++	// Asked of every entry of a branch as a session opens: what it reads of a stowed one is not kept.
++	return (
++		readColdTransiently(() => semanticToolResult(entry.message.toolName, entry.message))?.toolName === "checkpoint"
++	);
+ }
+ 
+ /** Returns the checkpoint start timestamp represented by an entry. */
+diff --git a/src/session/cold-store.ts b/src/session/cold-store.ts
+index 44eff93..31f15cc 100644
+--- a/src/session/cold-store.ts
++++ b/src/session/cold-store.ts
+@@ -19,6 +19,7 @@ import * as fs from "node:fs";
+ import * as os from "node:os";
+ import * as path from "node:path";
+ import { logger } from "@oh-my-pi/pi-utils";
++import type { SessionEntry } from "./session-entries";
+ 
+ /** Fields shorter than this, as JSON, stay in memory: their accessor would cost about as much. */
+ const MIN_STOW_CHARS = 2048;
+@@ -202,6 +203,32 @@ export class ColdStore {
+ 	}
+ }
+ 
++/**
++ * What is bulky in an entry, by the role of its message. Nothing reads what a provider said of a call's request
++ * (`inputTransformations`, `requestControls`) once the call left the context, nor the file lists of a compaction before
++ * the last; a chat that compacted 244 times held 450 million characters of them.
++ */
++const BULKY = {
++	assistant: ["content", "providerPayload", "inputTransformations", "requestControls"],
++	toolResult: ["content", "details"],
++	/** Task results keep their details: the usage index reads them on every rebuild. */
++	taskResult: ["content"],
++	user: ["content"],
++	compaction: ["details"],
++} as const;
++
++/** Stow what is bulky in an entry the model's context does not hold; whether a field was moved. */
++export function stowEntry(store: ColdStore, entry: SessionEntry): boolean {
++	if (entry.type !== "message" && entry.type !== "compaction") return false;
++	const holder = entry.type === "message" ? entry.message : entry;
++	const kind = entry.type === "message" ? entry.message.role : "compaction";
++	const task = entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "task";
++	const keys: readonly string[] | undefined = BULKY[(task ? "taskResult" : kind) as keyof typeof BULKY];
++	let stowed = false;
++	for (const key of keys ?? []) stowed = store.stow(holder, key) || stowed;
++	return stowed;
++}
++
+ /** Turn a stowed field back into a plain data property holding `value`. */
+ function keep(holder: object, key: string, value: unknown): void {
+ 	Object.defineProperty(holder, key, { value, writable: true, enumerable: true, configurable: true });
+diff --git a/src/session/session-loader.ts b/src/session/session-loader.ts
+index 6e5ddc4..56fc731 100644
+--- a/src/session/session-loader.ts
++++ b/src/session/session-loader.ts
+@@ -25,6 +25,7 @@ import {
+ 	resolveImageDataUrl,
+ 	resolveImageDataUrlSync,
+ } from "./blob-store";
++import { ColdStore, stowEntry } from "./cold-store";
+ import { buildSessionContext } from "./session-context";
+ import type { FileEntry, SessionEntry, SessionHeader } from "./session-entries";
+ import { migrateToCurrentVersion } from "./session-migrations";
+@@ -52,6 +53,10 @@ const STREAM_YIELD_ENTRIES = 8_192;
+ const STREAM_FIRST_READ_BYTES = 64 * 1024;
+ const STREAM_READ_BYTES = 1 * 1024 * 1024;
+ const BLOB_READ_CONCURRENCY = 8;
++/** A file this long is read with only its newest stretch in memory ({@link SpillingRead}), when its reader asks for it. */
++const SPILL_LOAD_THRESHOLD_BYTES = 64 * 1024 * 1024;
++/** The stretch of the file before the place being read whose messages stay in memory: more than a model's context. */
++const SPILL_KEEP_BYTES = 32 * 1024 * 1024;
+ 
+ /**
+  * Complete optional accounting fields from persisted/imported assistant turns.
+@@ -133,6 +138,11 @@ export interface VisitEntriesFromFileStreamOptions {
+ export interface LoadSessionOptions {
+ 	/** Propagate ENOENT instead of treating the path as a new empty session. */
+ 	throwIfMissing?: boolean;
++	/**
++	 * Resolve the blobs of a long file's old messages from here as they are read, and spill what is bulky in them to disk
++	 * at once: read whole first and spilled after, a file of 2 GB took 5 GB of memory that nothing needed.
++	 */
++	spillBlobs?: BlobStore;
+ }
+ 
+ /** Parsed session entries plus corruption metadata needed by writable loaders. */
+@@ -144,6 +154,8 @@ export interface SessionLoadResult {
+ 	sourceSize?: number | null;
+ 	/** Whether non-empty session data was found without a valid leading session header. */
+ 	invalidHeader: boolean;
++	/** With `spillBlobs`: how many entries from the first are spilled, their blobs resolved, and the store that holds them. */
++	spilled?: { count: number; store: ColdStore };
+ }
+ 
+ function splitTitleSlot(content: string): { body: string; slot: SessionTitleUpdate | undefined } {
+@@ -440,18 +452,54 @@ export async function visitEntriesFromFileStream(
+ 
+ 	return titleSlot;
+ }
++/**
++ * Spills old messages while their file is read, so a long session opens in the memory of its newest stretch. Which of
++ * them the model's context holds is known only at the end: reading a spilled field loads it back.
++ */
++class SpillingRead {
++	/** Entries from the file's start that are spilled. */
++	count = 0;
++	readonly #kept: { entry: FileEntry; at: number }[] = [];
++	readonly #store: ColdStore;
++	readonly #blobs: BlobStore;
++
++	constructor(store: ColdStore, blobs: BlobStore) {
++		this.#store = store;
++		this.#blobs = blobs;
++	}
++
++	/** `entry` was read, `at` bytes into the file. */
++	read(entry: FileEntry, at: number): void {
++		this.#kept.push({ entry, at });
++		if (at - this.#kept[0].at <= SPILL_KEEP_BYTES * 2) return;
++		const stay = this.#kept.findIndex(kept => at - kept.at <= SPILL_KEEP_BYTES);
++		for (const { entry: old } of this.#kept.splice(0, stay)) {
++			resolveBlobRefsInEntriesSync([old], this.#blobs);
++			if (old.type !== "session") stowEntry(this.#store, old);
++			this.count++;
++		}
++	}
++
++	result(): Pick<SessionLoadResult, "spilled"> {
++		return { spilled: { count: this.count, store: this.#store } };
++	}
++}
++
+ /** Exported for testing — the ≥8MiB streaming path (works on any file size). */
+ export async function loadEntriesFromFileStream(
+ 	filePath: string,
+-	options?: Pick<VisitEntriesFromFileStreamOptions, "throwIfMissing">,
++	options?: Pick<VisitEntriesFromFileStreamOptions, "throwIfMissing"> & Pick<LoadSessionOptions, "spillBlobs">,
+ ): Promise<SessionLoadResult> {
+ 	const entries: FileEntry[] = [];
+ 	let malformedRecords = 0;
+ 	let bytesConsumed = 0;
++	const store = options?.spillBlobs && ColdStore.open(path.dirname(filePath));
++	const spilling = store && options?.spillBlobs && new SpillingRead(store, options.spillBlobs);
+ 	const titleSlot = await visitEntriesFromFileStream(
+ 		filePath,
+ 		entry => {
+ 			entries.push(entry);
++			spilling?.read(entry, bytesConsumed);
+ 		},
+ 		{
+ 			onMalformedRecord: () => {
+@@ -469,6 +517,7 @@ export async function loadEntriesFromFileStream(
+ 		malformedRecords,
+ 		sourceSize: bytesConsumed,
+ 		invalidHeader: entries.length > 0 ? !isValidSessionHeader(entries[0]) : malformedRecords > 0,
++		...spilling?.result(),
+ 	};
+ }
+ /** Exported for compaction.test.ts */
+@@ -483,11 +532,14 @@ async function loadWithKnownSize(
+ 	filePath: string,
+ 	storage: SessionStorage,
+ 	size: number,
+-	options?: { throwIfMissing?: boolean },
++	options?: LoadSessionOptions,
+ ): Promise<SessionLoadResult> {
+ 	let loaded: SessionLoadResult;
+ 	if (shouldStreamEntries(storage, size)) {
+-		loaded = await loadEntriesFromFileStream(filePath, { throwIfMissing: options?.throwIfMissing });
++		loaded = await loadEntriesFromFileStream(filePath, {
++			throwIfMissing: options?.throwIfMissing,
++			spillBlobs: size >= SPILL_LOAD_THRESHOLD_BYTES ? options?.spillBlobs : undefined,
++		});
+ 	} else {
+ 		const reader = sessionContentReader(await storage.readText(filePath));
+ 		loaded = reader.result(await parseJsonlLenientAsync<FileEntry>(reader.body, reader));
+diff --git a/src/session/session-manager.ts b/src/session/session-manager.ts
+index 53c42dd..11f6dd5 100644
+--- a/src/session/session-manager.ts
++++ b/src/session/session-manager.ts
+@@ -34,7 +34,7 @@ import {
+ } from "@oh-my-pi/pi-utils";
+ import { isTaskToolDetails } from "../task/task-details";
+ import { isUserRequestEntry } from "./transcript/transcript-entry";
+-import { sessionHeaderFromPrefix } from "./session-header-id";
++import { readSessionHeaderPrefix, sessionHeaderFromPrefix } from "./session-header-id";
+ import { type AiuCall, callAiu, sessionAiu } from "./aiu-billing";
+ import type { SessionTreePosition } from "../modes/view-model/status-line/host";
+ import * as snapcompact from "@oh-my-pi/snapcompact";
+@@ -46,7 +46,7 @@ import { type ProjectPathMove, remapMovePath } from "./move-control";
+ import { ProjectMoveWriter } from "./project-move-writer";
+ import { type BlobPutOptions, type BlobPutResult, BlobStore, lazyImageDataSync } from "./blob-store";
+ import { invalidateMessageCache } from "@oh-my-pi/pi-agent-core/compaction";
+-import { ColdStore, readColdTransiently } from "./cold-store";
++import { ColdStore, readColdTransiently, stowEntry } from "./cold-store";
+ import type { CompactionMethod } from "./compaction";
+ import {
+ 	type BashExecutionMessage,
+@@ -490,6 +490,16 @@ function entryUsage(entry: SessionEntry): Usage | undefined {
+ 	return undefined;
+ }
+ 
++/** The header of the session file at `filePath`, read alone; none for a file that is not there, unless that is a failure. */
++async function headerOnDisk(filePath: string, throwIfMissing: boolean): Promise<SessionHeader | undefined> {
++	try {
++		return (await readSessionHeaderPrefix(filePath))?.header;
++	} catch (error) {
++		if (throwIfMissing || !isEnoent(error)) throw error;
++		return undefined;
++	}
++}
++
+ /** Complete incomplete assistant usage in loaded history; returns how many messages were repaired. */
+ function normalizeLoadedUsage(entries: SessionEntry[]): number {
+ 	let repaired = 0;
+@@ -3239,7 +3249,8 @@ export class SessionManager {
+ 		this.#clearDiskError();
+ 		this.#draftOnlySessionCleanupArmed = false;
+ 		const resolvedSessionFile = path.resolve(sessionFile);
+-		const loaded = loadedSession ?? (await loadSessionFile(resolvedSessionFile, this.#storage));
++		const loaded =
++			loadedSession ?? (await loadSessionFile(resolvedSessionFile, this.#storage, { spillBlobs: this.#blobs }));
+ 		const sourceSize =
+ 			loaded.sourceSize !== undefined
+ 				? loaded.sourceSize
+@@ -3278,7 +3289,7 @@ export class SessionManager {
+ 		}
+ 
+ 		const migrated = migrateToCurrentVersion(fileEntries);
+-		await resolveBlobRefsInEntries(fileEntries, this.#blobs);
++		await resolveBlobRefsInEntries(fileEntries.slice(loaded.spilled?.count ?? 0), this.#blobs);
+ 		// loadEntriesFromFile guarantees entries[0] is a valid session header.
+ 		const header = fileEntries[0] as SessionHeader;
+ 
+@@ -3310,6 +3321,7 @@ export class SessionManager {
+ 		}
+ 
+ 		this.#applyEntries(header, fileEntries.slice(1) as SessionEntry[]);
++		this.#cold = loaded.spilled?.store;
+ 		this.#expectedDiskSize = sourceSize;
+ 		this.#additionalDirectories = header.additionalDirectories ?? [];
+ 		this.#titleUpdatedAt = titleSlot?.updatedAt ?? header.timestamp;
+@@ -4989,28 +5001,13 @@ export class SessionManager {
+ 		const context = new Set<string>();
+ 		for (let index = contextStart; index < branch.length; index++) context.add(branch[index].id);
+ 		for (const entry of this.#entries) {
+-			if (entry.type !== "message" || context.has(entry.id)) continue;
++			if ((entry.type !== "message" && entry.type !== "compaction") || context.has(entry.id)) continue;
+ 			this.#cold ??= ColdStore.open(path.dirname(sessionFile)) ?? null;
+ 			if (!this.#cold) return;
+-			const message = entry.message;
+-			let stowed = false;
+-			switch (message.role) {
+-				case "assistant":
+-					stowed = this.#cold.stow(message, "content");
+-					stowed = this.#cold.stow(message, "providerPayload") || stowed;
+-					break;
+-				case "toolResult":
+-					stowed = this.#cold.stow(message, "content");
+-					// Task results stay: the usage index reads their details on every rebuild.
+-					if (message.toolName !== "task") stowed = this.#cold.stow(message, "details") || stowed;
+-					break;
+-				case "user":
+-					stowed = this.#cold.stow(message, "content");
+-					break;
+-			}
++			const stowed = stowEntry(this.#cold, entry);
+ 			// The journal keeps the message alive as a cache key, and its cached model conversion still
+ 			// references the payload just moved to disk.
+-			if (stowed) invalidateMessageCache(message);
++			if (stowed && entry.type === "message") invalidateMessageCache(entry.message);
+ 		}
+ 	}
+ 
+@@ -5268,6 +5265,8 @@ export class SessionManager {
+ 		let changed = false;
+ 		for (const entry of this.#entries) {
+ 			if (entry.type !== "message" || entry.message.role !== "assistant") continue;
++			// The only provider it changes, asked first: the payload it looks at may be spilled.
++			if (entry.message.provider !== "github-copilot") continue;
+ 			const sanitized = sanitizeRehydratedOpenAIResponsesAssistantMessage(entry.message);
+ 			if (sanitized === entry.message) continue;
+ 
+@@ -5823,8 +5822,14 @@ export class SessionManager {
+ 			throwIfMissing?: boolean;
+ 		},
+ 	): Promise<SessionManager> {
+-		const probed = await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing });
+-		const header = probed.entries.find(entry => entry.type === "session") as SessionHeader | undefined;
++		// A file on disk is asked for its header alone: read whole here and again below, a long session took twice its memory.
++		const onDisk = storage instanceof FileSessionStorage;
++		const probed = onDisk
++			? undefined
++			: await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing });
++		const header = onDisk
++			? await headerOnDisk(filePath, options?.throwIfMissing === true)
++			: (probed?.entries.find(entry => entry.type === "session") as SessionHeader | undefined);
+ 		// Resume into the session's recorded cwd only when it is verifiably
+ 		// accessible. A deleted or permission-blocked (macOS TCC denial) project
+ 		// dir would make the constructor's #cwd — and the `setProjectDir` chdir
+@@ -5846,9 +5851,13 @@ export class SessionManager {
+ 		// transcript deleted, truncated, or replaced mid-probe then fails
+ 		// closed here (ENOENT / holds-no-entries, without minting) instead of
+ 		// reviving stale history. Other callers keep the single probe read.
+-		const loaded = options?.throwIfMissing
+-			? await loadSessionFile(filePath, storage, { throwIfMissing: true })
+-			: probed;
++		const loaded =
++			options?.throwIfMissing || probed === undefined
++				? await loadSessionFile(filePath, storage, {
++						throwIfMissing: options?.throwIfMissing,
++						spillBlobs: manager.#blobs,
++					})
++				: probed;
+ 		await manager.#setSessionFile(filePath, loaded, {
+ 			throwIfMissing: options?.throwIfMissing,
+ 			newSession: { parentSession: options?.parentSession, forkTrigger: options?.forkTrigger },

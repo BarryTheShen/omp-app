@@ -1,6 +1,6 @@
 /**
  * A notification as a push to a Bark server (https://github.com/Finb/Bark; its API: `docs/API_V2.md` of bark-server):
- * a form POST to `<server>/<device key>`. Its title, body, group and the link a tap opens (the omp RN iPhone app at
+ * a form POST to `<server>/<device key>`. Its title, body, group and the link a tap opens (the omp iPhone app at
  * the chat: `ompapp-native://chat/<id>`) go as Bark's fields, or with an encryption key as one AES-CBC `ciphertext` of
  * them with a fresh 16-character `iv` (Bark's encrypted push, decrypted on the phone with the key set in the Bark
  * app), so neither the Bark server nor Apple reads them. `id` (the notification's tag) makes a newer push replace
@@ -18,7 +18,7 @@ export interface BarkConfig {
 export interface BarkPush {
   readonly title: string;
   readonly body: string;
-  /** Opens this chat in the omp RN app. */
+  /** Opens this chat in the omp iPhone app. */
   readonly chat?: string;
   /** A newer push with the same tag replaces this one on the phone. */
   readonly tag?: string;
@@ -30,7 +30,7 @@ export interface BarkRequest {
   readonly body: string;
 }
 
-/** The link a tap opens: the chat in the omp RN iPhone app. */
+/** The link a tap opens: the chat in the omp iPhone app. */
 export const barkChatLink = (chat: string): string =>
   `ompapp-native://chat/${encodeURIComponent(chat)}`;
 

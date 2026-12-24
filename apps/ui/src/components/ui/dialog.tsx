@@ -72,7 +72,8 @@ function DialogContent({
               render={
                 <Button
                   variant="ghost"
-                  className="absolute top-2 right-2 tablet:size-11"
+                  // On a touch screen it is 44 px: moved into the corner, or its foot covers what is under the title.
+                  className="absolute top-2 right-2 max-sm:top-1 max-sm:right-1 tablet:top-1 tablet:right-1 tablet:size-11"
                   size="icon-sm"
                 />
               }

@@ -7,19 +7,12 @@
  */
 import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
-import { type Ref, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  type TextInputInstance,
-  View,
-} from "react-native";
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { appSectionsMatching } from "../../ui/src/settings/appSections";
 import { changedHere, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
+import { SearchField } from "./SearchField";
 import { SECTIONS } from "./settings/phoneSections";
 import { SettingRow } from "./settings/SettingRow";
 import { type Settings, setThisFolder, useSettings } from "./settings/useSettings";
@@ -48,7 +41,7 @@ export function SettingsScreen({
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <SearchField onQuery={setQuery} />
+      <SearchField words="Search the settings" style={styles.search} onQuery={setQuery} />
       <ScopeSwitch settings={settings} folder={folder} />
       <Problems settings={settings} />
       {searched !== "" ? (
@@ -57,32 +50,6 @@ export function SettingsScreen({
         <Sections settings={settings} onApp={() => onApp()} onTab={onTab} />
       )}
     </ScrollView>
-  );
-}
-
-export function SearchField({
-  field,
-  onQuery,
-}: {
-  field?: Ref<TextInputInstance>;
-  onQuery: (query: string) => void;
-}) {
-  return (
-    <View style={styles.search}>
-      <Icon name="magnifyingglass" size={14} color={colors.muted} />
-      <TextInput
-        ref={field}
-        style={styles.searchInput}
-        // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
-        onChangeText={onQuery}
-        placeholder="Search the settings"
-        accessibilityLabel="Search the settings"
-        placeholderTextColor={colors.muted}
-        clearButtonMode="while-editing"
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-    </View>
   );
 }
 
@@ -239,7 +206,7 @@ export function SearchResults({
           <View key={tab.id}>
             <Text style={styles.heading}>{tab.label}</Text>
             {inTab.map((def) => (
-              <SettingRow key={def.key} def={def} settings={settings} />
+              <SettingRow key={def.key} def={def} settings={settings} searched />
             ))}
           </View>
         );
@@ -250,20 +217,11 @@ export function SearchResults({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  search: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    margin: 12,
-    paddingHorizontal: 10,
-    borderRadius: 10,
-    backgroundColor: colors.surface,
-  },
-  searchInput: { flex: 1, color: colors.text, fontSize: 16, paddingVertical: 9 },
+  search: { marginHorizontal: 16, marginVertical: 12 },
   list: { paddingBottom: 32 },
   heading: {
-    color: colors.muted,
-    fontSize: 13,
+    color: colors.text,
+    fontSize: 15,
     fontWeight: "600",
     paddingHorizontal: 16,
     paddingTop: 18,
@@ -288,7 +246,7 @@ const styles = StyleSheet.create({
   scope: { gap: 2 },
   toggle: {
     flexDirection: "row",
-    marginHorizontal: 12,
+    marginHorizontal: 16,
     padding: 2,
     borderRadius: 10,
     backgroundColor: colors.surface,

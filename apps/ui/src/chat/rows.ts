@@ -1,4 +1,5 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
+import { signedOutOf } from "@omp-app/contracts/chat-host";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
 import { thinkingKey } from "../vendor/collab-web/lib/fold";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
@@ -442,16 +443,30 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
 export const latestFailure = (source: RowSource, saved: EntryRows): FailureRow | null =>
   source.working || source.stream !== null ? null : saved.lastFailure;
 
+/**
+ * The rows without the notices after the chat's last failure, at `at`, that say again which provider is signed out: a
+ * chat that stopped for it is told the same as it opens.
+ */
+export function saidOnce(rows: TranscriptRow[], at: number, failure: FailureRow): TranscriptRow[] {
+  const missing = signedOutOf(failure.error)?.name;
+  if (missing === undefined) return rows;
+  return rows.filter(
+    (row, index) =>
+      index < at || row.kind !== "notice" || signedOutOf(row.notice.text)?.name !== missing,
+  );
+}
+
 /** A transcript's rows, each reply whole, worked out from scratch (`TranscriptRows` works out what is new only). */
 export function buildRows(source: RowSource): readonly TranscriptRow[] {
   const saved = new EntryRows(source.hasOlder);
   const notices = noticePlaces(source.notices);
   for (const entry of source.entries) saved.add(entry, notices);
   const latest = latestFailure(source, saved);
-  return [
+  const rows: TranscriptRow[] = [
     ...saved.rows.map((row) => (row === latest ? { ...latest, latest: true } : row)),
     ...liveRows(source, saved),
   ];
+  return latest === null ? rows : saidOnce(rows, saved.rows.indexOf(latest), latest);
 }
 
 type ReplyBlock = AssistantMessage["content"][number];

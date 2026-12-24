@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { mkdir } from "node:fs/promises";
+import { basename, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
@@ -68,6 +69,47 @@ realTest.describe("new UI folder switch", () => {
           .getByRole("button", { name: /^in the other folder/ }),
       ).toHaveCount(0);
 
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "Open a folder walks to it from the one shown, by clicks and by what is typed",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      const other = basename(realApp.otherFolder);
+      await mkdir(join(realApp.otherFolder, "deep", "deeper"), { recursive: true });
+      await mkdir(join(realApp.otherFolder, "docs"));
+      const dialog = page.getByRole("dialog", { name: "Open a folder" });
+      const field = dialog.getByRole("textbox", { name: "Folder path" });
+      const rows = dialog.getByRole("list", { name: "Folders in it" }).getByRole("button");
+      await folderButton(page).click();
+      await page.getByRole("menuitem", { name: "Open a folder…" }).click();
+
+      // By clicks: up from the folder shown, and into the one beside it.
+      await dialog.getByRole("button", { name: "The folder above" }).click();
+      await dialog.getByRole("button", { name: other, exact: true }).click();
+      await expect(rows).toHaveText(["The folder above", "deep", "docs"]);
+      await expect(dialog.getByRole("button", { name: `Open ${other}` })).toBeVisible();
+
+      // By keys: part of a name fits one folder, and Enter opens it.
+      await expect(field).toBeFocused();
+      await field.pressSequentially("OC");
+      await expect(rows).toHaveText(["The folder above", "docs"]);
+      await field.press("Enter");
+      await expect(dialog).toBeHidden();
+      await expect(folderButton(page)).toHaveAccessibleName(`Folder: ${realApp.otherFolder}/docs`);
+
+      // A path that is typed: the list follows it.
+      await folderButton(page).click();
+      await page.getByRole("menuitem", { name: "Open a folder…" }).click();
+      await field.fill(`${realApp.otherFolder}/deep/de`);
+      await expect(rows).toHaveText(["The folder above", "deeper"]);
+      await rows.last().click();
+      await dialog.getByRole("button", { name: "Open deeper" }).click();
+      await expect(folderButton(page)).toHaveAccessibleName(
+        `Folder: ${realApp.otherFolder}/deep/deeper`,
+      );
       expect(realApp.problems).toEqual([]);
     },
   );

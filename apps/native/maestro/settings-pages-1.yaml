@@ -1,0 +1,38 @@
+# The first five of omp's pages in Settings, each from its top to its end, and what only omp's terminal reads behind its
+# fold (screenshots look-*).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Appearance", SAYS: "Agent Reactions", TIMES: "2" }
+- tapOn: "Appearance.*"
+- scrollUntilVisible:
+    element: "Only in omp's terminal.*"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Only in omp's terminal.*"
+- scrollUntilVisible:
+    element: "Color-Blind Mode"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: look-terminal
+- tapOn: "Settings"
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Model", SAYS: "Roles and models", TIMES: "5" }
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Interaction", SAYS: "Steering Mode", TIMES: "5" }
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Context", SAYS: "Additional Workspace Dirs", TIMES: "4" }
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Memory", SAYS: "Memory Backend", TIMES: "1" }

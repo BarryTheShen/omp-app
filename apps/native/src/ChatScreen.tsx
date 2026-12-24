@@ -117,6 +117,7 @@ import {
 import { useScrollFrames } from "./scrollFrames";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
+import { useSwingWatch } from "./swing";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
@@ -393,6 +394,8 @@ export const ChatScreen = memo(function ChatScreen({
       retry: () => chat.retry(),
       dontContinue: () => chat.cancelContinue(),
       switchModel: () => setSheetAsked((asked) => asked + 1),
+      signIn: (name) => chat.signBackIn(name),
+      isSignInMissing: (what) => chat.isSignInMissing(what),
     }),
     [chat, continuesAt],
   );
@@ -1033,7 +1036,7 @@ export const ChatScreen = memo(function ChatScreen({
   );
   const noticeActions = useMemo(
     () => ({
-      dismiss: (id: number) => chat.store.dismissNotice(id),
+      dismiss: (id: number) => chat.closeNotice(id),
       shareUsed: (shareId: string) => chat.shareLinkUsed(shareId),
     }),
     [chat],
@@ -1107,9 +1110,11 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd();
     fillList();
   });
+  const watchSwing = useSwingWatch(client, "chat");
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     placeThumb(nativeEvent);
+    watchSwing(contentOffset.y);
     metrics.current = {
       offset: contentOffset.y,
       content: contentSize.height,
@@ -1373,6 +1378,7 @@ export const ChatScreen = memo(function ChatScreen({
                                       />
                                     ) : snapshot.requests[0] === undefined ? null : (
                                       <QuestionCard
+                                        client={client}
                                         chat={chat.threadId ?? ""}
                                         onAnswer={(id, answer) => chat.answer(id, answer)}
                                         request={snapshot.requests[0]}

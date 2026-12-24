@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -27,6 +27,14 @@ realTest.describe("themes", () => {
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       const dark = app(page).getByRole("region", { name: "Dark themes" });
       const light = app(page).getByRole("region", { name: "Light themes" });
+      // Each behind its title, which says the one in use.
+      const open = async (themes: Locator, title: string, inUse: string) => {
+        const head = themes.getByRole("button", { name: title, exact: true });
+        await expect(head).toContainText(inUse);
+        await head.click();
+      };
+      await expect(dark.getByRole("button", { name: "Tern Dark" })).toHaveCount(0);
+      await open(dark, "Dark themes", "Tern Dark");
       await expect(dark.getByRole("button", { name: "Tern Dark" })).toHaveAttribute(
         "aria-pressed",
         "true",
@@ -48,6 +56,7 @@ realTest.describe("themes", () => {
       const theme = app(page).getByRole("group", { name: "Theme" });
       await theme.getByRole("button", { name: "Light" }).click();
       await expect.poll(() => shown(page)).toEqual({ theme: "tern-light", dark: false });
+      await open(light, "Light themes", "Tern Light");
       await light.getByRole("button", { name: "Catppuccin Latte" }).click();
       await expect.poll(() => shown(page)).toEqual({ theme: "catppuccin-latte", dark: false });
       await theme.getByRole("button", { name: "Dark" }).click();
@@ -83,6 +92,7 @@ realTest.describe("themes", () => {
       const page = await realApp.open({ path: "/" });
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       const dark = app(page).getByRole("region", { name: "Dark themes" });
+      await dark.getByRole("button", { name: "Dark themes", exact: true }).click();
       await expect.poll(() => shown(page)).toEqual({ theme: "tern-dark", dark: true });
       // The picture's send button, in the theme's accent fill (themes.css), not the chosen theme's.
       const fill = (name: string) =>

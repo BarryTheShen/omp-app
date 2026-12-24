@@ -127,8 +127,9 @@ export function AppScreen({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { gap: 6, padding: 16, paddingBottom: 48 },
-  intro: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+  // The sections have the page's margin of their own: a second one here set them off from every other page's.
+  content: { gap: 6, paddingTop: 16, paddingBottom: 48 },
+  intro: { color: colors.muted, fontSize: 14, lineHeight: 20, paddingHorizontal: 16 },
   whatsNew: {
     flexDirection: "row",
     alignItems: "center",
@@ -136,6 +137,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 12,
     marginTop: 8,
+    marginHorizontal: 16,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,

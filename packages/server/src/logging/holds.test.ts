@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { heldIn } from "./holds";
 
 const trace = (...names: string[]) => ({
@@ -27,7 +28,7 @@ test("a hold is told by the functions it was in, the longest first, and by what 
 // In a process of its own: the sampler is one for the whole process.
 test("a server that is held writes what held it, until the watch is off", async () => {
   const script = `
-    import { createHoldWatch } from "${import.meta.dir}/holds";
+    import { createHoldWatch } from ${JSON.stringify(join(import.meta.dir, "holds"))};
     const watch = createHoldWatch({ info: (event, fields) => console.log(event, JSON.stringify(fields ?? {})) });
     function sortsForLong(ms) { const until = performance.now() + ms; while (performance.now() < until) [3, 1, 2].sort(); }
     watch.toggle();

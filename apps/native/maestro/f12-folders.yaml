@@ -17,11 +17,25 @@ appId: app.ompapp.native
     timeout: 10000
 - takeScreenshot: f12-sheet
 - tapOn: "Open a folder…"
+# Walked to: into a folder of the one shown, and up again.
 - extendedWaitUntil:
-    visible: "Open a folder"
+    visible: "second"
     timeout: 10000
+- takeScreenshot: f12-open
+- tapOn: "second"
+- extendedWaitUntil:
+    visible: "Open second"
+    timeout: 10000
+- tapOn: "The folder above"
+# And typed: its list follows the path, and the first row opens it.
+- tapOn:
+    id: "folder-field"
 - inputText: ${FOLDER}
-- tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Open second"
+    timeout: 10000
+- takeScreenshot: f12-typed
+- tapOn: "Open second"
 - extendedWaitUntil:
     visible: "Folder: .*second"
     timeout: 20000

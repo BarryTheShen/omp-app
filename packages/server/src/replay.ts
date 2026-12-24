@@ -26,12 +26,15 @@ export type StreamActivityListener = (stream: StreamKey, active: boolean) => voi
  * - `turn`: it belongs to a turn of the chat. `filed`, the end of one of omp's messages: the file holds it and all of the
  *   turn before it but the `start`; `end`: the turn is over, and the file holds all of it.
  * - `asked`: a state a page asks for when it needs it. No replay from the start brings it.
+ * - `passing`: words of their moment (what a command printed), in no file: once a reply after them is in the file, no
+ *   replay from the start brings them. They stood under the newest message of a chat at every opening, hours later.
  */
 export interface ReplayPart {
   readonly key?: string;
   readonly whole?: true;
   readonly latest?: true;
   readonly asked?: true;
+  readonly passing?: true;
   readonly turn?: "start" | "in" | "filed" | "end";
 }
 
@@ -154,6 +157,7 @@ export class EventReplayHub {
       state.frames.findLast((kept) => kept.part?.turn === "end" && isFiled(kept))?.frame.seq ?? 0;
     const lacking = condensed(state.frames).filter(({ frame, part }) => {
       if (part?.asked === true) return false;
+      if (part?.passing === true) return frame.seq > filedTo;
       if (part?.turn === undefined) return true;
       return frame.seq > (part.turn === "start" ? endedTo : filedTo);
     });
@@ -175,6 +179,12 @@ export class EventReplayHub {
       state.neededTo = Math.max(state.neededTo, frame.seq);
       if (part.turn !== "in") state.filed = { seq: frame.seq, at };
     }
+  }
+
+  /** Takes out of what a stream keeps the frames that are not to be brought again. */
+  forget(stream: StreamKey, isGone: (frame: ReplayEventFrame) => boolean): void {
+    const state = this.#streams.get(StreamKeySchema.parse(stream));
+    if (state !== undefined) state.frames = state.frames.filter(({ frame }) => !isGone(frame));
   }
 
   #streamOf(stream: StreamKey): StreamState {

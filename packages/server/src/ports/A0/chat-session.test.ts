@@ -2232,6 +2232,26 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     expect(JSON.stringify(heard)).toContain("typed");
   });
 
+  test("a closed notice is brought to no page that opens the chat, and nothing but a notice can be closed", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const { handlers, process } = await openedRuntime(created, runtimeContext);
+    const brought = () => {
+      const opened = runtimeContext.replay.replay(chatSessionEventStream(authorityThread), 0);
+      if ("error" in opened) throw new Error(opened.error.message);
+      return opened.frames;
+    };
+    process.emitEvent({ type: "command_output", text: "Retrying the last failed turn." });
+    process.emitEvent({ type: "agent_start" });
+    await until(() => JSON.stringify(brought()).includes("agent_start"));
+    expect(JSON.stringify(brought())).toContain("Retrying");
+
+    const seqs = brought().map(({ seq }) => seq);
+    await getHandler(handlers, "closeNotice")({ threadId: authorityThread, seqs }, call("one"));
+    expect(JSON.stringify(brought())).not.toContain("Retrying");
+    expect(JSON.stringify(brought())).toContain("agent_start");
+  });
+
   test("a chat whose host is stopping has no session for the command path, and a rename waits for the host to exit", async () => {
     const created: FakeChatHost[] = [];
     const runtimeContext = context(created);

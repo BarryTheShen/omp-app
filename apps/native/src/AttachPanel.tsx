@@ -333,7 +333,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 12,
   },
-  strip: { flexGrow: 0 },
+  strip: { flexGrow: 0, flexShrink: 0 },
   stripInner: { gap: 8, paddingHorizontal: 16 },
   tile: {
     width: TILE,

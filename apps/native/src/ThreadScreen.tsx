@@ -60,6 +60,7 @@ import { LinkPlace, ThreadLinks } from "./links";
 import { Choice } from "./Questions";
 import { Md } from "./Rows";
 import { SentFiles } from "./SentFiles";
+import { useSwingWatch } from "./swing";
 import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { useSharedWith } from "./ThreadChats";
@@ -183,8 +184,7 @@ export function ThreadScreen({
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
     // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
-    stays.current = true;
-    standsOn.current = "end";
+    goTo("end");
     await outboxOf(client).send({ kind: "message", thread: id, text, images, box: replyBox });
     return undefined;
   };
@@ -204,12 +204,12 @@ export function ThreadScreen({
   }
   /** That entry's place in the list; -1: the end. */
   const standingAt = (): number => shown.findIndex((entry) => entry.id === standsOn.current);
-  /** From the reader's finger down until their scroll comes to rest. */
+  /** From the reader's finger down until their scroll comes to rest: nothing else moves the list then. */
   const dragged = useRef(false);
   const stand = () => {
     const list = listRef.current;
-    if (!stays.current || standsOn.current === "here" || list === null || shown.length === 0)
-      return;
+    if (dragged.current || !stays.current || standsOn.current === "here") return;
+    if (list === null || shown.length === 0) return;
     const at = standingAt();
     const place = at === -1 ? undefined : list.getLayout(at);
     if (place === undefined) {
@@ -223,6 +223,12 @@ export function ThreadScreen({
       animated: false,
     });
   };
+  const goTo = (place: WorkThreadEntry["id"] | "end") => {
+    dragged.current = false;
+    stays.current = true;
+    standsOn.current = place;
+    stand();
+  };
   /**
    * The keyboard (or the box's panel in its place) makes the list shorter, and iOS leaves its place: what stood right
    * above the box went under. At its end the list stays there; standing on an entry it moves up as the keyboard does,
@@ -232,7 +238,7 @@ export function ThreadScreen({
   const resized = (now: number) => {
     const shorter = height.current - now;
     height.current = now;
-    if (!stays.current) return;
+    if (dragged.current || !stays.current) return;
     if (shorter > 0 && standingAt() !== -1) standsOn.current = "here";
     if (standsOn.current !== "here") stand();
     else if (listRef.current !== null)
@@ -241,6 +247,7 @@ export function ThreadScreen({
         animated: false,
       });
   };
+  const watchSwing = useSwingWatch(client, "thread");
   // While none of the questions that wait is in view, a line over the box says so and leads to the nearest.
   const waiting = waitingIn(shown, asks);
   const [away, setAway] = useState<{ entry: WorkThreadEntry["id"]; above: boolean } | null>(null);
@@ -288,6 +295,7 @@ export function ThreadScreen({
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
+                watchSwing(nativeEvent.contentOffset.y);
                 lookForWaiting();
                 if (!dragged.current) return;
                 const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -321,10 +329,6 @@ export function ThreadScreen({
                     ? shown.length - 1
                     : standingAt()
               }
-              maintainVisibleContentPosition={{
-                autoscrollToBottomThreshold: 0.1,
-                animateAutoScrollToBottom: false,
-              }}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
               ListHeaderComponent={
@@ -356,11 +360,7 @@ export function ThreadScreen({
               {!awayShown ? null : (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => {
-                    stays.current = true;
-                    standsOn.current = away.entry;
-                    stand();
-                  }}
+                  onPress={() => goTo(away.entry)}
                   style={styles.away}
                 >
                   <Icon

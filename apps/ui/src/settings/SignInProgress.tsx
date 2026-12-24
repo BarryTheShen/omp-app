@@ -1,4 +1,4 @@
-import type { HostDialogRequest, InputDialog } from "@omp-app/contracts/chat-host";
+import { type HostDialogRequest, type InputDialog, signInWord } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,10 +43,19 @@ export function SignInProgress({
           Starting the sign-in to {name}…
         </p>
       ) : (
-        <SignInPage link={{ url: signIn.url, name }} instructions={signIn.instructions} />
-      )}
-      {question !== undefined && (
-        <SignInAnswer key={question.id} controller={controller} question={question} />
+        <>
+          <p className="text-sm font-medium text-t1">Sign in to {signInWord(name)}</p>
+          <SignInPage
+            key={signIn.url}
+            link={{ url: signIn.url, name }}
+            instructions={signIn.instructions}
+            client={controller.client}
+          >
+            {question !== undefined && (
+              <SignInAnswer key={question.id} controller={controller} question={question} />
+            )}
+          </SignInPage>
+        </>
       )}
       <div>
         <Button

@@ -38,9 +38,9 @@ export type PushDevices = z.infer<typeof PushDevices>;
 
 /**
  * Bark (an iPhone app that takes pushes from a server: https://github.com/Finb/Bark), for an app that cannot get pushes
- * of its own (one signed with a free Apple ID, as the omp RN iPhone app): every notification the app sends also goes
+ * of its own (one signed with a free Apple ID, as the omp iPhone app can be): every notification the app sends also goes
  * to this Bark server for this device key. With an encryption key (Bark's AES-CBC, 16, 24 or 32 characters, as set in
- * the Bark app) its words travel encrypted end to end. Tapping it opens the chat in the omp RN app.
+ * the Bark app) its words travel encrypted end to end. Tapping it opens the chat in the omp iPhone app.
  */
 export const BarkSetArgs = z.strictObject({
   server: z

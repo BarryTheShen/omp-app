@@ -1,6 +1,6 @@
 import type { ConfigEntry, ConfigWriteValue, JsonValue } from "@omp-app/contracts";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isImeEnter } from "../keys/ime";
 import type { SettingDef } from "./data";
-import { type Choice, choicesOf, segmented } from "./model";
+import { allText, type Choice, choiceNow, choicesOf, choiceValue, onOff, segmented } from "./model";
+import { revertOnEscape } from "./revertOnEscape";
+import { TableControl } from "./TableControl";
+import { rowsOf, tableOf } from "./tables";
 
 /**
  * Saves a value, or `"unset"` takes the setting out of the file (omp's default again). Answers whether it is saved; the
@@ -40,14 +43,6 @@ function useDraft(inForce: string, write: Write) {
         if (saved) setTyped((now) => (now === text ? null : now));
       }),
   };
-}
-
-/** Esc in a field puts back the value in force, and keeps the settings open while it does. */
-function revertOnEscape(event: KeyboardEvent, changed: boolean, revert: () => void): void {
-  if (event.key !== "Escape" || !changed) return;
-  event.preventDefault();
-  event.stopPropagation();
-  revert();
 }
 
 /** The control for one setting, by omp's type for it. `value` is the value in force. */
@@ -75,6 +70,17 @@ export function SettingControl({
     );
   }
   const props = { def, value, disabled, write };
+  const table = tableOf(def.key);
+  if (table !== undefined && rowsOf(table, value) !== null)
+    return (
+      <TableControl
+        label={def.label}
+        table={table}
+        value={value}
+        disabled={disabled}
+        write={write}
+      />
+    );
   switch (def.type) {
     case "boolean":
       return (
@@ -86,7 +92,16 @@ export function SettingControl({
         />
       );
     case "enum":
-      return <ChoiceControl {...props} />;
+      return onOff(def) ? (
+        <Switch
+          aria-label={def.label}
+          checked={value === "on"}
+          disabled={disabled}
+          onCheckedChange={(on) => void write({ secret: false, value: on ? "on" : "off" })}
+        />
+      ) : (
+        <ChoiceControl {...props} />
+      );
     case "number":
     case "string":
       return choicesOf(def).length > 0 ? (
@@ -95,8 +110,8 @@ export function SettingControl({
         <TextControl {...props} numeric={def.type === "number"} />
       );
     case "array":
-      if (def.json === true) return <JsonControl {...props} />;
-      return choicesOf(def).length > 0 ? <MemberControl {...props} /> : <LinesControl {...props} />;
+      if (choicesOf(def).length > 0) return <MemberControl {...props} />;
+      return allText(value) ? <LinesControl {...props} /> : <JsonControl {...props} />;
     default:
       return <JsonControl {...props} />;
   }
@@ -112,11 +127,9 @@ interface ControlProps {
 /** One of a few short choices as a segmented switch, more of them in a menu. */
 function ChoiceControl({ def, value, disabled, write }: ControlProps): ReactNode {
   const choices = choicesOf(def);
-  const current = value === undefined || value === null ? "" : String(value);
-  // A number's choices carry the number as text.
+  const current = choiceNow(def, value);
   const pick = (next: string): void => {
-    if (next !== current)
-      void write({ secret: false, value: def.type === "number" ? Number(next) : next });
+    if (next !== current) void write({ secret: false, value: choiceValue(def, next) });
   };
   if (segmented(choices)) {
     return (
@@ -146,7 +159,7 @@ function ChoiceControl({ def, value, disabled, write }: ControlProps): ReactNode
   return (
     <Select
       items={choices}
-      value={current}
+      value={current === "" ? null : current}
       disabled={disabled}
       onValueChange={(next) => {
         if (typeof next === "string") pick(next);
@@ -157,7 +170,7 @@ function ChoiceControl({ def, value, disabled, write }: ControlProps): ReactNode
         size="sm"
         className="min-w-36 justify-between dark:bg-transparent"
       >
-        <SelectValue />
+        <SelectValue placeholder="Not set" />
       </SelectTrigger>
       <SelectContent>
         {choices.map((choice) => (
@@ -199,16 +212,16 @@ function TextControl({
     save(draft, { secret: false, value: number });
   };
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className={`flex flex-col gap-1 ${numeric ? "items-end" : "w-full @lg:w-64"}`}>
       <Input
         aria-label={def.label}
         value={draft}
         disabled={disabled}
         inputMode={numeric ? "decimal" : undefined}
         aria-invalid={wrong !== null}
-        placeholder={def.default === undefined ? "not set" : String(def.default)}
+        placeholder={def.default === undefined ? "Not set" : String(def.default)}
         // Over the sheet's own background: the input's tint left dark mode's placeholder too faint.
-        className={`dark:bg-transparent ${numeric ? "h-8 w-28 text-right" : "h-8 w-64"}`}
+        className={`h-8 dark:bg-transparent ${numeric ? "w-28 text-right" : "w-full"}`}
         onChange={(event) => {
           type(event.target.value);
           setWrong(null);
@@ -258,7 +271,7 @@ function SecretControl({
   if (editing) {
     return (
       <form
-        className="flex items-center gap-1.5"
+        className="flex w-full items-center gap-1.5"
         onSubmit={(event) => {
           event.preventDefault();
           if (draft === "" || saving) return;
@@ -276,7 +289,7 @@ function SecretControl({
           autoFocus
           value={draft}
           readOnly={saving}
-          className="h-8 w-56 dark:bg-transparent"
+          className="h-8 min-w-0 flex-1 dark:bg-transparent @lg:w-56 @lg:flex-none"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => revertOnEscape(event, true, stop)}
         />

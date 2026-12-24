@@ -44,7 +44,11 @@ export function PaneHead({
         onPress={onName}
         style={({ pressed }) => [styles.name, pressed && styles.pressed]}
       >
-        <Text style={[styles.words, front && styles.wordsFront]} numberOfLines={1}>
+        <Text
+          style={[styles.words, front && styles.wordsFront]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
+        >
           {words}
         </Text>
         <Icon name="chevron.down" size={9} color={colors.muted} />

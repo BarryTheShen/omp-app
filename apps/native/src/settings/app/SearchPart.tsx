@@ -2,6 +2,7 @@
  * App → Search by meaning, as the web app's (`apps/ui/src/settings/SearchSection.tsx`): on or off; the embedding
  * service's address, model and key (kept on the server, never shown again); Test; how far the index of every chat is.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   ChatSearchPort,
@@ -10,10 +11,10 @@ import {
   type SetChatSearchSettingsArgs,
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { Switch, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { indexWords, testWords } from "../../../../ui/src/settings/searchWords";
+import { AppSwitch } from "../../AppSwitch";
 import { Button, kit } from "../../dashboard/kit";
-import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { Field, failureWords, Line } from "./kit";
 
@@ -105,10 +106,9 @@ export function SearchPart({ client }: { client: AppClient }) {
             title="Search chats by meaning"
             detail="Search also finds the chats whose talk is closest to your words, not only their titles. What you and omp wrote in each chat is sent to the embedding service below; tool output is not."
           >
-            <Switch
+            <AppSwitch
               accessibilityLabel="Search chats by meaning"
               value={settings.enabled}
-              trackColor={{ true: colors.accent }}
               disabled={
                 saving || (!settings.enabled && (settings.address === "" || settings.model === ""))
               }

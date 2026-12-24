@@ -24,7 +24,6 @@ import {
   useState,
 } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Pressable,
   RefreshControl,
@@ -40,6 +39,7 @@ import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
+import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
@@ -213,7 +213,7 @@ export const ChatDrawer = memo(function ChatDrawer({
     ];
     const labels = [...options.map((option) => option.label), "Cancel"];
     const destructive = options.findIndex((option) => option.destructive === true);
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: row.title,
         options: labels,
@@ -229,11 +229,11 @@ export const ChatDrawer = memo(function ChatDrawer({
     <View style={[styles.drawer, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 4 }]}>
       <ListWait client={client} reading={!list.loaded && list.problem === null} />
       {column === null ? (
-        <FolderPicker list={list} />
+        <FolderPicker client={client} list={list} />
       ) : (
         <View style={styles.head}>
           <View style={styles.grow}>
-            <FolderPicker list={list} />
+            <FolderPicker client={client} list={list} />
           </View>
           <Pressable
             accessibilityRole="button"

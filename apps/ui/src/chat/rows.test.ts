@@ -1,4 +1,5 @@
 import type { SessionEntry } from "@oh-my-pi/pi-wire";
+import { signedOutWords } from "@omp-app/contracts/chat-host";
 import { describe, expect, test } from "vitest";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import { buildRows, groupToolRuns, leadTitle, type TranscriptRow, workingInGroup } from "./rows";
@@ -197,6 +198,27 @@ describe("buildRows", () => {
       ],
     });
     expect(rows.map((row) => (row.kind === "entry" ? row.entry.id : row.kind))).toEqual(["stop"]);
+  });
+
+  test("a chat that stopped as its provider was signed out says so once, however often it is told", () => {
+    const entries = [
+      message("a1", {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage: "No API key for provider: anthropic",
+        timestamp: T,
+      }),
+    ];
+    const said = (text: string) => [{ id: 1, text, after: null, level: "warning" as const }];
+    const kinds = (text: string) =>
+      buildRows({ ...idle, entries, notices: said(text) }).map((row) => row.kind);
+    expect(kinds(signedOutWords("Claude"))).toEqual(["failure"]);
+    expect(kinds(signedOutWords("ChatGPT"))).toEqual(["failure", "notice"]);
+    // The chat went on since: what it is told now is news.
+    const later = [...entries, message("u1", { role: "user", content: "hi", timestamp: T })];
+    const rows = buildRows({ ...idle, entries: later, notices: said(signedOutWords("Claude")) });
+    expect(rows.map((row) => row.kind)).toEqual(["failure", "entry", "notice"]);
   });
 
   test("a saved `!` run is a run box with its command, output and exit; a run in progress follows the rest", () => {

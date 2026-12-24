@@ -1,48 +1,24 @@
 /**
  * The folder at the top of the chat list, as the omp app's (`apps/ui/src/folders/FolderMenu.tsx`): the list shows its
  * chats and New chat starts one there. A tap lists the folders that have chats, the one shown first and ticked, and
- * "Open a folder…" takes any path (`~` for the home folder), which the server checks before it is chosen.
+ * "Open a folder…" opens any other (`FolderSheet`).
  */
+
+import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, Text, View } from "react-native";
-import { folderName, shownFolder, typedFolder } from "../../ui/src/folders/folder";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { folderName, shownFolder } from "../../ui/src/folders/folder";
+import { showSheet } from "./actionSheet";
 import { Icon } from "./chrome";
+import { FolderSheet } from "./FolderSheet";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
 
-export function FolderPicker({ list }: { list: ChatList }) {
+export function FolderPicker({ client, list }: { client: AppClient; list: ChatList }) {
   const { folder, home, notice } = list;
+  const [opening, setOpening] = useState(false);
   if (folder === null) return null;
-
-  const typeOne = () =>
-    Alert.prompt(
-      "Open a folder",
-      "Its chats show in the list, and New chat starts one there.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Open",
-          onPress: (typed?: string) => {
-            const result = typedFolder(typed ?? "", home);
-            if (!result.ok) {
-              Alert.alert("Could not open it", result.message);
-              return;
-            }
-            list
-              .openFolder(result.folder)
-              .catch((failure: unknown) =>
-                Alert.alert(
-                  "Could not open it",
-                  failure instanceof Error ? failure.message : String(failure),
-                ),
-              );
-          },
-        },
-      ],
-      "plain-text",
-      "",
-      "url",
-    );
 
   const pick = () => {
     void list
@@ -53,14 +29,14 @@ export function FolderPicker({ list }: { list: ChatList }) {
         const labels = listed.map(
           (each) => `${each === folder ? "✓ " : ""}${shownFolder(each, home)}`,
         );
-        ActionSheetIOS.showActionSheetWithOptions(
+        showSheet(
           {
             title: "Folders with chats",
             options: [...labels, "Open a folder…", "Cancel"],
             cancelButtonIndex: labels.length + 1,
           },
           (index) => {
-            if (index === labels.length) typeOne();
+            if (index === labels.length) setOpening(true);
             const chosen = listed[index];
             if (chosen !== undefined && chosen !== folder) list.chooseFolder(chosen);
           },
@@ -87,6 +63,9 @@ export function FolderPicker({ list }: { list: ChatList }) {
           {notice}
         </Text>
       )}
+      {opening ? (
+        <FolderSheet client={client} list={list} start={folder} onClose={() => setOpening(false)} />
+      ) : null}
     </View>
   );
 }

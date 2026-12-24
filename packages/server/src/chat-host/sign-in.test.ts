@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { SignIn, SignInCancelled, type SignInDialogs } from "./sign-in";
+import { OAuthCallbackFlow } from "@oh-my-pi/pi-ai/oauth/callback-server";
+import { SIGN_IN_MS, SignIn, SignInCancelled, type SignInDialogs } from "./sign-in";
 
 /**
  * Dialogs whose questions wait until their signal aborts, as the host's do when omp ends one, and then answer nothing;
@@ -31,5 +32,40 @@ describe("a sign-in's questions", () => {
     await expect(asked).rejects.toBeInstanceOf(SignInCancelled);
     expect(await run).toEqual({ cancelled: true });
     await expect(signIn.ask("Again")).rejects.toBeInstanceOf(SignInCancelled);
+  });
+});
+
+/** One of omp's sign-ins, stopped by `signal`; it opens no port. */
+class Flow extends OAuthCallbackFlow {
+  constructor(signal: AbortSignal) {
+    super({ signal }, { preferredPort: 0, manualInputOnly: true });
+  }
+  async generateAuthUrl() {
+    return { url: "https://login.example.invalid" };
+  }
+  async exchangeToken() {
+    return { access: "a", refresh: "r", expires: 0 };
+  }
+}
+
+describe("how long a sign-in may take", () => {
+  test("omp's own wait is half an hour, not its five minutes", async () => {
+    const flow = new Flow(AbortSignal.timeout(1));
+    expect(flow.timeoutMs).toBeLessThan(SIGN_IN_MS);
+    await expect(flow.login()).rejects.toThrow();
+    expect(flow.timeoutMs).toBe(SIGN_IN_MS);
+  });
+
+  test("one that ended on its time, or whose port another holds, says so in plain words", async () => {
+    // The same words as omp's own time running out: its signal and this one are one to it.
+    const late = new SignIn(waitingDialogs, "Test").run(new Flow(AbortSignal.timeout(1)).login());
+    await expect(late).rejects.toThrow("Nobody signed in for half an hour");
+    const taken = "OAuth callback port 54545 is in use, but anthropic needs it";
+    await expect(
+      new SignIn(waitingDialogs, "Test").run(Promise.reject(new Error(taken))),
+    ).rejects.toThrow("Another sign-in is still waiting");
+    await expect(
+      new SignIn(waitingDialogs, "Test").run(Promise.reject(new Error("Other"))),
+    ).rejects.toThrow("Other");
   });
 });

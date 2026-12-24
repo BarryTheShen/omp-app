@@ -53,6 +53,28 @@ export function currentHealth(context: Pick<A0PortContext, "health" | "fileWatch
 /** A page stuck in a loop must not fill the log: at most this many reports a minute are written. */
 const CLIENT_ERRORS_PER_MINUTE = 30;
 const MINUTE_MS = 60_000;
+const MOST_EVENTS_REMEMBERED = 2_000;
+
+/**
+ * The events of a report that were not told before: a device sends a report again when its link closed before the answer
+ * (`packages/client/src/times.ts`), and it may have come here all the same. An event is known by when it began and what
+ * it was.
+ */
+function newEvents(): (report: EventsReport) => EventsReport["events"] {
+  const told = new Set<string>();
+  return ({ device, events }) =>
+    events.filter(({ at, type, name, ms, px }) => {
+      if (at === undefined) return true;
+      const key = JSON.stringify([device, at, type, name, ms, px]);
+      if (told.has(key)) return false;
+      told.add(key);
+      for (const oldest of told) {
+        if (told.size <= MOST_EVENTS_REMEMBERED) break;
+        told.delete(oldest);
+      }
+      return true;
+    });
+}
 
 /** A run with no update job's files (a test, a dev run): updates read as on, the usual schedule, nothing asked or done. */
 const NO_JOB: OmpUpdates = {
@@ -77,6 +99,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
   let windowStart = 0;
   let written = 0;
   let dropped = 0;
+  const unheard = newEvents();
   const logTrace = (report: ClientTraceReport): void => {
     const fields: Record<string, string | number | readonly (string | number)[]> = {
       gaps: report.gaps,
@@ -194,7 +217,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
         return null;
       },
       reportEvents: (args: unknown, call: PortHandlerContext): null => {
-        const report = args as EventsReport;
+        const report = { ...(args as EventsReport), events: unheard(args as EventsReport) };
         context.netLog?.waits(report.device, report.events);
         if (report.app !== undefined) context.appHeard?.(call.connectionId, report.app);
         // An app that keeps no recording says neither its version nor its use: its events are told as they were.

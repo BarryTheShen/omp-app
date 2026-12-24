@@ -242,7 +242,12 @@ function RoundScreen({
             >
               <LinkPlace client={client} folder={folderOf(item.chat)} onOpenFile={onOpenFile}>
                 {item.kind === "omp" ? (
-                  <OmpQuestion item={item} run={run} onLayout={() => setDrawn(true)} />
+                  <OmpQuestion
+                    client={client}
+                    item={item}
+                    run={run}
+                    onLayout={() => setDrawn(true)}
+                  />
                 ) : (
                   <RoundQuestion
                     client={client}
@@ -399,10 +404,12 @@ function LineKey({ label, onPress }: { label: string; onPress: () => void }) {
 
 /** omp's own question that stops its chat, on the card it has everywhere. */
 function OmpQuestion({
+  client,
   item,
   run,
   onLayout,
 }: {
+  client: AppClient;
   item: OmpItem;
   run: RoundRun;
   onLayout: () => void;
@@ -413,6 +420,7 @@ function OmpQuestion({
         {item.title ?? "A new chat"} waits for this
       </Text>
       <QuestionCard
+        client={client}
         chat={item.chat}
         request={item.request}
         onAnswer={(id, answer) => run.answerOmp(item, id, answer)}

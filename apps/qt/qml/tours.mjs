@@ -1384,7 +1384,7 @@ export const TOURS = [
       {
         "target": "settings-sheet",
         "title": "Finish here",
-        "text": "After you sign in, your browser shows a page that cannot load. Paste its address into the box that appears under the list, then <b>Finish sign-in</b>.",
+        "text": "<b>Sign in here</b> opens the page live in the app; it closes once you are signed in. In your own browser instead, the last page cannot load: paste its address into the box, then <b>Finish sign-in</b>.",
         "action": {
           "kind": "next"
         },
@@ -1549,7 +1549,7 @@ export const TOURS = [
       {
         "target": "provider-sign-in",
         "title": "Sign in",
-        "text": "Pick a provider and <b>Sign in</b>. Its page shows here with <b>Open</b> and <b>Copy link</b>, for any browser on any device. When the provider asks for a code, or for the address your browser ends on, paste it here, or in the chat, where the same question shows with the page. <b>Cancel sign-in</b> stops it.",
+        "text": "Pick a provider and <b>Sign in</b>. Claude, ChatGPT and others have <b>Sign in here</b>: the page opens live in the app, from the app's own browser, and there is nothing to copy back. Any other shows its page with <b>Open</b> and <b>Copy link</b>, and takes the code it gives you here, or in the chat, where the same question shows. <b>Cancel sign-in</b> stops it.",
         "action": {
           "kind": "next"
         },
@@ -6603,10 +6603,174 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "sign-in-here",
+    "title": "Sign in here",
+    "minutes": 1,
+    "sandbox": true,
+    "steps": [
+      {
+        "target": "settings",
+        "title": "Settings",
+        "text": "{settings} or this gear opens settings. Open them.",
+        "action": {
+          "kind": "appears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings"
+      },
+      {
+        "target": "settings-tab-providers",
+        "title": "Providers",
+        "text": "Sign-in is at the top of <b>Providers</b>. Open it.",
+        "action": {
+          "kind": "appears",
+          "selector": "provider-sign-in"
+        },
+        "qtTarget": "settings-tab-providers"
+      },
+      {
+        "target": "provider-sign-in",
+        "title": "Sign in here",
+        "text": "After <b>Sign in</b>, Claude, ChatGPT and others have <b>Sign in here</b>: their page opens live in the app, from the app's own browser, on any device. Type and paste into it; it closes once you are signed in. A chat that is signed out has <b>Sign in</b> in it, and goes on by itself after.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "provider-sign-in"
+      },
+      {
+        "target": "settings-sheet",
+        "title": "Close settings",
+        "text": "Esc closes settings.",
+        "action": {
+          "kind": "disappears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings-sheet"
+      }
+    ],
+    "supported": true
+  },
+  {
+    "id": "open-folder",
+    "title": "Any folder, by clicking",
+    "minutes": 1,
+    "sandbox": false,
+    "steps": [
+      {
+        "target": "folder",
+        "title": "Your folder",
+        "text": "Click here: it lists the folders that have chats.",
+        "action": {
+          "kind": "appears",
+          "selector": "folder-menu"
+        },
+        "qtTarget": "folder"
+      },
+      {
+        "target": "open-a-folder",
+        "title": "Open a folder…",
+        "text": "This opens any other. Click it.",
+        "action": {
+          "kind": "appears",
+          "selector": "open-folder"
+        },
+        "qtTarget": "open-a-folder",
+        "missingTarget": "[data-tour=\"open-a-folder\"]",
+        "missingAction": "[data-tour=\"open-folder\"]"
+      },
+      {
+        "target": "open-folder",
+        "title": "Go to it",
+        "text": "Click a folder to go into it, or type part of its name. A path works too. Open it, or press Esc to stay here.",
+        "action": {
+          "kind": "disappears",
+          "selector": "open-folder"
+        },
+        "qtTarget": "open-folder",
+        "missingTarget": "[data-tour=\"open-folder\"]",
+        "missingAction": "[data-tour=\"open-folder\"]"
+      }
+    ],
+    "supported": false
+  },
+  {
+    "id": "setting-rows",
+    "title": "Settings with rows",
+    "minutes": 1,
+    "sandbox": false,
+    "steps": [
+      {
+        "target": "settings",
+        "title": "Settings",
+        "text": "{settings} or this gear opens settings. Open them.",
+        "action": {
+          "kind": "appears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings"
+      },
+      {
+        "target": "settings-tab-interaction",
+        "title": "Interaction",
+        "text": "What a tool may do without asking is under <b>Interaction</b>. Click it.",
+        "action": {
+          "kind": "click"
+        },
+        "qtTarget": "settings-tab-interaction",
+        "missingTarget": "[data-tour=\"settings-tab-interaction\"]"
+      },
+      {
+        "target": "setting-rows",
+        "title": "A row for each tool",
+        "text": "<b>Add</b> takes a tool's name and whether it is allowed, asks, or is blocked. <b>Save</b> keeps the rows. You typed this as code before.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "setting-rows",
+        "missingTarget": "[data-tour=\"setting-rows\"]"
+      },
+      {
+        "target": "settings-sheet",
+        "title": "Close settings",
+        "text": "The models to go on with when one fails, under <b>Model</b>, are rows too. Esc closes settings.",
+        "action": {
+          "kind": "disappears",
+          "selector": "settings-sheet"
+        },
+        "qtTarget": "settings-sheet"
+      }
+    ],
+    "supported": false
   }
 ];
 
 export const UPDATES = [
+  {
+    "id": "2026-12-25-setting-rows",
+    "when": "2026-12-25T02:10:00Z",
+    "summary": "Settings you had to type as code have rows now: what a tool may do, the models to go on with when one fails, an agent's model.",
+    "tours": [
+      "setting-rows"
+    ]
+  },
+  {
+    "id": "2026-12-25-open-folder",
+    "when": "2026-12-25T02:00:00Z",
+    "summary": "Open a folder shows the folders to click through, on the web and on the phone.",
+    "tours": [
+      "open-folder"
+    ]
+  },
+  {
+    "id": "2026-12-25-sign-in",
+    "when": "2026-12-25T01:00:00Z",
+    "summary": "Signed out of Claude? The chat still opens and has Sign in, and the sign-in page opens live in the app, on any device: nothing to copy back.",
+    "tours": [
+      "sign-in-here"
+    ]
+  },
   {
     "id": "2026-12-25-settings",
     "when": "2026-12-25T00:00:00Z",

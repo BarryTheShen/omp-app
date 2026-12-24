@@ -19,6 +19,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { HourDial } from "./HourDial";
+import { Line } from "./Line";
 import {
   CUSTOM,
   dayOf,
@@ -57,12 +58,8 @@ function ScheduleRow(props: {
     if (typed !== props.value) props.onChange(typed);
   };
   return (
-    <div className="py-3">
-      <div className="flex items-center gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">{props.label}</p>
-          <p className="mt-0.5 text-xs text-t3">{props.detail}</p>
-        </div>
+    <div>
+      <Line title={props.label} words={props.detail}>
         <Select
           items={choices}
           value={String(props.value)}
@@ -90,10 +87,10 @@ function ScheduleRow(props: {
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </Line>
       {typing !== null && (
         <form
-          className="mt-2 flex items-center justify-end gap-2 text-xs text-t2"
+          className="flex items-center justify-end gap-2 pb-3 text-xs text-t2"
           onSubmit={(event) => {
             event.preventDefault();
             set();
@@ -220,22 +217,19 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
       </p>
       {updates !== null && schedule !== undefined && job !== null && (
         <>
-          <div className="flex items-center gap-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-t1">Automatic updates</p>
-              <p className="mt-0.5 text-xs text-t3">
-                {ended(
-                  `${everyWords(schedule.everyNights)} a newer omp is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move`,
-                )}
-              </p>
-            </div>
+          <Line
+            title="Automatic updates"
+            words={ended(
+              `${everyWords(schedule.everyNights)} a newer omp is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move`,
+            )}
+          >
             <Switch
               aria-label="Automatic omp updates"
               checked={updates.enabled}
               disabled={saving}
               onCheckedChange={(enabled) => save({ enabled }, "The switch was not saved")}
             />
-          </div>
+          </Line>
           <ScheduleRow
             label="Look for a new omp"
             detail="How often the job looks for a newer omp to test."
@@ -250,15 +244,12 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
             disabled={saving}
             onChange={(everyNights) => save({ everyNights }, "How often was not saved")}
           />
-          <div className="flex items-center gap-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-t1">Install from</p>
-              <p className="mt-0.5 text-xs text-t3">
-                {ended(
-                  `A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it`,
-                )}
-              </p>
-            </div>
+          <Line
+            title="Install from"
+            words={ended(
+              `A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it`,
+            )}
+          >
             <HourDial
               label="Install from"
               value={schedule.installHour}
@@ -268,20 +259,17 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
               disabled={saving}
               onChange={(installHour) => save({ installHour }, "The install hour was not saved")}
             />
-          </div>
-          <div className="flex items-center gap-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-t1">Update now</p>
-              <p className="mt-0.5 text-xs text-t3">
-                {ended(
-                  `Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off`,
-                )}
-              </p>
-            </div>
+          </Line>
+          <Line
+            title="Update now"
+            words={ended(
+              `Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs ${window}, also while automatic updates are off`,
+            )}
+          >
             <Button size="sm" variant="outline" disabled={saving || following} onClick={updateNow}>
               Update now
             </Button>
-          </div>
+          </Line>
           {updates.request !== null && job.running === undefined && (
             <p role="status" className="text-xs text-t2">
               Update now, asked at {timeOf(updates.request.at)}: it starts in a moment.

@@ -271,6 +271,68 @@ realTest.describe("new UI settings", () => {
   );
 
   realTest(
+    "a setting that is a table has its rows, saved together as omp reads them, and a list has a line each",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await openSettings(page);
+      const file = join(realApp.agentDir, "config.yml");
+      // omp's file without the quotes it puts around some texts.
+      const written = async () => (await readFile(file, "utf8")).replaceAll('"', "");
+      const table = (name: string) => sheet(page).getByRole("group", { name, exact: true });
+
+      await tab(page, "Interaction").click();
+      const tools = table("Tool Approval Policies");
+      const tool = (row: number) => tools.getByRole("textbox", { name: `Tool, row ${row}` });
+      const save = tools.getByRole("button", { name: "Save" });
+      await tools.getByRole("button", { name: "Add" }).click();
+      await tool(1).fill("bash");
+      await tools.getByRole("combobox", { name: "What it may do, row 1" }).click();
+      await page.getByRole("option", { name: "Ask" }).click();
+      await tools.getByRole("button", { name: "Add" }).click();
+      await tool(2).fill("bash");
+      await save.click();
+      await expect(tools.getByRole("alert")).toHaveText("bash is there twice.");
+      await tool(2).fill("edit");
+      await save.click();
+      await expect.poll(written).toMatch(/approval:\n {4}bash: prompt\n {4}edit: allow\n/);
+      await expect(save).toHaveCount(0);
+      // Esc puts back what is kept, and leaves the settings open.
+      await tool(2).fill("write");
+      await tool(2).press("Escape");
+      await expect(tool(2)).toHaveValue("edit");
+      await expect(sheet(page)).toBeVisible();
+      await tools.getByRole("button", { name: "Take bash out" }).click();
+      await save.click();
+      await expect.poll(written).toMatch(/approval:\n {4}edit: allow\n/);
+
+      const folders = sheet(page).getByRole("textbox", { name: "Restricted Folders" });
+      await folders.fill("~/secrets\n\n ~/keys ");
+      await folders.blur();
+      await expect.poll(written).toMatch(/restrictedFolders:\n\s+- ~\/secrets\n\s+- ~\/keys\n/);
+
+      // The rules of commands are a list, in their order.
+      await tab(page, "Shell").click();
+      const commands = table("Bash Approval Patterns");
+      for (const [row, match, may] of [
+        [1, "git push*", "Ask"],
+        [2, "git *", "Allow"],
+      ] as const) {
+        await commands.getByRole("button", { name: "Add" }).click();
+        await commands.getByRole("textbox", { name: `Command, row ${row}` }).fill(match);
+        await commands.getByRole("combobox", { name: `What it may do, row ${row}` }).click();
+        await page.getByRole("option", { name: may }).click();
+      }
+      await commands.getByRole("button", { name: "Save" }).click();
+      await expect
+        .poll(written)
+        .toMatch(
+          /patterns:\n\s+- match: git push\*\n\s+approval: prompt\n\s+- match: git \*\n\s+approval: allow\n/,
+        );
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "a switch moves when it is clicked, before its write is done, and goes back with a note when the write fails",
     async ({ realApp }) => {
       // The page's writes of Goal Mode are held on their way to the server (`hold`), or sent with a revision the server
@@ -346,11 +408,12 @@ realTest.describe("new UI settings", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await openSettings(page);
-      await sheet(page)
-        .getByRole("group", { name: "Whose settings" })
-        .getByRole("button", { name: "This folder" })
-        .click();
+      // The app's own settings are nobody's folder's: the choice stands over omp's pages only.
+      const whose = sheet(page).getByRole("group", { name: "Whose settings" });
+      await expect(tab(page, "Tasks")).toBeVisible();
+      await expect(whose).toHaveCount(0);
       await tab(page, "Tasks").click();
+      await whose.getByRole("button", { name: "This folder" }).click();
       const goal = sheet(page).getByRole("switch", { name: "Goal Mode" });
       await expect(goal).toBeChecked();
       await goal.click();

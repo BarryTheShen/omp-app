@@ -1,11 +1,13 @@
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
+import { Fold } from "../settings/Fold";
 import { pickTheme, useSystemThemes, useThemeChoice } from "./theme";
 import { THEMES, type ThemeInfo } from "./themes";
 
 /**
  * Every theme as a small picture of the app in its own colours (each card is a `data-theme` of its own), your dark
- * themes and your light themes apart. A click keeps one as your theme for its mode (the switch's Light or Dark, and
+ * themes and your light themes apart, each behind its title and the one you have: open, the 40 of them stood between
+ * the look and the rest of the page. A click keeps one as your theme for its mode (the switch's Light or Dark, and
  * what "Match the system" uses then). Pointing at a card changes nothing: drawing the whole app in another theme
  * restyles every open chat, too slow to do for each card the pointer passes.
  */
@@ -13,22 +15,21 @@ export function ThemeGallery(): ReactNode {
   const choice = useThemeChoice();
   const kept = useSystemThemes();
   return (
-    <div data-tour="theme-gallery" className="flex flex-col gap-5">
+    <div data-tour="theme-gallery" className="py-1">
       {(["dark", "light"] as const).map((mode) => (
         <section key={mode} aria-label={mode === "dark" ? "Dark themes" : "Light themes"}>
-          <h4 className="mb-2 text-xs font-medium text-t3">
-            {mode === "dark" ? "Dark themes" : "Light themes"}
-          </h4>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3">
-            {THEMES.filter((theme) => theme.mode === mode).map((theme) => (
-              <ThemeCard
-                key={theme.id}
-                theme={theme}
-                chosen={kept[mode].id === theme.id}
-                shown={choice === theme.id}
-              />
-            ))}
-          </div>
+          <Fold title={mode === "dark" ? "Dark themes" : "Light themes"} aside={kept[mode].name}>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3 pt-1 pb-4">
+              {THEMES.filter((theme) => theme.mode === mode).map((theme) => (
+                <ThemeCard
+                  key={theme.id}
+                  theme={theme}
+                  chosen={kept[mode].id === theme.id}
+                  shown={choice === theme.id}
+                />
+              ))}
+            </div>
+          </Fold>
         </section>
       ))}
     </div>

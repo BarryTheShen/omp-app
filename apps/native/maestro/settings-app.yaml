@@ -1,0 +1,53 @@
+# Settings → App from its top to its end, a theme picked behind its fold, and What's new (screenshots look-app-*).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "App"
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 20000
+- evalScript: ${output.n = 1}
+- repeat:
+    times: 9
+    commands:
+      - takeScreenshot: look-app-${output.n}
+      # At the edge, where no field or switch takes the finger.
+      - swipe:
+          start: "97%,80%"
+          end: "97%,22%"
+          duration: 700
+      - evalScript: ${output.n = output.n + 1}
+- takeScreenshot: look-app-end
+- assertVisible: "Share debug log"
+- tapOn: "Settings"
+- tapOn: "App"
+# What's new first: it stands above the themes, whose cards are a long way back up once they are open.
+- scrollUntilVisible:
+    element: "What's new"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "What's new"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: look-whats-new
+- launchApp:
+    stopApp: true
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "App"
+- scrollUntilVisible:
+    element: "Dark themes.*"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Dark themes.*"
+- scrollUntilVisible:
+    element: "Dracula"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: look-app-themes

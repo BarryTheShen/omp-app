@@ -1,5 +1,6 @@
 import type { SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import type { AppClient } from "@omp-app/client";
+import { type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
 import {
   defaultRangeExtractor,
   elementScroll,
@@ -42,6 +43,7 @@ import { MessageActions, userText } from "./MessageActions";
 import { ReadingPlaces } from "./readingPlaces";
 import { type TranscriptRow, toolResults } from "./rows";
 import { NoticeRow, ShellBlock } from "./ShellBlock";
+import { SignedOutRow } from "./SignedOutRow";
 import type { ChatSnapshot } from "./store";
 import { ToolGroup } from "./ToolGroup";
 import { readsSame, TranscriptRows } from "./transcriptRows";
@@ -506,6 +508,8 @@ const places = new ReadingPlaces(() => sessionStorage);
 const PLACE_WINDOWS = 5;
 /** How long that may take from when the end shows: later, the view would be taken from a reader who reads there by now. */
 const PLACE_WITHIN_MS = 2_500;
+/** How long after going to a place older entries put in above it take the view there again (`goTo`): its frames, and spare. */
+const GOING_MS = 1_000;
 
 /**
  * Keeps a reader who follows the latest output at the end (#2778). Following is the reader's own choice: it changes
@@ -531,6 +535,8 @@ function useFollowLatest(
   readonly follows: boolean;
   /** Whether the reader has scrolled since the list was shown. */
   readonly scrolled: RefObject<boolean>;
+  /** When the reader last scrolled or began to (`performance.now()`). */
+  readonly lastReader: RefObject<number>;
 } {
   const following = useRef(startFollowing);
   // While a reader follows, output arriving leaves the end for one render, and the view is taken back after it.
@@ -607,7 +613,7 @@ function useFollowLatest(
     following.current = true;
     setFollows(true);
   };
-  return { follow, following, follows, scrolled };
+  return { follow, following, follows, scrolled, lastReader };
 }
 
 /**
@@ -815,7 +821,7 @@ export function TranscriptList({
   }, [virtualizer]);
   const holding = useHoldCorrectionsWhileReading(scrollRef, virtualizer);
   useStayAtEndWhenShorter(scrollRef, virtualizer);
-  const { follow, following, follows, scrolled } = useFollowLatest(
+  const { follow, following, follows, scrolled, lastReader } = useFollowLatest(
     scrollRef,
     virtualizer,
     kept === undefined,
@@ -850,12 +856,18 @@ export function TranscriptList({
   const empty = rows.length === 0;
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
+  /** The place last gone to and when, while older entries may still go in above it before the list is there. */
+  const gone = useRef<{
+    readonly place: { readonly key: VirtualItem["key"]; readonly into: number };
+    readonly at: number;
+  } | null>(null);
   /**
    * Takes the view to a place, when its row is among the rows; false when it is not. Again a frame later: shown again or
    * opened, the list keeps its end in view by itself first (TanStack's anchor at the end, after a resize it sees
    * once this has run), which took the view back to the end.
    */
   const goTo = (at: { readonly key: VirtualItem["key"]; readonly into: number }): boolean => {
+    gone.current = null;
     const go = (): boolean => {
       const index = rowsNow.current.findIndex((row) => row.key === at.key);
       const start = index === -1 ? undefined : virtualizer.getOffsetForIndex(index, "start")?.[0];
@@ -864,11 +876,24 @@ export function TranscriptList({
       return true;
     };
     if (!go()) return false;
+    gone.current = { place: at, at: performance.now() };
     requestAnimationFrame(() => {
       if (!following.current) go();
     });
     return true;
   };
+  // Until the list has seen the scroll it was told to make, TanStack leaves that position as it is when older entries
+  // go in above (its `_awaitingCommandReadBack`): the chat then stood as far above the place as they are high. WebKit
+  // tells of a scroll late, and 3 of 10 reloads there read a window in that time.
+  const oldestRow = rows[0]?.key;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as the oldest row changes; the rest is read through refs
+  useLayoutEffect(() => {
+    const last = gone.current;
+    if (last === null) return;
+    const over = performance.now() - last.at > GOING_MS || lastReader.current > last.at;
+    if (following.current || over) gone.current = null;
+    else goTo(last.place);
+  }, [oldestRow]);
   // The older windows that may still be read to find the row the chat was left at: a page loaded again, or a chat opened
   // afresh, has only its newest window. The chat's end shows meanwhile, and a reader who scrolls or sends stays there.
   const [toFind, setToFind] = useState(kept === undefined ? 0 : PLACE_WINDOWS);
@@ -1252,6 +1277,10 @@ export interface RowActions {
   /** "Don't continue": the chat stays stopped after its usage limit. */
   readonly onDontContinue: () => Promise<void>;
   readonly onSwitchModel: () => void;
+  /** Signs in to a provider the chat says is signed out, by its name; absent where no chat runs (a subagent's transcript). */
+  readonly onSignIn?: (name: string) => Promise<boolean>;
+  /** Whether a sign-in the chat says is missing still is. */
+  readonly isSignInMissing?: (what: SignedOut) => Promise<boolean>;
   readonly onStopShell: () => Promise<void>;
   /** A saved `!` run's whole output, for one whose output the window brought cut (a subagent's transcript is read whole). */
   readonly onWholeShellOutput?: (entryId: string) => Promise<string>;
@@ -1301,7 +1330,24 @@ const RowView = memo(function RowView({
       }
       return message;
     }
-    case "failure":
+    case "failure": {
+      const signedOut = signedOutOf(row.error);
+      if (signedOut !== null)
+        return (
+          <Row kind="assistant" gutter="">
+            <SignedOutRow
+              what={signedOut}
+              {...(row.latest
+                ? {
+                    isMissing: actions.isSignInMissing,
+                    onSignIn: actions.onSignIn,
+                    onRetry: actions.onRetry,
+                    onSwitchModel: actions.onSwitchModel,
+                  }
+                : {})}
+            />
+          </Row>
+        );
       return (
         <Row kind="assistant" gutter="">
           <FailureRow
@@ -1314,6 +1360,7 @@ const RowView = memo(function RowView({
           />
         </Row>
       );
+    }
     case "stream":
       return (
         <Row kind="assistant" gutter="agent">
@@ -1372,7 +1419,20 @@ const RowView = memo(function RowView({
           />
         </Row>
       );
-    case "notice":
+    case "notice": {
+      const signedOut = signedOutOf(row.notice.text);
+      if (signedOut !== null)
+        return (
+          <Row kind="assistant" gutter="">
+            <SignedOutRow
+              what={signedOut}
+              isMissing={actions.isSignInMissing}
+              onSignIn={actions.onSignIn}
+              onSwitchModel={actions.onSwitchModel}
+              onDismiss={() => actions.onDismissNotice(row.notice.id)}
+            />
+          </Row>
+        );
       return (
         <Row kind="assistant" gutter="">
           <NoticeRow
@@ -1384,6 +1444,7 @@ const RowView = memo(function RowView({
           />
         </Row>
       );
+    }
   }
 }, sameView);
 

@@ -27,7 +27,7 @@ appId: app.ompapp.native
 - tapOn: "Settings"
 - tapOn: "App"
 - scrollUntilVisible:
-    element: "Catppuccin Mocha"
+    element: ".*Catppuccin Mocha"
     direction: DOWN
-- assertVisible: "Catppuccin Mocha"
+- assertVisible: ".*Catppuccin Mocha"
 - takeScreenshot: theme-mocha-settings

@@ -4,6 +4,7 @@
  * links (a page opens in Safari, a chat in the app), the thread it is part of and its sub-threads, Close thread or
  * Reopen, and Open its chat when another chat has it.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   type ThreadId,
@@ -16,7 +17,7 @@ import {
   WorkThreadTag,
 } from "@omp-app/contracts";
 import { useState } from "react";
-import { ActionSheetIOS, Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Due } from "../../ui/src/panels/workbench/etas";
 import { chatName, hereOf } from "../../ui/src/panels/workbench/shares";
 import { isOpen, subsOf, waitsOnYou } from "../../ui/src/panels/workbench/threads";
@@ -28,6 +29,7 @@ import {
   tagsInUse,
   titleOf,
 } from "../../ui/src/panels/workbench/words";
+import { showSheet } from "./actionSheet";
 import { Icon } from "./chrome";
 import { useThreads } from "./inView";
 import { ThreadChats, useSharedWith } from "./ThreadChats";
@@ -90,7 +92,7 @@ export function ThreadHead({
 
   const chooseKind = () => {
     if (briefing) return;
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Kind",
         options: [
@@ -121,7 +123,7 @@ export function ThreadHead({
       make();
       return;
     }
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Tag",
         options: [...offered, "New tag…", "Cancel"],

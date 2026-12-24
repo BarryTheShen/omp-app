@@ -668,7 +668,8 @@
         [data-slot="alert-dialog-action"],
         [data-slot="alert-dialog-cancel"],
         [data-slot="dialog-close"],
-        [data-slot="tooltip-trigger"],
+        /* A mark that only says something when pointed at (a changed setting's dot) stays a mark. */
+        [data-slot="tooltip-trigger"]:not([role="img"]),
         [data-slot="toggle"],
         [data-slot="toggle-group-item"],
         [data-slot="input"],

@@ -39,20 +39,50 @@ describe("staying connected after the app is left", () => {
     expect(players).toHaveLength(2);
   });
 
-  test("the return ends it and says whether the app went on all the while", async () => {
-    await stayOn();
-    at(3);
-    expect(backInFront()).toBe(true);
-    expect([players[0]?.playing, players[0]?.removed]).toEqual([false, true]);
-    expect(backInFront()).toBe(false);
-    // Frozen once its time was up, or its sound stopped for good: what it knew of its link is old.
-    await stayOn();
-    at(60);
-    const second = players[1];
-    if (second === undefined) throw new Error("no second stay");
-    second.playing = false;
-    expect(backInFront()).toBe(false);
-    expect(second.removed).toBe(true);
+  test("the return ends it and says whether the app went on all the while, by its clock", async () => {
+    let look: () => void = () => undefined;
+    const real = globalThis.setInterval;
+    globalThis.setInterval = ((next: () => void) => {
+      look = next;
+      return 0;
+    }) as unknown as typeof setInterval;
+    let now = START;
+    const pass = (seconds: number) => {
+      now += seconds * 1_000;
+      setSystemTime(new Date(now));
+    };
+    /** The app going on for `minutes`: it looks at the clock every two seconds. */
+    const goesOn = (minutes: number) => {
+      for (let turn = 0; turn < minutes * 30; turn += 1) {
+        pass(2);
+        look();
+      }
+    };
+    try {
+      await stayOn();
+      goesOn(3);
+      // Between two stretches of silence nothing plays: it went on all the same.
+      const [first] = players;
+      if (first === undefined) throw new Error("no stay");
+      first.playing = false;
+      expect(backInFront()).toBe(true);
+      expect([first.playing, first.removed]).toEqual([false, true]);
+      expect(backInFront()).toBe(false);
+      // Frozen for a while, though it plays again since: what it knew of its link is old.
+      await stayOn();
+      goesOn(1);
+      pass(3_600);
+      goesOn(1);
+      expect(players[1]?.playing).toBe(true);
+      expect(backInFront()).toBe(false);
+      expect(players[1]?.removed).toBe(true);
+      // Frozen until this very moment.
+      await stayOn();
+      pass(60);
+      expect(backInFront()).toBe(false);
+    } finally {
+      globalThis.setInterval = real;
+    }
   });
 
   test("back before iOS was ready to play: nothing starts", async () => {

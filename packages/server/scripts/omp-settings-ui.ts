@@ -87,7 +87,9 @@ export interface UiSettings {
  * `display.hideToolActivity`), `startup.modelScopeNotice` (omp's start-up screen) and the `tui.*` keys after
  * `session.worktreeScope` (all read only by `modes/interactive-mode.ts`) were decided at omp 19.3.0, and
  * `display.usage.enabled`/`display.usage.items` (which replaced `display.showTokenUsage` and `display.showTurnTime`;
- * read only by `modes/interactive-mode.ts`) at omp 19.6.1.
+ * read only by `modes/interactive-mode.ts`) at omp 19.6.1. The keys from `autoResume` on were decided at omp 19.8.9,
+ * each by who reads it: only `modes/interactive-mode.ts`, the terminal's own controllers (`modes/controllers`), omp's
+ * `main.ts` (which no chat of this app starts through) or `omp browser-relay`; `live.*` is the terminal's `/live`.
  * `completion.notify` and `error.notify` are not here: omp reads them only in its terminal, and the app
  * reads them too, for the desktop window's notifications (`apps/ui/src/desktop/notify.ts`).
  */
@@ -190,6 +192,36 @@ const TERMINAL_ONLY: ReadonlySet<string> = new Set([
   "tui.vimStartMode",
   "tui.vimYankToClipboard",
   "tui.wheelLines",
+  "autoResume",
+  "browser.relayBrowser",
+  "composer.bar",
+  "composer.predictionTimeoutMs",
+  "composer.providerIcon",
+  "display.requestStatusDelaySeconds",
+  "display.stepSummaries",
+  "input.confirmClear",
+  "input.confirmExit",
+  "input.confirmInterrupt",
+  "live.apiKey",
+  "live.autoGain",
+  "live.echoCancellation",
+  "live.endpoint",
+  "live.idleStopMinutes",
+  "live.inputDevice",
+  "live.model",
+  "live.noiseSuppression",
+  "live.outputDevice",
+  "live.provider",
+  "live.sleepPrevention",
+  "live.voice",
+  "paste.autoFileThreshold",
+  "startup.changelogMode",
+  "steeringTarget",
+  "theme.dark",
+  "theme.light",
+  "tools.approvalKeys",
+  "tui.codeFrame",
+  "tui.titlePrefix",
 ]);
 
 /**
@@ -275,6 +307,36 @@ const APP_ADDED: Readonly<
   },
 };
 
+/** omp's words on typing a setting as JSON, by its key: the app has rows and lines for it (`tables.ts`). */
+const APP_WORDS: Readonly<Record<string, readonly (readonly [omps: string, ours: string])[]>> = {
+  "retry.fallbackChains": [
+    [
+      'JSON object mapping model roles, model selectors ("provider/model-id"), or provider wildcards ("provider/*") to ordered fallback selectors, e.g. {"default":["openai/gpt-4o-mini"],"google/*":["google-vertex/*"]}.',
+      'Which models to go on with when one fails: for a role ("default"), a model ("provider/model-id") or a whole provider ("provider/*").',
+    ],
+  ],
+  "tools.approval": [
+    [
+      "Set to 'allow' to auto-approve, 'prompt' to require confirmation, or 'deny' to block.",
+      "Allow runs it without asking, Ask asks first, Block refuses it.",
+    ],
+  ],
+  "tools.restrictedFolders": [
+    ['A JSON list of paths, e.g. ["~/secrets"].', "One path a line, e.g. ~/secrets."],
+  ],
+  "contextFiles.extra": [
+    [
+      'Use a JSON list of names, not paths, e.g. ["AGENTS.local.md"]; [] disables extras.',
+      "Names, not paths, one a line, e.g. AGENTS.local.md.",
+    ],
+  ],
+  "bash.patterns": [["Each item has match and approval fields; only", "Only"]],
+};
+
+/** A setting's description, with the app's words where omp's say how to type it as JSON. */
+const inAppWords = (key: string, description: string): string =>
+  (APP_WORDS[key] ?? []).reduce((text, [omps, ours]) => text.replace(omps, ours), description);
+
 interface OmpUi {
   readonly tab?: string;
   readonly group?: string;
@@ -345,7 +407,7 @@ export function ompSettingsForUi(): UiSettings {
               tab,
               group: ui.group ?? null,
               label: ui.label ?? setting.id,
-              description: ui.description ?? "",
+              description: inAppWords(setting.id, ui.description ?? ""),
             },
             ui,
           ),

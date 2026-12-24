@@ -5,6 +5,7 @@
  * a box at the foot that opens a thread from what is typed. On the dashboard (no chat): every chat's threads under the
  * chat's name with Open chat, a menu to show one chat, and the day's briefing on top.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
@@ -16,7 +17,6 @@ import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   Pressable,
@@ -63,6 +63,7 @@ import {
 } from "../../ui/src/panels/workbench/words";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { showSheet } from "./actionSheet";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
 import { useMinutes, useThreads } from "./inView";
@@ -177,7 +178,7 @@ export function WorkbenchScreen({
       { label: "Every chat", pick: undefined },
       ...owners.map((owner) => ({ label: nameOf(owner), pick: owner })),
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Show",
         options: [
@@ -203,7 +204,7 @@ export function WorkbenchScreen({
       })),
       ...tags.map((tag) => ({ label: `#${tag}`, token: `tag:${tag}` })),
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Filter",
         message: tags.length === 0 ? "No tags yet: add one in a thread." : undefined,
@@ -281,7 +282,7 @@ export function WorkbenchScreen({
             {
               label: "Kind…",
               run: () =>
-                ActionSheetIOS.showActionSheetWithOptions(
+                showSheet(
                   {
                     title: "Kind",
                     options: [
@@ -313,7 +314,7 @@ export function WorkbenchScreen({
           ),
       },
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: thread.title,
         options: [...actions.map((one) => one.label), "Cancel"],

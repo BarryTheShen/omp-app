@@ -59,6 +59,7 @@ import {
   type SearchEngine,
   type SearchEngines,
   type SearchTest,
+  type SignedOut,
   type SubagentSnapshot,
   ThinkingLevelParams,
 } from "@omp-app/contracts/chat-host";
@@ -70,6 +71,7 @@ import { pauseAllChats } from "../../ui/src/chat/pauseAll";
 import { MessageSender, OpensAgain, stopReply } from "../../ui/src/chat/sender";
 import { askOnce } from "../../ui/src/chat/sendOnce";
 import { ShownSaid } from "../../ui/src/chat/shownReport";
+import { signBackIn, stillSignedOut } from "../../ui/src/chat/signBackIn";
 import {
   type ChatModel,
   type ChatSnapshot,
@@ -127,7 +129,7 @@ interface OpenLive {
   readonly threadId: ThreadId;
   readonly subscribing: Promise<AppClientSubscription<ChatSessionEvent>>;
   readonly setup: Promise<unknown>;
-  held: ChatSessionEvent[] | null;
+  held: [payload: ChatSessionEvent, seq: number][] | null;
   dropped: boolean;
 }
 
@@ -482,7 +484,7 @@ export class NativeChat {
       // The window is in the store: the events heard meanwhile follow it, in order, and the next ones go straight on.
       const held = pending.held ?? [];
       pending.held = null;
-      for (const payload of held) this.#onEvent(payload);
+      for (const [payload, seq] of held) this.#onEvent(payload, seq);
       this.#marks.early_events = held.length;
     }
     this.#subscription = await subscribing;
@@ -869,6 +871,16 @@ export class NativeChat {
     } finally {
       this.store.clearSignIn();
     }
+  }
+
+  /** Signs in again to a provider a row says is signed out, by its name there (`signBackIn`). */
+  signBackIn(name: string): Promise<boolean> {
+    return signBackIn(this, name);
+  }
+
+  /** Whether the sign-in a row says is missing still is (`stillSignedOut`). */
+  isSignInMissing(what: SignedOut): Promise<boolean> {
+    return stillSignedOut(this, what);
   }
 
   /** Stops the sign-in running in this chat, a provider's or an MCP server's; answers whether one ran. */
@@ -1318,6 +1330,16 @@ export class NativeChat {
     return this.send("/retry");
   }
 
+  /** × on a notice: it goes, and the server brings it to no page that opens the chat again (an older one still does). */
+  closeNotice(id: number): void {
+    const seqs = this.store.dismissNotice(id);
+    if (this.#threadId === null || seqs.length === 0) return;
+    this.client
+      .port(ChatSessionPort)
+      .closeNotice({ threadId: this.#threadId, seqs: [...seqs] })
+      .catch(() => undefined);
+  }
+
   /** "Don't continue": the app leaves this chat stopped after its usage limit (#2781). */
   async cancelContinue(): Promise<void> {
     const threadId = this.#threadId;
@@ -1511,17 +1533,17 @@ export class NativeChat {
    * while it is a list (sent beside the open, before the window is in the store); a subscription let go hears nothing.
    */
   #goLive(threadId: ThreadId, hold: boolean): OpenLive {
-    const heard: { held: ChatSessionEvent[] | null; dropped: boolean } = {
+    const heard: { held: [payload: ChatSessionEvent, seq: number][] | null; dropped: boolean } = {
       held: hold ? [] : null,
       dropped: false,
     };
     const subscribing = this.client.subscribe(ChatSessionPort, "event", {
       scope: threadId,
       afterSeq: 0,
-      onEvent: (payload) => {
+      onEvent: (payload, seq) => {
         if (heard.dropped) return;
-        if (heard.held === null) this.#onEvent(payload);
-        else heard.held.push(payload);
+        if (heard.held === null) this.#onEvent(payload, seq);
+        else heard.held.push([payload, seq]);
       },
     });
     const setup = Promise.all([
@@ -1811,7 +1833,7 @@ export class NativeChat {
     this.client.noteTrace({ marks, gaps: [], supported: [...supported, "native", "react-native"] });
   }
 
-  #onEvent(payload: ChatSessionEvent): void {
+  #onEvent(payload: ChatSessionEvent, seq: number): void {
     if (payload.kind === "moved") {
       if (this.#threadId !== null)
         unsentMessages.move(threadHome(this.#threadId), threadHome(payload.threadId));
@@ -1824,7 +1846,7 @@ export class NativeChat {
     }
     // A side question's answer redraws its tab only, not the chat.
     if (payload.kind === "event" && this.btw.apply(payload.event)) return;
-    this.store.apply(payload, !this.#live);
+    this.store.apply(payload, !this.#live, seq);
     if (payload.kind === "host_request") {
       if (this.#live && isHostDialogRequest(payload.request))
         this.store.addRequest(payload.request);

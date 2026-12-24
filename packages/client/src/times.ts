@@ -28,6 +28,8 @@ const MOST_EVENTS_A_MINUTE = 60;
 /** Recorded steps one report carries, about 30 KB: a worse minute's later moments go without theirs. */
 const MOST_STEPS_A_REPORT = 400;
 const MOST_TRACES_A_REPORT = 60;
+/** Events kept while the link keeps losing their report; past that the oldest go. */
+const MOST_EVENTS_KEPT = 5 * MOST_EVENTS_A_MINUTE;
 
 export interface TimesReportBody {
   readonly device: string;
@@ -250,6 +252,14 @@ export class CallTimes {
         if (isUnknownMethod(failure)) {
           this.#eventsRefused = true;
           this.#events = [];
+        } else if (isLinkLost(failure)) {
+          // What a bad line did to the person was lost with it, and the numbers said the line was better than it was.
+          // The server drops what it was told already (`ports/A0/app.ts`): only the answer may have been lost.
+          this.#events = [...events, ...this.#events].slice(-MOST_EVENTS_KEPT);
+          for (const event of events) this.#steps += event.steps?.length ?? 0;
+          this.#traces = [...traces, ...this.#traces].slice(-MOST_TRACES_A_REPORT);
+          this.#useMs += useMs;
+          this.#schedule(REPORT_EVERY_MS);
         }
       });
     const entries = [...this.#calls].slice(0, MOST_KINDS);
@@ -292,7 +302,21 @@ function plainEvent(event: DeviceEvent): DeviceEvent[] {
   return plain.type === "jump" ? [] : [plain];
 }
 
+interface Failed {
+  readonly appError?: {
+    readonly code?: string;
+    readonly message?: string;
+    readonly retryable?: boolean;
+  };
+}
+
 function isUnknownMethod(failure: unknown): boolean {
-  const error = (failure as { appError?: { code?: string; message?: string } } | null)?.appError;
+  const error = (failure as Failed | null)?.appError;
   return error?.code === "not_found" && /Unknown method/.test(error.message ?? "");
+}
+
+/** The link closed before the answer; not a refusal, which would come again with the same report. */
+function isLinkLost(failure: unknown): boolean {
+  const error = (failure as Failed | null)?.appError;
+  return error?.code === "unavailable" && error.retryable === true;
 }

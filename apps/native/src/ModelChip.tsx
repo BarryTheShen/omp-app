@@ -111,7 +111,7 @@ export function ModelChip({
           hitSlop={6}
           style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
         >
-          <Text style={styles.chipText} numberOfLines={1}>
+          <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={1.6}>
             {words}
           </Text>
           <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />

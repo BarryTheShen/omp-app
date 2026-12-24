@@ -6,18 +6,19 @@ import type {
   UiStateEvent,
   UsagePauseHold,
 } from "@omp-app/contracts";
-import type {
-  ChatEvent,
-  ChatHostImage,
-  ChatHostState,
-  GoalAnswer,
-  HostDialogRequest,
-  PlanModeStatus,
-  QueuedImages,
-  RoleModel,
-  SubagentSnapshot,
-  UiOpenUrlEvent,
-  UiWidgetEvent,
+import {
+  type ChatEvent,
+  type ChatHostImage,
+  type ChatHostState,
+  type GoalAnswer,
+  type HostDialogRequest,
+  type PlanModeStatus,
+  type QueuedImages,
+  type RoleModel,
+  type SubagentSnapshot,
+  signedOutOf,
+  type UiOpenUrlEvent,
+  type UiWidgetEvent,
 } from "@omp-app/contracts/chat-host";
 import { agentsInOrder, byStart } from "../agents/agentOrder";
 import { SAID_AFTER_MS } from "../late";
@@ -138,6 +139,8 @@ export interface ChatNotice {
   readonly share?: { readonly id: string; readonly url: string | null; readonly ended: boolean };
   /** The chat could not open: the row offers Try again (`reopen`) or New chat (`new-chat`). */
   readonly action?: "reopen" | "new-chat";
+  /** The numbers its events have on the chat's stream, one for each time it was said; none for the page's own. */
+  readonly seqs?: readonly number[];
 }
 
 /**
@@ -1243,14 +1246,17 @@ export class ChatStore {
     this.#publish();
   }
 
-  dismissNotice(id: number): void {
+  /** Takes a notice away. Its events' numbers come back: the server is told, or the next opening brings it again. */
+  dismissNotice(id: number): readonly number[] {
+    const closed = this.#notices.find((notice) => notice.id === id);
     this.#notices = this.#notices.filter((notice) => notice.id !== id);
     this.#publish();
+    return closed?.seqs ?? [];
   }
 
   /** A row from the page itself that explains the chat: it could not open, or a part of it is not shown. */
   addNotice(text: string, level: ChatNotice["level"], action?: ChatNotice["action"]): void {
-    this.#notify(text, level, null);
+    this.#notify(text, level, { after: null });
     if (action !== undefined)
       this.#notices = this.#notices.map((notice, at, all) =>
         at === all.length - 1 ? { ...notice, action } : notice,
@@ -1295,11 +1301,18 @@ export class ChatStore {
     this.#publish();
   }
 
-  #showToast(text: string, tone: ChatToast["tone"]): void {
+  /** A missing sign-in stays as a row, which offers it (`SignedOutRow`); answers whether the text says one is missing. */
+  #keptSignedOut(text: string, seq?: number): boolean {
+    if (signedOutOf(text) === null) return false;
+    this.#notify(text, "warning", { seq });
+    return true;
+  }
+
+  #showToast(text: string, tone: ChatToast["tone"], seq?: number): void {
     if (text.length > TOAST_MAX_CHARACTERS || text.includes("\n")) {
       // Too long for a toast: a status line stays a dim line in the chat, as in omp's terminal (a list of mounted
       // tools at each start); a warning or an error is a notice to read.
-      this.#notify(text, tone === "info" || tone === "success" ? "status" : tone);
+      this.#notify(text, tone === "info" || tone === "success" ? "status" : tone, { seq });
       return;
     }
     this.#toastSeq += 1;
@@ -1314,12 +1327,12 @@ export class ChatStore {
   /**
    * Applies an event or status of the chat. `replayed`: it is history the server replays at the chat's open, shown with
    * the rest of it at the next frame rather than drawn on its own; drawing each one cost an open about 75 draws of the
-   * chat, 5 to 7 ms each in WebKit.
+   * chat, 5 to 7 ms each in WebKit. `seq`: the event's number on the chat's stream, by which a notice is closed.
    */
-  apply(payload: ChatSessionEvent, replayed = false): void {
+  apply(payload: ChatSessionEvent, replayed = false, seq?: number): void {
     switch (payload.kind) {
       case "event":
-        if (this.#applyEvent(payload.event) || replayed) {
+        if (this.#applyEvent(payload.event, seq) || replayed) {
           this.#publishSoon();
           return;
         }
@@ -1372,7 +1385,7 @@ export class ChatStore {
   }
 
   /** Applies one chat-host event; true when it may wait for the next frame to be shown. */
-  #applyEvent(event: ChatEvent): boolean {
+  #applyEvent(event: ChatEvent, seq?: number): boolean {
     switch (event.type) {
       case "message_start":
         if (event.message.role === "assistant") {
@@ -1531,21 +1544,23 @@ export class ChatStore {
         this.#requests = this.#requests.filter((open) => open.id !== event.requestId);
         return false;
       case "command_output":
-        this.#notify(event.text, "output");
+        this.#notify(event.text, "output", { seq });
         return false;
       case "goal_updated":
         this.#goal = event.goal;
         return false;
       case "ui_notify":
         // An extension's or omp's notification: a status line in omp's TUI, a toast here (a long one stays as a row).
-        this.#showToast(event.message, event.notifyType ?? "info");
+        if (!this.#keptSignedOut(event.message, seq))
+          this.#showToast(event.message, event.notifyType ?? "info", seq);
         return false;
       case "notice": {
+        if (this.#keptSignedOut(event.message, seq)) return false;
         // omp's out-of-band notices, as its TUI shows them: an error (the session or a side answer could not be saved)
         // stays in the transcript until dismissed; anything else passes as a toast, unless it is too long for one.
         const text = event.source ? `${event.source}: ${event.message}` : event.message;
-        if (event.level === "error") this.#notify(text, "error");
-        else this.#showToast(text, event.level);
+        if (event.level === "error") this.#notify(text, "error", { seq });
+        else this.#showToast(text, event.level, seq);
         return false;
       }
       case "ui_open_url":
@@ -1609,9 +1624,22 @@ export class ChatStore {
     }
   }
 
-  #notify(text: string, level: ChatNotice["level"], after = this.#newest()): void {
-    const id = (this.#notices.at(-1)?.id ?? 0) + 1;
-    this.#notices = [...this.#notices, { id, text, after, level }];
+  #notify(
+    text: string,
+    level: ChatNotice["level"],
+    { after = this.#newest(), seq }: { after?: string | null; seq?: number | undefined } = {},
+  ): void {
+    const last = this.#notices.at(-1);
+    const seqs = seq === undefined ? [] : [seq];
+    // Said again with nothing between (a `/retry` pressed four times): one row, which one press closes.
+    if (last?.text === text && last.level === level && last.after === after) {
+      this.#notices = [
+        ...this.#notices.slice(0, -1),
+        { ...last, seqs: [...(last.seqs ?? []), ...seqs] },
+      ];
+      return;
+    }
+    this.#notices = [...this.#notices, { id: (last?.id ?? 0) + 1, text, after, level, seqs }];
   }
 
   /** The newest entry's key, the reply being written ahead of it. */

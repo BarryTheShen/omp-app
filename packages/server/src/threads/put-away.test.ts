@@ -52,13 +52,14 @@ async function setUp() {
     const summary = store.read(id)?.summary;
     return summary === undefined ? null : away.waitingIn(summary);
   };
-  /** Until the file holds that many: the next start reads it. */
-  const kept = async (count: number) => {
+  /** Until the file holds that many, `told` once each was: the next start reads it. */
+  const kept = async (count: number, told = false) => {
     for (const end = Date.now() + 10_000; Date.now() < end; await moment()) {
       const away = await Bun.file(join(store.folder, "away.json"))
         .json()
         .catch(() => null);
-      if (Array.isArray(away) && away.length === count) return;
+      if (!Array.isArray(away) || away.length !== count) continue;
+      if (!told || away.every((each: Away) => each.told === true)) return;
     }
     throw new Error(`the file does not hold ${count}`);
   };
@@ -68,7 +69,7 @@ const moment = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 describe("a question put away", () => {
   test("does not wait before its time; then it waits again and is told once, whichever run of the server it is", async () => {
-    const { clock, asks, start, waiting } = await setUp();
+    const { clock, asks, start, waiting, kept } = await setUp();
     const id = await asks("Plan");
     const first = await start();
     first.listen();
@@ -88,6 +89,7 @@ describe("a question put away", () => {
     second.listen();
     await moment();
     expect(second.told).toEqual(["one"]);
+    await kept(1, true);
     second.away.close();
 
     const third = await start();

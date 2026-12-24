@@ -21,6 +21,9 @@ const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
 const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.ts");
 const APP_UPDATES = join(ROOT, "packages/server/src/ports/A0/app-updates.ts");
 const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
+const STAND_IN = join(ROOT, "packages/server/test/fake-provider/stand-in-sign-in.ts");
+/** The build Mac's Chrome, for the app's own browser: only the sign-in's check starts it. */
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [udid, outArg] = process.argv.slice(2);
 if (udid === undefined || outArg === undefined) {
   console.error("usage: sim-check.ts <simulator udid> <output folder>");
@@ -258,7 +261,12 @@ const server = await createCompositionServer({
   homeDir: ${JSON.stringify(dirs.home)},
   agentDir: ${JSON.stringify(dirs.agent)},
   appDataDir: ${JSON.stringify(dirs.data)},
-  ompArgs: ["--model", "fake/fake-model"],
+  ompArgs: [
+    "--model",
+    "fake/fake-model",
+    // The provider of the sign-in's check, once that wrote it.
+    ...(process.env.SIM_EXTENSION === undefined ? [] : ["--extension", process.env.SIM_EXTENSION]),
+  ],
   // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them
   // filled the runner's memory (load over 300, a chat taking 51 s to open, taps hanging). A flow comes back to a chat
   // within a minute; one left longer starts again from its file.
@@ -615,19 +623,23 @@ function placesRead(): [string, { key: string; into: number }][] {
   return JSON.parse(readFileSync(join(data, "Documents/reading-places.json"), "utf8"));
 }
 
-/** What moved under someone who did not touch it, as the app told it itself, for whoever reads the report. */
-function movedByItself(): string[] {
+/** What the app told by itself of things that moved. */
+function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
   const folder = join(dirs.logs, "moments");
   const days = existsSync(folder) ? readdirSync(folder) : [];
   return days.flatMap((day) =>
     readFileSync(join(folder, day), "utf8")
       .split("\n")
       .filter((line) => line.includes('"type":"jump"'))
-      .map((line) => JSON.parse(line) as { t: string; name: string; px: number; why?: string })
-      .filter(({ px }) => px >= 100)
-      .map(({ t, name, px, why }) => `- ${t.slice(11, 19)} ${name}: ${px} points (${why ?? ""})`),
+      .map((line) => JSON.parse(line)),
   );
 }
+
+/** What moved under someone who did not touch it, for whoever reads the report. */
+const movedByItself = (): string[] =>
+  jumpsTold()
+    .filter(({ px }) => px >= 100)
+    .map(({ t, name, px, why }) => `- ${t.slice(11, 19)} ${name}: ${px} points (${why ?? ""})`);
 
 /** A build Mac (3 cores) busier than this misses touches and takes a minute to start a chat. */
 const SWAMPED_LOAD = 100;
@@ -691,6 +703,8 @@ function flow(name: string, env: Record<string, string> = {}): string {
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
  * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
  * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
+ * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words, after the pairing: a check that was
+ * mended, run again without the rest of its part.
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -710,6 +724,7 @@ const part = (() => {
   }
   return mine;
 })();
+const only = process.env.SIM_ONLY ?? "";
 let block = 1;
 
 const results: { name: string; ok: boolean; note: string }[] = [];
@@ -722,6 +737,8 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
   if (starts > 0) block = starts + 1;
   // Pairing comes first in every block: each runs on its own server and simulator.
   if (part !== null && starts !== 0 && block !== part) return;
+  const pairs = starts === 0 || ((onIpad || onLine) && results.length === 0);
+  if (!pairs && !name.includes(only)) return;
   if (unpaired) {
     results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
     return;
@@ -1015,7 +1032,8 @@ await step(
 
 await step(
   "M11: the details slide in from the right (a swipe left, the button) and out (a swipe right, ✕); a swipe right still opens the chats",
-  async () => flow("m11-right-panel"),
+  // On video: with the keyboard gone and the panel in, the chat's text was told to go back and forth (Dec 24).
+  () => recorded("details", async () => flow("m11-right-panel")),
 );
 
 await step(
@@ -1086,6 +1104,44 @@ await step(
     if (shared.length !== 1) throw new Error(`${hung}shared with ${shared.length} chats`);
     return `${hung}shared with ${shared[0]}`;
   },
+);
+
+await step(
+  "Workbench: a slow finger near a thread's end: the text goes with it, whatever comes and goes over the box",
+  () =>
+    recorded("finger", async () => {
+      const title = "Read with a slow finger";
+      const id = await threadThatAsks(title, [
+        {
+          id: "when",
+          question: "When should it go out?",
+          context:
+            "Both parts are ready. The second one still waits for its test over a slow line.",
+          options: [{ label: "Tonight" }, { label: "Tomorrow" }, { label: "On Monday" }],
+        },
+      ]);
+      let hung = flow("wb-finger-open", { THREAD: title });
+      // Each message moves the question further up: past the place where a pull brings it back into view, and the line
+      // over the box that leads to it goes.
+      for (let more = 1; more <= 9; more += 1) {
+        await port("WorkThreadsPort").message?.({
+          id,
+          text: `Message ${more}, which takes two lines on a phone so that the question goes further up.`,
+        });
+        await sleep(1_500);
+        hung += flow("wb-finger");
+      }
+      // Another app in front: ours tells at once what it saw.
+      spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
+      await sleep(5_000);
+      // Of the thread's list: the chat's own is told of in the report, by "Moved by itself".
+      const flung = jumpsTold().filter(({ name }) => name.startsWith("thread: the text went back"));
+      if (flung.length > 0)
+        throw new Error(
+          `${hung}the text went back and forth under the finger: ${flung.map(({ px }) => `${px} points`).join(", ")}`,
+        );
+      return `${hung}pulled with nine messages under the question`;
+    }),
 );
 
 await step(
@@ -1189,6 +1245,70 @@ await step("left mid-reply the app stays connected, and the reply is there in fu
       throw new Error("its link closed while it was left");
     return `${hung}${back}${/mark_away_s=\d+/.exec(stay)?.[0] ?? ""}, on the same link`;
   }),
+);
+
+// Every page of Settings and the menus no other step opens, each opened and kept as a picture: the parts of the app
+// nobody looks at for weeks (screenshots look-*).
+await step(
+  "Every menu: Settings → App from its top to its end, a theme behind its fold, What's new",
+  async () => flow("settings-app"),
+);
+await step(
+  "Every menu: Settings' pages Appearance, Model, Interaction, Context and Memory, and what only the terminal reads",
+  async () => flow("settings-pages-1"),
+);
+await step("Every menu: Settings' pages Files, Shell, Tools, Tasks and Providers", async () =>
+  flow("settings-pages-2"),
+);
+await step(
+  "Every menu: a chat's ＋ panel, This chat, its model's menu, its name's menu and a goal",
+  async () => flow("chat-menus"),
+);
+
+// A chat that stopped as its provider was signed out: it says so, and the sign-in's page opens live in the app, from the
+// browser on the server's computer (screenshots sign-in-*). The last of its block: the server runs its Chrome from here.
+await step(
+  "Signed out: the chat says so, Sign in here shows the page live, and the turn goes on",
+  () =>
+    recorded("sign-in", async () => {
+      const { SIGNED_OUT_TURN, STAND_IN_EXTENSION, withStandIn } = (await import(STAND_IN)) as {
+        SIGNED_OUT_TURN: { model: string; error: string };
+        STAND_IN_EXTENSION: string;
+        withStandIn: (models: string) => string;
+      };
+      const models = join(dirs.agent, "models.yml");
+      await writeFile(models, withStandIn(await readFile(models, "utf8")));
+      env.SIM_EXTENSION = join(root, "stand-in.ts");
+      await writeFile(env.SIM_EXTENSION, STAND_IN_EXTENSION);
+      env.OMP_APP_CHROME = CHROME;
+      env.OMP_APP_BROWSER_PORT = "0";
+      await seed("Signed out", 0, [
+        { role: "user", content: "Say hello" },
+        {
+          ...reply([]),
+          stopReason: "error",
+          errorMessage: SIGNED_OUT_TURN.error,
+          api: "openai-completions",
+          provider: "stand-in",
+          model: "fake-model",
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+        },
+      ]);
+      await restartServer();
+      try {
+        return flow("sign-in-here");
+      } finally {
+        delete env.SIM_EXTENSION;
+        delete env.OMP_APP_CHROME;
+      }
+    }),
 );
 
 await step("the server restarts mid-reply: the app reconnects by itself and sends again", () =>
@@ -1509,6 +1629,13 @@ await step(
 line?.close();
 
 serverClient.dispose();
+if (only !== "" && results.length < 2)
+  results.push({
+    name: `SIM_ONLY=${only}`,
+    ok: false,
+    note: "no step of this part holds these words",
+  });
+
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
 // The server's own log is in the output already (`dirs.logs`), there even when the job is stopped at its time limit.
