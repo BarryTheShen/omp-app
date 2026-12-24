@@ -1,4 +1,5 @@
 export { LOG_FILE_NAME, logPath, readLogTail, stateDirectory } from "./files";
+export { createHoldWatch, type HoldWatch } from "./holds";
 export {
   createLogger,
   createNullLogger,

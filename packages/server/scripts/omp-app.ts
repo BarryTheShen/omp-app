@@ -56,6 +56,7 @@ import {
 } from "../src/launcher/tui";
 import {
   buildDebugReport,
+  createHoldWatch,
   createLogger,
   debugReportFileName,
   listProcesses,
@@ -559,6 +560,11 @@ async function stop(): Promise<void> {
     await clearInstance(record, process.pid);
   }
   process.exit(0);
+}
+// What holds the server goes into its log for half an hour: `kill -USR2` with its process id.
+if (process.platform !== "win32") {
+  const holds = createHoldWatch(logger);
+  process.on("SIGUSR2", () => holds.toggle());
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(signal, () => {
