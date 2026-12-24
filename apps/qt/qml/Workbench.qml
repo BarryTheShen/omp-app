@@ -179,6 +179,7 @@ FocusScope {
             font.pixelSize: Theme.px(13)
             wrapMode: Text.Wrap
             padding: 12
+            topPadding: 8
             verticalAlignment: Text.AlignTop
         }
 

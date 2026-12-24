@@ -128,6 +128,7 @@ ColumnLayout {
                 id: pencil
                 shape: "pencil"
                 tip: "Edit"
+                words: row.draft !== null ? Theme.t1 : Theme.t3
                 onClicked: row.edit(row.draft !== null ? null
                     : { title: row.item.title, notes: row.item.notes, list: row.item.list, due: row.item.due || "", state: row.item.state })
             }

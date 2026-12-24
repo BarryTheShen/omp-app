@@ -424,42 +424,54 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        // The title and the tabs, wrapping onto a second line in a narrow window as the web's header does: a strip that
-        // scrolled sideways hid To do past the right edge at 800 px, with no way to reach it by pointer (round 12).
-        Flow {
+        // The title and the tabs beside it, or under it where they have no room (the web's `flex-wrap`), on as many lines
+        // as they need: a strip that scrolled sideways hid To do past the right edge at 800 px, with no way to reach it by
+        // pointer (round 12).
+        Item {
+            id: head
+            readonly property bool beside: width >= 16 + title.width + 12 + tabs.natural
             Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.bottomMargin: 8
-            Layout.rightMargin: 8
-            spacing: 4
+            implicitHeight: beside ? 44 : 32 + tabs.height + 4
             Label {
-                height: 28
-                verticalAlignment: Text.AlignVCenter
+                id: title
+                x: 16
+                y: head.beside ? 10 : 4
                 text: "Dashboard"
                 color: Theme.t1
                 font.pixelSize: Theme.px(16)
                 font.weight: Font.Medium
-                leftPadding: 16
-                rightPadding: 12
+                rightPadding: 8
             }
-            Repeater {
-                model: [
-                    { id: "overview", label: "Overview" },
-                    { id: "workbench", label: "Workbench" },
-                    { id: "chats", label: "Chats" },
-                    { id: "tasks", label: "Tasks" },
-                    { id: "usage", label: "Usage" },
-                    { id: "statistics", label: "Statistics" },
-                    { id: "speed", label: "Speed" },
-                    { id: "todo", label: "To do" }
-                ]
-                delegate: AppButton {
-                    required property var modelData
-                    size: "sm"
-                    variant: "ghost"
-                    words: Theme.t2
-                    text: modelData.label
-                    onClicked: dashboard.showTab(modelData.id)
+            Flow {
+                id: tabs
+                readonly property real natural: {
+                    let sum = 0
+                    for (const each of children) if (each.modelData !== undefined) sum += each.width + spacing
+                    return Math.ceil(Math.max(0, sum - spacing))
+                }
+                x: head.beside ? title.x + title.width + 12 : 8
+                y: head.beside ? 8 : 32
+                width: Math.min(natural, head.width - x - 8)
+                spacing: 4
+                Repeater {
+                    model: [
+                        { id: "overview", label: "Overview" },
+                        { id: "workbench", label: "Workbench" },
+                        { id: "chats", label: "Chats" },
+                        { id: "tasks", label: "Tasks" },
+                        { id: "usage", label: "Usage" },
+                        { id: "statistics", label: "Statistics" },
+                        { id: "speed", label: "Speed" },
+                        { id: "todo", label: "To do" }
+                    ]
+                    delegate: AppButton {
+                        required property var modelData
+                        size: "sm"
+                        variant: "ghost"
+                        words: Theme.t2
+                        text: modelData.label
+                        onClicked: dashboard.showTab(modelData.id)
+                    }
                 }
             }
         }

@@ -217,10 +217,10 @@ export async function going(files: Readonly<Record<string, string>>): Promise<Go
       const file = name.replaceAll(/[^\w]+/g, "-");
       // A long page is built between frames: it is told once it has stopped growing.
       let whole = await app.see("whole");
-      for (let more = true, looks = 0; more && looks < 20; looks++) {
-        await Bun.sleep(300);
+      for (let same = 0, looks = 0; same < 4 && looks < 60; looks++) {
+        await Bun.sleep(250);
         const now = await app.see("whole");
-        more = now.length !== whole.length;
+        same = now.length === whole.length ? same + 1 : 0;
         whole = now;
       }
       writeFileSync(join(OUT, `${file}.json`), JSON.stringify(whole));

@@ -81,6 +81,21 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "A long description breaks into a line more or less than in a browser.",
   },
   {
+    on: /Usage-panel$|^Two-chats-and-a-panel$/,
+    what: /word "% of its provider's 5-hour window".*: tall/,
+    why: "The browser's scroll bar takes 6 px, so these words break into two lines.",
+  },
+  {
+    on: /^Questions-panel-asked$/,
+    what: /"\/btw answer ready/,
+    why: "A passing note of a few seconds: one app's is told, the other's has gone.",
+  },
+  {
+    on: /^A-new-chat-Usage-panel$/,
+    what: /extra .*word "Updated/,
+    why: "The app's server has read the accounts by then.",
+  },
+  {
     on: /^Inbox$/,
     what: /word "(?:\d+:\d+ [AP]M|Done|Nothing needs you\.)"|"Clear"/,
     why: "Whether the last reply counts as seen depends on the moment it came: the list holds it or is empty.",
@@ -114,6 +129,13 @@ export const ROOM: readonly { readonly on: RegExp; readonly from: RegExp; readon
     why: "The app keeps several servers and pairs with a code: its Server section is taller.",
   },
   {
+    on: /Usage-panel$|^Two-chats-and-a-panel$/,
+    from: /^Its part is an estimate/,
+    by: -8,
+    right: 1240,
+    why: "The browser's scroll bar takes 6 px, so two rows' words break into two lines.",
+  },
+  {
     on: /^Reply-stream_math$/,
     from: /^The wave function in display form/,
     by: 8,
@@ -134,7 +156,7 @@ export const ROOM: readonly { readonly on: RegExp; readonly from: RegExp; readon
     right: 440,
     why: "The description of Git Guard breaks into seven lines, a browser's into eight.",
   },
-  { on: /^Settings$/, from: /^The newest release/, by: 22, right: 440, why: "The line with the desktop app's own release." },
+  { on: /^Settings$/, from: /^(?:The newest release|This is the newest release)/, by: 22, right: 440, why: "The line with the desktop app's own release." },
   {
     on: /^Settings-Model$/,
     from: /^Advisor$/,

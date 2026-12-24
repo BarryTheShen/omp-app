@@ -43,12 +43,12 @@ ToolButton {
             height: Theme.px(14)
             width: Math.max(height, countLabel.implicitWidth + 4)
             radius: height / 2
-            color: Theme.accent
+            color: Theme.l1
             Label {
                 id: countLabel
                 anchors.centerIn: parent
                 text: bell.rows.length
-                color: Theme.accentInk
+                color: Theme.t1
                 font.pixelSize: Theme.px(10)
                 font.weight: Font.Medium
             }

@@ -19,10 +19,10 @@ ToolButton {
         }
     }
     visible: session.thinking !== ""
-    // The web's `sm` ghost button: 28 px, 10 px aside, 0.8rem type.
+    // The web's `sm` ghost button: 28 px, 10 px aside and its line, 0.8rem type.
     implicitHeight: 28
-    leftPadding: 10
-    rightPadding: 10
+    leftPadding: 11
+    rightPadding: 11
     Accessible.name: "Thinking: " + session.thinking
     ToolTip.visible: hovered && !popup.visible
     ToolTip.delay: Theme.tipDelay

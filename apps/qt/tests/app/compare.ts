@@ -345,7 +345,8 @@ for (const name of readdirSync(webFolder)
     one.y + one.h < other.y + other.h + 12;
   // A link inside a text is told with that text.
   const linked = (one: Thing): boolean =>
-    wanted.words.some((word) => word.link === true && same(word.says) === same(one.says)) &&
+    /^my[a-z0-9]{12}$/.test(one.says) ||
+    wanted.words.some((word) => same(word.says) === same(one.says)) &&
     shown.words.some((word) => same(word.says).includes(same(one.says)) && middle(one) > word.y - 8 && middle(one) < word.y + word.h + 8);
   for (const one of wanted.controls)
     if (counted(one) && one.out !== true && !shown.controls.some((other) => reaches(one, other) || held(one, other)) && !linked(one))

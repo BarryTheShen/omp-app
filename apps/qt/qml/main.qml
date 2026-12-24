@@ -1774,44 +1774,14 @@ ApplicationWindow {
             }
         }
 
-        // The windows' column (`my-1.5 mr-1.5`): the workspaces' strip while the list is hidden, then the frame.
+        // The windows' column (`my-1.5 mr-1.5`, and `ml-1.5` with no list beside it).
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.topMargin: 6
             Layout.bottomMargin: 6
             Layout.rightMargin: 6
-            spacing: 6
-        // The workspaces (#14 P5), as the web's tab strip: shown once there is more than one; while the list is hidden,
-        // the button that brings it back starts the row (the web's `TabStrip` `strip`).
-        RowLayout {
-            Layout.fillWidth: true
-            visible: !root.listVisible
-            spacing: 4
-            ToolButton {
-                id: showListButton
-                objectName: "chat-list-show"
-                Accessible.name: "Show the chat list"
-                ToolTip.visible: hovered
-                ToolTip.delay: Theme.tipDelay
-                ToolTip.text: "Show the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
-                onClicked: root.showList()
-                implicitWidth: 28
-                implicitHeight: 28
-                contentItem: Item {
-                    Icon { anchors.centerIn: parent; shape: "panel-left-open"; color: showListButton.hovered ? Theme.t1 : Theme.t3 }
-                }
-                background: Rectangle { radius: Theme.radius(6); color: showListButton.hovered ? Theme.l1 : "transparent" }
-            }
-            WorkspaceStrip {
-                Layout.fillWidth: true
-                appSession: session
-                chats: root.namedChats
-                openTitle: root.openTitle
-                renaming: root.renamingWorkspace
-                onRenameWanted: (id) => root.renamingWorkspace = id
-            }
-        }
+            Layout.leftMargin: root.listVisible ? 0 : 6
         // The panes (#14): the window's first pane is this window's chat view and session; each other pane has its
         // own (`PaneExtra`). The layout is the window session's (`session.panes`), kept on this computer.
         // Every window of the workspace and the side panel in one frame (the web's `main`): 12 px corners, a line of l2,
@@ -1827,11 +1797,47 @@ ApplicationWindow {
             border.width: 0
             /** Each window gets its header while the frame holds more than one (the side panel counts). */
             readonly property bool headed: (root.zoomedPane !== "" ? 1 : paneArea.paneList.length) + (root.panel !== "" ? 1 : 0) > 1
+            // The workspaces (#14 P5), as the web's tab strip, over the windows while the chat list is hidden: the button that brings it back starts the row (the web's `TabStrip` `strip`).
+            RowLayout {
+                id: tabStrip
+                x: 7
+                y: 1
+                width: parent.width - 14
+                height: 36
+                visible: !root.listVisible
+                spacing: 2
+                ToolButton {
+                    id: showListButton
+                    objectName: "chat-list-show"
+                    Accessible.name: "Show the chat list"
+                    ToolTip.visible: hovered
+                    ToolTip.delay: Theme.tipDelay
+                    ToolTip.text: "Show the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
+                    onClicked: root.showList()
+                    Layout.topMargin: 1
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    contentItem: Item {
+                        Icon { anchors.centerIn: parent; shape: "panel-left-open"; color: showListButton.hovered ? Theme.t1 : Theme.t3 }
+                    }
+                    background: Rectangle { radius: Theme.radius(6); color: showListButton.hovered ? Theme.l1 : "transparent" }
+                }
+                WorkspaceStrip {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    appSession: session
+                    chats: root.namedChats
+                    openTitle: root.openTitle
+                    renaming: root.renamingWorkspace
+                    onRenameWanted: (id) => root.renamingWorkspace = id
+                }
+            }
             RowLayout {
                 // The tours' "workspace": the frame's windows and side panel, as the web's `<main data-tour="workspace">`.
                 objectName: "workspace"
                 anchors.fill: parent
                 anchors.margins: 1
+                anchors.topMargin: tabStrip.visible ? 37 : 1
                 spacing: 0
                 Item {
                     id: paneArea

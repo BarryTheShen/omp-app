@@ -221,7 +221,7 @@ Popup {
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
         // The web's keys line: arrows as text, Enter as its icon.
         Row {
-            Layout.leftMargin: 12
+            Layout.leftMargin: 16
             Layout.topMargin: 6
             Layout.bottomMargin: 6
             spacing: 3
