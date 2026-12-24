@@ -26,6 +26,7 @@ pub mod drafts;
 pub mod files;
 pub mod folder;
 pub mod follow;
+mod frames;
 pub mod highlight;
 pub mod instance;
 pub mod keystore;

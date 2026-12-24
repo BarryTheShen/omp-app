@@ -1483,6 +1483,7 @@ dependencies = [
  "keyring",
  "libc",
  "mermaid-rs-renderer",
+ "miniz_oxide",
  "qrcode",
  "ratex-layout",
  "ratex-parser",

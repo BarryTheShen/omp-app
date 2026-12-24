@@ -4,6 +4,7 @@
 //! a subscription's events come on its own channel. When the link ends, every waiting call fails and `ended` says why:
 //! a refusal (not paired, or a revoked key: pair again) or a lost link (try again, `backoff.rs`).
 
+use crate::frames::Frames;
 use crate::origin::socket_url;
 use crate::owed::{Look, Owed};
 use crate::protocol::{
@@ -210,21 +211,6 @@ fn host_port(uri: &tokio_tungstenite::tungstenite::http::Uri) -> Option<(String,
     Some((host, port))
 }
 
-/// A frame's JSON: a text message as it is; a binary one is a frame the server compressed (`?frames=deflate`: raw
-/// deflate, RFC 1951), inflated here.
-fn frame_text(message: Message) -> Result<String, String> {
-    match message {
-        Message::Text(text) => Ok(text.as_str().to_owned()),
-        Message::Binary(bytes) => {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut flate2::read::DeflateDecoder::new(&bytes[..]), &mut text)
-                .map_err(|error| format!("a compressed frame that does not inflate: {error}"))?;
-            Ok(text)
-        }
-        _ => Err("not a frame".into()),
-    }
-}
-
 /// A link that broke, in words for the person: the error's own name its library's pages. They are in the app's log.
 fn broke(error: &tokio_tungstenite::tungstenite::Error) -> Ended {
     crate::probe::emit("link-broke", &serde_json::json!({ "error": error.to_string() }));
@@ -309,6 +295,7 @@ impl Connection {
         .await
         .map_err(|_| Ended::Lost("The server did not answer in time.".into()))??;
         let (mut sink, mut source) = socket.split();
+        let mut frames = Frames::default();
 
         let hello = ClientFrame::Hello {
             protocols: vec![APP_PROTOCOL.into()],
@@ -322,7 +309,7 @@ impl Connection {
             while let Some(message) = source.next().await {
                 match message.map_err(|error| broke(&error))? {
                     message @ (Message::Text(_) | Message::Binary(_)) => {
-                        let text = frame_text(message).map_err(Ended::Protocol)?;
+                        let text = frames.text(message).map_err(Ended::Protocol)?;
                         return match ServerFrame::parse(&text) {
                             Ok(ServerFrame::Welcome(welcome)) => Ok(welcome),
                             Ok(_) => Err(Ended::Protocol("a frame before the welcome".into())),
@@ -402,7 +389,7 @@ impl Connection {
                     Ok(Message::Close(Some(frame))) => break ended_by_close(frame.code.into(), &frame.reason, &origin),
                     Ok(Message::Close(None)) => break Ended::Lost("The server closed the connection.".into()),
                     Ok(message @ (Message::Text(_) | Message::Binary(_))) => {
-                        match frame_text(message).map_err(Ended::Protocol).and_then(|text| {
+                        match frames.text(message).map_err(Ended::Protocol).and_then(|text| {
                             ServerFrame::parse(&text)
                                 .map(|frame| (frame, text.len()))
                                 .map_err(|error| Ended::Protocol(error.to_string()))
@@ -764,18 +751,6 @@ mod tests {
             Some(("vm.example.ts.net".into(), 443))
         );
         assert_eq!(host_port(&"ws://[::1]:4317/ws".parse().unwrap()), Some(("::1".into(), 4317)));
-    }
-
-    #[test]
-    fn a_compressed_frame_is_read_as_the_json_it_holds() {
-        use std::io::Write;
-        let json = r#"{"type":"event","stream":"A0.threads/changed","payload":{"id":"t1"}}"#;
-        let mut deflater = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-        deflater.write_all(json.as_bytes()).unwrap();
-        let bytes = deflater.finish().unwrap();
-        assert_eq!(frame_text(Message::binary(bytes)).as_deref(), Ok(json));
-        assert_eq!(frame_text(Message::text(json)).as_deref(), Ok(json));
-        assert!(frame_text(Message::binary(vec![0xff, 0x00, 0x13])).is_err());
     }
 
     #[test]
