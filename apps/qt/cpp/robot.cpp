@@ -116,7 +116,11 @@ QJsonObject drawingOf(QQuickItem *item)
     if (!item->inherits("QQuickRectangle"))
         return {};
     const QString fill = inkOf(item->property("color"));
-    const QObject *border = item->property("border").value<QObject *>();
+    // Its line only where it has one: reading `border` makes one, and Qt then draws a clear rectangle black.
+    const QObject *border = nullptr;
+    for (const QObject *each : item->children())
+        if (each->inherits("QQuickPen"))
+            border = each;
     const QString line = border && border->property("width").toReal() > 0 ? inkOf(border->property("color")) : QString();
     if (fill.isEmpty() && line.isEmpty())
         return {};
