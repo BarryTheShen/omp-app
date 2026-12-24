@@ -114,7 +114,9 @@ check("a long file opens at once and scrolls to its end", async ({ app }) => {
 
 check("a link to a heading further down than is drawn yet goes to it", async ({ app }) => {
   await app.press(await file(app, "guide.md"));
-  await app.press(await inPanel(app, { text: /^Go to the far part\./ }));
+  // On its first line: between two lines of a text there is no link.
+  const link = await app.one(await inPanel(app, { text: /^Go to the far part\./ }));
+  await app.press({ ...link, h: 20 });
   const heading = await app.one(await inPanel(app, { text: /^The far part$/ }), 10_000);
   await app.settle();
   const top = await app.one(await inPanel(app, { name: "Close the file" }));
@@ -122,23 +124,6 @@ check("a link to a heading further down than is drawn yet goes to it", async ({ 
   expect(heading.text).toBe(there.text);
   expect(there.y - top.y).toBeLessThan(120);
   await app.press(await inPanel(app, { name: "Close the file" }));
-});
-
-check("what was typed last goes along as the file opens as a tab", async ({ app }) => {
-  await app.press(await file(app, "src"));
-  await app.press(await file(app, "main.ts"));
-  await app.press(await inPanel(app, { says: "Edit", kind: /Button/ }));
-  const editors: Which = { name: /^Edit main\.ts/ };
-  await until("the editor", async () => (await app.all(editors))[0]?.focus === true);
-  app.key("ctrl+End");
-  app.type("// typed last");
-  await until("the words", async () => /typed last/.test((await app.all(editors))[0]?.text ?? ""));
-  await app.press(await inPanel(app, { name: "Open as tab" }));
-  await until(
-    "the tab with the words",
-    async () =>
-      (await app.all(editors)).filter((item) => /typed last/.test(item.text ?? "")).length === 2,
-  );
 });
 
 check(
@@ -181,4 +166,21 @@ check("Mention in chat puts the file into the message", async ({ app }) => {
   await until("it in the box", async () => /README\.md/.test((await app.box()).text ?? ""));
   await app.press(await app.box());
   app.key("ctrl+a", "BackSpace");
+});
+
+check("what was typed last goes along as the file opens as a tab", async ({ app }) => {
+  await app.press(await file(app, "src"));
+  await app.press(await file(app, "main.ts"));
+  await app.press(await inPanel(app, { says: "Edit", kind: /Button/ }));
+  const editors: Which = { name: /^Edit main\.ts/ };
+  await until("the editor", async () => (await app.all(editors))[0]?.focus === true);
+  app.key("ctrl+End");
+  app.type("// typed last");
+  await until("the words", async () => /typed last/.test((await app.all(editors))[0]?.text ?? ""));
+  await app.press(await inPanel(app, { name: "Open as tab" }));
+  await until(
+    "the tab with the words",
+    async () =>
+      (await app.all(editors)).filter((item) => /typed last/.test(item.text ?? "")).length === 2,
+  );
 });

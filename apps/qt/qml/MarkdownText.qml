@@ -99,14 +99,15 @@ ColumnLayout {
     property int partsMade: 1
     property int plainMade: 0
     readonly property int partsShown: gradual ? Math.min(partsMade, parts.starts.length - 1) : parts.starts.length - 1
+    readonly property bool toCome: partsShown < parts.starts.length - 1
     onPlainChanged: plainMade = Math.min(plainMade, plain.length)
     Timer {
         interval: 16
         repeat: true
-        running: md.partsShown < md.parts.starts.length - 1 || md.plainMade < md.plain.length
+        running: md.toCome || md.plainMade < md.plain.length || md.wanted !== ""
         onTriggered: {
-            if (md.partsShown < md.parts.starts.length - 1) md.partsMade = md.partsShown + 1
-            else md.plainMade += 1
+            if (md.toCome) md.partsMade = md.partsShown + 1
+            else if (md.plainMade < md.plain.length) md.plainMade += 1
             if (md.wanted !== "") md.reveal(md.wanted)
         }
     }
@@ -137,12 +138,16 @@ ColumnLayout {
     }
 
     // The heading a `#fragment` names, GitHub's way across the whole text: a repeated heading's `-1` is the second. One in a
-    // part that is still to come is shown once it is there.
+    // part that is still to come is shown once it is there, and again as the next parts come: nothing stands under it at
+    // first, so it could come no higher than the view's foot, and what came next took it out of sight.
     property string wanted: ""
+    property int again: 0
     function reveal(fragment) {
         const found = headings(md, [])
         const index = Links.headingIndex(found.map((each) => each.slug), fragment)
-        wanted = index === -1 && partsShown < parts.starts.length - 1 ? fragment : ""
+        if (fragment !== wanted) again = toCome ? 4 : 0
+        else if (index !== -1) again -= 1
+        wanted = (index === -1 ? toCome : again > 0) ? fragment : ""
         if (index === -1) return
         // Its part may have been made this moment, and stands at the text's top until it is laid out.
         Pace.settle(md)
