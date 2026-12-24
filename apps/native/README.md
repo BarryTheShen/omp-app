@@ -76,7 +76,7 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
   keyboard's place and their keys. A chat's (`src/Composer.tsx`) adds what only a chat has: the model, plan mode, `/`
   commands, Pause and Stop, the queue. A thread's and Workbench's (`src/ThreadBox.tsx`) hold what the server takes (8
   pictures, 10 MB) and put files into the folder of the chat that gets them (`src/threadMessage.ts`; a server without
-  `host.chat-folder` gets no files).
+  `host.chat-folder` gets no files). A running agent's (`src/AgentView.tsx`) takes words, typed or said.
 - **Side swipes:** the chats list comes from the left and the details panel from the right, each shut the way it
   came; the details panel only from a swipe that starts at the screen's right edge (32 pt). The whole path decides, not
   its first points: a touch that goes flatter than about 42° is a swipe, steeper is
