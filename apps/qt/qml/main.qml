@@ -1491,10 +1491,9 @@ ApplicationWindow {
                                         font.italic: wsRow.tab.preview === true
                                     }
                                     // Enter keeps the name, Esc leaves it; an empty name goes back to its first chat's title.
-                                    TextField {
-                                        id: wsName
-                                        visible: wsRow.renaming
-                                        Layout.fillWidth: true
+                                    // It and the buttons are made as they are wanted, as a chat's row's.
+                                    Loader { Layout.fillWidth: true; active: wsRow.renaming && wsRow.visible; visible: active; sourceComponent: wsName }
+                                    Component { id: wsName; TextField {
                                         Accessible.name: "Rename the workspace"
                                         color: Theme.t1
                                         selectionColor: Theme.accentFill
@@ -1516,8 +1515,7 @@ ApplicationWindow {
                                             root.renamingWorkspace = ""
                                             if (keep) app.renameWorkspace(id, name)
                                         }
-                                        onVisibleChanged: if (visible) {
-                                            done = false
+                                        Component.onCompleted: {
                                             text = wsRow.tab.title || entry.modelData.label
                                             forceActiveFocus()
                                             selectAll()
@@ -1526,11 +1524,16 @@ ApplicationWindow {
                                         Keys.onEnterPressed: finish(true)
                                         Keys.onEscapePressed: finish(false)
                                         onActiveFocusChanged: if (!activeFocus) finish(true)
-                                    }
-                                    ToolButton {
-                                        id: wsPin
+                                    } }
+                                    Loader {
+                                        Layout.preferredWidth: 24
+                                        Layout.preferredHeight: 24
                                         visible: !wsRow.renaming
-                                        opacity: wsRow.tab.pinned || wsHover.hovered ? 1 : 0
+                                        active: wsRow.tab.pinned === true || wsHover.hovered
+                                        sourceComponent: wsPinButton
+                                    }
+                                    Component { id: wsPinButton; ToolButton {
+                                        id: wsPin
                                         implicitWidth: 24
                                         implicitHeight: 24
                                         Accessible.name: "Pin workspace"
@@ -1544,12 +1547,17 @@ ApplicationWindow {
                                             Icon { anchors.centerIn: parent; shape: wsRow.tab.pinned ? "pin-filled" : "pin"; size: 12; color: wsPin.hovered ? Theme.t1 : Theme.t3 }
                                         }
                                         background: Rectangle { radius: Theme.radius(4); color: wsPin.hovered ? Theme.l2 : "transparent" }
-                                    }
-                                    ToolButton {
-                                        id: wsClose
-                                        visible: !wsRow.renaming
+                                    } }
+                                    Loader {
                                         Layout.leftMargin: -8
-                                        opacity: wsHover.hovered ? 1 : 0
+                                        Layout.preferredWidth: 24
+                                        Layout.preferredHeight: 24
+                                        visible: !wsRow.renaming
+                                        active: wsHover.hovered
+                                        sourceComponent: wsCloseButton
+                                    }
+                                    Component { id: wsCloseButton; ToolButton {
+                                        id: wsClose
                                         implicitWidth: 24
                                         implicitHeight: 24
                                         Accessible.name: "Close workspace"
@@ -1561,7 +1569,7 @@ ApplicationWindow {
                                             Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: wsClose.hovered ? Theme.t1 : Theme.t3 }
                                         }
                                         background: Rectangle { radius: Theme.radius(4); color: wsClose.hovered ? Theme.l2 : "transparent" }
-                                    }
+                                    } }
                                 }
                             }
                         }

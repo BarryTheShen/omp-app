@@ -86,10 +86,7 @@ Rectangle {
         row.acting()
         if (action === "pin") appSession.setPinned(item.id, !item.pinned)
         else if (action === "rename") {
-            field.text = item.title
             renaming = true
-            field.forceActiveFocus()
-            field.selectAll()
         } else if (action === "stop") {
             if (item.stop === "now") appSession.stopRunning(item.id)
             else row.askStop(item)
@@ -100,8 +97,8 @@ Rectangle {
     /** Enter or leaving the field saves the title; Esc leaves it as it was. */
     function finishRename(save) {
         if (!renaming) return
+        const typed = field.item.text.trim()
         renaming = false
-        const typed = field.text.trim()
         if (save && typed !== "" && typed !== item.title) {
             pending = typed
             row.acting()
@@ -199,10 +196,21 @@ Rectangle {
             }
         }
 
-        TextField {
+        // Made as the title is edited; the buttons under it once the pointer is on the row: with every row they were half
+        // of the time the list took to come.
+        Loader {
             id: field
             Layout.fillWidth: true
-            visible: row.renaming
+            active: row.renaming
+            visible: active
+            sourceComponent: renameField
+            onLoaded: {
+                item.text = row.item.title
+                item.forceActiveFocus()
+                item.selectAll()
+            }
+        }
+        Component { id: renameField; TextField {
             Accessible.name: "Rename"
             color: Theme.t1
             selectionColor: Theme.accentFill
@@ -215,7 +223,7 @@ Rectangle {
             Keys.onEnterPressed: row.finishRename(true)
             Keys.onEscapePressed: row.finishRename(false)
             onActiveFocusChanged: if (!activeFocus) row.finishRename(true)
-        }
+        } }
 
         Rectangle {
             visible: row.shown && !row.renaming
@@ -225,18 +233,34 @@ Rectangle {
             color: Theme.t3
         }
         // Pin and ⋯, 24 px each, shown while the row is hovered (`REVEAL`: their room is kept, so the title never moves).
-        RowButton {
+        Loader {
+            Layout.preferredWidth: 24
+            Layout.preferredHeight: 24
             visible: row.item.menu && !row.renaming
-            opacity: hover.hovered || row.menuOpen ? 1 : 0
+            active: hover.hovered || row.menuOpen
+            sourceComponent: pinButton
+        }
+        Loader {
+            id: more
+            Layout.leftMargin: -8
+            Layout.preferredWidth: 24
+            Layout.preferredHeight: 24
+            visible: row.entries.length > 0 && !row.renaming
+            active: hover.hovered || row.menuOpen
+            sourceComponent: moreButton
+        }
+    }
+    Component {
+        id: pinButton
+        RowButton {
             shape: row.item.pinned ? "pin-off" : "pin"
             tip: row.item.pinned ? "Unpin" : "Pin"
             onClicked: row.act("pin")
         }
+    }
+    Component {
+        id: moreButton
         RowButton {
-            id: more
-            Layout.leftMargin: -8
-            visible: row.entries.length > 0 && !row.renaming
-            opacity: hover.hovered || row.menuOpen ? 1 : 0
             shape: "ellipsis"
             tip: "More"
             onClicked: row.popMenu(more, 0, more.height)

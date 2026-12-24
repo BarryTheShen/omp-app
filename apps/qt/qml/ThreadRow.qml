@@ -77,11 +77,20 @@ Rectangle {
                 font.weight: row.fresh ? Font.DemiBold : Font.Medium
                 elide: Text.ElideRight
             }
-            TextField {
-                id: rename
+            // Made as the title is edited: the field and the actions of each row, which few rows ever show, were half of
+            // the time a list took to come.
+            Loader {
                 Layout.fillWidth: true
-                visible: row.renaming
-                text: row.thread.title
+                active: row.renaming
+                visible: active
+                sourceComponent: renameField
+                onLoaded: {
+                    item.text = row.thread.title
+                    item.forceActiveFocus()
+                    item.selectAll()
+                }
+            }
+            Component { id: renameField; TextField {
                 maximumLength: 200
                 color: Theme.t1
                 font.pixelSize: Theme.px(13)
@@ -99,7 +108,7 @@ Rectangle {
                 Keys.onEnterPressed: finish(text)
                 Keys.onEscapePressed: finish(null)
                 onActiveFocusChanged: if (!activeFocus && visible) finish(text)
-            }
+            } }
             Icon { visible: row.pinned && !row.renaming; shape: "pin"; size: 12; color: Theme.t3 }
             Label {
                 visible: !row.renaming
@@ -183,14 +192,18 @@ Rectangle {
         radius: Theme.radius(6)
         color: Theme.panel
     }
-    Row {
+    Loader {
         id: actions
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 6
         anchors.rightMargin: 4
         // One still on its way to the server has nothing to change yet.
-        visible: row.showActions && row.thread.sending !== true
+        active: row.showActions && row.thread.sending !== true
+        visible: active
+        sourceComponent: rowActions
+    }
+    Component { id: rowActions; Row {
         spacing: 2
         RowAction {
             shape: row.pinned ? "pin-off" : "pin"
@@ -201,13 +214,7 @@ Rectangle {
             visible: row.canEdit
             shape: "pencil"
             tip: "Rename"
-            onClicked: {
-                rename.done = false
-                rename.text = row.thread.title
-                row.renaming = true
-                rename.forceActiveFocus()
-                rename.selectAll()
-            }
+            onClicked: row.renaming = true
         }
         RowAction {
             id: kindButton
@@ -233,7 +240,7 @@ Rectangle {
             tip: row.thread.state === "open" ? "Close" : "Reopen"
             onClicked: row.bench.edit("setState", { id: row.thread.id, state: row.thread.state === "open" ? "closed" : "open" })
         }
-    }
+    } }
 
     component RowAction: ToolButton {
         id: action
