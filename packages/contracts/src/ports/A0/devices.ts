@@ -66,6 +66,14 @@ export const SOCKET_DEVICE_PROTOCOL_PREFIX = "omp-app.device.";
 export const FRAMES_PARAM = "frames";
 export const FRAMES_DEFLATE = "deflate";
 export const DEFLATED_FRAME_MIN_BYTES = 512;
+/**
+ * Beside it (`?frames=deflate&context=1`) the client says that it keeps what came before (`FrameContext`). The server
+ * then sends every frame, however small, as a binary message: the byte `FRAME_CONTEXT_MARK`, then the frame deflated with
+ * the last 32 KB of the link's frames as its dictionary, as a browser's WebSocket does it. A chat's news are nearly the
+ * same each time: a busy chat took 5 KB this way where each frame packed on its own took 38 (2026-12-24). A server that
+ * does not know the parameter goes on as above, which the client tells by the missing mark.
+ */
+export const FRAMES_CONTEXT_PARAM = "context";
 
 /** A device's request is answered within this time, or it ends. */
 export const PAIRING_REQUEST_MS = 5 * 60_000;

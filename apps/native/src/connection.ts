@@ -50,8 +50,12 @@ export function connect(server: SavedServer, behind = false): AppClient {
     clientVersion: RUNNING,
     knownCapabilities: keptServerCan(),
     wants: LIGHT_WANTS,
-    // Its WebSocket (SocketRocket) has no compression: the server deflates larger frames and they are inflated here.
-    inflateFrames: (deflated) => strFromU8(inflateSync(deflated)),
+    // Its WebSocket (SocketRocket) has no compression: the server deflates the frames and they are inflated here.
+    unpackFrames: {
+      inflate: (deflated, dictionary) =>
+        inflateSync(deflated, dictionary === undefined ? undefined : { dictionary }),
+      text: (bytes) => strFromU8(bytes),
+    },
     ...(behind
       ? {}
       : {

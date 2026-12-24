@@ -11,8 +11,11 @@ import {
   CapabilityMap,
   DEFLATED_FRAME_MIN_BYTES,
   DOWNLOAD_PATH_PREFIX,
+  FRAME_CONTEXT_MARK,
+  FRAMES_CONTEXT_PARAM,
   FRAMES_DEFLATE,
   FRAMES_PARAM,
+  FrameContext,
   LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
   REST_BEAT_EVERY_MS,
@@ -73,6 +76,18 @@ const deflatedByBrowserLink = (text: string): number =>
   text.length < DEFLATED_FRAME_MIN_BYTES
     ? Math.ceil(text.length / 12)
     : deflateRawSync(text).length;
+
+/** A frame as the message of a link that keeps what came before (`FRAMES_CONTEXT_PARAM`). */
+function packedAgainst(context: FrameContext, text: string): Uint8Array<ArrayBuffer> {
+  const frame = Buffer.from(text);
+  const dictionary = context.before;
+  const deflated = deflateRawSync(frame, dictionary === undefined ? {} : { dictionary });
+  context.add(frame);
+  const message = new Uint8Array(deflated.length + 1);
+  message[0] = FRAME_CONTEXT_MARK;
+  message.set(deflated, 1);
+  return message;
+}
 
 export interface AppServerOptions {
   readonly port?: number;
@@ -508,6 +523,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     readonly hadToken: boolean;
     /** The client asked for its frames deflated by the app (`FRAMES_DEFLATE`), its WebSocket having no compression. */
     readonly deflateFrames: boolean;
+    /** And it keeps what came before: each frame is deflated against that (`FRAMES_CONTEXT_PARAM`). */
+    readonly frameContext?: FrameContext;
     /** Its WebSocket offered `permessage-deflate`, which this server accepts: frames it is sent are compressed on the way. */
     readonly wsDeflate: boolean;
     session?: DispatcherSession;
@@ -654,6 +671,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             url.searchParams.has("device"),
           hadToken: url.searchParams.has("token"),
           deflateFrames: url.searchParams.get(FRAMES_PARAM) === FRAMES_DEFLATE,
+          ...(url.searchParams.get(FRAMES_PARAM) === FRAMES_DEFLATE &&
+          url.searchParams.has(FRAMES_CONTEXT_PARAM)
+            ? { frameContext: new FrameContext() }
+            : {}),
           wsDeflate: (request.headers.get("sec-websocket-extensions") ?? "").includes(
             "permessage-deflate",
           ),
@@ -813,10 +834,13 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           if (coming !== null) write(coming);
           // A client that asked gets a larger frame deflated here, as a binary message: its WebSocket compresses
           // nothing, and the phone's chat reads ran to 663 KB a frame on a cross-border link (2026-12-18).
+          const context = socket.data.frameContext;
           const packed =
-            socket.data.deflateFrames && text.length >= DEFLATED_FRAME_MIN_BYTES
-              ? deflateRawSync(text)
-              : undefined;
+            context !== undefined
+              ? packedAgainst(context, text)
+              : socket.data.deflateFrames && text.length >= DEFLATED_FRAME_MIN_BYTES
+                ? deflateRawSync(text)
+                : undefined;
           const status = packed === undefined ? socket.send(text, true) : socket.send(packed);
           if (status === 0) {
             socket.close(1011, "Frames were dropped: reconnect.");

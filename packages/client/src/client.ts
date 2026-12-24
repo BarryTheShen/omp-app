@@ -12,8 +12,11 @@ import {
   DEVICE_KEY_SHAPE,
   type DeviceEvent,
   type EventFrame,
+  FRAME_CONTEXT_MARK,
+  FRAMES_CONTEXT_PARAM,
   FRAMES_DEFLATE,
   FRAMES_PARAM,
+  FrameContext,
   goneIsDone,
   HelloFrame,
   LINK_BEAT_STREAM,
@@ -57,8 +60,15 @@ export interface WebSocketLike {
   close(code?: number, reason?: string): void;
   /** Bytes sent but not yet handed to the network (a browser's socket has it; the test server's need not). */
   readonly bufferedAmount?: number;
-  /** How binary messages arrive; set to `arraybuffer` when the client inflates frames (`inflateFrames`). */
+  /** How binary messages arrive; set to `arraybuffer` when the client inflates frames (`unpackFrames`). */
   binaryType?: string;
+}
+
+/** How a platform without a compressing WebSocket unpacks a frame: raw deflate (RFC 1951), then UTF-8. */
+export interface FrameUnpacker {
+  /** With `before`, the bytes the frame was packed against (its dictionary). */
+  readonly inflate: (deflated: Uint8Array, before?: Uint8Array) => Uint8Array;
+  readonly text: (bytes: Uint8Array) => string;
 }
 
 /** Opens a socket to `url`, offering `protocols` (`Sec-WebSocket-Protocol`) when given. */
@@ -187,11 +197,10 @@ export interface CreateAppClientOptions {
    */
   readonly ping?: (signal: AbortSignal) => Promise<unknown>;
   /**
-   * For a WebSocket without compression of its own (React Native's): the client asks the server to deflate its larger
-   * frames (`FRAMES_DEFLATE`) and reads each binary message through this, which returns the frame's JSON text from its
-   * raw-deflated bytes.
+   * For a WebSocket without compression of its own (React Native's): the client asks the server to deflate its frames
+   * (`FRAMES_DEFLATE`, `FRAMES_CONTEXT_PARAM`) and reads each binary message through this.
    */
-  readonly inflateFrames?: (deflated: Uint8Array) => string;
+  readonly unpackFrames?: FrameUnpacker;
 }
 
 export interface AppClientSubscription<Payload> {
@@ -727,6 +736,8 @@ class AppClientImpl implements AppClient {
   private linkAskedOrder = 0;
   /** Until when what was sent may still be on its way up (`SENDING_KB_PER_SECOND`). */
   private sendingUntil = 0;
+  /** What each link carried, for the frames packed against it (`unpackFrames`). */
+  private readonly contexts = new WeakMap<WebSocketLike, FrameContext>();
   /** When the link last brought an answer: those to what was asked later stand behind it. */
   private answeredAt = 0;
 
@@ -1136,8 +1147,8 @@ class AppClientImpl implements AppClient {
   private openSocket(): WebSocketLike {
     let url = this.options.url;
     if (this.options.token !== undefined) url = withParam(url, "token", this.options.token);
-    if (this.options.inflateFrames !== undefined)
-      url = withParam(url, FRAMES_PARAM, FRAMES_DEFLATE);
+    if (this.options.unpackFrames !== undefined)
+      url = withParam(withParam(url, FRAMES_PARAM, FRAMES_DEFLATE), FRAMES_CONTEXT_PARAM, "1");
     // Only a key of a key's shape: the browser throws on a protocol with any other character, which would retry for ever;
     // without it the server answers that the panel is not paired, and the panel pairs again.
     const device = this.options.device;
@@ -1146,7 +1157,10 @@ class AppClientImpl implements AppClient {
         ? undefined
         : [SOCKET_PROTOCOL, `${SOCKET_DEVICE_PROTOCOL_PREFIX}${device}`];
     const socket = this.factory(url, protocols);
-    if (this.options.inflateFrames !== undefined) socket.binaryType = "arraybuffer";
+    if (this.options.unpackFrames !== undefined) {
+      socket.binaryType = "arraybuffer";
+      this.contexts.set(socket, new FrameContext());
+    }
     return socket;
   }
 
@@ -1229,7 +1243,7 @@ class AppClientImpl implements AppClient {
       if (!this.isCurrent(socket, generation)) return;
       this.lastFrameAt = this.clock();
       const welcomed = this.welcomeReceived;
-      void this.receiveMessage(event.data)
+      void this.receiveMessage(event.data, socket)
         .then(() => {
           if (welcomed && this.isCurrent(socket, generation)) this.linkBrought();
         })
@@ -1399,8 +1413,9 @@ class AppClientImpl implements AppClient {
       }
     };
     socket.onmessage = (event) => {
-      if (this.spare !== spare || spare.welcome !== undefined) return;
-      void this.frameText(event.data)
+      if (this.spare !== spare) return;
+      // Read also when nothing in it matters here: what follows may be packed against it.
+      void this.frameText(event.data, socket)
         .then((text) => {
           if (this.spare !== spare || spare.welcome !== undefined) return;
           const parsed = parseServerFrame(text);
@@ -1636,9 +1651,9 @@ class AppClientImpl implements AppClient {
     return !this.disposed && this.socket === socket && this.socketGeneration === generation;
   }
 
-  private async receiveMessage(data: unknown): Promise<void> {
+  private async receiveMessage(data: unknown, socket: WebSocketLike): Promise<void> {
     const began = performance.now();
-    const text = await this.frameText(data);
+    const text = await this.frameText(data, socket);
     // An announced message that came: once the last of them has, the link's silence counts from it again.
     if (text.length >= LINK_COMING_MIN_BYTES && this.comingLeft > 0) {
       this.comingLeft -= 1;
@@ -1678,22 +1693,31 @@ class AppClientImpl implements AppClient {
     }
   }
 
-  /** A message's JSON text: as it came, or inflated (`inflateFrames`). */
-  private async frameText(data: unknown): Promise<string> {
+  /** The JSON text of a message that came by `socket`: as it came, or unpacked (`unpackFrames`). */
+  private async frameText(data: unknown, socket: WebSocketLike): Promise<string> {
     let text: string | undefined;
-    const inflate = this.options.inflateFrames;
+    const context = this.contexts.get(socket);
     if (typeof data === "string") {
       text = data;
-    } else if (inflate !== undefined && data instanceof ArrayBuffer) {
-      text = inflate(new Uint8Array(data));
-    } else if (inflate !== undefined && ArrayBuffer.isView(data)) {
-      text = inflate(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+    } else if (context !== undefined && data instanceof ArrayBuffer) {
+      text = this.unpacked(new Uint8Array(data), context);
+    } else if (context !== undefined && ArrayBuffer.isView(data)) {
+      text = this.unpacked(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), context);
     } else if (isTextReader(data)) {
       const result = await data.text();
       if (typeof result === "string") text = result;
     }
     if (text === undefined) throw new Error("WebSocket message is not text");
     return text;
+  }
+
+  /** A packed frame's text: packed against what this link carried before it, or on its own by an older server. */
+  private unpacked(message: Uint8Array, context: FrameContext): string {
+    const { inflate, text } = this.options.unpackFrames as FrameUnpacker;
+    if (message[0] !== FRAME_CONTEXT_MARK) return text(inflate(message));
+    const frame = inflate(message.subarray(1), context.before);
+    context.add(frame);
+    return text(frame);
   }
 
   private handleWelcome(frame: z.output<typeof WelcomeFrame>, at?: number): void {
