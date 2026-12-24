@@ -198,12 +198,17 @@ fn is_cut(entry: &Value) -> bool {
             .any(|block| block["argsCut"] == true || block["thinkingCut"] == true)
 }
 
-/// A message's role and time, which stay the same when the file's copy replaces one shown from its events.
+/// A message's role and time, which stay the same when the file's copy replaces one shown from its events. A tool's result
+/// goes by its call: of two that ended in the same millisecond one was taken for the other, and its step showed no output
+/// until the whole turn was over.
 fn message_key(entry: &Value) -> Option<String> {
     if !is_message(entry) {
         return None;
     }
     let message = &entry["message"];
+    if let Some(call) = str_of(message, "toolCallId") {
+        return Some(format!("call:{call}"));
+    }
     let time = js_number(message.get("timestamp")?)?;
     Some(format!("{}:{time}", str_of(message, "role").unwrap_or("undefined")))
 }
@@ -569,7 +574,7 @@ impl ChatState {
                 let live = str_of(entry, "id").is_some_and(|id| id.starts_with(LIVE_ID));
                 let key = message_key(entry);
                 live && key.is_some_and(|key| !held.contains(&key))
-                    && time_of(entry).unwrap_or(f64::NEG_INFINITY) > newest
+                    && time_of(entry).unwrap_or(f64::NEG_INFINITY) >= newest
             })
             .cloned()
             .collect()
@@ -582,23 +587,18 @@ impl ChatState {
         if !entries.iter().any(is_cut) {
             return;
         }
-        // The file's copy of a message shown from its events has another id: a result is known by its call, a reply by its
-        // time.
-        let name = |entry: &Value| match entry["message"]["toolCallId"].as_str() {
-            Some(call) => Some(format!("call {call}")),
-            None => message_key(entry),
-        };
+        // The file's copy of a message shown from its events has another id.
         let (mut by_id, mut by_name) = (HashMap::new(), HashMap::new());
         for entry in self.entries.iter().filter(|entry| !is_cut(entry)) {
             let Some(id) = str_of(entry, "id") else { continue };
             if !id.starts_with(LIVE_ID) {
                 by_id.insert(id, entry);
-            } else if let Some(name) = name(entry) {
+            } else if let Some(name) = message_key(entry) {
                 by_name.insert(name, entry);
             }
         }
         for entry in entries.iter_mut().filter(|entry| is_cut(entry)) {
-            let shown = str_of(entry, "id").and_then(|id| by_id.get(id)).or_else(|| by_name.get(&name(entry)?));
+            let shown = str_of(entry, "id").and_then(|id| by_id.get(id)).or_else(|| by_name.get(&message_key(entry)?));
             if let Some(whole) = shown.map(|shown| (*shown).clone()) {
                 let id = entry["id"].take();
                 *entry = whole;
@@ -660,7 +660,8 @@ impl ChatState {
                     rest.is_empty() || rest.starts_with('<') || rest.starts_with("[Image #")
                 })
                 && (!text.is_empty() || pictures(message) == images)
-        })
+        });
+        copies.last().and_then(time_of)
     }
 
     /// The newest message's time (ms, the server's clock).

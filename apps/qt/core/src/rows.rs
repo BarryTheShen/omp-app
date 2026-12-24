@@ -268,8 +268,12 @@ pub fn entry_key(entry: &Value) -> String {
     message.unwrap_or_else(|| str_of(entry, "id").unwrap_or_default().to_owned())
 }
 
-/// A message's role and time: its entry's key, which the reply being written has before it is one.
+/// A message's role and time: its entry's key, which the reply being written has before it is one. A tool's result goes by
+/// its call: two may end in the same millisecond.
 pub fn key_of_message(message: &Value) -> Option<String> {
+    if let Some(call) = str_of(message, "toolCallId") {
+        return Some(format!("m:{}:{call}", str_of(message, "role").unwrap_or("undefined")));
+    }
     match message.get("timestamp") {
         Some(Value::Null) | None => None,
         timestamp => Some(format!("m:{}:{}", str_of(message, "role").unwrap_or("undefined"), js_number(timestamp))),

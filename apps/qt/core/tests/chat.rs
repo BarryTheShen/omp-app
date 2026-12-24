@@ -324,3 +324,23 @@ fn a_chat_opened_during_a_turn_it_did_not_see_begin_shows_that_omp_works() {
     state.set_state_flags(&Value::Null, asked);
     assert!(works(&state));
 }
+
+#[test]
+fn of_steps_that_end_at_the_same_moment_each_shows_its_result() {
+    let result = |call: &str| json!({ "role": "toolResult", "toolCallId": call, "toolName": "bash",
+        "content": [{ "type": "text", "text": call }], "isError": false, "timestamp": 5 });
+    let user = json!({ "type": "message", "id": "u1", "message": { "role": "user", "content": "go", "timestamp": 1 } });
+    let mut state = ChatState::new(|| 0);
+    state.set_window(vec![user.clone()], false, false);
+    for call in ["c1", "c2"] {
+        state.apply(&json!({ "kind": "event", "event": { "type": "message_end", "message": result(call) } }));
+    }
+    let shown = |state: &ChatState| -> Vec<String> {
+        state.snapshot().entries.iter().filter_map(|entry| entry["message"]["toolCallId"].as_str().map(str::to_owned)).collect()
+    };
+    assert_eq!(shown(&state), ["c1", "c2"]);
+    // A window of the file that has the first only.
+    let read = json!({ "type": "message", "id": "r1", "message": result("c1") });
+    state.set_window(vec![user, read], false, true);
+    assert_eq!(shown(&state), ["c1", "c2"]);
+}
