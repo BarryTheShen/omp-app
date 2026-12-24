@@ -16,6 +16,12 @@ export interface ServerOptions {
   readonly data?: string;
   /** A folder whose files go into the agent's folder first (`sessions/…`). */
   readonly agent?: string;
+  /** Variables of the server's own (and of the omp it runs). */
+  readonly env?: Readonly<Record<string, string>>;
+  /** What is put in its folders before it starts. */
+  readonly before?: (server: Server) => Promise<void>;
+  /** The folder's files are not committed to its git repository. */
+  readonly uncommitted?: boolean;
   /** A line of the test's own comes between the app and the server's address: it listens where the name leads. */
   readonly line?: boolean;
 }
@@ -54,6 +60,7 @@ export class Server {
   private constructor(
     readonly root: string,
     port: number,
+    readonly more: Readonly<Record<string, string>>,
   ) {
     this.folder = join(root, "workspace");
     this.port = port;
@@ -62,7 +69,11 @@ export class Server {
 
   static async start(options: ServerOptions = {}): Promise<Server> {
     const root = await mkdtemp(join(tmpdir(), "desk-server-"));
-    const server = new Server(root, 20_000 + Math.floor(Math.random() * 20_000));
+    const server = new Server(
+      root,
+      20_000 + Math.floor(Math.random() * 20_000),
+      options.env ?? {},
+    );
     for (const name of ["workspace", "home", "agent", "data", "state"])
       await mkdir(join(root, name));
     if (options.data !== undefined) await cp(options.data, join(root, "data"), { recursive: true });
@@ -75,8 +86,10 @@ export class Server {
     const git = (...args: string[]) =>
       spawnSync("git", ["-C", server.folder, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
     git("init", "-q", "-b", "main");
-    git("add", "-A");
-    git("commit", "-q", "-m", "first");
+    if (options.uncommitted !== true) {
+      git("add", "-A");
+      git("commit", "-q", "-m", "first");
+    }
     // The fake model writes its provider into the agent's folder, then says READY; it stops when its input ends.
     const provider = spawn("bun", [need("OMP_TEST_PROVIDER"), join(root, "agent")], {
       stdio: ["pipe", "pipe", "ignore"],
@@ -95,6 +108,7 @@ export class Server {
       const at = { host: options.line === true ? "127.0.0.1" : NAME_AT, port: server.door };
       server.#front = await front(FRONT, at, server.port);
     }
+    await options.before?.(server);
     await server.run();
     return server;
   }
@@ -115,6 +129,7 @@ export class Server {
       ...(FRONT === undefined ? {} : { OMP_APP_REMOTE_ORIGIN: this.origin }),
       // It finds no newer version of itself: the card about one lay over what a test looks at.
       HTTPS_PROXY: "http://127.0.0.1:9",
+      ...this.more,
     };
   }
 

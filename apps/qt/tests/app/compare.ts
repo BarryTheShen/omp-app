@@ -1,45 +1,69 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Item } from "./desktop";
+import type { Item, Rect } from "./desktop";
+import { KEPT, ROOM } from "./kept-apart";
 
 /**
- * Holds the desktop app's screens against the web app's: `bun compare.ts <web folder> <desktop folder> [screen]`, the JSON
- * files that `../web/places.spec.ts` and `places.test.ts` wrote. For each screen: words of one that the other lacks, and
- * words that stand elsewhere, in another size, weight or colour.
+ * Holds the desktop app's screens against the web app's: `bun compare.ts <web folder> <desktop folder> [part of a screen's
+ * name] [--boxes] [--count=<file>]`, the JSON files that `../web/places.spec.ts` and `places*.test.ts` wrote. For each
+ * screen: words, icons and named controls of one that the other lacks, and those that stand elsewhere or look different.
+ * What is meant to differ is in `kept-apart.ts`, each with its reason. `--boxes` holds fills and frames too.
  */
-interface WebWords {
-  readonly text: string;
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-  readonly px: number;
-  readonly weight: number;
-  readonly color: string;
+interface Seen extends Rect {
+  readonly out?: boolean;
+  readonly opacity?: number;
+  readonly color?: string;
+  readonly px?: number;
+  readonly weight?: number;
+  readonly link?: boolean;
 }
-interface Words {
-  readonly text: string;
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-  readonly px: number;
-  readonly color: string;
+interface Web extends Seen {
+  readonly text?: string;
+  /** Which paragraph a piece of text is of (`block`). */
+  readonly of?: number;
+  readonly whole?: string;
+  readonly block?: number;
+  readonly field?: string;
+  readonly hint?: boolean;
+  readonly control?: string;
+  readonly icon?: string;
+  readonly box?: boolean;
+  readonly fill?: string;
+  readonly line?: string;
+  readonly sides?: string;
+  readonly kind?: string;
+}
+interface Thing extends Seen {
+  readonly says: string;
+  readonly of?: number | undefined;
 }
 
-const DIALOG = /Palette|SettingsSheet|Dialog/;
+const DIALOG = /Palette|Sheet|Dialog|Alert|McpEditor/;
 /** A place this far off, in px, is another place. */
 const OFF = 3;
+/** Lines of 18.2 px stand on whole pixels in the app: by the end of a long page that is this much. */
+const DRIFT = 8;
+let anyNumber = false;
 const plain = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
-/** Clock times, ports and temporary folders differ from run to run, and the first chat has a name of its own here. */
+/** What differs from run to run, or because the two servers are two: times, ports, folders, versions, ids. */
 const same = (text: string): string =>
-  plain(text)
-    .replace(/^The first chat$/, "hello")
+  (anyNumber ? plain(text).replaceAll(/\d+(?:[.,]\d+)*/g, "0") : plain(text))
     .replaceAll(/\b\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?\b/g, "0:00")
-    .replaceAll(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}\b/g, "Jan 1")
+    .replaceAll(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:[a-z]*day)?\b/g, "Mon")
+    .replaceAll(
+      /\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}\b/g,
+      "Jan 1",
+    )
+    .replaceAll(/\b(?:now|\d+ ?(?:ms|s|m|h|sec|min)(?: ago)?)\b/g, "now")
     .replaceAll(/omp-app (?:dev|[\d.]+)(?: · desktop [\d.]+)?/g, "omp-app")
+    .replace(/^(The newest release could not be looked up): .*$/, "$1")
+    .replace(/^This server runs (?:omp-app|a development build).*$/, "This server runs omp-app")
     .replaceAll(/(?:127\.0\.0\.1|desk\.test|localhost):\d+/g, "server")
-    .replaceAll(/(?:\/tmp|…)\/[\w./-]+/g, "folder");
+    .replaceAll(/(?:\/tmp|…|\/work|\/repo)\/[\w./-]+/g, "folder")
+    .replaceAll(/\bthread [a-z0-9]{6,}\b/gi, "thread id")
+    .replaceAll(/\bm[a-z0-9]{13}\b/g, "id");
+/** How fast each app was, and what each server has counted, are their own: any number is as good as another. */
+const NUMBERS = /^(?:Dashboard-tab-(?:Speed|Statistics)|Usage)|Usage-panel$/;
 const rgb = (color: string): number[] => {
   const hex = /^#(?:([0-9a-f]{2}))?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
   if (hex !== null) return hex.slice(2, 5).map((part) => Number.parseInt(part, 16));
@@ -47,109 +71,277 @@ const rgb = (color: string): number[] => {
 };
 const apart = (a: string, b: string): number =>
   Math.max(...rgb(a).map((value, at) => Math.abs(value - (rgb(b)[at] ?? 0))));
+const seeThrough = (color: string): number =>
+  /^#[0-9a-f]{8}$/i.test(color) ? Number.parseInt(color.slice(1, 3), 16) / 255 : 1;
 
-const web = (file: string): Words[] =>
-  (JSON.parse(readFileSync(file, "utf8")) as WebWords[]).filter((one) => one.text !== undefined);
-const desktop = (file: string): Words[] => {
+/** An icon's older names in the web's icon set. */
+const ICONS: Readonly<Record<string, string>> = {
+  "sidebar-close": "panel-left-close",
+  "sidebar-open": "panel-left-open",
+  stars: "sparkles",
+  "more-horizontal": "ellipsis",
+  "layers-3": "layers",
+  "message-circle-question": "message-circle-question-mark",
+  "trash-2": "trash",
+  "send-horizonal": "send-horizontal",
+  "pen-square": "square-pen",
+  "slash-square": "square-slash",
+  "triangle-alert": "triangle-exclamation-point",
+  // An open part's is the folded one's, turned.
+  "chevron-down": "chevron",
+  "chevron-right": "chevron",
+};
+/** A filled icon is told as its outline on the web. */
+const iconName = (icon: string): string => {
+  const name = icon.replace(/-filled$/, "");
+  return ICONS[name] ?? name;
+};
+
+interface Screen {
+  readonly words: Thing[];
+  readonly icons: Thing[];
+  readonly controls: Thing[];
+  readonly boxes: Web[];
+}
+
+function web(file: string, theirs: ReadonlySet<string>): Screen {
+  const all = JSON.parse(readFileSync(file, "utf8")) as Web[];
+  // A paragraph of several pieces that the desktop app draws as one is held as one.
+  const joined = new Set<number>();
+  const words: Thing[] = [];
+  for (const one of all)
+    if (one.whole !== undefined && one.block !== undefined && theirs.has(same(one.whole))) {
+      joined.add(one.block);
+      words.push({ ...one, says: one.whole });
+    }
+  for (const one of all) {
+    if (one.text !== undefined && (one.of === undefined || !joined.has(one.of)))
+      words.push({ ...one, says: one.text });
+    if (one.field !== undefined) words.push({ ...one, says: one.field, w: 0 });
+  }
+  return {
+    words,
+    icons: all.flatMap((one) => (one.icon ? [{ ...one, says: iconName(one.icon) }] : [])),
+    controls: all.flatMap((one) => (one.control ? [{ ...one, says: one.control }] : [])),
+    boxes: all.filter((one) => one.box === true),
+  };
+}
+
+function desktop(file: string): Screen {
   const items = JSON.parse(readFileSync(file, "utf8")) as Item[];
-  // What a popup hides is not seen.
   const popups = items.filter((item) => item.kind === "PopupItem");
-  const hidden = (item: Item): boolean =>
-    popups.some(
-      (popup) =>
-        popup.turn > item.turn &&
-        // A dialog dims all under it, which the web's file leaves out as well.
-        (DIALOG.test(popup.id ?? "") || covers(popup, item)),
-    );
   const covers = (popup: Item, item: Item): boolean =>
     item.x + item.w / 2 > popup.x &&
     item.x + item.w / 2 < popup.x + popup.w &&
     item.y + item.h / 2 > popup.y &&
     item.y + item.h / 2 < popup.y + popup.h;
-  return (
-    items
-      // A field's hint is no text of the web page's, and the other server's name stands in this app only.
-      .filter(
-        (item) =>
-          item.drawn !== undefined &&
-          item.kind !== "PlaceholderText" &&
-          plain(item.text ?? "") !== "",
-      )
-      .filter((item) => !hidden(item) && !/^desk\.test|^· Connected$/.test(item.text ?? ""))
-      .map((item) => ({
-        ...(item.drawn as Words),
-        text: plain(item.text ?? ""),
-        px: item.px ?? 0,
-        color: item.color ?? "",
-      }))
+  // What a popup lies over is not seen; a dialog dims all under it, which the web's file leaves out as well.
+  const seen = items.filter(
+    (item) =>
+      !popups.some(
+        (popup) => popup.turn > item.turn && (DIALOG.test(popup.id ?? "") || covers(popup, item)),
+      ),
   );
-};
+  const field = (item: Item): boolean =>
+    item.kind === "PlaceholderText" || (item.drawn !== undefined && /Text(?:Field|Area|Input|Edit)|Field|Area|Box$/.test(item.kind));
+  return {
+    words: seen
+      .filter((item) => item.icon === undefined && item.box !== true)
+      .filter((item) => (item.drawn !== undefined || item.kind === "PlaceholderText") && plain(item.text ?? "") !== "")
+      .map((item) => ({
+        ...item,
+        ...(item.drawn ?? {}),
+        ...(field(item) ? { w: 0 } : {}),
+        says: plain(item.text ?? ""),
+      })),
+    icons: seen.flatMap((item) => (item.icon ? [{ ...item, says: iconName(item.icon) }] : [])),
+    controls: seen.flatMap((item) =>
+      [item.name, item.text].flatMap((says) => (says ? [{ ...item, says }] : [])),
+    ),
+    boxes: seen.filter((item) => item.box === true),
+  };
+}
+
+const middle = (each: Rect): number => each.y + each.h / 2;
+/** How far to the side one stands from the other: by its left edge, its middle or its right edge, the nearest. */
+const aside = (a: Rect, b: Rect): number =>
+  [a.x - b.x, a.x + a.w / 2 - b.x - b.w / 2, a.x + a.w - b.x - b.w].sort(
+    (one, other) => Math.abs(one) - Math.abs(other),
+  )[0] ?? 0;
+const at = (one: Rect): string => `${Math.round(one.x)},${Math.round(one.y)}`;
+
+/** Each of `ours` with the nearest of `theirs` that says the same, the nearest pairs first. */
+function pairs(ours: readonly Thing[], theirs: readonly Thing[]): Map<Thing, Thing> {
+  const by = new Map<string, Thing[]>();
+  for (const one of theirs) {
+    const key = same(one.says);
+    by.set(key, [...(by.get(key) ?? []), one]);
+  }
+  const all = ours.flatMap((one) =>
+    (by.get(same(one.says)) ?? []).map((other) => ({
+      one,
+      other,
+      far: Math.hypot(aside(other, one), middle(other) - middle(one)) + (one.out === other.out ? 0 : 50),
+    })),
+  );
+  const made = new Map<Thing, Thing>();
+  const taken = new Set<Thing>();
+  for (const { one, other } of all.sort((a, b) => a.far - b.far)) {
+    if (made.has(one) || taken.has(other)) continue;
+    made.set(one, other);
+    taken.add(other);
+  }
+  return made;
+}
+
+/** Down each column, where the shift changes: what stands above that line has another height. */
+function walk(ours: readonly Thing[], theirs: readonly Thing[]): void {
+  const found = [...pairs(ours, theirs)].sort(([a], [b]) => a.y - b.y || a.x - b.x);
+  const columns = new Map<string, number>();
+  for (const [one, other] of found) {
+    const column = one.x < 242 ? "list" : one.x > 1225 ? "panel" : "middle";
+    const off = Math.round((middle(other) - middle(one)) * 2) / 2;
+    if (Math.abs(off - (columns.get(column) ?? 0)) < 0.9) continue;
+    columns.set(column, off);
+    console.log(`  walk ${column} at ${at(one)}: y ${off}  ${JSON.stringify(one.says.slice(0, 50))}`);
+  }
+}
 
 /** The chat list is compared on these screens; on the others it only repeats what was said there. */
-const WITH_LIST = /^(?:the-chat|a-new-chat|first-screen|Dashboard)/;
+const WITH_LIST = /^(?:the-chat|a-new-chat|first-screen|An-empty|A-chat-s|A-chat-being|A-pinned|Chats-|omp-at|A-paused)/;
+/** These are held whole, with what is scrolled out of sight. */
+const WHOLE = /^(?:Settings|Dashboard|.*panel|A-thread|A-long-thread|A-new-thread|A-file|A-code|Reply|The-keys|Dialog)/;
 const LIST_W = 242;
 
-const [webFolder = "", desktopFolder = "", only = ""] = process.argv.slice(2);
-let all = 0;
+const args = process.argv.slice(2);
+const flags = args.filter((one) => one.startsWith("--"));
+const [webFolder = "", desktopFolder = "", only = ""] = args.filter((one) => !one.startsWith("--"));
+const counts: Record<string, number> = {};
+let kept = 0;
 for (const name of readdirSync(webFolder)
   .filter((file) => file.includes(only))
   .sort()) {
-  let shown: Words[];
+  const title = name.replace(".json", "");
+  anyNumber = NUMBERS.test(title);
+  let shown: Screen;
   try {
     shown = desktop(join(desktopFolder, name));
   } catch {
-    console.log(`## ${name.replace(".json", "")}\nnot there\n`);
+    console.log(`## ${title}\nnot there\n`);
+    counts[title] = -1;
     continue;
   }
-  let wanted = web(join(webFolder, name));
-  if (!WITH_LIST.test(name)) {
-    shown = shown.filter((one) => one.x > LIST_W);
-    wanted = wanted.filter((one) => one.x > LIST_W);
+  const wanted = web(join(webFolder, name), new Set(shown.words.map((one) => same(one.says))));
+  for (const room of ROOM.filter((each) => each.on.test(title))) {
+    const from = wanted.words.find((one) => room.from.test(one.says));
+    if (from === undefined) continue;
+    const lower = <T extends Rect>(all: readonly T[]): T[] =>
+      all.map((one) => (one.x > (room.right ?? LIST_W) && one.y > from.y + room.by - 6 ? { ...one, y: one.y - room.by } : one));
+    shown = {
+      words: lower(shown.words),
+      icons: lower(shown.icons),
+      controls: lower(shown.controls),
+      boxes: lower(shown.boxes),
+    };
   }
-  const left = new Set(shown);
+  const counted = (one: Rect): boolean => WITH_LIST.test(title) || one.x > LIST_W;
   const out: string[] = [];
-  const at = (one: Words): string => `${Math.round(one.x)},${Math.round(one.y)}`;
-  const missing: Words[] = [];
-  for (const one of wanted) {
-    const near = [...left]
-      .filter((other) => same(other.text) === same(one.text))
-      .sort(
-        (a, b) => Math.hypot(a.x - one.x, a.y - one.y) - Math.hypot(b.x - one.x, b.y - one.y),
-      )[0];
-    if (near === undefined) {
-      missing.push(one);
-      continue;
+  const words = pairs(wanted.words, shown.words);
+  /** How far what stands above in the same column is off: a gap is told at what stands under it, not down the page. */
+  const above = (one: Rect): number => {
+    let best = Number.POSITIVE_INFINITY;
+    let off = 0;
+    for (const [mine, near] of words) {
+      const [down, aside] = [one.y - mine.y, Math.max(0, mine.x - one.x - one.w, one.x - mine.x - mine.w)];
+      if (down < 8 || aside > 240 || down + aside / 2 >= best) continue;
+      best = down + aside / 2;
+      off = middle(near) - middle(mine);
     }
-    left.delete(near);
-    const middle = (each: Words): number => each.y + each.h / 2;
-    const moved = [
-      Math.abs(near.x - one.x) > OFF ? `x ${Math.round(near.x - one.x)}` : "",
-      Math.abs(middle(near) - middle(one)) > OFF
-        ? `y ${Math.round(middle(near) - middle(one))}`
-        : "",
-      near.px !== 0 && Math.abs(near.px - one.px) > 0.6 ? `size ${near.px} for ${one.px}` : "",
-      near.color !== "" && apart(near.color, one.color) > 24
-        ? `colour ${near.color} for ${one.color}`
-        : "",
-    ].filter((part) => part !== "");
-    if (moved.length > 0)
-      out.push(
-        `  differs  ${JSON.stringify(one.text.slice(0, 60))} at ${at(one)}: ${moved.join(", ")}`,
-      );
+    return off;
+  };
+  const hold = (what: string, ours: Thing[], theirs: Thing[]): void => {
+    const found = what === "word" ? words : pairs(ours, theirs);
+    const left = new Set(theirs);
+    const missing: Thing[] = [];
+    for (const one of ours) {
+      const near = found.get(one);
+      if (near === undefined) {
+        missing.push(one);
+        continue;
+      }
+      left.delete(near);
+      const x = aside(near, one);
+      const y = middle(near) - middle(one);
+      const moved = [
+        Math.abs(x) > OFF && one.w > 0 && near.w > 0 ? `x ${Math.round(x)}` : "",
+        Math.abs(y) > OFF && (Math.abs(y) > DRIFT || Math.abs(y - above(one)) > OFF) ? `y ${Math.round(y)}` : "",
+        what === "icon" && Math.abs(near.w - one.w) > 1.5 ? `size ${near.w} for ${one.w}` : "",
+        what === "word" && one.w > 0 && Math.abs(near.h - one.h) > 9 ? `tall ${Math.round(near.h)} for ${Math.round(one.h)}` : "",
+        near.px && one.px && Math.abs(near.px - one.px) > 0.6 ? `size ${near.px} for ${one.px}` : "",
+        near.weight && one.weight && Math.abs(near.weight - one.weight) > 60 ? `weight ${near.weight} for ${one.weight}` : "",
+        // A link in a text area is told in the colour of the text round it.
+        near.color && one.color && !(near.kind === "TextEdit" && one.link) && apart(near.color, one.color) > 24 ? `colour ${near.color} for ${one.color}` : "",
+        Math.abs((near.opacity ?? 1) * seeThrough(near.color ?? "") - (one.opacity ?? 1) * seeThrough(one.color ?? "")) > 0.15
+          ? `faded ${(near.opacity ?? 1).toFixed(2)} for ${(one.opacity ?? 1).toFixed(2)}`
+          : "",
+      ].filter((part) => part !== "");
+      if (moved.length > 0 && counted(one))
+        out.push(`  differs  ${what} ${JSON.stringify(one.says.slice(0, 60))} at ${at(one)}: ${moved.join(", ")}`);
+    }
+    // One app may draw in one piece what the other draws in several.
+    const bare = (text: string): string => same(text).replaceAll(" ", "");
+    const whole = (things: readonly Thing[]): string => things.map((one) => bare(one.says)).join("");
+    const [here, there] = [whole(ours), whole(theirs)];
+    const told = (one: Thing): boolean => counted(one) && (one.out !== true || WHOLE.test(title));
+    for (const one of missing)
+      if (told(one) && !(what === "word" && there.includes(bare(one.says))))
+        out.push(`  missing  ${what} ${JSON.stringify(one.says.slice(0, 80))} at ${at(one)}${one.out ? " (scrolled)" : ""}`);
+    for (const one of left)
+      if (told(one) && !(what === "word" && here.includes(bare(one.says))))
+        out.push(`  extra    ${what} ${JSON.stringify(one.says.slice(0, 80))} at ${at(one)}${one.out ? " (scrolled)" : ""}`);
+  };
+  if (flags.includes("--walk")) walk(wanted.words, shown.words);
+  hold("word", wanted.words, shown.words);
+  hold("icon", wanted.icons, shown.icons);
+  // A control is there when one stands in its place; what it is called to a screen reader is each app's own.
+  const reaches = (one: Rect, other: Rect): boolean =>
+    Math.abs(middle(one) - middle(other)) < 12 &&
+    Math.abs(one.x + one.w / 2 - other.x - other.w / 2) < Math.max(12, one.w / 2);
+  // A radio button or a checkbox of the web's is the app's whole row, which answers to the same name.
+  const held = (one: Thing, other: Thing): boolean =>
+    same(one.says) === same(other.says) &&
+    one.x > other.x - 12 &&
+    one.x + one.w < other.x + other.w + 12 &&
+    one.y > other.y - 12 &&
+    one.y + one.h < other.y + other.h + 12;
+  // A link inside a text is told with that text.
+  const linked = (one: Thing): boolean =>
+    wanted.words.some((word) => word.link === true && same(word.says) === same(one.says)) &&
+    shown.words.some((word) => same(word.says).includes(same(one.says)) && middle(one) > word.y - 8 && middle(one) < word.y + word.h + 8);
+  for (const one of wanted.controls)
+    if (counted(one) && one.out !== true && !shown.controls.some((other) => reaches(one, other) || held(one, other)) && !linked(one))
+      out.push(`  missing  control ${JSON.stringify(one.says.slice(0, 80))} at ${at(one)}`);
+  if (flags.includes("--boxes")) {
+    const near = (a: Rect, b: Rect): boolean =>
+      Math.abs(a.x - b.x) <= OFF && Math.abs(a.y - b.y) <= OFF && Math.abs(a.w - b.w) <= 2 * OFF && Math.abs(a.h - b.h) <= 2 * OFF;
+    const told = (one: Web): boolean => counted(one) && one.out !== true && one.w > 3 && one.h > 3;
+    const looks = (one: Web): string => `${one.fill || "no fill"}${one.line ? ` line ${one.line}` : ""}`;
+    for (const one of wanted.boxes)
+      if (told(one) && !shown.boxes.some((other) => near(one, other)))
+        out.push(`  missing  box ${Math.round(one.w)}×${Math.round(one.h)} at ${at(one)} ${looks(one)} ${one.sides ?? ""}`);
+    for (const one of shown.boxes)
+      if (told(one) && !wanted.boxes.some((other) => near(one, other)))
+        out.push(`  extra    box ${Math.round(one.w)}×${Math.round(one.h)} at ${at(one)} ${looks(one)}`);
   }
-  // One app may draw in one piece what the other draws in several.
-  const whole = (words: readonly Words[]): string => words.map((one) => same(one.text)).join(" ");
-  const theirs = whole(shown);
-  const ours = whole(wanted);
-  for (const one of missing)
-    if (!theirs.includes(same(one.text)))
-      out.push(`  missing  ${JSON.stringify(one.text.slice(0, 80))} at ${at(one)}`);
-  for (const one of left)
-    if (!ours.includes(same(one.text)))
-      out.push(`  extra    ${JSON.stringify(one.text.slice(0, 80))} at ${at(one)}`);
-  all += out.length;
-  console.log(`## ${name.replace(".json", "")}: ${out.length} of ${wanted.length}`);
-  for (const line of out) console.log(line);
+  const apartOf = (line: string) => KEPT.find((each) => each.on.test(title) && each.what.test(line));
+  const real = out.filter((line) => apartOf(line) === undefined);
+  kept += out.length - real.length;
+  counts[title] = real.length;
+  console.log(`## ${title}: ${real.length} of ${wanted.words.length + wanted.icons.length}${out.length > real.length ? `, ${out.length - real.length} meant` : ""}`);
+  for (const line of flags.includes("--meant") ? out : real) console.log(line);
   console.log("");
 }
-console.log(`${all} differences`);
+const all = Object.values(counts).reduce((sum, one) => sum + Math.max(0, one), 0);
+console.log(`${all} differences on ${Object.keys(counts).length} screens, ${kept} meant`);
+const file = flags.find((one) => one.startsWith("--count="))?.slice(8);
+if (file !== undefined) writeFileSync(file, JSON.stringify(counts, null, 1));
