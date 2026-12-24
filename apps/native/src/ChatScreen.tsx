@@ -122,7 +122,7 @@ import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
 import { useThreadLinks } from "./threadLinks";
-import { type CountedRows, EntryPlaces, entryAt, rowEntry, thumbPlace } from "./thumbPlace";
+import { type CountedRows, EntryPlaces, entryAt, rowEntry, rowsAt, thumbPlace } from "./thumbPlace";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
 
@@ -470,6 +470,7 @@ export const ChatScreen = memo(function ChatScreen({
   const resized = (size: { readonly view: number } | { readonly content: number }) => {
     if (metrics.current.view > 0) metrics.current = { ...metrics.current, ...size };
   };
+  const pinned = useRef(() => {});
   // How smoothly it scrolls under the finger, and whether what is read stays put while nobody moves it.
   const scrollFrames = useScrollFrames(client);
   const reading = useMemo(
@@ -499,9 +500,33 @@ export const ChatScreen = memo(function ChatScreen({
             );
           },
           below: () => contentHeight.current - metrics.current.offset - metrics.current.view,
+          toEnd: () => pinned.current(),
+          standsAtEnd: () => {
+            const content = contentHeight.current;
+            const view = list.current?.getWindowSize().height ?? 0;
+            metrics.current = { offset: Math.max(0, content - view), content, view };
+          },
           following: () => following.current,
         },
-        (what, px, from) => client.noteEvent({ type: "jump", name: what, px }, from),
+        (what, px, from) => {
+          client.noteEvent({ type: "jump", name: what, px }, from);
+          // Where the list stands by then: at 0 iOS took it to its top (a tap on the clock); a chat stood 1,155 pt off
+          // on Dec 24 and nothing said what had moved it.
+          const shown = list.current;
+          if (shown === null) return;
+          client.noteTrace({
+            marks: {
+              px,
+              offset: Math.round(shown.getAbsoluteLastScrollOffset()),
+              content: Math.round(contentHeight.current),
+              header: Math.round(shown.getFirstItemOffset()),
+              start: shown.computeVisibleIndices().startIndex,
+              rows: rowsNow.current.length,
+            },
+            gaps: [],
+            supported: ["text-moved", "native", what.replaceAll(" ", "-")],
+          });
+        },
       ),
     [client],
   );
@@ -570,7 +595,12 @@ export const ChatScreen = memo(function ChatScreen({
   /** A row the reader opened or closed holds the list where it is, until they are back at the end. */
   const readerToggled = useCallback(() => {
     following.current = false;
-  }, []);
+    // What moves for it moves by their own hand (a long one shut near the chat's end takes the text down with it).
+    reading.moves();
+    setTimeout(() => {
+      if (!dragging.current) reading.rests();
+    }, 2 * SETTLE_MS);
+  }, [reading]);
   const settledAt = (nativeEvent: {
     contentSize: { height: number };
     contentOffset: { y: number };
@@ -647,6 +677,7 @@ export const ChatScreen = memo(function ChatScreen({
       animated: false,
     });
   }, []);
+  pinned.current = pinEnd;
   /** Where the list is held while its rows are laid out: the place the chat was left at, or the text being read. */
   const held = useMemo(
     () =>
@@ -888,8 +919,14 @@ export const ChatScreen = memo(function ChatScreen({
     if (shown === null || thumb.current === null || older === null || settling()) return;
     const offset = nativeEvent.contentOffset.y;
     const view = nativeEvent.layoutMeasurement.height;
-    const { startIndex, endIndex } = shown.computeVisibleIndices();
     const header = shown.getFirstItemOffset();
+    const { start: startIndex, end: endIndex } = rowsAt(
+      (row) => shown.getLayout(row),
+      Math.min(rows.length, shown.props.data?.length ?? 0),
+      shown.computeVisibleIndices().startIndex,
+      offset - header,
+      offset - header + view,
+    );
     const first = shown.getLayout(startIndex);
     const last = shown.getLayout(endIndex);
     const top = header + (first?.y ?? 0);
@@ -914,6 +951,7 @@ export const ChatScreen = memo(function ChatScreen({
       }),
       offset - thumbOffset.current,
       view,
+      nativeEvent.contentSize.height - view,
       {
         start: startIndex,
         end: endIndex,
@@ -1071,6 +1109,10 @@ export const ChatScreen = memo(function ChatScreen({
     checkWidths("content");
     held.laidOut();
     reading.changed();
+    // The rows are taller than when `rowsLaidOut` asked for their end: it stayed a line below the screen as omp's next
+    // message began (24 pt, Dec 24).
+    if (metrics.current.view > 0 && height > metrics.current.offset + metrics.current.view + 1)
+      pinEnd();
     fillList();
   });
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {

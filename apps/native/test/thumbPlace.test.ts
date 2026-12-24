@@ -5,7 +5,9 @@ import {
   EntryPlaces,
   entryAt,
   rowEntry,
+  rowsAt,
   type ThumbInput,
+  thumbJumped,
   thumbPlace,
 } from "../src/thumbPlace";
 
@@ -170,4 +172,27 @@ describe("each entry's place", () => {
     expect(at([{ id: "z" }, a, b, { id: "c" }], "b")).toBe(2);
     expect(at([{ id: "z" }, a, b, { id: "c" }], "z")).toBe(0);
   });
+});
+
+test("the rows at the screen's edges are those that stand there, whatever the list said last", () => {
+  // The phone's of Dec 23, 16:15: row 9 was named with row 14 at the top.
+  const tops = [
+    0, 700, 1400, 2100, 2800, 3500, 4200, 4900, 5500, 6175, 6300, 6420, 6540, 6660, 6791, 7000,
+    7400, 7700,
+  ];
+  const layout = (row: number) =>
+    tops[row] === undefined
+      ? undefined
+      : { y: tops[row], height: (tops[row + 1] ?? 8200) - tops[row] };
+  for (const near of [0, 9, 14, 17, 40])
+    expect(rowsAt(layout, tops.length, near, 6795, 7669)).toEqual({ start: 14, end: 16 });
+  expect(rowsAt(layout, tops.length, 9, -120, 754)).toEqual({ start: 0, end: 1 });
+  expect(rowsAt(layout, 0, -1, 0, 800)).toEqual({ start: 0, end: 0 });
+});
+
+test("a thumb that went as far as a short chat did is no jump; one that left a long chat's place is", () => {
+  const at = (place: number) => ({ at: place, size: 0.1 });
+  // Dec 24, 10:35: 18 pt of the 42 a chat of three rows can scroll.
+  expect(thumbJumped(at(0.92), at(0.83), 18, 42)).toBe(false);
+  expect(thumbJumped(at(1), at(0.87), 49, 7487)).toBe(true);
 });

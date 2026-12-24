@@ -4,6 +4,10 @@
  * for again, and a move is told as a `jump`, with what the app did meanwhile (`recorder.ts`). The trace before this
  * worked from the list's whole height and took the keyboard, new text below and a landing's estimates for moves: of the
  * 11 it told on Dec 22, 3 were real. A list that follows the chat's end is watched for that end leaving the screen.
+ *
+ * How far the end is comes from the last scroll event, and a list that is put at its end as it opens sends none: on
+ * every new simulator chat, and on the phone, the whole height of the rows was told as a jump (1,017 pt for a chat
+ * without a message, 2026-12-24). So the list is sent to its end first: only one that went there was off it.
  */
 
 export interface Place {
@@ -20,6 +24,10 @@ export interface ReadList {
   readonly of: (key: string) => number | null;
   /** How far the chat's end is below the screen's, in points. */
   readonly below: () => number;
+  /** Has the list stand at the chat's end; one that stands there already does nothing. */
+  readonly toEnd: () => void;
+  /** The list did nothing for `toEnd`: it stood at the end, whatever `below` said. */
+  readonly standsAtEnd: () => void;
   /** Whether the list follows the chat's end. */
   readonly following: () => boolean;
 }
@@ -73,26 +81,35 @@ export class ReadingPlace {
   /** `before` is how far off it was at the last look. */
   #look(from: number, before: number | null): void {
     this.#timer = undefined;
-    const moved = this.#moved();
-    // Told once it stands: iOS glides the list to its top for a tap on the clock, and says so only at the end.
-    if (moved !== null && (before === null || Math.abs(moved.px - before) > 1)) {
-      this.#timer = setTimeout(() => this.#look(from, moved.px), SURE_MS);
-      return;
+    const following = this.#list.following();
+    const px = following ? this.#list.below() : this.#moved();
+    if (px > MOVED_PT) {
+      // Told once it stands: iOS glides the list to its top for a tap on the clock, and says so only at the end.
+      if (before === null || Math.abs(px - before) > 1) {
+        this.#timer = setTimeout(() => this.#look(from, px), SURE_MS);
+        return;
+      }
+      if (following) {
+        this.#list.toEnd();
+        this.#timer = setTimeout(() => this.#lookAtEnd(from, px), SURE_MS);
+      } else this.#tell("the text being read", Math.round(px), from);
     }
-    if (moved !== null) this.#tell(moved.what, Math.round(moved.px), from);
-    this.#place = this.#list.following() ? null : this.#list.top();
+    this.#place = following ? null : this.#list.top();
   }
 
-  /** What is not where it was, and how far off; null when all is in its place. */
-  #moved(): { readonly what: string; readonly px: number } | null {
-    if (this.#list.following()) {
-      const px = this.#list.below();
-      return px > MOVED_PT ? { what: "the chat's end", px } : null;
-    }
+  /** The list was sent to its end, which it said was `px` below. */
+  #lookAtEnd(from: number, px: number): void {
+    this.#timer = undefined;
+    if (!this.#list.following()) return;
+    if (this.#list.below() > MOVED_PT) this.#list.standsAtEnd();
+    else this.#tell("the chat's end", Math.round(px), from);
+  }
+
+  /** How far the text being read is from where it was. */
+  #moved(): number {
     const was = this.#place;
     const y = was === null ? null : this.#list.of(was.key);
-    if (was === null || y === null) return null;
-    const px = Math.abs(y - was.y);
-    return px > MOVED_PT ? { what: "the text being read", px } : null;
+    if (was === null || y === null) return 0;
+    return Math.abs(y - was.y);
   }
 }
