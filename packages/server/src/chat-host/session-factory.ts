@@ -134,6 +134,7 @@ import { LiveSecrets } from "./live-secrets";
 import { NO_MODEL_HINT } from "./no-model";
 import { PROVIDER_HOLD_WAIT_MS, ProviderHolds } from "./provider-holds";
 import { SharedTodosTool } from "./shared-todos";
+import { signedOutHint, signedOutModel } from "./signed-out";
 import { WorkThreadTools } from "./work-threads";
 
 /** One chat's session, ready for the loop. */
@@ -148,6 +149,8 @@ export interface ChatSession {
   readonly workThreads: WorkThreadTools;
   /** The providers the chat's usage pause holds, which its new subagents may not use (#108). */
   readonly providerHolds: ProviderHolds;
+  /** What to tell its person as it opens; undefined for a chat that can go on. */
+  readonly hint: string | undefined;
 }
 
 /** Where omp's launch notices go: omp prints them on stderr in a protocol mode, and so does the chat host. */
@@ -403,6 +406,19 @@ export async function createChatSession(
   const workThreads = new WorkThreadTools();
   const liveSecrets = new LiveSecrets();
   const providerHolds = new ProviderHolds();
+  let hint: string | undefined;
+  if (
+    sessionManager !== undefined &&
+    sessionOptions.model === undefined &&
+    sessionOptions.modelPattern === undefined
+  ) {
+    const signedOut = signedOutModel(sessionManager, modelRegistry, settings);
+    if (signedOut !== undefined) {
+      sessionOptions.model = signedOut;
+      hint = signedOutHint(signedOut.provider);
+      notice(hint);
+    }
+  }
   const created = await createAgentSession({
     ...sessionOptions,
     customTools: [sharedTodos.definition, ...workThreads.definitions],
@@ -477,6 +493,7 @@ export async function createChatSession(
     sharedTodos,
     workThreads,
     providerHolds,
+    hint,
   };
 }
 

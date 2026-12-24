@@ -138,7 +138,7 @@ describe("the chat host's sign-in", () => {
             params: {
               title: "Paste the code",
               placeholder: "code",
-              timeout: 600_000,
+              timeout: 31 * 60_000,
               signIn: { url: "https://login.example.invalid/authorize", name: "Test Login" },
             },
           },
@@ -185,7 +185,7 @@ describe("the chat host's sign-in", () => {
             params: {
               title: SIGN_IN_ADDRESS_PROMPT,
               placeholder: "http://localhost:…",
-              timeout: 600_000,
+              timeout: 31 * 60_000,
               signIn: { url: "https://login.example.invalid/callback", name: "Test Callback" },
             },
           },
