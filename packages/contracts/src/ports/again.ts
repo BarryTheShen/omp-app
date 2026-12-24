@@ -115,7 +115,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
   "A1.speechToText": ["settings", "setSettings", "test", "list", "audio"],
   "A1.urlCatalog": ["list", "refresh"],
   "A1.usageLimitStore": ["read", "pace", "history"],
-  "A1.workspaceFiles": ["list", "stat", "read", "downloadLink", "watch"],
+  "A1.workspaceFiles": ["list", "stat", "read", "open", "downloadLink", "watch"],
   "A1.workspaceState": ["read"],
 };
 
