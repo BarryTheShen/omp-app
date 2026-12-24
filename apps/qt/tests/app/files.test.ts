@@ -26,6 +26,10 @@ const check = world({
       "long.txt": `${Array.from({ length: 4_000 }, (_, at) => `line ${at + 1}`).join("\n")}\n`,
       "drop.txt": "to be dropped\n",
       "guide.md": guide(),
+      "source.ts": Array.from(
+        { length: 3_000 },
+        (_, at) => `const word${at} = picture(${at}, "words"); // ${at}\n`,
+      ).join(""),
     },
   },
 });
@@ -183,4 +187,26 @@ check("what was typed last goes along as the file opens as a tab", async ({ app 
     async () =>
       (await app.all(editors)).filter((item) => /typed last/.test(item.text ?? "")).length === 2,
   );
+});
+
+check("a long source is there to edit at once, and in another theme", async ({ app }) => {
+  await app.press(await file(app, "source.ts"));
+  await app.one(await inPanel(app, { text: /word0/ }));
+  const edit = await app.pause(async () => {
+    await app.press(await inPanel(app, { name: "Edit" }));
+    await until(
+      "the editor",
+      async () => (await app.all({ name: "Edit source.ts" }))[0]?.focus === true,
+    );
+  });
+  app.type("// mine ");
+  const theme = await app.pause(() => app.press({ name: "Light" }));
+  await app.one({ name: "Edit source.ts", text: /^\/\/ mine const word0/ });
+  const back = await app.pause(() => app.press({ name: "Dark" }));
+  const close = await app.pause(async () => {
+    await app.press(await inPanel(app, { name: "Close the file" }));
+  });
+  console.log(`a source of 3,000 lines | edit ${edit} theme ${theme} and ${back} close ${close}`);
+  // Seconds, when each line's colour laid the whole text out again.
+  expect(Math.max(edit, theme, back, close)).toBeLessThan(1_000);
 });

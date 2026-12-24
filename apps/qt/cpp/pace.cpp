@@ -10,12 +10,17 @@
 #include <QtCore/QTimer>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
+#include <QtGui/QTextBlock>
+#include <QtGui/QTextDocument>
+#include <QtGui/QTextLayout>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlFileSelector>
 #include <QtQml/QQmlIncubationController>
 #include <QtQml/qqml.h>
 #include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickTextDocument>
+#include <algorithm>
 #include <deque>
 #if defined(__GLIBC__)
 #include <malloc.h>
@@ -139,6 +144,24 @@ void settle_sizes(QObject *object)
         if (round > 0 && item->height() == before)
             return;
     }
+}
+
+QString line_numbers(const QObject *text)
+{
+    const QQuickTextDocument *quick = qobject_cast<const QQuickTextDocument *>(text);
+    const QTextDocument *document = quick ? quick->textDocument() : nullptr;
+    QString rows;
+    if (!document)
+        return rows;
+    rows.reserve(document->blockCount() * 7);
+    qsizetype past = 0;
+    for (QTextBlock line = document->begin(); line.isValid(); line = line.next()) {
+        rows += QString::number(line.blockNumber() + 1);
+        past = rows.size();
+        rows += QString(std::max(1, line.layout()->lineCount()), QLatin1Char('\n'));
+    }
+    rows.truncate(past);
+    return rows;
 }
 
 namespace {

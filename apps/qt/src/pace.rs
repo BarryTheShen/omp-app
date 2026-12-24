@@ -7,6 +7,8 @@ pub mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qqmlapplicationengine.h");
         type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
         include!("pace.h");
 
         /// Builds what `item`'s engine still has to make, for `ms` milliseconds or until all of it is made.
@@ -17,6 +19,9 @@ pub mod ffi {
 
         /// Has every layout in `item` take its size at once.
         unsafe fn settle_sizes(item: *mut QObject);
+
+        /// Each line's number in `text` (a `TextEdit`'s `textDocument`), as many lines down as its words take.
+        unsafe fn line_numbers(text: *const QObject) -> QString;
 
         /// Before any thread starts: memory let go goes back to the system.
         fn keep_little();
@@ -47,6 +52,11 @@ pub mod ffi {
         /// list before that was as tall as its padding, and pushed what was on the screen down once it had its height.
         #[qinvokable]
         unsafe fn settle(self: &Pace, item: *mut QObject);
+
+        /// The numbers beside a text's lines (`text`: its `textDocument`), with an empty line for each further one a long line
+        /// goes on in. Read from its layout: asked for each line's place, Qt sets every line once more.
+        #[qinvokable]
+        unsafe fn numbers(self: &Pace, text: *mut QObject) -> QString;
     }
 }
 
@@ -70,5 +80,11 @@ impl ffi::Pace {
     /// As for `build`.
     pub unsafe fn settle(&self, item: *mut cxx_qt::QObject) {
         unsafe { ffi::settle_sizes(item) }
+    }
+
+    /// # Safety
+    /// As for `build`.
+    pub unsafe fn numbers(&self, text: *mut cxx_qt::QObject) -> cxx_qt_lib::QString {
+        unsafe { ffi::line_numbers(text) }
     }
 }
