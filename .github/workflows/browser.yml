@@ -1,0 +1,153 @@
+# The browser suite (`apps/web/e2e`) at a commit, in ten parts side by side on GitHub's own machines, with the type checks
+# and the unit tests beside them: push the commit to a branch `browser/<name>` (a new push there stops the run before it),
+# or start it by hand. One machine here has four processors, so a part runs two specs at a time. A spec that fails is run
+# twice more and then counts as flaky, which the part's summary names; one that fails three times fails the part.
+name: browser
+
+on:
+  push:
+    branches: ["browser/**"]
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Only the specs whose file or name has this (a regular expression); empty for all"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TZ: America/Chicago
+  LANG: en_US.UTF-8
+
+jobs:
+  suite:
+    name: "part ${{ matrix.part }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Only GitHub-owned actions are allowed in this repository, so Bun comes straight from its official release, pinned
+      # to a version and checked against the release's checksum file.
+      - name: Install Bun 1.3.14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release download bun-v1.3.14 --repo oven-sh/bun --pattern bun-linux-x64.zip --pattern SHASUMS256.txt
+          grep ' bun-linux-x64.zip$' SHASUMS256.txt | sha256sum -c -
+          unzip -q bun-linux-x64.zip
+          mkdir -p "$HOME/.bun/bin"
+          install -m 0755 bun-linux-x64/bun "$HOME/.bun/bin/bun"
+          echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # The program chats run on is compiled once for each version of what it is built from (`e2e/global-setup.ts`).
+      - name: Keep the compiled chat host
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .data/chat-host
+          key: chat-host-${{ hashFiles('bun.lock', 'packages/server/scripts/chat-host-bun.ts', 'packages/server/scripts/build-chat-host.ts', 'packages/server/src/chat-host/**') }}
+          restore-keys: |
+            chat-host-
+
+      - name: Build the web app
+        run: bun run build
+
+      - name: Run its part of the suite
+        working-directory: apps/web
+        env:
+          OMP_APP_REAL_OMP: "1"
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -euo pipefail
+          bunx playwright test ${ONLY:+--grep "$ONLY"} --shard=${{ matrix.part }}/10 --workers=2 | tee "$RUNNER_TEMP/part.txt"
+
+      - name: Say what failed or was flaky
+        if: always()
+        run: |
+          {
+            echo '```'
+            sed -E 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/part.txt" 2>/dev/null | grep -A200 -m1 -E '^ +[0-9]+ (failed|flaky|skipped|passed|interrupted|did not run)' || echo "nothing ran"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the pictures and traces of what failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-part-${{ matrix.part }}
+          path: apps/web/test-results
+          retention-days: 5
+
+  units:
+    name: types and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install Bun 1.3.14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release download bun-v1.3.14 --repo oven-sh/bun --pattern bun-linux-x64.zip --pattern SHASUMS256.txt
+          grep ' bun-linux-x64.zip$' SHASUMS256.txt | sha256sum -c -
+          unzip -q bun-linux-x64.zip
+          mkdir -p "$HOME/.bun/bin"
+          install -m 0755 bun-linux-x64/bun "$HOME/.bun/bin/bun"
+          echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Types
+        run: bun run typecheck
+
+      - name: Unit tests of the web app
+        if: success() || failure()
+        working-directory: apps/ui
+        run: bunx vitest run src
+
+      - name: Unit tests of the shared packages
+        if: success() || failure()
+        run: |
+          code=0
+          for each in contracts client visuals embed; do (cd "packages/$each" && bun test) || code=1; done
+          exit $code
+
+      - name: Unit tests of the server
+        if: success() || failure()
+        working-directory: packages/server
+        run: bun test src scripts
+
+      - name: Unit tests of the phone app
+        if: success() || failure()
+        working-directory: apps/native
+        run: bun test test
