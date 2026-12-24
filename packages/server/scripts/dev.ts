@@ -668,6 +668,7 @@ export async function createCompositionServer(
       : {
           debugReport: async () => {
             const now = new Date();
+            await logger.flush();
             return {
               fileName: debugReportFileName(now),
               text: buildDebugReport({

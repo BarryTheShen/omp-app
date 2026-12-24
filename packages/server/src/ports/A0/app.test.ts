@@ -70,7 +70,7 @@ function keepingLogger(): {
       warn: (event, fields) => events.push({ level: "warn", event, fields: { ...fields } }),
       error: (event, fields) => events.push({ level: "error", event, fields: { ...fields } }),
       addSecret: () => undefined,
-      tail: () => "",
+      flush: () => Promise.resolve(),
     },
   };
 }

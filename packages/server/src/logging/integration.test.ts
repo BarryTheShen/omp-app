@@ -93,6 +93,7 @@ describe("the debug log and the dispatcher", () => {
     await Bun.sleep(30);
     dispatcher.close(session);
 
+    await logger.flush();
     const text = readLogTail(dir, 20);
     expect(text).toContain("INFO  connection.open id=abcdef12 total=1");
     expect(text).toContain("WARN  port.error call=A0.logtest.fail code=permission message=blocked");
@@ -126,6 +127,7 @@ describe("the debug log and the server", () => {
         };
       });
       expect(closed).toBe(4401);
+      await logger.flush();
       const text = readLogTail(dir, 10);
       expect(text).toContain('WARN  connection.rejected reason="invalid token"');
       expect(text).not.toContain(tried);
@@ -149,6 +151,7 @@ describe("the debug log and the server", () => {
       await Bun.sleep(80);
       good.close();
       await Bun.sleep(150);
+      await logger.flush();
       const after = readLogTail(dir, 10);
       expect(after).toContain("INFO  connection.open");
       expect(after).toContain("INFO  connection.close");

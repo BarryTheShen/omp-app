@@ -3228,7 +3228,7 @@ describe("the chat session runtime: a chat an earlier server left running, on an
       warn: (event) => warned.push(event),
       error: () => undefined,
       addSecret: () => undefined,
-      tail: () => "",
+      flush: () => Promise.resolve(),
     };
     const runtimeContext: A0PortContext = {
       ...context(created, spare),
