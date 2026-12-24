@@ -16,7 +16,7 @@ export function SearchKeys({
   return (
     <section aria-label="Web search keys" className="mt-6">
       <h3 className="text-xs font-medium text-t3">Web search keys</h3>
-      <div className="mt-2 flex items-center gap-3">
+      <div className="mt-2 flex flex-col items-start gap-2 @lg:flex-row @lg:items-center @lg:gap-3">
         <p className="min-w-0 flex-1 text-sm text-t2">
           {controller === null
             ? "Open a chat to set search engine keys: omp keeps them through a chat."

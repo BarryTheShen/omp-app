@@ -39,7 +39,7 @@ appId: app.ompapp.native
 - assertNotVisible: "Back to Model"
 - tapOn: "Appearance(, .*)?"
 - extendedWaitUntil:
-    visible: "Color-Blind Mode"
+    visible: "Agent Reactions"
     timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: ipad-settings-tab
@@ -49,13 +49,13 @@ appId: app.ompapp.native
     visible: "Show Inline Images"
     timeout: 10000
 - assertVisible: "Tasks(, .*)?"
-- assertNotVisible: "Color-Blind Mode"
+- assertNotVisible: "Agent Reactions"
 - waitForAnimationToEnd
 - takeScreenshot: ipad-settings-search
 # Emptied: the page again.
 - eraseText: 20
 - extendedWaitUntil:
-    visible: "Color-Blind Mode"
+    visible: "Agent Reactions"
     timeout: 10000
 # A section of App that was found opens App at it, and empties the search.
 - inputText: "debug"
@@ -70,17 +70,17 @@ appId: app.ompapp.native
 - takeScreenshot: ipad-settings-found
 - tapOn: "Appearance(, .*)?"
 - extendedWaitUntil:
-    visible: "Color-Blind Mode"
+    visible: "Agent Reactions"
     timeout: 10000
 - setOrientation: PORTRAIT
 - waitForAnimationToEnd
 - assertVisible: "Tasks(, .*)?"
-- assertVisible: "Color-Blind Mode"
+- assertVisible: "Agent Reactions"
 - takeScreenshot: ipad-settings-upright
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd
 - assertVisible: "Tasks(, .*)?"
-- assertVisible: "Color-Blind Mode"
+- assertVisible: "Agent Reactions"
 - takeScreenshot: ipad-settings-turned-back
 # Back leaves Settings; opened again, it is at the section that was open last.
 - tapOn: "Chat"
@@ -89,5 +89,5 @@ appId: app.ompapp.native
     timeout: 10000
 - tapOn: "Settings"
 - extendedWaitUntil:
-    visible: "Color-Blind Mode"
+    visible: "Agent Reactions"
     timeout: 20000

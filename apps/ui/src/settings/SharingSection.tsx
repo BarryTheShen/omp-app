@@ -3,6 +3,7 @@ import { SharesPort, SharesSettings } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { Line } from "./Line";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -51,22 +52,17 @@ export function SharingSection({ client }: { readonly client: AppClient }): Reac
   return (
     <section aria-label="Sharing">
       <h3 className="mt-6 text-xs font-medium text-t3">Sharing</h3>
-      <div className="flex items-center gap-4 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">Share services that chats start</p>
-          <p className="mt-0.5 text-xs text-t3">
-            A service a chat starts on a port it chose, such as a development server, is shared with
-            your paired devices once it has run for 5 seconds. Turned off, it is only listed in the
-            Ports panel, where it can still be shared by hand. Services shared already stay shared.
-          </p>
-        </div>
+      <Line
+        title="Share services that chats start"
+        words="A service a chat starts on a port it chose, such as a development server, is shared with your paired devices once it has run for 5 seconds. Turned off, it is only listed in the Ports panel, where it can still be shared by hand. Services shared already stay shared."
+      >
         <Switch
           aria-label="Share services that chats start"
           checked={settings.autoShare}
           disabled={saving}
           onCheckedChange={save}
         />
-      </div>
+      </Line>
       {problem !== null && (
         <p role="alert" className="pb-2 text-xs text-bad-ink">
           {problem}

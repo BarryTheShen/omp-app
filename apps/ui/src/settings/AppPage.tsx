@@ -14,6 +14,7 @@ import { AppVersionSection } from "./AppVersionSection";
 import { appSectionAnchor } from "./appSections";
 import { DebugLog } from "./DebugLog";
 import { Devices } from "./Devices";
+import { Line } from "./Line";
 import { LookScopeSwitch } from "./LookScope";
 import { OmpSection } from "./OmpSection";
 import { QuickPromptsSection } from "./QuickPromptsSection";
@@ -42,11 +43,10 @@ export function AppPage({
   const groupTools = useGroupTools();
   return (
     <section aria-label="App settings">
-      <p className="pt-5 text-xs text-t3">App</p>
-      <h2 className="mt-1 text-lg font-medium text-t1">App</h2>
+      <h2 className="pt-5 text-lg font-medium text-t1">App</h2>
       <p className="mt-1 text-sm text-t2">
         Its version, how it looks, the server it is connected to, the omp it runs, the devices
-        paired with it, its debug log, and its keys.
+        paired with it, {phone ? "and its debug log" : "its debug log, and its keys"}.
       </p>
       <Anchor id="version" />
       <AppVersionSection client={client} />
@@ -67,16 +67,12 @@ export function AppPage({
       <Anchor id="look" />
       <h3 className="mt-6 text-xs font-medium text-t3">Look</h3>
       <LookScopeSwitch />
-      <div className="flex items-center gap-4 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">Theme</p>
-          <p className="mt-0.5 text-xs text-t3">
-            Match the system, or always light or dark. Light and Dark are the themes you pick below;
-            point at one to see the app in it.
-          </p>
-        </div>
+      <Line
+        title="Theme"
+        words="Match the system, or always light or dark. Light and Dark are the themes you pick below."
+      >
         <ThemeSwitch />
-      </div>
+      </Line>
       <div className="pt-1">
         <p className="text-sm text-t1">Style</p>
         <p className="mt-0.5 text-xs text-t3">
@@ -84,26 +80,27 @@ export function AppPage({
         </p>
         <StylePicker />
       </div>
+      <Anchor id="themes" />
+      <ThemeGallery />
       <Anchor id="group-tools" />
-      <div data-tour="group-tools" className="flex items-center gap-4 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">Group tool calls</p>
-          <p className="mt-0.5 text-xs text-t3">
+      <Line
+        title="Group tool calls"
+        tour="group-tools"
+        ruled
+        words={
+          <>
             Two or more tool calls in a row show as one line, with omp's short lines between them
             (&ldquo;Checking the queue:&rdquo;): what it is doing, and how many calls. Click it to
             see each call.
-          </p>
-        </div>
+          </>
+        }
+      >
         <Switch
           aria-label="Group tool calls"
           checked={groupTools}
           onCheckedChange={(next) => setGroupTools(next)}
         />
-      </div>
-      <Anchor id="themes" />
-      <div className="border-b border-l1 pb-5">
-        <ThemeGallery />
-      </div>
+      </Line>
       <Anchor id="workspaces" />
       <WorkspacesSection />
       <Anchor id="voice" />
@@ -124,9 +121,13 @@ export function AppPage({
       <SharingSection client={client} />
       <Anchor id="debug-log" />
       <DebugLog client={client} />
-      <Anchor id="keys" />
-      <h3 className="mt-6 mb-3 text-xs font-medium text-t3">Keys</h3>
-      <KeyList />
+      {!phone && (
+        <>
+          <Anchor id="keys" />
+          <h3 className="mt-6 mb-3 text-xs font-medium text-t3">Keys</h3>
+          <KeyList />
+        </>
+      )}
     </section>
   );
 }

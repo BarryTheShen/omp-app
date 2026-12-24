@@ -18,7 +18,7 @@ import { colors } from "./theme";
 /** How often a waiting request asks whether it was answered. */
 const CLAIM_EVERY_MS = 2_000;
 
-const DEVICE_NAME = "iPhone (RN trial)";
+const DEVICE_NAME = "iPhone";
 
 type Step =
   | { readonly kind: "address" }

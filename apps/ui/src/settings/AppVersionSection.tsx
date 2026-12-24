@@ -297,13 +297,7 @@ export function AppVersionSection({ client }: { readonly client: AppClient }): R
             </div>
           )}
           <div>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="-ml-2 text-t3"
-              disabled={looking}
-              onClick={() => read(true)}
-            >
+            <Button size="sm" variant="outline" disabled={looking} onClick={() => read(true)}>
               {looking ? "Looking…" : "Look for a newer release"}
             </Button>
           </div>

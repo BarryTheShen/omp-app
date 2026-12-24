@@ -1,7 +1,7 @@
 /**
  * One of omp's settings, as the web app's row (`apps/ui/src/settings/SettingsPage.tsx`, `SettingRow`): its label (a dot
- * when it is changed from omp's default in this scope's file), omp's description ("Terminal only." first for one only
- * omp's terminal reads), omp's risk note, the variable that sets it while that variable is set (then it cannot be
+ * when it is changed from omp's default in this scope's file), omp's description (among a search's finds with "Terminal
+ * only." first for one only omp's terminal reads), omp's risk note, the variable that sets it while that variable is set (then it cannot be
  * changed here), its control, and Reset.
  */
 import type { ConfigWriteValue } from "@omp-app/contracts";
@@ -9,7 +9,14 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useLate } from "../../../ui/src/late";
 import type { SettingDef } from "../../../ui/src/settings/data";
-import { changedHere, inForce, valueText, wide } from "../../../ui/src/settings/model";
+import {
+  changedHere,
+  codeParts,
+  inForce,
+  roomy,
+  valueText,
+  wide,
+} from "../../../ui/src/settings/model";
 import { colors } from "../theme";
 import { SettingControl } from "./SettingControl";
 import type { Settings } from "./useSettings";
@@ -19,7 +26,16 @@ function SavingLate() {
   return useLate() ? <Text style={styles.saving}>Saving…</Text> : null;
 }
 
-export function SettingRow({ def, settings }: { def: SettingDef; settings: Settings }) {
+export function SettingRow({
+  def,
+  settings,
+  searched = false,
+}: {
+  def: SettingDef;
+  settings: Settings;
+  /** Among a search's finds, where one only omp's terminal reads says so; on its page the fold it is in does. */
+  searched?: boolean;
+}) {
   const [problem, setProblem] = useState<string | null>(null);
   /** The changes of it on their way. */
   const [saving, setSaving] = useState(0);
@@ -48,42 +64,52 @@ export function SettingRow({ def, settings }: { def: SettingDef; settings: Setti
       write={write}
     />
   );
+  // The words run under the label and its control, over the whole width; what needs more room than a switch or a short
+  // choice (a text, a list, long choices) goes under them.
+  const below = wide(def) || roomy(def);
   return (
     <View style={styles.row}>
       <View style={styles.top}>
-        <View style={styles.words}>
-          <View style={styles.labelLine}>
-            <Text style={styles.label}>{def.label}</Text>
-            {changed ? (
-              <View
-                style={styles.dot}
-                accessibilityRole="image"
-                accessibilityLabel={`Changed from default: ${valueText(def, def.default)}`}
-              />
-            ) : null}
-            {saving > 0 ? <SavingLate /> : null}
-          </View>
-          <Text style={styles.description}>
-            {def.terminalOnly === true ? (
-              <Text style={styles.terminal}>Terminal only. </Text>
-            ) : null}
-            {def.description}
-          </Text>
-          {def.warning === undefined ? null : <Text style={styles.warning}>⚠ {def.warning}</Text>}
-          {variable === null ? null : (
-            <Text style={styles.note}>${variable} sets it while that variable is set.</Text>
-          )}
-          {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+        <View style={styles.labelLine}>
+          <Text style={styles.label}>{def.label}</Text>
+          {changed ? (
+            <View
+              style={styles.dot}
+              accessibilityRole="image"
+              accessibilityLabel={`Changed from default: ${valueText(def, def.default)}`}
+            />
+          ) : null}
+          {saving > 0 ? <SavingLate /> : null}
         </View>
-        {wide(def) ? null : control}
+        {below ? null : control}
       </View>
-      {wide(def) ? control : null}
+      <Text style={styles.description}>
+        {searched && def.terminalOnly === true ? (
+          <Text style={styles.terminal}>Terminal only. </Text>
+        ) : null}
+        {codeParts(def.description).map(({ text, code }, at) =>
+          code ? (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, always in their order
+            <Text key={at} style={styles.code}>
+              {text}
+            </Text>
+          ) : (
+            text
+          ),
+        )}
+      </Text>
+      {def.warning === undefined ? null : <Text style={styles.warning}>⚠ {def.warning}</Text>}
+      {variable === null ? null : (
+        <Text style={styles.note}>${variable} sets it while that variable is set.</Text>
+      )}
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+      {below ? <View style={styles.below}>{control}</View> : null}
       {changed && variable === null ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Reset ${def.label}`}
           onPress={() => write("unset")}
-          hitSlop={6}
+          hitSlop={8}
           style={styles.reset}
         >
           <Text style={styles.resetText}>Reset</Text>
@@ -95,23 +121,24 @@ export function SettingRow({ def, settings }: { def: SettingDef; settings: Setti
 
 const styles = StyleSheet.create({
   row: {
-    gap: 8,
+    gap: 4,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  top: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  words: { flex: 1, gap: 3 },
-  labelLine: { flexDirection: "row", alignItems: "center", gap: 6 },
-  label: { color: colors.text, fontSize: 16 },
+  top: { flexDirection: "row", alignItems: "center", gap: 12 },
+  labelLine: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6 },
+  label: { color: colors.text, fontSize: 16, flexShrink: 1 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
   description: { color: colors.muted, fontSize: 13, lineHeight: 18 },
   terminal: { color: colors.text },
+  code: { color: colors.text, fontFamily: "Menlo", fontSize: 12 },
+  below: { marginTop: 4 },
   warning: { color: colors.warning, fontSize: 13 },
   note: { color: colors.text, fontSize: 13 },
   saving: { color: colors.muted, fontSize: 13 },
   problem: { color: colors.danger, fontSize: 13 },
-  reset: { alignSelf: "flex-start" },
+  reset: { alignSelf: "flex-start", marginTop: 4 },
   resetText: { color: colors.accent, fontSize: 14, fontWeight: "600" },
 });

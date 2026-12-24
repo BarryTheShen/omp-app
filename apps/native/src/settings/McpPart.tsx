@@ -5,6 +5,7 @@
  * through omp's own config code, then the chat on screen reads its servers again (`/mcp reload`). Servers omp found
  * elsewhere can be turned on or off here, not changed.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
@@ -13,7 +14,7 @@ import {
   type McpConfigServer,
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Switch, Text, View } from "react-native";
+import { Alert, Text, View } from "react-native";
 import { reachWords } from "../../../ui/src/settings/mcpForm";
 import { keepMcpServers, lastMcpServers } from "../../../ui/src/settings/mcpKept";
 import {
@@ -22,6 +23,7 @@ import {
   MCP_STATUS_WORDS,
   signedInWords,
 } from "../../../ui/src/settings/mcpWords";
+import { AppSwitch } from "../AppSwitch";
 import { Button, Dot, kit } from "../dashboard/kit";
 import { useFocusedChat } from "../focusedChat";
 import { colors } from "../theme";
@@ -223,11 +225,10 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                       {reachWords(server.config)}
                     </Text>
                   </View>
-                  <Switch
+                  <AppSwitch
                     accessibilityLabel={`${server.name} on`}
                     value={on}
                     disabled={held}
-                    trackColor={{ true: colors.accent }}
                     onValueChange={(next) => setEnabled(key, server.scope, server.name, next)}
                   />
                 </View>
@@ -284,11 +285,10 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
                       Found by omp in another app's settings: it can be turned on or off here.
                     </Text>
                   </View>
-                  <Switch
+                  <AppSwitch
                     accessibilityLabel={`${server.name} on`}
                     value={server.enabled}
                     disabled={held}
-                    trackColor={{ true: colors.accent }}
                     onValueChange={(next) => setEnabled(key, server.scope, server.name, next)}
                   />
                 </View>

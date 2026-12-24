@@ -16,7 +16,7 @@ appId: app.ompapp.native
     timeout: 60000
 - tapOn: "Appearance.*"
 - extendedWaitUntil:
-    visible: "Color-Blind Mode"
+    visible: "Agent Reactions"
     timeout: 60000
 - takeScreenshot: line-appearance-${ROUND}
 - tapOn: "Settings"

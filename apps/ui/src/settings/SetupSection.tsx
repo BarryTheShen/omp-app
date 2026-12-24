@@ -7,6 +7,7 @@ import { keptRecord, type Setters, undoSetup } from "../setup/record";
 import { setStyle } from "../theme/style";
 import { setThemeMode, type ThemeMode } from "../theme/theme";
 import { setCloseAfter } from "../workspace/closeIdle";
+import { Line } from "./Line";
 import { useConfig } from "./useConfig";
 
 /** Settings → App → Set up: runs the setup again, and Undo setup puts back what it last changed. */
@@ -26,21 +27,23 @@ export function SetupSection({ client }: { readonly client: AppClient }): ReactN
   return (
     <>
       <h3 className="mt-6 text-xs font-medium text-t3">Set up</h3>
-      <div className="flex items-center gap-4 border-b border-l1 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">Set up omp-app</p>
-          <p className="mt-0.5 text-xs text-t3">
+      <Line
+        title="Set up omp-app"
+        ruled
+        words={
+          <>
             A few questions about how you use omp, then the settings that fit, shown before anything
             changes.
             {record !== null &&
               ` Last run ${new Date(record.at).toLocaleString()}: ${record.changes.length} ${record.changes.length === 1 ? "setting" : "settings"} changed.`}
-          </p>
-          {problem !== null && (
-            <p role="alert" className="mt-1 text-xs text-bad-ink">
-              {problem}
-            </p>
-          )}
-        </div>
+            {problem !== null && (
+              <span role="alert" className="mt-1 block text-bad-ink">
+                {problem}
+              </span>
+            )}
+          </>
+        }
+      >
         {record !== null && (
           <Button
             size="sm"
@@ -60,10 +63,10 @@ export function SetupSection({ client }: { readonly client: AppClient }): ReactN
             Undo setup
           </Button>
         )}
-        <Button size="sm" variant="secondary" onClick={() => setSetupOpen(true)}>
+        <Button size="sm" variant="outline" onClick={() => setSetupOpen(true)}>
           Set up
         </Button>
-      </div>
+      </Line>
     </>
   );
 }

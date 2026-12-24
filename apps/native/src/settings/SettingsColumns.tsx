@@ -30,7 +30,8 @@ import { SightContext } from "../inView";
 import { useLatest } from "../latest";
 import { gutterOf, LIST_WIDTH } from "../layout";
 import { type PanePlace, PanePlaceContext } from "../panePlace";
-import { Problems, ScopeSwitch, SearchField, SearchResults, Sections } from "../SettingsScreen";
+import { SearchField } from "../SearchField";
+import { Problems, ScopeSwitch, SearchResults, Sections } from "../SettingsScreen";
 import { Sight } from "../sight";
 import { colors } from "../theme";
 import { AppScreen } from "./AppScreen";
@@ -141,7 +142,12 @@ const SectionsColumn = memo(function SectionsColumn({
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <SearchField field={field} onQuery={onQuery} />
+      <SearchField
+        words="Search the settings"
+        field={field}
+        style={styles.search}
+        onQuery={onQuery}
+      />
       <Problems settings={settings} />
       <Sections
         settings={settings}
@@ -288,6 +294,7 @@ const styles = StyleSheet.create({
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.border,
   },
+  search: { marginHorizontal: 16, marginVertical: 12 },
   page: { flex: 1 },
   layer: { ...StyleSheet.absoluteFill, backgroundColor: colors.background },
   hidden: { opacity: 0 },

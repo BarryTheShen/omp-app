@@ -4,6 +4,7 @@
  * open in Safari or copy, omp's question answered here, and Cancel sign-in. omp signs in inside a chat: this goes
  * through the chat on screen.
  */
+
 import type {
   HostDialogRequest,
   InputDialog,
@@ -14,8 +15,9 @@ import type {
 } from "@omp-app/contracts/chat-host";
 import * as Clipboard from "expo-clipboard";
 import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert, Linking, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, StyleSheet, Text, View } from "react-native";
 import { signInHref } from "../../../ui/src/chat/signInHref";
+import { showSheet } from "../actionSheet";
 import type { NativeChat } from "../chat";
 import { Button, kit } from "../dashboard/kit";
 import { useFocusedChat } from "../focusedChat";
@@ -91,7 +93,7 @@ function Providers({ chat }: { chat: NativeChat }) {
   const signedIn = providers.filter((provider) => provider.authenticated);
   const choices = providers.filter((provider) => provider.available);
   const choose = (): void =>
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Sign in to a provider",
         options: [...choices.map((provider) => provider.name), "Cancel"],

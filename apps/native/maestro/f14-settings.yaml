@@ -15,17 +15,17 @@ appId: app.ompapp.native
 - takeScreenshot: f14-settings
 - tapOn: "Appearance.*"
 - extendedWaitUntil:
-    visible: "Color-Blind Mode"
+    visible: "Agent Reactions"
     timeout: 20000
 - tapOn:
-    id: "setting-colorBlindMode"
+    id: "setting-tui.reactions"
 - extendedWaitUntil:
-    visible: "Reset Color-Blind Mode"
+    visible: "Reset Agent Reactions"
     timeout: 20000
 - takeScreenshot: f14-changed
-- tapOn: "Reset Color-Blind Mode"
+- tapOn: "Reset Agent Reactions"
 - extendedWaitUntil:
-    notVisible: "Reset Color-Blind Mode"
+    notVisible: "Reset Agent Reactions"
     timeout: 20000
 - swipe:
     start: "30%,55%"

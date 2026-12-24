@@ -3,9 +3,11 @@
  * chats and New chat starts one there. A tap lists the folders that have chats, the one shown first and ticked, and
  * "Open a folder…" takes any path (`~` for the home folder), which the server checks before it is chosen.
  */
+
 import type { FolderPath } from "@omp-app/contracts";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { folderName, shownFolder, typedFolder } from "../../ui/src/folders/folder";
+import { showSheet } from "./actionSheet";
 import { Icon } from "./chrome";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
@@ -53,7 +55,7 @@ export function FolderPicker({ list }: { list: ChatList }) {
         const labels = listed.map(
           (each) => `${each === folder ? "✓ " : ""}${shownFolder(each, home)}`,
         );
-        ActionSheetIOS.showActionSheetWithOptions(
+        showSheet(
           {
             title: "Folders with chats",
             options: [...labels, "Open a folder…", "Cancel"],

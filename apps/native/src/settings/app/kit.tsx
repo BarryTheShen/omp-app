@@ -1,6 +1,8 @@
 /** What the App page's parts share: a setting's line (its name, what it does, its control) and a field. */
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
+import { showSheet } from "../../actionSheet";
+import { Icon } from "../../chrome";
 import { colors } from "../../theme";
 
 export const failureWords = (failure: unknown): string =>
@@ -14,7 +16,10 @@ export const dayOf = (at: string): string =>
 export const timeOf = (at: string): string =>
   new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-/** A setting's line: its name and what it does on the left, its control on the right. */
+/**
+ * A setting's line: its name and its control, and under them what it does, over the whole width. Beside the control the
+ * words stood in a column of two or three words a line.
+ */
 export function Line({
   title,
   detail,
@@ -26,12 +31,65 @@ export function Line({
 }) {
   return (
     <View style={styles.line}>
-      <View style={styles.words}>
+      <View style={styles.head}>
         <Text style={styles.title}>{title}</Text>
-        {detail === undefined ? null : <Text style={styles.detail}>{detail}</Text>}
+        {children}
       </View>
-      {children}
+      {detail === undefined ? null : <Text style={styles.detail}>{detail}</Text>}
     </View>
+  );
+}
+
+/** One of many choices: the one in force, which opens iOS's sheet of all of them with a check beside it. */
+export function Picker<T>({
+  label,
+  choices,
+  chosen,
+  face,
+  disabled = false,
+  onPick,
+}: {
+  /** What is chosen: the sheet's title, and for a screen reader. */
+  label: string;
+  choices: readonly { readonly value: T; readonly label: string }[];
+  chosen: T | undefined;
+  /** What the button says where the choice's own label is not it: a shorter one, or a value that is not among them. */
+  face?: string;
+  disabled?: boolean;
+  onPick: (value: T) => void;
+}) {
+  const at = choices.findIndex((each) => each.value === chosen);
+  const words = face ?? choices[at]?.label ?? "Not set";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${words}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      hitSlop={6}
+      onPress={() =>
+        showSheet(
+          {
+            title: label,
+            options: [
+              ...choices.map((each, index) => `${index === at ? "✓ " : ""}${each.label}`),
+              "Cancel",
+            ],
+            cancelButtonIndex: choices.length,
+          },
+          (index) => {
+            const picked = choices[index];
+            if (picked !== undefined && index !== at) onPick(picked.value);
+          },
+        )
+      }
+      style={({ pressed }) => [styles.picker, (pressed || disabled) && styles.dim]}
+    >
+      <Text style={styles.pickerText} numberOfLines={1}>
+        {words}
+      </Text>
+      <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />
+    </Pressable>
   );
 }
 
@@ -103,10 +161,24 @@ export function Command({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
-  line: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 6 },
-  words: { flex: 1, gap: 2 },
-  title: { color: colors.text, fontSize: 15 },
+  line: { gap: 4, paddingVertical: 6 },
+  head: { flexDirection: "row", alignItems: "center", gap: 12 },
+  title: { flex: 1, color: colors.text, fontSize: 15 },
   detail: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  picker: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    maxWidth: "65%",
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  pickerText: { flexShrink: 1, color: colors.text, fontSize: 14 },
+  dim: { opacity: 0.55 },
   segments: {
     flexDirection: "row",
     borderRadius: 10,

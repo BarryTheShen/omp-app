@@ -12,6 +12,7 @@ import {
   setCloseAfter,
   useCloseAfter,
 } from "../workspace/closeIdle";
+import { Line } from "./Line";
 
 const LABEL = "Close workspaces not used for";
 const choices = CLOSE_AFTER_CHOICES.map((hours) => ({
@@ -25,15 +26,11 @@ export function WorkspacesSection(): ReactNode {
   return (
     <>
       <h3 className="mt-6 text-xs font-medium text-t3">Workspaces</h3>
-      <div className="flex items-center gap-4 border-b border-l1 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">{LABEL}</p>
-          <p className="mt-0.5 text-xs text-t3">
-            A workspace you have not had in front for this long closes by itself, unless it is
-            pinned, or its chat works or waits for you. Its chat stays in the list, and Reopen
-            (Ctrl+Shift+T) brings the workspace back. Kept in this browser.
-          </p>
-        </div>
+      <Line
+        title={LABEL}
+        ruled
+        words="A workspace you have not had in front for this long closes by itself, unless it is pinned, or its chat works or waits for you. Its chat stays in the list, and Reopen (Ctrl+Shift+T) brings the workspace back. Kept in this browser."
+      >
         <Select
           items={choices}
           value={hours === null ? "never" : String(hours)}
@@ -56,7 +53,7 @@ export function WorkspacesSection(): ReactNode {
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </Line>
     </>
   );
 }

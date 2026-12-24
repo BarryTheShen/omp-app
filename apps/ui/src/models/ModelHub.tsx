@@ -29,6 +29,7 @@ import {
   modelsFor,
   modelsIn,
   roleGroups,
+  roleTag,
   roleValueText,
   windowText,
 } from "./hub";
@@ -1177,7 +1178,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
                         <div
                           key={each.role}
                           data-role={each.role}
-                          aria-label={`${each.tag === null ? each.name : `${each.tag} ${each.name}`}: ${roleValueText(each)}${level}`}
+                          aria-label={`${roleTag(each) === null ? each.name : `${roleTag(each)} ${each.name}`}: ${roleValueText(each)}${level}`}
                           role="option"
                           aria-selected={chosen}
                           tabIndex={chosen ? 0 : -1}
@@ -1196,7 +1197,7 @@ export function ModelHub({ controller }: { readonly controller: ChatController }
                             <span className="font-mono text-[11px] tracking-wide text-t1">
                               {each.tag ?? each.name}
                             </span>
-                            {each.tag !== null && (
+                            {roleTag(each) !== null && (
                               <span className={chosen ? "text-t1" : "text-t2"}>{each.name}</span>
                             )}
                           </span>

@@ -1,0 +1,53 @@
+# The sheets and menus of a chat that the other flows do not open: what ＋ holds, This chat, the chat's name, the model
+# chip, and a goal (screenshots look-*).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "hello for the menus"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "Attach"
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: look-attach
+- swipe:
+    start: "50%,88%"
+    end: "50%,48%"
+    duration: 300
+- takeScreenshot: look-attach-more
+- tapOn: "This chat"
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: look-this-chat
+- tapOn: "Done"
+- tapOn: "Model: .*"
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: look-model-menu
+- tapOn:
+    point: "50%,20%"
+- tapOn: ".*, chat menu"
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: look-chat-menu
+- tapOn:
+    point: "50%,85%"
+- tapOn: "Details"
+- tapOn: "Progress"
+- tapOn: "Set a goal…"
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: look-goal
+- tapOn: "Cancel"

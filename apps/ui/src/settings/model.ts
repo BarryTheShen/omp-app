@@ -65,7 +65,7 @@ export function valueText(def: SettingDef, value: unknown): string {
   if (typeof value === "boolean") return value ? "on" : "off";
   if (Array.isArray(value)) return value.length === 0 ? "none" : value.map(String).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
-  const choice = def.choices?.find((one) => one.value === String(value));
+  const choice = choicesOf(def).find((one) => one.value === choiceNow(def, value));
   return choice?.label ?? String(value);
 }
 
@@ -91,9 +91,85 @@ export interface Choice {
   readonly label: string;
 }
 
+/** A value omp gives no label, as words: `one-at-a-time` reads "One at a time". */
+const inWords = (value: string): string => {
+  const words = value.replaceAll(/[-_]/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 /** What a setting picks from: omp's list for it, an enum's values, or the only entries a list takes. */
 export function choicesOf(def: SettingDef): readonly Choice[] {
-  return def.choices ?? (def.values ?? def.items ?? []).map((value) => ({ value, label: value }));
+  return (
+    def.choices ??
+    (def.values ?? def.items ?? []).map((value) => ({ value, label: inWords(value) }))
+  );
+}
+
+/** What omp's choice "Default" of a number stands for (`compaction.thresholdPercent`). */
+const OMPS_OWN = -1;
+
+/** The choice a value is, as its list has it: a number's choices carry it as text, and omp's own -1 is "default". */
+export function choiceNow(def: SettingDef, value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (def.type === "number" && Number(value) === OMPS_OWN) {
+    const { choices = [] } = def;
+    if (choices.some((choice) => choice.value === "default")) return "default";
+  }
+  return String(value);
+}
+
+/** The value a choice is saved as. */
+export function choiceValue(def: SettingDef, chosen: string): string | number {
+  if (def.type !== "number") return chosen;
+  return chosen === "default" ? OMPS_OWN : Number(chosen);
+}
+
+/** One of omp's settings that is `on` or `off` in words: a switch, as one that is true or false. */
+export function onOff(def: SettingDef): boolean {
+  const { values = [] } = def;
+  return values.length === 2 && values.includes("on") && values.includes("off");
+}
+
+/** A text typed in a field of its own, rather than a number, a choice or a switch. */
+export function typed(def: SettingDef): boolean {
+  return def.type === "string" && def.secret !== true && choicesOf(def).length === 0;
+}
+
+/**
+ * A page's settings, those only omp's terminal reads apart: they change nothing in this app, and stood between the ones
+ * that do (49 of Appearance's 64).
+ */
+export function forTerminal(defs: readonly SettingDef[]): {
+  readonly here: readonly SettingDef[];
+  readonly terminal: readonly SettingDef[];
+} {
+  return {
+    here: defs.filter((def) => def.terminalOnly !== true),
+    terminal: defs.filter((def) => def.terminalOnly === true),
+  };
+}
+
+/** The fold over those: its title and what it says of them. */
+export const TERMINAL_FOLD = {
+  title: "Only in omp's terminal",
+  words:
+    "How omp looks and works when you run it in a terminal. Chats in this app do not use these.",
+} as const;
+
+/** omp's description in parts: what it puts between backticks is code, and is shown as such without them. */
+export function codeParts(
+  text: string,
+): readonly { readonly text: string; readonly code: boolean }[] {
+  const parts: { text: string; code: boolean }[] = [];
+  let at = 0;
+  for (const match of text.matchAll(/(^|[^`])`([^`]+)`(?!`)/g)) {
+    const from = match.index + (match[1] ?? "").length;
+    if (from > at) parts.push({ text: text.slice(at, from), code: false });
+    parts.push({ text: match[2] ?? "", code: true });
+    at = match.index + match[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), code: false });
+  return parts;
 }
 
 /** A choice shown as a segmented switch (a few short choices) rather than a menu, on the web and on the phone. */
@@ -104,4 +180,19 @@ export function segmented(choices: readonly Choice[]): boolean {
 /** A control that takes the row's width, under its words (lists and JSON). */
 export function wide(def: SettingDef): boolean {
   return !def.secret && (def.type === "array" || def.type === "record");
+}
+
+/**
+ * A control with no room beside its label on a phone: a text, a secret, or choices side by side that are long together.
+ * There it stands under the words.
+ */
+export function roomy(def: SettingDef): boolean {
+  if (wide(def) || onOff(def)) return false;
+  if (def.secret === true || typed(def)) return true;
+  const choices = choicesOf(def);
+  return (
+    choices.length > 0 &&
+    segmented(choices) &&
+    choices.reduce((sum, { label }) => sum + label.length, 0) > 16
+  );
 }

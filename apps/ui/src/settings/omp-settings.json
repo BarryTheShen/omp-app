@@ -145,7 +145,8 @@
       "type": "string",
       "label": "Dark Theme",
       "description": "Theme used when the terminal has a dark background",
-      "default": "titanium"
+      "default": "titanium",
+      "terminalOnly": true
     },
     {
       "key": "theme.light",
@@ -154,7 +155,8 @@
       "type": "string",
       "label": "Light Theme",
       "description": "Theme used when the terminal has a light background",
-      "default": "light"
+      "default": "light",
+      "terminalOnly": true
     },
     {
       "key": "symbolPreset",
@@ -225,7 +227,8 @@
       "type": "boolean",
       "label": "Provider Icon",
       "description": "In the native composer bar, lead the model name with the provider's icon: the one set in the /model hub (`providerIcons` in models.yml), else Tern's logo for it.",
-      "default": false
+      "default": false,
+      "terminalOnly": true
     },
     {
       "key": "composer.bar",
@@ -364,7 +367,8 @@
         "hostname",
         "session"
       ],
-      "ordered": true
+      "ordered": true,
+      "terminalOnly": true
     },
     {
       "key": "statusLine.preset",
@@ -780,7 +784,8 @@
       "type": "boolean",
       "label": "Frame Code Blocks",
       "description": "Draw code blocks between a dashed hairline carrying the language and a bare one, instead of literal ``` rows (indented blocks included). Selecting the code rows copies the same text; selecting the whole block copies the hairlines, not ``` fences. Plain terminal only; the native view ignores it.",
-      "default": false
+      "default": false,
+      "terminalOnly": true
     },
     {
       "key": "tui.renderSvg",
@@ -875,7 +880,8 @@
       "type": "string",
       "label": "Terminal Title Prefix",
       "description": "Text put before omp's terminal title (e.g. an emoji per profile, '🔵 π > project'); empty for none. An extension's own title is shown as is",
-      "default": ""
+      "default": "",
+      "terminalOnly": true
     },
     {
       "key": "tui.titleSpinner",
@@ -1283,7 +1289,8 @@
       "label": "Step Summaries",
       "description": "Caption each tool-calling step in plain English above its usage row; a step of reads folded into a read group has no row of its own and stays uncaptioned. Each caption sends a small request to the tiny role's model, which may be another provider unless models.offline is on. The request carries the step's text and its tool calls and results, but not your request or the model's thinking.",
       "default": false,
-      "condition": "requestUsageShown"
+      "condition": "requestUsageShown",
+      "terminalOnly": true
     },
     {
       "key": "display.cacheMissMarker",
@@ -1324,7 +1331,8 @@
           "value": "300",
           "label": "5 minutes"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "display.shellVisualization",
@@ -3162,7 +3170,8 @@
       "type": "boolean",
       "label": "Auto Resume",
       "description": "Automatically resume the most recent session in the current directory. If its model cannot be restored and model fallback is disabled, interactive startup warns and starts a new session without the saved history",
-      "default": false
+      "default": false,
+      "terminalOnly": true
     },
     {
       "key": "git.enabled",
@@ -3243,7 +3252,8 @@
       "values": [
         "steer",
         "aside"
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "tui.vimMode",
@@ -3444,7 +3454,8 @@
         "off",
         "double",
         "confirm"
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "input.confirmClear",
@@ -3458,7 +3469,8 @@
         "off",
         "double",
         "confirm"
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "input.confirmInterrupt",
@@ -3467,7 +3479,8 @@
       "type": "boolean",
       "label": "Confirm Stopping a Turn",
       "description": "⎋ on a running main-agent turn asks before stopping it; the stop control still stops at once",
-      "default": false
+      "default": false,
+      "terminalOnly": true
     },
     {
       "key": "input.bareSlashCommands",
@@ -3655,7 +3668,8 @@
           "label": "1 minute"
         }
       ],
-      "condition": "composerPredictionsEnabled"
+      "condition": "composerPredictionsEnabled",
+      "terminalOnly": true
     },
     {
       "key": "spelling.autocorrect",
@@ -3738,7 +3752,8 @@
           "value": "5000",
           "label": "5000 lines"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "startup.quiet",
@@ -3873,7 +3888,8 @@
           "label": "Hidden",
           "description": "Do not show release notes on startup"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "magicKeywords.enabled",
@@ -4217,7 +4233,8 @@
           "label": "Strict",
           "description": "Only a click, the approve key (Ctrl+Enter) and Esc answer; Enter does nothing and the arrows stay with the editor."
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "tools.restrictedFolders",
@@ -7681,7 +7698,8 @@
           "value": "helium",
           "label": "Helium"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "browser.headless",
@@ -9747,7 +9765,8 @@
           "label": "Stencil Cloud",
           "description": "GPT-Live through Stencil Cloud, billed to your omp pass"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "live.model",
@@ -9772,7 +9791,8 @@
           "label": "Grok Voice 3.0",
           "description": "Takes turns; uses this machine's microphone and speaker, never a remote viewer's"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "live.voice",
@@ -9887,7 +9907,8 @@
           "value": "arrullo",
           "label": "Arrullo"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "live.inputDevice",
@@ -9895,7 +9916,8 @@
       "group": "Services",
       "type": "string",
       "label": "Live Microphone",
-      "description": "Microphone of live voice sessions on this machine, by device id; empty uses the system default"
+      "description": "Microphone of live voice sessions on this machine, by device id; empty uses the system default",
+      "terminalOnly": true
     },
     {
       "key": "live.outputDevice",
@@ -9903,7 +9925,8 @@
       "group": "Services",
       "type": "string",
       "label": "Live Speaker",
-      "description": "Speaker of live voice sessions on this machine, by device id; empty uses the system default"
+      "description": "Speaker of live voice sessions on this machine, by device id; empty uses the system default",
+      "terminalOnly": true
     },
     {
       "key": "live.echoCancellation",
@@ -9912,7 +9935,8 @@
       "type": "boolean",
       "label": "Live Echo Cancellation",
       "description": "Remove the call's own voice from this machine's microphone, so speakers work without headphones",
-      "default": true
+      "default": true,
+      "terminalOnly": true
     },
     {
       "key": "live.noiseSuppression",
@@ -9921,7 +9945,8 @@
       "type": "boolean",
       "label": "Live Noise Suppression",
       "description": "Suppress steady background noise in this machine's microphone during live calls",
-      "default": true
+      "default": true,
+      "terminalOnly": true
     },
     {
       "key": "live.autoGain",
@@ -9930,7 +9955,8 @@
       "type": "boolean",
       "label": "Live Auto Gain",
       "description": "Level this machine's microphone volume automatically during live calls",
-      "default": true
+      "default": true,
+      "terminalOnly": true
     },
     {
       "key": "live.endpoint",
@@ -9938,7 +9964,8 @@
       "group": "Services",
       "type": "string",
       "label": "Live Endpoint",
-      "description": "Base URL of an OpenAI Realtime WebRTC-compatible server (e.g. http://127.0.0.1:8080/v1) used for live voice instead of Codex or Stencil Cloud; empty uses live.provider"
+      "description": "Base URL of an OpenAI Realtime WebRTC-compatible server (e.g. http://127.0.0.1:8080/v1) used for live voice instead of Codex or Stencil Cloud; empty uses live.provider",
+      "terminalOnly": true
     },
     {
       "key": "live.apiKey",
@@ -9947,7 +9974,8 @@
       "type": "string",
       "label": "Live Endpoint API Key",
       "description": "Bearer key sent only to the live endpoint: a literal, an environment variable name, or !command",
-      "secret": true
+      "secret": true,
+      "terminalOnly": true
     },
     {
       "key": "live.sleepPrevention",
@@ -9978,7 +10006,8 @@
           "label": "Prevent Display Sleep",
           "description": "Also keep the display from idle-sleeping (macOS `caffeinate -i -d`)"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "live.idleStopMinutes",
@@ -10017,7 +10046,8 @@
           "value": "60",
           "label": "1 hour"
         }
-      ]
+      ],
+      "terminalOnly": true
     },
     {
       "key": "tts.localVoice",

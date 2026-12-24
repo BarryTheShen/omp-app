@@ -1024,7 +1024,8 @@ await step(
 
 await step(
   "M11: the details slide in from the right (a swipe left, the button) and out (a swipe right, ✕); a swipe right still opens the chats",
-  async () => flow("m11-right-panel"),
+  // On video: with the keyboard gone and the panel in, the chat's text was told to go back and forth (Dec 24).
+  () => recorded("details", async () => flow("m11-right-panel")),
 );
 
 await step(
@@ -1125,7 +1126,8 @@ await step(
       // Another app in front: ours tells at once what it saw.
       spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
       await sleep(5_000);
-      const flung = jumpsTold().filter(({ name }) => name.includes("back and forth"));
+      // Of the thread's list: the chat's own is told of in the report, by "Moved by itself".
+      const flung = jumpsTold().filter(({ name }) => name.startsWith("thread: the text went back"));
       if (flung.length > 0)
         throw new Error(
           `${hung}the text went back and forth under the finger: ${flung.map(({ px }) => `${px} points`).join(", ")}`,
@@ -1235,6 +1237,24 @@ await step("left mid-reply the app stays connected, and the reply is there in fu
       throw new Error("its link closed while it was left");
     return `${hung}${back}${/mark_away_s=\d+/.exec(stay)?.[0] ?? ""}, on the same link`;
   }),
+);
+
+// Every page of Settings and the menus no other step opens, each opened and kept as a picture: the parts of the app
+// nobody looks at for weeks (screenshots look-*).
+await step(
+  "Every menu: Settings → App from its top to its end, a theme behind its fold, What's new",
+  async () => flow("settings-app"),
+);
+await step(
+  "Every menu: Settings' pages Appearance, Model, Interaction, Context and Memory, and what only the terminal reads",
+  async () => flow("settings-pages-1"),
+);
+await step("Every menu: Settings' pages Files, Shell, Tools, Tasks and Providers", async () =>
+  flow("settings-pages-2"),
+);
+await step(
+  "Every menu: a chat's ＋ panel, This chat, its model's menu, its name's menu and a goal",
+  async () => flow("chat-menus"),
 );
 
 await step("the server restarts mid-reply: the app reconnects by itself and sends again", () =>

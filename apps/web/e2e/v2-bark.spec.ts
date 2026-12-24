@@ -6,7 +6,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
 /**
  * Notifications through Bark on real omp and the fake model, with a stand-in Bark server: Settings → App →
  * Notifications → Bark is set with a server and a device key, Send a test reaches it, and a reply that ends while no
- * page shows its chat goes to it as "Complete" with the link that opens the chat in the omp RN app; Remove stops it.
+ * page shows its chat goes to it as "Complete" with the link that opens the chat in the omp iPhone app; Remove stops it.
  */
 
 interface Pushed {

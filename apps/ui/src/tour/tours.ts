@@ -2171,7 +2171,7 @@ const THEMES_TOUR: Tour = {
     {
       target: THEME_GALLERY,
       title: "Every theme",
-      text: "Each card is a small picture of the app in that theme. A click makes it yours: a dark theme as your dark theme, a light one as your light theme.",
+      text: "<b>Dark themes</b> and <b>Light themes</b> open on a card for each: a small picture of the app in that theme. A click makes it yours, as your dark theme or your light one.",
       action: next,
     },
     {
@@ -2211,7 +2211,7 @@ const THEME_CLICK_TOUR: Tour = {
     {
       target: THEME_GALLERY,
       title: "Click a theme to use it",
-      text: "Pointing at a card changes nothing now; a click makes it your theme. Showing a theme redraws every open chat, which made pointing across the cards slow.",
+      text: "Open <b>Dark themes</b> or <b>Light themes</b>. Pointing at a card changes nothing now; a click makes it your theme. Showing a theme redraws every open chat, which made pointing across the cards slow.",
       action: next,
     },
     {
@@ -4351,7 +4351,7 @@ const STYLES_TOUR: Tour = {
     {
       target: part("theme-gallery"),
       title: "Themes",
-      text: "A theme is the colours, and any theme goes with any style. Eight are new, made to go with the styles: omp-paper, omp-ink-ivory, omp-terminal, omp-warm-night, omp-glass-night, omp-graphite, omp-rose-dusk and omp-forest.",
+      text: "A theme is the colours, and any theme goes with any style. <b>Dark themes</b> and <b>Light themes</b> open on all of them. Eight are new, made to go with the styles: omp-paper, omp-ink-ivory, omp-terminal, omp-warm-night, omp-glass-night, omp-graphite, omp-rose-dusk and omp-forest.",
       action: next,
     },
     {
@@ -5119,6 +5119,39 @@ const IPHONE_OVER_THE_AIR_TOUR: Tour = {
   ],
 };
 
+const SETTINGS_PAGES_TOUR: Tour = {
+  id: "settings-pages",
+  title: "Settings, tidied",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("settings"),
+      title: "Settings",
+      text: "{settings} or this gear opens settings. Open them.",
+      action: { kind: "appears", selector: SETTINGS_SHEET },
+    },
+    {
+      target: part("settings-tab-appearance"),
+      title: "What matters first",
+      text: "Each page starts with the settings this app uses. Click <b>Appearance</b>.",
+      action: { kind: "click" },
+    },
+    {
+      target: part("terminal-fold"),
+      title: "Only in omp's terminal",
+      text: "What only omp's terminal reads is here, at the end of its page. It stood between the others.",
+      action: next,
+    },
+    {
+      target: SETTINGS_SHEET,
+      title: "Close settings",
+      text: "Under <b>App</b>, the themes open from <b>Dark themes</b> and <b>Light themes</b>. Esc closes settings.",
+      action: { kind: "disappears", selector: SETTINGS_SHEET },
+    },
+  ],
+};
+
 const LONG_PASTE_TOUR: Tour = {
   id: "long-paste",
   title: "A very long paste goes as a file",
@@ -5259,6 +5292,13 @@ const SHARED_THREADS_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-settings",
+    when: "2026-12-25T00:00:00Z",
+    summary:
+      "Settings start with what this app uses: what only omp's terminal reads, and the themes, open when you want them.",
+    tours: [SETTINGS_PAGES_TOUR],
+  },
   {
     id: "2026-12-24-long-paste",
     when: "2026-12-24T17:40:00Z",

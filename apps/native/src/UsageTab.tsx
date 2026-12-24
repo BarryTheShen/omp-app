@@ -4,6 +4,7 @@
  * budget, and your accounts' limits (each provider's windows, with Pause chats and Continue chats; the dashboard shows
  * them too).
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   ChatSessionPort,
@@ -14,7 +15,7 @@ import {
   type UsageSharesResult,
 } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
 import { useLimits } from "../../ui/src/dashboard/limits";
 import { percentOf } from "../../ui/src/dashboard/usageControl";
@@ -28,6 +29,7 @@ import {
 } from "../../ui/src/panels/usage/usage-words";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useStatusSection } from "../../ui/src/status/useStatus";
+import { AppSwitch } from "./AppSwitch";
 import type { NativeChat } from "./chat";
 import { useChatPart, useInSight } from "./inView";
 import { statusKeep } from "./statusKeep";
@@ -348,12 +350,11 @@ function PercentSetting({
     <>
       <View style={styles.figure}>
         <Text style={[styles.text, styles.grow]}>{label}</Text>
-        <Switch
+        <AppSwitch
           value={on}
           disabled={disabled}
           onValueChange={onSwitch}
           accessibilityLabel={label}
-          trackColor={{ true: colors.accent, false: colors.border }}
         />
       </View>
       <View style={styles.percentRow}>

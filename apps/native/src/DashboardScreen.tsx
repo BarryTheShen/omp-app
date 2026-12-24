@@ -147,6 +147,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   barArea: {
     flexGrow: 0,
+    // A list below that is taller than the screen took a few points of it: the tabs' g and p were cut.
+    flexShrink: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },

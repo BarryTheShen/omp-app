@@ -7,18 +7,20 @@
  * it, comes back too. What is typed is kept per chat (`draft`), across switching chats. A file goes into the chat's own
  * folder.
  */
+
 import type { AppClient } from "@omp-app/client";
 import { AppFailure, type TaskWhen } from "@omp-app/contracts";
 import type { PlanModeStatus } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { memo, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { btwQuestion } from "../../ui/src/btw/btw";
 import type { ChatModel, ChatQueue, GoingMessage } from "../../ui/src/chat/store";
 import { useTakeBack } from "../../ui/src/chat/takeBack";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
+import { showSheet } from "./actionSheet";
 import { boxAttachments } from "./boxAttachments";
 import { backToBox, saidTo, showsBox } from "./boxBack";
 import { BoxDraft } from "./boxDraft";
@@ -183,7 +185,7 @@ export const Composer = memo(function Composer({
       return;
     }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: working ? "Send it later" : "Queue this message for later",
         options: [...afterReply, ...tasks.map((choice) => choice.label), "Cancel"],

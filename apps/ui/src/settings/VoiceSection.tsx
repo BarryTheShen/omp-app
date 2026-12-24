@@ -25,6 +25,7 @@ import {
   SERVERS_MAX,
 } from "../voice/serverDrafts";
 import { useVoiceSettings } from "../voice/settings";
+import { Line } from "./Line";
 
 function Choice<T extends string>({
   label,
@@ -124,23 +125,24 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
   return (
     <section aria-label="Voice input settings">
       <h3 className="mt-6 text-xs font-medium text-t3">Voice input</h3>
-      <div className="flex items-center gap-4 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">Voice input</p>
-          <p className="mt-0.5 text-xs text-t3">
+      <Line
+        title="Voice input"
+        words={
+          <>
             A microphone in the message box: what you say goes to your own transcription server, and
             the text comes back into the box. Each part is kept until its text is in, so a failure
             loses nothing. Alt+V starts it.
             {!canCapture() && " This browser can't record (it needs the app's https address)."}
-          </p>
-        </div>
+          </>
+        }
+      >
         <Switch
           aria-label="Voice input"
           checked={settings.enabled}
           disabled={!settings.enabled && settings.servers.length === 0}
           onCheckedChange={(next) => void save({ enabled: next })}
         />
-      </div>
+      </Line>
       <div className="py-2">
         <p className="text-sm text-t1">Transcription servers</p>
         <p className="mt-0.5 text-xs text-t3">
@@ -254,21 +256,17 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
           )}
         </div>
       </div>
-      <div className="flex items-center gap-4 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">Language</p>
-          <p className="mt-0.5 text-xs text-t3">
-            The languages you speak. Text the model hears in another language is taken for sounds (a
-            cough, a sigh) and left out; Any language keeps all of it.
-          </p>
-        </div>
+      <Line
+        title="Language"
+        words="The languages you speak. Text the model hears in another language is taken for sounds (a cough, a sigh) and left out; Any language keeps all of it."
+      >
         <Choice
           label="Language"
           value={settings.language}
           choices={LANGUAGES}
           onChange={(language) => void save({ language })}
         />
-      </div>
+      </Line>
       <div className="py-2">
         <p className="text-sm text-t1">Words to recognise</p>
         <p className="mt-0.5 text-xs text-t3">
@@ -285,18 +283,14 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
           }}
         />
       </div>
-      <div className="flex items-center gap-4 py-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm text-t1">Keep recordings for</p>
-          <p className="mt-0.5 text-xs text-t3">Each recording's audio and text, on the server.</p>
-        </div>
+      <Line title="Keep recordings for" words="Each recording's audio and text, on the server.">
         <Choice
           label="Keep recordings for"
           value={String(settings.keepDays)}
           choices={KEEP}
           onChange={(days) => void save({ keepDays: Number(days) })}
         />
-      </div>
+      </Line>
       <div className="border-b border-l1 pb-3">
         <Button type="button" size="sm" variant="outline" onClick={() => setRecent(true)}>
           Recent recordings

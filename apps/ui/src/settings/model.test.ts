@@ -1,7 +1,21 @@
 import type { ConfigEntry } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
 import type { SettingDef, SettingsTab } from "./data";
-import { changedHere, type Entries, inForce, matches, sections, shown, valueText } from "./model";
+import {
+  changedHere,
+  choiceNow,
+  choicesOf,
+  choiceValue,
+  codeParts,
+  type Entries,
+  forTerminal,
+  inForce,
+  matches,
+  onOff,
+  sections,
+  shown,
+  valueText,
+} from "./model";
 
 const plain = (key: string, value: unknown, source: ConfigEntry["source"]) =>
   ({ key, secret: false, value, source, overrides: [] }) as ConfigEntry;
@@ -144,6 +158,71 @@ describe("settings rows", () => {
       "General",
       "Hindsight",
       "Brand New",
+    ]);
+  });
+
+  test("a value omp gives no label reads as words, and omp's own label stays", () => {
+    const steering = def({
+      key: "steeringMode",
+      type: "enum",
+      values: ["all", "one-at-a-time"],
+      default: "one-at-a-time",
+    });
+    expect(choicesOf(steering).map(({ label }) => label)).toEqual(["All", "One at a time"]);
+    expect(valueText(steering, steering.default)).toBe("One at a time");
+    const labelled = def({
+      key: "tier",
+      type: "enum",
+      values: ["none"],
+      choices: [{ value: "none", label: "none at all" }],
+    });
+    expect(choicesOf(labelled).map(({ label }) => label)).toEqual(["none at all"]);
+  });
+
+  test("a number's choice Default is omp's -1, both ways", () => {
+    const threshold = def({
+      key: "compaction.thresholdPercent",
+      type: "number",
+      default: -1,
+      choices: [
+        { value: "default", label: "Default" },
+        { value: "10", label: "10%" },
+      ],
+    });
+    expect(choiceNow(threshold, -1)).toBe("default");
+    expect(valueText(threshold, -1)).toBe("Default");
+    expect(choiceValue(threshold, "default")).toBe(-1);
+    expect(choiceNow(threshold, 10)).toBe("10");
+    expect(choiceValue(threshold, "10")).toBe(10);
+    // Without that choice, -1 is a number as any other.
+    expect(choiceNow(def({ key: "n", type: "number" }), -1)).toBe("-1");
+  });
+
+  test("on and off in words is a switch; a third choice is not", () => {
+    expect(onOff(def({ key: "ask.notify", type: "enum", values: ["on", "off"] }))).toBe(true);
+    expect(onOff(def({ key: "x", type: "enum", values: ["auto", "on", "off"] }))).toBe(false);
+    expect(onOff(def({ key: "y" }))).toBe(false);
+  });
+
+  test("what only the terminal reads is apart, in its order", () => {
+    const defs = [
+      def({ key: "a", terminalOnly: true }),
+      def({ key: "b" }),
+      def({ key: "c", terminalOnly: true }),
+    ];
+    expect(forTerminal(defs).here.map(({ key }) => key)).toEqual(["b"]);
+    expect(forTerminal(defs).terminal.map(({ key }) => key)).toEqual(["a", "c"]);
+  });
+
+  test("what stands between backticks is code; a fence's three are left as they are", () => {
+    expect(codeParts("Sent as `service_tier`.")).toEqual([
+      { text: "Sent as ", code: false },
+      { text: "service_tier", code: true },
+      { text: ".", code: false },
+    ]);
+    expect(codeParts("`a``b`")).toEqual([{ text: "`a``b`", code: false }]);
+    expect(codeParts("literal ``` rows, not ``` fences")).toEqual([
+      { text: "literal ``` rows, not ``` fences", code: false },
     ]);
   });
 });

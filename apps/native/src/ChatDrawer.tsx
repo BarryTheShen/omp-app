@@ -24,7 +24,6 @@ import {
   useState,
 } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Pressable,
   RefreshControl,
@@ -40,6 +39,7 @@ import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
+import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
@@ -213,7 +213,7 @@ export const ChatDrawer = memo(function ChatDrawer({
     ];
     const labels = [...options.map((option) => option.label), "Cancel"];
     const destructive = options.findIndex((option) => option.destructive === true);
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: row.title,
         options: labels,

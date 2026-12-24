@@ -119,7 +119,12 @@ export function BrowserTab({ client }: { client: AppClient }) {
               onPress={() => each.id !== target && choose(each.id)}
               style={[styles.segment, each.id === target && styles.segmentOn]}
             >
-              <Text style={[styles.segmentText, each.id === target && styles.segmentTextOn]}>
+              <Text
+                style={[styles.segmentText, each.id === target && styles.segmentTextOn]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
                 {each.title}
               </Text>
             </Pressable>

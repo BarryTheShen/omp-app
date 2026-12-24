@@ -81,6 +81,8 @@ export const ChatTop = memo(function ChatTop({
             <Glass style={styles.chip}>
               <Text
                 numberOfLines={1}
+                // The bar keeps its height at every text size.
+                maxFontSizeMultiplier={1.3}
                 style={[styles.chipText, status !== null && styles.chipStatus]}
               >
                 {reconnecting ? `${status ?? ""} Tap to retry` : (status ?? title)}

@@ -2,12 +2,14 @@
  * App page's short parts, as the web app's: Quick prompts (`QuickPromptsSection.tsx`), the server this iPhone is
  * paired with (Forget), Sharing (`SharingSection.tsx`) and Debug log (`DebugLog.tsx`, here shared through iOS's sheet).
  */
+
 import type { AppClient } from "@omp-app/client";
 import { AppPort, SharesPort, type SharesSettings } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { Keyboard, Switch, Text, TextInput, View } from "react-native";
+import { Keyboard, Text, TextInput, View } from "react-native";
 import { promptsFrom, STARTING_PROMPTS } from "../../../../ui/src/chat/quickPrompts";
 import { debugLogFailureText } from "../../../../ui/src/debugLogWords";
+import { AppSwitch } from "../../AppSwitch";
 import { setBoxJumpsOn, useBoxJumpsOn } from "../../boxJumpsSwitch";
 import { Button, kit } from "../../dashboard/kit";
 import { shareBase64 } from "../../fileTransfer";
@@ -119,11 +121,10 @@ export function SharingPart({ client }: { client: AppClient }) {
         title="Share services that chats start"
         detail="A service a chat starts on a port it chose, such as a development server, is shared with your paired devices once it has run for 5 seconds. Turned off, it is only listed in the Ports panel, where it can still be shared by hand. Services shared already stay shared."
       >
-        <Switch
+        <AppSwitch
           accessibilityLabel="Share services that chats start"
           value={settings.autoShare}
           disabled={saving}
-          trackColor={{ true: colors.accent }}
           onValueChange={save}
         />
       </Line>
@@ -174,7 +175,7 @@ export function DebugPart({ client }: { client: AppClient }) {
         title="Watch the message box for jumps"
         detail="Each time a message box moves by itself (not with the keyboard or a panel in its place), a line goes to the server's log, so a box that jumps is found and fixed. On unless you turn it off."
       >
-        <Switch
+        <AppSwitch
           accessibilityLabel="Watch the message box for jumps"
           value={jumps}
           onValueChange={setBoxJumpsOn}

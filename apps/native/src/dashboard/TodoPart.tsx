@@ -5,6 +5,7 @@
  * who made it, with Undo; All changes lists the rest; Copy as Markdown copies the list as it shows. Copy in SiYuan keeps
  * a copy at the end of a SiYuan page.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
@@ -20,7 +21,7 @@ import {
 } from "@omp-app/contracts";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useAddTodo } from "../../../ui/src/dashboard/addTodo";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
@@ -39,6 +40,7 @@ import {
   todoTime,
   useTodos,
 } from "../../../ui/src/dashboard/todos";
+import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
 import { Button, Heading, kit } from "./kit";
 
@@ -46,7 +48,7 @@ type Fields = Partial<Pick<TodoItem, "title" | "notes" | "list" | "due" | "state
 
 /** Picks a list: one in use, or another typed. */
 function pickList(lists: readonly string[], title: string, onPick: (list: string) => void): void {
-  ActionSheetIOS.showActionSheetWithOptions(
+  showSheet(
     { title, options: [...lists, "Another list…", "Cancel"], cancelButtonIndex: lists.length + 1 },
     (index) => {
       const chosen = lists[index];
@@ -312,7 +314,7 @@ function TodoRow({
       { label: "Edit", act: onEdit },
       { label: "Remove", act: onRemove, destructive: true },
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: item.title,
         options: [...options.map((option) => option.label), "Cancel"],

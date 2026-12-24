@@ -6,17 +6,16 @@
  * folded at the end, and "Roles and models…" at its foot. A star or a hide is the server's, so every device lists the
  * models alike: ☆ beside a row stars it, a touch and hold hides it. The chip's All models… opens the sheet on it.
  */
+
 import type { PlanModeStatus, RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Modal,
   Pressable,
   SectionList,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -25,6 +24,8 @@ import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { AppSwitch } from "./AppSwitch";
+import { showSheet } from "./actionSheet";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
@@ -105,7 +106,7 @@ export function ChatSheet({
             {planMode?.available === false ? null : (
               <View style={styles.row}>
                 <Text style={styles.label}>Plan mode</Text>
-                <Switch
+                <AppSwitch
                   accessibilityLabel="Plan mode"
                   value={planMode?.enabled === true}
                   disabled={planMode === null}
@@ -267,7 +268,7 @@ function ModelPicker({
       );
   };
   const holdModel = (model: ChatModel, isHidden: boolean) =>
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: model.name,
         options: [isHidden ? "Show in the menu" : "Hide from the menu", "Cancel"],

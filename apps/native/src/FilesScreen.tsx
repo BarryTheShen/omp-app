@@ -5,6 +5,7 @@
  * screen; a touch-and-hold on a row has Rename, Delete (with Undo), Copy path, Mention in chat, Share, and Upload here
  * for a folder. Find narrows the folder by name on the server. The folder is watched, so what an agent writes shows.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
@@ -18,13 +19,11 @@ import { FlashList } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -32,6 +31,8 @@ import {
 import { baseName, childPath, keepBothName, parentOf } from "../../ui/src/panels/files/names";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { AppSwitch } from "./AppSwitch";
+import { showSheet } from "./actionSheet";
 import { type PickedFile, pickFiles, sizeText } from "./attachments";
 import { Icon, type IconName } from "./chrome";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
@@ -77,7 +78,7 @@ const conflictOf = (failure: unknown): boolean =>
 /** Asks what to do with a file whose name is taken: Keep both, Replace, or Skip. */
 const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
   new Promise((answer) =>
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: `${name} is already there`,
         options: ["Keep both", "Replace", "Skip"],
@@ -348,7 +349,7 @@ export function FilesScreen({
             ),
       },
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: entry.name,
         options: [...options.map((option) => option.label), "Cancel"],
@@ -380,7 +381,7 @@ export function FilesScreen({
         <Tool icon="square.and.arrow.up" label="Upload" onPress={() => void upload(dir)} />
         <View style={styles.grow} />
         <Text style={styles.toggleLabel}>Show ignored</Text>
-        <Switch
+        <AppSwitch
           accessibilityLabel="Show ignored"
           value={showIgnored}
           onValueChange={(next) => {
@@ -539,17 +540,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 8,
+    // The first mark (18 in a 40 wide target) and the switch end on the page's margin.
+    paddingLeft: 5,
+    paddingRight: 16,
     paddingTop: 6,
   },
   tool: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 10 },
   grow: { flex: 1 },
-  toggleLabel: { color: colors.muted, fontSize: 13 },
+  toggleLabel: { color: colors.muted, fontSize: 13, marginRight: 4 },
   find: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginHorizontal: 12,
+    marginHorizontal: 16,
     marginVertical: 8,
     paddingHorizontal: 10,
     borderRadius: 10,
