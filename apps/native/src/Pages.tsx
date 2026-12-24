@@ -32,6 +32,8 @@ import { useScreenSight } from "./screenSight";
 import { AppScreen } from "./settings/AppScreen";
 import { RoleScreen } from "./settings/models/RoleScreen";
 import { RolesScreen } from "./settings/models/RolesScreen";
+import { lastSection, type OpenSettings } from "./settings/place";
+import { SettingsColumns } from "./settings/SettingsColumns";
 import { SettingsTabScreen } from "./settings/SettingsTabScreen";
 import { ThreadScreen } from "./ThreadScreen";
 import { colors } from "./theme";
@@ -53,14 +55,15 @@ export type Screens = {
   Dashboard: DrawerOpened;
   /** Every question that waits, one at a time, over everything. */
   Questions: undefined;
-  Settings: DrawerOpened;
-  SettingsTab: { readonly tabId: string; readonly title: string };
+  /** `open`: the page at the right in a wide window, where none of those below is a screen of its own (`place.ts`). */
+  Settings: { readonly open?: OpenSettings; readonly fromDrawer?: true } | undefined;
+  SettingsTab: { readonly tabId: string; readonly title: string; readonly fromDrawer?: true };
   /** Opened at one of its sections when a search found it; `back`: what it was opened over, when not the settings. */
   SettingsApp:
     | { readonly section?: string; readonly back?: string; readonly fromDrawer?: true }
     | undefined;
-  SettingsRoles: undefined;
-  SettingsRole: { readonly roleId: string; readonly title: string };
+  SettingsRoles: DrawerOpened;
+  SettingsRole: { readonly roleId: string; readonly title: string; readonly fromDrawer?: true };
 };
 
 /** What the chats' screen is given to push pages over itself. */
@@ -80,9 +83,10 @@ export function pageOf(place: Exclude<Place, { readonly to: "panel" }>) {
     : ([place.to, { fromDrawer: true }] as const);
 }
 
-function drawerOpenedOptions(route: { readonly params?: DrawerOpened }) {
+/** `gone`: the screen is on its way out as the window got wide, with nothing sliding (`asColumns`). */
+function drawerOpenedOptions(route: { readonly params?: DrawerOpened }, gone = false) {
   return {
-    animation: route.params?.fromDrawer === true ? ("none" as const) : ("default" as const),
+    animation: gone || route.params?.fromDrawer === true ? ("none" as const) : ("default" as const),
   };
 }
 
@@ -123,6 +127,7 @@ export const Pages = memo(function Pages({
   client,
   origin,
   chatsRoute,
+  wide,
   onForget,
   onOpenChat,
 }: {
@@ -131,6 +136,8 @@ export const Pages = memo(function Pages({
   origin: string;
   /** The chats' own screen, for what is pushed over it from outside. */
   chatsRoute: RefObject<ChatsNavigation | null>;
+  /** The window has columns: Settings is one screen with two of its own. */
+  wide: boolean;
   onForget: () => void;
   onOpenChat: (threadId: ThreadId, folder?: FolderPath | null) => void;
 }) {
@@ -294,20 +301,35 @@ export const Pages = memo(function Pages({
         })}
         listeners={drawerOpenedListeners}
       >
-        {({ navigation }) => (
-          <Page>
-            <InFolder>
-              {(folder) => (
-                <SettingsScreen
-                  client={client}
-                  folder={folder}
-                  onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
-                  onApp={(section) =>
-                    navigation.push("SettingsApp", section === undefined ? undefined : { section })
-                  }
-                />
-              )}
-            </InFolder>
+        {({ route, navigation }) => (
+          <Page twoColumns>
+            <Around>
+              {({ folder, room }) =>
+                room === null ? (
+                  <SettingsScreen
+                    client={client}
+                    folder={folder}
+                    onTab={(tabId, title) => navigation.push("SettingsTab", { tabId, title })}
+                    onApp={(section) =>
+                      navigation.push(
+                        "SettingsApp",
+                        section === undefined ? undefined : { section },
+                      )
+                    }
+                  />
+                ) : (
+                  <SettingsColumns
+                    client={client}
+                    origin={origin}
+                    folder={folder}
+                    room={room}
+                    open={route.params?.open ?? lastSection()}
+                    onOpen={(open) => navigation.setParams({ open })}
+                    onForget={onForget}
+                  />
+                )
+              }
+            </Around>
           </Page>
         )}
       </Stack.Screen>
@@ -317,7 +339,7 @@ export const Pages = memo(function Pages({
           title: "App",
           headerBackTitle: route.params?.back ?? "Settings",
           fullScreenGestureEnabled: true,
-          ...drawerOpenedOptions(route),
+          ...drawerOpenedOptions(route, wide),
         })}
         listeners={drawerOpenedListeners}
       >
@@ -338,12 +360,14 @@ export const Pages = memo(function Pages({
           title: route.params.title,
           headerBackTitle: "Settings",
           fullScreenGestureEnabled: true,
+          ...drawerOpenedOptions(route, wide),
         })}
+        listeners={drawerOpenedListeners}
       >
         {({ route, navigation }) => (
           <Page>
-            <InFolder>
-              {(folder) => (
+            <Around>
+              {({ folder }) => (
                 <SettingsTabScreen
                   client={client}
                   folder={folder}
@@ -352,17 +376,19 @@ export const Pages = memo(function Pages({
                   onRole={(roleId, title) => navigation.push("SettingsRole", { roleId, title })}
                 />
               )}
-            </InFolder>
+            </Around>
           </Page>
         )}
       </Stack.Screen>
       <Stack.Screen
         name="SettingsRoles"
-        options={{
+        options={({ route }) => ({
           title: "Roles and models",
           headerBackTitle: "Model",
           fullScreenGestureEnabled: true,
-        }}
+          ...drawerOpenedOptions(route, wide),
+        })}
+        listeners={drawerOpenedListeners}
       >
         {({ navigation }) => (
           <Page>
@@ -378,7 +404,9 @@ export const Pages = memo(function Pages({
           title: route.params.title,
           headerBackTitle: "Back",
           fullScreenGestureEnabled: true,
+          ...drawerOpenedOptions(route, wide),
         })}
+        listeners={drawerOpenedListeners}
       >
         {({ route }) => (
           <Page>
@@ -397,7 +425,14 @@ function Chats(): ReactNode {
 }
 
 /** What is pushed over the chats: at the reading width in the middle of a wide window, out of sight while covered. */
-function Page({ children }: { children: ReactNode }): ReactNode {
+function Page({
+  twoColumns = false,
+  children,
+}: {
+  /** In a wide window it has columns of its own, and takes the whole width. */
+  twoColumns?: boolean;
+  children: ReactNode;
+}): ReactNode {
   const { status, room } = useContext(PagesAroundContext);
   const sight = useScreenSight();
   return (
@@ -407,7 +442,7 @@ function Page({ children }: { children: ReactNode }): ReactNode {
         alone={room === null}
         style={[
           styles.page,
-          room === null ? undefined : { paddingHorizontal: gutterOf(room.width) },
+          room === null || twoColumns ? undefined : { paddingHorizontal: gutterOf(room.width) },
         ]}
       >
         <PanePlaceContext.Provider value={room}>
@@ -423,9 +458,9 @@ function Page({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-/** A page of the folder the chat list shows. */
-function InFolder({ children }: { children: (folder: FolderPath | null) => ReactNode }): ReactNode {
-  return children(useContext(PagesAroundContext).folder);
+/** A page that shows something of what is around it. */
+function Around({ children }: { children: (around: PagesAround) => ReactNode }): ReactNode {
+  return children(useContext(PagesAroundContext));
 }
 
 const styles = StyleSheet.create({

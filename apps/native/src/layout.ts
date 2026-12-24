@@ -68,6 +68,21 @@ export function columnsFor(ask: LayoutAsk): Columns {
   return { wide: true, list, panel, room, chats: Math.min(open, Math.floor(room / CHAT_MIN)) };
 }
 
+/** The least room for a page that has two columns of its own (Settings): its list, and as much as a chat takes. */
+const TWO_COLUMNS_MIN = LIST_WIDTH + CHAT_MIN;
+
+/**
+ * The columns beside a page with two of its own, over the chats: where they leave it too little room, the panel is
+ * covered by it, then the list. The chats under it keep their widths.
+ */
+export function besideTwoColumns(columns: Columns): Columns {
+  if (!columns.wide || columns.room >= TWO_COLUMNS_MIN) return columns;
+  const room = columns.room + columns.panel;
+  return room >= TWO_COLUMNS_MIN
+    ? { ...columns, panel: 0, room }
+    : { ...columns, panel: 0, list: 0, room: room + columns.list };
+}
+
 /**
  * Which of the list and the panel stay open so that every open chat shows (`ask.chats` counts the one just opened
  * beside): both where there is room, else the list steps aside, else the panel, else both; where even that is not enough

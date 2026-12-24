@@ -8,6 +8,7 @@ import type { FolderPath } from "@omp-app/contracts";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { sections } from "../../../ui/src/settings/model";
 import { Button } from "../dashboard/kit";
+import { usePanePlace } from "../panePlace";
 import { ScopeSwitch } from "../SettingsScreen";
 import { colors } from "../theme";
 import { McpPart } from "./McpPart";
@@ -32,6 +33,7 @@ export function SettingsTabScreen({
   onRole: (roleId: string, title: string) => void;
 }) {
   const settings = useSettings(client, folder);
+  const place = usePanePlace();
   const tab = settings.data?.tabs.find((each) => each.id === tabId);
   return (
     <ScrollView
@@ -39,6 +41,8 @@ export function SettingsTabScreen({
       style={styles.screen}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
+      // In a wide window the keyboard covers half of it, with the field typed in.
+      automaticallyAdjustKeyboardInsets={place !== null}
     >
       {tab === undefined ? (
         <Text style={styles.muted}>{settings.problem ?? "Reading omp's settings…"}</Text>

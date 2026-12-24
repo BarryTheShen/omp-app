@@ -55,6 +55,7 @@ export function SidePanel({
   onOpenWide,
   onOpenChat,
   agentAsk,
+  hidden,
 }: {
   client: AppClient;
   /** Its place in the window. */
@@ -69,11 +70,13 @@ export function SidePanel({
   onOpenWide: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   onOpenChat: (threadId: ThreadId) => void;
   agentAsk: { readonly id: string; readonly at: number } | null;
+  /** Something lies over it. */
+  hidden: boolean;
 }) {
   const chat = useFocusedChat();
   const place = useMemo((): PanePlace => ({ left, width }), [left, width]);
   return (
-    <KeyboardArea name="side panel" alone={false} style={[styles.panel, { width }]}>
+    <KeyboardArea name="side panel" alone={false} hidden={hidden} style={[styles.panel, { width }]}>
       <PanePlaceContext.Provider value={place}>
         {chat === null ? (
           <View style={styles.fill} />

@@ -1391,6 +1391,11 @@ await step(
   async () => flow("ipad-search"),
 );
 
+await step(
+  "iPad: Settings has its sections at the left and the chosen one at the right: App, a tab, the roles and back, a search, turned upright and back",
+  async () => flow("ipad-settings"),
+);
+
 // ---- Over a bad line: every place opened twice, and what is sent (SIM_PART=line, screenshots line-*) --------------
 
 const lineName = process.env.SIM_LINE ?? "evening";

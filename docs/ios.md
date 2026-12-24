@@ -59,7 +59,9 @@ app asks for an address again; remove the iPhone in the first server's Devices t
   Close (to the left).
 - **On an iPad, or in any window at least 700 pt wide,** the chat list, one to three chats and the details of the chat in
   front stand side by side. **Open beside**, in the menu of a touch-and-hold on a chat, puts it next to the others; the
-  lines between them are dragged. What does not fit after turning the iPad is hidden, not closed.
+  lines between them are dragged. What does not fit after turning the iPad is hidden, not closed. Settings has its sections
+  at the left and the chosen one at the right; where that needs more room, it covers the details, then the chat list, until
+  you go back.
 - **After you leave it** the app stays connected for 10 minutes, so coming back finds your chats current. Settings → App →
   **Stay connected** has Off, 10 min, 30 min and Always. iOS stops an app a few seconds after it leaves the screen unless
   it plays sound, so the app plays silence for that time.
