@@ -38,7 +38,8 @@ const status = (
 
 /**
  * The handlers over a stand-in page that records what was asked (`GET <url>`, `POST <url>`). `statuses` answer
- * `/api/status` in turn, the last one again and again; `syncs: false` is a page that cannot be asked to read the chats.
+ * `/api/status` in turn, the last one again and again; `syncs: false` is a page that cannot be asked to read the chats;
+ * while there is a `busy`, it answers nothing until that is over.
  */
 function handlersOf(
   answers: Record<string, unknown>,
@@ -46,6 +47,7 @@ function handlersOf(
   statuses: (() => unknown)[] = [() => status("idle")],
   syncs = true,
   heldMs?: number,
+  busy: () => Promise<void> | null = () => null,
 ) {
   const registration = createStatsRegistration({
     stats: { start: async () => 4321 },
@@ -53,6 +55,7 @@ function handlersOf(
     fetch: (async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       asked.push(`${method} ${url}`);
+      await busy();
       const path = new URL(url).pathname;
       if (path === "/api/sync" && method === "POST") {
         return syncs
@@ -290,6 +293,37 @@ describe("a chat's whole history in omp's statistics (#19)", () => {
 
   test("a chat omp's statistics do not hold is none", async () => {
     expect(await handlersOf({ "/api/sessions": [] }).chat({ file })).toEqual({ chat: null });
+  });
+
+  test("while omp's page is busy and answers nothing, the numbers are those it said last", async () => {
+    const row = (costTotal: number) => [
+      {
+        file: "/agent/sessions/x/one_abc.jsonl",
+        requests: 3,
+        toolCalls: 2,
+        subagents: 0,
+        totalTokens: 10,
+        costTotal,
+        unpricedRequests: 0,
+      },
+    ];
+    const answers: Record<string, unknown> = { "/api/sessions": row(1) };
+    let busy: Promise<void> | null = null;
+    const statuses = [() => status("idle")];
+    const handlers = handlersOf(answers, [], statuses, true, 20, () => busy);
+    const read = () => handlers.chat({ file: "/agent/sessions/x/one_abc.jsonl" });
+    expect((await read()).chat?.cost).toBe(1);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    busy = promise;
+    answers["/api/sessions"] = row(2);
+    expect((await read()).chat?.cost).toBe(1);
+    // One it was never asked for waits.
+    const other = handlers.chat({ file: "/agent/sessions/x/two_abc.jsonl" });
+    expect(await Promise.race([other, Bun.sleep(60).then(() => "waits")])).toBe("waits");
+    busy = null;
+    resolve();
+    expect((await other).chat).toBeNull();
+    expect((await read()).chat?.cost).toBe(2);
   });
 
   test("a list that cannot be read says so, as a failure to try again", async () => {
