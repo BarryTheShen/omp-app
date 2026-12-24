@@ -64,7 +64,7 @@ The version given is the package's; the app compares it with a newer release's t
   code colours (Sublime grammars through syntect, with bat's extra ones: `core/src/highlight.rs`) with **Copy** while
   the pointer is over it. A link does what the web app's does (`qml/links.mjs`): a Workbench thread's id opens that
   thread; `#section` scrolls to that heading; a file of the chat's folder opens beside the chat, read over the app's
-  connection (Markdown as Markdown, text and code in colour, a picture as itself, anything else with **Open with the
+  connection, a small one in one answer and those the last reply links to before the click (Markdown as Markdown, text and code in colour, a picture as itself, anything else with **Open with the
   system's app**, which keeps a copy under `~/.cache/omp-desktop/files`; `core/src/files.rs`, `FileViewer.qml`); a link
   out of the folder says why it does not open; a SiYuan block, a page or mail goes to the system. Links take the
   theme's accent. The viewer is read-only: editing a file is the Files panel's.
@@ -116,6 +116,11 @@ The version given is the package's; the app compares it with a newer release's t
   `qml/usage.mjs`, `qml/btw.mjs`, `qml/filetree.mjs`, `qml/merge.mjs`, `qml/ports.mjs`, `UsagePanel.qml`,
   `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`, `FilesPanel.qml`, `FileViewer.qml`,
   `PortsPanel.qml`).
+- **Workbench:** threads two chats share stand in the Workbench of each: the row says **with** the other chat, and at the
+  thread's head stand their names (a click opens that chat, × takes it off) and **Share**, which adds one (`ThreadChats.qml`;
+  shown when the server has `host.threads-shared`). A thread and each chat's list open where they were left. A thread read
+  before asks only for its entries since, and the newest ones are read ahead (`core/src/threads.rs`, `qml/threads.mjs`, held
+  to the web's by `tools/threads.test.ts`).
 - **Resizing:** the chat list's right edge and the side panel's left edge drag to resize them, as the web's splitters;
   the arrow keys move a focused edge, a double click gives the layout's own width back, and the widths (the file
   viewer's apart) are kept for the next start (`Edge.qml`, `core/src/kept.rs`).
@@ -150,8 +155,8 @@ The version given is the package's; the app compares it with a newer release's t
   connected to, this computer's own, another by address and code), **omp** (the release the chats run on; where a job
   updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
   did), **Search by meaning** (on or off, the embedding service, **Test**, how far the index is), **Devices**
-  (requests to Allow or Deny, the devices paired with Rename and Remove, **Pair a new device** with its code and QR
-  code), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,
+  (requests to Allow or Deny, the devices paired, each with the omp-app it runs and what brings the newest, Rename
+  and Remove, **Pair a new device** with its code and QR code), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,
   `NotificationsSection.qml`, `ServerSection.qml`, `OmpSection.qml`, `MeaningSection.qml`, `DevicesSection.qml`,
   `SharingSection.qml`, `DebugLogSection.qml`, `KeyList.qml`; their words in `qml/omp.mjs`, `qml/appwords.mjs` and
   `qml/look.mjs`, held to the web's by `tools/omp.test.ts`, `tools/appwords.test.ts` and `tools/look.test.ts`; the
