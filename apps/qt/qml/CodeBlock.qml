@@ -40,6 +40,7 @@ Rectangle {
         interactive: contentWidth > width
         clip: interactive
         ScrollBar.horizontal: AppScrollBar {}
+        SideScroll {}
         TextEdit {
             id: codeText
             x: 14

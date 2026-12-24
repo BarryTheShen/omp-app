@@ -105,6 +105,7 @@ fn main() {
         QmlFile::from("qml/BrowserPanel.qml"),
         QmlFile::from("qml/UpdatePopup.qml"),
         QmlFile::from("qml/WhenPicker.qml"),
+        QmlFile::from("qml/SideScroll.qml"),
         QmlFile::from("qml/SmoothScroll.qml"),
         QmlFile::from("qml/SteadyList.qml"),
         QmlFile::from("qml/SteadyRow.qml"),

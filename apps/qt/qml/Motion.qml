@@ -9,4 +9,6 @@ QtObject {
     readonly property bool scrolling: moving > 0
     /** Every list's wheel (`SmoothScroll`), for one that lies in another. */
     readonly property var lists: []
+    /** What scrolls sideways in a list (`SideScroll`). */
+    readonly property var sides: []
 }
