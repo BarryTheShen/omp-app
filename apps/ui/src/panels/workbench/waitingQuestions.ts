@@ -58,6 +58,11 @@ export function withWaitingChange(
       ),
     ];
   }
+  // Its time came: it waits again.
+  if (mine.some(({ until }) => until !== undefined && until <= now))
+    mine = mine.map(({ until, ...asked }) =>
+      until === undefined || until <= now ? asked : { ...asked, until },
+    );
   if (mine.some(({ title }) => title !== summary.title))
     mine = mine.map((each) => ({ ...each, title: summary.title }));
   const sure =
@@ -163,7 +168,7 @@ class WaitingList {
 }
 
 const lists = new WeakMap<AppClient, WaitingList>();
-function waitingOf(client: AppClient): WaitingList {
+export function waitingOf(client: AppClient): WaitingList {
   const list = lists.get(client) ?? new WaitingList(client);
   lists.set(client, list);
   return list;
