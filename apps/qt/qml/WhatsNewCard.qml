@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "tours.mjs" as Tours
 
 // The card at the foot of the chat list for what came since the person last looked, as the web's

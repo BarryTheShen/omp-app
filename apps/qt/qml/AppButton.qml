@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // A button as the web app's (`components/ui/button.tsx`): `variant` "default" (the accent fill, white words), "outline"
 // (a border of the input line on its 30 % tint), "ghost" (words alone until pointed at; `words` where the web's has a
@@ -12,8 +13,9 @@ Button {
     property string variant: "default"
     property string size: "default"
     property string shape: ""
-    /** The icon's size, the web's for each size of button. */
-    property int iconSize: size === "xs" ? 12 : size === "sm" ? 14 : 16
+    /** The icon's size, the web's for each size of button; alone in a small one it is the larger. */
+    property int iconSize: size === "xs" ? 12 : size === "sm" && text !== "" ? 14 : 16
+    property int weight: Font.Medium
     readonly property bool link: variant === "link"
     property color words: link ? Theme.accentInk : Theme.t1
     readonly property color ink: variant === "default" ? "#ffffff" : variant === "destructive" ? Theme.bad
@@ -42,8 +44,9 @@ Button {
                 visible: button.text !== ""
                 text: button.text
                 color: button.ink
-                font.pixelSize: button.size === "xs" ? Theme.small : button.size === "sm" ? Math.round(12.8 * Theme.rem) : Theme.body
-                font.weight: Font.Medium
+                font.pixelSize: Math.round(button.size === "xs" ? Theme.small : button.size === "sm" ? Theme.control : Theme.body)
+                font.letterSpacing: Theme.tight(button.size === "xs" ? Theme.small : button.size === "sm" ? Theme.control : Theme.body)
+                font.weight: button.weight
                 font.underline: button.link && button.hovered
             }
         }

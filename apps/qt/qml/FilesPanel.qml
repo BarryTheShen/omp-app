@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import app.omp.desktop
 import "attach.mjs" as Attach
 import "filetree.mjs" as F
 
@@ -426,10 +427,12 @@ Item {
             Layout.rightMargin: 8
             Layout.topMargin: 4
             Layout.bottomMargin: 4
+            spacing: 4
             // The web's small checkbox: a rounded square in the theme's lines, filled with the accent and a tick when on.
             CheckBox {
                 id: ignoredBox
                 text: "Show ignored"
+                leftPadding: 0
                 checked: panel.showIgnored
                 focusPolicy: Qt.TabFocus
                 onToggled: panel.showIgnored = checked
@@ -440,7 +443,7 @@ Item {
                     keyed: ignoredBox.visualFocus
                 }
                 contentItem: Label {
-                    leftPadding: ignoredBox.indicator.width + 6
+                    leftPadding: ignoredBox.indicator.width + 8
                     text: ignoredBox.text
                     color: Theme.t3
                     font.pixelSize: Theme.px(12)
@@ -718,7 +721,7 @@ Item {
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 8 + rowBox.info.depth * 14
-                anchors.rightMargin: 6
+                anchors.rightMargin: 4
                 spacing: 4
                 Item {
                     implicitWidth: 14
@@ -751,6 +754,7 @@ Item {
                     color: Theme.warn
                     font.family: Theme.mono
                     font.pixelSize: Theme.px(11)
+                    font.weight: rowBox.info.path === panel.open ? Font.Medium : Font.Normal
                     HoverHandler { id: badgeHover }
                     ToolTip.visible: badgeHover.hovered
                     ToolTip.delay: Theme.tipDelay
@@ -772,7 +776,7 @@ Item {
                     background: Rectangle { radius: Theme.radius(4); color: moreButton.hovered ? Theme.l2 : "transparent" }
                     onClicked: {
                         if (menu === null) menu = rowMenuMaker.createObject(rowBox)
-                        menu.popup(moreButton, 0, moreButton.height)
+                        menu.under(moreButton, true)
                     }
                 }
             }
@@ -858,6 +862,7 @@ Item {
         id: entry
         required property var modelData
         readonly property bool line: modelData.separator === true
+        implicitHeight: line ? 9 : 26
         text: modelData.text
         enabled: !line && modelData.off !== true
         onTriggered: modelData.act()
@@ -934,51 +939,32 @@ Item {
     }
 
     // New file, New folder and Rename: a name, in a folder; Enter makes it.
-    Popup {
+    AppDialog {
         id: namingPopup
         readonly property var words: panel.naming === null ? ({ title: "", where: "", button: "" }) : F.namingWords(panel.naming)
-        modal: true
-        focus: true
-        anchors.centerIn: Overlay.overlay
-        width: 360
-        padding: 20
-        background: PopSurface {}
-        Overlay.modal: Scrim {}
+        title: words.title
+        description: words.where
+        footerGap: 12
         onOpened: nameField.forceActiveFocus()
         onClosed: treeView.forceActiveFocus()
-        contentItem: ColumnLayout {
-            spacing: 10
-            DialogTitle { Layout.fillWidth: true; text: namingPopup.words.title }
-            Label { text: namingPopup.words.where; color: Theme.t2; font.pixelSize: Theme.px(13) }
-            TextField {
-                id: nameField
-                Layout.fillWidth: true
-                Accessible.name: "Name"
-                color: Theme.t1
-                font.pixelSize: Theme.px(13)
-                background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: nameField.activeFocus ? Theme.accent : Theme.l3 }
-                onAccepted: if (F.nameAllowed(text)) panel.finishNaming()
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton {
-                    text: "Cancel"
-                    outlined: true
-                    onClicked: namingPopup.close()
-                }
-                PanelButton {
-                    text: namingPopup.words.button
-                    primary: true
-                    enabled: F.nameAllowed(nameField.text)
-                    onClicked: panel.finishNaming()
-                }
-            }
+        AppField {
+            id: nameField
+            Layout.fillWidth: true
+            Accessible.name: "Name"
+            onAccepted: if (F.nameAllowed(text)) panel.finishNaming()
         }
+        footer: [
+            AppButton { variant: "ghost"; text: "Cancel"; onClicked: namingPopup.close() },
+            AppButton {
+                text: namingPopup.words.button
+                enabled: F.nameAllowed(nameField.text)
+                onClicked: panel.finishNaming()
+            }
+        ]
     }
 
     // An upload whose name is in its folder already: Skip, Keep both (a free `name (n)`), or Replace.
-    Popup {
+    AppDialog {
         id: collisionPopup
         property var next: null
         property string name: ""
@@ -998,34 +984,18 @@ Item {
             else if (choice === "replace") panel.startUpload(file, name, true)
             else panel.nextUpload()
         }
-        modal: true
-        focus: true
         closePolicy: Popup.CloseOnEscape
-        anchors.centerIn: Overlay.overlay
-        width: 380
-        padding: 20
-        background: PopSurface {}
-        Overlay.modal: Scrim {}
+        title: name + " is already there"
+        description: "In " + (next === null || next.directory === "" ? "the folder" : next.directory) + "."
         // Put away without a choice (Esc): Skip, as the web's dialog does.
         onClosed: if (next !== null) {
             next = null
             panel.nextUpload()
         }
-        contentItem: ColumnLayout {
-            spacing: 10
-            DialogTitle { Layout.fillWidth: true; text: collisionPopup.name + " is already there" }
-            Label {
-                text: "In " + (collisionPopup.next === null || collisionPopup.next.directory === "" ? "the folder" : collisionPopup.next.directory) + "."
-                color: Theme.t2
-                font.pixelSize: Theme.px(13)
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton { text: "Skip"; onClicked: collisionPopup.choose("skip") }
-                PanelButton { text: "Keep both"; onClicked: collisionPopup.choose("keep") }
-                PanelButton { text: "Replace"; danger: true; onClicked: collisionPopup.choose("replace") }
-            }
-        }
+        footer: [
+            AppButton { variant: "ghost"; text: "Skip"; onClicked: collisionPopup.choose("skip") },
+            AppButton { variant: "ghost"; text: "Keep both"; onClicked: collisionPopup.choose("keep") },
+            AppButton { variant: "destructive"; text: "Replace"; onClicked: collisionPopup.choose("replace") }
+        ]
     }
 }

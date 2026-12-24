@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // Settings → App → Server, as the web's desktop window (`desktop/ServerSection.tsx`, `WindowServers`): this computer's
 // server and every server this computer paired with, each one click away (Open, or "Open now" for the one shown), and

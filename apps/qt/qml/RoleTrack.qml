@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "inchat.mjs" as InChat
 
 // After Ctrl+P: omp's roles in their order, the chat's filled, for a moment over the message box (the web's `RoleTrack`).

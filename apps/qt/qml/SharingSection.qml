@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // Settings → App → Sharing, as the web's `SharingSection.tsx`: whether a service a chat starts on a port is shared with
 // the paired devices by itself (`A0.shares` settings, kept by the server for every device). Hidden until the server

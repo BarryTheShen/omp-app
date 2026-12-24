@@ -7,5 +7,5 @@ Rectangle {
     implicitWidth: 8
     implicitHeight: 8
     radius: 4
-    color: standing === "ready" ? Theme.ok : standing === "picked" ? Theme.warn : standing === "" ? Theme.l2 : Theme.t3
+    color: standing === "ready" ? Theme.okBase : standing === "picked" ? Theme.warnBase : standing === "" ? Theme.l2 : Theme.t3
 }

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.syntaxhighlighting
+import app.omp.desktop
 import "tools.mjs" as Tools
 
 // A tool call's card, as the web transcript's (`ToolView.tsx` with `tool-render.css`): its state's mark, the tool, what
@@ -203,7 +204,8 @@ ColumnLayout {
             text: parent ? parent.command.help : ""
             color: Theme.t1
             font.family: Theme.mono
-            font.pixelSize: Theme.px(12)
+            font.pixelSize: Math.round(Theme.fine(11.5))
+            font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
         }
     }
 
@@ -261,7 +263,8 @@ ColumnLayout {
                         text: out.expanded ? out.block.text : out.block.shown
                         color: out.block.error ? Theme.bad : Theme.t1
                         font.family: Theme.mono
-                        font.pixelSize: Theme.px(12)
+                        font.pixelSize: Math.round(Theme.fine(11.5))
+                        font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                         selectionColor: Theme.accentFill
                         SyntaxHighlighter {
                             textEdit: outText
@@ -326,7 +329,8 @@ ColumnLayout {
                                          : modelData.kind === "del" ? Theme.mix(Theme.bad, 0.7, Theme.t1)
                                          : modelData.kind === "" ? Theme.t1 : Theme.t3
                                     font.family: Theme.mono
-                                    font.pixelSize: Theme.px(12)
+                                    font.pixelSize: Math.round(Theme.fine(11.5))
+                                    font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                                 }
                             }
                         }
@@ -353,7 +357,8 @@ ColumnLayout {
                 text: "$"
                 color: Theme.accentInk
                 font.family: Theme.mono
-                font.pixelSize: Theme.px(12)
+                font.pixelSize: Math.round(Theme.fine(11.5))
+                font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
             }
             TextEdit {
                 Layout.fillWidth: true
@@ -364,7 +369,8 @@ ColumnLayout {
                 text: Tools.cmdHtml(parent.block, Theme.t3, Theme.bad)
                 color: Theme.t1
                 font.family: Theme.mono
-                font.pixelSize: Theme.px(12)
+                font.pixelSize: Math.round(Theme.fine(11.5))
+                font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                 selectionColor: Theme.accentFill
             }
         }
@@ -396,7 +402,8 @@ ColumnLayout {
             text: parent ? parent.pair.k : ""
             color: Theme.t3
             font.family: Theme.mono
-            font.pixelSize: Theme.px(12)
+            font.pixelSize: Math.round(Theme.fine(11.5))
+            font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
         }
     }
     Component {
@@ -514,7 +521,8 @@ ColumnLayout {
                         text: modelData.icon ?? ""
                         color: modelData.status === "completed" ? Theme.ok : modelData.status === "in_progress" ? Theme.accentInk : Theme.t3
                         font.family: Theme.mono
-                        font.pixelSize: Theme.px(12)
+                        font.pixelSize: Math.round(Theme.fine(11.5))
+                        font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                     }
                     Label {
                         Layout.fillWidth: true
@@ -539,7 +547,8 @@ ColumnLayout {
             text: parent ? parent.block.text : ""
             color: Theme.t3
             font.family: Theme.mono
-            font.pixelSize: Theme.px(12)
+            font.pixelSize: Math.round(Theme.fine(11.5))
+            font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
             wrapMode: Text.WrapAnywhere
         }
     }
@@ -680,7 +689,8 @@ ColumnLayout {
             color: one.ink
             // A group's title is words, not code (`tv-group-title`).
             font.family: one.run.s === "title" ? Theme.sans : Theme.mono
-            font.pixelSize: one.run.s === "title" ? 13 : 12
+            font.pixelSize: Math.round(Theme.fine(one.run.s === "title" ? 13 : 11.5))
+            font.letterSpacing: Theme.tight(Theme.fine(one.run.s === "title" ? 13 : 11.5), true)
             font.underline: link.hovered
             wrapMode: one.room < 0 ? Text.NoWrap : Text.WrapAnywhere
             HoverHandler { id: link; enabled: one.run.href !== undefined; cursorShape: Qt.PointingHandCursor }
@@ -697,7 +707,8 @@ ColumnLayout {
         text: expanded ? "collapse" : "⋯ " + more + " more lines"
         color: expandHover.hovered ? Theme.t1 : Theme.t3
         font.family: Theme.mono
-        font.pixelSize: Theme.px(11)
+        font.pixelSize: Math.round(Theme.fine(10.5))
+        font.letterSpacing: Theme.tight(Theme.fine(10.5), true)
         font.underline: expandHover.hovered
         HoverHandler { id: expandHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: expand.toggled() }
@@ -713,7 +724,7 @@ ColumnLayout {
         property bool open: false
         property string tip: ""
         signal tapped()
-        implicitHeight: 28
+        implicitHeight: 27
         color: headHover.hovered ? Theme.faded(Theme.t1, 0.04) : "transparent"
         Accessible.role: Accessible.Button
         Accessible.name: head.name + " " + Tools.textOf(head.runs)
@@ -733,6 +744,7 @@ ColumnLayout {
                 color: Theme.t2
                 font.family: Theme.mono
                 font.pixelSize: Theme.px(11)
+                font.letterSpacing: 0.22
                 font.weight: Font.DemiBold
             }
             Item {
@@ -762,7 +774,7 @@ ColumnLayout {
     component StatusMark: Item {
         id: mark
         property string status: "ok"
-        implicitWidth: 9
+        implicitWidth: 7
         implicitHeight: 9
         Rectangle {
             visible: mark.status !== "run"
@@ -775,7 +787,9 @@ ColumnLayout {
         Canvas {
             id: spinner
             visible: mark.status === "run"
-            anchors.fill: parent
+            anchors.centerIn: parent
+            width: 9
+            height: 9
             onPaint: {
                 const context = getContext("2d")
                 context.reset()

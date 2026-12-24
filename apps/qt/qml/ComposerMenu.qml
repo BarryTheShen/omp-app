@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // The message box's `/` and `@` menu (`ComposerMenu.tsx`): omp's commands, or the folder's files and folders and omp's
 // extensions' rows to mention, over the box. The box keeps the keys: Up and Down move the highlight, Enter or Tab take
@@ -50,7 +51,7 @@ Rectangle {
                 required property var modelData
                 required property int index
                 width: ListView.view.width
-                implicitHeight: 30
+                implicitHeight: Theme.body * 1.4 + 12
                 readonly property bool lit: row.index === menu.active || rowHover.hovered
                 radius: Theme.radius(6)
                 color: lit ? Theme.l1 : "transparent"

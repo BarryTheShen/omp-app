@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import app.omp.desktop
 
 // A tick box with its words beside it (`CheckMark`), a row 44 px high, so a finger finds it.
 CheckBox {

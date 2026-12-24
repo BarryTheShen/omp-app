@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "inbox.mjs" as I
 
 // The bell in the sidebar's foot, with how many chats need a look, and the inbox it opens, as the web's
@@ -23,8 +24,8 @@ ToolButton {
     ToolTip.delay: Theme.tipDelay
     ToolTip.text: "Inbox"
     onClicked: inboxPopup.opened ? inboxPopup.close() : inboxPopup.open()
-    implicitWidth: 24
-    implicitHeight: 24
+    implicitWidth: 28
+    implicitHeight: 28
     // The content is the whole button: with the style's padding it was about 12 px wide, and the count, placed from its
     // right edge, covered the bell (0.2.15, owner's report "icons gone").
     padding: 0
@@ -42,12 +43,12 @@ ToolButton {
             height: Theme.px(14)
             width: Math.max(height, countLabel.implicitWidth + 4)
             radius: height / 2
-            color: Theme.accent
+            color: Theme.l1
             Label {
                 id: countLabel
                 anchors.centerIn: parent
                 text: bell.rows.length
-                color: Theme.accentInk
+                color: Theme.t1
                 font.pixelSize: Theme.px(10)
                 font.weight: Font.Medium
             }
@@ -82,6 +83,7 @@ ToolButton {
                     text: "Inbox"
                     color: Theme.t1
                     font.pixelSize: Theme.body
+                    font.weight: Font.Medium
                 }
                 AppButton {
                     variant: "ghost"

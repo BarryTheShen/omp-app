@@ -4,6 +4,8 @@
 // the window. It only reads. The tests press, type and scroll through the window system, as a person does.
 //
 //   {"do":"see"}     -> {"windows":[{"title","x","y","w","h","active","items":[...]}],"focus":{...}}
+//   {"do":"whole"}   -> the same with what is scrolled out of view (`out`), icons (`icon`) and filled or framed boxes (`box`),
+//                       for holding a screen against the web app's
 //   {"do":"frames"}  -> {"frames": <drawn since the start>, "still": <ms since the last one>, "turn": <the longest the app
 //                       did not answer its events since the last such question, in ms>, "busy": <the most work it did in one
 //                       such turn, in ms of the processor: the same on a computer that has other work>}
@@ -22,6 +24,8 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QScreen>
+#include <QTextDocument>
 #include <QTextDocumentFragment>
 #include <QTimer>
 
@@ -58,8 +62,17 @@ QString wordsOf(QQuickItem *item)
     const QVariant format = item->property("textFormat");
     // Plain (0) as it is; styled (4) and rich (1) text always marked up, automatic (2) where a tag says so.
     const int kind = format.isValid() ? format.toInt() : Qt::PlainText;
-    const bool rich = kind != Qt::PlainText && (words.contains(QLatin1Char('<')) || (kind != Qt::AutoText && words.contains(QLatin1Char('&'))));
+    const bool rich = kind == Qt::AutoText ? Qt::mightBeRichText(words)
+        : kind != Qt::PlainText && (words.contains(QLatin1Char('<')) || words.contains(QLatin1Char('&')));
     return rich ? QTextDocumentFragment::fromHtml(words).toPlainText() : words;
+}
+
+/** A font's size in pixels, also when it is set in points (the only way to one with a part of a pixel). */
+double pixels(const QFont &font)
+{
+    if (font.pixelSize() > 0)
+        return font.pixelSize();
+    return qRound(font.pointSizeF() * QGuiApplication::primaryScreen()->logicalDotsPerInchY() / 7.2) / 10.0;
 }
 
 QJsonObject placeOf(const QRectF &at)
@@ -88,18 +101,65 @@ QRectF drawnIn(QQuickItem *item)
             words.width(), words.height()};
 }
 
-/** Adds what is seen of `item` and what is in it: `view` is what the items over it let through. */
-void see(QQuickItem *item, QRectF view, qreal opacity, QJsonArray &out)
+/** A colour as "#aarrggbb"; empty for what draws nothing. */
+QString inkOf(const QVariant &value)
+{
+    const QColor color = value.value<QColor>();
+    return color.isValid() && color.alpha() > 0 ? color.name(QColor::HexArgb) : QString();
+}
+
+/** What an item draws besides words, for "whole": an icon, or a box with a fill or a frame. */
+QJsonObject drawingOf(QQuickItem *item)
+{
+    if (kindOf(item) == QLatin1String("Icon")) {
+        const QString shape = item->property("shape").toString();
+        return shape.isEmpty() ? QJsonObject() : QJsonObject{{"icon", shape}, {"color", inkOf(item->property("color"))}};
+    }
+    if (!item->inherits("QQuickRectangle"))
+        return {};
+    const QString fill = inkOf(item->property("color"));
+    const QObject *border = item->property("border").value<QObject *>();
+    const QString line = border && border->property("width").toReal() > 0 ? inkOf(border->property("color")) : QString();
+    if (fill.isEmpty() && line.isEmpty())
+        return {};
+    return {{"box", true}, {"fill", fill}, {"line", line}, {"radius", item->property("radius").toReal()}};
+}
+
+/**
+ * Adds what is seen of `item` and what is in it: `view` is what the items over it let through. With `scrolled` (what the
+ * scrolled views over it let through) all that is in those views is added, in sight or not.
+ */
+void see(QQuickItem *item, QRectF view, qreal opacity, QJsonArray &out, const QRectF *scrolled = nullptr)
 {
     opacity *= item->opacity();
     if (!item->isVisible() || opacity < 0.05)
         return;
     const QRectF at = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-    if (item->clip())
+    QRectF through;
+    if (scrolled != nullptr && item->inherits("QQuickFlickable")) {
+        through = scrolled->intersected(view).intersected(at);
+        view = QRectF(-1e6, -1e6, 2e6, 2e6);
+        scrolled = &through;
+    } else if (item->clip()) {
         view = view.intersected(at);
+    }
     if (view.isEmpty())
         return;
     const QRectF seen = at.intersected(view);
+    if (scrolled != nullptr && !seen.isEmpty()) {
+        QJsonObject drawing = drawingOf(item);
+        if (!drawing.isEmpty()) {
+            const QJsonObject place = placeOf(at);
+            for (auto each = place.begin(); each != place.end(); ++each)
+                drawing[each.key()] = each.value();
+            drawing["kind"] = kindOf(item);
+            if (opacity < 0.99)
+                drawing["opacity"] = opacity;
+            if (seen.intersected(*scrolled).isEmpty())
+                drawing["out"] = true;
+            out.append(drawing);
+        }
+    }
     const QString words = wordsOf(item);
     const QString name = readName(item);
     const bool input = item->property("readOnly").isValid();
@@ -134,13 +194,21 @@ void see(QQuickItem *item, QRectF view, qreal opacity, QJsonArray &out)
             one["color"] = color.toString();
         const QVariant font = item->property("font");
         if (!words.isEmpty() && font.canConvert<QFont>())
-            one["px"] = font.value<QFont>().pixelSize();
+            one["px"] = pixels(font.value<QFont>());
+        if (scrolled != nullptr) {
+            if (!words.isEmpty() && font.canConvert<QFont>())
+                one["weight"] = font.value<QFont>().weight();
+            if (opacity < 0.99)
+                one["opacity"] = opacity;
+            if (seen.intersected(*scrolled).isEmpty())
+                one["out"] = true;
+        }
         out.append(one);
     }
     QList<QQuickItem *> children = item->childItems();
     std::stable_sort(children.begin(), children.end(), [](auto *a, auto *b) { return a->z() < b->z(); });
     for (QQuickItem *child : children)
-        see(child, view, opacity, out);
+        see(child, view, opacity, out, scrolled);
 }
 
 class Robot : public QObject
@@ -207,7 +275,8 @@ private:
             busiest = 0;
             return told;
         }
-        if (what != QLatin1String("see"))
+        const bool whole = what == QLatin1String("whole");
+        if (!whole && what != QLatin1String("see"))
             return {{"error", QStringLiteral("unknown: %1").arg(what)}};
         const qint64 from = clock.elapsed();
         const qint64 worked = work();
@@ -217,7 +286,8 @@ private:
             if (quick == nullptr || !quick->isVisible())
                 continue;
             QJsonArray items;
-            see(quick->contentItem(), QRectF(0, 0, quick->width(), quick->height()), 1, items);
+            const QRectF room(0, 0, quick->width(), quick->height());
+            see(quick->contentItem(), room, 1, items, whole ? &room : nullptr);
             windows.append(QJsonObject{{"title", quick->title()}, {"x", quick->x()}, {"y", quick->y()},
                                        {"w", quick->width()}, {"h", quick->height()},
                                        {"active", quick->isActive()}, {"items", items}});

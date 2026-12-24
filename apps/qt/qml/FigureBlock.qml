@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // A reply's figure (`mdblocks.mjs` `figureBlock`, `chartBlock`), as the web's (`apps/ui/src/visuals`, `visuals.css`):
 // - while its fence is still being written, a placeholder holds the room it will take ("Drawing…"), and none of its

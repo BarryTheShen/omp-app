@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "segments.mjs" as Seg
 
 // A code block of a reply (#8), as the web's (`tr-code`): the code on the inset background in the theme's code colours
@@ -11,7 +12,9 @@ Rectangle {
     property string code: ""
     property string language: ""
     property var session: null
-    implicitHeight: codeText.implicitHeight + 24
+    /** The size of the words round it: a line of code stands as high as one of theirs. */
+    property real fontSize: Theme.px(14)
+    implicitHeight: codeText.implicitHeight + 26
     radius: Theme.radius(8)
     color: Theme.codeBg
     border.color: Theme.l2
@@ -25,21 +28,32 @@ Rectangle {
 
     HoverHandler { id: hover }
 
-    TextEdit {
-        id: codeText
-        x: 14
-        y: 12
-        width: block.width - 28
-        readOnly: true
-        selectByMouse: true
-        wrapMode: TextEdit.WrapAnywhere
-        textFormat: TextEdit.RichText
-        // `.tr-md pre code`'s 12 px at a line height of 1.5.
-        text: Seg.codeHtml(block.runs, block.code, block.colours).replace("white-space:pre-wrap", "white-space:pre-wrap;line-height:" + Math.round(Theme.px(12) * 1.5) + "px")
-        color: Theme.t1
-        font.family: Theme.mono
-        font.pixelSize: Theme.px(12)
-        selectionColor: Theme.accentFill
+    // Its lines are never broken: longer ones scroll sideways.
+    Flickable {
+        id: view
+        anchors.fill: parent
+        anchors.margins: 1
+        contentWidth: codeText.implicitWidth + 28
+        contentHeight: height
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentWidth > width
+        clip: interactive
+        ScrollBar.horizontal: AppScrollBar {}
+        TextEdit {
+            id: codeText
+            x: 14
+            y: 12
+            readOnly: true
+            selectByMouse: true
+            wrapMode: TextEdit.NoWrap
+            textFormat: TextEdit.RichText
+            text: Seg.codeHtml(block.runs, block.code, block.colours).replace("white-space:pre-wrap", "white-space:pre;line-height:" + block.fontSize * 1.55 + "px")
+            color: Theme.t1
+            font.family: Theme.mono
+            font.pixelSize: Theme.px(12)
+            selectionColor: Theme.accentFill
+        }
     }
 
     // The clipboard, through a text field of its own (Qt Quick has no clipboard type).

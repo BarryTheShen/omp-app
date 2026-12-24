@@ -58,8 +58,12 @@ check(
     await app.press(await inIt(app, { name: "Message", kind: /Area|Edit/ }));
     app.type("sent from the tasks");
     await app.press(await inIt(app, { says: "At a time", kind: /RadioButton/ }));
+    // The clock makes the form longer than what is seen of it.
+    app.wheel(await app.one(await inIt(app, { name: "Day" })), 3);
+    await app.settle();
     await app.press(await inIt(app, { says: "Queue it" }));
     await app.gone(await inIt(app, { says: "Queue it" }));
+    await tab(app, "Tasks");
     // An hour from now, as the form offers: it waits.
     await app.one(await inIt(app, { text: "sent from the tasks" }));
     await Bun.sleep(2_000);

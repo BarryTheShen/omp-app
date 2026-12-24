@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "appwords.mjs" as Words
 
 // Settings → App → Search by meaning, as the web's `SearchSection.tsx`: on or off; the embedding service's address,

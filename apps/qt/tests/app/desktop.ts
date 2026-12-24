@@ -32,6 +32,15 @@ export interface Item {
   readonly cut?: boolean;
   /** Its turn in what is drawn: a later one is over (or in) an earlier one. */
   readonly turn: number;
+  // Only in `whole`: scrolled out of sight; how much it is faded; its weight; an icon by its name; a box and its colours.
+  readonly out?: boolean;
+  readonly opacity?: number;
+  readonly weight?: number;
+  readonly icon?: string;
+  readonly box?: boolean;
+  readonly fill?: string;
+  readonly line?: string;
+  readonly radius?: number;
 }
 
 export type Rect = Pick<Item, "x" | "y" | "w" | "h">;
@@ -224,7 +233,11 @@ export class Desktop {
     const line = await Promise.race([answer, Bun.sleep(30_000).then(() => undefined)]);
     if (this.ended !== undefined)
       throw new Error(`the app ended (${this.ended}): ${this.log().slice(-600)}`);
-    if (line === undefined) throw new Error("the app stands still: no answer for 30 s");
+    if (line === undefined) {
+      const where = spawnSync("gdb", ["-q", "-batch", "-p", String(this.#app?.pid), "-ex", "bt 40"], { encoding: "utf8", timeout: 60_000 });
+      console.log(`STANDS STILL\n${where.stdout.split("\n").filter((each) => each.startsWith("#")).join("\n")}`);
+      throw new Error("the app stands still: no answer for 30 s");
+    }
     return JSON.parse(line) as T;
   }
 
@@ -239,9 +252,9 @@ export class Desktop {
     return app.signalCode ?? (app.exitCode === null ? undefined : `code ${app.exitCode}`);
   }
 
-  /** All that is on screen, from the top. */
-  async see(): Promise<Item[]> {
-    const { windows = [] } = await this.#ask<{ windows?: (Rect & { items: Item[] })[] }>("see");
+  /** All that is on screen, from the top; `whole`: with what is scrolled out of view, icons and boxes. */
+  async see(how: "see" | "whole" = "see"): Promise<Item[]> {
+    const { windows = [] } = await this.#ask<{ windows?: (Rect & { items: Item[] })[] }>(how);
     const moved = <R extends Rect>(rect: R, by: Rect): R => ({
       ...rect,
       x: (rect.x + by.x) * this.scale,
@@ -384,6 +397,16 @@ export class Desktop {
     await Bun.sleep(300);
   }
 
+  /** The windows in the frame: those with a header, and the empty ones, which have none. */
+  async windows(): Promise<Item[]> {
+    const all = await this.see();
+    const panel = all.find((item) => item.id === "side-panel");
+    return all.filter(
+      (item) =>
+        (item.kind === "PaneHeader" && item.x !== panel?.x) || item.id === "blank-window",
+    );
+  }
+
   /** Turns the wheel over it: notches down, or up when negative. */
   wheel(over: Rect, notches: number): void {
     this.move(over.x + over.w / 2, over.y + over.h / 2);
@@ -434,8 +457,9 @@ export class Desktop {
   }
 
   /** A new chat in place of the one in front (each gets a workspace, and a list full of them has no room for chats). */
-  async newChat(): Promise<void> {
-    this.key("ctrl+shift+w", "ctrl+o");
+  /** A new chat in the place of the one in front, or (`beside`) in a workspace of its own as Ctrl+O alone opens it. */
+  async newChat(beside = false): Promise<void> {
+    this.key(...(beside ? [] : ["ctrl+shift+w"]), "ctrl+o");
     await until("an empty chat", async () => {
       const box = (await this.all({ name: "Message", kind: "TextArea" })).at(-1);
       if (box?.focus !== true || box.text !== "") return false;

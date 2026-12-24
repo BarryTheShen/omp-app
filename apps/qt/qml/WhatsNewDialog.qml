@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "tours.mjs" as Tours
 
 Popup {
@@ -36,7 +37,7 @@ Popup {
             Layout.topMargin: 20
             Layout.bottomMargin: 12
             spacing: 4
-            Label { text: "What's new"; color: Theme.t1; font.pixelSize: Math.round(16 * Theme.rem); font.weight: Font.Medium }
+            DialogTitle { text: "What's new" }
             Label { Layout.fillWidth: true; text: "Every update, newest first, with the tours that show it."; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
@@ -55,18 +56,17 @@ Popup {
                 required property var modelData
                 required property int index
                 width: updates.width
-                height: body.implicitHeight + 24
-                ColumnLayout {
+                height: body.implicitHeight + 24 + (index < updates.count - 1 ? 1 : 0)
+                Column {
                     id: body
                     x: 20
                     y: 12
                     width: parent.width - 40
-                    spacing: 0
                     Label { text: new Date(updateRow.modelData.when).toLocaleString(Qt.locale("en_US"), "MMM d, h:mm AP"); color: Theme.t3; font.pixelSize: Theme.small; font.weight: Font.Medium }
-                    Label { Layout.fillWidth: true; Layout.topMargin: 2; text: updateRow.modelData.summary; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 6
+                    Label { width: parent.width; topPadding: 2; height: 2 + lineCount * Theme.body * 1.4; text: updateRow.modelData.summary; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
+                    Column {
+                        width: parent.width
+                        topPadding: 6
                         spacing: 4
                         Repeater {
                             model: updateRow.modelData.tours
@@ -74,8 +74,9 @@ Popup {
                                 id: tourRow
                                 required property string modelData
                                 readonly property var tour: Tours.TOURS.find((item) => item.id === modelData)
+                                width: parent.width
                                 readonly property bool taken: dialog.appSession && tour !== undefined && tour.supported && dialog.appSession.tourDone(tour.id)
-                                Layout.fillWidth: true
+                                height: 28
                                 visible: tour !== undefined
                                 spacing: 8
                                 Label {

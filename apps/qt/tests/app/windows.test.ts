@@ -227,6 +227,7 @@ check(
     // Quit and started again, that window's chat still has its own folder, at once.
     await app.quit();
     await app.start();
+    await app.one({ kind: "Rich", text: "a chat of the reports" }, 20_000);
     await app.press(await app.box());
     app.type("@");
     await app.one({ text: /report\.md/, top: true });

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "threads.mjs" as T
 
 // A thread in Workbench's list, as the web app's (`ThreadRow` of `WorkbenchPanel.tsx`): its kind's mark, lit amber while
@@ -32,9 +33,10 @@ Rectangle {
     // a bar at its edge (`DashboardWorkbench.tsx`).
     property bool reading: false
 
+    readonly property color warned: Theme.faded(Theme.warnBase, 0.05)
     implicitHeight: column.implicitHeight + 16
     radius: Theme.radius(6)
-    color: hover.hovered && !renaming ? Theme.l1 : reading ? Theme.l2 : waiting ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.05) : "transparent"
+    color: hover.hovered && !renaming ? Theme.l1 : reading ? (waiting ? Qt.tint(Theme.l2, warned) : Theme.l2) : waiting ? warned : "transparent"
     border.width: keyed ? 1 : 0
     border.color: Theme.accent
     Accessible.role: Accessible.Button
@@ -44,7 +46,7 @@ Rectangle {
 
     // What waits on you, as a bar on the row's left edge; the thread being read has one in the accent (the web's
     // waiting bar is drawn over it).
-    Rectangle { visible: row.waiting || row.reading; width: 2; height: parent.height; color: row.waiting ? Theme.warn : Theme.accent }
+    Rectangle { visible: row.waiting || row.reading; width: 2; height: parent.height; color: row.waiting ? Theme.warnBase : Theme.accent }
     Rectangle { visible: row.under; x: -8; width: 1; height: parent.height; color: Theme.l2 }
 
     HoverHandler { id: hover }
@@ -109,7 +111,7 @@ Rectangle {
                 Keys.onEscapePressed: finish(null)
                 onActiveFocusChanged: if (!activeFocus && visible) finish(text)
             } }
-            Icon { visible: row.pinned && !row.renaming; shape: "pin"; size: 12; color: Theme.t3 }
+            Icon { visible: row.pinned && !row.renaming; shape: "pin-filled"; size: 12; color: Theme.t3 }
             Label {
                 visible: !row.renaming
                 opacity: row.showActions ? 0 : 1
@@ -124,7 +126,7 @@ Rectangle {
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 18
+            Layout.leftMargin: 20
             visible: row.waiting || row.thread.progress !== null
             spacing: 8
             Label {
@@ -135,7 +137,7 @@ Rectangle {
                 font.weight: Font.Medium
                 leftPadding: 6
                 rightPadding: 6
-                background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.15) }
+                background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warnBase.r, Theme.warnBase.g, Theme.warnBase.b, 0.15) }
             }
             Label {
                 visible: row.thread.progress !== null
@@ -158,7 +160,7 @@ Rectangle {
             }
         }
         Label {
-            Layout.leftMargin: 18
+            Layout.leftMargin: 20
             visible: row.subs !== null && row.subs.total > 0
             text: row.subs ? row.subs.closed + "/" + row.subs.total + " sub-thread" + (row.subs.total === 1 ? "" : "s") + " closed" : ""
             color: Theme.t3
@@ -166,7 +168,7 @@ Rectangle {
         }
         Label {
             Layout.fillWidth: true
-            Layout.leftMargin: 18
+            Layout.leftMargin: 20
             visible: row.partOf !== "" && !row.under
             text: "Part of " + row.partOf
             color: Theme.t3
@@ -175,7 +177,7 @@ Rectangle {
         }
         Label {
             Layout.fillWidth: true
-            Layout.leftMargin: 18
+            Layout.leftMargin: 20
             visible: row.thread.last !== null
             text: row.thread.last ? row.thread.last.text.replace(/\s+/g, " ") : ""
             color: Theme.t3
@@ -221,10 +223,11 @@ Rectangle {
             visible: row.canEdit
             shape: row.bench.kindIcon(row.thread.kind)
             tip: "Kind"
+            Accessible.name: "Kind of " + row.thread.title + ": " + T.kindLabel(row.thread.kind)
             property var menu: null
             onClicked: {
                 if (menu === null) menu = kindMenu.createObject(kindButton)
-                menu.popup()
+                menu.under(kindButton, true)
             }
             Component {
                 id: kindMenu

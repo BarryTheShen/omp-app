@@ -64,17 +64,17 @@ RowLayout {
         shape: "list-filter"
         tip: "Filter"
         outlined: true
-        implicitWidth: 32
-        implicitHeight: 32
         // Made with its first opening, as a chat row's menu: made with the panel, in parts, its kinds came out of order.
         property var menu: null
         onClicked: {
             if (menu === null) menu = filterMenu.createObject(filterButton)
-            menu.popup()
+            menu.under(filterButton, true)
         }
         Component {
             id: filterMenu
             AppMenu {
+                autoWidth: false
+                width: 208
                 AppMenuItem {
                     text: "Waiting on me"
                     checkable: true

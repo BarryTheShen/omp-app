@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "settings.mjs" as S
 
 // A sign-in while it runs, as the web's `SignInProgress.tsx` (a provider's in Settings → Providers, an MCP server's in

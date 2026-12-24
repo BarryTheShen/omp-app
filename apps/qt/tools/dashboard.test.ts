@@ -18,6 +18,7 @@ import {
   partWords,
   percent,
   percentOf,
+  pickerDate,
   pickerDay,
   pickerSet,
   quickTimes,
@@ -340,12 +341,15 @@ test("the task time picker keeps local times as the web's picker, and its quick 
   expect(pickerSet("2026-12-31T09:30", { days: 1 }, now)).toBe("2027-01-01T09:30");
   expect(pickerSet("2026-12-12T09:30", { hour: 0, minute: 45 }, now)).toBe("2026-12-12T00:45");
   expect(pickerDay("2026-12-12T09:30", now)).toEqual({
-    words: "Sat, Dec 12",
+    date: "2026-12-12",
     today: true,
     hour: 9,
     minute: 30,
   });
   expect(pickerDay("2026-12-13T09:30", now).today).toBe(false);
+  expect(pickerDate("2026-12-12T09:30", "2026-12-24", now)).toBe("2026-12-24T09:30");
+  expect(pickerDate("2026-12-12T09:30", "2026-12-2", now)).toBeNull();
+  expect(pickerDate("2026-12-12T09:30", "2026-02-31", now)).toBeNull();
   // A waiting task's time reads as the web's in an en-US browser.
   expect(
     whenWords({ when: { kind: "at", at: new Date(2026, 11, 12, 3, 24).getTime() }, after: null }),

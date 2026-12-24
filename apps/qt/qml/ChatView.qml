@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import app.omp.desktop
 import QtQuick.Dialogs
+import app.omp.desktop
 import "attach.mjs" as Attach
 import "dashboard.mjs" as D
 import "inchat.mjs" as Inchat
@@ -46,6 +46,10 @@ Rectangle {
      * message box, no new chat's first screen, none of the pane's keys.
      */
     property bool readOnly: false
+    /** One of several windows: with no chat in it, it draws its own × (it has no header then). */
+    property bool closable: false
+    signal closeWanted()
+    readonly property alias empty: blank.visible
     /** The words of the band at the transcript's beginning. */
     property string beginning: "Beginning of the chat"
     /** The line above the box and the toast (`session.chatStatus`), or null. */
@@ -1010,6 +1014,7 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 1
         spacing: 0
+        visible: !blank.visible
 
         ListView {
             id: transcript
@@ -1022,7 +1027,7 @@ Rectangle {
             // band at the top, 16 px under the last.
             spacing: 0
             topMargin: 0
-            bottomMargin: 16
+            bottomMargin: 0
             boundsBehavior: Flickable.StopAtBounds
             // Rows are built this far beyond the view, not ListView's 320 px: it guesses the rows it has not built from
             // the average of those it has, and beside one tall reply the few short rows under it (`model →` lines) were
@@ -1206,7 +1211,8 @@ Rectangle {
             // again would fail the same way (the web app's notice, `openFailure.ts`).
             footer: Item {
                 width: ListView.view.width
-                height: failure.visible ? failure.height + 20 : 0
+                // The 16 px under the last row are the footer's: a list moved to its end leaves its margin out.
+                height: (failure.visible ? failure.height + 20 : 0) + 16
                 // The web's notice (`openFailure.ts`): a raised card with the border's line, the reason in the error's ink,
                 // then New chat or Try again and × at its right.
                 Rectangle {
@@ -1461,7 +1467,7 @@ Rectangle {
             // one back.
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.bottomMargin: 4
+                Layout.bottomMargin: 2
                 visible: view.queuedRows.length > 0
                 spacing: 4
                 Accessible.role: Accessible.List
@@ -1548,7 +1554,7 @@ Rectangle {
                                 implicitHeight: 24
                                 background: Rectangle { radius: Theme.radius(6); color: takeQueued.hovered ? Theme.l1 : "transparent" }
                                 contentItem: Item {
-                                    Icon { anchors.centerIn: parent; shape: "pencil"; size: 12; color: takeQueued.hovered ? Theme.t1 : Theme.t3 }
+                                    Icon { anchors.centerIn: parent; shape: "pencil"; size: 12 }
                                 }
                             }
                         }
@@ -2151,13 +2157,10 @@ Rectangle {
                                     width: 16
                                     height: 16
                                 }
-                                Rectangle {
+                                Icon {
                                     anchors.centerIn: parent
                                     visible: sendButton.stops && !sendButton.stopping
-                                    width: 12
-                                    height: 12
-                                    radius: 2
-                                    color: Theme.t1
+                                    shape: "square-filled"
                                 }
                             }
                             background: Rectangle {
@@ -2218,10 +2221,10 @@ Rectangle {
                                             : turn === "pill" ? 18 : turn === "bubble" ? 14 : 16
             readonly property real padRight: turn === "quote" || turn === "rule" ? 0 : turn === "prompt" ? 14
                                              : turn === "pill" ? 18 : turn === "bubble" ? 14 : 16
-            readonly property real widest: across ? width : width * 0.8
+            readonly property real widest: across ? width : turn === "messages" ? width * 0.8 : Math.min(width * 0.85, 600)
             property bool copied: false
             width: parent ? parent.width : 0
-            // Copy and Edit's 24 px row under the message, pulled 8 px up into the row's room.
+            // Copy and Edit's 24 px row under the message reaches into the room under this one.
             height: sentColumn.height + 16
             HoverHandler { id: messageHover }
             Timer { id: copiedFor; interval: 1500; onTriggered: r.copied = false }
@@ -2229,7 +2232,7 @@ Rectangle {
             // landed on an Edit that had just come, and took the message back out of the chat (Dec 23).
             Row {
                 anchors.right: parent.right
-                anchors.bottom: parent.bottom
+                y: sentColumn.height + 3
                 spacing: 2
                 opacity: messageHover.hovered || copyButton.activeFocus || editButton.activeFocus ? 1 : 0
                 MessageButton {
@@ -2301,7 +2304,7 @@ Rectangle {
                     Layout.alignment: r.atLeft ? Qt.AlignLeft : Qt.AlignRight
                     visible: r.sent.text !== "" || r.sent.files.length > 0
                     Layout.preferredWidth: r.across ? r.widest
-                        : Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 2, figuresWidth, r.sent.files.length > 0 ? 280 : 0) + r.padLeft + r.padRight)
+                        : Math.min(r.widest, Math.max(Math.ceil(wordsWidth.implicitWidth) + 1, figuresWidth, r.sent.files.length > 0 ? 280 : 0) + r.padLeft + r.padRight)
                     Layout.preferredHeight: bubbleColumn.implicitHeight + 2 * r.padY
                     radius: r.turn === "bubble" ? Theme.radius(12) : r.turn === "prompt" ? 3 : r.turn === "pill" ? 22
                         : r.turn === "messages" ? 20 : 0
@@ -2363,6 +2366,7 @@ Rectangle {
                             italic: r.turn === "quote"
                             weight: r.turn === "rule" ? 550 : Font.Normal
                             fontSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.style.proseSize
+                            headingSize: Theme.style.proseSize
                             onOpenThread: (id) => view.openThread(id)
                             onAnchorAt: (item, y) => view.reveal(item, y)
                             onSaid: (text) => view.say(text)
@@ -2553,6 +2557,7 @@ Rectangle {
                 // The agent's prose in the style's face and size (Paper's serif reading column).
                 fontFamily: Theme.prose
                 fontSize: Theme.style.proseSize
+                headingSize: fontSize
                 leading: Theme.style.proseLeading
                 onOpenThread: (id) => view.openThread(id)
                 onAnchorAt: (item, y) => view.reveal(item, y)
@@ -2573,15 +2578,16 @@ Rectangle {
                     implicitHeight: 20
                     implicitWidth: stopChip.implicitWidth + 16
                     radius: height / 2
-                    color: Qt.alpha(Theme.warn, 0.10)
-                    border.color: Qt.tint(Theme.l2, Qt.alpha(Theme.warn, 0.5))
+                    color: Qt.alpha(Theme.warnBase, 0.10)
+                    border.color: Qt.tint(Theme.l2, Qt.alpha(Theme.warnBase, 0.5))
                     Label {
                         id: stopChip
                         anchors.centerIn: parent
                         text: "aborted"
                         color: Theme.warn
                         font.family: Theme.mono
-                        font.pixelSize: Theme.px(11.5)
+                        font.pixelSize: Math.round(Theme.fine(11.5))
+                        font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                     }
                 }
                 Label {
@@ -2590,7 +2596,8 @@ Rectangle {
                     text: r.row.stopMessage ?? ""
                     color: Theme.bad
                     font.family: Theme.mono
-                    font.pixelSize: Theme.px(11.5)
+                    font.pixelSize: Math.round(Theme.fine(11.5))
+                    font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                     wrapMode: Text.Wrap
                 }
             }
@@ -2897,6 +2904,8 @@ Rectangle {
             spacing: 4
             RowLayout {
                 Layout.fillWidth: true
+                // 1.6 of its 12 px, as the web's row.
+                Layout.minimumHeight: Theme.px(19)
                 spacing: 6
                 Label {
                     visible: r.row.chip !== ""
@@ -3032,7 +3041,8 @@ Rectangle {
                     text: r.row.delivered ?? ""
                     color: Theme.t2
                     font.family: Theme.mono
-                    font.pixelSize: Theme.px(11.5)
+                    font.pixelSize: Math.round(Theme.fine(11.5))
+                    font.letterSpacing: Theme.tight(Theme.fine(11.5), true)
                     clip: true
                 }
             }
@@ -3071,6 +3081,7 @@ Rectangle {
     // No chat in this window (the web's `BlankWindow`): the logo, "Start a new chat, or open one from the list.", New chat,
     // and the keys that start things, over the whole pane (no box).
     Rectangle {
+        id: blank
         objectName: "blank-window"
         anchors.fill: parent
         z: 50
@@ -3078,6 +3089,19 @@ Rectangle {
         color: Theme.panel
         radius: view.radius
         Accessible.role: Accessible.Pane
+        AppButton {
+            visible: view.closable
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 6
+            implicitWidth: 28
+            size: "sm"
+            variant: "ghost"
+            shape: "x"
+            words: Theme.t3
+            Accessible.name: "Close the window"
+            onClicked: view.closeWanted()
+        }
         ColumnLayout {
             anchors.centerIn: parent
             width: parent.width - 48
@@ -3108,7 +3132,7 @@ Rectangle {
                 contentItem: RowLayout {
                     spacing: 4
                     Icon { shape: "square-pen"; size: 14; color: "#ffffff" }
-                    Label { text: "New chat"; color: "#ffffff"; font.pixelSize: Theme.px(12.8); font.weight: Font.Medium }
+                    Label { text: "New chat"; color: "#ffffff"; font.pixelSize: Math.round(Theme.control); font.letterSpacing: Theme.tight(Theme.control); font.weight: Font.Medium }
                 }
                 background: Rectangle {
                     implicitHeight: 28
@@ -3118,7 +3142,7 @@ Rectangle {
             }
             KeyHints {
                 Layout.alignment: Qt.AlignHCenter
-                Layout.maximumWidth: parent.width
+                Layout.preferredWidth: Math.min(parent.width, whole)
                 hints: ["newChat", "palette", "shortcuts", "settings"].map((id) => [KeyTable.keycap(KeyTable.binding(id).hotkey), KeyTable.binding(id).label.toLowerCase()])
             }
         }
@@ -3127,14 +3151,20 @@ Rectangle {
     /** Keys and what they do, as the web's hint rows: each key in a bordered mono chip, its words after it, 16 px apart. */
     component KeyHints: Flow {
         property var hints: []
+        /** As wide as all of them on one line. */
+        readonly property real whole: {
+            let sum = 0
+            for (const hint of children) if (hint.width > 0) sum += hint.width + spacing
+            return Math.ceil(sum - spacing)
+        }
         spacing: 16
         Repeater {
             model: parent.hints
             Row {
                 required property var modelData
-                spacing: 4
+                spacing: 3
                 Rectangle {
-                    width: hintKey.implicitWidth + 8
+                    width: hintKey.implicitWidth + 10
                     height: hintKey.implicitHeight + 2
                     radius: Theme.radius(3)
                     color: "transparent"

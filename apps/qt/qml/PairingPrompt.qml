@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "pairing.mjs" as P
 
 // A device asking to pair, as the web app's prompt asks (`pairing/RequestPrompt.tsx`): its name and kind, the 6 digits

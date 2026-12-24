@@ -12,8 +12,6 @@ const there = async (app: Desktop, which: Which): Promise<boolean> =>
 const boxes = async (app: Desktop): Promise<Item[]> =>
   (await app.all({ name: "Message", kind: "TextArea" })).sort((a, b) => a.x - b.x || a.y - b.y);
 /** The windows in the frame, by the headers they have once there are several. */
-const windows = async (app: Desktop): Promise<Item[]> =>
-  (await app.all({ kind: "PaneHeader" })).filter((item) => item.x >= 240);
 const toggles = (name: string, keys: string, part: Which): void =>
   check(`${keys}: ${name}, and again puts it away`, async ({ app }) => {
     const before = await there(app, part);
@@ -65,14 +63,14 @@ check("alt+w: the Workbench, with the keys in it", async ({ app }) => {
 check("ctrl+shift+o and ctrl+shift+e split; ctrl+shift+w closes them again", async ({ app }) => {
   await app.press(await app.box());
   app.key("ctrl+shift+o");
-  await until("two windows", async () => (await windows(app)).length === 2);
+  await until("two windows", async () => (await app.windows()).length === 2);
   app.key("ctrl+shift+e");
-  await until("three windows", async () => (await windows(app)).length === 3);
-  const [first, second, third] = await windows(app);
+  await until("three windows", async () => (await app.windows()).length === 3);
+  const [first, second, third] = await app.windows();
   expect((second as Item).x).toBeGreaterThan((first as Item).x);
   expect((third as Item).x).toBe((second as Item).x);
   app.key("ctrl+shift+w");
-  await until("two windows", async () => (await windows(app)).length === 2);
+  await until("two windows", async () => (await app.windows()).length === 2);
 });
 
 check("super+ctrl+arrows go between the windows, ctrl+shift+enter zooms one", async ({ app }) => {
@@ -93,7 +91,7 @@ check("super+ctrl+arrows go between the windows, ctrl+shift+enter zooms one", as
 });
 
 check("super+ctrl+shift+arrows resize, super+ctrl+equal shares equally", async ({ app }) => {
-  const width = async (): Promise<number> => ((await windows(app))[0] as Item).w;
+  const width = async (): Promise<number> => ((await app.windows())[0] as Item).w;
   const before = await width();
   app.key("super+ctrl+shift+Right");
   await until("a wider window", async () => (await width()) > before + 10);
@@ -119,8 +117,7 @@ check("ctrl+shift+space: window mode says so, and Escape ends it", async ({ app 
   await app.one({ text: /[Ww]indow mode/ });
   app.key("Escape");
   await app.gone({ text: /[Ww]indow mode/ });
-  await app.press(await app.box());
-  app.key("ctrl+shift+w");
+  await app.press({ name: "Close the window" });
   await app.settle();
 });
 

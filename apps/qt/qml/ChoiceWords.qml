@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // The words of a choice, as the web's (`OptionText`): what it is, "Recommended" after it, and a smaller line or two under.
 ColumnLayout {

@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Templates as T
+import app.omp.desktop
 import "search.mjs" as Search
 
 // The Web search role's page in the Models dialog, as the web's `SearchEngines.tsx`: what a search tries, in order (the
@@ -152,7 +154,7 @@ ColumnLayout {
         objectName: "search-order"
         visible: page.listed !== null
         Layout.fillWidth: true
-        implicitHeight: orderColumn.implicitHeight + 16
+        implicitHeight: orderColumn.implicitHeight + 18
         radius: Theme.radius(6)
         color: "transparent"
         border.color: Theme.l2
@@ -161,9 +163,9 @@ ColumnLayout {
         ColumnLayout {
             id: orderColumn
             x: 10
-            y: 8
+            y: 9
             width: parent.width - 20
-            spacing: 2
+            spacing: 4
             Label {
                 Layout.fillWidth: true
                 text: page.order.length === 0 ? "omp has no engine to search with."
@@ -197,7 +199,7 @@ ColumnLayout {
                             readonly property bool editable: index > 0 && page.base.includes(modelData)
                             readonly property int at: page.base.indexOf(modelData)
                             Layout.fillWidth: true
-                            Layout.minimumHeight: 28
+                            Layout.minimumHeight: 32
                             spacing: 8
                             Label { Layout.preferredWidth: 16; horizontalAlignment: Text.AlignRight; text: orderRow.index + 1; color: Theme.t3; font.pixelSize: Theme.small }
                             EngineDot { standing: orderRow.engine === undefined ? "" : Search.standingOf(orderRow.engine) }
@@ -222,32 +224,26 @@ ColumnLayout {
                                 font.pixelSize: Theme.small
                                 elide: Text.ElideRight
                             }
-                            SettingRow.Plain {
+                            Row {
                                 visible: orderRow.index > 0
-                                shape: "arrow-up"
-                                leftPadding: 6
-                                rightPadding: 6
-                                enabled: !page.owner.pending && orderRow.editable && orderRow.at > 0
-                                Accessible.name: orderRow.title + " earlier"
-                                onClicked: page.setOrder(Search.moveInOrder(page.base, orderRow.modelData, -1))
-                            }
-                            SettingRow.Plain {
-                                visible: orderRow.index > 0
-                                shape: "arrow-down"
-                                leftPadding: 6
-                                rightPadding: 6
-                                enabled: !page.owner.pending && orderRow.editable && orderRow.at < page.base.length - 1
-                                Accessible.name: orderRow.title + " later"
-                                onClicked: page.setOrder(Search.moveInOrder(page.base, orderRow.modelData, 1))
-                            }
-                            SettingRow.Plain {
-                                visible: orderRow.index > 0
-                                shape: "x"
-                                leftPadding: 6
-                                rightPadding: 6
-                                enabled: !page.owner.pending && orderRow.editable
-                                Accessible.name: "Remove " + orderRow.title + " from the order"
-                                onClicked: page.setOrder(page.base.filter((each) => each !== orderRow.modelData))
+                                OrderButton {
+                                    shape: "arrow-up"
+                                    enabled: !page.owner.pending && orderRow.editable && orderRow.at > 0
+                                    Accessible.name: orderRow.title + " earlier"
+                                    onClicked: page.setOrder(Search.moveInOrder(page.base, orderRow.modelData, -1))
+                                }
+                                OrderButton {
+                                    shape: "arrow-down"
+                                    enabled: !page.owner.pending && orderRow.editable && orderRow.at < page.base.length - 1
+                                    Accessible.name: orderRow.title + " later"
+                                    onClicked: page.setOrder(Search.moveInOrder(page.base, orderRow.modelData, 1))
+                                }
+                                OrderButton {
+                                    shape: "x"
+                                    enabled: !page.owner.pending && orderRow.editable
+                                    Accessible.name: "Remove " + orderRow.title + " from the order"
+                                    onClicked: page.setOrder(page.base.filter((each) => each !== orderRow.modelData))
+                                }
                             }
                         }
                     }
@@ -336,12 +332,25 @@ ColumnLayout {
                 spacing: 0
                 Accessible.role: Accessible.Grouping
                 Accessible.name: "Chat models that search"
-                SettingRow.Plain {
-                    Layout.topMargin: 8
-                    shape: "chevron-right"
-                    text: "Chat models that search (" + page.others.length + ")"
-                    Accessible.role: Accessible.Button
+                T.AbstractButton {
+                    id: others
+                    Layout.fillWidth: true
+                    implicitHeight: contentItem.implicitHeight + 12
+                    leftPadding: 10
+                    topPadding: 8
+                    bottomPadding: 4
+                    Accessible.name: "Chat models that search (" + page.others.length + ")"
                     onClicked: page.chatModels = !page.chatModels
+                    contentItem: Row {
+                        spacing: 6
+                        Icon { anchors.verticalCenter: parent.verticalCenter; shape: "chevron-right"; size: 14; rotation: page.othersShown ? 90 : 0; color: others.hovered ? Theme.t2 : Theme.t3 }
+                        Label {
+                            text: others.Accessible.name
+                            color: others.hovered ? Theme.t2 : Theme.t3
+                            font.pixelSize: Theme.small
+                            font.weight: Font.Medium
+                        }
+                    }
                 }
                 Repeater {
                     model: page.othersShown ? page.others : []
@@ -392,4 +401,14 @@ ColumnLayout {
         }
     }
 
+
+    /** A 28 px button of the order's rows (the web's `icon-sm`). */
+    component OrderButton: AppButton {
+        size: "sm"
+        variant: "ghost"
+        iconSize: 16
+        implicitWidth: 28
+        leftPadding: 0
+        rightPadding: 0
+    }
 }

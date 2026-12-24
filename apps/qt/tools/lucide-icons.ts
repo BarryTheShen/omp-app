@@ -59,6 +59,7 @@ export const ICONS = [
   "plus",
   "rotate-ccw",
   "search",
+  "send",
   "send-horizontal",
   "target",
   "upload",
@@ -88,10 +89,12 @@ export const ICONS = [
   "image-plus",
   "square-slash",
   "puzzle",
+  "download",
+  "replace",
 ] as const;
 
-/** Icons the web also draws filled (`fill-current`): a starred model's star. Written as `<name>-filled.svg`. */
-export const FILLED = ["star", "pin"] as const;
+/** Icons the web also draws filled (`fill-current`): a starred model's star, Stop's square. Written as `<name>-filled.svg`. */
+export const FILLED = ["star", "pin", "square"] as const;
 
 /** A window's × in its bar (`PaneTab.tsx`): dockview's own, which fills its box where lucide's fills half of it. */
 const WINDOW_CLOSE = "window-close";

@@ -103,7 +103,8 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
  * it reads as one.
  */
 export function beginningLine(began, words = "Beginning of the chat") {
-  const date = began === "" ? null : new Date(began);
+  // A date as the file has it, or ms as an event has them.
+  const date = began === "" ? null : new Date(/^\d+$/.test(began) ? Number(began) : began);
   if (date === null || Number.isNaN(date.getTime())) return words;
   return words + " · " + MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear();
 }

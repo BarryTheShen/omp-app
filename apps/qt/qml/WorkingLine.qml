@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "working.mjs" as W
 
 // The line above the message box (#9), as the web's `WorkingRow` and `PausedRow`: while omp works, a live dot, the step
@@ -14,7 +15,8 @@ Item {
     property var held: []
     signal pause()
     signal resume()
-    implicitHeight: 26
+    // The line's 20 px and what is left of the 8 under it (the column's own gap is 6).
+    implicitHeight: 22
 
     readonly property bool paused: status !== null && status.pausedAt !== null && status.pausedAt !== undefined
     readonly property var activity: status !== null && status.activity ? status.activity : null
@@ -39,6 +41,8 @@ Item {
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 4
+        anchors.rightMargin: 4
+        anchors.bottomMargin: 2
         visible: line.activity !== null && !line.paused
         spacing: 8
         Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: Theme.live }
@@ -68,20 +72,15 @@ Item {
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 4
+        anchors.rightMargin: 4
+        anchors.bottomMargin: 2
         visible: line.paused
         spacing: 8
         HoverHandler { id: pausedHover }
         ToolTip.visible: pausedHover.hovered
         ToolTip.delay: Theme.tipDelay
         ToolTip.text: line.pauseWords
-        // The pause mark, drawn (not every font has ⏸).
-        Row {
-            spacing: 2
-            Repeater {
-                model: 2
-                Rectangle { width: 3; height: 10; radius: 1; color: Theme.warn }
-            }
-        }
+        Icon { shape: "pause"; size: 14; color: Theme.warn }
         Label { text: "Paused"; color: Theme.t1; font.pixelSize: Theme.px(12); font.weight: 500 }
         Label {
             text: line.paused ? W.pauseClock(line.now - line.status.pausedAt) : ""
@@ -109,11 +108,18 @@ Item {
         }
         Item { Layout.fillWidth: line.held.length === 0 && line.reason !== "" }
         LineButton { text: "Resume"; strong: true; onClicked: line.resume() }
-        Label {
-            textFormat: Text.StyledText
-            text: "<span style='font-family:monospace'>esc</span> to resume"
-            color: Theme.t3
-            font.pixelSize: Theme.px(12)
+        Row {
+            spacing: 3
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: esc.implicitWidth + 10
+                height: 17
+                radius: Theme.radius(4)
+                color: "transparent"
+                border.color: Theme.l2
+                Label { id: esc; anchors.centerIn: parent; text: "esc"; color: Theme.t3; font.family: Theme.mono; font.pixelSize: Theme.px(11) }
+            }
+            Label { anchors.verticalCenter: parent.verticalCenter; text: "to resume"; color: Theme.t3; font.pixelSize: Theme.px(12) }
         }
     }
 
@@ -122,7 +128,7 @@ Item {
         id: lineButton
         property bool strong: false
         property string tip: ""
-        implicitHeight: 22
+        implicitHeight: 20
         // A click leaves the keys with the message box (Esc there resumes); Tab still reaches it.
         focusPolicy: Qt.TabFocus
         leftPadding: 8

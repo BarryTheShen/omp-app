@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "settings.mjs" as S
 
 // Sign-in to omp's providers, at the top of Settings' Providers tab, as the web page's (`SignIn.tsx`,
@@ -10,7 +11,7 @@ import "settings.mjs" as S
 ColumnLayout {
     id: signIn
     objectName: "provider-sign-in"
-    spacing: 4
+    spacing: 0
     readonly property bool chatOpen: session.chatId !== ""
     property var providers: null
     property string problem: ""
@@ -72,6 +73,7 @@ ColumnLayout {
     Label {
         visible: !signIn.chatOpen
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: "Open a chat to sign in: omp signs in inside a chat."
         color: Theme.t3
         font.pixelSize: Theme.body
@@ -79,6 +81,7 @@ ColumnLayout {
     }
     Label {
         visible: signIn.chatOpen && signIn.providers === null
+        Layout.topMargin: 8
         text: "Reading omp's providers…"
         WaitProbe { name: "settings: sign-in"; screen: "settings"; waiting: signIn.chatOpen && signIn.providers === null }
         color: Theme.t3
@@ -88,7 +91,9 @@ ColumnLayout {
         model: signIn.chatOpen ? signIn.lists.signedIn : []
         delegate: ProviderAccounts {
             required property var modelData
+            required property int index
             Layout.fillWidth: true
+            Layout.topMargin: index === 0 ? 4 : 0
             provider: modelData
             changes: signIn.changes
             canAdd: signIn.busy === null
@@ -98,17 +103,18 @@ ColumnLayout {
     }
     Label {
         visible: signIn.chatOpen && signIn.providers !== null && signIn.lists.signedIn.length === 0
+        Layout.topMargin: 8
         text: "No provider is signed in."
         color: Theme.t3
         font.pixelSize: Theme.body
     }
     RowLayout {
         visible: signIn.chatOpen && signIn.lists.choices.length > 0
-        Layout.topMargin: 6
+        Layout.topMargin: 12
         spacing: 8
         SettingRow.Picker {
             id: providerPick
-            implicitWidth: 260
+            implicitWidth: Math.max(224, implicitContentWidth + 43)
             enabled: signIn.busy === null
             model: signIn.lists.choices.map((provider) => provider.name + (provider.authenticated ? " · signed in" : ""))
             currentIndex: signIn.lists.choices.findIndex((provider) => provider.id === signIn.choice)
@@ -128,13 +134,14 @@ ColumnLayout {
     SignInProgress {
         visible: signIn.busy !== null
         Layout.fillWidth: true
-        Layout.topMargin: 6
+        Layout.topMargin: 12
         subject: signIn.busy !== null ? signIn.busy.name : ""
         onCancelling: signIn.problem = ""
     }
     Label {
         visible: signIn.ended !== "" && signIn.busy === null
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: signIn.ended
         color: Theme.t2
         font.pixelSize: Theme.body
@@ -143,6 +150,7 @@ ColumnLayout {
     Label {
         visible: signIn.problem !== ""
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: signIn.problem
         color: Theme.bad
         font.pixelSize: Theme.small
@@ -163,7 +171,7 @@ ColumnLayout {
         property bool signingOut: false
         signal add()
         signal changed()
-        spacing: 2
+        spacing: 0
         Accessible.role: Accessible.Grouping
         Accessible.name: provider ? provider.name : ""
         function readAccounts() {
@@ -192,7 +200,8 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 6
+            Layout.topMargin: 10
+            spacing: 16
             Label {
                 Layout.fillWidth: true
                 text: row.provider ? row.provider.name : ""
@@ -209,6 +218,7 @@ ColumnLayout {
         }
         Label {
             visible: row.accounts === null && row.problem === ""
+            Layout.topMargin: 4
             text: "Reading its accounts…"
             WaitProbe { name: "settings: its accounts"; screen: "settings"; waiting: row.accounts === null && row.problem === "" }
             color: Theme.t3
@@ -218,8 +228,11 @@ ColumnLayout {
             model: row.accounts !== null ? row.accounts.accounts : []
             delegate: RowLayout {
                 required property var modelData
+                required property int index
                 Layout.fillWidth: true
-                spacing: 10
+                Layout.topMargin: index === 0 ? 8 : 4
+                Layout.bottomMargin: 4
+                spacing: 12
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
@@ -245,8 +258,10 @@ ColumnLayout {
             delegate: Label {
                 required property var modelData
                 Layout.fillWidth: true
+                Layout.topMargin: row.accounts.accounts.length === 0 ? 8 : 4
+                Layout.bottomMargin: 4
                 text: modelData
-                color: Theme.t2
+                color: row.accounts.accounts.length === 0 ? Theme.t2 : Theme.t3
                 font.pixelSize: Theme.small
                 wrapMode: Text.Wrap
             }
@@ -254,64 +269,26 @@ ColumnLayout {
         Label {
             visible: row.problem !== ""
             Layout.fillWidth: true
+            Layout.topMargin: 4
             text: row.problem
             color: Theme.bad
             font.pixelSize: Theme.small
             wrapMode: Text.Wrap
             Accessible.role: Accessible.AlertMessage
         }
-        Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; height: 1; color: Theme.l1 }
-        // The web's sign-out question: what it does, Cancel, and Sign out in the bad colour.
-        Dialog {
+        Rectangle { Layout.fillWidth: true; Layout.topMargin: 10; height: 1; color: Theme.l1 }
+        AppAlert {
             id: leave
-            parent: Overlay.overlay
-            anchors.centerIn: parent
-            modal: true
-            Overlay.modal: Scrim {}
-            width: 380
-            padding: 16
             title: row.leaving !== null ? "Sign out " + row.leaving.label + "?" : ""
-            background: PopSurface { radius: Theme.radius(10) }
-            header: Label {
-                padding: 16
-                bottomPadding: 0
-                text: leave.title
-                color: Theme.t1
-                font.pixelSize: Theme.title
-                font.weight: Font.Medium
-                wrapMode: Text.Wrap
-            }
-            contentItem: Label {
-                text: "omp stops using this " + (row.provider ? row.provider.name : "") + " account in every chat. You can sign in to it again here."
-                color: Theme.t2
-                font.pixelSize: Theme.body
-                wrapMode: Text.Wrap
-                Accessible.role: Accessible.Dialog
-                Accessible.name: leave.title
-            }
-            footer: RowLayout {
-                spacing: 8
-                Item { Layout.fillWidth: true }
-                SettingRow.Plain {
-                    Layout.bottomMargin: 12
-                    outlined: true
-                    text: "Cancel"
-                    onClicked: { row.leaving = null; leave.close() }
-                }
-                SettingRow.Plain {
-                    Layout.bottomMargin: 12
-                    Layout.rightMargin: 12
-                    danger: true
-                    text: "Sign out"
-                    onClicked: {
-                        if (row.leaving === null) return
-                        row.signingOut = true
-                        row.problem = ""
-                        session.hostRequest("logout:" + row.provider.id, "logout_account",
-                                            JSON.stringify({ providerId: row.provider.id, credentialId: row.leaving.credentialId }))
-                        leave.close()
-                    }
-                }
+            words: "omp stops using this " + (row.provider ? row.provider.name : "") + " account in every chat. You can sign in to it again here."
+            action: "Sign out"
+            danger: true
+            onAccepted: {
+                if (row.leaving === null) return
+                row.signingOut = true
+                row.problem = ""
+                session.hostRequest("logout:" + row.provider.id, "logout_account",
+                                    JSON.stringify({ providerId: row.provider.id, credentialId: row.leaving.credentialId }))
             }
         }
     }

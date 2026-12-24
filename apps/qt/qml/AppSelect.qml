@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // A menu of choices as the web's `Select` (`components/ui/select.tsx`): a 28 px trigger (`size="sm"`; 32 with `large`)
 // with a border of the input line, no fill, 10 px of room before the words and 8 after the chevron (16 px, t3), 8 px
@@ -9,21 +10,23 @@ import QtQuick.Layouts
 ComboBox {
     id: picker
     property bool large: false
+    /** What it says with none of its choices picked is a value too, not a hint. */
+    property bool told: false
     implicitHeight: large ? 32 : 28
-    implicitWidth: Math.max(144, implicitContentWidth + 10 + 8 + 16 + 6)
+    implicitWidth: Math.max(144, implicitContentWidth + leftPadding + rightPadding)
     font.pixelSize: Theme.body
-    leftPadding: 10
-    rightPadding: 8 + 16 + 6
+    leftPadding: 11
+    rightPadding: 9 + 16 + 6
     opacity: enabled ? 1 : 0.5
     contentItem: Label {
         text: picker.displayText
-        color: Theme.t1
+        color: picker.currentIndex < 0 && !picker.told ? Theme.t3 : Theme.t1
         font: picker.font
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
     indicator: Icon {
-        x: picker.width - width - 8
+        x: picker.width - width - 9
         y: (picker.height - height) / 2
         shape: "chevron-down"
         size: 16

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "dashboard.mjs" as D
 
 // One item of the to-do list, as the web's (`TodoSection.tsx`: `TodoRow`, `TodoEditor`): its tick, its title with what
@@ -127,6 +128,7 @@ ColumnLayout {
                 id: pencil
                 shape: "pencil"
                 tip: "Edit"
+                words: row.draft !== null ? Theme.t1 : Theme.t3
                 onClicked: row.edit(row.draft !== null ? null
                     : { title: row.item.title, notes: row.item.notes, list: row.item.list, due: row.item.due || "", state: row.item.state })
             }
@@ -179,7 +181,7 @@ ColumnLayout {
                     Label { text: "Notes"; color: Theme.t3; font.pixelSize: Theme.small }
                     AppArea {
                         Layout.fillWidth: true
-                        Layout.minimumHeight: 72
+                        Layout.minimumHeight: 64
                         text: row.draft !== null ? row.draft.notes : ""
                         Accessible.name: "Notes"
                         onTextChanged: if (row.draft !== null && text !== row.draft.notes) row.type({ notes: text })
@@ -204,7 +206,7 @@ ColumnLayout {
                         spacing: 4
                         Label { text: "Due"; color: Theme.t3; font.pixelSize: Theme.small }
                         AppField {
-                            Layout.preferredWidth: 128
+                            Layout.preferredWidth: 141
                             placeholderText: "YYYY-MM-DD"
                             text: row.draft !== null ? row.draft.due : ""
                             Accessible.name: "Due"
@@ -213,31 +215,12 @@ ColumnLayout {
                         }
                     }
                 }
-                Rectangle {
-                    implicitWidth: states.implicitWidth + 6
-                    implicitHeight: 34
-                    radius: Theme.radius(8)
-                    color: "transparent"
-                    border.color: Theme.l2
-                    Accessible.role: Accessible.Grouping
+                AppChoices {
                     Accessible.name: "Where it stands"
-                    Row {
-                        id: states
-                        anchors.centerIn: parent
-                        spacing: 2
-                        Repeater {
-                            model: [{ id: "open", label: "To do" }, { id: "doing", label: "Doing" }, { id: "done", label: "Done" }, { id: "dropped", label: "Dropped" }]
-                            PanelButton {
-                                required property var modelData
-                                tiny: true
-                                implicitHeight: 28
-                                choice: true
-                                pressedLook: row.draft !== null && row.draft.state === modelData.id
-                                text: modelData.label
-                                onClicked: row.type({ state: modelData.id })
-                            }
-                        }
-                    }
+                    tall: 28
+                    choices: [{ id: "open", label: "To do" }, { id: "doing", label: "Doing" }, { id: "done", label: "Done" }, { id: "dropped", label: "Dropped" }]
+                    current: row.draft === null ? "" : row.draft.state
+                    onPicked: (id) => row.type({ state: id })
                 }
                 RowLayout {
                     spacing: 8

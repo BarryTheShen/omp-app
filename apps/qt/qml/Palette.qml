@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "palette.mjs" as P
 
 // The palette (Ctrl+K), as the web app's (`apps/ui/src/palette/Palette.tsx`): one field over the app's commands and
@@ -102,7 +103,7 @@ Popup {
                 radius: Theme.radius(8)
                 color: "transparent"
                 border.color: Theme.faded(Theme.t1, 0.045)
-                Icon { x: 9; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 16; color: Theme.t3 }
+                Icon { x: 9; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 16; color: Theme.t3; opacity: 0.5 }
             }
             onTextEdited: Qt.callLater(paletteBox.take)
             Keys.onUpPressed: paletteBox.move(-1)
@@ -128,32 +129,14 @@ Popup {
             spacing: 8
             Repeater {
                 model: P.SCOPES
-                ToolButton {
-                    id: scopeButton
+                AppToggle {
                     required property string modelData
                     text: modelData
-                    implicitHeight: 24
-                    leftPadding: 8
-                    rightPadding: 8
-                    topPadding: 0
-                    bottomPadding: 0
+                    picked: paletteBox.scope === modelData
                     Accessible.role: Accessible.PageTab
-                    Accessible.name: modelData
                     onClicked: {
                         paletteBox.scope = modelData
                         field.forceActiveFocus()
-                    }
-                    contentItem: Label {
-                        text: scopeButton.text
-                        color: Theme.t1
-                        font.pixelSize: Theme.small
-                        font.weight: Font.Medium
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: Theme.radius(6)
-                        color: paletteBox.scope === scopeButton.modelData ? Theme.faded(Theme.t1, 0.07)
-                            : scopeButton.hovered ? Theme.faded(Theme.t1, 0.04) : "transparent"
                     }
                 }
             }
@@ -170,8 +153,8 @@ Popup {
             }
             // By the lines there are: they are made a few at a time.
             readonly property real tall: paletteBox.lines.reduce((sum, line) => sum + tallOf(line.kind), 0)
-            function tallOf(kind) { return kind === "row" ? 30 : kind === "heading" ? 28 : 24 }
-            Layout.preferredHeight: Math.min(tall, (paletteBox.parent ? paletteBox.parent.height : 600) * 0.5)
+            function tallOf(kind) { return kind === "row" ? Theme.body * 1.4 + 12 : kind === "heading" ? 28 : 24 }
+            Layout.preferredHeight: Math.min(tall, (paletteBox.parent ? paletteBox.parent.height : 600) * 0.5 - 4)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: lineRows.model
@@ -234,7 +217,7 @@ Popup {
                                 id: keysLabel
                                 anchors.centerIn: parent
                                 text: line.said.keys ?? ""
-                                color: Theme.t2
+                                color: line.lit ? Theme.t1 : Theme.t2
                                 font.family: Theme.mono
                                 font.pixelSize: Theme.px(11)
                             }
@@ -253,13 +236,13 @@ Popup {
             color: Theme.t3
             font.pixelSize: Theme.px(13)
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
+        Rectangle { Layout.fillWidth: true; Layout.leftMargin: 4; Layout.rightMargin: 4; implicitHeight: 1; color: Theme.l2 }
         // The web's keys line: arrows as text, Enter as its icon.
         Row {
-            Layout.leftMargin: 12
+            Layout.leftMargin: 16
             Layout.topMargin: 6
             Layout.bottomMargin: 6
-            spacing: 4
+            spacing: 3
             Label { anchors.verticalCenter: parent.verticalCenter; text: "↑↓ navigate ·"; color: Theme.t3; font.pixelSize: Theme.px(12) }
             Icon { anchors.verticalCenter: parent.verticalCenter; shape: "corner-down-left"; size: 12; color: Theme.t3 }
             Label { anchors.verticalCenter: parent.verticalCenter; text: "run · esc close"; color: Theme.t3; font.pixelSize: Theme.px(12) }

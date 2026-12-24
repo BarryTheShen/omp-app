@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "threads.mjs" as T
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
@@ -179,6 +180,7 @@ FocusScope {
             font.pixelSize: Theme.px(13)
             wrapMode: Text.Wrap
             padding: 12
+            topPadding: 8
             verticalAlignment: Text.AlignTop
         }
 
@@ -217,7 +219,7 @@ FocusScope {
                         PanelButton {
                             required property string modelData
                             text: T.tabName(modelData, wb.tabThreads ?? [], wb.searching ? 0 : T.leftOf(wb.list, wb.here))
-                            choice: true
+                            tab: true
                             pressedLook: wb.filter === modelData
                             Accessible.role: Accessible.PageTab
                             onClicked: wb.filter = modelData
@@ -302,6 +304,8 @@ FocusScope {
                             id: noThreads
                             Layout.fillWidth: true
                             Layout.leftMargin: 12
+                            Layout.topMargin: 8
+                            Layout.bottomMargin: 8
                             visible: wb.shownThreads.length === 0 && !(wb.filter === "Open" && !wb.searching && shared.stops > 0)
                             WaitProbe { name: "workbench: list"; screen: "workbench"; waiting: wb.list === null }
                             text: wb.list === null ? "Reading the threads…"
@@ -312,18 +316,25 @@ FocusScope {
                         }
                         }
                     }
-                    delegate: ThreadRow {
+                    // The list puts its items at its own left edge: the row stands in from it inside one.
+                    delegate: Item {
+                        id: place
                         required property string json
                         readonly property var modelData: JSON.parse(json)
-                        x: modelData.under ? 24 : 8
-                        width: threadList.width - (modelData.under ? 32 : 16)
-                        bench: shared
-                        keyed: ListView.isCurrentItem && threadList.activeFocus
-                        thread: modelData.thread
-                        under: modelData.under
-                        subs: shared.subs[modelData.thread.id] ?? null
-                        partOf: T.titleOf(wb.all, modelData.thread.parent) ?? ""
-                        onOpened: wb.openThread(modelData.thread.id)
+                        width: threadList.width
+                        implicitHeight: threadRow.implicitHeight
+                        ThreadRow {
+                            id: threadRow
+                            x: place.modelData.under ? 24 : 8
+                            width: threadList.width - x - 8
+                            bench: shared
+                            keyed: place.ListView.isCurrentItem && threadList.activeFocus
+                            thread: place.modelData.thread
+                            under: place.modelData.under
+                            subs: shared.subs[thread.id] ?? null
+                            partOf: T.titleOf(wb.all, thread.parent) ?? ""
+                            onOpened: wb.openThread(thread.id)
+                        }
                     }
                 }
                 // The message box: what you type opens a thread of its own, and the chat answers there.
@@ -367,8 +378,9 @@ FocusScope {
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
+                anchors.topMargin: 8
                 spacing: 12
-                PanelButton { shape: "arrow-left"; text: "Threads"; onClicked: wb.back() }
+                PanelButton { Layout.leftMargin: -4; shape: "arrow-left"; text: "Threads"; onClicked: wb.back() }
                 Label { text: "New thread"; color: Theme.t1; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
                 AppField {
                     id: newTitle
@@ -391,8 +403,8 @@ FocusScope {
                             required property var modelData
                             readonly property bool on: newForm.form.kind === modelData.kind
                             implicitHeight: 26
-                            leftPadding: 10
-                            rightPadding: 10
+                            leftPadding: 11
+                            rightPadding: 11
                             Accessible.role: Accessible.RadioButton
                             Accessible.name: modelData.label
                             Accessible.checked: on
@@ -422,7 +434,7 @@ FocusScope {
                 }
                 ScrollView {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(72, Math.min(260, newText.implicitHeight))
+                    Layout.preferredHeight: Math.max(55, Math.min(260, newText.implicitHeight))
                     AppArea {
                         id: newText
                         text: newForm.form.text
@@ -441,7 +453,7 @@ FocusScope {
                         onClicked: wb.openFromForm()
                     }
                     AppButton { size: "sm"; variant: "ghost"; text: "Cancel"; onClicked: wb.back() }
-                    Label { text: "Enter in the title, or Ctrl+Enter, opens it"; color: Theme.t3; font.pixelSize: Theme.px(12); topPadding: 6 }
+                    Label { text: "Enter in the title, or Ctrl+Enter, opens it"; color: Theme.t3; font.pixelSize: Theme.px(12) }
                 }
                 Label {
                     Layout.fillWidth: true

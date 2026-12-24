@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "details.mjs" as D
 
 // omp's todo list, phase by phase, each task with its state (the web's `TodoList.tsx`): the pill over the message box and

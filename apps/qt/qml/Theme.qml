@@ -44,6 +44,9 @@ QtObject {
     readonly property color bad: c["bad-ink"]
     /** The bad colour itself, for tints (a destructive button's 10 % fill); `bad` is its readable shade for text. */
     readonly property color badBase: c["bad"]
+    /** The same of the good and the warning colour: dots, bars and tints. */
+    readonly property color okBase: c["ok"]
+    readonly property color warnBase: c["warn"]
     readonly property color live: c["live"]
 
     readonly property color synString: c["syn-string"]
@@ -87,16 +90,16 @@ QtObject {
         property bool wanted: true
         /** How many of its files Settings has asked for, to show each style in its own (`moreFaces`). */
         property int more: 0
-        function at(place, which) { return wanted || place < more ? "fonts/" + file + "-" + which + ".woff2" : "" }
+        function cut(place, which) { return wanted || place < more ? "fonts/" + file + "-" + which + ".woff2" : "" }
         readonly property list<FontLoader> files: [
-            FontLoader { source: face.at(0, "400") },
-            FontLoader { source: face.at(1, "400-italic") },
-            FontLoader { source: face.at(2, "500") },
-            FontLoader { source: face.at(3, "500-italic") },
-            FontLoader { source: face.at(4, "600") },
-            FontLoader { source: face.at(5, "600-italic") },
-            FontLoader { source: face.at(6, "700") },
-            FontLoader { source: face.at(7, "700-italic") }
+            FontLoader { source: face.cut(0, "400") },
+            FontLoader { source: face.cut(1, "400-italic") },
+            FontLoader { source: face.cut(2, "500") },
+            FontLoader { source: face.cut(3, "500-italic") },
+            FontLoader { source: face.cut(4, "600") },
+            FontLoader { source: face.cut(5, "600-italic") },
+            FontLoader { source: face.cut(6, "700") },
+            FontLoader { source: face.cut(7, "700-italic") }
         ]
         /** Its family (the name inside the files) once every weight has loaded, else the system's. */
         readonly property string family: {
@@ -125,6 +128,19 @@ QtObject {
     // in every style but Roomy, whose root is 17 px instead of 16.
     readonly property real rem: styleId === "roomy" ? 17 / 16 : 1
     readonly property int small: Math.round(12 * rem)
+    /** The web's small buttons' words (`text-[0.8rem]`); `tight` with it. */
+    readonly property real control: 12.8 * rem
+    /** `px` of a size with a part of a pixel. */
+    function fine(n) { return n * style.text / 14 }
+    /** The room between letters that makes words of a whole size as long as they are at `n` px, which Qt rounds. */
+    function tight(n, mono) { return (n - Math.round(n)) * (mono === true ? 0.6 : 0.5) }
+    /** The height of a line of words `n` px large, as the web's text sizes have it (1.4 of the size, but for a few), in
+     *  whole pixels: a layout gives each part of one a pixel more. */
+    function leading(n) {
+        const size = Math.round(n / rem)
+        const line = size === 12 ? 16 : size === 16 ? 24 : size === 18 || size === 20 ? 28 : size === 24 ? 32 : size * 1.4
+        return Math.round(line * rem)
+    }
     /** How long the pointer rests on something before its tooltip shows, the web's. */
     readonly property int tipDelay: 500
     readonly property int body: Math.round(13 * rem)

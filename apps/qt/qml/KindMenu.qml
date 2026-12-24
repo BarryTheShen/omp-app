@@ -8,12 +8,15 @@ AppMenu {
     required property string kind
     required property QtObject bench
     signal picked(string kind)
+    least: 144
+    AppMenuTitle { text: "Kind" }
     Repeater {
         model: T.SORTED_KINDS
         AppMenuItem {
             required property string modelData
             text: T.kindLabel(modelData)
             shape: kinds.bench.kindIcon(modelData)
+            shapeSize: 14
             checkable: true
             checked: kinds.kind === modelData
             onTriggered: if (modelData !== kinds.kind) kinds.picked(modelData)

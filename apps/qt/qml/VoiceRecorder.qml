@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
+import app.omp.desktop
 import "keys.mjs" as KeyTable
 import "voice.mjs" as Voice
 

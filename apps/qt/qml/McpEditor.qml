@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "mcp.mjs" as M
 
 // Add an MCP server, or edit one, as the web's `McpServerEditor.tsx`: its name, where omp keeps it, how omp reaches it
@@ -74,9 +75,9 @@ Popup {
     onOpened: nameField.forceActiveFocus()
     parent: Overlay.overlay
     anchors.centerIn: Overlay.overlay
-    width: Math.min(520, Overlay.overlay.width - 40)
-    height: Math.min(content.implicitHeight + 40, Overlay.overlay.height - 60)
-    padding: 20
+    width: Math.min(512, Overlay.overlay.width - 32)
+    height: Math.min(content.implicitHeight + 32, Math.round(Overlay.overlay.height * 0.9), 832)
+    padding: 0
     background: PopSurface {}
     Overlay.modal: Scrim {}
 
@@ -84,40 +85,34 @@ Popup {
         SmoothScroll {}
         clip: true
         contentWidth: width
-        contentHeight: content.implicitHeight
+        contentHeight: content.implicitHeight + 32
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: AppScrollBar {}
         ColumnLayout {
             id: content
-            width: parent.width
-            spacing: 10
+            x: 16
+            y: 16
+            width: parent.width - 32
+            spacing: 16
             DialogTitle { Layout.fillWidth: true; text: editor.editing === null ? "Add an MCP server" : "Edit " + editor.editing.name }
             Label {
+                Layout.topMargin: -8
                 Layout.fillWidth: true
                 text: editor.kept === "user"
                       ? "Kept in your MCP file: every chat in every folder can use it."
                       : "Kept in this folder's MCP file: only chats in this folder use it."
-                color: Theme.t2
+                color: Theme.t3
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
             // Form or JSON, as the web's toggle.
-            Rectangle {
-                implicitWidth: viewPick.implicitWidth + 4
-                implicitHeight: viewPick.implicitHeight + 4
-                radius: Theme.radius(8)
-                color: "transparent"
-                border.color: Theme.l2
-                Accessible.role: Accessible.Grouping
+            AppChoices {
+                tall: 28
+                aside: 10
+                choices: [{ id: "form", label: "Form" }, { id: "json", label: "JSON" }]
+                current: editor.view
+                onPicked: (id) => editor.view = id
                 Accessible.name: "Fill it in"
-                Row {
-                    id: viewPick
-                    x: 2
-                    y: 2
-                    spacing: 2
-                    SettingRow.Segment { text: "Form"; picked: editor.view === "form"; onClicked: editor.view = "form" }
-                    SettingRow.Segment { text: "JSON"; picked: editor.view === "json"; onClicked: editor.view = "json" }
-                }
             }
 
             // JSON as MCP pages publish it.
@@ -158,7 +153,7 @@ Popup {
             ColumnLayout {
                 visible: editor.view === "form"
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 12
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 4
@@ -190,7 +185,7 @@ Popup {
                 ColumnLayout {
                     visible: editor.form.kind === "stdio"
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 12
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 4
@@ -209,18 +204,14 @@ Popup {
                         Layout.fillWidth: true
                         spacing: 4
                         Caption { text: "Arguments" }
-                        TextArea {
+                        AppArea {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 72
+                            Layout.preferredHeight: 64
                             text: editor.form.args
                             placeholderText: "-y\n@modelcontextprotocol/server-github"
-                            placeholderTextColor: Theme.t3
-                            color: Theme.t1
                             font.family: Theme.mono
-                            font.pixelSize: Theme.small
                             wrapMode: TextEdit.NoWrap
                             Accessible.name: "Arguments"
-                            background: Rectangle { radius: Theme.radius(6); color: "transparent"; border.color: Theme.l2 }
                             onTextChanged: if (text !== editor.form.args) editor.change({ args: text })
                         }
                         Hint { text: "One a line, as the server's page lists them." }
@@ -254,7 +245,7 @@ Popup {
                 ColumnLayout {
                     visible: editor.form.kind !== "stdio"
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 12
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 4
@@ -315,21 +306,40 @@ Popup {
                 wrapMode: Text.Wrap
                 Accessible.role: Accessible.AlertMessage
             }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton {
-                    text: "Cancel"
-                    outlined: true
-                    onClicked: editor.close()
-                }
-                PanelButton {
-                    text: editor.busy ? "Saving…" : editor.editing === null ? "Add" : "Save"
-                    primary: true
-                    enabled: !editor.busy
-                    onClicked: editor.save()
+            // The foot, over the dialog's whole width (the web's `DialogFooter`).
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.leftMargin: -16
+                Layout.rightMargin: -16
+                Layout.bottomMargin: -16
+                implicitHeight: 65
+                color: Theme.alpha(Theme.l1, 0.5)
+                bottomLeftRadius: Theme.radius(12)
+                bottomRightRadius: Theme.radius(12)
+                Rectangle { width: parent.width; height: 1; color: Theme.l2 }
+                RowLayout {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+                    AppButton { variant: "ghost"; text: "Cancel"; onClicked: editor.close() }
+                    AppButton {
+                        text: editor.busy ? "Saving…" : editor.editing === null ? "Add" : "Save"
+                        enabled: !editor.busy
+                        onClicked: editor.save()
+                    }
                 }
             }
+        }
+        AppButton {
+            x: editor.width - 36
+            y: 8
+            implicitWidth: 28
+            variant: "ghost"
+            size: "sm"
+            shape: "x"
+            Accessible.name: "Close"
+            onClicked: editor.close()
         }
     }
 
@@ -344,31 +354,16 @@ Popup {
         property bool chosen: false
         signal picked()
         implicitWidth: choiceRow.implicitWidth + 12
-        implicitHeight: Math.max(30, choiceRow.implicitHeight)
+        implicitHeight: Math.max(36, choiceRow.implicitHeight)
         Accessible.role: Accessible.RadioButton
-        Accessible.name: label
+        Accessible.name: label.replace(/ \(.*\)$/, "")
         Accessible.checked: chosen
         TapHandler { onTapped: choice.picked() }
         Row {
             id: choiceRow
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.px(16)
-                height: width
-                radius: width / 2
-                color: "transparent"
-                border.color: choice.chosen ? Theme.accent : Theme.t3
-                Rectangle {
-                    anchors.centerIn: parent
-                    visible: choice.chosen
-                    width: Theme.px(8)
-                    height: width
-                    radius: width / 2
-                    color: Theme.accent
-                }
-            }
+            RadioMark { anchors.verticalCenter: parent.verticalCenter; chosen: choice.chosen }
             Label { anchors.verticalCenter: parent.verticalCenter; text: choice.label; color: Theme.t1; font.pixelSize: Theme.px(13) }
         }
     }
@@ -419,7 +414,10 @@ Popup {
                 }
             }
         }
-        SettingRow.Plain {
+        AppButton {
+            size: "sm"
+            variant: "ghost"
+            words: Theme.t2
             shape: "plus"
             text: pairsBox.what === "Variable" ? "Add a variable" : "Add a header"
             onClicked: pairsBox.edited(pairsBox.pairs.concat([{ key: "", value: "", savedKey: null }]))

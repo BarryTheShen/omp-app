@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "details.mjs" as D
 
 // The open chat's background jobs, as the web's Jobs panel (`panels/jobs/JobsPanel.tsx`): Pause all chats and Resume
@@ -165,7 +166,7 @@ Item {
                                 implicitWidth: 6
                                 implicitHeight: 6
                                 radius: 3
-                                color: row.said.dot === "ok" ? Theme.ok : row.said.dot === "bad" ? Theme.bad
+                                color: row.said.dot === "ok" ? Theme.okBase : row.said.dot === "bad" ? Theme.badBase
                                      : row.said.dot === "faint" ? Theme.t3 : Theme.accentInk
                             }
                             Label {
@@ -229,7 +230,7 @@ Item {
                         implicitWidth: 6
                         implicitHeight: 6
                         radius: 3
-                        color: jobView.said === null ? Theme.t3 : jobView.said.dot === "ok" ? Theme.ok : jobView.said.dot === "bad" ? Theme.bad
+                        color: jobView.said === null ? Theme.t3 : jobView.said.dot === "ok" ? Theme.okBase : jobView.said.dot === "bad" ? Theme.badBase
                              : jobView.said.dot === "faint" ? Theme.t3 : Theme.accentInk
                     }
                     Label { text: jobView.said !== null ? jobView.said.said : ""; color: Theme.t1; font.pixelSize: Theme.px(13) }
@@ -342,6 +343,11 @@ Item {
                 wrapMode: Text.Wrap
                 Accessible.role: Accessible.AlertMessage
             }
+        }
+        // Keeps the rest at the top while there is no list to fill the room.
+        Item {
+            visible: panel.openId === ""
+            Layout.fillHeight: true
         }
     }
 }

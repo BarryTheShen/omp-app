@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // What a graph says at the pointer, as the web's (`ChartTooltipContent`): a small card with the time and a line for each
 // value, its name at the left and its figure at the right. Placed by the graph.

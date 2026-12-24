@@ -201,6 +201,8 @@ ApplicationWindow {
     // The focused pane's session (#14) and its view: the chat list, the palette, the Models dialog and the side panels act
     // on the chat you are in, whichever window it is in.
     readonly property var chatSession: paneArea.focusedSession
+    /** The window you are in shows the dashboard: no chat's threads are counted at the side then. */
+    readonly property bool onDashboard: paneArea.paneList.some((pane) => pane.id === paneArea.focusedId && pane.dashboard === true)
     readonly property var frontView: paneArea.focusedView
     // A file a link opened shows in the side panel; closed, the panel shown before it comes back. While Files shows, the
     // file opens in its preview instead, under the tree.
@@ -779,7 +781,6 @@ ApplicationWindow {
             const goal = root.chatDetails !== null ? root.chatDetails.goal : null
             if (goal === null || goal === undefined || goal.status === "dropped" || goal.status === "complete")
                 rows.push({ key: "chat:goal", group: "Commands", label: "Set a goal for this chat…",
-                            detail: "omp keeps working toward it, turn after turn",
                             run: () => {
                                 root.panel = "progress"
                                 Qt.callLater(() => progressPanel.openGoal())
@@ -1589,21 +1590,6 @@ ApplicationWindow {
                             }
                         }
                     }
-                    Label {
-                        anchors.centerIn: parent
-                        // Only with no chat at all (a folded section's chats are still there).
-                        visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.shown) : root.chatSections.every((section) => section.rows.length === 0))
-                                 && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
-                        WaitProbe { name: "chats: list"; screen: "chats"; waiting: session.chats === "" }
-                        text: search.text.trim() !== "" ? (session.readingOlder ? "Looking through older chats…" : "No chat's title has \"" + search.text.trim() + "\".")
-                                                        : session.state === "connected" ? "No chats here yet." : ""
-                        // Wraps within the list (a long search, or a style with larger text, would run off its sides).
-                        width: parent.width - 24
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        color: Theme.t3
-                        font.pixelSize: Theme.px(12)
-                    }
                     // Under the title matches, the chats whose talk is closest in meaning to the words, each with the
                     // passage that matched and its folder; a chat the titles already show is not listed again
                     // (`ByMeaning` of the web app's `Sidebar.tsx`).
@@ -1614,16 +1600,35 @@ ApplicationWindow {
                         width: chatList.width
                         spacing: 2
                         Label {
+                            // Only with no chat at all (a folded section's chats are still there).
+                            visible: (search.text.trim() !== "" ? !ChatList.hasRows(chatList.shown) : root.chatSections.every((section) => section.rows.length === 0))
+                                     && !(root.meaning !== null && root.meaning.kind === "found" && root.meaning.matches.length > 0)
+                            WaitProbe { name: "chats: list"; screen: "chats"; waiting: session.chats === "" }
+                            Layout.fillWidth: true
+                            leftPadding: 8
+                            rightPadding: 8
+                            topPadding: 4
+                            bottomPadding: 2
+                            text: search.text.trim() !== "" ? (session.readingOlder ? "Looking through older chats…" : "No chat's title has \"" + search.text.trim() + "\".")
+                                                            : session.state === "connected" && session.chats !== "" ? "No chats here yet." : ""
+                            wrapMode: Text.Wrap
+                            color: Theme.t3
+                            font.pixelSize: Theme.px(12)
+                        }
+                        Label {
                             Layout.fillWidth: true
                             visible: parent.found !== null && parent.found.kind !== "found"
                             topPadding: 16
                             leftPadding: 8
                             text: parent.found === null ? ""
                                 : parent.found.kind === "searching" ? "Searching by meaning…"
-                                : parent.found.kind === "off" ? "Search by meaning is off."
+                                : parent.found.kind === "off" ? "Search by meaning is off. <a href=\"settings\" style=\"color:" + Theme.t2 + "\">Settings</a>"
                                 : parent.found.kind === "failed" ? "Search by meaning failed: " + parent.found.message : ""
                             color: Theme.t3
                             font.pixelSize: Theme.px(12)
+                            textFormat: parent.found !== null && parent.found.kind === "off" ? Text.StyledText : Text.PlainText
+                            linkColor: Theme.t2
+                            onLinkActivated: settingsSheet.open()
                             wrapMode: Text.Wrap
                         }
                         Label {
@@ -1766,44 +1771,14 @@ ApplicationWindow {
             }
         }
 
-        // The windows' column (`my-1.5 mr-1.5`): the workspaces' strip while the list is hidden, then the frame.
+        // The windows' column (`my-1.5 mr-1.5`, and `ml-1.5` with no list beside it).
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.topMargin: 6
             Layout.bottomMargin: 6
             Layout.rightMargin: 6
-            spacing: 6
-        // The workspaces (#14 P5), as the web's tab strip: shown once there is more than one; while the list is hidden,
-        // the button that brings it back starts the row (the web's `TabStrip` `strip`).
-        RowLayout {
-            Layout.fillWidth: true
-            visible: !root.listVisible
-            spacing: 4
-            ToolButton {
-                id: showListButton
-                objectName: "chat-list-show"
-                Accessible.name: "Show the chat list"
-                ToolTip.visible: hovered
-                ToolTip.delay: Theme.tipDelay
-                ToolTip.text: "Show the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
-                onClicked: root.showList()
-                implicitWidth: 28
-                implicitHeight: 28
-                contentItem: Item {
-                    Icon { anchors.centerIn: parent; shape: "panel-left-open"; color: showListButton.hovered ? Theme.t1 : Theme.t3 }
-                }
-                background: Rectangle { radius: Theme.radius(6); color: showListButton.hovered ? Theme.l1 : "transparent" }
-            }
-            WorkspaceStrip {
-                Layout.fillWidth: true
-                appSession: session
-                chats: root.namedChats
-                openTitle: root.openTitle
-                renaming: root.renamingWorkspace
-                onRenameWanted: (id) => root.renamingWorkspace = id
-            }
-        }
+            Layout.leftMargin: root.listVisible ? 0 : 6
         // The panes (#14): the window's first pane is this window's chat view and session; each other pane has its
         // own (`PaneExtra`). The layout is the window session's (`session.panes`), kept on this computer.
         // Every window of the workspace and the side panel in one frame (the web's `main`): 12 px corners, a line of l2,
@@ -1819,11 +1794,47 @@ ApplicationWindow {
             border.width: 0
             /** Each window gets its header while the frame holds more than one (the side panel counts). */
             readonly property bool headed: (root.zoomedPane !== "" ? 1 : paneArea.paneList.length) + (root.panel !== "" ? 1 : 0) > 1
+            // The workspaces (#14 P5), as the web's tab strip, over the windows while the chat list is hidden: the button that brings it back starts the row (the web's `TabStrip` `strip`).
+            RowLayout {
+                id: tabStrip
+                x: 7
+                y: 1
+                width: parent.width - 14
+                height: 36
+                visible: !root.listVisible
+                spacing: 2
+                ToolButton {
+                    id: showListButton
+                    objectName: "chat-list-show"
+                    Accessible.name: "Show the chat list"
+                    ToolTip.visible: hovered
+                    ToolTip.delay: Theme.tipDelay
+                    ToolTip.text: "Show the chat list  " + KeyTable.keycap(KeyTable.binding("chatList").hotkey)
+                    onClicked: root.showList()
+                    Layout.topMargin: 1
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    contentItem: Item {
+                        Icon { anchors.centerIn: parent; shape: "panel-left-open"; color: showListButton.hovered ? Theme.t1 : Theme.t3 }
+                    }
+                    background: Rectangle { radius: Theme.radius(6); color: showListButton.hovered ? Theme.l1 : "transparent" }
+                }
+                WorkspaceStrip {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    appSession: session
+                    chats: root.namedChats
+                    openTitle: root.openTitle
+                    renaming: root.renamingWorkspace
+                    onRenameWanted: (id) => root.renamingWorkspace = id
+                }
+            }
             RowLayout {
                 // The tours' "workspace": the frame's windows and side panel, as the web's `<main data-tour="workspace">`.
                 objectName: "workspace"
                 anchors.fill: parent
                 anchors.margins: 1
+                anchors.topMargin: tabStrip.visible ? 37 : 1
                 spacing: 0
                 Item {
                     id: paneArea
@@ -1850,7 +1861,8 @@ ApplicationWindow {
                         if (!split || firstPane === null || focusedId === firstPane.id) return session
                         for (let i = 0; i < extraPanes.count; ++i) {
                             const item = extraPanes.itemAt(i)
-                            if (item !== null && item.paneId === focusedId && item.paneSession !== null) return item.paneSession
+                            // A file's window has no chat of its own: the panel stays with the first window's.
+                            if (item !== null && item.paneId === focusedId && item.view !== null) return item.paneSession
                         }
                         return session
                     }
@@ -1957,7 +1969,7 @@ ApplicationWindow {
                     PaneHeader {
                         id: firstHeader
                         readonly property var place: paneArea.placeOf(paneArea.firstPane)
-                        visible: paneFrame.headed && place.shown
+                        visible: paneFrame.headed && place.shown && !(chatView.visible && chatView.empty)
                         x: place === null ? 0 : place.x * paneArea.width
                         y: place === null ? 0 : place.y * paneArea.height
                         width: (place === null ? 1 : place.width) * paneArea.width
@@ -1971,7 +1983,9 @@ ApplicationWindow {
                         readonly property var place: paneArea.placeOf(paneArea.firstPane)
                         // The first window shows the dashboard instead while the layout gives it that (below).
                         visible: place.shown && !(paneArea.firstPane !== null && paneArea.firstPane.dashboard)
-                        readonly property real headerRoom: paneFrame.headed ? firstHeader.height : 0
+                        readonly property real headerRoom: paneFrame.headed && !empty ? firstHeader.height : 0
+                        closable: paneFrame.headed
+                        onCloseWanted: if (paneArea.firstPane !== null) session.closePane(paneArea.firstPane.id)
                         x: place === null ? 0 : place.x * paneArea.width
                         y: (place === null ? 0 : place.y * paneArea.height) + headerRoom
                         width: (place === null ? 1 : place.width) * paneArea.width
@@ -2274,7 +2288,7 @@ Rectangle {
                         tabbable: true
                         onOpenAsTab: (folder, path) => {
                             session.openFileBeside(folder, path)
-                            root.chatSession.closeFile()
+                            root.panelFocus = false
                         }
                         onOpenThread: (id) => {
                             root.panel = "workbench"
@@ -2394,11 +2408,12 @@ Rectangle {
             ToolButton {
                 id: workbenchButton
                 readonly property string tipSide: "left"
-                readonly property string lit: workbench.waitingCount > 0 ? "waits" : workbench.newCount > 0 ? "news" : "quiet"
+                readonly property int waiting: root.onDashboard ? 0 : workbench.waitingCount
+                readonly property string lit: waiting > 0 ? "waits" : !root.onDashboard && workbench.newCount > 0 ? "news" : "quiet"
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 28
                 implicitHeight: 28
-                Accessible.name: lit === "waits" ? "Workbench, " + workbench.waitingCount + " waiting for you"
+                Accessible.name: lit === "waits" ? "Workbench, " + waiting + " waiting for you"
                                : lit === "news" ? "Workbench, " + workbench.newCount + " with news" : "Workbench"
                 Accessible.checked: root.panel === "workbench"
                 ToolTip.visible: hovered
@@ -2415,24 +2430,7 @@ Rectangle {
                     }
                 }
                 background: Rectangle { radius: Theme.radius(6); color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
-                Rectangle {
-                    visible: workbench.waitingCount > 0
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: -2
-                    width: Math.max(14, count.implicitWidth + 6)
-                    height: 14
-                    radius: 7
-                    color: Theme.warn
-                    Label {
-                        id: count
-                        anchors.centerIn: parent
-                        text: workbench.waitingCount
-                        color: Theme.page
-                        font.pixelSize: Theme.px(9)
-                        font.weight: Font.Bold
-                    }
-                }
+                RailCount { count: workbenchButton.waiting }
             }
             RailButton {
                 panelName: "questions"
@@ -2542,24 +2540,7 @@ Rectangle {
                         shape: "gauge"
                         color: dashboardButton.hovered ? Theme.t1 : Theme.t3
                     }
-                    // `absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4`.
-                    Rectangle {
-                        visible: dashboardButton.waiting > 0
-                        x: parent.width - width + 2
-                        y: -2
-                        width: Math.max(16, waitingWords.implicitWidth + 8)
-                        height: 16
-                        radius: 8
-                        color: Theme.accentFill
-                        Label {
-                            id: waitingWords
-                            anchors.centerIn: parent
-                            text: dashboardButton.waiting
-                            color: "white"
-                            font.pixelSize: 10
-                            font.weight: Font.Medium
-                        }
-                    }
+                    RailCount { count: dashboardButton.waiting }
                 }
                 background: Rectangle { radius: Theme.radius(6); color: dashboardButton.hovered ? Theme.l1 : "transparent" }
             }

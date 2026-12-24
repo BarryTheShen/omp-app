@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // omp's thinking level for the chat's model, as the web app's (`ThinkingMenu.tsx`): a chip with the level; it opens
 // the levels omp offers for the model, read each time it opens.
@@ -18,10 +19,10 @@ ToolButton {
         }
     }
     visible: session.thinking !== ""
-    // The web's `sm` ghost button: 28 px, 10 px aside, 0.8rem type (12.8 px, drawn at 13).
+    // The web's `sm` ghost button: 28 px, 10 px aside and its line, 0.8rem type.
     implicitHeight: 28
-    leftPadding: 10
-    rightPadding: 10
+    leftPadding: 11
+    rightPadding: 11
     Accessible.name: "Thinking: " + session.thinking
     ToolTip.visible: hovered && !popup.visible
     ToolTip.delay: Theme.tipDelay
@@ -35,7 +36,8 @@ ToolButton {
             anchors.verticalCenter: parent.verticalCenter
             text: chip.session.thinking
             color: chip.hovered || popup.visible ? Theme.t1 : Theme.t2
-            font.pixelSize: Math.round(12.8 * Theme.rem)
+            font.pixelSize: Math.round(Theme.control)
+            font.letterSpacing: Theme.tight(Theme.control)
             font.weight: Font.Medium
         }
     }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "look.mjs" as Look
 
 // Settings → App → Workspaces, as the web's `WorkspacesSection.tsx`: how long an unused workspace stays open.

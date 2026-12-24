@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "vendor/visuals.mjs" as V
 
 // A reply's card (` ```ui `), as the web's (`apps/ui/src/visuals/UiCard.tsx`): its program runs in the session's

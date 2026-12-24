@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // A dialog as the web's (`components/ui/dialog.tsx`): at most 384 px (`wide` for more) on the popover surface, 12 px
 // corners and its ring, 16 px inside; the title (16 px medium) and its description (13 px, t3) 8 px apart, then what it
@@ -53,6 +54,7 @@ Popup {
                 }
                 ColumnLayout {
                     id: bodyColumn
+                    visible: children.length > 0
                     Layout.fillWidth: true
                     spacing: 12
                 }

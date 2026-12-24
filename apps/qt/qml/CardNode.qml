@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "vendor/visuals.mjs" as V
 
 // One element of a card's description tree (`CardView.qml`), drawn with the window's own controls as the web draws it

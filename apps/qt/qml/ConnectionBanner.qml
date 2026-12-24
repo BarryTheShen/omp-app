@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "connection.mjs" as Connection
 
 Item {
@@ -74,7 +75,7 @@ Item {
             Layout.preferredWidth: 6
             Layout.preferredHeight: 6
             radius: 3
-            color: banner.info !== null && banner.info.kind === "reconnecting" ? Theme.warn : Theme.bad
+            color: banner.info !== null && banner.info.kind === "reconnecting" ? Theme.warnBase : Theme.badBase
         }
         Label {
             Layout.fillWidth: true

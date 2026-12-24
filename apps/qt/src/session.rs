@@ -3717,12 +3717,18 @@ fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>, grouping: bo
     // The chat's first entry's time on its first row, for the band at the top ("Beginning of the chat · Dec 5, 2026"),
     // once the window reaches the chat's beginning (the web's `TranscriptList`, `entries[0].timestamp`).
     if !state.has_older() {
-        if let (Some(first), Some(began)) = (rows.first_mut(), snapshot.entries.first().map(|entry| entry["timestamp"].clone())) {
+        if let (Some(first), Some(began)) = (rows.first_mut(), snapshot.entries.first().map(began)) {
             first["began"] = began;
         }
     }
     let pairs: Vec<Value> = rows.iter().map(|row| json!([row["key"].as_str().unwrap_or_default(), row.to_string()])).collect();
     Value::Array(pairs).to_string()
+}
+
+/// When an entry was written; one that came by events has only its message's time, in ms.
+fn began(entry: &Value) -> Value {
+    let written = &entry["timestamp"];
+    if written.is_null() { entry["message"]["timestamp"].clone() } else { written.clone() }
 }
 
 /// The sidebar starts in the last choice, if it still opens, else the folder the server started in.

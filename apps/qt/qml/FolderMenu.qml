@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
+import app.omp.desktop
 import "folder.mjs" as Folder
 
 // The sidebar's folder and the choices in its menu (the web's folders/FolderMenu.tsx).
@@ -38,7 +39,7 @@ ColumnLayout {
         text: session.folder === "" ? "omp app" : Folder.folderName(session.folder, picker.home)
         Accessible.name: "Folder: " + Folder.shownFolder(session.folder, picker.home)
         pressedLook: menu.opened
-        onClicked: menu.popup(trigger, 0, trigger.height)
+        onClicked: menu.under(trigger)
         contentItem: RowLayout {
             spacing: 8
             opacity: trigger.enabled ? 1 : 0.5
@@ -187,6 +188,7 @@ ColumnLayout {
             spacing: 4
             Label { text: "Folder path"; color: Theme.t2; font.pixelSize: Theme.body }
             AppField {
+                line: Theme.l2
                 id: pathField
                 Layout.fillWidth: true
                 Accessible.name: "Folder path"

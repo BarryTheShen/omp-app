@@ -245,22 +245,22 @@ export function pickerSet(value, change, now = Date.now()) {
   return localInput(at.getTime());
 }
 
-/** The day of a picker's value in words ("Sat, Dec 12"), and whether it is today, so the day cannot go earlier. */
+/** The day of a picker's value ("2026-12-12"), whether it is today, so the day cannot go earlier, and its time. */
 export function pickerDay(value, now = Date.now()) {
   const at = new Date(fromLocalInput(value) ?? inAnHour(now));
   return {
-    words: `${WEEKDAYS[at.getDay()]}, ${MONTHS[at.getMonth()]} ${at.getDate()}`,
+    date: localInput(at.getTime()).slice(0, 10),
     today: startOf(at).getTime() <= startOf(new Date(now)).getTime(),
     hour: at.getHours(),
     minute: at.getMinutes(),
   };
 }
 
-/** The day's hours for the picker's hour list: "12 AM" … "11 PM". */
-export const HOUR_CHOICES = Array.from({ length: 24 }, (_, hour) => ({
-  value: hour,
-  label: `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`,
-}));
+/** The picker's value on the day `date` ("2026-12-24"), at the time it had; null for what is no whole date. */
+export function pickerDate(value, date, now = Date.now()) {
+  const picked = `${date.trim()}T${localInput(fromLocalInput(value) ?? inAnHour(now)).slice(11)}`;
+  return fromLocalInput(picked) === null ? null : picked;
+}
 
 export function whenWords(task) {
   if (task.when.kind === "free") return "As soon as its chat is free";

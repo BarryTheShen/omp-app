@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // The window's workspaces as tabs (#14 P5), as the web's tab strip (`workspace/TabStrip.tsx`): each named after its
 // first pane's chat ("New workspace" while it has none), the active one raised, × to close it, and + for a new one.
@@ -22,7 +23,7 @@ RowLayout {
     /** The window shows its workspaces here while the chat list is hidden (the list holds them while it shows). */
     property bool shown: true
     visible: shown && count > 0
-    spacing: 4
+    spacing: 2
     Accessible.role: Accessible.PageTabList
     Accessible.name: "Workspaces"
 
@@ -45,7 +46,8 @@ RowLayout {
         id: tabRow
         Layout.fillWidth: true
         Layout.maximumWidth: tabLine.implicitWidth
-        implicitHeight: 28
+        Layout.alignment: Qt.AlignBottom
+        implicitHeight: 32
         contentWidth: tabLine.implicitWidth
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -60,7 +62,7 @@ RowLayout {
         }
         Row {
             id: tabLine
-            spacing: 4
+            spacing: 2
             Repeater {
                 id: tabItems
                 model: strip.tabs
@@ -69,11 +71,11 @@ RowLayout {
                     required property var modelData
                     readonly property string label: strip.labelOf(modelData)
                     readonly property bool renaming: strip.renaming === modelData.id
-                    width: Math.max(96, Math.min(200, tabParts.implicitWidth + 12))
-                    height: 28
-                    radius: Theme.radius(6)
-                    color: modelData.active ? Theme.l2 : tabHover.hovered ? Theme.l1 : "transparent"
-                    border.color: modelData.active ? Theme.l3 : "transparent"
+                    width: Math.max(96, Math.min(224, tabParts.implicitWidth + 16))
+                    height: 32
+                    topLeftRadius: Theme.radius(8)
+                    topRightRadius: Theme.radius(8)
+                    color: modelData.active ? Theme.panel : tabHover.hovered ? Theme.l1 : "transparent"
                     Accessible.role: Accessible.PageTab
                     Accessible.name: label
                     Component.onCompleted: if (modelData.active) Qt.callLater(strip.showActive)
@@ -91,7 +93,7 @@ RowLayout {
                     RowLayout {
                         id: tabParts
                         anchors.fill: parent
-                        anchors.leftMargin: 8
+                        anchors.leftMargin: 12
                         anchors.rightMargin: 4
                         spacing: 4
                         Icon { visible: tabItem.modelData.pinned === true && !tabItem.renaming; shape: "pin-filled"; size: 12; color: Theme.t3 }
@@ -101,8 +103,8 @@ RowLayout {
                             text: tabItem.label
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
-                            color: tabItem.modelData.active ? Theme.t1 : Theme.t2
-                            font.pixelSize: Theme.px(13)
+                            color: tabItem.modelData.active || tabHover.hovered ? Theme.t1 : Theme.t2
+                            font.pixelSize: Theme.small
                             font.italic: tabItem.modelData.preview === true
                         }
                         // Enter keeps the name, Esc leaves it; an empty name goes back to its first chat's title.
@@ -114,7 +116,7 @@ RowLayout {
                             color: Theme.t1
                             selectionColor: Theme.accentFill
                             selectedTextColor: "#ffffff"
-                            font.pixelSize: Theme.px(13)
+                            font.pixelSize: Theme.small
                             leftPadding: 4
                             rightPadding: 4
                             topPadding: 2
@@ -164,17 +166,19 @@ RowLayout {
     ToolButton {
         id: addButton
         objectName: "new-workspace"
-        implicitWidth: 24
-        implicitHeight: 24
+        Layout.alignment: Qt.AlignBottom
+        Layout.bottomMargin: 2
+        implicitWidth: 28
+        implicitHeight: 28
         Accessible.name: "New workspace"
         ToolTip.visible: hovered
         ToolTip.delay: Theme.tipDelay
         ToolTip.text: "New workspace"
         onClicked: strip.appSession.newWorkspace()
         contentItem: Item {
-            Icon { anchors.centerIn: parent; shape: "plus"; size: 14; color: addButton.hovered ? Theme.t1 : Theme.t3 }
+            Icon { anchors.centerIn: parent; shape: "plus"; size: 16; color: addButton.hovered ? Theme.t1 : Theme.t3 }
         }
-        background: Rectangle { radius: Theme.radius(4); color: addButton.hovered ? Theme.l1 : "transparent" }
+        background: Rectangle { radius: Theme.radius(6); color: addButton.hovered ? Theme.l1 : "transparent" }
     }
     Item { Layout.fillWidth: true }
 }

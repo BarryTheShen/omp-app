@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import app.omp.desktop
 import "attach.mjs" as Attach
 
 // The pictures of a Workbench box (the Workbench's own box and a thread's reply), as the web's (`WorkbenchBox.tsx`):

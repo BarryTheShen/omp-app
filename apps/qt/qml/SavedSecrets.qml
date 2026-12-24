@@ -1,15 +1,16 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "settings.mjs" as S
 
 // omp's saved secrets in Settings → Providers, as the web page's (`SavedSecrets.tsx`, `AddSecretDialog.tsx`): each by
-// name, with the placeholder a chat's AI sees in its place; Copy, Show, Copy placeholder and Remove; Add a secret. The
+// name, with the placeholder a chat's AI sees in its place; Copy, Show, Copy placeholder, Replace and Remove; Add a secret. The
 // list follows every change from anywhere (`session.secrets`); a value leaves the server only to this page, one at a
 // time (`session.portCall` on `A1.secretStore` `reveal`), to be copied or shown.
 ColumnLayout {
     id: secrets
-    spacing: 4
+    spacing: 0
     readonly property var read: session.secrets === "" ? null : JSON.parse(session.secrets)
     readonly property var list: read !== null && read.result !== undefined ? read.result : null
     // The values shown, by name: only on this page, until hidden or the page closes.
@@ -62,6 +63,7 @@ ColumnLayout {
     }
     Label {
         Layout.fillWidth: true
+        Layout.topMargin: 4
         text: "Keys and passwords the AI is shown only as placeholders: omp puts the value in a command that uses it. Also in a chat's message box (the key button) and with omp-app secret in a terminal."
         color: Theme.t3
         font.pixelSize: Theme.small
@@ -70,8 +72,8 @@ ColumnLayout {
     Label {
         visible: secrets.list !== null && !secrets.list.hidden
         Layout.fillWidth: true
-        Layout.topMargin: 4
-        text: "Hide Secrets (under Privacy, below) is off, so chats see secrets as they are. Adding a secret turns it on."
+        Layout.topMargin: 8
+        text: "Hide Secrets (under Privacy, below) is not on, so chats see your saved secrets as they are. Adding a secret turns it on."
         color: Theme.warn
         font.pixelSize: Theme.small
         wrapMode: Text.Wrap
@@ -79,7 +81,7 @@ ColumnLayout {
     Label {
         visible: secrets.list === null
         Layout.fillWidth: true
-        Layout.topMargin: 4
+        Layout.topMargin: 8
         text: secrets.read !== null && secrets.read.problem !== undefined ? secrets.read.problem : "Reading omp's secrets…"
         WaitProbe { name: "settings: secrets"; screen: "settings"; waiting: secrets.read === null }
         color: Theme.t3
@@ -88,7 +90,7 @@ ColumnLayout {
     }
     Label {
         visible: secrets.list !== null && secrets.list.secrets.length === 0
-        Layout.topMargin: 4
+        Layout.topMargin: 8
         text: "No secrets saved yet."
         color: Theme.t3
         font.pixelSize: Theme.body
@@ -105,13 +107,13 @@ ColumnLayout {
             Accessible.role: Accessible.ListItem
             Accessible.name: modelData.name
             RowLayout {
-                Layout.topMargin: 8
+                Layout.topMargin: 10
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 12
                 Icon { Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; shape: "key-round"; size: 16; color: Theme.t3 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: 0
                     RowLayout {
                         spacing: 8
                         Label { text: row.modelData.name; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium; elide: Text.ElideRight }
@@ -128,6 +130,7 @@ ColumnLayout {
                     TextEdit {
                         visible: row.open
                         Layout.fillWidth: true
+                        Layout.topMargin: 4
                         readOnly: true
                         selectByMouse: true
                         text: row.value
@@ -141,7 +144,7 @@ ColumnLayout {
             }
             Flow {
                 Layout.fillWidth: true
-                Layout.leftMargin: 26
+                Layout.leftMargin: 28
                 spacing: 4
                 SettingRow.Plain {
                     text: "Copy"
@@ -176,7 +179,14 @@ ColumnLayout {
                     }
                 }
                 SettingRow.Plain {
-                    danger: true
+                    text: "Replace…"
+                    onClicked: {
+                        replacePopup.replacing = row.modelData.name
+                        replacePopup.open()
+                    }
+                }
+                SettingRow.Plain {
+                    words: Theme.bad
                     text: "Remove"
                     onClicked: {
                         secrets.removing = row.modelData
@@ -220,7 +230,6 @@ ColumnLayout {
     AddSecretDialog {
         id: addPopup
         intro: "Its placeholder is listed here."
-        settingsEntry: true
         onSavingStarted: {
             secrets.done = ""
             secrets.problem = ""
@@ -230,48 +239,32 @@ ColumnLayout {
         }
     }
 
+    AddSecretDialog {
+        id: replacePopup
+        intro: "Its new placeholder is listed here."
+        onSavingStarted: {
+            secrets.done = ""
+            secrets.problem = ""
+        }
+        onSaved: (secret) => {
+            secrets.done = secret.name + " replaced. A chat's AI sees it as " + secret.placeholder + " now."
+        }
+    }
+
     // Remove: omp drops it from its secrets file, after a yes.
-    Popup {
+    AppAlert {
         id: removePopup
-        modal: true
-        focus: true
         parent: Overlay.overlay
-        anchors.centerIn: Overlay.overlay
-        width: 400
-        padding: 20
-        background: PopSurface {}
-        Overlay.modal: Scrim {}
+        title: "Remove " + (secrets.removing === null ? "" : secrets.removing.name) + "?"
+        words: "omp drops it from its secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again."
+        action: "Remove"
+        danger: true
         onClosed: secrets.removing = null
-        contentItem: ColumnLayout {
-            spacing: 10
-            DialogTitle { Layout.fillWidth: true; text: "Remove " + (secrets.removing === null ? "" : secrets.removing.name) + "?" }
-            Label {
-                Layout.fillWidth: true
-                text: "omp drops it from its secrets file: chats see the value as it is again wherever it shows, and its placeholder stops working. To have it back, add it again."
-                color: Theme.t2
-                font.pixelSize: Theme.px(13)
-                wrapMode: Text.Wrap
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton {
-                    text: "Cancel"
-                    outlined: true
-                    onClicked: removePopup.close()
-                }
-                PanelButton {
-                    text: "Remove"
-                    danger: true
-                    onClicked: {
-                        const gone = secrets.removing
-                        removePopup.close()
-                        if (gone === null) return
-                        secrets.hide(gone.name)
-                        secrets.act("remove", { name: gone.name }, () => gone.name + " removed.")
-                    }
-                }
-            }
+        onAccepted: {
+            const gone = secrets.removing
+            if (gone === null) return
+            secrets.hide(gone.name)
+            secrets.act("remove", { name: gone.name }, () => gone.name + " removed.")
         }
     }
 }

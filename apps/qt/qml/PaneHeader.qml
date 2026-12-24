@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // A window's header while the workspace shows more than one (dockview's tab, as the web draws it): 30 px on the page's
 // colour with a line under it, the window's own surface from edge to edge, the grip (14 px, t3), its title in 12 px (t1

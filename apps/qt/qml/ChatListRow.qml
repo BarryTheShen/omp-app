@@ -35,13 +35,13 @@ Rectangle {
 
     height: item.place ? 44 : 32
     radius: Theme.radius(6)
-    color: selected ? Theme.l2 : hover.hovered || menuOpen ? Theme.l1 : "transparent"
+    color: renaming ? Theme.l1 : selected ? Theme.l2 : hover.hovered || menuOpen ? Theme.l1 : "transparent"
     Accessible.role: Accessible.Button
     Accessible.name: ChatList.spoken(pending === "" ? item : Object.assign({}, item, { title: pending }))
     // By keyboard as the web's row buttons: Tab reaches it, Enter or Space opens the chat, the Menu key or Shift+F10
     // its menu. The rows took no focus, so the list could not be used without a mouse (live test, round 7).
     activeFocusOnTab: !renaming
-    border.width: activeFocus ? 2 : 0
+    border.width: renaming ? 1 : activeFocus ? 2 : 0
     border.color: Theme.accent
     function openIt(modifiers) {
         if (renaming) return
@@ -171,7 +171,7 @@ Rectangle {
                 width: 6
                 height: 6
                 radius: 3
-                color: row.item.mark === "waiting" ? Theme.warn : Theme.live
+                color: row.item.mark === "waiting" ? Theme.warnBase : Theme.live
             }
         }
 
@@ -216,9 +216,10 @@ Rectangle {
             selectionColor: Theme.accentFill
             selectedTextColor: "#ffffff"
             font.pixelSize: Theme.px(13)
-            leftPadding: 4
-            rightPadding: 4
-            background: Rectangle { radius: Theme.radius(4); color: Theme.panel; border.color: Theme.accent }
+            leftPadding: 0
+            rightPadding: 8
+            // The whole row is the field: the row draws its fill and line.
+            background: null
             Keys.onReturnPressed: row.finishRename(true)
             Keys.onEnterPressed: row.finishRename(true)
             Keys.onEscapePressed: row.finishRename(false)
@@ -237,7 +238,7 @@ Rectangle {
             Layout.preferredWidth: 24
             Layout.preferredHeight: 24
             visible: row.item.menu && !row.renaming
-            active: hover.hovered || row.menuOpen
+            active: hover.hovered && !row.menuOpen
             sourceComponent: pinButton
         }
         Loader {
@@ -263,7 +264,8 @@ Rectangle {
         RowButton {
             shape: "ellipsis"
             tip: "More"
-            onClicked: row.popMenu(more, 0, more.height)
+            lit: hovered || row.menuOpen
+            onClicked: row.popMenu(more, 0, more.height + 4)
         }
     }
 
@@ -288,6 +290,8 @@ Rectangle {
         property string tip: text
         /** An icon instead of the text (`Icon.qml`). */
         property string shape: ""
+        /** Drawn as if pointed at: its menu is open. */
+        property bool lit: hovered
         implicitWidth: 24
         implicitHeight: 24
         padding: 0
@@ -298,16 +302,16 @@ Rectangle {
         contentItem: Item {
             implicitWidth: button.shape !== "" ? glyph.implicitWidth : words.implicitWidth
             implicitHeight: words.implicitHeight
-            Icon { id: glyph; anchors.centerIn: parent; visible: button.shape !== ""; shape: button.shape; size: 14; color: button.hovered ? Theme.t1 : Theme.t3 }
+            Icon { id: glyph; anchors.centerIn: parent; visible: button.shape !== ""; shape: button.shape; size: 14; color: button.lit ? Theme.t1 : Theme.t3 }
             Label {
                 id: words
                 anchors.verticalCenter: parent.verticalCenter
                 visible: button.shape === ""
                 text: button.text
-                color: button.hovered ? Theme.t1 : Theme.t3
+                color: button.lit ? Theme.t1 : Theme.t3
                 font.pixelSize: Theme.px(11)
             }
         }
-        background: Rectangle { radius: Theme.radius(4); color: button.hovered ? Theme.l2 : "transparent" }
+        background: Rectangle { radius: Theme.radius(4); color: button.lit ? Theme.l2 : "transparent" }
     }
 }

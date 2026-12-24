@@ -50,7 +50,7 @@ Item {
 
     PaneHeader {
         id: header
-        visible: pane.headed
+        visible: pane.headed && !(pane.view !== null && pane.view.empty)
         width: parent.width
         title: pane.dashboard ? "Dashboard" : pane.filePath !== "" ? pane.filePath.split("/").pop()
              : (pane.paneSession !== null ? ((pane.chats.find((chat) => chat.id === pane.paneSession.chatId) || {}).title || "New chat") : "New chat")
@@ -61,7 +61,7 @@ Item {
     Loader {
         id: loader
         anchors.fill: parent
-        anchors.topMargin: pane.headed ? header.height : 0
+        anchors.topMargin: header.visible ? header.height : 0
         active: !pane.first
         sourceComponent: pane.dashboard ? dashboardContent : pane.filePath !== "" ? fileContent : chatContent
     }
@@ -153,6 +153,8 @@ Item {
                 session: own
                 chatFolder: own.chatFolder || pane.chatFolder
                 threadIds: pane.windowSession.threadIds
+                closable: pane.headed
+                onCloseWanted: pane.windowSession.closePane(pane.paneId)
                 onOpenThread: (id) => pane.openThread(id)
                 onHubWanted: (role) => pane.hubWanted(role)
                 onSetupWanted: (text) => pane.setupWanted(text)

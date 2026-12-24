@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "appwords.mjs" as Words
 
 // Settings → App → Notifications, as the web's (`push/PushSection.tsx`, `push/BarkSection.tsx`) in its desktop window:
@@ -80,11 +81,13 @@ ColumnLayout {
     ColumnLayout {
         visible: notifications.bark !== undefined
         Layout.fillWidth: true
-        Layout.topMargin: 6
-        spacing: 6
-        Label { text: "Bark"; color: Theme.t1; font.pixelSize: Theme.body }
+        Layout.topMargin: 12
+        spacing: 0
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l1 }
+        Label { Layout.topMargin: 12; text: "Bark"; color: Theme.t1; font.pixelSize: Theme.body }
         Label {
             Layout.fillWidth: true
+            Layout.topMargin: 2
             text: Words.BARK_INTRO
             color: Theme.t3
             font.pixelSize: Theme.small
@@ -94,6 +97,7 @@ ColumnLayout {
         RowLayout {
             visible: notifications.bark !== undefined && notifications.bark !== null
             Layout.fillWidth: true
+            Layout.topMargin: 8
             spacing: 8
             Label {
                 Layout.fillWidth: true
@@ -122,19 +126,20 @@ ColumnLayout {
         ColumnLayout {
             visible: notifications.bark === null
             Layout.fillWidth: true
-            spacing: 4
+            Layout.topMargin: 8
+            spacing: 8
             Label { text: "Bark server"; color: Theme.t2; font.pixelSize: Theme.small }
-            SettingRow.Field {
+            AppField {
                 enters: saveBark
                 Layout.fillWidth: true
-                text: notifications.server
+                text: notifications.server === "https://api.day.app" ? "" : notifications.server
                 placeholderText: "https://api.day.app"
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
                 Accessible.name: "Bark server"
-                onTextEdited: notifications.server = text
+                onTextEdited: notifications.server = text === "" ? "https://api.day.app" : text
             }
             Label { text: "Device key"; color: Theme.t2; font.pixelSize: Theme.small }
-            SettingRow.Field {
+            AppField {
                 enters: saveBark
                 Layout.fillWidth: true
                 text: notifications.deviceKey
@@ -150,7 +155,7 @@ ColumnLayout {
                 font.pixelSize: Theme.small
                 wrapMode: Text.Wrap
             }
-            SettingRow.Field {
+            AppField {
                 enters: saveBark
                 Layout.fillWidth: true
                 text: notifications.encryptionKey
@@ -161,7 +166,6 @@ ColumnLayout {
             }
             SettingRow.Plain {
                 id: saveBark
-                Layout.topMargin: 2
                 outlined: true
                 enabled: !notifications.busy && notifications.server.trim() !== "" && notifications.deviceKey.trim() !== ""
                 text: "Save"

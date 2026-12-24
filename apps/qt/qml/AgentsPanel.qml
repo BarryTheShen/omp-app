@@ -106,8 +106,8 @@ Item {
                                     implicitWidth: 6
                                     implicitHeight: 6
                                     radius: 3
-                                    color: row.said.dot === "ok" ? Theme.ok : row.said.dot === "bad" ? Theme.bad
-                                         : row.said.dot === "warn" ? Theme.warn : Theme.accentInk
+                                    color: row.said.dot === "ok" ? Theme.okBase : row.said.dot === "bad" ? Theme.badBase
+                                         : row.said.dot === "warn" ? Theme.warnBase : Theme.accentInk
                                 }
                                 Label {
                                     Layout.fillWidth: true
@@ -236,7 +236,7 @@ Item {
                             width: parent.width * (log.context === null ? 0 : log.context / 100)
                             height: parent.height
                             radius: 2
-                            color: log.context !== null && log.context > 80 ? Theme.warn : Theme.accent
+                            color: log.context !== null && log.context > 80 ? Theme.warnBase : Theme.accent
                         }
                     }
                 }

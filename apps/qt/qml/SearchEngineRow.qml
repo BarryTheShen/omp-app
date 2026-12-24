@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "search.mjs" as Search
 
 // One search engine of the Web search role's page (`SearchEngines.qml`, its `host`), as the web's `EngineRow` and
@@ -40,7 +41,7 @@ ColumnLayout {
 
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 34
+        implicitHeight: 36
         radius: Theme.radius(6)
         color: rowHover.hovered ? Theme.l1 : "transparent"
         border.width: row.open ? 1 : 0
@@ -65,7 +66,7 @@ ColumnLayout {
             Label {
                 visible: row.place >= 0
                 text: row.place === 0 ? "searches first" : (row.place + 1) + " in order"
-                color: Theme.accent
+                color: Theme.accentInk
                 font.pixelSize: Theme.px(11)
             }
             Item { Layout.fillWidth: true }

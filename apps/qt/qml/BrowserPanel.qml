@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "browser.mjs" as Browser
 
 ScrollView {
@@ -250,9 +251,9 @@ ScrollView {
                             id: choiceLabel
                             text: choiceButton.text
                             color: choiceButton.pressedLook || choiceButton.hovered ? Theme.t1 : Theme.t3
-                            font.pixelSize: Theme.px(12.8)
+                            font.pixelSize: Math.round(Theme.control)
+                            font.letterSpacing: Theme.tight(Theme.control)
                             font.weight: Font.Medium
-                            lineHeight: 1.05
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                             wrapMode: Text.WordWrap
