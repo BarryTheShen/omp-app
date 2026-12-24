@@ -33,6 +33,9 @@ Item {
     property string taskWhen: "free"
     property string taskAt: ""
     property string taskTarget: ""
+    // The first chat to begin with, also where the form is open before the chats are read.
+    readonly property string firstTarget: D.taskChoices(running)[0]?.value ?? ""
+    onFirstTargetChanged: if (taskForm && taskTarget === "") taskTarget = firstTarget
     property string editingTask: ""
     /** Where the notice being edited came from; "" for the person's own message. */
     property string taskNotice: ""
@@ -2136,7 +2139,7 @@ Item {
             dashboard.editingTask = ""
             dashboard.taskWhen = "free"
             dashboard.taskAt = D.localInput(D.inAnHour(Date.now()))
-            dashboard.taskTarget = D.taskChoices(dashboard.running)[0]?.value || ""
+            dashboard.taskTarget = dashboard.firstTarget
             dashboard.taskForm = true
         }
     }
