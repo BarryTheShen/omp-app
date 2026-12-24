@@ -5253,6 +5253,13 @@ impl qobject::Session {
         self.as_mut().set_state(QString::from("starting"));
         self.as_mut().set_app_version(QString::from(VERSION));
         self.as_mut().set_chat_state(QString::from("none"));
+        // The look shown last: Settings and a change made before the server's is read start from it (`Theme` drew with it).
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::LOOK) {
+            self.as_mut().set_look_scope(QString::from(omp_core::kept::look_scope(&path)));
+            if let Some(look) = omp_core::kept::shown_look(&path) {
+                self.as_mut().show_look_here(&look);
+            }
+        }
         self.as_mut().rust_mut().rows = "[]".to_owned();
         self.as_mut().show_rows();
         let folded = chat_list::folded_file().map(|path| chat_list::read_folded(&path)).unwrap_or_default();
@@ -7533,6 +7540,7 @@ impl qobject::Session {
                 let _ = chat.commands.send(Command::Regroup);
             }
         }
+        keep_shown_look(look);
         self.as_mut().set_look(QString::from(look.to_string().as_str()));
     }
 
@@ -9474,6 +9482,13 @@ fn server_look_came(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine:
     }
 }
 
+/// The look shown now, for the next start's first frame.
+fn keep_shown_look(look: &Value) {
+    if let (true, Some(path)) = (look.is_object(), omp_core::kept::state_file(omp_core::kept::LOOK)) {
+        omp_core::kept::keep_shown_look(&path, look);
+    }
+}
+
 /// A look read or changed: the window gets it (the theme), and a change of "Group tool calls" redraws the open chat.
 fn show_look(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, look: &Value) {
     let ungrouped = look["groupTools"] == false;
@@ -9482,6 +9497,7 @@ fn show_look(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, l
             let _ = chat.commands.send(Command::Regroup);
         }
     }
+    keep_shown_look(look);
     apply(qt, generation, mine, vec![Change::Look(look.to_string())]);
 }
 

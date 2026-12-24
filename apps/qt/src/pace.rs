@@ -63,6 +63,11 @@ pub mod ffi {
         #[qinvokable]
         unsafe fn settle(self: &Pace, item: *mut QObject);
 
+        /// The look shown last on this computer (`omp_core::kept::shown_look`), as JSON; empty for none. `Theme` begins with it.
+        #[qinvokable]
+        #[cxx_name = "keptLook"]
+        fn kept_look(self: &Pace) -> QString;
+
         /// Loads a font file of the app's (`qml/fonts`, without its ending), once. A `FontLoader` has every text of the app laid
         /// out again with each file.
         #[qinvokable]
@@ -111,6 +116,11 @@ impl ffi::Pace {
     /// As for `build`.
     pub unsafe fn settle(&self, item: *mut cxx_qt::QObject) {
         unsafe { ffi::settle_sizes(item) }
+    }
+
+    pub fn kept_look(&self) -> cxx_qt_lib::QString {
+        let look = omp_core::kept::state_file(omp_core::kept::LOOK).and_then(|path| omp_core::kept::shown_look(&path));
+        cxx_qt_lib::QString::from(look.map(|look| look.to_string()).unwrap_or_default().as_str())
     }
 
     /// # Safety

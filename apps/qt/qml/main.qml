@@ -71,6 +71,8 @@ ApplicationWindow {
 
     Session {
         id: session
+        // After the theme and the style have taken it.
+        onLookChanged: Qt.callLater(() => { Theme.lookShown = true })
         // Links in Markdown text in the theme's accent, as the web's (set before the first text is drawn).
         Component.onCompleted: {
             if (Theme.systemSans === "") Theme.systemSans = Qt.application.font.family

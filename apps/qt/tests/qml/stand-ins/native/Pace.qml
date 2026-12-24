@@ -7,6 +7,7 @@ QtObject {
     function build(item, ms) {}
     function room(item, ms) { return ms }
     function settle(item) {}
+    function keptLook() { return "" }
     function addFace(file) {}
     function addText(text, more, all) {}
     function numbers(text) { return "" }

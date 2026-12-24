@@ -265,8 +265,10 @@ pub fn keep_close_after(path: &Path, hours: Option<u64>) {
 
 /// The look kept on this computer (`look.json`): whose look the app shows, `global` (every device's, kept by the server)
 /// or `device` (this computer's own), and this computer's own look, kept while the app shows every device's too, so
-/// This device brings it back (the web's `look/sync.ts`).
+/// This device brings it back (the web's `look/sync.ts`). And the look shown last, whosever it was.
 pub const LOOK: &str = "look.json";
+/// One change of the file at a time: whose look it is and the look shown come from different threads.
+static LOOKS: Mutex<()> = Mutex::new(());
 
 /// Whose look the app shows: `device` when this computer keeps its own, else `global`.
 pub fn look_scope(path: &Path) -> &'static str {
@@ -281,16 +283,36 @@ pub fn device_look(path: &Path) -> Option<Value> {
 
 /// Keeps whose look the app shows, and this computer's own look when one is given (else the one kept stays).
 pub fn keep_look(path: &Path, scope: &str, device: Option<&Value>) {
-    let mut kept = read(path);
-    if !kept.is_object() {
-        kept = json!({});
-    }
-    kept["scope"] = json!(scope);
-    if let Some(look) = device {
-        kept["device"] = look.clone();
-    }
-    write(path, &kept);
+    change_looks(path, |kept| {
+        kept["scope"] = json!(scope);
+        if let Some(look) = device {
+            kept["device"] = look.clone();
+        }
+    });
 }
+
+/// The look the app showed last: a start draws its first frame with it, before the server has said anything. A file from
+/// before it was kept has this computer's own, while that is the one shown.
+pub fn shown_look(path: &Path) -> Option<Value> {
+    let shown = read(path).get_mut("shown").map(Value::take).filter(Value::is_object);
+    shown.or_else(|| device_look(path).filter(|_| look_scope(path) == "device"))
+}
+
+/// Keeps the look shown now, whosever it is.
+pub fn keep_shown_look(path: &Path, look: &Value) {
+    change_looks(path, |kept| kept["shown"] = look.clone());
+}
+
+fn change_looks(path: &Path, change: impl FnOnce(&mut Value)) {
+    let _one = LOOKS.lock().unwrap();
+    let before = read(path);
+    let mut kept = if before.is_object() { before.clone() } else { json!({}) };
+    change(&mut kept);
+    if kept != before {
+        write(path, &kept);
+    }
+}
+
 /// Tours completed on this computer (`tours.json`).
 pub const TOURS: &str = "tours.json";
 
@@ -748,6 +770,31 @@ mod tests {
         keep_look(&path, "global", None);
         assert_eq!(look_scope(&path), "global");
         assert_eq!(device_look(&path), Some(own));
+        settle();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_look_shown_last_is_kept_whosever_it_is() {
+        let dir = std::env::temp_dir().join(format!("omp-kept-shown-look-{}", std::process::id()));
+        let path = dir.join(LOOK);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(shown_look(&path), None);
+        let (own, all) = (json!({ "style": "paper" }), json!({ "style": "roomy", "themeMode": "light" }));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, "[]").unwrap();
+        assert_eq!(shown_look(&path), None);
+        // As the versions before wrote it: this computer's own look, and every device's shown later.
+        std::fs::write(&path, json!({ "scope": "device", "device": own }).to_string()).unwrap();
+        assert_eq!(shown_look(&path), Some(own.clone()));
+        std::fs::write(&path, json!({ "scope": "global", "device": own }).to_string()).unwrap();
+        assert_eq!(shown_look(&path), None);
+        keep_shown_look(&path, &all);
+        assert_eq!(shown_look(&path), Some(all.clone()));
+        assert_eq!((look_scope(&path), device_look(&path)), ("global", Some(own.clone())));
+        // Whose look it is changes, and what was shown stays until the other one shows.
+        keep_look(&path, "device", None);
+        assert_eq!(shown_look(&path), Some(all));
         settle();
         std::fs::remove_dir_all(&dir).unwrap();
     }

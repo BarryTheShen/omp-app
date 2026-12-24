@@ -1,13 +1,15 @@
 pragma Singleton
 import QtQuick
 import app.omp.desktop
+import "look.mjs" as Look
 
 // The theme the app draws with, by the web app's own token names (`styles/themes.css`, through `ThemeData.qml`, which
 // `tools/themes.ts` writes): the same colours as the web app for each of its themes. `themeId` is the look every device
-// shares (AppLookStore); Tern Dark until it is read.
+// shares (AppLookStore); until it is read, the one this computer showed last, from the first frame on (as the web's).
 QtObject {
     id: root
-    property string themeId: "tern-dark"
+    readonly property var keptLook: Look.readLook(Pace.keptLook())
+    property string themeId: Look.themeOf(keptLook, Qt.styleHints.colorScheme === Qt.ColorScheme.Light, ThemeData.themes)
     /** A theme the pointer is on in Settings' gallery: the app shows in it until the pointer leaves ("point at one to
      *  see the app in it"). */
     property string previewId: ""
@@ -61,20 +63,26 @@ QtObject {
     // the look every device shares; Tern, the app's own, until it is read. Each holds the web style's text size and
     // radii (chip, control, card, panel), the transcript's width, the agent's prose, and the shapes of your turn, the
     // tool cards and the message box. Tern's are this app's own sizes, so Tern draws as before.
-    property string styleId: "tern"
+    readonly property string keptStyle: Look.styleOf(keptLook, styles)
+    property string styleId: keptStyle
     /** The style wanted. It comes in steps, a frame between them, each of which lays the window's texts out about once: at
      *  once, they held it for 0.3 to 0.7 s. Meanwhile (`restyles`) what is not in sight lets go of what it has made. */
-    property string styleWanted: "tern"
+    property string styleWanted: keptStyle
+    /** A look was shown before, or read: what comes from now on is a change. The very first comes at once. */
+    property bool lookShown: Object.keys(keptLook).length > 0
     readonly property bool restyles: styleWanted !== styleId
     readonly property list<string> steps: ["sansOf", "monoOf", "sizesOf", "remOf", "proseOf", "leadingOf", "columnOf", "styleId"]
-    property string sansOf: "tern"
-    property string monoOf: "tern"
-    property string sizesOf: "tern"
-    property string remOf: "tern"
-    property string proseOf: "tern"
-    property string leadingOf: "tern"
-    property string columnOf: "tern"
-    onStyleWantedChanged: step.restart()
+    property string sansOf: keptStyle
+    property string monoOf: keptStyle
+    property string sizesOf: keptStyle
+    property string remOf: keptStyle
+    property string proseOf: keptStyle
+    property string leadingOf: keptStyle
+    property string columnOf: keptStyle
+    onStyleWantedChanged: {
+        if (lookShown) return step.restart()
+        for (const name of steps) root[name] = styleWanted
+    }
     readonly property Timer step: Timer {
         interval: 16
         onTriggered: {
@@ -118,10 +126,10 @@ QtObject {
         property int next: 0
         interval: 100
         repeat: true
-        running: next < 3 * root.cuts.length
+        readonly property var files: ["geist", "geist-mono", "inter", "source-serif-4", "jetbrains-mono"]
+        running: next < files.length * root.cuts.length
         onTriggered: {
-            const file = ["inter", "source-serif-4", "jetbrains-mono"][Math.floor(next / root.cuts.length)]
-            Pace.addFace(file + "-" + root.cuts[next % root.cuts.length])
+            Pace.addFace(files[Math.floor(next / root.cuts.length)] + "-" + root.cuts[next % root.cuts.length])
             next += 1
         }
     }

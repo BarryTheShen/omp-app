@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
 import { until } from "./server";
@@ -135,4 +135,74 @@ check(
     app.key("Escape");
     await app.gone(SHEET);
   },
+);
+
+check(
+  "a start shows the look shown last from its first frame, with no server to ask, and one chosen elsewhere meanwhile once it answers",
+  async ({ app, server }) => {
+    const OFF: Which = { name: /Connection: (?:Reconnecting|Disconnected)/ };
+    const file = join(server.root, "data/app-look.json");
+    /** The words over the chats of the last window: their colour is the theme's, their size the style's. */
+    const words = (items: readonly Item[]): string => {
+      const lists = items.filter((item) => item.id === "chat-list");
+      const from = items.indexOf(lists.at(-1) as Item);
+      const found = items
+        .slice(from)
+        .find((item) => item.kind === "Label" && item.text === "Chats");
+      return found === undefined ? "none" : `${found.color} ${found.px} px`;
+    };
+    const now = async (): Promise<string> => words(await app.see());
+    await app.settle();
+    app.key("ctrl+comma");
+    await app.press(await inIt(app, { says: "Tern", at: 0 }));
+    await Bun.sleep(1_000);
+    const tern = await now();
+    await app.press(await inIt(app, { says: "Roomy", at: 0 }));
+    app.key("Escape");
+    await app.gone(SHEET);
+    await app.press({ name: /^Light/, at: -1 });
+    await until(
+      "the server has it",
+      () => /roomy/.test(readFileSync(file, "utf8")) && /"light"/.test(readFileSync(file, "utf8")),
+    );
+    await Bun.sleep(1_000);
+    const roomy = await now();
+    const [ternColour, ternSize] = tern.split(" ");
+    expect(roomy).not.toContain(ternColour as string);
+    expect(roomy).not.toContain(` ${ternSize} px`);
+
+    await app.quit();
+    await server.halt();
+    await app.start({ settled: false, first: true });
+    expect(words(app.first)).toBe(roomy);
+    await app.one(OFF, 20_000);
+    expect(await now()).toBe(roomy);
+
+    // Another window, still with no server.
+    app.key("ctrl+shift+n");
+    const seen = new Set<string>();
+    const second = async (): Promise<boolean> => {
+      const items = await app.see();
+      if (items.filter((item) => item.id === "chat-list").length < 2) return false;
+      seen.add(words(items));
+      return true;
+    };
+    await until("the second window", second);
+    for (let look = 0; look < 20; look += 1) await second();
+    expect([...seen]).toEqual([roomy]);
+
+    // Another device chose meanwhile.
+    writeFileSync(
+      file,
+      `${JSON.stringify({ version: 1, look: { style: "tern", themeMode: "dark" } })}\n`,
+    );
+    await server.run();
+    await until("the look of every device", async () => (await now()) === tern, 40_000);
+    await app.quit();
+    await server.halt();
+    await app.start({ settled: false, first: true });
+    expect(words(app.first)).toBe(tern);
+    await server.run();
+  },
+  120_000,
 );

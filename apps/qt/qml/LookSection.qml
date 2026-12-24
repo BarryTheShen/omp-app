@@ -128,7 +128,7 @@ ColumnLayout {
                 id: styleCard
                 required property var modelData
                 readonly property bool chosen: modelData.id === lookSection.styleId
-                readonly property string sansFace: modelData.id === "tern" ? "Geist" : modelData.id === "roomy" ? Theme.systemSans : Theme.face("inter", Theme.interFace)
+                readonly property string sansFace: modelData.id === "tern" ? Theme.face("geist", "Geist") : modelData.id === "roomy" ? Theme.systemSans : Theme.face("inter", Theme.interFace)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
