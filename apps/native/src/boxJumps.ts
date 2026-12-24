@@ -61,10 +61,10 @@ export interface BoxJumps {
   readonly tag: (what: string) => void;
 }
 
-/** `under`: the room taken under the box now (`useKeyboardRoom`), and `extra`, the chat box's ⚡ panel, with it. */
+/** `under`: the room taken under the box now (`useKeyboardRoom`), and `extra`, the panel in the keyboard's place, with it. */
 export function useBoxJumps(
   client: AppClient | null,
-  box: "chat" | "workbench" | "thread",
+  box: "chat" | "workbench" | "thread" | "agent",
   under: SharedValue<number>,
   extra?: SharedValue<number>,
 ): BoxJumps {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type FrameMove, STILL, UNSEEN, watchBox, watchMove } from "../src/slides";
+import { type FrameMove, panelRoom, STILL, UNSEEN, watchBox, watchMove } from "../src/slides";
 
 const still: FrameMove = { dx: 0, dy: 0, dw: 0, dh: 0 };
 const REST = Array.from({ length: 20 }, () => still);
@@ -94,5 +94,24 @@ describe("a message box that jumps", () => {
   test("gliding a little each frame is none", () => {
     const glide = Array.from({ length: 30 }, (_, at): [number, number] => [800 - at * 4, HOME]);
     expect(boxJumps([...glide, ...glide.slice(-1), ...glide.slice(-1)])).toEqual([]);
+  });
+});
+
+describe("a panel in the keyboard's place", () => {
+  /** The room under a box (`useKeyboardRoom`), in a view that ends `below` above the window's bottom edge. */
+  const under = (keyboard: number, below: number): number =>
+    Math.max(keyboard - below, 0) + Math.max(HOME - below - keyboard, 0);
+
+  test("the box stays where it is as the keyboard goes for a panel and comes back, over a tab bar too", () => {
+    for (const below of [0, HOME, 84])
+      for (const now of RISING)
+        expect(under(now, below) + panelRoom({ full: 328, now }, HOME, below, 1)).toBe(328 - below);
+  });
+
+  test("with no keyboard it opens from nothing, and a keyboard all the way up leaves it no room", () => {
+    for (const below of [0, 84]) {
+      expect(panelRoom({ full: 328, now: 0 }, HOME, below, 0)).toBe(0);
+      expect(panelRoom({ full: 328, now: 328 }, HOME, below, 1)).toBe(0);
+    }
   });
 });
