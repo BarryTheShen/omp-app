@@ -1580,11 +1580,12 @@ realTest.describe("new UI on a phone", () => {
       await expect
         .poll(
           async () => {
-            // Scrolled as a person does: a view that follows the reply takes a script's scroll back.
-            const top = (await copy.boundingBox())?.y ?? 0;
+            // Scrolled as a person does (a view that follows the reply takes a script's scroll back), up to the block's
+            // start: over the block itself the button stays under the chat's header.
+            const top = (await copy.boundingBox())?.y ?? Number.POSITIVE_INFINITY;
             if (top < 150 || top > 600) {
               await page.mouse.move(195, 400);
-              await page.mouse.wheel(0, Math.max(-600, Math.min(600, top - 350)));
+              await page.mouse.wheel(0, top < 150 ? -1_500 : Math.min(600, top - 350));
               return null;
             }
             return copy.evaluate((button) => {
