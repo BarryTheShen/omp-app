@@ -5198,6 +5198,40 @@ fn on_its_way(
     }
 }
 
+const KEYRING_WAITS: &str = "The key to your server is in this computer's keyring, which has not answered yet. If it asks for a \
+                             password, enter it there.";
+
+/// What the keyring answered last (the paired server), told to all who wait for it.
+static KEYRING_ANSWER: LazyLock<tokio::sync::watch::Sender<Result<Option<SavedServer>, String>>> =
+    LazyLock::new(|| tokio::sync::watch::Sender::new(Ok(None)));
+
+/// The paired server, from the keyring. A locked one asks for its password, and one whose question was lost never answers:
+/// `waiting` is told after 3 s, and from then on `reconnect_now` asks again. The first answer is for every window.
+async fn saved_server(shared: &Shared, waiting: impl Fn()) -> Result<Option<SavedServer>, String> {
+    let ask = || {
+        tokio::spawn(async {
+            let answer = match tokio::task::spawn_blocking(keystore::load).await {
+                Ok(answer) => answer.map_err(|error| error.to_string()),
+                Err(_) => Ok(None),
+            };
+            KEYRING_ANSWER.send_replace(answer);
+        });
+    };
+    let mut answer = KEYRING_ANSWER.subscribe();
+    ask();
+    if tokio::time::timeout(Duration::from_secs(3), answer.changed()).await.is_err() {
+        waiting();
+        loop {
+            tokio::select! {
+                _ = answer.changed() => break,
+                () = shared.reconnect_now.notified() => ask(),
+            }
+        }
+    }
+    let answer = answer.borrow().clone();
+    answer
+}
+
 impl qobject::Session {
     /// A new generation: older work stops at its next step.
     fn take_over(self: Pin<&mut Self>) -> (Qt, Arc<AtomicU64>, u64) {
@@ -5302,10 +5336,11 @@ impl qobject::Session {
             let here = tokio::task::spawn_blocking(|| local::running().is_some() || local::installed_command().is_some());
             let available = here.await.unwrap_or(false);
             apply(&qt, &generation, mine, vec![Change::LocalAvailable(available)]);
-            match tokio::task::spawn_blocking(keystore::load).await {
-                Ok(Ok(Some(mut saved))) => {
+            let waiting = || apply(&qt, &generation, mine, vec![Change::Problem(KEYRING_WAITS.into())]);
+            match saved_server(&shared, waiting).await {
+                Ok(Some(mut saved)) => {
                     // What it showed last is there at once, also while its server is looked for below.
-                    apply(&qt, &generation, mine, vec![Change::Server(saved.origin.clone())]);
+                    apply(&qt, &generation, mine, vec![Change::Problem(String::new()), Change::Server(saved.origin.clone())]);
                     // This computer's server may listen on another port since: its record says where; one that
                     // does not run is started.
                     if local::is_local_origin(&saved.origin) {
@@ -5319,14 +5354,8 @@ impl qobject::Session {
                     start_kept_relay(saved.origin.clone(), relay_qt.clone());
                     stay_connected(qt, shared, chats, generation, mine, saved).await;
                 }
-                Ok(Ok(None)) => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
-                Ok(Err(error)) => apply(
-                    &qt,
-                    &generation,
-                    mine,
-                    vec![Change::State("unpaired"), Change::Problem(error.to_string())],
-                ),
-                Err(_) => apply(&qt, &generation, mine, vec![Change::State("unpaired")]),
+                Ok(None) => apply(&qt, &generation, mine, vec![Change::State("unpaired"), Change::Problem(String::new())]),
+                Err(error) => apply(&qt, &generation, mine, vec![Change::State("unpaired"), Change::Problem(error)]),
             }
         });
     }
@@ -5342,8 +5371,8 @@ impl qobject::Session {
         SESSIONS.lock().unwrap().push((self.qt_thread(), Arc::downgrade(&shared)));
         let (qt, generation, mine) = self.take_over();
         runtime().spawn(async move {
-            match tokio::task::spawn_blocking(keystore::load).await {
-                Ok(Ok(Some(mut saved))) => {
+            match saved_server(&shared, || ()).await {
+                Ok(Some(mut saved)) => {
                     if local::is_local_origin(&saved.origin) {
                         if let Ok(Ok(server)) = tokio::task::spawn_blocking(this_computers_server).await {
                             saved.origin = server.origin;

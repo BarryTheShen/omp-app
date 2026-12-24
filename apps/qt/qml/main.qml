@@ -1108,9 +1108,17 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: session.problem !== ""
                     text: session.problem
-                    color: Theme.bad
+                    color: session.state === "starting" ? Theme.t2 : Theme.bad
                     font.pixelSize: Theme.body
                     wrapMode: Text.WordWrap
+                }
+                AppButton {
+                    Layout.alignment: Qt.AlignRight
+                    visible: session.state === "starting" && session.problem !== ""
+                    size: "sm"
+                    variant: "outline"
+                    text: "Ask it again"
+                    onClicked: session.reconnectNow()
                 }
                 Button {
                     id: pairButton
