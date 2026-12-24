@@ -2718,10 +2718,70 @@ impl GivenBack {
     }
 }
 
+/// Whether `other` is this server too: this computer's own has another address each time it starts.
+fn same_server(server: &str) -> impl Fn(&str) -> bool + '_ {
+    move |other| other == server || (local::is_local_origin(other) && local::is_local_origin(server))
+}
+
+/// What a Stop took out of omp's queue: answers the person's own messages, for their box. The notices among them wait for
+/// the chat's next reply (`send_notices`).
+fn after_stop(shared: &Shared, thread_id: &str, messages: Vec<Value>) -> Vec<Value> {
+    let is_notice = |message: &Value| message["text"].as_str().is_some_and(|text| omp_core::notices::split_app_notice(text).is_some());
+    let (notices, own): (Vec<Value>, Vec<Value>) = messages.into_iter().partition(is_notice);
+    let server = shared.server.lock().unwrap().clone();
+    for notice in &notices {
+        UNSENT.wait_for_reply(Unsent {
+            send_id: follow::new_send_id(),
+            server: server.clone(),
+            chat: thread_id.to_owned(),
+            starts: false,
+            folder: String::new(),
+            text: notice["text"].as_str().unwrap_or_default().to_owned(),
+            images: notice["images"].as_array().cloned().unwrap_or_default(),
+            at: now().max(0) as u64,
+            after: omp_core::sending::copy_after(None, false, now()),
+        });
+    }
+    if !notices.is_empty() {
+        keep_unsent();
+    }
+    own
+}
+
+/// A reply of the chat began, whoever asked for it: the notices that waited for one go into it.
+fn send_notices(qt: &Qt, shared: &Arc<Shared>, thread_id: &str, file: Option<&str>) {
+    let server = shared.server.lock().unwrap().clone();
+    let notices = UNSENT.take_waiting(same_server(&server), thread_id);
+    if notices.is_empty() {
+        return;
+    }
+    let show = |qt: &Qt| {
+        let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.show_queue());
+    };
+    show(qt);
+    for notice in notices {
+        let (qt, shared, file) = (qt.clone(), Arc::clone(shared), file.map(str::to_owned));
+        let (server, thread_id) = (server.clone(), thread_id.to_owned());
+        in_order(&server.clone(), &thread_id.clone(), async move {
+            let Unsent { send_id, text, images, .. } = &notice;
+            // No `Sending` of the person's stands for it.
+            let id = shared.next_sending.fetch_add(1, Ordering::SeqCst) + 1;
+            let sent =
+                send_once(&shared, &server, &thread_id, file.as_deref(), id, send_id, text, images, follow::Delivery::Steer).await;
+            UNSENT.done(send_id);
+            if sent.is_err() {
+                // It waits for the reply after this one.
+                UNSENT.wait_for_reply(notice);
+                show(&qt);
+            }
+            keep_unsent();
+        });
+    }
+}
+
 /// What waits for the box of a chat (empty: a new one's) that shows now, as `restored` gives it.
 fn back_for_box(server: &str, thread_id: &str) -> Option<String> {
-    let same = |other: &str| other == server || (local::is_local_origin(other) && local::is_local_origin(server));
-    let back = UNSENT.back_for(same, Some(thread_id).filter(|id| !id.is_empty()));
+    let back = UNSENT.back_for(same_server(server), Some(thread_id).filter(|id| !id.is_empty()));
     if back.is_empty() {
         return None;
     }
@@ -2787,10 +2847,9 @@ async fn take_back(qt: &Qt, shared: &Arc<Shared>, thread_id: &str, message: &str
 /// go again. Until this window's link ends.
 async fn send_left(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
     let server = shared.server.lock().unwrap().clone();
-    let same = |other: &str| other == server || (local::is_local_origin(other) && local::is_local_origin(&server));
     while generation.load(Ordering::SeqCst) == mine && connection.ended().is_none() {
         let told = UNSENT.left();
-        for messages in UNSENT.take_left(same) {
+        for messages in UNSENT.take_left(same_server(&server)) {
             let into = messages[0].chat.clone();
             in_order(&server, &into, send_apart(qt.clone(), Arc::clone(&shared), server.clone(), Arc::clone(&connection), messages));
         }
@@ -4977,6 +5036,9 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             take_off(&qt, &shared, id, why);
                         }
                     }
+                    if event.payload["event"]["type"] == "agent_start" {
+                        send_notices(&qt, &shared, &thread_id, file.as_deref());
+                    }
                     asks.apply(&event.payload, true);
                     details_dirty |= details.apply(&event.payload);
                     btw_dirty |= btw.apply(&event.payload);
@@ -6157,7 +6219,8 @@ impl qobject::Session {
         let shown = {
             let rust = self.rust();
             let sending = rust.shared.sending.lock().unwrap();
-            omp_core::queued::rows(&rust.omp_queue, sending.iter().filter(|sending| sending.thread_id == chat))
+            let notices = UNSENT.waiting_in(same_server(&rust.shared.server.lock().unwrap()), &chat);
+            omp_core::queued::rows(&rust.omp_queue, &notices, sending.iter().filter(|sending| sending.thread_id == chat))
         };
         self.set_queue(QString::from(shown.as_str()));
     }
@@ -6259,8 +6322,13 @@ impl qobject::Session {
                 Err(_) => Err("the app's server did not answer".to_owned()),
             };
             match stopped {
-                Ok(messages) if !messages.is_empty() => GivenBack::of(&shared, id, messages).to_box(&qt),
-                Ok(_) => {}
+                Ok(messages) => {
+                    let own = after_stop(&shared, id, messages);
+                    let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.show_queue());
+                    if !own.is_empty() {
+                        GivenBack::of(&shared, id, own).to_box(&qt);
+                    }
+                }
                 Err(error) => {
                     over();
                     return say_in_chat(&qt, &shared, &chats, id, format!("Could not stop: {error}"));
