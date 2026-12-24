@@ -1,7 +1,7 @@
 /**
  * The quick panel, in the keyboard's place (the omp app's phone ⚡, as Termius's side panel): this phone's prompts, sent
- * with one tap or put in the box with a touch and hold to be changed first, and the messages sent before in this chat,
- * put in the box with a tap. It fills the room the message box gives it (as tall as the keyboard it stands in for).
+ * with one tap or put in the box with a touch and hold to be changed first, and the messages sent before in this chat (or
+ * thread), put in the box with a tap. It fills the room the message box gives it (as tall as the keyboard it stands in for).
  */
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -10,14 +10,14 @@ import { colors } from "./theme";
 
 export function QuickPanel({
   history,
-  disabled,
+  nothing,
   onSend,
   onPut,
 }: {
-  /** What was sent in this chat, oldest first. */
-  history: readonly string[];
-  /** The chat is not ready for a prompt yet. */
-  disabled: boolean;
+  /** What was sent here, oldest first; null in a box that keeps no such list: the prompts alone. */
+  history: readonly string[] | null;
+  /** What an empty list of them says. */
+  nothing: string;
   /** Sends the text at once (a steer while omp works). */
   onSend: (text: string) => void;
   /** Puts the text in the box, with the keyboard up. */
@@ -27,27 +27,29 @@ export function QuickPanel({
   const prompts = useQuickPrompts();
   return (
     <View style={styles.panel} accessibilityLabel="Quick prompts">
-      <View style={styles.tabs} accessibilityRole="tablist">
-        {(["prompts", "sent"] as const).map((name) => (
-          <Pressable
-            key={name}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === name }}
-            onPress={() => setTab(name)}
-            style={[styles.tab, tab === name && styles.tabOn]}
-          >
-            <Text style={[styles.tabText, tab === name && styles.tabTextOn]}>
-              {name === "prompts" ? "Prompts" : "Sent"}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      {history === null ? null : (
+        <View style={styles.tabs} accessibilityRole="tablist">
+          {(["prompts", "sent"] as const).map((name) => (
+            <Pressable
+              key={name}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === name }}
+              onPress={() => setTab(name)}
+              style={[styles.tab, tab === name && styles.tabOn]}
+            >
+              <Text style={[styles.tabText, tab === name && styles.tabTextOn]}>
+                {name === "prompts" ? "Prompts" : "Sent"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       <ScrollView
         automaticallyAdjustsScrollIndicatorInsets={false}
         contentContainerStyle={styles.body}
         keyboardShouldPersistTaps="always"
       >
-        {tab === "prompts" ? (
+        {tab === "prompts" || history === null ? (
           <View style={styles.grid}>
             {prompts.map((prompt) => (
               <Pressable
@@ -55,14 +57,9 @@ export function QuickPanel({
                 accessibilityRole="button"
                 accessibilityLabel={prompt}
                 accessibilityHint="Sends it. Touch and hold to change it first."
-                disabled={disabled}
                 onPress={() => onSend(prompt)}
                 onLongPress={() => onPut(prompt)}
-                style={({ pressed }) => [
-                  styles.prompt,
-                  pressed && styles.pressed,
-                  disabled && styles.off,
-                ]}
+                style={({ pressed }) => [styles.prompt, pressed && styles.pressed]}
               >
                 <Text style={styles.promptText} numberOfLines={2}>
                   {prompt}
@@ -71,7 +68,7 @@ export function QuickPanel({
             ))}
           </View>
         ) : history.length === 0 ? (
-          <Text style={styles.empty}>Nothing sent in this chat yet.</Text>
+          <Text style={styles.empty}>{nothing}</Text>
         ) : (
           [...history]
             .map((text, index) => ({ text, index }))
@@ -128,7 +125,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   pressed: { opacity: 0.7 },
-  off: { opacity: 0.4 },
   promptText: { color: colors.text, fontSize: 15 },
   empty: { color: colors.muted, fontSize: 14, padding: 8 },
   sent: { minHeight: 44, justifyContent: "center", paddingHorizontal: 10, borderRadius: 10 },

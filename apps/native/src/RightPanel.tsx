@@ -17,7 +17,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useLatest } from "./latest";
 import { RIGHT_EDGE, SCROLL_FIRST, SIDE_START } from "./sideSwipe";
-import { sideRule, useSideSwipeScroll, useSwipeTrack } from "./sideSwipeScroll";
+import { ShutSwipeContext, sideRule, useSideSwipeScroll, useSwipeTrack } from "./sideSwipeScroll";
 import { colors } from "./theme";
 
 /** How far (points) or how fast (points a second) a swipe goes before it opens or shuts the panel. */
@@ -161,7 +161,9 @@ export function RightPanel({
           pointerEvents={open ? "auto" : "none"}
           accessibilityViewIsModal={open}
         >
-          {open ? children : null}
+          {open ? (
+            <ShutSwipeContext.Provider value={shutSwipe}>{children}</ShutSwipeContext.Provider>
+          ) : null}
         </Animated.View>
       </GestureDetector>
     </>

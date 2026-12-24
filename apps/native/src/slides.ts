@@ -1,3 +1,21 @@
+/**
+ * How tall a panel in the keyboard's place under a message box is, `open` (0 to 1) of the way: the room the keyboard
+ * leaves of its full height, less the home indicator's, which the box keeps below itself, so the box stays where it is as
+ * one gives way to the other. In a view that ends above the window's bottom edge, by `below`, only what is over the
+ * view counts.
+ */
+export function panelRoom(
+  keyboard: { readonly full: number; readonly now: number },
+  home: number,
+  below: number,
+  open: number,
+): number {
+  "worklet";
+  const full = Math.max(keyboard.full - below, 0);
+  const under = Math.max(keyboard.now - below, 0) + Math.max(home - below - keyboard.now, 0);
+  return Math.min(Math.max(full - under, 0), Math.max(full - Math.max(home - below, 0), 0) * open);
+}
+
 /** A box this far from its place for a frame is seen there, also when it comes back at once. */
 const FLASH_PT = 60;
 /** A box's layout comes this many frames after the keyboard's, at most. */
