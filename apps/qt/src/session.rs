@@ -1242,10 +1242,11 @@ pub mod qobject {
         #[cxx_name = "cycleThinking"]
         fn cycle_thinking(self: Pin<&mut Session>);
 
-        /// Reads omp's `/` commands for the open chat into `commands` (the message box's `/` menu).
+        /// Reads omp's `/` commands for the open chat into `commands` (the message box's `/` menu); `ahead`: only where
+        /// they were never listed in its folder.
         #[qinvokable]
         #[cxx_name = "readCommands"]
-        fn read_commands(self: Pin<&mut Session>);
+        fn read_commands(self: Pin<&mut Session>, ahead: bool);
 
         /// Searches the chat's folder for an `@` mention's files and folders into `foundFiles`.
         #[qinvokable]
@@ -8370,23 +8371,27 @@ impl qobject::Session {
         });
     }
 
-    pub fn read_commands(mut self: Pin<&mut Self>) {
+    pub fn read_commands(mut self: Pin<&mut Self>, ahead: bool) {
         let Some(thread_id) = self.rust().shared.chat_id() else { return };
         let (qt, shared, last) = (self.qt_thread(), Arc::clone(&self.rust().shared), self.last_shown());
         // omp's own and the folder's skills and prompts: those listed there last show at once.
         let name = format!("commands {}", shared.chat_folder());
         if let Some(shown) = last.get(&name) {
+            if ahead {
+                return;
+            }
             self.as_mut().set_commands(shown);
         }
         runtime().spawn(async move {
             let asked = json!({ "threadId": thread_id, "method": "get_available_commands", "params": {} });
-            // A failed read lists none (the menu says so) and is tried again the next time the menu opens: the list stays
-            // unread (""), or as it was last.
-            let Ok(answer) = ask(&shared, "A0.chatSession", "request", asked).await else { return };
-            last.keep(&name, &answer["commands"]);
-            let text = answer["commands"].to_string();
+            // A failed read lists none, or the last ones, and is tried again the next time the menu opens.
+            let answer = ask(&shared, "A0.chatSession", "request", asked).await.ok();
+            if let Some(answer) = &answer {
+                last.keep(&name, &answer["commands"]);
+            }
+            let text = answer.as_ref().map_or_else(|| "[]".to_owned(), |answer| answer["commands"].to_string());
             let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
-                if session.chat_id().to_string() == thread_id {
+                if session.chat_id().to_string() == thread_id && (answer.is_some() || session.commands().to_string().is_empty()) {
                     session.set_commands(QString::from(text.as_str()));
                 }
             });

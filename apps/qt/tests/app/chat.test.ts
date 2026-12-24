@@ -207,6 +207,18 @@ check("a command's output is in the chat, a failed one says so", async ({ app })
   app.picture("run-failing-bash");
 });
 
+check(
+  "a command typed and entered twice at once in a new chat runs, and is not sent as words",
+  async ({ app }) => {
+    await app.newChat();
+    app.type("/pause");
+    app.key("Return", "Return");
+    await until("the empty box", async () => ((await app.box()).text ?? "") === "", 20_000);
+    expect(await app.all({ text: "/pause", in: await app.transcript() })).toEqual([]);
+  },
+  60_000,
+);
+
 check("a slash opens the list of commands, and Escape puts it away", async ({ app }) => {
   await app.newChat();
   app.type("/");

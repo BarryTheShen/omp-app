@@ -686,7 +686,7 @@ ApplicationWindow {
         function onOpened() {
             const chat = root.chatSession
             if (chat.chatId === "") return
-            if (chat.commands === "") chat.readCommands()
+            if (chat.commands === "") chat.readCommands(false)
             chat.openModelMenu()
         }
     }

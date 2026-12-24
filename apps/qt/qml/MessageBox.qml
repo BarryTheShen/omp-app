@@ -196,7 +196,10 @@ ColumnLayout {
         if (menu.open && !(press.ctrl && !press.enter)) {
             if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) return menu.move(event.key === Qt.Key_Down ? 1 : -1)
             if (event.key === Qt.Key_Escape) return menu.dismiss()
-            if (menu.rows.length > 0 && !press.shift && (press.enter || event.key === Qt.Key_Tab)) return menu.take(menu.active)
+            if (!press.shift && (press.enter || event.key === Qt.Key_Tab)) {
+                if (menu.reading) return menu.takeWhenRead(press.enter ? press.ctrl : null)
+                if (menu.rows.length > 0) return menu.take(menu.active)
+            }
         }
         if (ownKey(event, press)) return
         if (event.matches(StandardKey.Paste)) {
@@ -223,6 +226,7 @@ ColumnLayout {
         name: shell.name
         commands: shell.commands
         listening: shell.menuOf !== null && shell.listens
+        onSends: (followUp) => shell.send(followUp)
     }
 
     Label {
