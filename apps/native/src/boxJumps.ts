@@ -64,7 +64,7 @@ export interface BoxJumps {
 /** `under`: the room taken under the box now (`useKeyboardRoom`), and `extra`, the panel in the keyboard's place, with it. */
 export function useBoxJumps(
   client: AppClient | null,
-  box: "chat" | "workbench" | "thread" | "agent",
+  box: "chat" | "workbench" | "thread" | "agent" | "question",
   under: SharedValue<number>,
   extra?: SharedValue<number>,
 ): BoxJumps {

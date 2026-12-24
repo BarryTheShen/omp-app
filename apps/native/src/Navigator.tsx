@@ -108,6 +108,7 @@ import { PairPrompt } from "./PairPrompt";
 import { paced } from "./paced";
 import type { DetailsTab } from "./panelTabs";
 import { type PanePlace, PanePlaceContext } from "./panePlace";
+import { QuestionRound } from "./QuestionRound";
 import { SettingsScreen } from "./SettingsScreen";
 import { SidePanel } from "./SidePanel";
 import { AppScreen } from "./settings/AppScreen";
@@ -154,6 +155,8 @@ type Screens = {
   File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
   Files: { readonly folder: FolderPath; readonly dir: string };
   Dashboard: DrawerOpened;
+  /** Every question that waits, one at a time, over everything. */
+  Questions: undefined;
   Settings: DrawerOpened;
   SettingsTab: { readonly tabId: string; readonly title: string };
   /** Opened at one of its sections when a search found it; `back`: what it was opened over, when not the settings. */
@@ -1070,9 +1073,27 @@ export function Navigator({
                                     folder,
                                   })
                                 }
+                                onAnswer={() => navigation.navigate("Questions")}
                               />,
                             )
                           }
+                        </Stack.Screen>
+                        <Stack.Screen
+                          name="Questions"
+                          options={{ headerShown: false, presentation: "fullScreenModal" }}
+                        >
+                          {({ navigation }) => (
+                            <PanePlaceContext.Provider value={null}>
+                              <QuestionRound
+                                client={client}
+                                onClose={() => navigation.goBack()}
+                                onOpenChat={(threadId) => {
+                                  openChat(threadId);
+                                  navigation.popToTop();
+                                }}
+                              />
+                            </PanePlaceContext.Provider>
+                          )}
                         </Stack.Screen>
                         <Stack.Screen
                           name="Settings"

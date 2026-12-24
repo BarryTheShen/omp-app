@@ -65,6 +65,7 @@ export class RoundRun {
   readonly #read = new Map<string, Promise<void>>();
   readonly #kept = new Set<string>();
   #closed = false;
+  #lookedAway = false;
   /** The questions that wait, as heard last. */
   #items: readonly RoundItem[] = [];
 
@@ -157,13 +158,15 @@ export class RoundRun {
 
   /** The person looks away (a thread opened over it, another app): the held answer goes, and what is written is kept. */
   lookAway(): void {
+    this.#lookedAway = true;
     this.#chosen();
     this.#sendHeld();
     this.#keepDrafts();
   }
   /** Back from a thread, where the same question's card may have gone on with what was written. */
   lookBack(): void {
-    if (this.#state.round === null) return;
+    if (!this.#lookedAway) return;
+    this.#lookedAway = false;
     this.#read.clear();
     this.#change((round) => ({ ...round, drafts: {} }));
   }

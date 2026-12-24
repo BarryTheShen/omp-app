@@ -137,6 +137,8 @@ export interface MessageBoxHandle {
   /** What was said, at the caret; with `send` it goes at once. */
   readonly hear: (words: string, send: boolean) => void;
   readonly send: (by: SentBy) => void;
+  /** Brings the keyboard up for it. */
+  readonly focus: () => void;
   /** Says under what is above the box what went wrong; null: nothing did. */
   readonly say: (problem: string | null) => void;
 }
@@ -177,7 +179,7 @@ export function MessageBox({
   readonly ref: Ref<MessageBoxHandle>;
   readonly client: AppClient;
   /** Which box it is, in its jump reports (`boxJumps.ts`) and in its panels' words. */
-  readonly kind: "chat" | "workbench" | "thread" | "agent";
+  readonly kind: "chat" | "workbench" | "thread" | "agent" | "question";
   /** The recordings of this box: the same for every screen of one chat or thread (`VoiceOwner`). */
   readonly voiceKey: () => string;
   /** What it writes to, for the other boxes while this one records. */
@@ -212,8 +214,9 @@ export function MessageBox({
   readonly sendLabel?: string;
   readonly testID?: string;
   /**
-   * A send puts the keyboard, or the panel in its place, away, where a message may open another screen: a box left focused got the keyboard back
-   * when the reader swiped back to it, and the thread they came from jumped up for it mid-swipe.
+   * A send puts the keyboard, or the panel in its place, away, where a message may open another screen: a box left
+   * focused got the keyboard back when the reader swiped back to it, and the thread they came from jumped up for it
+   * mid-swipe.
    */
   readonly downOnSend?: boolean;
   /** The message left the box. One that does not go is put back by the owner, who knows where when the box is gone. */
@@ -609,6 +612,7 @@ export function MessageBox({
       take: (message) => now.current.take(message),
       hear: (words, andSend) => now.current.hear(words, andSend),
       send: (by) => now.current.send(by),
+      focus: () => field.current?.focus(),
       say: setProblem,
     }),
     [],
