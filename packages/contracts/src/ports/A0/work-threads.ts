@@ -472,6 +472,35 @@ export const WorkThreadGlance = z.strictObject({
 });
 export type WorkThreadGlance = z.infer<typeof WorkThreadGlance>;
 
+/** How much of a chat's words a waiting question carries. */
+export const WAITING_WORDS_MAX = 2_000;
+
+/**
+ * A question of an open thread that waits on the person, with what it takes to answer it without opening the thread: the
+ * phone shows them one at a time (`waiting`).
+ */
+export const WaitingQuestion = z.strictObject({
+  thread: WorkThreadId,
+  title: Title,
+  /** The chat that asks (the main chat for a thread no chat owns), and its name as the chat list shows it. */
+  chat: ThreadId.nullable(),
+  chatTitle: z.string().max(WORK_THREAD_TITLE_MAX).nullable(),
+  /** The `question` entry it was asked in, and when. */
+  ask: z.string().min(1).max(64),
+  askedAt: z.number(),
+  question: WorkThreadQuestion,
+  /**
+   * The start of what its chat wrote in the thread together with a question that has no `context` of its own; absent:
+   * nothing.
+   */
+  words: z.string().max(WAITING_WORDS_MAX).optional(),
+  /** The person put it away until then (`putAway`): before, it does not count as waiting. */
+  until: z.number().optional(),
+});
+export type WaitingQuestion = z.infer<typeof WaitingQuestion>;
+export const WaitingQuestions = z.strictObject({ questions: z.array(WaitingQuestion) });
+export type WaitingQuestions = z.infer<typeof WaitingQuestions>;
+
 /**
  * When the person will have each open thread's work, by thread id: a section of the status hub's app scope, as a field
  * of its own on a thread would make every app from before refuse it. `was`: the time first promised, once it moved.
@@ -603,6 +632,30 @@ export const WorkThreadsPort = definePort({
         answer: WorkThreadAnswer,
       }),
       result: WorkThreadSummary,
+    },
+    /**
+     * Every question that waits on the person, in every chat's threads, and those they put away: the thread asked in last
+     * first, each thread's own in the order they were asked. The threads' other entries stay on the server.
+     */
+    waiting: {
+      args: z.strictObject({}),
+      result: WaitingQuestions,
+      capability: "host.threads-waiting",
+    },
+    /**
+     * The person puts a question away until a time (null: it waits again now), on every device: until then it does not
+     * count as waiting (`unanswered`), and it can still be answered. Then the person is told that it is back. Its chat
+     * is not told.
+     */
+    putAway: {
+      args: z.strictObject({
+        ...ById,
+        ask: z.string().min(1).max(64),
+        questionId: z.string().min(1).max(64),
+        until: z.number().nullable(),
+      }),
+      result: WorkThreadSummary,
+      capability: "host.threads-waiting",
     },
     /** Sends the ask's answers ready so far, without waiting for the rest. */
     sendAnswers: {

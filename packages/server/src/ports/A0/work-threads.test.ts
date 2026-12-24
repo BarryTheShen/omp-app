@@ -7,10 +7,12 @@ import {
   splitAppNotice,
   type TaskTarget,
   ThreadId,
+  type WaitingQuestions,
   WorkThreadId,
   type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
+import { PutAway } from "../../threads/put-away";
 import { SET_ASIDE_MS } from "../../threads/set-aside";
 import { WorkThreadStore } from "../../threads/store";
 import { createWorkThreadsRuntime, GLANCE_CLIENT, recentOf } from "./work-threads";
@@ -45,6 +47,8 @@ async function setup(
     lastActiveOf?: (threadId: ThreadId) => Promise<number | null>;
     /** The folder of a server before this one. */
     root?: string;
+    /** Questions can be put away. */
+    away?: boolean;
   } = {},
 ) {
   await Bun.write(join(DATA, ".keep"), "");
@@ -63,8 +67,10 @@ async function setup(
     sent.push({ target, source: notice?.source, text: notice?.text ?? text, images });
   };
   const events: unknown[] = [];
+  const away = options.away === true ? await PutAway.open(store, options.now) : undefined;
   const runtime = createWorkThreadsRuntime({
     store,
+    ...(away === undefined ? {} : { away }),
     publish: (_stream, payload) => events.push(payload),
     ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -87,8 +93,8 @@ async function setup(
     Promise.resolve().then(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
-  const { hook, refreshed, setAside } = runtime;
-  return { root, store, sent, events, call, hook, refreshed, setAside };
+  const { hook, refreshed, setAside, cameBack } = runtime;
+  return { root, store, sent, events, call, hook, refreshed, setAside, cameBack };
 }
 
 describe("a page's start list (closed: recent)", () => {
@@ -1029,5 +1035,91 @@ describe("Workbench's port", () => {
     const told = sent.length;
     await call("setKind", { id: thread.id, kind: "feature" });
     expect(sent).toHaveLength(told);
+  });
+
+  test("every question that waits, in every chat's threads, the thread asked in last first, with its chat and the words beside it", async () => {
+    const clock = { now: 1_000_000 };
+    const { call, store } = await setup({
+      now: () => clock.now,
+      titleOf: async (chat) => (chat === CHAT ? "Release" : null),
+    });
+    const by = { kind: "chat", threadId: CHAT, title: "Release" } as const;
+    const ask = async (title: string, asked: readonly object[], owner: ThreadId | null) => {
+      const thread = await store.open({ title, kind: "task", text: "", owner }, by);
+      const posted = await store.post(
+        thread.id,
+        {
+          type: "question",
+          questions: asked.map((question, at) => ({
+            id: `q${at + 1}`,
+            question: `${title} ${at + 1}?`,
+            options: [],
+            multi: false,
+            ...question,
+          })),
+        },
+        by,
+      );
+      return { id: thread.id, ask: posted.entry.id };
+    };
+    const first = await ask("First", [{}, { context: "Because." }], CHAT);
+    await store.post(first.id, { type: "update", text: "What I found so far." }, by);
+    const second = await ask("Second", [{}], null);
+    const closed = await ask("Closed", [{}], CHAT);
+    await store.post(closed.id, { type: "state", state: "closed" }, by);
+    await call("answer", {
+      id: second.id,
+      ask: second.ask,
+      questionId: "q1",
+      answer: { picked: [], typed: "yes", skipped: false },
+    });
+    const third = await ask("Third", [{}], null);
+
+    const { questions } = await call<WaitingQuestions>("waiting", {});
+    expect(
+      questions.map((each) => [each.title, each.question.id, each.chatTitle, each.words]),
+    ).toEqual([
+      ["Third", "q1", null, undefined],
+      ["First", "q1", "Release", "What I found so far."],
+      ["First", "q2", "Release", undefined],
+    ]);
+    expect(questions[0]).toMatchObject({ thread: third.id, ask: third.ask, chat: null });
+  });
+
+  test("a question put away leaves the count on every page until its time, and can be answered meanwhile", async () => {
+    const clock = { now: Date.now() };
+    const { call, store, events, cameBack } = await setup({ now: () => clock.now, away: true });
+    const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+    const { id } = await store.open({ title: "Plan", kind: "task", text: "", owner: CHAT }, by);
+    const questions = ["one", "two"].map((one) => ({
+      id: one,
+      question: `${one}?`,
+      options: [],
+      multi: false,
+    }));
+    const { entry } = await store.post(id, { type: "question", questions }, by);
+    const put = (questionId: string, until: number | null) =>
+      call<WorkThreadSummary>("putAway", { id, ask: entry.id, questionId, until });
+    const counted = async () => (await call<WorkThreadList>("list", {})).threads[0]?.unanswered;
+
+    expect((await put("one", clock.now + 1_000)).unanswered).toBe(1);
+    expect(events.at(-1)).toMatchObject({ id, summary: { unanswered: 1 } });
+    expect(await counted()).toBe(1);
+    const listed = await call<WaitingQuestions>("waiting", {});
+    expect(listed.questions.map((each) => [each.question.id, each.until])).toEqual([
+      ["one", clock.now + 1_000],
+      ["two", undefined],
+    ]);
+    clock.now += 1_000;
+    cameBack([id]);
+    expect(events.at(-1)).toMatchObject({ id, summary: { unanswered: 2 } });
+
+    await put("two", clock.now + 1_000);
+    const answer = { picked: [], typed: "yes", skipped: false };
+    await call("answer", { id, ask: entry.id, questionId: "two", answer });
+    expect(await counted()).toBe(1);
+    // Put away on a page that had not heard of the answer yet: nothing comes back.
+    expect((await put("two", clock.now + 1_000)).unanswered).toBe(1);
+    await expect(put("three", clock.now + 1_000)).rejects.toThrow("has no such question");
   });
 });

@@ -163,6 +163,7 @@ import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
 import { startLateThreads, ThreadEtas } from "../src/threads/etas";
 import { startIdleQuestionCloser } from "../src/threads/idle";
+import { backMessage, PutAway } from "../src/threads/put-away";
 import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall } from "../src/todos/agent";
 import { SiyuanMirror } from "../src/todos/siyuan-mirror";
@@ -550,6 +551,7 @@ export async function createCompositionServer(
   // Workbench's threads (one per piece of work), kept in the app's data folder.
   const workThreadStore = await WorkThreadStore.open(appDataDir);
   const threadEtas = await ThreadEtas.open(workThreadStore);
+  const putAway = await PutAway.open(workThreadStore);
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
     runningChatTitle(threadId, {
@@ -1133,6 +1135,7 @@ export async function createCompositionServer(
   const workThreads = createWorkThreadsRuntime({
     store: workThreadStore,
     etas: threadEtas,
+    away: putAway,
     publish,
     titleOf: chatTitle,
     // Where each chat's threads' file links start: its session's working folder.
@@ -1160,6 +1163,7 @@ export async function createCompositionServer(
     store: workThreadStore,
     titleOf: chatTitle,
     setAside: () => workThreads.setAside(),
+    away: putAway,
     onWritten: () => workThreads.refreshed(),
     onProblem: (problem) => logger.warn("threads.briefing_failed", { problem }),
   });
@@ -1296,6 +1300,13 @@ export async function createCompositionServer(
     push
       .forget(deviceId)
       .catch((error: unknown) => logger.warn("push.forget_failed", { message: String(error) }));
+  });
+  // Pushed too: a question the person put away whose time came. It counts as waiting again on every device.
+  putAway.start((back) => {
+    workThreads.cameBack(back.map((each) => each.thread));
+    push
+      .send({ ...backMessage(workThreadStore, back), path: "/", tag: "questions-back" })
+      .catch((error: unknown) => logger.warn("push.back_failed", { message: String(error) }));
   });
   // Pushed: a chat that starts waiting for you, or a turn that ends, while no page shows that chat.
   watchForPush({
@@ -1461,6 +1472,7 @@ export async function createCompositionServer(
           stopIdleCloser();
           stopLateThreads();
           threadEtas.close();
+          putAway.close();
           workThreads.stop();
           await workThreadStore.settled();
           siyuanCopy.stop();
