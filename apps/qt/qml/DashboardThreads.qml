@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "threads.mjs" as T
 
 // Every chat's Workbench on the dashboard, as the web's (`DashboardWorkbench.tsx`): on the left the threads of every
@@ -96,7 +97,7 @@ Item {
                     PanelButton {
                         required property string modelData
                         text: T.tabName(modelData, every.mine)
-                        choice: true
+                        tab: true
                         pressedLook: every.filter === modelData
                         Accessible.role: Accessible.PageTab
                         onClicked: every.filter = modelData
@@ -113,6 +114,9 @@ Item {
         }
         ThreadSearch {
             Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.bottomMargin: 6
             text: every.searchText
             threads: every.ofChat
             onEdited: (text) => every.searchText = text
@@ -169,6 +173,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.leftMargin: 4
                             Layout.topMargin: line.index === 0 ? 0 : 6
+                            Layout.bottomMargin: 2
                             text: every.nameOf(line.modelData.owner)
                             color: Theme.t2
                             font.pixelSize: Theme.small
@@ -177,6 +182,8 @@ Item {
                         }
                         AppButton {
                             Layout.topMargin: line.index === 0 ? 0 : 6
+                            Layout.rightMargin: 4
+                            Layout.bottomMargin: 2
                             visible: line.modelData.owner !== null
                             size: "xs"
                             variant: "ghost"

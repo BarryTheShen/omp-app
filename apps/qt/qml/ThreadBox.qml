@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "attach.mjs" as Attach
 import "keys.mjs" as KeyTable
 import "threads.mjs" as T

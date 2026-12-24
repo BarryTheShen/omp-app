@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "dashboard.mjs" as D
 import "mdblocks.mjs" as Md
 
@@ -36,6 +37,13 @@ Item {
     /** Where the notice being edited came from; "" for the person's own message. */
     property string taskNotice: ""
     readonly property var doneTasks: tasks === null ? [] : tasks.tasks.filter((task) => task.state !== "waiting")
+    readonly property var waitingTasks: tasks === null ? [] : tasks.tasks.filter((task) => task.state === "waiting")
+    function moveTask(id, before) {
+        calls.call("A0.tasks", "move", { id: id, before: before }, () => dashboard.done(), (words) => dashboard.problem = words)
+    }
+    function removeTask(id) {
+        calls.call("A0.tasks", "remove", { id: id }, () => dashboard.done(), (words) => dashboard.problem = words)
+    }
     property bool doneOpen: false
     property string taskProblem: ""
     property bool taskSaving: false
@@ -518,12 +526,13 @@ Item {
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             anchors.topMargin: 10
-                            spacing: 2
+                            spacing: 4
                             Label { text: "Chats running"; color: Theme.t3; font.pixelSize: Theme.small }
                             Label { text: String(dashboard.running.length); color: Theme.t1; font.pixelSize: Math.round(20 * Theme.rem); font.weight: Font.Medium }
+                            // Its words wrap 2 px apart (`gap-y-0.5`), 12 px beside each other: a Flow has one gap for both.
                             Flow {
                                 Layout.fillWidth: true
-                                spacing: 12
+                                spacing: 2
                                 Repeater {
                                     model: [
                                         { state: "working", label: "working", color: Theme.live },
@@ -535,7 +544,7 @@ Item {
                                         required property var modelData
                                         spacing: 6
                                         Rectangle { Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3; color: modelData.color }
-                                        Label { text: dashboard.running.filter((chat) => chat.state === modelData.state).length + " " + modelData.label; color: Theme.t2; font.pixelSize: Theme.small }
+                                        Label { rightPadding: 10; text: dashboard.running.filter((chat) => chat.state === modelData.state).length + " " + modelData.label; color: Theme.t2; font.pixelSize: Theme.small }
                                     }
                                 }
                             }
@@ -621,6 +630,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
+                            Layout.topMargin: 5
                             Layout.bottomMargin: 16
                             markdown: dashboard.workThreads === null || dashboard.workThreads.briefing === null ? "" : dashboard.workThreads.briefing.text
                             knownIds: everyThread.knownIds
@@ -648,7 +658,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
-                            Layout.bottomMargin: 14
+                            Layout.bottomMargin: 16
                             spacing: 5
                             Label {
                                 // Filled, so it wraps: a layout holds an unfilled item at its unwrapped width, and this
@@ -730,7 +740,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16
-                    Layout.bottomMargin: 14
+                    Layout.bottomMargin: 16
                     spacing: 0
                     Label { visible: !dashboard.runningReady; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: running chats"; screen: "dashboard"; waiting: !dashboard.runningReady } }
                     Label { visible: dashboard.runningReady && dashboard.running.length === 0; text: "No chat is running now."; color: Theme.t3; font.pixelSize: Theme.body }
@@ -820,41 +830,25 @@ Item {
                 SectionTitle { id: tasksSection; title: "Tasks"; hint: "Messages for your chats, sent in this order as each chat is free, after its window resets, or at a time." }
                     Label { visible: dashboard.tasks === null; text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; WaitProbe { name: "dashboard: tasks"; screen: "dashboard"; waiting: dashboard.tasks === null } }
                 ColumnLayout {
-                    Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 14; spacing: 4
+                    Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16; Layout.bottomMargin: 16; spacing: 4
                     Label {
                         Layout.fillWidth: true
-                        visible: dashboard.tasks !== null && dashboard.tasks.tasks.filter((task) => task.state === "waiting").length === 0 && !dashboard.taskForm
+                        visible: dashboard.tasks !== null && dashboard.waitingTasks.length === 0 && !dashboard.taskForm
                         text: "No task waits. A task is a message for a chat, sent as soon as the chat is free, after its window resets, or at a time."
                         color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap
                     }
-                    AppButton {
-                        visible: !dashboard.taskForm
-                        variant: "secondary"
-                        shape: "plus"
-                        text: "New task"
-                        onClicked: {
-                            dashboard.taskProblem = ""
-                            dashboard.taskDraft = ""
-                            dashboard.editingTask = ""
-                            dashboard.taskWhen = "free"
-                            dashboard.taskAt = D.localInput(D.inAnHour(Date.now()))
-                            dashboard.taskTarget = D.taskChoices(dashboard.running)[0]?.value || ""
-                            dashboard.taskForm = true
-                        }
-                    }
+                    NewTask { visible: !dashboard.taskForm && dashboard.waitingTasks.length === 0 }
                     Rectangle {
                         visible: dashboard.taskForm
                         Layout.fillWidth: true
-                        Layout.leftMargin: 16
-                        Layout.rightMargin: 16
                         radius: Theme.radius(8)
-                        color: Theme.page
+                        color: "transparent"
                         border.color: Theme.l2
-                        implicitHeight: taskFormContent.implicitHeight + 24
+                        implicitHeight: taskFormContent.implicitHeight + 26
                         ColumnLayout {
                             id: taskFormContent
                             anchors.fill: parent
-                            anchors.margins: 12
+                            anchors.margins: 13
                             spacing: 12
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -915,7 +909,7 @@ Item {
                                         id: taskFree
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: 44
-                                        leftPadding: 26
+                                        leftPadding: 24
                                         text: "As soon as the chat is free"
                                         font.pixelSize: Theme.body
                                         checked: dashboard.taskWhen === "free" || (dashboard.taskTarget.startsWith("new:") && dashboard.taskWhen === "reset")
@@ -933,7 +927,7 @@ Item {
                                         visible: !dashboard.taskTarget.startsWith("new:")
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: 44
-                                        leftPadding: 26
+                                        leftPadding: 24
                                         text: "After its provider's 5-hour window resets"
                                         font.pixelSize: Theme.body
                                         checked: dashboard.taskWhen === "reset"
@@ -950,7 +944,7 @@ Item {
                                         id: taskAtTime
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: 44
-                                        leftPadding: 26
+                                        leftPadding: 24
                                         text: "At a time"
                                         font.pixelSize: Theme.body
                                         checked: dashboard.taskWhen === "at"
@@ -967,7 +961,7 @@ Item {
                                 WhenPicker {
                                     visible: dashboard.taskWhen === "at"
                                     Layout.fillWidth: true
-                                    Layout.leftMargin: 26
+                                    Layout.leftMargin: 24
                                     value: dashboard.taskAt
                                     onPicked: (value) => dashboard.taskAt = value
                                 }
@@ -988,13 +982,14 @@ Item {
                                 wrapMode: Text.Wrap
                             }
                             RowLayout {
-                                SettingRow.Plain {
-                                    filled: true
+                                spacing: 8
+                                AppButton {
                                     text: dashboard.editingTask === "" ? "Queue it" : "Save task"
                                     enabled: !dashboard.taskSaving
                                     onClicked: dashboard.saveTask()
                                 }
-                                SettingRow.Plain {
+                                AppButton {
+                                    variant: "ghost"
                                     text: "Cancel"
                                     onClicked: {
                                         dashboard.taskDraft = ""
@@ -1007,92 +1002,112 @@ Item {
                         }
                     }
                     KeyedRepeater {
-                        items: dashboard.tasks === null ? [] : dashboard.tasks.tasks.filter((task) => task.state === "waiting")
-                        delegate: ColumnLayout {
+                        items: dashboard.waitingTasks
+                        delegate: Rectangle {
+                            id: taskCard
                             required property string json
                             readonly property var modelData: JSON.parse(json)
                             readonly property var words: D.taskWords(modelData)
+                            readonly property int at: dashboard.waitingTasks.findIndex((task) => task.id === modelData.id)
+                            visible: dashboard.editingTask !== modelData.id
                             Layout.fillWidth: true
-                            Label { visible: words.heading !== null; text: words.heading ?? ""; color: Theme.t2; font.pixelSize: Theme.small; font.weight: Font.Medium }
-                            Label { Layout.fillWidth: true; text: words.text; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap }
-                            Label {
-                                Layout.fillWidth: true
-                                text: D.targetWords(modelData, dashboard.running) + " · " + D.whenWords(modelData)
-                                color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap
-                            }
-                            RowLayout {
-                                SettingRow.Plain {
-                                    text: "Send now"
-                                    enabled: modelData.when.kind !== "free"
-                                    onClicked: dashboard.calls.call("A0.tasks", "sendNow", { id: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
+                            Layout.topMargin: 4
+                            implicitHeight: taskColumn.implicitHeight + 18
+                            radius: Theme.radius(8)
+                            color: "transparent"
+                            border.color: Theme.l2
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: words.text
+                            ColumnLayout {
+                                id: taskColumn
+                                x: 13
+                                y: 9
+                                width: parent.width - 26
+                                spacing: 4
+                                Label { visible: taskCard.words.heading !== null; text: taskCard.words.heading ?? ""; color: Theme.t2; font.pixelSize: Theme.small; font.weight: Font.Medium }
+                                Label { Layout.fillWidth: true; text: taskCard.words.text; textFormat: Text.PlainText; color: Theme.t1; font.pixelSize: Theme.body; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: D.targetWords(taskCard.modelData, dashboard.running) + " · " + D.whenWords(taskCard.modelData)
+                                    color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap
                                 }
-                                SettingRow.Plain {
-                                    text: "Move up"
-                                    enabled: dashboard.tasks.tasks.filter((task) => task.state === "waiting").findIndex((task) => task.id === modelData.id) > 0
-                                    onClicked: {
-                                        const pending = dashboard.tasks.tasks.filter((task) => task.state === "waiting")
-                                        const at = pending.findIndex((task) => task.id === modelData.id)
-                                        if (at > 0) dashboard.calls.call("A0.tasks", "move", { id: modelData.id, before: pending[at - 1].id }, () => dashboard.done(), (words) => dashboard.problem = words)
+                                RowLayout {
+                                    spacing: 4
+                                    TaskButton { shape: "arrow-up"; tip: "Move up"; enabled: taskCard.at > 0; onClicked: dashboard.moveTask(taskCard.modelData.id, dashboard.waitingTasks[taskCard.at - 1].id) }
+                                    TaskButton { shape: "arrow-down"; tip: "Move down"; enabled: taskCard.at < dashboard.waitingTasks.length - 1; onClicked: dashboard.moveTask(taskCard.modelData.id, dashboard.waitingTasks[taskCard.at + 2]?.id ?? null) }
+                                    AppButton {
+                                        size: "sm"
+                                        variant: "ghost"
+                                        shape: "send"
+                                        text: "Send now"
+                                        enabled: taskCard.modelData.when.kind !== "free"
+                                        onClicked: dashboard.calls.call("A0.tasks", "sendNow", { id: taskCard.modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
                                     }
-                                }
-                                SettingRow.Plain {
-                                    text: "Move down"
-                                    enabled: dashboard.tasks.tasks.filter((task) => task.state === "waiting").findIndex((task) => task.id === modelData.id) < dashboard.tasks.tasks.filter((task) => task.state === "waiting").length - 1
-                                    onClicked: {
-                                        const pending = dashboard.tasks.tasks.filter((task) => task.state === "waiting")
-                                        const at = pending.findIndex((task) => task.id === modelData.id)
-                                        if (at >= 0) dashboard.calls.call("A0.tasks", "move", { id: modelData.id, before: pending[at + 2] ? pending[at + 2].id : null }, () => dashboard.done(), (words) => dashboard.problem = words)
+                                    TaskButton {
+                                        shape: "pencil"
+                                        tip: "Edit task"
+                                        onClicked: {
+                                            const task = taskCard.modelData
+                                            dashboard.editingTask = task.id
+                                            // A notice is edited as its words, and is a notice again as it is saved.
+                                            dashboard.taskNotice = taskCard.words.source ?? ""
+                                            dashboard.taskDraft = taskCard.words.text
+                                            dashboard.taskWhen = task.when.kind
+                                            dashboard.taskAt = D.localInput(task.when.kind === "at" ? task.when.at : task.after || D.inAnHour(Date.now()))
+                                            dashboard.taskForm = true
+                                        }
                                     }
-                                }
-                                SettingRow.Plain {
-                                    text: "Edit task"
-                                    onClicked: {
-                                        dashboard.editingTask = modelData.id
-                                        // A notice is edited as its words, and is a notice again as it is saved.
-                                        dashboard.taskNotice = words.source ?? ""
-                                        dashboard.taskDraft = words.text
-                                        dashboard.taskWhen = modelData.when.kind
-                                        dashboard.taskAt = D.localInput(modelData.when.kind === "at" ? modelData.when.at : modelData.after || D.inAnHour(Date.now()))
-                                        dashboard.taskForm = true
-                                    }
-                                }
-                                SettingRow.Plain {
-                                    text: "Remove task"
-                                    onClicked: dashboard.calls.call("A0.tasks", "remove", { id: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
+                                    TaskButton { shape: "trash"; tip: "Remove task"; onClicked: dashboard.removeTask(taskCard.modelData.id) }
                                 }
                             }
                         }
                     }
+                    NewTask { visible: !dashboard.taskForm && dashboard.waitingTasks.length > 0 }
                     // Those that went or could not, folded away as the web's.
-                    SettingRow.Plain {
+                    ToolButton {
+                        id: doneFold
                         readonly property int count: dashboard.doneTasks.length
                         visible: count > 0
-                        text: (dashboard.doneOpen ? "Hide sent and failed (" : "Sent and failed (") + count + ")"
+                        implicitHeight: 44
+                        padding: 0
+                        text: "Sent and failed (" + count + ")"
+                        Accessible.checked: dashboard.doneOpen
                         onClicked: dashboard.doneOpen = !dashboard.doneOpen
+                        contentItem: Row {
+                            spacing: 6
+                            Icon { anchors.verticalCenter: parent.verticalCenter; shape: dashboard.doneOpen ? "chevron-down" : "chevron-right"; size: 12; color: Theme.t3 }
+                            Label { anchors.verticalCenter: parent.verticalCenter; text: doneFold.text; color: Theme.t3; font.pixelSize: Theme.small }
+                        }
+                        background: Item {}
                     }
                     KeyedRepeater {
                         items: dashboard.doneOpen ? dashboard.doneTasks : []
-                        delegate: RowLayout {
+                        delegate: ColumnLayout {
+                            id: doneRow
                             required property string json
                             readonly property var modelData: JSON.parse(json)
                             readonly property var words: D.taskWords(modelData)
                             Layout.fillWidth: true
-                            spacing: 8
-                            ColumnLayout {
+                            spacing: 6
+                            RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 0
-                                Label { Layout.fillWidth: true; text: (words.heading === null ? "" : words.heading + ": ") + words.text.replace(/\s+/g, " "); textFormat: Text.PlainText; color: Theme.t1; font.pixelSize: Theme.body; elide: Text.ElideRight; maximumLineCount: 1 }
-                                Label { Layout.fillWidth: true; text: D.taskStatusWords(modelData, dashboard.running); color: modelData.state === "failed" ? Theme.bad : Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+                                spacing: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    Label { Layout.fillWidth: true; text: (doneRow.words.heading === null ? "" : doneRow.words.heading + ": ") + doneRow.words.text.replace(/\s+/g, " "); textFormat: Text.PlainText; color: Theme.t1; font.pixelSize: Theme.body; elide: Text.ElideRight; maximumLineCount: 1 }
+                                    Label { Layout.fillWidth: true; text: D.taskStatusWords(doneRow.modelData, dashboard.running); color: doneRow.modelData.state === "failed" ? Theme.bad : Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
+                                }
+                                AppButton {
+                                    size: "xs"
+                                    variant: "ghost"
+                                    visible: doneRow.modelData.state === "sent" && doneRow.modelData.sentTo !== null
+                                    text: "Open chat"
+                                    onClicked: dashboard.Window.window.openChat(doneRow.modelData.sentTo, "")
+                                }
+                                TaskButton { shape: "trash"; tip: "Remove task"; onClicked: dashboard.removeTask(doneRow.modelData.id) }
                             }
-                            SettingRow.Plain {
-                                visible: modelData.state === "sent" && modelData.sentTo !== null
-                                text: "Open chat"
-                                onClicked: dashboard.Window.window.openChat(modelData.sentTo, "")
-                            }
-                            SettingRow.Plain {
-                                text: "Remove task"
-                                onClicked: dashboard.calls.call("A0.tasks", "remove", { id: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
-                            }
+                            Rectangle { Layout.fillWidth: true; visible: doneRow.modelData.id !== dashboard.doneTasks[dashboard.doneTasks.length - 1].id; implicitHeight: 1; color: Theme.l2 }
                         }
                     }
                 }
@@ -1133,7 +1148,8 @@ Item {
                         }
                         AppField {
                             enters: addTodo
-                            Layout.preferredWidth: 200
+                            // The web's two boxes share the row 3 to 1, their 22 px of border and padding aside.
+                            Layout.preferredWidth: Math.max(112, (parent.width - addTodo.width - 60) / 4 + 22)
                             placeholderText: "To the list"
                             Accessible.name: "To the list"
                             text: dashboard.todoList
@@ -1158,33 +1174,14 @@ Item {
                         Layout.topMargin: 12
                         spacing: 8
                         // To do, Done or All, in one frame (the web's `ToggleGroup`).
-                        Rectangle {
-                            implicitWidth: shows.implicitWidth + 6
-                            implicitHeight: 30
-                            radius: Theme.radius(8)
-                            color: "transparent"
-                            border.color: Theme.l2
-                            Row {
-                                id: shows
-                                anchors.centerIn: parent
-                                spacing: 2
-                                Repeater {
-                                    model: [{ id: "open", label: "To do" }, { id: "done", label: "Done" }, { id: "all", label: "All" }]
-                                    PanelButton {
-                                        required property var modelData
-                                        tiny: true
-                                        choice: true
-                                        pressedLook: dashboard.todoShow === modelData.id
-                                        text: modelData.label
-                                        onClicked: dashboard.todoShow = modelData.id
-                                    }
-                                }
-                            }
+                        AppChoices {
+                            choices: [{ id: "open", label: "To do" }, { id: "done", label: "Done" }, { id: "all", label: "All" }]
+                            current: dashboard.todoShow
+                            onPicked: (id) => dashboard.todoShow = id
                         }
                         AppField {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 28
-                            font.pixelSize: Theme.small
                             placeholderText: "Search"
                             Accessible.name: "Search the list"
                             text: dashboard.todoSearch
@@ -1445,10 +1442,9 @@ Item {
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16
-                    Layout.bottomMargin: 16
                     windows: D.chartWindows(dashboard.history)
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                SectionEnd {}
                 SectionTitle { title: "Each chat's part"; hint: "Each provider's 5-hour window, split among the chats that used it." }
                 Label {
                     visible: dashboard.shares === null
@@ -1467,10 +1463,11 @@ Item {
                     delegate: ColumnLayout {
                         id: providerRow
                         required property var modelData
+                        required property int index
                         Layout.fillWidth: true
                         Layout.leftMargin: 16
                         Layout.rightMargin: 16
-                        Layout.bottomMargin: 10
+                        Layout.bottomMargin: index < dashboard.shares.providers.length - 1 ? 10 : 0
                         Label {
                             textFormat: Text.StyledText
                             text: providerRow.modelData.providerId + " · <font color=\"" + Theme.t2 + "\">" + Math.round(providerRow.modelData.used) + "% used</font>"
@@ -1536,7 +1533,7 @@ Item {
                         }
                     }
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                SectionEnd {}
                 SectionTitle { title: "Pace"; hint: "From the server's readings of the last hour." }
                 Label {
                     visible: dashboard.usagePace === null
@@ -1735,14 +1732,13 @@ Item {
                 AppButton {
                     visible: !dashboard.ruleForm
                     Layout.leftMargin: 16
-                    Layout.topMargin: 12
-                    size: "sm"
+                    Layout.topMargin: 16
                     variant: "secondary"
                     shape: "plus"
                     text: "New rule"
                     onClicked: dashboard.editRule(null)
                 }
-                Label { visible: dashboard.usageRules !== null; text: dashboard.usageRules === null ? "" : "Hours are the server's time (" + dashboard.usageRules.timeZone + ")."; color: Theme.t3; font.pixelSize: Theme.small; Layout.leftMargin: 16 }
+                Label { visible: dashboard.usageRules !== null; text: dashboard.usageRules === null ? "" : "Hours are the server's time (" + dashboard.usageRules.timeZone + ")."; color: Theme.t3; font.pixelSize: Theme.small; Layout.leftMargin: 16; Layout.topMargin: 8 }
                 SectionEnd {}
                 SectionTitle { title: "Queue"; hint: "The chats the rules hold, in the order they continue." }
                 Label {
@@ -1855,38 +1851,12 @@ Item {
                         height: implicitHeight
                         spacing: 0
                         SectionTitle { id: statisticsSection; title: "Statistics"; hint: "omp's own statistics, as /stats shows them: in brief here; the full page adds tools, errors and traces." }
-                        Rectangle {
-                            Layout.preferredWidth: 188
-                            Layout.preferredHeight: 30
+                        AppChoices {
                             Layout.leftMargin: 16
-                            Layout.alignment: Qt.AlignLeft
-                            radius: Theme.radius(8)
-                            color: "transparent"
-                            border.color: Theme.l2
                             Accessible.name: "Over the last"
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 2
-                                spacing: 2
-                                AppButton {
-                                    size: "xs"
-                                    variant: dashboard.statsRange === "24h" ? "secondary" : "ghost"
-                                    text: "24 hours"
-                                    onClicked: { dashboard.statsRange = "24h"; dashboard.statsDetail = null; dashboard.readStatsDetail() }
-                                }
-                                AppButton {
-                                    size: "xs"
-                                    variant: dashboard.statsRange === "7d" ? "secondary" : "ghost"
-                                    text: "7 days"
-                                    onClicked: { dashboard.statsRange = "7d"; dashboard.statsDetail = null; dashboard.readStatsDetail() }
-                                }
-                                AppButton {
-                                    size: "xs"
-                                    variant: dashboard.statsRange === "30d" ? "secondary" : "ghost"
-                                    text: "30 days"
-                                    onClicked: { dashboard.statsRange = "30d"; dashboard.statsDetail = null; dashboard.readStatsDetail() }
-                                }
-                            }
+                            choices: [{ id: "24h", label: "24 hours" }, { id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }]
+                            current: dashboard.statsRange
+                            onPicked: (id) => { dashboard.statsRange = id; dashboard.statsDetail = null; dashboard.readStatsDetail() }
                         }
                         Label {
                             WaitProbe { name: "dashboard: statistics of a span"; screen: "dashboard"; waiting: dashboard.statsDetail === null }
@@ -1894,8 +1864,9 @@ Item {
                             visible: dashboard.statsDetail === null
                             text: "Reading omp's statistics… The first time, omp reads every chat: it can take a minute."
                             color: Theme.t3
-                            font.pixelSize: Theme.small
+                            font.pixelSize: Theme.body
                             wrapMode: Text.Wrap
+                            Layout.topMargin: 12
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
                         }
@@ -1904,8 +1875,9 @@ Item {
                             Layout.fillWidth: true
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
-                            rowSpacing: 12
-                            columnSpacing: 12
+                            Layout.topMargin: 12
+                            rowSpacing: 8
+                            columnSpacing: 16
                             columns: scroll.width >= 448 ? 3 : 2
                             DashboardTile { compact: true; title: "Requests"; value: dashboard.statsDetail === null ? "…" : Qt.locale("en_US").toString(dashboard.statsDetail.totals.requests); note: "" }
                             DashboardTile { compact: true; title: "Cost"; value: dashboard.statsDetail === null ? "…" : D.dollars(dashboard.statsDetail.totals.cost); note: "" }
@@ -2024,15 +1996,19 @@ Item {
                             color: Theme.t3
                             font.pixelSize: Theme.small
                             Layout.leftMargin: 16
+                            Layout.topMargin: 4
                         }
                         RowLayout {
                             visible: dashboard.statsDetail !== null && dashboard.statsDetail.models.length > 0
                             Layout.fillWidth: true
                             Layout.leftMargin: 16
                             Layout.rightMargin: 16
+                            Layout.topMargin: 12
+                            Layout.bottomMargin: 4
+                            spacing: 0
                             Label { Layout.fillWidth: true; text: "Model"; color: Theme.t3; font.pixelSize: Theme.small }
                             Label { Layout.preferredWidth: 72; text: "Requests"; color: Theme.t3; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
-                            Label { Layout.preferredWidth: 84; text: "Cost"; color: Theme.t3; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
+                            Label { Layout.preferredWidth: Math.max(84, (parent.width) * 0.284); text: "Cost"; color: Theme.t3; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
                         }
                         Repeater {
                             model: dashboard.statsDetail === null ? [] : dashboard.statsDetail.models
@@ -2044,10 +2020,12 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 16
                                 Layout.rightMargin: 16
-                                spacing: 3
-                                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.l2 }
+                                spacing: 4
+                                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    Layout.bottomMargin: 4
+                                    spacing: 0
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 2
@@ -2066,15 +2044,15 @@ Item {
                                     }
                                     Label { Layout.preferredWidth: 72; text: Qt.locale("en_US").toString(statsModelRow.modelData.requests); color: Theme.t2; font.pixelSize: Theme.body; horizontalAlignment: Text.AlignRight }
                                     // As wide as "under $0.01", which at 64 px ran over the requests beside it (round 12).
-                                    Label { Layout.preferredWidth: 84; text: D.dollars(statsModelRow.modelData.cost); color: Theme.t1; font.pixelSize: Theme.body; horizontalAlignment: Text.AlignRight }
+                                    Label { Layout.preferredWidth: Math.max(84, (parent.width) * 0.284); text: D.dollars(statsModelRow.modelData.cost); color: Theme.t1; font.pixelSize: Theme.body; horizontalAlignment: Text.AlignRight }
                                 }
                             }
                         }
                         AppButton {
                             Layout.leftMargin: 16
+                            Layout.topMargin: 12
                             Layout.bottomMargin: 16
                             variant: "secondary"
-                            shape: "external-link"
                             text: dashboard.statsStarting ? "Starting omp's statistics…" : dashboard.statsShare === null ? "Show omp's statistics" : "Open omp's statistics"
                             onClicked: dashboard.openStats()
                         }
@@ -2129,6 +2107,33 @@ Item {
         color: Theme.l2
     }
 
+    component NewTask: AppButton {
+        Layout.topMargin: 4
+        variant: "secondary"
+        shape: "plus"
+        text: "New task"
+        onClicked: {
+            dashboard.taskProblem = ""
+            dashboard.taskDraft = ""
+            dashboard.editingTask = ""
+            dashboard.taskWhen = "free"
+            dashboard.taskAt = D.localInput(D.inAnHour(Date.now()))
+            dashboard.taskTarget = D.taskChoices(dashboard.running)[0]?.value || ""
+            dashboard.taskForm = true
+        }
+    }
+    // A task's button of an icon alone.
+    component TaskButton: AppButton {
+        property string tip: ""
+        variant: "ghost"
+        leftPadding: 8
+        rightPadding: 8
+        Accessible.name: tip
+        ToolTip.visible: hovered
+        ToolTip.delay: Theme.tipDelay
+        ToolTip.text: tip
+    }
+
     component SectionTitle: ColumnLayout {
         property string title
         property string hint
@@ -2164,7 +2169,7 @@ Item {
             anchors.leftMargin: parent.compact ? 0 : 12
             anchors.rightMargin: parent.compact ? 0 : 12
             anchors.topMargin: parent.compact ? 0 : 10
-            spacing: 2
+            spacing: parent.compact ? 0 : 2
             Label { text: parent.parent.title; color: Theme.t3; font.pixelSize: Theme.small }
             Label { text: parent.parent.value; color: parent.parent.valueInk; font.pixelSize: parent.parent.compact ? Math.round(16 * Theme.rem) : Math.round(20 * Theme.rem); font.weight: Font.Medium; elide: Text.ElideRight }
             Label { visible: !parent.parent.compact && parent.parent.note !== ""; text: parent.parent.note; color: Theme.t3; font.pixelSize: Theme.small; elide: Text.ElideRight }

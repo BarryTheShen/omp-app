@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "threads.mjs" as T
 import "mdblocks.mjs" as Md
 

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "threads.mjs" as T
 
 // A thread in Workbench's list, as the web app's (`ThreadRow` of `WorkbenchPanel.tsx`): its kind's mark, lit amber while
@@ -100,7 +101,7 @@ Rectangle {
                 Keys.onEscapePressed: finish(null)
                 onActiveFocusChanged: if (!activeFocus && visible) finish(text)
             }
-            Icon { visible: row.pinned && !row.renaming; shape: "pin"; size: 12; color: Theme.t3 }
+            Icon { visible: row.pinned && !row.renaming; shape: "pin-filled"; size: 12; color: Theme.t3 }
             Label {
                 visible: !row.renaming
                 opacity: row.showActions ? 0 : 1
@@ -115,7 +116,7 @@ Rectangle {
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 18
+            Layout.leftMargin: 20
             visible: row.waiting || row.thread.progress !== null
             spacing: 8
             Label {
@@ -149,7 +150,7 @@ Rectangle {
             }
         }
         Label {
-            Layout.leftMargin: 18
+            Layout.leftMargin: 20
             visible: row.subs !== null && row.subs.total > 0
             text: row.subs ? row.subs.closed + "/" + row.subs.total + " sub-thread" + (row.subs.total === 1 ? "" : "s") + " closed" : ""
             color: Theme.t3
@@ -157,7 +158,7 @@ Rectangle {
         }
         Label {
             Layout.fillWidth: true
-            Layout.leftMargin: 18
+            Layout.leftMargin: 20
             visible: row.partOf !== "" && !row.under
             text: "Part of " + row.partOf
             color: Theme.t3
@@ -166,7 +167,7 @@ Rectangle {
         }
         Label {
             Layout.fillWidth: true
-            Layout.leftMargin: 18
+            Layout.leftMargin: 20
             visible: row.thread.last !== null
             text: row.thread.last ? row.thread.last.text.replace(/\s+/g, " ") : ""
             color: Theme.t3
@@ -214,10 +215,11 @@ Rectangle {
             visible: row.canEdit
             shape: row.bench.kindIcon(row.thread.kind)
             tip: "Kind"
+            Accessible.name: "Kind of " + row.thread.title + ": " + T.kindLabel(row.thread.kind)
             property var menu: null
             onClicked: {
                 if (menu === null) menu = kindMenu.createObject(kindButton)
-                menu.popup()
+                menu.under(kindButton, true)
             }
             Component {
                 id: kindMenu

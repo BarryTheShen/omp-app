@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "threads.mjs" as T
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
@@ -202,7 +203,8 @@ FocusScope {
     component Fact: Item {
         default property alias held: factRow.data
         implicitWidth: factRow.implicitWidth + 4
-        implicitHeight: Theme.px(24)
+        // As high as the line's highest: a tag with its × is 24 px, the rest 20.
+        implicitHeight: Theme.px(tags.held.length > 0 ? 24 : 20)
         Row {
             id: factRow
             anchors.verticalCenter: parent.verticalCenter
@@ -222,7 +224,7 @@ FocusScope {
         ToolTip.delay: Theme.tipDelay
         ToolTip.text: tip
         contentItem: Row {
-            spacing: 4
+            spacing: factButton.shape === "plus" ? 2 : 4
             readonly property color ink: factButton.hovered && factButton.enabled ? Theme.t1 : Theme.t2
             Icon { anchors.verticalCenter: parent.verticalCenter; visible: factButton.shape !== ""; shape: factButton.shape; size: factButton.shape === "plus" ? 12 : 14; color: parent.ink }
             Label { anchors.verticalCenter: parent.verticalCenter; text: factButton.text; color: parent.ink; font.pixelSize: Theme.px(12) }
@@ -246,7 +248,7 @@ FocusScope {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                PanelButton { visible: !view.listBeside; shape: "arrow-left"; text: "Threads"; tip: "Threads"; onClicked: view.bench.back() }
+                PanelButton { Layout.leftMargin: -4; visible: !view.listBeside; shape: "arrow-left"; text: "Threads"; tip: "Threads"; onClicked: view.bench.back() }
                 Item { Layout.fillWidth: true }
                 PanelButton {
                     visible: view.summary !== null && view.summary.owner !== null && view.summary.owner !== view.bench.here
@@ -382,7 +384,7 @@ FocusScope {
                         property var menu: null
                         onClicked: {
                             if (menu === null) menu = kindMenu.createObject(kindButton)
-                            menu.popup()
+                            menu.under(kindButton)
                         }
                         Component {
                             id: kindMenu
@@ -446,9 +448,6 @@ FocusScope {
                     }
                     FactButton {
                         id: addTag
-                        implicitHeight: Theme.px(24)
-                        topInset: 2
-                        bottomInset: 2
                         enabled: !view.busy
                         shape: "plus"
                         text: "Tag"
@@ -618,12 +617,13 @@ FocusScope {
         SteadyList {
             id: timeline
             objectName: "thread-entries"
+            lead: 12
             Layout.fillWidth: true
             Layout.fillHeight: true
             model: entryRows
             header: ColumnLayout {
                 spacing: 6
-                Item { implicitHeight: 6 }
+                Item { implicitHeight: 12 }
                 // What stops the chat, when it is this chat's.
                 Loader {
                     Layout.fillWidth: true
@@ -687,7 +687,7 @@ FocusScope {
                         Label {
                             Layout.fillWidth: true
                             textFormat: Text.StyledText
-                            text: "<b>" + entryItem.who + "</b> " + (entryItem.event ? entryItem.event.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") : "")
+                            text: "<font color=\"" + Theme.t2 + "\">" + entryItem.who + "</font> " + (entryItem.event ? entryItem.event.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") : "")
                             color: Theme.t3
                             font.pixelSize: Theme.px(12)
                             wrapMode: Text.Wrap

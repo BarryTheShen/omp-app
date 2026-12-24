@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "dashboard.mjs" as D
 
 // Each usage window's use over the last day, as the web's (`UsageCharts.tsx`, `WindowsOverTheDay`): a line a window, its

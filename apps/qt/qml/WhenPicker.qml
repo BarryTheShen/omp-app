@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "dashboard.mjs" as D
 
 // A day and a time for a task, as the web's `WhenPicker.tsx`: the quick times (in an hour, tonight at 11 p.m.,
