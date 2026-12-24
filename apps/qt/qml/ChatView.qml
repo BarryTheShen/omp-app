@@ -565,6 +565,8 @@ Rectangle {
         const firstBefore = keys.length > 0 ? keys[0] : null
         const anchor = transcript.follow || fresh ? null : onScreen()
         if (fresh) {
+            dropSpares([])
+            view.moved = false
             // It begins with the row that was read when it was left, else with its last one; one that has room in the
             // view with its first. (A row it no longer holds: it opens at its end.)
             const wanted = placeWanted ?? placing
@@ -649,11 +651,65 @@ Rectangle {
         return hand.whole
     }
     function takeMade(key) {
+        const spare = spares[key]
+        if (spare !== undefined) {
+            delete spares[key]
+            // The reader is faster: the rest of it now.
+            if (!spare.whole) {
+                spare.body.asynchronous = false
+                Pace.settle(spare.body)
+            }
+            return spare.body
+        }
         if (hand.body === null || !hand.whole || hand.key !== key) return null
         const body = hand.body
         hand.body = null
         return body
     }
+    // The bodies of the next rows on the way the reader goes, by key (`{ body, whole }`), made ahead of the list. What it
+    // makes itself it makes in one go, 0.2 s for a long reply: the rows' components belong to this view, and Qt makes a
+    // `Loader` in parts with the row around it only when its component belongs to that row. Plain values, as `hand`.
+    readonly property var spares: ({})
+    /** How many of the list's rows have each key: one taken down may still be there. */
+    readonly property var live: ({})
+    property bool goesUp: true
+    /** The reader has moved in this chat: one only looked at makes nothing ahead. */
+    property bool moved: false
+    function dropSpares(kept) {
+        for (const key of Object.keys(spares)) {
+            if (kept.includes(key)) continue
+            spares[key].body.destroy()
+            delete spares[key]
+        }
+    }
+    function makeSpares() {
+        // Those that wait to go in at all are first (`fillUp`).
+        const at = !moved || filling || above.length + below.length > 0 ? null : onScreen()
+        if (at === null) return
+        const step = goesUp ? -1 : 1
+        let next = heldKeys.indexOf(at.key)
+        while (live[heldKeys[next]] > 0) next += step
+        const wanted = [0, 1, 2, 3].map((more) => next + more * step).filter((index) => heldKeys[index] !== undefined)
+        dropSpares(wanted.map((index) => heldKeys[index]))
+        const missing = wanted.filter((index) => spares[heldKeys[index]]?.whole !== true)
+        if (missing.length === 0) return
+        const room = Pace.room(view, 40)
+        // Little of each frame while the reader scrolls.
+        const end = Date.now() + (Motion.scrolling ? Math.min(room, 12) : room)
+        while (room > 0 && missing.length > 0 && Date.now() < end) {
+            const key = heldKeys[missing[0]]
+            const spare = spares[key] ?? { body: bodyMaker.createObject(bench, { json: heldJsons[missing[0]] }), whole: false }
+            spares[key] = spare
+            if (spare.body.status === Loader.Loading) Pace.build(view, Math.max(1, end - Date.now()))
+            // Taken meanwhile by the list, or still not whole.
+            if (spares[key] !== spare || spare.body.status === Loader.Loading) break
+            Pace.settle(spare.body)
+            spare.whole = true
+            missing.shift()
+        }
+        if (missing.length > 0) spareSoon.start()
+    }
+    Timer { id: spareSoon; interval: 1; onTriggered: view.makeSpares() }
     /** The next rows around those that are in, for up to 40 ms: first what the view shows, then those above it, then those under
      *  it; all that are left on a side once they are too far from the view for the list to build them at once. */
     function fillUp() {
@@ -1070,7 +1126,12 @@ Rectangle {
                 anchors.fill: parent
                 z: 10
                 flickable: transcript
-                onMoved: (up) => { if (up) transcript.follow = false }
+                onMoved: (up) => {
+                    if (up) transcript.follow = false
+                    view.goesUp = up
+                    view.moved = true
+                    spareSoon.start()
+                }
                 onSettled: transcript.settled()
             }
             // Why a link did not open (`view.say`), over the foot of the transcript.
@@ -1233,8 +1294,13 @@ Rectangle {
                         made.json = Qt.binding(() => slot.json)
                     } else Pace.settle(own)
                     view.measured(key, height)
+                    view.live[key] = (view.live[key] ?? 0) + 1
+                    if (view.moved) spareSoon.start()
                 }
-                Component.onDestruction: if (made !== null) made.destroy()
+                Component.onDestruction: {
+                    if (view !== null) view.live[key] -= 1
+                    if (made !== null) made.destroy()
+                }
                 RowBody {
                     id: own
                     active: slot.made === null
