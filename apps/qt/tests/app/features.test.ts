@@ -187,6 +187,31 @@ check(
 );
 
 check(
+  "text of more than 50,000 characters pasted into the box goes as a file, a character less stays words",
+  async ({ app, server }) => {
+    await app.newChat();
+    await app.press(await app.box());
+    const long = "a line of a long log\n".repeat(2_381);
+    app.copyText(long.slice(0, 50_000));
+    app.key("ctrl+v");
+    await until("the words", async () => (await app.box()).text === long.slice(0, 50_000));
+    expect(await app.all({ name: "Attachments" })).toEqual([]);
+    app.key("ctrl+a", "BackSpace");
+    app.copyText(long.slice(0, 50_001));
+    app.key("ctrl+v");
+    await app.one({ text: /^pasted-text\.txt/, in: await app.one({ id: "message-box" }) });
+    expect((await app.box()).text).toBe("");
+    app.type("what went wrong here");
+    app.key("Return");
+    await app.one(await inChat(app, "pong"), 40_000);
+    await until("it to arrive", () => saidOnServer(server, "what went wrong here") === 1);
+    expect(saidOnServer(server, "pasted-text.txt")).toBe(1);
+    expect(saidOnServer(server, "a line of a long log")).toBe(0);
+  },
+  90_000,
+);
+
+check(
   "a heavy photo goes as a light copy, and its marker says the copy's size",
   async ({ app, server }) => {
     await app.newChat();

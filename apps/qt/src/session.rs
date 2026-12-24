@@ -1572,6 +1572,12 @@ pub mod qobject {
         #[cxx_name = "attachPaths"]
         fn attach_paths(self: Pin<&mut Session>, paths: &QString) -> QString;
 
+        /// The copied text as a file of this computer, `pasted-text.txt`, for a box to take: its path, empty when it could
+        /// not be written.
+        #[qinvokable]
+        #[cxx_name = "pastedTextFile"]
+        fn pasted_text_file(self: &Session) -> QString;
+
         /// Attaches the picture copied to the clipboard as "Pasted image N.png", answered as `attachPaths`; empty when
         /// no picture was copied.
         #[qinvokable]

@@ -50,6 +50,8 @@ The version given is the package's; the app compares it with a newer release's t
   was sent, Shift+Tab steps the thinking level, Alt+R runs omp's `/retry`, and a message starting `!` or `$` runs as
   omp's shell or Python prefix (`!!`, `$$` keep it out of the model's context), marked with a badge.
 
+- **Files:** any other file goes up into the chat's folder, and the message names it. Text of more than 50,000 characters
+  pasted into a box that takes files goes as one, `pasted-text.txt`.
 - **Pictures:** one starts its way to the server the moment it is in a box, the chat's or Workbench's, so Send does not wait
   for all of it on a slow line (`core/src/pictures_ahead.rs`, by the rules of the web's `packages/client/src/pictures.ts`;
   shown by the server's `host.pictures-ahead`). A PNG or JPEG over 300 KB goes as a WebP that looks the same, at most 2,560

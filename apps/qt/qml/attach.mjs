@@ -152,6 +152,17 @@ export function pastesCopiedFiles(uriList, text) {
     return paths.length > 0 && paths.every((line) => line.startsWith("file://") || line.startsWith("/"))
 }
 
+/**
+ * Text longer than this goes in as a file (`BoxField.tsx` `LONG_PASTE`): in the message it is read again with everything
+ * written later, and the box itself slows down under it.
+ */
+const LONG_PASTE = 50_000
+
+/** Whether pasted `text` goes in as a file, into a box that takes files and holds `pictures`: not the box's own words. */
+export function pastesAsFile(text, pictures) {
+    return text.length > LONG_PASTE && (pictures === 0 || markedImages(text).length === 0)
+}
+
 /** The paths of the files such a paste names (its addresses, else its text's lines), decoded. */
 export function copiedPaths(uriList, text) {
     const addresses = pasteLines(uriList).filter((line) => line.startsWith("file://"))

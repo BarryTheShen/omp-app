@@ -105,11 +105,18 @@ ColumnLayout {
         area.text = Attach.renumberImageMarkers(area.text, (n) => (n === gone ? null : n > gone ? n - 1 : n))
         pictureOut(index)
     }
-    // A paste: the files a file manager copied, else text as text, else a copied picture (QML pastes only text).
+    // A paste: the files a file manager copied, else text as text (a very long one as a file), else a copied picture (QML
+    // pastes only text).
     function paste() {
         const copied = JSON.parse(session.clipboardFiles())
         if (Attach.pastesCopiedFiles(copied.uriList, copied.text)) {
             attached(Attach.copiedPaths(copied.uriList, copied.text))
+            return true
+        }
+        if (takesFiles && Attach.pastesAsFile(copied.text, pictures.length)) {
+            const path = session.pastedTextFile()
+            if (path === "") return false
+            attached([path])
             return true
         }
         return copied.text === "" && takeCopied()

@@ -406,6 +406,15 @@ export class Desktop {
     await Bun.sleep(300);
   }
 
+  /** Copies text. */
+  copyText(text: string): void {
+    spawnSync("xclip", ["-i", "-selection", "clipboard"], {
+      input: text,
+      stdio: ["pipe", "ignore", "ignore"],
+      timeout: 5_000,
+    });
+  }
+
   /** Copies a file, as a file manager does. */
   copyFile(path: string): void {
     // xclip goes on by itself, to hand it out when it is asked for.

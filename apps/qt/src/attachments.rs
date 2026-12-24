@@ -208,19 +208,24 @@ async fn upload_file(qt: Qt, shared: Arc<Shared>, chats: Arc<std::sync::atomic::
     }
 }
 
-/// Writes a pasted picture to a file of its own, `name` with its type's ending, under the session's runtime folder (else
-/// the system's): one past a message's limit goes up as any file does. `number` keeps it apart from the others.
-fn pasted_file(number: &str, name: &str, mime: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    let base = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let dir = base.join("omp-desktop").join("pasted").join(std::process::id().to_string()).join(number);
+/// The name of a pasted picture's file: `name` with its type's ending.
+fn picture_name(name: &str, mime: &str) -> String {
     let extension = match mime {
         "image/jpeg" => "jpg",
         "image/gif" => "gif",
         "image/webp" => "webp",
         _ => "png",
     };
+    format!("{name}.{extension}")
+}
+
+/// Writes what was pasted to a file of its own under the session's runtime folder (else the system's): a picture past a
+/// message's limit, and a long text, go up as any file does. `number` keeps it apart from the others.
+fn pasted_file(number: &str, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    let base = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("omp-desktop").join("pasted").join(std::process::id().to_string()).join(number);
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{name}.{extension}"));
+    let path = dir.join(name);
     std::fs::write(&path, bytes)?;
     Ok(path)
 }
@@ -439,13 +444,19 @@ impl qobject::Session {
             held.pasted += 1;
             held.pasted
         };
-        match pasted_file(&number.to_string(), &format!("Pasted image {number}"), &mime, &bytes) {
+        match pasted_file(&number.to_string(), &picture_name(&format!("Pasted image {number}"), &mime), &bytes) {
             Ok(path) => QString::from(self.attach(vec![path]).as_str()),
             Err(error) => {
                 self.as_mut().set_chat_problem(QString::from(format!("Could not paste the picture: {error}").as_str()));
                 QString::default()
             }
         }
+    }
+
+    pub fn pasted_text_file(&self) -> QString {
+        let number = BOX_FILES.fetch_add(1, Ordering::SeqCst);
+        let path = pasted_file(&format!("text-{number}"), "pasted-text.txt", clipboard::clipboard_text().as_bytes());
+        path.map(|path| QString::from(path.to_string_lossy().as_ref())).unwrap_or_default()
     }
 
     pub fn clipboard_files(&self) -> QString {
@@ -523,7 +534,7 @@ impl qobject::Session {
             return QString::default();
         }
         let number = BOX_FILES.fetch_add(1, Ordering::SeqCst);
-        match pasted_file(&format!("box-{number}"), "Pasted image", &mime, &bytes) {
+        match pasted_file(&format!("box-{number}"), &picture_name("Pasted image", &mime), &bytes) {
             Ok(path) => self.take_for_box(&chat.to_string(), vec![path], held, held_bytes),
             Err(error) => {
                 let problem = format!("Could not paste the picture: {error}");
