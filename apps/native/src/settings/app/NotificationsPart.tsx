@@ -12,9 +12,15 @@ import { BARK_INTRO, barkSetWords, barkTestWords } from "../../../../ui/src/push
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
 import { Field, failureWords } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 export function NotificationsPart({ client }: { client: AppClient }) {
-  const [settings, setSettings] = useState<BarkSettings | undefined>(undefined);
+  // (Bark that is not set is a null of its own; a server older than Bark has none.)
+  const [kept, setKept] = useKept<{ readonly bark: BarkSettings } | { readonly older: true }>(
+    "bark",
+  );
+  const settings = kept !== null && "bark" in kept ? kept.bark : undefined;
+  useReading(client, "notifications", kept === null);
   const [server, setServer] = useState("https://api.day.app");
   const [deviceKey, setDeviceKey] = useState("");
   const [encryptionKey, setEncryptionKey] = useState("");
@@ -27,14 +33,14 @@ export function NotificationsPart({ client }: { client: AppClient }) {
       .port(PushPort)
       .bark({})
       .then(
-        (read) => alive && setSettings(read),
+        (bark) => alive && setKept({ bark }),
         // A server older than Bark: only the background check.
-        () => alive && setSettings(undefined),
+        () => alive && setKept((now) => now ?? { older: true }),
       );
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setKept]);
 
   const act = (run: () => Promise<string | null>): void => {
     setBusy(true);
@@ -55,7 +61,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
       return;
     }
     act(async () => {
-      setSettings(await client.port(PushPort).setBark(args.data));
+      setKept({ bark: await client.port(PushPort).setBark(args.data) });
       setDeviceKey("");
       setEncryptionKey("");
       return null;
@@ -69,6 +75,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
         below; without it, this app checks the server now and then in the background (iOS decides
         when, often hours apart).
       </Text>
+      {kept === null ? <Text style={kit.muted}>Reading…</Text> : null}
       {settings === undefined ? null : (
         <View style={{ gap: 10 }}>
           <Text style={kit.text}>Bark</Text>
@@ -90,7 +97,7 @@ export function NotificationsPart({ client }: { client: AppClient }) {
                   disabled={busy}
                   onPress={() =>
                     act(async () => {
-                      setSettings(await client.port(PushPort).removeBark({}));
+                      setKept({ bark: await client.port(PushPort).removeBark({}) });
                       return "Notifications no longer go to Bark.";
                     })
                   }

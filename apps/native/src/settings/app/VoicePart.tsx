@@ -20,11 +20,12 @@ import {
 } from "../../../../ui/src/voice/serverDrafts";
 import { useVoiceSettings } from "../../../../ui/src/voice/settings";
 import { AppSwitch } from "../../AppSwitch";
-import { Button } from "../../dashboard/kit";
+import { Button, kit } from "../../dashboard/kit";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { RecentRecordings } from "../../VoiceControls";
 import { Field, failureWords, Line, Picker } from "./kit";
+import { useReading } from "./useKept";
 
 /** A new server's id (Hermes has no `crypto.randomUUID`): letters and digits, as the server takes them. */
 const newId = (): string =>
@@ -32,11 +33,17 @@ const newId = (): string =>
 
 export function VoicePart({ client }: { client: AppClient }) {
   const read = useVoiceSettings(client);
+  useReading(client, "voice settings", read === null);
   const [recentOpen, setRecentOpen] = useState(false);
   const [drafts, setDrafts] = useState<readonly Draft[] | null>(null);
   const [tests, setTests] = useState<Readonly<Record<string, SpeechTestResult | "testing">>>({});
   const [error, setError] = useState<string | null>(null);
-  if (read === null) return null;
+  if (read === null)
+    return (
+      <Section title="Voice input">
+        <Text style={kit.muted}>Reading…</Text>
+      </Section>
+    );
   const settings = read.settings;
   const servers = drafts ?? settings.servers.map(draftOf);
   const editing = drafts !== null;

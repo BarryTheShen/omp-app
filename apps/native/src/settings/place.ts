@@ -4,10 +4,16 @@
  * route. So the app's pages (React Navigation's) are the one place that knows, and are put the other way as the window
  * gets wide or narrow. Pure, but for the section that was open last.
  */
+import type { AppPart } from "./appParts";
 
 export type SettingsPage =
-  /** The app's own, at one of its sections when a search found it. */
-  | { readonly name: "SettingsApp"; readonly params: { readonly section?: string } }
+  /** The app's own: the list of its parts. */
+  | { readonly name: "SettingsApp"; readonly params: undefined }
+  /** One of the app's parts (`appParts.ts`). */
+  | {
+      readonly name: "SettingsPart";
+      readonly params: { readonly part: string; readonly title: string };
+    }
   /** One of omp's tabs. */
   | {
       readonly name: "SettingsTab";
@@ -19,6 +25,15 @@ export type SettingsPage =
       readonly params: { readonly roleId: string; readonly title: string };
     };
 
+/** The page of one of the app's parts. */
+export const partPage = ({
+  id,
+  title,
+}: AppPart): Extract<SettingsPage, { readonly name: "SettingsPart" }> => ({
+  name: "SettingsPart",
+  params: { part: id, title },
+});
+
 export interface OpenSettings {
   /** Another number each time a section is chosen: its page starts anew, also when it was open already. */
   readonly at: number;
@@ -26,7 +41,7 @@ export interface OpenSettings {
   readonly pages: readonly SettingsPage[];
 }
 
-export const APP: SettingsPage = { name: "SettingsApp", params: {} };
+export const APP: SettingsPage = { name: "SettingsApp", params: undefined };
 /** Where omp's roles are, one page further. */
 const MODEL: SettingsPage = { name: "SettingsTab", params: { tabId: "model", title: "Model" } };
 export const ROLES: SettingsPage = { name: "SettingsRoles", params: undefined };
@@ -36,16 +51,21 @@ let last: OpenSettings = { at: 0, pages: [APP] };
 /** The section that was open last while the app runs, App before any. */
 export const lastSection = (): OpenSettings => last;
 
+/** The section a page further in belongs to; undefined for a section's own page. */
+const over = ({ name }: SettingsPage): readonly SettingsPage[] | undefined =>
+  name === "SettingsPart"
+    ? [APP]
+    : name === "SettingsRoles" || name === "SettingsRole"
+      ? [MODEL]
+      : undefined;
+
 /** Settings opened at the last of `pages`, under the section it belongs to. */
 export function openAt(pages: readonly SettingsPage[]): OpenSettings {
   const [first = APP, ...rest] = pages;
-  const all =
-    first.name === "SettingsRoles" || first.name === "SettingsRole"
-      ? [MODEL, first, ...rest]
-      : [first, ...rest];
+  const all = [...(over(first) ?? []), first, ...rest];
   const [section = APP] = all;
   const at = last.at + 1;
-  last = { at, pages: [section.name === "SettingsApp" ? APP : section] };
+  last = { at, pages: [section] };
   return { at, pages: all };
 }
 
@@ -79,8 +99,9 @@ export const isSettings = ({ name }: Route): boolean => name.startsWith("Setting
 /** A page of Settings without what is only about how its screen came in; null for the list of sections. */
 function pageOf({ name, params }: Route): SettingsPage | null {
   const given = (params ?? {}) as Readonly<Record<string, string>>;
-  const { section, title = "", tabId, roleId } = given;
-  if (name === "SettingsApp") return section === undefined ? APP : { name, params: { section } };
+  const { part, title = "", tabId, roleId } = given;
+  if (name === "SettingsApp") return APP;
+  if (name === "SettingsPart" && part !== undefined) return { name, params: { part, title } };
   if (name === "SettingsRoles") return ROLES;
   if (name === "SettingsTab" && tabId !== undefined) return { name, params: { tabId, title } };
   if (name === "SettingsRole" && roleId !== undefined) return { name, params: { roleId, title } };

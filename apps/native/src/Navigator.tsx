@@ -108,7 +108,8 @@ import { paced } from "./paced";
 import type { DetailsTab } from "./panelTabs";
 import type { PanePlace } from "./panePlace";
 import { SidePanel } from "./SidePanel";
-import { asColumns, asScreens, isSettings, openAt, ROLES } from "./settings/place";
+import { partOf } from "./settings/appParts";
+import { asColumns, asScreens, isSettings, openAt, partPage, ROLES } from "./settings/place";
 import { WhatsNewAtLaunch } from "./settings/WhatsNewSheet";
 import { SCROLL_FIRST } from "./sideSwipe";
 import {
@@ -424,9 +425,9 @@ export function Navigator({
         return;
       }
       toChats();
-      if (place.to === "SettingsApp") {
+      if (place.to === "SettingsPart") {
         setSettingsOpen(true);
-        const open = openAt([{ name: place.to, params: { section: place.section } }]);
+        const open = openAt([partPage(place.part)]);
         chatsRoute.current?.navigate("Settings", { open, fromDrawer: true });
       } else chatsRoute.current?.navigate(...pageOf(place));
     },
@@ -832,14 +833,16 @@ export function Navigator({
               // A theme picked in Settings → App → Look reloaded the app: it opens that page again.
               onReady={() => {
                 if (!takeReopenLook()) return;
-                nav.dispatch(
-                  CommonActions.navigate({ name: "Main", params: { screen: "Settings" } }),
-                );
-                // (There App is at the right as Settings opens first.)
-                if (wide) return;
-                nav.dispatch(
-                  CommonActions.navigate({ name: "Main", params: { screen: "SettingsApp" } }),
-                );
+                const look = partPage(partOf("look"));
+                const over = wide
+                  ? [{ screen: "Settings", params: { open: openAt([look]) } }]
+                  : [
+                      { screen: "Settings" },
+                      { screen: "SettingsApp" },
+                      { screen: look.name, params: look.params },
+                    ];
+                for (const params of over)
+                  nav.dispatch(CommonActions.navigate({ name: "Main", params }));
               }}
               onStateChange={(state) => {
                 const drawerOpen = (state?.history ?? []).some(

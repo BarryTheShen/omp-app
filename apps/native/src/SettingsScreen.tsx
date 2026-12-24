@@ -13,6 +13,7 @@ import { appSectionsMatching } from "../../ui/src/settings/appSections";
 import { changedHere, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
 import { SearchField } from "./SearchField";
+import { type AppPart, partOf } from "./settings/appParts";
 import { SECTIONS } from "./settings/phoneSections";
 import { SettingRow } from "./settings/SettingRow";
 import { type Settings, setThisFolder, useSettings } from "./settings/useSettings";
@@ -23,13 +24,16 @@ export function SettingsScreen({
   folder,
   onTab,
   onApp,
+  onPart,
 }: {
   client: AppClient;
   /** The chat list's folder: This folder's `.omp`. */
   folder: FolderPath | null;
   onTab: (tabId: string, label: string) => void;
-  /** Settings → App, at one of its sections (`phoneSections.ts`) when a search found it. */
-  onApp: (section?: string) => void;
+  /** Settings → App. */
+  onApp: () => void;
+  /** One of the app's parts, which a search found. */
+  onPart: (part: AppPart) => void;
 }) {
   const settings = useSettings(client, folder);
   const [query, setQuery] = useState("");
@@ -45,9 +49,9 @@ export function SettingsScreen({
       <ScopeSwitch settings={settings} folder={folder} />
       <Problems settings={settings} />
       {searched !== "" ? (
-        <SearchResults settings={settings} query={searched} onApp={onApp} />
+        <SearchResults settings={settings} query={searched} onPart={onPart} />
       ) : (
-        <Sections settings={settings} onApp={() => onApp()} onTab={onTab} />
+        <Sections settings={settings} onApp={onApp} onTab={onTab} />
       )}
     </ScrollView>
   );
@@ -102,7 +106,7 @@ export function Sections({
   );
 }
 
-function SectionRow({
+export function SectionRow({
   label,
   note,
   chosen,
@@ -177,12 +181,12 @@ export function ScopeSwitch({
 export function SearchResults({
   settings,
   query,
-  onApp,
+  onPart,
 }: {
   settings: Settings;
   /** What was typed, without spaces around it. */
   query: string;
-  onApp: (section: string) => void;
+  onPart: (part: AppPart) => void;
 }) {
   const needle = query.toLowerCase();
   const found = settings.visible.filter((def) => matches(def, needle));
@@ -195,7 +199,11 @@ export function SearchResults({
         <View>
           <Text style={styles.heading}>App</Text>
           {sections.map((section) => (
-            <SectionRow key={section.id} label={section.title} onPress={() => onApp(section.id)} />
+            <SectionRow
+              key={section.id}
+              label={section.title}
+              onPress={() => onPart(partOf(section.id))}
+            />
           ))}
         </View>
       )}

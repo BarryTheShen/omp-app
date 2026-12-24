@@ -18,6 +18,7 @@ import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { encodeUtf8, toBase64 } from "../../utf8";
 import { failureWords, Line } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 /** The prompts ⚡ offers above the keyboard, one a line, kept on this phone. */
 export function QuickPromptsPart() {
@@ -85,11 +86,12 @@ export function ServerPart({ origin, onForget }: { origin: string; onForget: () 
   );
 }
 
-/** Whether a service a chat starts is shared with the paired devices by itself; not shown by an older server. */
+/** Whether a service a chat starts is shared with the paired devices by itself. */
 export function SharingPart({ client }: { client: AppClient }) {
-  const [settings, setSettings] = useState<SharesSettings | null>(null);
+  const [settings, setSettings] = useKept<SharesSettings>("sharing");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  useReading(client, "sharing", settings === null && problem === null);
   useEffect(() => {
     let alive = true;
     client
@@ -97,13 +99,19 @@ export function SharingPart({ client }: { client: AppClient }) {
       .settings({})
       .then(
         (read) => alive && setSettings(read),
-        () => undefined,
+        (failure: unknown) =>
+          alive && setProblem(`What is shared could not be read: ${failureWords(failure)}`),
       );
     return () => {
       alive = false;
     };
-  }, [client]);
-  if (settings === null) return null;
+  }, [client, setSettings]);
+  if (settings === null)
+    return (
+      <Section title="Sharing">
+        <Text style={problem === null ? kit.muted : kit.problem}>{problem ?? "Reading…"}</Text>
+      </Section>
+    );
   const save = (autoShare: boolean): void => {
     setSaving(true);
     setProblem(null);

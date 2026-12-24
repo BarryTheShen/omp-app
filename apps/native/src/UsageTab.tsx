@@ -14,7 +14,7 @@ import {
   type UsageLimitWindow,
   type UsageSharesResult,
 } from "@omp-app/contracts";
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
 import { useLimits } from "../../ui/src/dashboard/limits";
@@ -72,10 +72,14 @@ export function UsageTab({ chat }: { chat: NativeChat }) {
   );
 }
 
+/** What the header over a page says already: a section of that name does not say it again. */
+export const PageTitleContext = createContext<string | null>(null);
+
 export function Section({ title, children }: { title: string; children: ReactNode }) {
+  const said = useContext(PageTitleContext) === title;
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      {said ? null : <Text style={styles.sectionTitle}>{title}</Text>}
       {children}
     </View>
   );

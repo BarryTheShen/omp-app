@@ -420,9 +420,15 @@ function flowLimitMs(name: string): number {
   const text = readFileSync(join(FLOWS, `${name}.yaml`), "utf8");
   const steps = text.match(/^- .*/gm) ?? [];
   const longWaits = text.match(/^\s+timeout: 180000$/gm) ?? [];
+  // What a loop does counts as often as it goes round.
+  const loops = [...text.matchAll(/^- repeat:\n +times: (\d+)\n +commands:\n((?: {6}.*\n)+)/gm)];
+  const looped = loops.reduce(
+    (sum, [, times, body]) => sum + Number(times) * (body?.match(/^ {6}- /gm)?.length ?? 0),
+    0,
+  );
   const starts = steps.filter((step) => step.startsWith("- launchApp")).length;
   const minutesMore = Math.max(0, starts - 1) + longWaits.length;
-  return 300_000 + 60_000 * minutesMore + 4_000 * Math.max(0, steps.length - 40);
+  return 300_000 + 60_000 * minutesMore + 4_000 * Math.max(0, steps.length + looped - 40);
 }
 
 /** `notes` in the chats' folder: a Markdown file, a text file and an HTML page. Gives what the text file holds now. */
@@ -1170,7 +1176,7 @@ await step(
 );
 
 await step(
-  "F14: Settings → App: the server's version, quick prompts saved, omp's updates, a pairing code, the debug log",
+  "F14: Settings → App's pages: the server's version, quick prompts saved, omp, a pairing code, Bark, the debug log",
   async () => flow("f14-app"),
 );
 
@@ -1250,13 +1256,28 @@ await step("left mid-reply the app stays connected, and the reply is there in fu
 // Every page of Settings and the menus no other step opens, each opened and kept as a picture: the parts of the app
 // nobody looks at for weeks (screenshots look-*).
 await step(
-  "Every menu: Settings → App from its top to its end, a theme behind its fold, What's new",
+  "Every menu: Settings → App's list and the page of each of its parts, What's new, a theme behind its fold",
   async () => flow("settings-app"),
 );
 await step(
   "Every menu: Settings' pages Appearance, Model, Interaction, Context and Memory, and what only the terminal reads",
   async () => flow("settings-pages-1"),
 );
+await step("Every menu: Settings in a light theme (screenshots light-*)", async () => {
+  const store = port("AppLookStore");
+  type Look = { look: Record<string, unknown>; revision: unknown };
+  const set = async (themeMode: unknown) => {
+    const now = (await store.read?.({})) as Look;
+    await store.set?.({ look: { ...now.look, themeMode }, expectedRevision: now.revision });
+    return now.look.themeMode;
+  };
+  const before = await set("light");
+  try {
+    return flow("settings-glance", { NAME: "light" });
+  } finally {
+    await set(before ?? "dark");
+  }
+});
 await step("Every menu: Settings' pages Files, Shell, Tools, Tasks and Providers", async () =>
   flow("settings-pages-2"),
 );
@@ -1364,17 +1385,19 @@ await step("landscape and back: the chat, the box and the drawer", () =>
   recorded("rotate", async () => flow("break-rotate")),
 );
 
-await step("the largest text size: the chat, the drawer and the box (screenshots bigtext-*)", () =>
-  recorded("bigtext", async () => {
-    const size = (value: string) =>
-      spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
-    size("accessibility-extra-extra-extra-large");
-    try {
-      return flow("break-bigtext");
-    } finally {
-      size("large");
-    }
-  }),
+await step(
+  "the largest text size: the chat, the drawer, the box and Settings (screenshots bigtext-*)",
+  () =>
+    recorded("bigtext", async () => {
+      const size = (value: string) =>
+        spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
+      size("accessibility-extra-extra-extra-large");
+      try {
+        return `${flow("break-bigtext")}${flow("settings-glance", { NAME: "bigtext-settings" })}`;
+      } finally {
+        size("large");
+      }
+    }),
 );
 
 await step("the keyboard over the message box and the drawer's search", () =>

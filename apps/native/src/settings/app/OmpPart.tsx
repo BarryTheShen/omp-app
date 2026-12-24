@@ -31,6 +31,7 @@ import { AppSwitch } from "../../AppSwitch";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
 import { failureWords, Line, Picker } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 /** The hours the move may start at. */
 const INSTALL_HOURS = Array.from(
@@ -44,15 +45,17 @@ const INSTALL_HOURS = Array.from(
 const FOLLOW_MS = 10_000;
 
 export function OmpPart({ client }: { client: AppClient }) {
-  const [version, setVersion] = useState<string | null | undefined>(undefined);
-  const [updates, setUpdates] = useState<OmpUpdates | null>(null);
+  // (An omp the server does not find is a null version.)
+  const [runs, setRuns] = useKept<{ readonly version: string | null }>("omp");
+  const [updates, setUpdates] = useKept<OmpUpdates>("omp-updates");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  useReading(client, "omp updates", runs === null || (updates === null && problem === null));
   useEffect(() => {
     let alive = true;
     const app = client.port(AppPort);
     app.serverInfo({}).then(
-      (info) => alive && setVersion(info.omp?.version ?? null),
+      (info) => alive && setRuns({ version: info.omp?.version ?? null }),
       () => undefined,
     );
     app.ompUpdates({}).then(
@@ -64,7 +67,7 @@ export function OmpPart({ client }: { client: AppClient }) {
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setRuns, setUpdates]);
   const job = updates?.job ?? null;
   const following = updates !== null && (updates.request !== null || job?.running !== undefined);
   useEffect(() => {
@@ -83,7 +86,7 @@ export function OmpPart({ client }: { client: AppClient }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [client, following]);
+  }, [client, following, setUpdates]);
 
   const save = (change: SetOmpUpdatesArgs, failed: string): void => {
     setSaving(true);
@@ -132,11 +135,11 @@ export function OmpPart({ client }: { client: AppClient }) {
   return (
     <Section title="omp">
       <Text style={kit.text}>
-        {version === undefined
-          ? " "
-          : version === null
+        {runs === null
+          ? "Reading…"
+          : runs.version === null
             ? "This server found no omp to run."
-            : `Your chats run on omp ${version}.`}
+            : `Your chats run on omp ${runs.version}.`}
       </Text>
       {updates !== null && schedule !== undefined && job !== null ? (
         <>

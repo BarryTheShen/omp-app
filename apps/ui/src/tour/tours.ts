@@ -5245,6 +5245,21 @@ const SIGN_IN_HERE_TOUR: Tour = {
   ],
 };
 
+const IPHONE_APP_PAGES_TOUR: Tour = {
+  id: "iphone-app-pages",
+  title: "The iPhone's Settings → App, a page for each part",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The iPhone's Settings → App, a page for each part",
+      text: "On the iPhone and the iPad, Settings → <b>App</b> is a short list: Look, Voice input, Notifications, Devices and the rest each open on a page of their own. The search in Settings goes straight to one.",
+      action: next,
+    },
+  ],
+};
+
 const SIGN_IN_ENDS_TOUR: Tour = {
   id: "sign-in-ends",
   title: "Before a sign-in ends",
@@ -5418,6 +5433,13 @@ const SHARED_THREADS_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-iphone-app-pages",
+    when: "2026-12-25T03:00:00Z",
+    summary:
+      "On the iPhone, Settings → App is a short list, and each part of it opens on a page of its own.",
+    tours: [IPHONE_APP_PAGES_TOUR],
+  },
   {
     id: "2026-12-25-sign-in-ends",
     when: "2026-12-25T00:10:00Z",

@@ -10,11 +10,10 @@ appId: app.ompapp.native
 - tapOn: "Chats"
 - tapOn: "Settings"
 - tapOn: "App"
-- scrollUntilVisible:
-    element: "Recent recordings"
-    direction: DOWN
-    timeout: 60000
-    centerElement: true
+- tapOn: "Voice input"
+- extendedWaitUntil:
+    visible: "Recent recordings"
+    timeout: 20000
 - tapOn: "Recent recordings"
 - extendedWaitUntil:
     visible: "Play"
