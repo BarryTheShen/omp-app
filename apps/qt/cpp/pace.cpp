@@ -171,6 +171,8 @@ namespace {
 /**
  * What the window no longer shows, taken down in parts. Qt deletes all that was given up in one go, as soon as it comes
  * by: 0.15 s for the rows of the chat another one took the place of, in the turn that built the new one's.
+ * Only what says `goesInParts` waits. A piece of a text its Repeater let go must go at once: the text it reads its colours
+ * and face from may be gone a moment later, and by then nothing tells to which text it belonged.
  */
 class TakeDown : public QObject
 {
@@ -194,7 +196,8 @@ public:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType())
+        if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType()
+            || object->metaObject()->indexOfProperty("goesInParts") == -1)
             return false;
         // The timer ends the turn's count too.
         if (!more.isActive()) {
@@ -211,21 +214,10 @@ public:
 private:
     static constexpr qint64 MOST = 12'000'000;
 
-    /** Where the words of `object` are read. A row let go by its Repeater or list has none any more: by what it holds then. */
-    static QQmlContext *contextOf(QObject *object)
-    {
-        if (QQmlContext *context = qmlContext(object))
-            return context;
-        for (QObject *child : object->children())
-            if (QQmlContext *context = contextOf(child))
-                return context;
-        return nullptr;
-    }
-
-    /** Whether `object` was made by something inside `outer`. */
+    /** Whether `object` was made by something inside `outer`, by the contexts its words are read in. */
     static bool madeIn(QObject *object, const QObject *outer)
     {
-        for (const QQmlContext *context = contextOf(object); context; context = context->parentContext())
+        for (const QQmlContext *context = qmlContext(object); context; context = context->parentContext())
             for (const QObject *at = context->contextObject(); at; at = at->parent())
                 if (at == outer)
                     return true;

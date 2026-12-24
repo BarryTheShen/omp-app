@@ -481,6 +481,7 @@ Rectangle {
 
     /** What a row shows, in the middle of its room. */
     component RowBody: Loader {
+        readonly property bool goesInParts: true // its end, by `TakeDown` (cpp/pace.cpp)
         property string json: "{}"
         readonly property var row: JSON.parse(json)
         x: parent ? (parent.width - width) / 2 : 0
@@ -1281,6 +1282,7 @@ Rectangle {
 
             delegate: Item {
                 id: slot
+                readonly property bool goesInParts: true // its end, by `TakeDown` (cpp/pace.cpp)
                 required property string json
                 required property string key
                 /** Its body when that was made ahead, else null: it is made with the row. */
