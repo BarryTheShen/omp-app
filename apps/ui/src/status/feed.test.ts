@@ -1,5 +1,5 @@
-import type { AppClient } from "@omp-app/client";
-import type { StatusChange } from "@omp-app/contracts";
+import type { AppClient, ResyncEvent } from "@omp-app/client";
+import { type StatusChange, StreamKey } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
 import { followStatusSection, holdStatus, type StatusKeep, type StatusView } from "./feed";
 
@@ -10,6 +10,7 @@ function fakeClient(hub = true, firstSubscribeLost = false, state = "open") {
   let unsubscribed = 0;
   let subscribes = 0;
   const opened = new Set<(event: { state: string }) => void>();
+  const resynced = new Set<(event: ResyncEvent) => void>();
   const client = {
     get connectionState() {
       return state;
@@ -31,7 +32,10 @@ function fakeClient(hub = true, firstSubscribeLost = false, state = "open") {
       listener({ state });
       return () => opened.delete(listener);
     },
-    onResync: () => () => undefined,
+    onResync: (listener: (event: ResyncEvent) => void) => {
+      resynced.add(listener);
+      return () => resynced.delete(listener);
+    },
     port: () => ({
       read: () =>
         new Promise((resolve) => {
@@ -47,6 +51,11 @@ function fakeClient(hub = true, firstSubscribeLost = false, state = "open") {
     reopen: () => {
       state = "open";
       for (const listener of [...opened]) listener({ state });
+    },
+    /** The link is back, and the events after the last one heard cannot be had. */
+    resync: (reason: ResyncEvent["reason"], scope: string) => {
+      const stream = StreamKey.parse(`A0.status/changed/${scope}`);
+      for (const listener of [...resynced]) listener({ reason, stream });
     },
     /** The welcome of a server with (or without) the hub. */
     welcome: (withHub: boolean) => {
@@ -95,6 +104,33 @@ describe("a scope's status on a device", () => {
     await settle();
     expect(held.feed.section("jobs")).toEqual(["newer"]);
     expect(held.feed.section("subagents")).toEqual([]);
+    held.release();
+  });
+
+  test("after the server restarted, its answer replaces what the last run said, whatever that run's number was", async () => {
+    const server = fakeClient();
+    const { keep, saved } = memoryKeep();
+    const held = holdStatus(server.client, "app", keep);
+    if (held === null) throw new Error("no feed");
+    server.answer({ running: ["paused"], todos: ["one"] }, 300);
+    server.event("running", ["paused", "paused"], 301);
+    await settle();
+
+    server.resync("instance-changed", "app");
+    // The new run's first event comes before its answer, which was read before it.
+    server.event("todos", ["one", "two"], 3);
+    server.answer({ running: ["working"], todos: ["one"] }, 2);
+    await settle();
+    expect(held.feed.section("running")).toEqual(["working"]);
+    expect(held.feed.section("todos")).toEqual(["one", "two"]);
+    expect(saved.at(-1)).toEqual({ running: ["working"], todos: ["one", "two"] });
+
+    // Within one run the numbers go on: an answer from before the newest event leaves it.
+    server.event("running", ["idle"], 9);
+    server.resync("stale-resume", "app");
+    server.answer({ running: ["working"] }, 8);
+    await settle();
+    expect(held.feed.section("running")).toEqual(["idle"]);
     held.release();
   });
 

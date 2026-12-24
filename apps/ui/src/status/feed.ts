@@ -72,7 +72,12 @@ export class StatusFeed {
     });
     const stopResync = this.#client.onResync((event) => {
       // History the server no longer holds: read the scope again.
-      if (event.stream?.endsWith(`/${this.#scope}`)) void this.#read();
+      if (!event.stream?.endsWith(`/${this.#scope}`)) return;
+      // Another run of the server counts its events from the start again: by the last run's numbers its answer looked
+      // older than what is shown and was left out, and chats that had gone on stood as paused for an hour (2026-12-24).
+      if (event.reason === "instance-changed")
+        for (const [name, { value }] of this.#sections) this.#sections.set(name, { value, seq: 0 });
+      void this.#read();
     });
     this.#stop = () => {
       stopState();
