@@ -2035,6 +2035,8 @@ ApplicationWindow {
                         sourceComponent: DashboardView {
                             appSession: session
                             folder: root.chatFolder
+                            readonly property bool open: JSON.parse(session.workspaces || "[]").some((each) => each.dashboard === true)
+                            onOpenChanged: if (!open) fresh = true
                             onWorkbenchWanted: root.panel = "workbench"
                             onSaid: (text) => chatView.say(text)
                             Component.onDestruction: if (root.dashboardView === this) root.dashboardView = null

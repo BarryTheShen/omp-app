@@ -8738,6 +8738,7 @@ impl qobject::Session {
                     json!({
                         "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first, "pinned": tab.pinned,
                         "title": tab.title, "firstTitle": tab.first_title, "preview": tab.preview, "panel": tab.panel,
+                        "dashboard": tab.layout.as_ref().is_some_and(|layout| layout.dashboard.is_some()),
                     })
                 })
                 .collect();
