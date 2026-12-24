@@ -19,7 +19,7 @@ const one = <T>(all: readonly T[]): T | undefined => all[upTo(all.length)];
 
 const PANEL: Which = { id: "side-panel" };
 const BOX: Which = { name: "Message", kind: "TextArea", at: -1 };
-const PANELS = [
+export const PANELS = [
   "Usage",
   "Agents",
   "Progress",
@@ -32,7 +32,7 @@ const PANELS = [
   "Agent access",
 ];
 
-async function shows(app: Desktop, place: Which, what: string, least = 0): Promise<Item> {
+export async function shows(app: Desktop, place: Which, what: string, least = 0): Promise<Item> {
   return until(
     `something in ${what}`,
     async () => {
@@ -44,37 +44,53 @@ async function shows(app: Desktop, place: Which, what: string, least = 0): Promi
     40,
   );
 }
-async function closePanel(app: Desktop): Promise<void> {
+export async function closePanel(app: Desktop): Promise<void> {
   const panel = (await app.all(PANEL))[0];
   if (panel === undefined) return;
   await app.press({ name: new RegExp(`^Close (?:${PANELS.join("|")})$`), in: panel });
   await app.gone(PANEL);
 }
 /** The Workbench with its list of threads; undefined in a chat that has none. */
-async function openWorkbench(app: Desktop): Promise<Item | undefined> {
+export async function openWorkbench(app: Desktop): Promise<Item | undefined> {
   // Another panel may be the one that is open.
   const shut = { name: "Close Workbench" };
   if ((await app.all(shut)).length === 0) await app.press(railButton("Workbench"));
   await app.one(shut);
-  const panel = await app.one(PANEL);
-  await until("the Workbench's list", async () => {
+  // The panel's place anew at each look: the first is of one that is still opening.
+  return until("the Workbench's list", async () => {
+    const panel = await app.one(PANEL);
     // It opens on the thread it was left on, once that is read.
     const [back] = await app.all({ kind: "PanelButton", name: "Threads", in: panel });
     if (back !== undefined) {
       await app.press(back);
       await app.settle(300);
     }
-    if ((await app.all({ kind: "ThreadRow", in: panel })).length > 0) return true;
-    return (
-      (await app.all({ text: /^(?:No (?:open )?threads|Open a chat to see)/, in: panel })).length >
-      0
-    );
-  });
-  return (await app.all({ kind: "ThreadRow", in: panel })).length > 0 ? panel : undefined;
+    if ((await app.all({ kind: "ThreadRow", in: panel })).length > 0) return { panel };
+    const none = { text: /^(?:No (?:open )?threads|Open a chat to see)/, in: panel };
+    return (await app.all(none)).length > 0 ? { panel: undefined } : undefined;
+  }).then(({ panel }) => panel);
+}
+
+/**
+ * Presses the chat row that stands `below` the selected one, scrolled to where the list shows it: pressed where it would
+ * be past the list's end, the press went to the card of news under it.
+ */
+async function pressBelow(app: Desktop, below: number): Promise<void> {
+  for (let turns = 0; turns < 30; turns += 1) {
+    const items = await app.settle(1_000);
+    const rows = items.filter((item) => item.kind === "ChatListRow");
+    const from = rows.find((row) => row.selected);
+    const list = items.find((item) => item.id === "chat-list");
+    if (from === undefined || list === undefined) break;
+    const row = rows.find((each) => Math.abs(each.y - from.y - below) < 2);
+    if (row !== undefined && row.seen === undefined) return app.press(row);
+    app.wheel(list, from.y + below > list.y + list.h / 2 ? 2 : -2);
+  }
+  throw new Error("the chat's row is nowhere in the list");
 }
 
 /** The long chat in front, by the search: after some hours the list is full of newer ones. */
-async function longChat(app: Desktop): Promise<void> {
+export async function longChat(app: Desktop): Promise<void> {
   await app.press({ id: "search-chats" });
   app.key("ctrl+a");
   app.type("The long chat");
@@ -197,10 +213,13 @@ export const DOINGS: readonly Doing[] = [
       await until("the words", async () => (await app.one(BOX)).text === words);
       // The list may still go on from a turn of the wheel before this.
       await app.settle(1_000);
-      const row = (await app.all({ kind: "ChatListRow" })).find(
-        (row) => !row.selected && !row.seen,
+      const list = await app.one({ id: "chat-list" });
+      const rows = await app.all({ kind: "ChatListRow" });
+      const here = rows.find((row) => row.selected);
+      // One that is seen together with it, so the way back is too.
+      const row = rows.find(
+        (row) => !row.selected && !row.seen && Math.abs(row.y - (here?.y ?? 0)) < list.h / 2,
       );
-      const here = (await app.all({ kind: "ChatListRow" })).find((row) => row.selected);
       if (row === undefined || here === undefined) {
         app.key("ctrl+a", "BackSpace");
         return;
@@ -209,8 +228,7 @@ export const DOINGS: readonly Doing[] = [
       await until("the other chat", async () => (await app.one(BOX)).text !== words);
       await app.settle(500);
       // By its place, as many chats have the same name after some hours; a workspace more above the list moves them all.
-      const pressed = (await app.all({ kind: "ChatListRow" })).find((each) => each.selected);
-      await app.press({ ...here, y: here.y + (pressed === undefined ? 0 : pressed.y - row.y) });
+      await pressBelow(app, here.y - row.y);
       await until("the words again", async () => (await app.one(BOX)).text === words, 15_000);
       await app.press(BOX);
       app.key("ctrl+a", "BackSpace");
