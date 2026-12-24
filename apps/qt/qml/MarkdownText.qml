@@ -172,6 +172,8 @@ ColumnLayout {
             SteadyRepeater {
                 id: rest
                 places: md.partsShown
+                // Let go by hand as the text goes: they then end a few at a time (`goesInParts`), not all with it.
+                Component.onDestruction: model = null
                 // Each stands under the one before it as if they were read together.
                 onItemAdded: (index, item) => {
                     item.above = index === 0 ? beginning : itemAt(index - 1)
@@ -179,6 +181,7 @@ ColumnLayout {
                     if (under !== null) under.above = item
                 }
                 delegate: MdBlocks {
+                    readonly property bool goesInParts: true // its end, by `TakeDown` (cpp/pace.cpp)
                     required property int index
                     property MdBlocks above: null
                     readonly property string words: md.parts.parts[index + 1] ?? ""

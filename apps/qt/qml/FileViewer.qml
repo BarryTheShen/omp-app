@@ -727,8 +727,9 @@ Rectangle {
             Layout.fillHeight: true
             visible: viewer.ready && viewer.kind !== "other" && viewer.kind !== "pdf" && !(viewer.showsSource && viewer.editing)
             clip: true
-            /** The room about what it shows (the web's `.tr-root` about a rendered page). */
-            readonly property int room: viewer.kind === "markdown" && viewer.rendered ? 24 : viewer.kind === "image" ? 8 : 0
+            /** The room about what it shows (the web's `.tr-root` about a rendered page): by what is there, not by the file.
+             *  As a file closed, a long page became wider and all its words were laid out once more before they went. */
+            readonly property int room: shown.sourceComponent === markdownFile ? 24 : shown.sourceComponent === pictureFile ? 8 : 0
             contentWidth: shown.width + 2 * room
             contentHeight: shown.implicitHeight + 2 * room
             boundsBehavior: Flickable.StopAtBounds
