@@ -525,13 +525,22 @@ async function withVoice<T>(words: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Puts a file where the simulator's Files app keeps "On My iPhone". */
+/** Puts a file where the simulator's Files app keeps "On My iPhone": the app group of that name, by its own papers. */
 async function putInFiles(name: string, words: string): Promise<void> {
-  const group = "group.com.apple.FileProvider.LocalStorage";
-  const asked = ["simctl", "get_app_container", udid as string, "com.apple.DocumentsApp", group];
-  const found = spawnSync("xcrun", asked, { encoding: "utf8" });
-  if (found.status !== 0) throw new Error(`no place for the Files app's files: ${found.stderr}`);
-  const folder = join(found.stdout.trim(), "File Provider Storage");
+  const groups = join(
+    homedir(),
+    "Library/Developer/CoreSimulator/Devices",
+    udid as string,
+    "data/Containers/Shared/AppGroup",
+  );
+  const own = readdirSync(groups).find((each) => {
+    const papers = join(groups, each, ".com.apple.mobile_container_manager.metadata.plist");
+    const asked = ["-extract", "MCMMetadataIdentifier", "raw", "-o", "-", papers];
+    const read = spawnSync("plutil", asked, { encoding: "utf8" });
+    return read.stdout?.trim() === "group.com.apple.FileProvider.LocalStorage";
+  });
+  if (own === undefined) throw new Error("no place for the Files app's files");
+  const folder = join(groups, own, "File Provider Storage");
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, name), words);
 }
@@ -868,6 +877,14 @@ await step(
         "app.ompapp.native",
       ]);
       await recordElsewhere([await spoken("These words were said on another device.")]);
+      // A flow holds this process while it runs, and the stand-in server with it: the words are written out before.
+      for (const end = Date.now() + 60_000; ; await sleep(200)) {
+        const { recordings } = (await port("SpeechToTextPort").list?.({})) as {
+          recordings: { text: string }[];
+        };
+        if (recordings.some((each) => each.text === "said on another device")) break;
+        if (Date.now() > end) throw new Error("the recording's words did not come in 60 s");
+      }
       return flow("wb-voice");
     }),
 );
