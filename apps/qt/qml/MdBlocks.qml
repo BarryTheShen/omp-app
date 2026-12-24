@@ -17,6 +17,8 @@ Item {
     property var owner: null
     /** The widest block's own width: what holds a short text (a question's card) is as wide as that. */
     implicitWidth: {
+        // Read only for who asks: it goes over every block each time one of them gets its width.
+        if (owner === null || owner.ownWidth !== true) return 0
         let widest = 0
         for (const each of column.children) if (each.natural !== undefined) widest = Math.max(widest, each.natural)
         return widest
@@ -299,6 +301,7 @@ Item {
                 readonly property bool italic: list.owner.italic
                 readonly property int weight: list.owner.weight
                 readonly property var session: list.owner.session
+                readonly property bool ownWidth: list.owner.ownWidth === true
                 function follow(link) { list.owner.follow(link) }
             }
         }
@@ -326,6 +329,7 @@ Item {
              */
             property var widths: []
             property bool whole: false
+            SideScroll {}
             function measure() {
                 whole = true
                 const columns = cells.columns
@@ -443,6 +447,7 @@ Item {
             clip: true
             // The web's `overflow-x: auto` bar, so a cut-off equation shows that it goes on.
             ScrollBar.horizontal: AppScrollBar { policy: shown.interactive ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; height: 6 }
+            SideScroll {}
             // A click shows its LaTeX with Copy (`showTex`), as an inline formula's.
             TapHandler {
                 cursorShape: Qt.PointingHandCursor

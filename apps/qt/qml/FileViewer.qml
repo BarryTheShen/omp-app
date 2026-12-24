@@ -657,11 +657,18 @@ Rectangle {
                     id: editor
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
-                    /** Each line's number, and an empty line for each further one a long line wraps to. */
-                    readonly property string numbers: {
-                        if (!viewer.showsSource || !viewer.editing || width <= 0) return ""
+                    /** Each line's number, and an empty line for each further one a long line wraps to. Counted when the
+                     *  lines are others, not for every key: it asks each line for its place. */
+                    property string numbers: ""
+                    property int had: 0
+                    function count() {
+                        if (!viewer.wrap || !viewer.showsSource || !viewer.editing || width <= 0) return
                         const starts = viewer.sourceLineStarts
-                        const high = cursorRectangle.height
+                        if (lineCount === starts.length) {
+                            numbers = viewer.sourceLineNumbers
+                            return
+                        }
+                        const high = contentHeight / lineCount
                         let rows = ""
                         let top = topPadding
                         for (let line = 0; line < starts.length; line++) {
@@ -669,7 +676,15 @@ Rectangle {
                             rows += (line + 1) + "\n".repeat(Math.max(1, Math.round((next - top) / high)))
                             top = next
                         }
-                        return rows.replace(/\s+$/, "")
+                        numbers = rows.replace(/\s+$/, "")
+                    }
+                    onLineCountChanged: Qt.callLater(count)
+                    onWidthChanged: Qt.callLater(count)
+                    Connections {
+                        target: viewer
+                        function onWrapChanged() { Qt.callLater(editor.count) }
+                        function onEditingChanged() { Qt.callLater(editor.count) }
+                        function onShowsSourceChanged() { Qt.callLater(editor.count) }
                     }
                     textFormat: TextEdit.PlainText
                     wrapMode: viewer.wrap ? TextEdit.Wrap : TextEdit.NoWrap
@@ -688,7 +703,12 @@ Rectangle {
                         Rectangle { x: -6; y: editor.cursorRectangle.y; width: parent.width + 6; height: editor.cursorRectangle.height; color: Theme.l1 }
                     }
                     Accessible.name: "Edit " + (viewer.file ? viewer.file.name : "")
-                    onTextChanged: viewer.mine = text
+                    onTextChanged: {
+                        viewer.mine = text
+                        // More than a key: as many lines may break at other places.
+                        if (Math.abs(length - had) > 1) Qt.callLater(count)
+                        had = length
+                    }
                     Keys.onPressed: (event) => {
                         if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {
                             event.accepted = true

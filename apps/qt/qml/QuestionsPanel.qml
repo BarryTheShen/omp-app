@@ -306,6 +306,7 @@ Item {
                             Accessible.name: "Your question"
                             MarkdownText {
                                 id: questionText
+                                ownWidth: true
                                 x: 15
                                 y: 9
                                 width: parent.width - 30

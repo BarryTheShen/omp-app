@@ -407,17 +407,19 @@ export class Desktop {
     );
   }
 
-  /** Turns the wheel over it: notches down, or up when negative. */
-  wheel(over: Rect, notches: number): void {
+  /** Turns the wheel over it, with `held` down: notches down, or up when negative. */
+  wheel(over: Rect, notches: number, held?: "shift"): void {
     this.move(over.x + over.w / 2, over.y + over.h / 2);
     run(
       "xdotool",
+      ...(held === undefined ? [] : ["keydown", held]),
       "click",
       "--repeat",
       String(Math.abs(notches)),
       "--delay",
       "40",
       notches > 0 ? "5" : "4",
+      ...(held === undefined ? [] : ["keyup", held]),
     );
   }
 

@@ -76,3 +76,14 @@ check("light and dark change the whole window at once, and stay after a start", 
   await app.press({ name: /^Dark/, at: -1 });
   await until("dark words", async () => (await words()) === dark, 2_000);
 });
+
+check("a theme pressed at once after a start stays, though the server's look was not read yet", async ({ app }) => {
+  await app.quit();
+  await app.start();
+  const words: Which = { text: "Chats", kind: "Label" };
+  await app.press({ kind: "ToolButton", name: "Light" });
+  await until("light", async () => (await app.all(words))[0]?.color === "#6a6c74", 5_000);
+  await Bun.sleep(2_500);
+  expect((await app.one(words)).color).toBe("#6a6c74");
+  await app.press({ kind: "ToolButton", name: "Dark" });
+});

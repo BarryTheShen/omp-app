@@ -132,6 +132,34 @@ for (const [words, shown] of [
     expect(ms).toBeLessThan(STILL_MS);
   });
 
+check("over wide code the wheel moves the chat, and Shift with it the code", async ({ app }) => {
+  await app.newChat();
+  await app.say("stream_long_code");
+  await app.one({ id: "send-button", name: "Send" }, 30_000);
+  await app.press(await app.box());
+  app.type("```");
+  app.key("shift+Return");
+  app.type("wide code ".repeat(20));
+  app.key("shift+Return");
+  app.type("```");
+  app.key("Return");
+  const code: Which = { kind: "TextEdit", text: /^wide code wide code/ };
+  await app.one(code, 20_000);
+  await app.one({ id: "send-button", name: "Send" }, 30_000);
+  await app.settle();
+  const first = await app.one(code);
+  app.wheel(first.seen ?? first, -1);
+  await app.settle();
+  const up = await app.one(code);
+  expect(up.y).toBeGreaterThan(first.y + 50);
+  expect(up.x).toBe(first.x);
+  app.wheel(up.seen ?? up, 3, "shift");
+  await app.settle();
+  const across = await app.one(code);
+  expect(across.x).toBeLessThan(up.x - 50);
+  expect(across.y).toBe(up.y);
+});
+
 check("a table wraps its cells into a narrow window's column", async ({ app }) => {
   await app.newChat();
   await app.say("table_probe");

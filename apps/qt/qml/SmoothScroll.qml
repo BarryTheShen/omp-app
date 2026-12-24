@@ -55,15 +55,28 @@ Item {
     /** A list in this one, under `scene` (the pointer, in the window), that can move by `delta`: it moves first, and this
      *  one once it is at its end. (Found by place: a hover handler here took the hover from the rows under it.) */
     function inner(delta, scene) {
-        const lies = (each) => {
-            for (let up = each.parent; up !== null; up = up.parent) if (up === smooth.flickable) return true
-            return false
-        }
-        const under = (each) => {
-            const at = each.mapFromItem(null, scene.x, scene.y)
-            return at.x >= 0 && at.y >= 0 && at.x < each.width && at.y < each.height
-        }
-        return Motion.lists.find((each) => each !== smooth && each.canMove(delta) && lies(each) && under(each))
+        return Motion.lists.find((each) => each !== smooth && each.canMove(delta) && lies(each) && under(each, scene))
+    }
+    function lies(each) {
+        for (let up = each.parent; up !== null; up = up.parent) if (up === smooth.flickable) return true
+        return false
+    }
+    function under(each, scene) {
+        const at = each.mapFromItem(null, scene.x, scene.y)
+        return at.x >= 0 && at.y >= 0 && at.x < each.width && at.y < each.height
+    }
+    /** The wheel turned sideways, or with Shift, moves what is wider than its place under it (`SideScroll`), or the list
+     *  itself; false when neither is, or it was turned up or down. */
+    function sideways(event, scene) {
+        const across = (turn) => turn.x === 0 && (event.modifiers & Qt.ShiftModifier) ? turn.y : Math.abs(turn.x) > Math.abs(turn.y) ? turn.x : 0
+        const by = across(event.pixelDelta) * Scroll.TOUCHPAD_SCALE || across(event.angleDelta) / 120 * notchPixels
+        if (by === 0 || flickable === null) return false
+        const wide = (list) => list !== null && list.visible && list.contentWidth > list.width
+        const side = Motion.sides.find((each) => wide(each.flickable) && lies(each) && under(each.flickable, scene))
+        const list = side !== undefined ? side.flickable : wide(flickable) ? flickable : null
+        if (list === null) return false
+        list.contentX = Math.max(0, Math.min(list.contentWidth - list.width, list.contentX - by))
+        return true
     }
     function tell(moving) {
         if (moving === told) return
@@ -101,6 +114,7 @@ Item {
 
     /** Takes the wheel, turned at `scene`; false when it is another list's to take. */
     function wheel(event, scene) {
+        if (sideways(event, scene)) return true
         const now = Date.now()
         const pixels = event.pixelDelta.y
         const phase = event.phase

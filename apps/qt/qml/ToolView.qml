@@ -253,6 +253,7 @@ ColumnLayout {
                     interactive: contentWidth > width
                     clip: true
                     ScrollBar.horizontal: AppScrollBar { policy: outFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                    SideScroll {}
                     TextEdit {
                         id: outText
                         width: out.block.code ? Math.max(outFlick.width, implicitWidth) : outFlick.width
@@ -308,6 +309,7 @@ ColumnLayout {
                     interactive: contentWidth > width
                     clip: true
                     ScrollBar.horizontal: AppScrollBar { policy: diffFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                    SideScroll {}
                     Column {
                         id: diffRows
                         width: diffFlick.contentWidth
