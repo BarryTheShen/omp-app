@@ -72,6 +72,11 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
 - **Sharing by link:** an HTML file has **Share as a page** in the bar over it, and the dashboard's Statistics have
   **Show omp's statistics**; both then show **Open** (in Safari), **Copy link** and **Stop sharing** (`src/pageShares.ts`,
   `src/SharedRow.tsx`). A link works once, within a minute. **Share** on a file hands over the file itself.
+- **The message box** is one (`src/MessageBox.tsx`): the card with its photos and files, voice, the panels in the
+  keyboard's place and their keys. A chat's (`src/Composer.tsx`) adds what only a chat has: the model, plan mode, `/`
+  commands, Pause and Stop, the queue. A thread's and Workbench's (`src/ThreadBox.tsx`) hold what the server takes (8
+  pictures, 10 MB) and put files into the folder of the chat that gets them (`src/threadMessage.ts`; a server without
+  `host.chat-folder` gets no files).
 - **Side swipes:** the chats list comes from the left and the details panel from the right, each shut the way it
   came; the details panel only from a swipe that starts at the screen's right edge (32 pt). The whole path decides, not
   its first points: a touch that goes flatter than about 42° is a swipe, steeper is

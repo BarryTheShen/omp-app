@@ -153,10 +153,15 @@ const PICTURES = new Map<WorkDraftKey, readonly unknown[]>();
 
 /** The boxes that have another name since, by the one they had. */
 const RENAMED = new Map<WorkDraftKey, WorkDraftKey>();
-const homeOf = (key: WorkDraftKey): WorkDraftKey => RENAMED.get(key) ?? key;
+/** The name the box `key` has by now. */
+export const homeOf = (key: WorkDraftKey): WorkDraftKey => RENAMED.get(key) ?? key;
 /** Whether the box `now` is the box `was` under its new name. */
 const goesOn = (was: WorkDraftKey | null, now: WorkDraftKey | null): boolean =>
   was !== null && was !== now && homeOf(was) === now;
+/** Told as a box gets another name: where an app keeps more of a box than its text (the phone's pictures and files). */
+const RENAME_LISTENERS = new Set<(from: WorkDraftKey, to: WorkDraftKey) => void>();
+export const onRenamed = (listener: (from: WorkDraftKey, to: WorkDraftKey) => void): void =>
+  void RENAME_LISTENERS.add(listener);
 /** How many boxes on screen keep their text under each key. */
 const SHOWN = new Map<WorkDraftKey, number>();
 
@@ -171,6 +176,7 @@ export async function renameKept(
   to: WorkDraftKey,
 ): Promise<void> {
   RENAMED.set(from, to);
+  for (const listener of RENAME_LISTENERS) listener(from, to);
   const pictures = PICTURES.get(from) ?? NONE;
   if (pictures.length > 0) PICTURES.set(to, [...pictures, ...(PICTURES.get(to) ?? NONE)]);
   PICTURES.delete(from);

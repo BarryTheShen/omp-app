@@ -7,6 +7,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import {
+  attachedSummary,
   type FolderPath,
   type ThreadId,
   type WorkThreadSummary,
@@ -49,7 +50,6 @@ import {
   sinceText,
   subsOf,
   tabName,
-  threadFromMessage,
   useEveryThread,
   useMinute,
   useWorkThreadList,
@@ -73,6 +73,7 @@ import { SwipeRow } from "./SwipeRow";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
 import { DueText, KindMark, litTint, ProgressLine } from "./threadMarks";
+import { chatFolder, threadOpened } from "./threadMessage";
 import { TourTarget } from "./tours/targets";
 
 const WHEN = new Intl.DateTimeFormat("en", {
@@ -108,13 +109,17 @@ export function WorkbenchScreen({
   const focused = useFocusedChat();
   const mentionChat = chatId !== null && focused?.threadId === chatId ? focused : null;
   const now = useMinute();
-  // The box rides the keyboard frame by frame, as the chat's and a thread's do: `KeyboardAvoidingView` moved it a whole
+  // The files sent from its box go into the chat's own folder.
+  const canFile = client.hasCapability("host.chat-folder");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another server may answer for its folders after an update
+  const localFolder = useMemo(() => chatFolder(client, chatId), [client, chatId, canFile]);
+  // The view rides the keyboard frame by frame, as the chat's and a thread's do: `KeyboardAvoidingView` moved it a whole
   // keyboard's height in one frame (the box-jump detector's 357 pt, 2026-12-02). Only the keyboard over this view
   // counts: in the details panel or on the dashboard its bottom is not the window's.
   const insets = useSafeAreaInsets();
   // The panel ends above the home indicator: that is the room below it until it is measured.
   const room = useRoomBelow(insets.bottom);
-  const keyboardRoom = useKeyboardRoom(insets.bottom, 4, room.below);
+  const keyboardRoom = useKeyboardRoom(insets.bottom, 0, room.below);
   const [tab, setTab] = useState<Filter>("Open");
   const [text, setText] = useState("");
   const [creating, setCreating] = useState(false);
@@ -205,20 +210,19 @@ export function WorkbenchScreen({
     );
   };
 
-  /** A thread from the box's words (its first line the title) and pictures, kind New: this chat sorts it. */
+  /** A thread from the box's words (its first line the title), pictures and files, kind New: this chat sorts it. */
   const openFromMessage = async (
     words: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
     if (chatId === null) return undefined;
-    const made = threadFromMessage(words);
-    const title = made?.title ?? (images.length === 1 ? "An image" : `${images.length} images`);
+    const { title, text } = threadOpened(words, images.length);
     const pressed = Date.now();
     const summary = await outboxOf(client).send({
       kind: "thread",
       chat: chatId,
       title,
-      text: made?.text ?? words.trim(),
+      text,
       images,
       box: `compose:${chatId}`,
     });
@@ -518,7 +522,7 @@ export function WorkbenchScreen({
                   {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
                   {thread.last === null ? null : (
                     <Text style={styles.last} numberOfLines={1}>
-                      {thread.last.text}
+                      {attachedSummary(thread.last.text)}
                     </Text>
                   )}
                 </Pressable>
@@ -529,21 +533,21 @@ export function WorkbenchScreen({
       </TourTarget>
       {chatId === null ? null : (
         <>
-          <Animated.View style={keyboardRoom.homeStyle}>
-            <ThreadBox
-              client={client}
-              box="workbench"
-              under={keyboardRoom.under}
-              place="Workbench"
-              label="Message the Workbench"
-              placeholder="Tell this chat what you want…"
-              sendLabel="Open a thread for it"
-              kept={`compose:${chatId}`}
-              onSend={openFromMessage}
-              chat={mentionChat}
-              testID="workbench-message"
-            />
-          </Animated.View>
+          <ThreadBox
+            client={client}
+            box="workbench"
+            below={room.below}
+            title="Workbench"
+            label="Message the Workbench"
+            placeholder="Tell this chat what you want…"
+            sendLabel="Open a thread for it"
+            kept={`compose:${chatId}`}
+            sent={null}
+            localFolder={localFolder}
+            onSend={openFromMessage}
+            chat={mentionChat}
+            testID="workbench-message"
+          />
           <NewThreadSheet
             client={client}
             chatId={chatId}
