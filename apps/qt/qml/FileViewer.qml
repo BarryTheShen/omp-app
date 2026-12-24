@@ -669,7 +669,7 @@ Rectangle {
                             rows += (line + 1) + "\n".repeat(Math.max(1, Math.round((next - top) / high)))
                             top = next
                         }
-                        return rows.trimEnd()
+                        return rows.replace(/\s+$/, "")
                     }
                     textFormat: TextEdit.PlainText
                     wrapMode: viewer.wrap ? TextEdit.Wrap : TextEdit.NoWrap
