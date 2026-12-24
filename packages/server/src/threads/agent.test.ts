@@ -108,7 +108,7 @@ describe("Workbench's tools, as the server answers them", () => {
       questions: [{ id: "q", question: "Mine?" }],
     });
     expect(notOwner.isError).toBe(true);
-    expect(words(notOwner)).toContain("only the chat that owns a thread asks in it");
+    expect(words(notOwner)).toContain("only the chat that owns a thread, or shares it, asks in it");
 
     const sub = await call(OWNER, "thread_update", { id, text: "from a subagent" }, "sub");
     expect(sub.isError).toBe(true);
@@ -385,7 +385,7 @@ describe("a thread one chat's agent opens for another", () => {
       params: unknown,
       agent = "main",
       name?: string,
-    ) => answerThreadCall(store, chat, { tool, agent, params }, relay, name);
+    ) => answerThreadCall(store, chat, { tool, agent, params }, { relay, call: name });
     return { root, store, call, told };
   }
 

@@ -61,9 +61,7 @@ async function setUp() {
       store,
       { threadId: CHAT, folder: null, title: "a chat" },
       { tool, agent: "main", params },
-      undefined,
-      undefined,
-      etas,
+      { etas },
     );
     return answer.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
   };

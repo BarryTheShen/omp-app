@@ -426,8 +426,8 @@ export const WorkThreadList = z.strictObject({
   threads: z.array(WorkThreadSummary),
   mainChat: ThreadId.nullable(),
   /**
-   * Each owning chat's name as the chat list shows it (null before omp named it), and its folder (where a thread's file
-   * links start; null when not known); absent from an older server.
+   * The name of each chat that owns a thread or shares one, as the chat list shows it (null before omp named it), and its
+   * folder (where a thread's file links start; null when not known); absent from an older server.
    */
   chats: z
     .array(
@@ -512,6 +512,23 @@ export const WorkThreadEtas = z.record(
 );
 export type WorkThreadEtas = z.infer<typeof WorkThreadEtas>;
 
+/** The most chats a thread is shared with, the one that owns it aside. */
+export const WORK_THREAD_SHARES_MAX = 3;
+/**
+ * The chats each shared thread is shared with (`with`, the one that owns it aside), and whose a step is, by its name: a
+ * section of the status hub's app scope, as `WORK_THREAD_ETAS_SECTION`. A shared thread stands in the Workbench of each
+ * of its chats, each may post, ask and close there, and what one of them or the person writes reaches the others.
+ */
+export const WORK_THREAD_SHARES_SECTION = "thread-shares";
+export const WorkThreadShares = z.record(
+  z.string(),
+  z.object({
+    with: z.array(ThreadId),
+    steps: z.record(z.string(), ThreadId).optional(),
+  }),
+);
+export type WorkThreadShares = z.infer<typeof WorkThreadShares>;
+
 /**
  * How long a closed thread stays in a `closed: "recent"` list after its last activity: a page's start reads open threads
  * and these, and the rest only when a view shows closed threads (303 closed threads were 208 KB of a 255 KB list).
@@ -528,8 +545,8 @@ export const WorkThreadsPort = definePort({
   name: "A0.threads",
   methods: {
     /**
-     * The list; with `owner`, only that chat's threads, its name, and no briefing (the lite view's questions: every
-     * chat's threads were a quarter of what a lite panel downloaded at start, on a slow link).
+     * The list; with `owner`, only that chat's threads (those shared with it too), its name, and no briefing (the lite
+     * view's questions: every chat's threads were a quarter of what a lite panel downloaded at start, on a slow link).
      */
     list: {
       args: z.strictObject({
@@ -564,7 +581,8 @@ export const WorkThreadsPort = definePort({
     /** The widget's and watch's view of every chat's Workbench (`WorkThreadGlance`). */
     glance: { args: z.strictObject({}), result: WorkThreadGlance },
     /**
-     * One chat's open threads in full, read once after the chat opened so any of them opens at once (a page keeps them
+     * One chat's open threads in full (those shared with it too), read once after the chat opened so any of them opens at
+     * once (a page keeps them
      * current from `changed`). `have`: the entry count of each thread the page kept already; a thread with that count is
      * left out (its entries did not change; the list carries its summary). Answered in pieces, newest first (about
      * 48 KB, at least one thread): `more` says some are left, asked for with the ones received added to `have`, so the
@@ -693,6 +711,12 @@ export const WorkThreadsPort = definePort({
     setOwner: {
       args: z.strictObject({ ...ById, owner: ThreadId.nullable() }),
       result: WorkThreadSummary,
+    },
+    /** Shares the thread with one more chat (`on`), or takes that chat off it again (`WorkThreadShares`); it is told. */
+    share: {
+      args: z.strictObject({ ...ById, chat: ThreadId, on: z.boolean() }),
+      result: WorkThreadSummary,
+      capability: "host.threads-shared",
     },
     /**
      * The person read the thread up to `at` (the newest entry their page showed): it is no longer new to them, on any

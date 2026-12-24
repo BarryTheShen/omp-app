@@ -72,6 +72,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "setTags",
     "search",
     "setOwner",
+    "share",
     "seen",
     "setPinned",
     "setMainChat",

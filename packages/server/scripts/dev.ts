@@ -13,6 +13,7 @@ import {
   streamKey,
   ThreadId,
   WORK_THREAD_ETAS_SECTION,
+  WORK_THREAD_SHARES_SECTION,
   withAppNotice,
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
@@ -164,6 +165,7 @@ import { carryOverQuestions } from "../src/threads/carry-over";
 import { startLateThreads, ThreadEtas } from "../src/threads/etas";
 import { startIdleQuestionCloser } from "../src/threads/idle";
 import { backMessage, PutAway } from "../src/threads/put-away";
+import { SharedThreads } from "../src/threads/shared";
 import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall } from "../src/todos/agent";
 import { SiyuanMirror } from "../src/todos/siyuan-mirror";
@@ -551,6 +553,7 @@ export async function createCompositionServer(
   // Workbench's threads (one per piece of work), kept in the app's data folder.
   const workThreadStore = await WorkThreadStore.open(appDataDir);
   const threadEtas = await ThreadEtas.open(workThreadStore);
+  const sharedThreads = await SharedThreads.open(workThreadStore);
   const putAway = await PutAway.open(workThreadStore);
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
@@ -640,9 +643,7 @@ export async function createCompositionServer(
           workThreadStore,
           { ...chat, title: await chatTitle(chat.threadId) },
           call,
-          threadRelay,
-          id,
-          threadEtas,
+          { relay: threadRelay, call: id, etas: threadEtas, shared: sharedThreads },
         ),
     },
     leaseProbe,
@@ -1055,6 +1056,12 @@ export async function createCompositionServer(
         watch: (_threadId, changed) => threadEtas.subscribe(changed),
       },
       {
+        name: WORK_THREAD_SHARES_SECTION,
+        scope: "app",
+        read: async () => sharedThreads.all(),
+        watch: (_threadId, changed) => sharedThreads.subscribe(changed),
+      },
+      {
         name: "jobs",
         scope: "chat",
         read: async (threadId) =>
@@ -1136,6 +1143,7 @@ export async function createCompositionServer(
     store: workThreadStore,
     etas: threadEtas,
     away: putAway,
+    shared: sharedThreads,
     publish,
     titleOf: chatTitle,
     // Where each chat's threads' file links start: its session's working folder.
@@ -1472,6 +1480,7 @@ export async function createCompositionServer(
           stopIdleCloser();
           stopLateThreads();
           threadEtas.close();
+          sharedThreads.close();
           putAway.close();
           workThreads.stop();
           await workThreadStore.settled();

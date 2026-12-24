@@ -81,6 +81,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.threads-glance",
   /** `A0.threads.waiting` and `putAway`: every question that waits on the person, and putting one away until later. */
   "host.threads-waiting",
+  /** `A0.threads.share`: a thread stands in the Workbench of several chats (`WorkThreadShares`). */
+  "host.threads-shared",
   /** `A0.threads.list` with `since` brings only the threads that changed since the list a page kept. */
   "host.threads-since",
   /** `A0.threads.read` and `readOpen` send only the entries after those a page holds (`have`), in pieces of its size. */
