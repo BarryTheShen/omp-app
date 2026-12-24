@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "asks.mjs" as Asks
 
 // What omp waits on, above the message box, as the web app's card shows it (`apps/ui/src/chat/HostRequests.tsx`,
@@ -59,7 +60,7 @@ Rectangle {
     radius: Theme.radius(12)
     color: Theme.card
     border.color: Theme.l3
-    implicitHeight: hidden ? 44 : Math.min(maxHeight, content.implicitHeight + 28 + (footerBar.used ? footerBar.height + 11 : 0))
+    implicitHeight: hidden ? 44 : Math.min(maxHeight, content.implicitHeight + 26 + (footerBar.used ? footerBar.height + 17 : 0))
     clip: true
     Accessible.role: Accessible.Dialog
     Accessible.name: method === "ui.ask" ? "Questions from omp" : title
@@ -114,9 +115,9 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.leftMargin: 14
-        anchors.rightMargin: 14
-        anchors.bottomMargin: 8
+        anchors.leftMargin: 15
+        anchors.rightMargin: 15
+        anchors.bottomMargin: 9
         height: childrenRect.height
     }
     Rectangle {
@@ -138,10 +139,11 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: footerBar.used ? footerLine.top : parent.bottom
-        anchors.topMargin: 14
-        anchors.leftMargin: 14
-        anchors.rightMargin: 14
-        anchors.bottomMargin: footerBar.used ? 8 : 14
+        // `px-3.5 py-3` inside its line.
+        anchors.topMargin: 13
+        anchors.leftMargin: 15
+        anchors.rightMargin: 15
+        anchors.bottomMargin: footerBar.used ? 12 : 13
         contentHeight: content.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -150,7 +152,7 @@ Rectangle {
         ColumnLayout {
             id: content
             width: scroller.width
-            spacing: 10
+            spacing: 12
 
             Label {
                 Layout.fillWidth: true
@@ -242,7 +244,7 @@ Rectangle {
                     delegate: CardButton {
                         required property var modelData
                         text: modelData.label
-                        variant: modelData.kind === "once" ? "primary" : modelData.kind === "deny" ? "outline" : "secondary"
+                        variant: modelData.kind === "once" ? "default" : modelData.kind === "deny" ? "outline" : "secondary"
                         enabled: !card.busy
                         onClicked: card.answered(modelData.answer)
                     }
@@ -334,7 +336,7 @@ Rectangle {
             }
             RowLayout {
                 spacing: 8
-                CardButton { text: "Yes"; variant: "primary"; enabled: !card.busy; onClicked: card.answered({ confirmed: true }) }
+                CardButton { text: "Yes"; variant: "default"; enabled: !card.busy; onClicked: card.answered({ confirmed: true }) }
                 CardButton { text: "No"; variant: "secondary"; enabled: !card.busy; onClicked: card.answered({ confirmed: false }) }
             }
         }
@@ -361,21 +363,18 @@ Rectangle {
                     onClicked: Qt.openUrlExternally(card.params.signIn.url)
                 }
             }
-            TextField {
+            AppField {
                 id: line
                 Layout.fillWidth: true
                 placeholderText: card.params.placeholder || ""
                 Accessible.name: "Your answer"
                 color: Theme.t1
-                placeholderTextColor: Theme.t3
-                font.pixelSize: Theme.px(13)
-                background: Rectangle { implicitHeight: 32; radius: Theme.radius(6); color: Theme.panel; border.color: line.activeFocus ? Theme.accent : Theme.l3 }
                 // Never takes the keyboard by itself: the words being typed in the message box would go to omp.
                 onAccepted: card.send({ value: text })
             }
             RowLayout {
                 spacing: 8
-                CardButton { text: "Send"; variant: "primary"; enabled: !card.busy; onClicked: card.answered({ value: line.text }) }
+                CardButton { text: "Send"; variant: "default"; enabled: !card.busy; onClicked: card.answered({ value: line.text }) }
                 CardButton { text: "Cancel"; variant: "secondary"; enabled: !card.busy; onClicked: card.answered({ cancelled: true }) }
             }
         }
@@ -403,7 +402,7 @@ Rectangle {
             }
             RowLayout {
                 spacing: 8
-                CardButton { text: "Send"; variant: "primary"; enabled: !card.busy; onClicked: card.answered({ value: editor.text }) }
+                CardButton { text: "Send"; variant: "default"; enabled: !card.busy; onClicked: card.answered({ value: editor.text }) }
                 CardButton { text: "Cancel"; variant: "secondary"; enabled: !card.busy; onClicked: card.answered({ cancelled: true }) }
             }
         }
@@ -595,13 +594,13 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true
                     visible: ask.current !== undefined
-                    spacing: 4
+                    spacing: 8
                     Label {
                         Layout.fillWidth: true
+                        Layout.bottomMargin: 4
                         text: ask.current ? ask.current.question : ""
                         color: Theme.t1
-                        font.pixelSize: Theme.body
-                        font.weight: Font.Medium
+                        font.pixelSize: Theme.style.proseSize
                         wrapMode: Text.Wrap
                     }
                     Label {
@@ -654,7 +653,7 @@ Rectangle {
                         // A tick box is taken away again; a round mark stays, and its text has the keyboard.
                         onPicked: on && multi ? ask.closeOther() : ask.openOther()
                     }
-                    TextField {
+                    AppField {
                         id: typed
                         objectName: "typed answer"
                         Layout.fillWidth: true
@@ -664,9 +663,6 @@ Rectangle {
                         Accessible.name: "Your own answer"
                         text: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).typed || ""
                         color: Theme.t1
-                        placeholderTextColor: Theme.t3
-                        font.pixelSize: Theme.px(13)
-                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: typed.activeFocus ? Theme.accent : Theme.l3 }
                         onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: text, note: now.note }))
                         onActiveFocusChanged: if (activeFocus) Qt.callLater(card.bringIntoView, typed)
                         Keys.onReturnPressed: ask.primary()
@@ -711,7 +707,7 @@ Rectangle {
                     RowLayout {
                         Layout.fillWidth: true
                         visible: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).note !== undefined
-                        TextField {
+                        AppField {
                             id: note
                             objectName: "answer note"
                             Layout.fillWidth: true
@@ -719,9 +715,6 @@ Rectangle {
                             Accessible.name: "Note on your answer"
                             text: (ask.chosen[ask.tab] || Asks.NOTHING_CHOSEN).note || ""
                             color: Theme.t1
-                            placeholderTextColor: Theme.t3
-                            font.pixelSize: Theme.px(13)
-                            background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: note.activeFocus ? Theme.accent : Theme.l3 }
                             onTextEdited: ask.update(ask.tab, (now) => ({ picked: now.picked, typed: now.typed, note: text }))
                             onActiveFocusChanged: if (activeFocus) Qt.callLater(card.bringIntoView, note)
                             // Both go back to the answers; Enter there goes on.
@@ -824,7 +817,7 @@ Rectangle {
                     CardButton {
                         id: goOnButton
                         text: ask.step.label
-                        variant: "primary"
+                        variant: "default"
                         enabled: !card.busy && !(ask.step.label === "Submit" && !Asks.canSubmitAsk(ask.questions, ask.chosen))
                         onClicked: ask.goOn()
                     }
@@ -838,7 +831,7 @@ Rectangle {
         id: formBody
         ColumnLayout {
             id: form
-            spacing: 10
+            spacing: 12
             // This request's for good: put away, it does not turn to the next one's while it goes.
             property var sections: card.params.sections || []
             property var fields: card.params.fields || []
@@ -910,7 +903,7 @@ Rectangle {
                 delegate: ColumnLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 10
                     Label {
                         Layout.fillWidth: true
                         visible: modelData.title.length > 0
@@ -963,7 +956,7 @@ Rectangle {
                                     required property bool modelData
                                     objectName: "card " + deck.index + (modelData ? " yes" : " no")
                                     text: modelData ? deck.modelData.yes : deck.modelData.no
-                                    variant: form.verdicts[deck.index] === modelData ? "primary" : "outline"
+                                    variant: form.verdicts[deck.index] === modelData ? "default" : "outline"
                                     enabled: !card.busy
                                     Accessible.checkable: true
                                     Accessible.checked: form.verdicts[deck.index] === modelData
@@ -1012,7 +1005,7 @@ Rectangle {
                 }
                 CardButton {
                     text: "Submit"
-                    variant: "primary"
+                    variant: "default"
                     enabled: !card.busy
                     onClicked: form.submit()
                     ToolTip.visible: hovered
@@ -1119,7 +1112,7 @@ Rectangle {
                         else (options.count > 0 ? options.itemAt(0) : otherRow).forceActiveFocus()
                         card.bringIntoView(choice)
                     }
-                    spacing: 2
+                    spacing: 8
                     // An arrow moves to the next answer that can be picked, round at the ends; for one answer it also
                     // picks it, as a radio group's arrows do on the web (tick boxes only move).
                     function move(from, by) {
@@ -1138,7 +1131,7 @@ Rectangle {
                         Layout.fillWidth: true
                         visible: field.label.length > 0
                         textFormat: Text.StyledText
-                        text: card.spans(field.label) + (field.required ? " *" : "")
+                        text: card.spans(field.label) + (field.required ? "<font size=\"2\" color=\"" + Theme.t3 + "\"> (required)</font>" : "")
                         color: Theme.t1
                         font.pixelSize: Theme.px(13)
                         wrapMode: Text.Wrap
@@ -1196,7 +1189,7 @@ Rectangle {
                         onPicked: form.set(index, on ? { checked: value.checked, other: undefined }
                                                      : { checked: field.multi ? value.checked : [], other: "" })
                     }
-                    TextField {
+                    AppField {
                         id: otherText
                         Layout.fillWidth: true
                         Layout.leftMargin: field.select ? 0 : 26
@@ -1204,9 +1197,6 @@ Rectangle {
                         placeholderText: "Type your own answer"
                         text: value.other || ""
                         color: Theme.t1
-                        placeholderTextColor: Theme.t3
-                        font.pixelSize: Theme.px(13)
-                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: otherText.activeFocus ? Theme.accent : Theme.l3 }
                         onTextEdited: form.set(index, { checked: value.checked, other: text })
                     }
                     FieldProblem { text: form.errors[index] || "" }
@@ -1225,17 +1215,17 @@ Rectangle {
                         (field.multiline ? lines : oneLine).forceActiveFocus()
                         card.bringIntoView(textColumn)
                     }
-                    spacing: 4
+                    spacing: 6
                     Label {
                         Layout.fillWidth: true
                         visible: field.label.length > 0
                         textFormat: Text.StyledText
-                        text: card.spans(field.label) + (field.required ? " *" : "")
+                        text: card.spans(field.label) + (field.required ? "<font size=\"2\" color=\"" + Theme.t3 + "\"> (required)</font>" : "")
                         color: Theme.t1
                         font.pixelSize: Theme.px(13)
                         wrapMode: Text.Wrap
                     }
-                    TextField {
+                    AppField {
                         id: oneLine
                         objectName: "field " + index
                         Layout.fillWidth: true
@@ -1245,9 +1235,6 @@ Rectangle {
                         maximumLength: field.maxLength !== undefined ? field.maxLength : 32767
                         Accessible.name: field.question
                         color: Theme.t1
-                        placeholderTextColor: Theme.t3
-                        font.pixelSize: Theme.px(13)
-                        background: Rectangle { implicitHeight: 30; radius: Theme.radius(6); color: Theme.panel; border.color: oneLine.activeFocus ? Theme.accent : Theme.l3 }
                         onTextEdited: form.set(index, { text: text })
                     }
                     TextArea {
@@ -1260,8 +1247,6 @@ Rectangle {
                         Accessible.name: field.question
                         wrapMode: TextEdit.Wrap
                         color: Theme.t1
-                        placeholderTextColor: Theme.t3
-                        font.pixelSize: Theme.px(13)
                         background: Rectangle { radius: Theme.radius(6); color: Theme.panel; border.color: lines.activeFocus ? Theme.accent : Theme.l3 }
                         onTextChanged: if (visible && form.values[index].text !== text) form.set(index, { text: text })
                         Keys.onPressed: (event) => form.key(event)
@@ -1307,11 +1292,8 @@ Rectangle {
         /** By a click, or by a key, which only picks. */
         signal picked(bool byPointer)
         signal step(int by)
-        implicitHeight: rowColumn.implicitHeight + 10
-        radius: Theme.radius(6)
-        color: rowHover.hovered && enabled ? Theme.l1 : "transparent"
-        border.width: activeFocus ? 1 : 0
-        border.color: Theme.accent
+        implicitHeight: rowColumn.implicitHeight
+        color: "transparent"
         opacity: enabled ? 1 : 0.5
         activeFocusOnTab: keyed && enabled
         Keys.enabled: keyed
@@ -1337,11 +1319,9 @@ Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: 6
-            anchors.rightMargin: 6
-            spacing: 8
-            CheckMark { visible: row.multi; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; ticked: row.on }
-            RadioMark { visible: !row.multi; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; chosen: row.on }
+            spacing: 10
+            CheckMark { visible: row.multi; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; ticked: row.on; keyed: row.activeFocus }
+            RadioMark { visible: !row.multi; Layout.alignment: Qt.AlignTop; Layout.topMargin: 2; chosen: row.on; keyed: row.activeFocus }
             ChoiceWords { id: rowColumn; Layout.fillWidth: true; label: row.label; detail: row.description; recommended: row.recommended }
         }
     }
@@ -1356,36 +1336,11 @@ Rectangle {
     }
 
     // The card's buttons: the default, a secondary one, an outlined one (Deny), or a quiet one.
-    component CardButton: Button {
+    component CardButton: AppButton {
         id: button
-        property string variant: "secondary"
-        /** An icon before the text, or alone (`Icon.qml`). */
-        property string shape: ""
+        size: "sm"
         // Enter presses the button it is on, as Space does, and not the card's own.
         Keys.onReturnPressed: button.click()
         Keys.onEnterPressed: button.click()
-        implicitHeight: 28
-        leftPadding: 12
-        rightPadding: 12
-        contentItem: Row {
-            spacing: 6
-            readonly property color ink: button.variant === "primary" ? "#ffffff" : Theme.t1
-            opacity: button.enabled ? 1 : 0.5
-            Icon { anchors.verticalCenter: parent.verticalCenter; visible: button.shape !== ""; shape: button.shape; color: parent.ink }
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: button.text !== ""
-                text: button.text
-                color: parent.ink
-                font.pixelSize: Theme.px(13)
-            }
-        }
-        background: Rectangle {
-            radius: Theme.radius(6)
-            color: button.variant === "primary" ? Theme.accentFill
-                 : button.variant === "secondary" ? (button.hovered ? Theme.l2 : Theme.chip)
-                 : button.hovered ? Theme.l1 : "transparent"
-            border.color: button.variant === "outline" ? Theme.l3 : "transparent"
-        }
     }
 }

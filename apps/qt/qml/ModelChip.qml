@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // The chat's model as a chip under the message box; it opens the model menu, as the web app's (`ModelPicker.tsx`): a
 // search; the model in use; omp's roles when there are two or more (a pick switches the chat to the role's model and level); the starred
@@ -108,7 +109,7 @@ ToolButton {
     readonly property var cursorItem: rows[pickable[cursorRow]]
 
     enabled: session.chatId !== ""
-    // The web's `sm` ghost button: 28 px, 10 px aside, 0.8rem type (12.8 px, drawn at 13).
+    // The web's `sm` ghost button: 28 px, 10 px aside, 0.8rem type.
     implicitHeight: 28
     leftPadding: 10
     rightPadding: 10
@@ -122,7 +123,7 @@ ToolButton {
             Layout.fillWidth: true
             text: (chip.named === "" ? "" : chip.named + " · ") + (chip.model ? (chip.model.name || chip.model.id) : "Choose a model")
             color: chip.hovered || popup.visible ? Theme.t1 : Theme.t2
-            font.pixelSize: Math.round(12.8 * Theme.rem)
+            font.pointSize: Theme.points(Theme.control)
             font.weight: Font.Medium
             elide: Text.ElideRight
         }
@@ -152,7 +153,7 @@ ToolButton {
         // window's right edge (round 27). `margins` moves it in; the width gives way on a narrower window.
         margins: 8
         width: Math.min(384, (chip.Window.window ? chip.Window.width : 400) - 16)
-        height: Math.min(460, column.implicitHeight + 2)
+        height: Math.min(460, column.implicitHeight)
         padding: 0
         onOpened: {
             chip.showHidden = false
@@ -170,30 +171,22 @@ ToolButton {
             TextField {
                 id: search
                 Layout.fillWidth: true
-                Layout.margins: 4
+                Layout.margins: 8
                 Layout.bottomMargin: 0
                 placeholderText: "Find a model"
                 Accessible.name: "Find a model"
                 color: Theme.t1
                 placeholderTextColor: Theme.t3
                 font.pixelSize: Theme.px(13)
-                leftPadding: 10
-                rightPadding: 32
-                // The web's `CommandInput`: 32 px, a faint edge, a looking glass at its end.
+                leftPadding: 31
+                rightPadding: 8
+                // The web's `CommandInput`: 32 px, a faint edge, a looking glass before the words.
                 background: Rectangle {
                     implicitHeight: 32
                     radius: Theme.radius(8)
                     color: "transparent"
-                    border.color: search.activeFocus ? Theme.accent : Theme.alpha(Theme.l3, 0.3)
-                    Icon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.right: parent.right
-                        anchors.rightMargin: 8
-                        shape: "search"
-                        size: 16
-                        opacity: 0.5
-                        color: Theme.t1
-                    }
+                    border.color: Theme.faded(Theme.t1, 0.045)
+                    Icon { x: 9; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 16; color: Theme.t3; opacity: 0.5 }
                 }
                 onTextEdited: {
                     chip.cursorRow = 0
@@ -248,9 +241,9 @@ ToolButton {
                 id: list
                 SmoothScroll {}
                 Layout.fillWidth: true
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
-                Layout.preferredHeight: Math.min(288, contentHeight)
+                Layout.leftMargin: 8
+                Layout.rightMargin: 8
+                Layout.preferredHeight: Math.min(288, contentHeight + bottomMargin)
                 bottomMargin: 4
                 clip: true
                 model: chip.rows
@@ -258,7 +251,9 @@ ToolButton {
                 ScrollBar.vertical: AppScrollBar { policy: ScrollBar.AsNeeded; width: 6 }
                 currentIndex: chip.pickable[chip.cursorRow] ?? -1
                 highlightFollowsCurrentItem: false
-                onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+                // The first row comes with its heading.
+                onCurrentIndexChanged: if (currentIndex === chip.pickable[0]) positionViewAtBeginning()
+                                       else if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
                 delegate: Loader {
                     required property var modelData
                     required property int index
@@ -274,6 +269,9 @@ ToolButton {
             // omp's model panel at the chat's role.
             Rectangle {
                 Layout.fillWidth: true
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
+                Layout.bottomMargin: 4
                 implicitHeight: footWords.implicitHeight + 9
                 color: "transparent"
                 Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.l2 }
@@ -289,8 +287,12 @@ ToolButton {
                     lineHeightMode: Text.FixedHeight
                     wrapMode: Text.Wrap
                 }
-                SettingRow.Plain {
+                AppButton {
                     id: rolesLink
+                    size: "xs"
+                    variant: "ghost"
+                    words: Theme.t2
+                    weight: Font.Normal
                     objectName: "model-roles-link"
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
@@ -327,9 +329,9 @@ ToolButton {
         Rectangle {
             readonly property var row: parent ? parent.row : ({})
             readonly property bool lit: parent ? parent.lit : false
-            implicitHeight: 30
-            radius: Theme.radius(6)
-            color: lit || foldHover.hovered ? Theme.l2 : "transparent"
+            implicitHeight: Theme.body * 1.4 + 12
+            radius: Theme.radius(4)
+            color: lit || foldHover.hovered ? Theme.faded(Theme.t1, 0.07) : "transparent"
             Accessible.role: Accessible.MenuItem
             HoverHandler { id: foldHover }
             TapHandler { onTapped: chip.pick(row) }
@@ -355,9 +357,9 @@ ToolButton {
             readonly property var row: parent ? parent.row : ({})
             readonly property bool lit: parent ? parent.lit : false
             readonly property var role: row.role
-            implicitHeight: 30
-            radius: Theme.radius(6)
-            color: lit || roleHover.hovered ? Theme.l2 : "transparent"
+            implicitHeight: Theme.body * 1.4 + 12
+            radius: Theme.radius(4)
+            color: lit || roleHover.hovered ? Theme.faded(Theme.t1, 0.07) : "transparent"
             Accessible.role: Accessible.MenuItem
             Accessible.name: role.role + ": " + role.name
             HoverHandler { id: roleHover }
@@ -382,9 +384,9 @@ ToolButton {
             readonly property bool lit: parent ? parent.lit : false
             readonly property var entry: row.model
             readonly property bool current: chip.model !== null && chip.model.provider === entry.provider && chip.model.id === entry.id
-            implicitHeight: 30
-            radius: Theme.radius(6)
-            color: lit || itemHover.hovered ? Theme.l2 : "transparent"
+            implicitHeight: Theme.body * 1.4 + 12
+            radius: Theme.radius(4)
+            color: lit || itemHover.hovered ? Theme.faded(Theme.t1, 0.07) : "transparent"
             Accessible.role: Accessible.MenuItem
             Accessible.name: entry.name
             HoverHandler { id: itemHover }

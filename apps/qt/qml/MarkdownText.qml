@@ -23,6 +23,8 @@ ColumnLayout {
     property color color: Theme.t1
     property string fontFamily: Theme.sans
     property real fontSize: Theme.body
+    /** What a heading's steps count from (`Md.headingPx`): 14 px whatever the text's size, but for the chat's own text. */
+    property real headingSize: Theme.px(14)
     /** The line height, as a multiple of the size (CSS's unitless `line-height`). */
     property real leading: 1.55
     property bool italic: false
@@ -133,7 +135,7 @@ ColumnLayout {
         delegate: TextEdit {
             required property int index
             Layout.fillWidth: true
-            text: '<p style="margin:0; line-height:' + Math.round(md.fontSize * md.leading) + 'px;">' + Md.plainHtml(md.plain[index] ?? "") + "</p>"
+            text: '<p style="margin:0; line-height:' + md.fontSize * md.leading + 'px;">' + Md.plainHtml(md.plain[index] ?? "") + "</p>"
             textFormat: TextEdit.RichText
             wrapMode: TextEdit.Wrap
             readOnly: true

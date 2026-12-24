@@ -1,7 +1,9 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "working.mjs" as W
+import "mdblocks.mjs" as Md
 
 // A request that failed (#9), as the web's `FailureRow`: one strip with what omp said (past 280 characters clamped to
 // four lines, with Show all of it), and what to do about it. Retry and Switch model are offered on the chat's last word
@@ -16,7 +18,7 @@ Rectangle {
     signal retry()
     signal dontContinue()
     signal switchModel()
-    implicitHeight: column.implicitHeight + 24
+    implicitHeight: column.implicitHeight + 26
     radius: Theme.radius(8)
     color: Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, 0.06)
     border.color: Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, 0.35)
@@ -36,9 +38,9 @@ Rectangle {
 
     ColumnLayout {
         id: column
-        x: 12
-        y: 12
-        width: strip.width - 24
+        x: 13
+        y: 13
+        width: strip.width - 26
         spacing: 8
         Label {
             text: "The request failed"
@@ -47,18 +49,21 @@ Rectangle {
             font.weight: 500
         }
         TextEdit {
+            id: said
+            readonly property int leading: Math.round(font.pixelSize * 1.6)
             Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(strip.lengthy && !strip.whole ? 4 : lineCount, lineCount) * leading
             readOnly: true
             selectByMouse: true
             wrapMode: TextEdit.Wrap
-            textFormat: TextEdit.PlainText
-            text: strip.error
+            // As HTML for its lines' height, which a text area has no other way to set.
+            textFormat: TextEdit.RichText
+            text: '<p style="margin:0; white-space:pre-wrap; line-height:' + leading + 'px;">' + Md.plainHtml(strip.error) + "</p>"
             font.family: Theme.sans
             color: Theme.t1
-            font.pixelSize: Theme.px(13)
+            font.pixelSize: Theme.body
             selectionColor: Theme.accentFill
             clip: true
-            Layout.maximumHeight: strip.lengthy && !strip.whole ? 4 * (font.pixelSize * 1.45) : -1
         }
         AppButton {
             visible: strip.lengthy
@@ -89,7 +94,7 @@ Rectangle {
                 visible: strip.latest
                 shape: "rotate-ccw"
                 text: strip.continuing ? "Continue now" : "Retry"
-                strong: true
+                variant: "secondary"
                 onClicked: strip.retry()
             }
             StripButton {
@@ -98,6 +103,7 @@ Rectangle {
                 onClicked: strip.dontContinue()
             }
             StripButton {
+                shape: "copy"
                 text: strip.copied === "copied" ? "Copied" : "Copy error"
                 onClicked: {
                     clipboard.text = strip.error
@@ -109,39 +115,19 @@ Rectangle {
             }
             StripButton {
                 visible: strip.latest
+                shape: "replace"
                 text: "Switch model"
                 onClicked: strip.switchModel()
             }
         }
     }
 
-    // The strip's buttons (the web's `sm` secondary and ghost buttons).
-    component StripButton: Button {
-        id: stripButton
-        property bool strong: false
-        /** An icon before the text (`Icon.qml`). */
-        property string shape: ""
-        implicitHeight: 28
-        // A click leaves the keys with the message box; Tab still reaches it.
+    // The strip's buttons (the web's `sm` secondary and ghost buttons). A click leaves the keys with the message box; Tab
+    // still reaches them.
+    component StripButton: AppButton {
+        size: "sm"
+        variant: "ghost"
+        words: Theme.t2
         focusPolicy: Qt.TabFocus
-        leftPadding: 10
-        rightPadding: 10
-        Accessible.name: text
-        contentItem: Row {
-            spacing: 6
-            readonly property color ink: stripButton.strong || stripButton.hovered ? Theme.t1 : Theme.t2
-            Icon { anchors.verticalCenter: parent.verticalCenter; visible: stripButton.shape !== ""; shape: stripButton.shape; size: 14; color: parent.ink }
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                text: stripButton.text
-                color: parent.ink
-                font.pixelSize: Theme.px(12)
-                font.weight: 500
-            }
-        }
-        background: Rectangle {
-            radius: Theme.radius(6)
-            color: stripButton.strong ? (stripButton.hovered ? Theme.l2 : Theme.l1) : stripButton.hovered ? Theme.l1 : "transparent"
-        }
     }
 }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "tools.mjs" as Tools
 
 // A run of tool calls as one card (the web's `ToolGroup`): its state, how many calls, and its title (else the call

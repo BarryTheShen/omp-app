@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import app.omp.desktop
 
 // A pill over the message box, as the web's (`TodoPill`, `AgentsPill`): an icon (or the dot of something that runs) and
 // its words in 12 px on one line, in a rounded frame.

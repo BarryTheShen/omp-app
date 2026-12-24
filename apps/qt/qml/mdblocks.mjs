@@ -328,6 +328,36 @@ function plain(tokens) {
     return out;
 }
 
+/**
+ * A paragraph's words, split round its display equations: each of those is a block of its own (`.tr-math`), centred in
+ * the column with 4 px above and under. `own` is the paragraph's margin, which its first and last piece keep.
+ */
+function paragraphOf(tokens, style, own, tight) {
+    const pieces = [[]];
+    for (const token of tokens) {
+        if (token.type === "math" && token.display && style.equation) pieces.push(token, []);
+        else pieces[pieces.length - 1].push(token);
+    }
+    const said = pieces.filter(function (piece) {
+        // A line's end right before an equation makes no line of its own.
+        if (pieces.length > 1 && Array.isArray(piece) && piece.length > 0 && piece[piece.length - 1].type === "br") piece.pop();
+        return pieces.length === 1 || !Array.isArray(piece) || plain(piece).trim() !== "";
+    });
+    return said.map(function (piece, index) {
+        const words = Array.isArray(piece);
+        const inside = words ? 0 : MARGINS.math[0];
+        const block = words ? { kind: "p", html: inlineHtml(piece, style, false) } : mathBlock(piece, style);
+        if (said.length > 1 || !words)
+            block.margins = [Math.max(inside, index === 0 ? own : 0), Math.max(inside, index === said.length - 1 ? own : 0)];
+        if (tight) block.tight = true;
+        return block;
+    });
+}
+
+function mathBlock(token, style) {
+    return { kind: "math", tex: token.text, drawn: style.equation ? style.equation(token.text, true) : null };
+}
+
 function blocksOf(tokens, style, inItem) {
     const out = [];
     for (const token of tokens) {
@@ -336,11 +366,11 @@ function blocksOf(tokens, style, inItem) {
         case "def":
             break;
         case "paragraph":
-            out.push({ kind: "p", html: inlineHtml(token.tokens, style, false) });
+            out.push(...paragraphOf(token.tokens, style, inItem ? 2 : MARGINS.p[0], false));
             break;
         case "text":
             // A tight list item's words: a paragraph without the paragraph's own margins.
-            out.push({ kind: "p", html: inlineHtml(token.tokens || [{ type: "text", text: token.text }], style, false), tight: true });
+            out.push(...paragraphOf(token.tokens || [{ type: "text", text: token.text }], style, 0, true));
             break;
         case "heading": {
             const words = plain(token.tokens);
@@ -360,8 +390,9 @@ function blocksOf(tokens, style, inItem) {
         case "blockquote": {
             const blocks = blocksOf(token.tokens, style, false);
             // Its own 2 px of padding keep its first and last block's margins inside it (CSS's margins do not pass padding).
-            const over = blocks.length === 0 ? 0 : MARGINS[blocks[0].kind][0];
-            const under = blocks.length === 0 ? 0 : MARGINS[blocks[blocks.length - 1].kind][1];
+            const outer = function (block, side) { return (block.margins ?? MARGINS[block.kind])[side]; };
+            const over = blocks.length === 0 ? 0 : outer(blocks[0], 0);
+            const under = blocks.length === 0 ? 0 : outer(blocks[blocks.length - 1], 1);
             out.push({ kind: "quote", blocks: blocks, over: over, under: under });
             break;
         }
@@ -392,7 +423,7 @@ function blocksOf(tokens, style, inItem) {
             out.push({ kind: "hr" });
             break;
         case "math":
-            out.push({ kind: "math", tex: token.text, drawn: style.equation ? style.equation(token.text, true) : null });
+            out.push(mathBlock(token, style));
             break;
         case "secretPlaceholderLine":
             out.push({ kind: "p", html: inlineHtml([{ type: "secretPlaceholder", raw: token.text }], style, false) });
@@ -409,6 +440,7 @@ function blocksOf(tokens, style, inItem) {
     // Each block's space above: the larger of its own margin and the one before's (CSS's margins collapse), none for the
     // first. In a list item a paragraph's margins are 2 px (`.tr-md li > p`) and a tight item's words have none.
     const margin = function (block, side) {
+        if (block.margins) return block.margins[side];
         if (inItem && block.kind === "p") return block.tight ? 0 : 2;
         return MARGINS[block.kind][side];
     };

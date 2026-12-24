@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import app.omp.desktop
 
 // omp's plan mode in the message box, as the web app's on a computer (`plan/PlanChip.tsx`): shown only while it is on,
 // pressed, so it can be seen and turned off; Alt+Shift+P turns it on or off. Shown only where omp offers plan mode.

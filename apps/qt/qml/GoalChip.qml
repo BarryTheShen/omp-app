@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "inchat.mjs" as InChat
 
 ToolButton {
@@ -22,7 +23,8 @@ ToolButton {
             Layout.maximumWidth: 160
             text: chip.goal ? chip.goal.objective : ""
             color: chip.hovered ? Theme.t1 : Theme.t2
-            font.pixelSize: Theme.px(12)
+            font.pointSize: Theme.points(Theme.control)
+            font.weight: Font.Medium
             elide: Text.ElideRight
         }
     }

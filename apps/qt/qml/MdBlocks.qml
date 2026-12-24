@@ -1,32 +1,44 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "mdblocks.mjs" as Md
 
 // Blocks of a reply's Markdown (`mdblocks.mjs`), drawn as the web's transcript draws them (`transcript.css`, `.tr-md`):
 // paragraphs, headings, lists (a list item holds blocks of its own, drawn by another of these), task boxes, code,
 // quotes, tables, rules and equations, each with the web's sizes, colours and the space above it the web leaves.
-ColumnLayout {
+// Positioned by hand, not by a layout: a layout rounds each part up to a whole pixel, and a page of short paragraphs grew
+// by one with each of them.
+Item {
     id: list
     /** The blocks (`Md.blocks`). */
     property var blocks: []
     /** The MarkdownText these belong to (or a quote's stand-in for it): its faces, colours and link handling. */
     property var owner: null
-    spacing: 0
+    implicitHeight: column.height
 
-    SteadyRepeater {
-        places: list.blocks.length
-        delegate: Loader {
-            id: block
-            required property int index
-            readonly property var modelData: list.blocks[index] ?? Md.NOTHING
-            Layout.fillWidth: true
-            Layout.topMargin: modelData.gap
-            sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, proposal: proposalBlock, quote: quote, table: table,
-                                hr: rule, math: equation, figure: figure, chart: figure, card: figure,
-                                widget: figure })[modelData.kind] || paragraph
-            // Its cells are in by now, however it was built: the row it is in has its height from the start.
-            onLoaded: if (item.measure !== undefined) item.measure()
+    Column {
+        id: column
+        width: list.width
+        SteadyRepeater {
+            places: list.blocks.length
+            delegate: Item {
+                id: place
+                required property int index
+                width: list.width
+                height: block.y + block.height
+                Loader {
+                    id: block
+                    readonly property var modelData: list.blocks[place.index] ?? Md.NOTHING
+                    y: modelData.gap
+                    width: list.width
+                    sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, proposal: proposalBlock, quote: quote, table: table,
+                                        hr: rule, math: equation, figure: figure, chart: figure, card: figure,
+                                        widget: figure })[modelData.kind] || paragraph
+                    // Its cells are in by now, however it was built: the row it is in has its height from the start.
+                    onLoaded: if (item.measure !== undefined) item.measure()
+                }
+            }
         }
     }
 
@@ -41,10 +53,10 @@ ColumnLayout {
         wrapMode: Text.Wrap
         textFormat: TextEdit.RichText
         // CSS's line-height in pixels (Qt's own percentage is of the face's line, not of its size).
-        text: '<p style="margin:0; line-height:' + Math.round(size * leading) + 'px;">' + html + "</p>"
+        text: '<p style="margin:0; line-height:' + size * leading + 'px;">' + html + "</p>"
         color: list.owner.color
         font.family: list.owner.fontFamily
-        font.pixelSize: size
+        font.pointSize: Theme.points(size)
         font.italic: list.owner.italic
         font.weight: list.owner.weight
         selectionColor: Theme.accentFill
@@ -137,8 +149,8 @@ ColumnLayout {
             objectName: "heading"
             property string slug: head.slug || ""
             html: head.html
-            // collab-web's sizes to its 14, scaled with the text (`Md.headingPx`), semibold, 1.3 apart.
-            size: Math.round(list.owner.fontSize * Md.headingPx(head.level) / 14)
+            // collab-web's sizes to its 14 (`Md.headingPx`), semibold, 1.3 apart.
+            size: Math.round(list.owner.headingSize * Md.headingPx(head.level) / 14)
             leading: 1.3
             font.weight: Font.DemiBold
         }
@@ -146,25 +158,25 @@ ColumnLayout {
 
     Component {
         id: itemList
-        ColumnLayout {
+        Column {
             id: items
             readonly property var listing: parent ? parent.modelData : ({ items: [], ordered: false, start: 1 })
             // A list item's 2 px margins, collapsed between neighbours (`.tr-md li`).
             spacing: 2
             SteadyRepeater {
                 places: items.listing.items.length
-                delegate: RowLayout {
+                delegate: Item {
                     id: entry
                     required property int index
                     readonly property var modelData: items.listing.items[index] ?? Md.NOTHING
-                    Layout.fillWidth: true
-                    spacing: 0
+                    width: items.width
+                    height: Math.max(marker.height, held.height)
                     // The marker in the list's 22 px of padding: a bullet or a number at its right; a task's box (the web's
                     // checkbox, 13 px, the done one filled) at the column's edge, its words 24 px in.
                     Item {
-                        Layout.preferredWidth: entry.modelData.task ? 24 : 22
-                        Layout.preferredHeight: Math.round(list.owner.fontSize * 1.55)
-                        Layout.alignment: Qt.AlignTop
+                        id: marker
+                        width: entry.modelData.task ? 24 : 22
+                        height: list.owner.fontSize * list.owner.leading
                         // The browser's disc: a third of the face's height, its edge as far from the words.
                         Rectangle {
                             visible: !entry.modelData.task && !items.listing.ordered
@@ -206,7 +218,9 @@ ColumnLayout {
                         }
                     }
                     Loader {
-                        Layout.fillWidth: true
+                        id: held
+                        x: marker.width
+                        width: entry.width - x
                         source: "MdBlocks.qml"
                         onLoaded: {
                             item.owner = list.owner
@@ -233,6 +247,7 @@ ColumnLayout {
             code: parent ? parent.modelData.code : ""
             language: parent ? parent.modelData.language : ""
             session: list.owner.session
+            fontSize: list.owner.fontSize
         }
     }
 
@@ -271,6 +286,7 @@ ColumnLayout {
                 readonly property color color: Theme.t2
                 readonly property string fontFamily: list.owner.fontFamily
                 readonly property real fontSize: list.owner.fontSize
+                readonly property real headingSize: list.owner.headingSize
                 readonly property real leading: list.owner.leading
                 readonly property bool italic: list.owner.italic
                 readonly property int weight: list.owner.weight
@@ -327,7 +343,7 @@ ColumnLayout {
                 if (JSON.stringify(next) !== JSON.stringify(widths)) widths = next
             }
             onWidthChanged: if (whole) measure()
-            FontMetrics { id: cellFont; font.family: list.owner.fontFamily; font.pixelSize: Math.round(list.owner.fontSize * Md.TABLE_PX / 14) }
+            FontMetrics { id: cellFont; font.family: list.owner.fontFamily; font.pointSize: Theme.points(Md.TABLE_PX * Theme.rem) }
             GridLayout {
                 id: cells
                 columns: tableView.grid.head.length
@@ -344,25 +360,28 @@ ColumnLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         /** As wide as its words on one line, and as its longest word. */
-                        readonly property real wanted: Math.ceil(cellText.implicitWidth) + 16
+                        readonly property real wanted: Math.ceil(cellText.implicitWidth) + 17
                         function needed() {
                             let longest = 0
                             for (const word of cellText.getText(0, cellText.length).split(/\s+/)) longest = Math.max(longest, cellFont.advanceWidth(word))
                             // Words in bold are a little wider than they measure here.
-                            return Math.min(wanted, Math.ceil(longest * (header || /<b>|<strong>/.test(cellText.html) ? 1.08 : 1)) + 17)
+                            return Math.min(wanted, Math.ceil(longest * (header || /<b>|<strong>/.test(cellText.html) ? 1.08 : 1)) + 18)
                         }
                         // In a reply still coming.
                         onWantedChanged: if (tableView.whole) Qt.callLater(tableView.measure)
                         implicitWidth: tableView.widths[column] ?? Math.min(wanted, 360)
-                        implicitHeight: cellText.implicitHeight + 6
+                        // 1.55 of its size a line, 3 px above and under, and its lines.
+                        // (A layout rounds each row up: the parts of a pixel are given to every so many rows instead.)
+                        readonly property real tall: cellText.lineCount * Md.TABLE_PX * Theme.rem * 1.55 + 8
+                        implicitHeight: Math.floor(tall) + Math.round((row + 1) * (tall % 1)) - Math.round(row * (tall % 1))
                         color: header ? Theme.card : "transparent"
                         border.width: 1
                         border.color: Theme.l2
                         TextEdit {
                             id: cellText
-                            x: 8
-                            y: 3
-                            width: parent.width - 16
+                            x: 9
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 17
                             readOnly: true
                             selectByMouse: true
                             wrapMode: Text.Wrap
@@ -371,10 +390,10 @@ ColumnLayout {
                                 : tableView.grid.align[parent.column] === "center" ? Text.AlignHCenter : Text.AlignLeft
                             readonly property string html: (parent.header ? tableView.grid.head[parent.column]
                                 : (tableView.grid.rows[parent.row - 1] ?? [])[parent.column]) ?? ""
-                            text: '<p style="margin:0; line-height:' + Math.round(Md.TABLE_PX * 1.55) + 'px;">' + html + "</p>"
+                            text: '<p style="margin:0; line-height:' + Md.TABLE_PX * Theme.rem * 1.55 + 'px;">' + html + "</p>"
                             color: Theme.t1
                             font.family: list.owner.fontFamily
-                            font.pixelSize: Math.round(list.owner.fontSize * Md.TABLE_PX / 14)
+                            font.pointSize: Theme.points(Md.TABLE_PX * Theme.rem)
                             font.weight: parent.header ? 550 : Font.Normal
                             selectionColor: Theme.accentFill
                             onLinkActivated: (link) => list.activate(link, cellText, cellHover.point.position)
