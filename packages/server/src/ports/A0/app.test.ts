@@ -263,6 +263,28 @@ describe("AppPort", () => {
     expect(events.map((event) => event.event)).toEqual(["trace"]);
   });
 
+  test("a report that comes again, its first answer lost with the link, counts once", async () => {
+    const written: string[] = [];
+    const moments = new Moments({
+      dir: "/m",
+      write: async (_file, text) => void written.push(text),
+    });
+    const handlers = appHandlers({ moments });
+    const wait = (at: number) => ({ type: "wait", name: "chat: newest", ms: 9_000, at }) as const;
+    const tell = (events: readonly ReturnType<typeof wait>[]) =>
+      handler(handlers, "reportEvents")(
+        { device: "iphone", app: "7d32953", useMs: 0, events },
+        call(),
+      );
+    await tell([wait(1), wait(2)]);
+    await tell([wait(1), wait(2), wait(3)]);
+    await moments.written();
+    const told = written.join("").trim().split("\n");
+    expect(told.map((line) => JSON.parse(line).t)).toEqual(
+      [1, 2, 3].map((at) => new Date(at).toISOString()),
+    );
+  });
+
   test("the desktop app's log raises alarms only while it does not tell its moments itself", async () => {
     const dir = await mkdtemp(join(tmpdir(), "omp-app-desktop-log-"));
     try {
