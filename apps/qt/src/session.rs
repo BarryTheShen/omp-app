@@ -836,6 +836,14 @@ pub mod qobject {
         #[cxx_name = "followFilesAgain"]
         fn follow_files_again(self: Pin<&mut Session>);
 
+        /// The answers half given to omp's questions, and keeps them on this computer (JSON, `asks.mjs`).
+        #[qinvokable]
+        #[cxx_name = "keptAnswers"]
+        fn kept_answers(self: &Session) -> QString;
+        #[qinvokable]
+        #[cxx_name = "keepAnswers"]
+        fn keep_answers(self: &Session, answers: &QString);
+
         /// The directories of `folder` expanded last time (a JSON list), kept on this computer.
         #[qinvokable]
         #[cxx_name = "keptExpanded"]
@@ -7218,6 +7226,17 @@ impl qobject::Session {
             .to_string();
             let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_config_said(QString::from(said.as_str())));
         });
+    }
+
+    pub fn kept_answers(&self) -> QString {
+        let kept = omp_core::kept::state_file(omp_core::kept::ANSWERS).map(|path| omp_core::kept::read(&path));
+        QString::from(kept.filter(Value::is_array).unwrap_or_else(|| json!([])).to_string().as_str())
+    }
+
+    pub fn keep_answers(&self, answers: &QString) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::ANSWERS) {
+            omp_core::kept::write_text(&path, answers.to_string());
+        }
     }
 
     pub fn kept_expanded(&self, folder: &QString) -> QString {

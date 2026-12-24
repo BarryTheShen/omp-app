@@ -16,6 +16,9 @@ Rectangle {
     property bool busy: false
     property string error: ""
     property real maxHeight: 420
+    /** The chat whose card this is, and what keeps its half-given answers on this computer; neither on the dashboard. */
+    property string chat: ""
+    property var store: null
     signal answered(var answer)
 
     // The request the card shows, taken once for each id: the same request read again (another one came beside it) leaves
@@ -24,8 +27,13 @@ Rectangle {
     readonly property string requestId: request.id || ""
     onRequestIdChanged: take()
     Component.onCompleted: if (held.id !== requestId) take()
+    property var one: null
+    /** What was given before the card was made anew. */
+    function given() { return one === null ? undefined : Asks.halfGiven(store, one) }
+    function keep(all, writes) { if (one !== null) Asks.keepHalf(store, one, all, writes) }
     function take() {
         held = request
+        one = store === null || chat === "" || requestId === "" ? null : { chat: chat, id: requestId, asked: JSON.stringify(params) }
         secondsLeft = params.timeout ? Math.ceil(params.timeout / 1000) : -1
         body.active = false
         body.active = true
@@ -35,7 +43,9 @@ Rectangle {
     /** The title omp gave: on the request as the chat reads it (`asks.rs`), in its params as the server sends it (dashboard). */
     readonly property string title: held.title || params.title || ""
     function send(answer) {
-        if (!busy) answered(answer)
+        if (busy) return
+        if (one !== null) Asks.forgetHalf(store, one)
+        answered(answer)
     }
     // The keys of the questions and the form, from their rows and from the footer's buttons alike.
     Keys.onPressed: (event) => {
@@ -416,7 +426,24 @@ Rectangle {
             implicitHeight: askColumn.implicitHeight
             // This request's for good: put away, it does not turn to the next one's while it goes.
             property var questions: card.params.questions || []
-            Component.onCompleted: questions = questions
+            property bool stands: false
+            Component.onCompleted: {
+                questions = questions
+                const before = card.given()
+                if (before !== undefined) {
+                    tab = before.tab
+                    chosen = questions.map((_, at) => Object.assign({}, Asks.NOTHING_CHOSEN, before.chosen[at]))
+                }
+                stands = true
+            }
+            onTabChanged: keepGiven()
+            onChosenChanged: keepGiven()
+            function keepGiven() {
+                if (!stands) return
+                card.keep({ tab: tab, chosen: chosen }, { tab: tab, chosen: chosen.map((one) => ({
+                    picked: one.picked, typed: Asks.writtenText(one.typed), note: Asks.writtenText(one.note)
+                })) })
+            }
             readonly property int count: questions.length
             property int tab: 0
             property var chosen: questions.map(() => Asks.NOTHING_CHOSEN)
@@ -840,6 +867,21 @@ Rectangle {
                 sections = sections
                 fields = fields
                 cards = cards
+                const before = card.given()
+                if (before !== undefined) {
+                    values = values.map((value, at) => Object.assign({}, value, before.values[at]))
+                    verdicts = before.verdicts.slice()
+                }
+                stands = true
+            }
+            property bool stands: false
+            onValuesChanged: keepGiven()
+            onVerdictsChanged: keepGiven()
+            function keepGiven() {
+                if (!stands) return
+                card.keep({ values: values, verdicts: verdicts }, { verdicts: verdicts, values: values.map((value) =>
+                    value.text !== undefined ? { text: Asks.writtenText(value.text) }
+                        : { checked: value.checked, other: Asks.writtenText(value.other) }) })
             }
             // Per field: a choice's ticked options and its Other… text, or a text field's text.
             property var values: Asks.initialValues(fields)

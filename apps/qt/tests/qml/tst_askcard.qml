@@ -55,6 +55,36 @@ Item {
             wait(0)
         }
 
+        QtObject {
+            id: disk
+            property string text: ""
+            function keptAnswers() { return text }
+            function keepAnswers(answers) { text = answers }
+        }
+        function test_anAnswerHalfGivenIsThereWhenTheCardComesBack() {
+            card.chat = "chat-1"
+            card.store = disk
+            ask("1", [colour, sizes])
+            mouseClick(row(1))
+            tryVerify(() => row(0).label === "S")
+            mouseClick(row("other"))
+            keyClick(Qt.Key_X)
+            compare(find("typed answer").text, "x")
+            // Another chat's question in its place, then this one again.
+            ask("2", [more])
+            ask("1", [colour, sizes])
+            tryVerify(() => find("typed answer") !== null && find("typed answer").text === "x")
+            // One line may be a key: it is not written, what was picked is.
+            verify(disk.text.indexOf("Blue") !== -1)
+            compare(disk.text.indexOf("\"x\""), -1)
+            // The same number for another question is not this one.
+            ask("2", [more])
+            ask("1", [more])
+            tryVerify(() => row(0).label === "No")
+            card.chat = ""
+            card.store = null
+        }
+
         function test_escInOtherKeepsTheAnswers() {
             ask("1", [colour, sizes, more])
             mouseClick(row(1))

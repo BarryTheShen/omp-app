@@ -1390,6 +1390,8 @@ Rectangle {
                 request: view.asks.length > 0 ? view.asks[0] : ({ id: "", method: "", params: {}, title: "" })
                 waiting: Math.max(0, view.asks.length - 1)
                 maxHeight: view.height * 0.55
+                chat: view.session.chatId
+                store: view.session
                 busy: view.answering !== "" && view.answering === request.id
                 onAnswered: (answer) => {
                     view.answering = request.id

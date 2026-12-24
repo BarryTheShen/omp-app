@@ -125,6 +125,9 @@ pub fn settle() {
     let _ = WRITER.done.wait_timeout_while(next, Duration::from_secs(2), |next| !next.files.is_empty());
 }
 
+/// Answers half given to omp's questions (`asks.mjs`).
+pub const ANSWERS: &str = "half-answers.json";
+
 /// The box's model line as each chat last showed it whole: `{thread: {model, thinking, role}}`.
 pub const MODEL_LINES: &str = "model-lines.json";
 /// A new chat's model line (it has no thread id yet): the one a new chat showed last.
