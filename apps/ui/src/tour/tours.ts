@@ -4864,11 +4864,313 @@ const OMP_19_8_9_TOUR: Tour = {
   ],
 };
 
+const SHARES_STAY_TOUR: Tour = {
+  id: "shares-stay",
+  title: "Shared pages stay open",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Shared pages stay open",
+      text: "A page or a service you shared ended with each update of the server. Now it opens again at the same address, and a device signed in to it stays signed in.",
+      action: next,
+    },
+  ],
+};
+
+const IPAD_COLUMNS_TOUR: Tour = {
+  id: "ipad-columns",
+  title: "The iPad app side by side",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The iPad app side by side",
+      text: "In a wide window the app has columns: the chat list at the left, one to three chats, and the details of the chat in front at the right. Touch and hold a chat and pick <b>Open beside</b> to put it next to the others. What does not fit after turning the iPad is hidden, not closed.",
+      action: next,
+    },
+  ],
+};
+
+const DASHBOARD_SPEED_TOUR: Tour = {
+  id: "dashboard-speed",
+  title: "The dashboard shows how fast the app feels",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The dashboard shows how fast the app feels",
+      text: "At the end of the dashboard, <b>Speed</b> draws a bar for each day or version: long waits, stutters and things that moved by themselves, coloured by whose they were (the network's, the server's, the app's). Click one to see when it was, why, and what the app did around it.",
+      action: next,
+    },
+  ],
+};
+
+const MESSAGE_KEPT_TOUR: Tour = {
+  id: "message-kept",
+  title: "A message is never lost on the way",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "A message is never lost on the way",
+      text: "On a poor connection a message says <b>Sending</b> until the server has it. A reload, a crash or a closed app no longer loses it, the chat gets it only once, and one that fails for good says why.",
+      action: next,
+    },
+  ],
+};
+
+const MODEL_FIRST_TOUR: Tour = {
+  id: "model-first",
+  title: "The chat's model stands first",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The chat's model stands first",
+      text: "Open the model menu with {model}: the first row is the model this chat uses, and a model's name is never cut any more.",
+      action: next,
+    },
+  ],
+};
+
+const IPHONE_STAYS_TOUR: Tour = {
+  id: "iphone-stays",
+  title: "The iPhone app stays connected",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The iPhone app stays connected",
+      text: "Settings → App → <b>Stay connected</b> on the iPhone has Off, 10 min, 30 min and Always. iOS stops an app that is out of sight unless it plays sound, so the app plays silence for that time.",
+      action: next,
+    },
+  ],
+};
+
+const PLAN_GOAL_TYPED_TOUR: Tour = {
+  id: "plan-goal-typed",
+  title: "/plan and /goal in the message box",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "/plan and /goal in the message box",
+      text: "Type <b>/plan</b> to have omp plan first, <b>/goal</b> and what to reach to set a goal, or <b>/guided-goal</b> to have omp ask you about the goal first.",
+      action: next,
+    },
+  ],
+};
+
+const THREAD_FOR_ANOTHER_CHAT_TOUR: Tour = {
+  id: "thread-for-another-chat",
+  title: "A chat can open a thread for another",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "A chat can open a thread for another",
+      text: "Ask a chat to hand something to another one: it opens a thread there, that chat is told at once, and its updates, questions and result come back to the chat that asked.",
+      action: next,
+    },
+  ],
+};
+
+const FORMULA_LATEX_TOUR: Tour = {
+  id: "formula-latex",
+  title: "The LaTeX of a formula",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The LaTeX of a formula",
+      text: "Click a formula in a reply (on the iPhone, tap it) and its LaTeX shows under it, with <b>Copy</b>. A second click hides it.",
+      action: next,
+    },
+  ],
+};
+
+const SEARCH_OLDER_TOUR: Tour = {
+  id: "search-older",
+  title: "Search finds older chats and app settings",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Search finds older chats and app settings",
+      text: "The chat list shows your newest chats; the search now looks through all of them. The search in Settings finds the sections of the App page as well, and Enter opens the first.",
+      action: next,
+    },
+  ],
+};
+
+const FIGURES_TOUR: Tour = {
+  id: "figures",
+  title: "Replies draw figures",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Replies draw figures",
+      text: "Ask for a diagram, a chart or something to try with sliders, and the reply draws it. A table with numbers gets a chart by itself. Each figure has a button that shows its source.",
+      action: next,
+    },
+  ],
+};
+
+const SECRET_REPLACE_TOUR: Tour = {
+  id: "secret-replace",
+  title: "Replace a saved secret",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Replace a saved secret",
+      text: "In Settings → Providers → Secrets, <b>Replace…</b> beside a secret takes its new value, under the same name.",
+      action: next,
+    },
+  ],
+};
+
+const BROWSER_READS_ALONG_TOUR: Tour = {
+  id: "browser-reads-along",
+  title: "The browser panel reads along",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The browser panel reads along",
+      text: "In the browser extension's panel, each message carries the text the page shows right now, so you can ask about what you see. On a video, the chat knows where you are in it and can read its transcript.",
+      action: next,
+    },
+  ],
+};
+
+const DOWNLOADS_TOUR: Tour = {
+  id: "downloads",
+  title: "Downloads show how far they are",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Downloads show how far they are",
+      text: "A download from the Files panel shows at the window's corner with its progress and <b>Cancel</b>, goes on whatever you look at, and says where the file went.",
+      action: next,
+    },
+  ],
+};
+
+const WORKBENCH_PIN_TOUR: Tour = {
+  id: "workbench-pin",
+  title: "Pin threads, and edit them from the list",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Pin threads, and edit them from the list",
+      text: "Point at a thread's row: pin it to the top, rename it, change its kind, or close it. Pinned threads lead the list on every device you use.",
+      action: next,
+    },
+  ],
+};
+
+const BRIEFING_TIERS_TOUR: Tour = {
+  id: "briefing-tiers",
+  title: "A shorter daily briefing",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "A shorter daily briefing",
+      text: "The briefing starts with the counts, then <b>Needs you</b>, <b>In progress</b> and <b>Done since yesterday</b>. A thread's title opens it.",
+      action: next,
+    },
+  ],
+};
+
+const IPHONE_OVER_THE_AIR_TOUR: Tour = {
+  id: "iphone-over-the-air",
+  title: "The iPhone app updates itself",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The iPhone app updates itself",
+      text: "A banner under the top bar offers an update: <b>Download</b>, then <b>Restart</b>. Settings → App → This app can do it by itself.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-23-shares-stay",
+    when: "2026-12-23T14:54:33Z",
+    summary:
+      "Pages and services you shared stay open, at the same address, when the server is updated.",
+    tours: [SHARES_STAY_TOUR],
+  },
+  {
+    id: "2026-12-23-ipad-columns",
+    when: "2026-12-23T07:47:02Z",
+    summary:
+      "On an iPad, the iPhone app shows the chat list, up to three chats and a chat's details side by side.",
+    tours: [IPAD_COLUMNS_TOUR],
+  },
+  {
+    id: "2026-12-22-dashboard-speed",
+    when: "2026-12-22T22:19:27Z",
+    summary:
+      "The dashboard has a Speed part: the slow moments you could notice for each minute you used the app, by day and by version.",
+    tours: [DASHBOARD_SPEED_TOUR],
+  },
+  {
+    id: "2026-12-22-message-kept",
+    when: "2026-12-22T17:06:26Z",
+    summary:
+      "A message shows in the chat as soon as you send it, and is kept on your device until the server has it.",
+    tours: [MESSAGE_KEPT_TOUR],
+  },
+  {
+    id: "2026-12-22-model-first",
+    when: "2026-12-22T13:51:54Z",
+    summary: "The model menu starts with the model the chat uses, by its full name.",
+    tours: [MODEL_FIRST_TOUR],
+  },
+  {
+    id: "2026-12-22-iphone-stays",
+    when: "2026-12-22T12:41:54Z",
+    summary:
+      "The iPhone app stays connected for 10 minutes after you leave it, so your chats are current when you come back.",
+    tours: [IPHONE_STAYS_TOUR],
+  },
+  {
+    id: "2026-12-22-plan-goal-typed",
+    when: "2026-12-22T08:48:55Z",
+    summary: "/plan, /goal and /guided-goal work when you type them in the message box.",
+    tours: [PLAN_GOAL_TYPED_TOUR],
+  },
   {
     id: "2026-12-22-omp-19-8-9",
     when: "2026-12-22T05:58:35Z",
@@ -4882,6 +5184,13 @@ export const UPDATES: readonly Update[] = [
     summary:
       "Your chats run on omp 19.8.1 now, up from 19.6.1: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
     tours: [OMP_19_8_1_TOUR],
+  },
+  {
+    id: "2026-12-19-thread-for-another-chat",
+    when: "2026-12-19T07:08:29Z",
+    summary:
+      "A chat's agent can open a Workbench thread for another chat, which takes the work and reports back.",
+    tours: [THREAD_FOR_ANOTHER_CHAT_TOUR],
   },
   {
     id: "2026-12-16-omp-19-6-1",
@@ -4898,11 +5207,37 @@ export const UPDATES: readonly Update[] = [
     tours: [OMP_19_5_1_TOUR],
   },
   {
+    id: "2026-12-12-formula-latex",
+    when: "2026-12-12T17:40:27Z",
+    summary: "A click on a formula shows its LaTeX, with Copy.",
+    tours: [FORMULA_LATEX_TOUR],
+  },
+  {
+    id: "2026-12-11-search-older",
+    when: "2026-12-11T03:58:39Z",
+    summary:
+      "Searching chats by title finds older ones too, and the settings' search finds the app's own settings.",
+    tours: [SEARCH_OLDER_TOUR],
+  },
+  {
     id: "2026-12-10-omp-19-4-9",
     when: "2026-12-10T06:41:19Z",
     summary:
       "Your chats run on omp 19.4.9 now, up from 19.4.5: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
     tours: [OMP_19_4_9_TOUR],
+  },
+  {
+    id: "2026-12-08-figures",
+    when: "2026-12-08T21:32:20Z",
+    summary:
+      "Replies can draw: diagrams, drawings, charts under tables, cards to try and small pages that move or turn in 3D.",
+    tours: [FIGURES_TOUR],
+  },
+  {
+    id: "2026-12-08-secret-replace",
+    when: "2026-12-08T21:31:43Z",
+    summary: "A saved secret's value can be replaced in place.",
+    tours: [SECRET_REPLACE_TOUR],
   },
   {
     id: "2026-12-07-omp-19-4-5",
@@ -4912,11 +5247,43 @@ export const UPDATES: readonly Update[] = [
     tours: [OMP_19_4_5_TOUR],
   },
   {
+    id: "2026-12-05-browser-reads-along",
+    when: "2026-12-05T01:34:06Z",
+    summary:
+      "In a browser's side panel, a chat sees the text on your screen, and can read a video's transcript.",
+    tours: [BROWSER_READS_ALONG_TOUR],
+  },
+  {
+    id: "2026-12-05-downloads",
+    when: "2026-12-05T00:38:24Z",
+    summary: "Downloads show their progress, can be cancelled, and may be larger than 200 MB.",
+    tours: [DOWNLOADS_TOUR],
+  },
+  {
     id: "2026-12-04-omp-19-4-1",
     when: "2026-12-04T11:14:50Z",
     summary:
       "Your chats run on omp 19.4.1 now, up from 19.3.0: the app's automatic omp update tested it first, then moved your chats to it while they were paused. What you may notice: omp's question forms can hold yes/no cards (answer each with its two buttons, or leave it) and Mermaid diagrams (shown as their source), and subagents no longer start their own subagents unless Settings → omp → task.maxRecursionDepth allows it (2 or more, or -1 for no limit). omp's own notes on what changed are in its changelog.",
     tours: [OMP_19_4_1_TOUR],
+  },
+  {
+    id: "2026-12-03-workbench-pin",
+    when: "2026-12-03T08:14:33Z",
+    summary: "Workbench threads can be pinned, renamed, sorted and closed right from the list.",
+    tours: [WORKBENCH_PIN_TOUR],
+  },
+  {
+    id: "2026-12-03-briefing-tiers",
+    when: "2026-12-03T07:38:07Z",
+    summary:
+      "The dashboard's daily briefing names each thread once: what needs you, what moved, what is done.",
+    tours: [BRIEFING_TIERS_TOUR],
+  },
+  {
+    id: "2026-12-03-iphone-over-the-air",
+    when: "2026-12-03T07:20:40Z",
+    summary: "The iPhone app gets its updates from your server, without installing it again.",
+    tours: [IPHONE_OVER_THE_AIR_TOUR],
   },
   {
     id: "2026-12-01-thread-box-in-place",
