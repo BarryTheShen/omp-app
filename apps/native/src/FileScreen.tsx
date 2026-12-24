@@ -80,20 +80,63 @@ function viewerFor(mediaType: string, size: number): ViewerChoice {
   return chooseViewer(type === "image/svg+xml" ? "application/xml" : mediaType, size);
 }
 
-export function FileScreen({
-  client,
-  folder,
-  path,
-  onOpenFile,
-}: {
+interface FileProps {
   client: AppClient;
   folder: FolderPath;
   path: WorkspaceRelativePath;
   /** A link in a Markdown file: another file of the folder. */
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
-}) {
+}
+
+/** Changes to a file that are not saved: they are kept as it leaves the screen, unless they were given up before. */
+export interface Unsaved {
+  readonly giveUp: () => void;
+}
+
+export function askToClose(name: string, close: () => void): void {
+  Alert.alert("Close without saving?", `Your changes to ${name} are not saved.`, [
+    { text: "Keep editing", style: "cancel" },
+    { text: "Close it", style: "destructive", onPress: close },
+  ]);
+}
+
+/** A file on a screen of its own, its name in the bar over it. */
+export function FileScreen(file: FileProps) {
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
+  const name = baseName(file.path);
+  const [unsaved, setUnsaved] = useState<Unsaved | null>(null);
+  useEffect(() => {
+    navigation.setOptions({ title: unsaved === null ? name : `${name} · edited` });
+  }, [navigation, name, unsaved]);
+  usePreventRemove(unsaved !== null, ({ data }) =>
+    askToClose(name, () => {
+      unsaved?.giveUp();
+      navigation.dispatch(data.action);
+    }),
+  );
+  return (
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
+    >
+      <FileContent {...file} onUnsaved={setUnsaved} />
+    </KeyboardAvoidingView>
+  );
+}
+
+/** What a file shows, and what can be done with it: on its own screen, and under its folder's list (`FilePane`). */
+export function FileContent({
+  client,
+  folder,
+  path,
+  onOpenFile,
+  onUnsaved,
+}: FileProps & {
+  /** There are changes not saved; null once there are none. */
+  onUnsaved: (unsaved: Unsaved | null) => void;
+}) {
   const name = baseName(path);
   const [shown, setShown] = useState<Shown>({ kind: "loading" });
   useWaitProbe(client, "files: a file", shown.kind === "loading", "files");
@@ -117,6 +160,19 @@ export function FileScreen({
   } | null>(null);
   const text = shown.kind === "open" ? shown.text : null;
   const dirty = draft !== null && draft !== text;
+  const givenUp = useRef(false);
+  useEffect(() => {
+    onUnsaved(
+      dirty
+        ? {
+            giveUp: () => {
+              givenUp.current = true;
+              void dropEdit(folder, path);
+            },
+          }
+        : null,
+    );
+  }, [dirty, folder, path, onUnsaved]);
 
   /** Changes the app was closed on go on: `onDisk` is the version there is now. */
   const takeUp = useCallback((kept: FileEdit, onDisk: string | null) => {
@@ -235,6 +291,15 @@ export function FileScreen({
       watch.remove();
     };
   }, [draft, dirty, base, folder, path]);
+  // Off the screen with changes (another file in its place, the panel shut): kept at once, not after the wait above.
+  const typed = useRef<Omit<FileEdit, "at"> | null>(null);
+  typed.current = dirty && draft !== null ? { text: draft, base } : null;
+  useEffect(
+    () => () => {
+      if (typed.current !== null && !givenUp.current) void keepEdit(folder, path, typed.current);
+    },
+    [folder, path],
+  );
   useEffect(() => (dirty ? markUnsaved({}) : undefined), [dirty]);
   /** The changes go; the file shows as it is on disk. */
   async function discard(): Promise<void> {
@@ -275,24 +340,6 @@ export function FileScreen({
       stop();
     };
   }, [client, folder, path]);
-
-  useEffect(() => {
-    navigation.setOptions({ title: dirty ? `${name} · edited` : name });
-  }, [navigation, name, dirty]);
-
-  usePreventRemove(dirty, ({ data }) =>
-    Alert.alert("Close without saving?", `Your changes to ${name} are not saved.`, [
-      { text: "Keep editing", style: "cancel" },
-      {
-        text: "Close it",
-        style: "destructive",
-        onPress: () => {
-          void dropEdit(folder, path);
-          navigation.dispatch(data.action);
-        },
-      },
-    ]),
-  );
 
   /** Saves the text: over the version read, as a file again when it was deleted, or over whatever is there. */
   async function write(
@@ -416,11 +463,7 @@ export function FileScreen({
   const textual = text !== null;
   const editing = draft !== null;
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior="padding"
-      keyboardVerticalOffset={headerHeight}
-    >
+    <View style={styles.screen}>
       <View style={styles.bar}>
         {textual && !(choice.kind === "markdown" && rendered && !editing) ? (
           <Button label="Wrap" on={wrap} onPress={() => setWrap(!wrap)} />
@@ -540,7 +583,7 @@ export function FileScreen({
           </View>
         )}
       </Modal>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

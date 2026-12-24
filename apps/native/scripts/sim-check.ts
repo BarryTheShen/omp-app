@@ -359,6 +359,19 @@ function flowLimitMs(name: string): number {
   return 300_000 + 60_000 * minutesMore + 4_000 * Math.max(0, steps.length - 40);
 }
 
+/** `notes` in the chats' folder: a Markdown file and a text file. Gives what the text file holds now. */
+async function writeNotes(): Promise<() => Promise<string>> {
+  const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+  const notes = join(info.launchFolder, "notes");
+  await mkdir(notes, { recursive: true });
+  await writeFile(
+    join(notes, "plan.md"),
+    "# Plan for the phone\n\nSee [the other file](other.txt).\n",
+  );
+  await writeFile(join(notes, "other.txt"), "hello");
+  return () => readFile(join(notes, "other.txt"), "utf8");
+}
+
 /** Where the app keeps each chat as it was read last (`readingPlaces.ts`), written as it is left; the newest last. */
 function placesRead(): [string, { key: string; into: number }][] {
   const app = ["simctl", "get_app_container", udid as string, "app.ompapp.native", "data"];
@@ -658,16 +671,9 @@ await step(
 await step(
   "F11: Files: a folder, a Markdown file rendered and as source, a text file edited and saved, a delete taken back",
   async () => {
-    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
-    const notes = join(info.launchFolder, "notes");
-    await mkdir(notes, { recursive: true });
-    await writeFile(
-      join(notes, "plan.md"),
-      "# Plan for the phone\n\nSee [the other file](other.txt).\n",
-    );
-    await writeFile(join(notes, "other.txt"), "hello");
+    const written = await writeNotes();
     const output = flow("f11-files");
-    const saved = await readFile(join(notes, "other.txt"), "utf8");
+    const saved = await written();
     if (!saved.includes("edited from the phone"))
       throw new Error(`other.txt holds "${saved}" after the save`);
     return output;
@@ -939,6 +945,18 @@ await step(
     const hung = flow("ipad-panel");
     await chatHolds("hello in a new chat", "pong");
     return `${hung}the new chat answered`;
+  },
+);
+
+await step(
+  "iPad: a file opens under its folder's list in the side panel, is edited and saved there, and goes over the whole window",
+  async () => {
+    const written = await writeNotes();
+    const hung = flow("ipad-files");
+    const saved = await written();
+    if (!saved.includes("edited beside the chat"))
+      throw new Error(`other.txt holds "${saved}" after the save`);
+    return `${hung}saved from the panel`;
   },
 );
 

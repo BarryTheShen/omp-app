@@ -95,6 +95,7 @@ export function FilesScreen({
   client,
   folder,
   dir,
+  opened = null,
   onOpenFile,
   onOpenDir,
 }: {
@@ -102,6 +103,8 @@ export function FilesScreen({
   folder: FolderPath;
   /** The folder on screen, in the chat's folder; "" for the chat's folder itself. */
   dir: string;
+  /** The file open under the list (`FilePane`): its row is marked. */
+  opened?: WorkspaceRelativePath | null;
   onOpenFile: (path: WorkspaceRelativePath) => void;
   onOpenDir: (dir: string) => void;
 }) {
@@ -447,6 +450,7 @@ export function FilesScreen({
                 accessibilityRole="button"
                 accessibilityLabel={item.name}
                 accessibilityHint={badge === undefined ? undefined : "Changed in git"}
+                accessibilityState={{ selected: path === opened }}
                 onPress={() => {
                   if (isDir) onOpenDir(path);
                   else if (
@@ -460,6 +464,7 @@ export function FilesScreen({
                 onLongPress={() => openMenu(item)}
                 style={({ pressed }) => [
                   styles.row,
+                  path === opened && styles.opened,
                   item.ignored && styles.ignored,
                   pressed && styles.pressed,
                 ]}
@@ -556,6 +561,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  opened: { backgroundColor: colors.surface },
   ignored: { opacity: 0.6 },
   pressed: { backgroundColor: colors.surface },
   name: { flex: 1, color: colors.text, fontSize: 16 },

@@ -24,6 +24,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
+import { parentOf } from "../../ui/src/panels/files/names";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
 import { AccessTab } from "./AccessTab";
 import { AgentView, agentName, isRunning } from "./AgentView";
@@ -31,7 +32,9 @@ import { BrowserTab } from "./BrowserTab";
 import type { NativeChat } from "./chat";
 import { Icon, type IconName } from "./chrome";
 import { barOrder, keepBarOrder } from "./detailsTab";
+import { FilePane, FilesSplit } from "./FilePane";
 import { FilesScreen } from "./FilesScreen";
+import { goInFiles, useFilesPlace } from "./filesPlace";
 import { GoalCard } from "./GoalCard";
 import { InViewContext, useChatPart } from "./inView";
 import { JobsTab } from "./JobsTab";
@@ -53,6 +56,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   onClose,
   onOpenThread,
   onOpenFile,
+  onOpenWide = null,
   onOpenChat,
   agentAsk = null,
 }: {
@@ -68,6 +72,8 @@ export const DetailsPanel = memo(function DetailsPanel({
   /** A Workbench thread, opened over the chat. */
   onOpenThread: (thread: WorkThreadSummary) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  /** In a wide window a file opens under its folder's list, and this puts it over the whole window; null elsewhere. */
+  onOpenWide?: ((folder: FolderPath, path: WorkspaceRelativePath) => void) | null;
   /** Another chat (one an agent-access command ran from). */
   onOpenChat: (threadId: ThreadId) => void;
   /** A subagent asked to show (a tool step's row): its view opens, once per ask. */
@@ -79,8 +85,7 @@ export const DetailsPanel = memo(function DetailsPanel({
   useEffect(() => {
     if (agentAsk !== null) setAgentId(agentAsk.id);
   }, [agentAsk]);
-  // The folder the Files tab shows, in the chat's folder ("" for the folder itself).
-  const [dir, setDir] = useState("");
+  const { dir, open } = useFilesPlace(folder);
   const agents = useChatPart(chat.store, ({ agents }) => agents);
   const agent = tab === "agents" ? agents.find((each) => each.id === agentId) : undefined;
   const [order, setOrder] = useState(barOrder);
@@ -130,29 +135,53 @@ export const DetailsPanel = memo(function DetailsPanel({
         return folder === null ? (
           <Text style={[styles.empty, styles.pad]}>This chat has no folder.</Text>
         ) : (
-          <View style={styles.fill}>
-            {dir === "" ? null : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Up one folder"
-                onPress={() => setDir(dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "")}
-                style={({ pressed }) => [styles.up, pressed && styles.pressed]}
-              >
-                <Icon name="chevron.left" size={13} color={colors.accent} />
-                <Text style={styles.upText} numberOfLines={1}>
-                  {dir}
-                </Text>
-              </Pressable>
-            )}
-            <FilesScreen
-              key={dir}
-              client={client}
-              folder={folder}
-              dir={dir}
-              onOpenFile={(path) => onOpenFile(folder, path)}
-              onOpenDir={setDir}
-            />
-          </View>
+          <FilesSplit
+            list={
+              <>
+                {dir === "" ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Up one folder"
+                    onPress={() => goInFiles(folder, { dir: parentOf(dir) })}
+                    style={({ pressed }) => [styles.up, pressed && styles.pressed]}
+                  >
+                    <Icon name="chevron.left" size={13} color={colors.accent} />
+                    <Text style={styles.upText} numberOfLines={1}>
+                      {dir}
+                    </Text>
+                  </Pressable>
+                )}
+                <FilesScreen
+                  key={dir}
+                  client={client}
+                  folder={folder}
+                  dir={dir}
+                  opened={onOpenWide === null ? null : open}
+                  onOpenFile={(path) => {
+                    if (onOpenWide === null) onOpenFile(folder, path);
+                    else goInFiles(folder, { open: path });
+                  }}
+                  onOpenDir={(next) => goInFiles(folder, { dir: next })}
+                />
+              </>
+            }
+            file={
+              onOpenWide === null || open === null ? null : (
+                <FilePane
+                  key={open}
+                  client={client}
+                  folder={folder}
+                  path={open}
+                  onOpenFile={onOpenFile}
+                  onWide={() => {
+                    goInFiles(folder, { open: null });
+                    onOpenWide(folder, open);
+                  }}
+                  onClose={() => goInFiles(folder, { open: null })}
+                />
+              )
+            }
+          />
         );
       case "browser":
         return <BrowserTab client={client} />;

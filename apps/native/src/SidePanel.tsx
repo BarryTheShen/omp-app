@@ -52,6 +52,7 @@ export function SidePanel({
   onClose,
   onOpenThread,
   onOpenFile,
+  onOpenWide,
   onOpenChat,
   agentAsk,
 }: {
@@ -64,6 +65,8 @@ export function SidePanel({
   onClose: () => void;
   onOpenThread: (thread: WorkThreadSummary) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  /** A file over the whole window. */
+  onOpenWide: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   onOpenChat: (threadId: ThreadId) => void;
   agentAsk: { readonly id: string; readonly at: number } | null;
 }) {
@@ -84,6 +87,7 @@ export function SidePanel({
             onClose={onClose}
             onOpenThread={onOpenThread}
             onOpenFile={onOpenFile}
+            onOpenWide={onOpenWide}
             onOpenChat={onOpenChat}
             agentAsk={agentAsk}
           />

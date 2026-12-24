@@ -53,7 +53,7 @@ import {
 import { forgetNewChatDraft } from "../../ui/src/chat/drafts";
 import { useDashboardWaiting } from "../../ui/src/dashboard/waiting";
 import { follow } from "../../ui/src/follow";
-import { baseName } from "../../ui/src/panels/files/names";
+import { baseName, parentOf } from "../../ui/src/panels/files/names";
 import { setThreadKeep } from "../../ui/src/panels/workbench/threads";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
@@ -84,6 +84,7 @@ import { lastDetailsTab, rememberDetailsTab } from "./detailsTab";
 import { crumb } from "./diagnostics";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
+import { goInFiles } from "./filesPlace";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { KeyboardArea } from "./KeyboardArea";
@@ -451,7 +452,14 @@ export function Navigator({
       if (chats.panes.length > 1) act({ type: "close", key });
       else startNew();
     },
-    openFile: (folder, path) => over("File", { folder, path }),
+    openFile: (folder, path) => {
+      // In a wide window a file of this chat's folder opens beside the chat, under the folder's list.
+      if (wide && current !== null && folderOf(current) === folder) {
+        goInFiles(folder, { dir: parentOf(path), open: path });
+        setPanelTab("files");
+        setLayout((was) => withPanel(was, true));
+      } else over("File", { folder, path });
+    },
     openThread: (key, thread) => {
       const pane = chats.panes.find((each) => each.key === key) ?? current;
       over("Thread", {
@@ -1155,6 +1163,7 @@ export function Navigator({
                     if (current !== null) host.openThread(current.key, thread);
                   }}
                   onOpenFile={host.openFile}
+                  onOpenWide={(folder, path) => over("File", { folder, path })}
                   onOpenChat={host.openChat}
                   agentAsk={agentAsk?.key === current?.key ? (agentAsk?.ask ?? null) : null}
                 />
