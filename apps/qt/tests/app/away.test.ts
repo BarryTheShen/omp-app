@@ -183,12 +183,14 @@ check("a window that closed lets its link to the server go", async ({ app, serve
   await until("the first links", () => links(server) > 0);
   await Bun.sleep(2_000);
   const before = links(server);
-  for (const name of ["Seeded chat 28", "Seeded chat 27"]) {
+  // Chats no workspace shows yet: one that is open comes to the front instead.
+  for (const name of ["Seeded chat 28", "Run the long job"]) {
     app.key("ctrl+shift+o");
     await app.one({ text: /^Start a new chat, or open one/ });
     await open(app, name, name);
+    await until("two windows", async () => (await app.windows()).length === 2);
     app.key("ctrl+shift+w");
-    await until("one window", async () => (await app.all(BOXES)).length === 1);
+    await until("one window", async () => (await app.windows()).length < 2);
   }
   await until("their links gone", () => links(server) <= before, 15_000);
 });
