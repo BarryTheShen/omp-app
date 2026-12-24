@@ -198,6 +198,8 @@ export interface CompositionServerOptions {
   readonly newChatsReady?: boolean;
   /** The version shown to the browser; the installed app passes its release version. */
   readonly serverVersion?: string;
+  /** How GitHub is asked for the apps' newest releases; the tests' servers ask nobody. */
+  readonly askReleases?: (url: string, init?: RequestInit) => Promise<Response>;
   /**
    * The launch token, the secret in the app's link. The installed command passes the one it keeps across restarts
    * (`src/launch-token.ts`); without one, every start makes a new one.
@@ -619,6 +621,7 @@ export async function createCompositionServer(
       dir: join(appDataDir, "updates"),
       installed: serverVersion,
       ompStatus: join(appDataDir, "omp-update.json"),
+      ...(options.askReleases === undefined ? {} : { fetch: options.askReleases }),
     }),
     usagePauseFile: join(appDataDir, "usage-pause.json"),
     usagePauseExtrasFile: join(appDataDir, "usage-pause-extras.json"),
@@ -922,6 +925,7 @@ export async function createCompositionServer(
     uiRoot,
     updatesDir: appUpdatesDir,
     deviceOf: (connectionId) => devices.connections.deviceOf(connectionId),
+    ...(options.askReleases === undefined ? {} : { fetch: options.askReleases }),
   });
   // Agent access to enrolled machines (#20): off unless `OMP_APP_DEVICE_ACCESS=1` and the app has its https address,
   // which machines enroll with and sign into their answers. What a chat waits for there (its access, a folder) reaches it

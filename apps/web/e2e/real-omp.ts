@@ -15,7 +15,7 @@
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { CHAT_HOST_CHAT_ARG } from "@omp-app/contracts/chat-host/args";
@@ -537,6 +537,8 @@ const server = await createCompositionServer({
   idleCloseMs: ${options.idleCloseMs === undefined ? "undefined" : options.idleCloseMs},
   logger: createLogger({ dir: ${JSON.stringify(join(root, "logs"))} }),
   statsIntervalMs: 1000,
+  // No release is newer: the notice of one stood over the page's buttons wherever GitHub could be asked.
+  askReleases: async () => new Response("{}", { status: 404 }),
 });
 console.log("APP_ROOT_READY " + JSON.stringify({ url: server.url, token: server.token }));
 const stop = () => void server.stop().finally(() => process.exit(0));
@@ -719,8 +721,10 @@ export const realTest = test.extend<{
     // The running app's own settings on this computer (the address other computers open it at, the pages that frame
     // it, its chat hosts) never reach a test's server: only a spec's `serverEnv` sets them. Nor do the variables the app
     // gives its chats' omp, which a shell inside one of them has: its settings overlay (`PI_CONFIG_FILES`, the app's
-    // usage policy) and that chat's session (`PI_SESSION_FILE`, `PI_SESSION_ID`).
+    // usage policy) and that chat's session (`PI_SESSION_FILE`, `PI_SESSION_ID`). Nor does the user's runtime folder: agent
+    // access keeps its socket there, one server for an account, so of two tests at once the second had none.
     for (const key of [
+      "XDG_RUNTIME_DIR",
       "OMP_APP_REMOTE_ORIGIN",
       "OMP_APP_FRAME_ANCESTORS",
       "OMP_APP_HOST_SOCKET",
@@ -881,6 +885,11 @@ export const realTest = test.extend<{
       await stopChild(server?.process);
       if (provider?.stdin) provider.stdin.end();
       await stopChild(provider);
+      // What the server said, beside a failed test's pictures.
+      if (testInfo.status !== testInfo.expectedStatus)
+        await cp(join(root, "logs"), testInfo.outputPath("server-log"), { recursive: true }).catch(
+          () => undefined,
+        );
       // A chat's omp can still be writing its last lines as the server stops: a file that appears during the removal
       // makes it fail with ENOTEMPTY, which `rm` retries.
       await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
