@@ -167,7 +167,7 @@ export class BoxAttachments {
   move(from: string, to: string): void {
     const items = this.of(from);
     if (items.length === 0) return;
-    this.change(to, (now) => [...now, ...items]);
+    this.change(to, (now) => [...items, ...now]);
     this.change(from, () => NONE);
   }
 

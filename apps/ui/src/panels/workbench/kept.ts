@@ -1,8 +1,8 @@
 import type { AppClient } from "@omp-app/client";
-import type { WorkDraftKey } from "@omp-app/contracts";
+import type { WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChatDraft } from "../../chat/drafts";
-import { renumberImageMarkers } from "../../chat/imageMarkers";
+import { markedImages, renumberImageMarkers } from "../../chat/imageMarkers";
 import { withRestored } from "../../chat/restored";
 import { type NewThreadForm, withFormBack } from "./keptForms";
 
@@ -126,6 +126,30 @@ export const keepBack = (
   pictures = 0,
 ): Promise<void> => changeKept(client, key, (held) => inFront(text, pictures, held));
 
+/** A message that did not go, and the box it came from. */
+interface ReturnedPost {
+  readonly box: WorkDraftKey;
+  readonly text: string;
+  readonly images: readonly WorkThreadImageUpload[];
+}
+/** Where an app keeps what a box holds beside its text, its pictures and files: the web and the phone each their own way. */
+interface AttachedKeeper {
+  /** The box `from` is found under `to` from now on, what it holds first there. */
+  readonly rename: (from: WorkDraftKey, to: WorkDraftKey) => void;
+  /** Puts a message's pictures and files in front of what its box holds; the answer is the text that goes back there. */
+  readonly giveBack: (post: ReturnedPost) => string;
+}
+let attached: AttachedKeeper | null = null;
+export const keepAttachedIn = (keeper: AttachedKeeper): void => {
+  attached = keeper;
+};
+
+/** Puts a message of an earlier run of the app, which did not go, back into its box. */
+export const postBack = (client: AppClient, post: ReturnedPost): Promise<void> =>
+  attached === null
+    ? keepBack(client, post.box, post.text)
+    : keepBack(client, post.box, attached.giveBack(post), post.images.length);
+
 /** Puts a New thread form that did not go back where it is kept, for the next time it is opened. */
 export const formBack = (
   client: AppClient,
@@ -146,11 +170,6 @@ export async function changeKept(
   kept.dispose();
 }
 
-const NONE: readonly never[] = [];
-
-/** Each box's pictures, by its key, while the app runs. */
-const PICTURES = new Map<WorkDraftKey, readonly unknown[]>();
-
 /** The boxes that have another name since, by the one they had. */
 const RENAMED = new Map<WorkDraftKey, WorkDraftKey>();
 /** The name the box `key` has by now. */
@@ -158,15 +177,11 @@ export const homeOf = (key: WorkDraftKey): WorkDraftKey => RENAMED.get(key) ?? k
 /** Whether the box `now` is the box `was` under its new name. */
 const goesOn = (was: WorkDraftKey | null, now: WorkDraftKey | null): boolean =>
   was !== null && was !== now && homeOf(was) === now;
-/** Told as a box gets another name: where an app keeps more of a box than its text (the phone's pictures and files). */
-const RENAME_LISTENERS = new Set<(from: WorkDraftKey, to: WorkDraftKey) => void>();
-export const onRenamed = (listener: (from: WorkDraftKey, to: WorkDraftKey) => void): void =>
-  void RENAME_LISTENERS.add(listener);
 /** How many boxes on screen keep their text under each key. */
 const SHOWN = new Map<WorkDraftKey, number>();
 
 /**
- * The box `from` is found under `to` from now on, with its text and pictures: the reply box of a thread that was opened
+ * The box `from` is found under `to` from now on, with its text and what is attached: the reply box of a thread that was opened
  * on its way to the server, under the id that stood in for its own. What was written in it lay under a name nothing
  * opens again.
  */
@@ -176,10 +191,7 @@ export async function renameKept(
   to: WorkDraftKey,
 ): Promise<void> {
   RENAMED.set(from, to);
-  for (const listener of RENAME_LISTENERS) listener(from, to);
-  const pictures = PICTURES.get(from) ?? NONE;
-  if (pictures.length > 0) PICTURES.set(to, [...pictures, ...(PICTURES.get(to) ?? NONE)]);
-  PICTURES.delete(from);
+  attached?.rename(from, to);
   // On screen, it takes its text along itself.
   if ((SHOWN.get(from) ?? 0) > 0) return;
   const links = new Map<string, string>();
@@ -187,29 +199,11 @@ export async function renameKept(
   const text = await old.load();
   if (text !== "") {
     const now = ChatDraft.forWork(client, to, links);
-    now.change(inFront(text, pictures.length, await now.load()));
+    now.change(inFront(text, Math.max(0, ...markedImages(text)), await now.load()));
     now.dispose();
     old.change("");
   }
   old.dispose();
-}
-
-/** A box's pictures, which stay with it as its text does: opening a thread and coming back finds them again. */
-export function useKeptPictures<T>(
-  key: WorkDraftKey,
-): readonly [readonly T[], (change: (now: readonly T[]) => readonly T[]) => void] {
-  const [, redraw] = useState(0);
-  const change = useCallback(
-    (next: (now: readonly T[]) => readonly T[]) => {
-      const box = homeOf(key);
-      const pictures = next((PICTURES.get(box) ?? NONE) as readonly T[]);
-      if (pictures.length === 0) PICTURES.delete(box);
-      else PICTURES.set(box, pictures);
-      redraw((count) => count + 1);
-    },
-    [key],
-  );
-  return [(PICTURES.get(key) ?? NONE) as readonly T[], change] as const;
 }
 
 /**

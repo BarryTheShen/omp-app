@@ -6,16 +6,19 @@ import { useQuickPrompts } from "./quickPrompts";
 /**
  * The phone's quick panel, in the keyboard's place (Termius's side panel on an iPhone): this phone's prompts (Settings
  * → App), sent with one tap or put in the box with a long press to be changed first, and the messages sent before in
- * this chat, put in the box with a tap.
+ * this chat or thread, put in the box with a tap.
  */
 export function QuickPanel({
   history,
+  where,
   disabled,
   onSend,
   onPut,
 }: {
-  /** What was sent in this chat, oldest first. */
-  readonly history: readonly string[];
+  /** What was sent there, oldest first; null where nothing is sent twice (Workbench's box: each opens a thread). */
+  readonly history: readonly string[] | null;
+  /** What the box writes in. */
+  readonly where: "chat" | "thread";
   /** The chat is not ready for a prompt yet (opening, or sending one). */
   readonly disabled: boolean;
   /** Sends the text at once (a steer while omp works). */
@@ -35,12 +38,14 @@ export function QuickPanel({
         <PanelTab selected={tab === "prompts"} onSelect={() => setTab("prompts")}>
           Prompts
         </PanelTab>
-        <PanelTab selected={tab === "sent"} onSelect={() => setTab("sent")}>
-          Sent
-        </PanelTab>
+        {history !== null && (
+          <PanelTab selected={tab === "sent"} onSelect={() => setTab("sent")}>
+            Sent
+          </PanelTab>
+        )}
       </div>
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
-        {tab === "prompts" ? (
+        {tab === "prompts" || history === null ? (
           <ul className="grid grid-cols-2 gap-2">
             {prompts.map((prompt) => (
               <li key={prompt}>
@@ -49,7 +54,7 @@ export function QuickPanel({
             ))}
           </ul>
         ) : history.length === 0 ? (
-          <p className="p-3 text-sm text-t3">Nothing sent in this chat yet.</p>
+          <p className="p-3 text-sm text-t3">Nothing sent in this {where} yet.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {history

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { keepLastSeenIn } from "../../lastSeen";
 import {
   afterChange,
-  afterSend,
   filtered,
   freshThreadRead,
   keepOpenedThread,
@@ -754,16 +753,6 @@ describe("a thread from the Workbench's message box", () => {
       text: "[Image #1, 1x1]\nSlow list",
     });
     expect(threadFromMessage("[Image #1, 1x1] [Image #2] ")).toBeNull();
-  });
-});
-
-describe("a Workbench box after its send comes back", () => {
-  test("what was sent leaves; what was typed after it while it went stays", () => {
-    expect(afterSend("Any news?", "Any news?")).toBe("");
-    expect(afterSend("Any news?\nAnd the tests", "Any news?")).toBe("And the tests");
-  });
-  test("a box changed in the sent words themselves keeps everything", () => {
-    expect(afterSend("Any news at all?", "Any news?")).toBe("Any news at all?");
   });
 });
 

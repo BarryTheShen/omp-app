@@ -24,6 +24,14 @@ export interface Attachment {
   readonly size?: { readonly width: number; readonly height: number };
 }
 
+/** The picture of a message that came back (an edited one, one that did not go), as the box holds it. */
+export const asAttachment = (image: ChatHostImage, index: number): Attachment => ({
+  id: crypto.randomUUID(),
+  name: `image ${index + 1}`,
+  bytes: Math.floor((image.data.length * 3) / 4),
+  image,
+});
+
 /** A picture's size in pixels, or undefined where the browser cannot decode it here. */
 async function pictureSize(
   file: Blob,
@@ -55,12 +63,18 @@ function toBase64(bytes: Uint8Array): string {
 export async function readImages(
   files: readonly File[],
   alreadyBytes: number,
+  /** The most pictures that go in; the others come back in `others`. */
+  room = Number.POSITIVE_INFINITY,
 ): Promise<{ readonly added: readonly Attachment[]; readonly others: readonly File[] }> {
   const added: Attachment[] = [];
   const others: File[] = [];
   let total = alreadyBytes;
   for (const file of files) {
-    if (!IMAGE_TYPES.includes(file.type) || total + file.size > MAX_IMAGE_BYTES) {
+    if (
+      !IMAGE_TYPES.includes(file.type) ||
+      total + file.size > MAX_IMAGE_BYTES ||
+      added.length >= room
+    ) {
       others.push(file);
       continue;
     }

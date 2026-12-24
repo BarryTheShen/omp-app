@@ -25,7 +25,6 @@ import {
   type ThreadId,
   type UsageBudgetsResult,
   type UsageSharesResult,
-  WorkspaceFilesPort,
   WorkspaceRelativePath,
   withHostContext,
 } from "@omp-app/contracts";
@@ -75,8 +74,6 @@ import { embed } from "../lite/embed";
 import { isLiteView, pageHost } from "../lite/lite";
 import { ModelHubToggle } from "../models/hub";
 import { type ModelPreferencesStore, modelPreferencesFor } from "../models/preferences";
-import { keepBothName } from "../panels/files/names";
-import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
 import { type OpenWatch, watchOpen } from "../perf/openWatch";
 import { timedSend } from "../perf/sends";
@@ -1395,45 +1392,6 @@ export class ChatController {
     );
     this.#localFolder = { threadId, folder };
     return folder;
-  }
-
-  /**
-   * Uploads a file attached to a message into the chat's folder, under its own name, or `name (n).ext` when the folder or
-   * `reserved()` (the box's other files, read as the name is chosen) holds that name; `onName` hears it at once, so two
-   * files picked together never take one name. Returns the name.
-   */
-  async uploadAttachment(
-    file: File,
-    options: {
-      readonly reserved: () => ReadonlySet<string>;
-      readonly signal: AbortSignal;
-      readonly onName: (name: string) => void;
-      readonly onProgress: (sent: number) => void;
-    },
-  ): Promise<string> {
-    const folder = await this.localFolder();
-    const files = this.client.port(WorkspaceFilesPort);
-    const listed = await files.list({ folder, showIgnored: true });
-    const taken = new Set([...listed.entries.map((entry) => entry.name), ...options.reserved()]);
-    const wanted = file.name === "" ? "file" : file.name;
-    const name = taken.has(wanted) ? keepBothName(wanted, taken) : wanted;
-    options.onName(name);
-    // Read a chunk at a time as it goes (a phone never holds a big file whole), never over a file already there: one
-    // that appeared meanwhile fails the upload instead.
-    await uploadBlob(files, folder, WorkspaceRelativePath.parse(name), file, {
-      expectedHash: null,
-      signal: options.signal,
-      onProgress: options.onProgress,
-    });
-    return name;
-  }
-
-  /** Takes a file this page uploaded, then took out of the box before sending, out of the chat's folder (to the trash). */
-  async removeAttachment(name: string): Promise<void> {
-    const folder = await this.localFolder();
-    await this.client
-      .port(WorkspaceFilesPort)
-      .trash({ folder, path: WorkspaceRelativePath.parse(name) });
   }
 
   /** Saves a file of the chat's folder (one a sent message names) to this device; its row shows how it goes. */

@@ -713,7 +713,7 @@ realTest.describe("Workbench", () => {
       const panel = workbench(page);
       await panel.locator('input[type="file"]').setInputFiles(pixel);
       await expect(
-        panel.getByRole("list", { name: "Images to send" }).getByRole("img"),
+        panel.getByRole("list", { name: "Attachments" }).getByRole("listitem"),
       ).toHaveCount(1);
       // Named in the text at the caret, as the chat's message box names it, and drawn as a chip behind the text.
       const listBox = panel.getByRole("textbox", { name: "Message the Workbench" });
@@ -746,17 +746,80 @@ realTest.describe("Workbench", () => {
       await thread.locator('input[type="file"]').setInputFiles(pixel);
       await thread.locator('input[type="file"]').setInputFiles({ ...pixel, name: "second.png" });
       await expect(replyBox).toHaveValue("[Image #1, 1x1] [Image #2, 1x1] ");
-      await thread.getByRole("button", { name: "Remove pixel.png" }).click();
+      await thread.getByRole("button", { name: "Remove Image 1" }).click();
       // The second is #1 now (the space that stood between them stays, as in the chat's message box).
       await expect(replyBox).toHaveValue(/^ ?\[Image #1, 1x1\] $/);
       const reply = thread.getByRole("button", { name: "Send" });
       await expect(reply).toBeEnabled();
       await reply.click();
       await expect(shown).toHaveCount(2, { timeout: 10_000 });
-      await expect(thread.getByRole("list", { name: "Images to send" })).toHaveCount(0);
+      await expect(thread.getByRole("list", { name: "Attachments" })).toHaveCount(0);
       await expectInNotices(transcript(page), ": the person wrote:");
       mkdirSync(screenshots, { recursive: true });
       await page.screenshot({ path: join(screenshots, "workbench-images-dark.png") });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a file goes with a thread's message into the folder of its chat, and stays with the box through a reload until then",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(
+        page,
+        'call_tool thread_open {"title":"Read my notes","kind":"task","text":"It waits for a file."}',
+      );
+      await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
+        timeout: 90_000,
+      });
+      const panel = workbench(page);
+      const thread = panel.getByRole("region", { name: "Thread: Read my notes" });
+      await rail(page)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      await panel.getByRole("button", { name: /^Read my notes/ }).click();
+      await thread.getByLabel("Files to attach").setInputFiles({
+        name: "notes 1.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("milk and bread"),
+      });
+      const held = thread.getByRole("list", { name: "Attachments" }).getByRole("listitem");
+      // Uploaded: its chip shows its size.
+      await expect(held.filter({ hasText: "notes 1.txt" })).toContainText("14 B", {
+        timeout: 30_000,
+      });
+      const reply = thread.getByRole("textbox", { name: "Write in the thread" });
+      await reply.fill("What is in it?");
+
+      await page.reload();
+      await expect(async () => {
+        const row = panel.getByRole("button", { name: /^Read my notes/ });
+        if (await row.isVisible()) await row.click({ timeout: 1_000 });
+        else if (!(await thread.isVisible()))
+          await rail(page)
+            .getByRole("button", { name: /^Workbench/ })
+            .click({ timeout: 1_000 });
+        await expect(thread).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 60_000 });
+      await expect(reply).toHaveValue("What is in it?");
+      await expect(held).toContainText("notes 1.txt");
+
+      await thread.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(held).toHaveCount(0);
+      await expect(reply).toHaveValue("");
+      const timeline = thread.getByRole("list", { name: "Timeline" });
+      await expect(timeline).toContainText("What is in it?");
+      // The thread shows the file by its name; the chat is told where it is, and omp reads it there.
+      await expect(timeline).not.toContainText("Attached files (in this chat");
+      await expectInNotices(transcript(page), "local://notes 1.txt");
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      await send(page, 'call_tool read {"path":"local://notes 1.txt"}');
+      await expect(transcript(page)).toContainText("milk and bread", { timeout: 60_000 });
+      const download = page.waitForEvent("download");
+      await timeline.getByRole("button", { name: "Download notes 1.txt" }).click();
+      expect((await download).suggestedFilename()).toBe("notes 1.txt");
       expect(realApp.problems).toEqual([]);
     },
   );
