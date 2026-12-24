@@ -10,6 +10,7 @@
 #include <QtCore/QTimer>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
+#include <QtQml/QQmlContext>
 #include <QtQml/QQmlFileSelector>
 #include <QtQml/QQmlIncubationController>
 #include <QtQml/qqml.h>
@@ -191,10 +192,26 @@ public:
 private:
     static constexpr qint64 MOST = 12'000'000;
 
+    /** Whether `object` was made by something inside `outer`, by the contexts its words are read in. */
+    static bool madeIn(QObject *object, const QObject *outer)
+    {
+        for (const QQmlContext *context = qmlContext(object); context; context = context->parentContext())
+            for (const QObject *at = context->contextObject(); at; at = at->parent())
+                if (at == outer)
+                    return true;
+        return false;
+    }
+
     void take(QObject *object)
     {
         QElapsedTimer clock;
         clock.start();
+        // What waits and was made inside it goes first: it would read from it once more, and find nothing.
+        for (std::size_t at = 0; at < waiting.size(); ++at) {
+            const QPointer<QObject> inner = waiting[at];
+            if (inner && inner != object && madeIn(inner, object))
+                delete inner;
+        }
         delete object;
         spent += clock.nsecsElapsed();
     }
