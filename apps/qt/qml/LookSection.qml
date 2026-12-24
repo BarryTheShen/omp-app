@@ -332,16 +332,16 @@ ColumnLayout {
         property var choices: []
         property string current: ""
         signal picked(string id)
-        implicitWidth: segmentRow.implicitWidth + 4
-        implicitHeight: segmentRow.implicitHeight + 4
+        implicitWidth: segmentRow.implicitWidth + 6
+        implicitHeight: segmentRow.implicitHeight + 6
         radius: Theme.radius(8)
         color: "transparent"
         border.color: Theme.l2
         Accessible.role: Accessible.Grouping
         Row {
             id: segmentRow
-            x: 2
-            y: 2
+            x: 3
+            y: 3
             spacing: 2
             Repeater {
                 model: segments.choices

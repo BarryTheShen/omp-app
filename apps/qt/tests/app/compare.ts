@@ -223,7 +223,7 @@ const unlike = (a: string, b: string): number => {
 function frames(boxes: readonly Web[]): Web[] {
   return boxes.flatMap((one) => {
     // A small square with a line at two sides, turned, is a chevron.
-    if (one.out === true || one.sides === "RightBottom" || (one.w === 6 && one.h === 6 && one.radius === 0)) return [];
+    if (one.sides === "RightBottom" || (one.w === 6 && one.h === 6 && one.radius === 0)) return [];
     // Qt tells black for a frame that is not drawn.
     const line = one.line === "#ff000000" ? "" : (one.line ?? "");
     const fill = one.fill !== undefined && one.fill !== "" && unlike(one.fill, "") > 8 ? one.fill : "";
@@ -251,7 +251,7 @@ function boxesApart(web: readonly Web[], app: readonly Web[]): string[] {
   const looks = (one: Web): string => [one.fill || "no fill", one.line ? `line ${one.line}` : ""].join(" ").trim();
   const round = (one: Web): number => Math.min(Number(one.radius ?? 0), one.w / 2, one.h / 2);
   const out = new Set<string>();
-  for (const one of ours) {
+  for (const one of ours.filter((each) => each.out !== true)) {
     const there = theirs.filter((other) => near(one, other));
     if (there.length === 0) {
       out.add(`  missing  ${size(one)} ${looks(one)}`);
@@ -270,7 +270,7 @@ function boxesApart(web: readonly Web[], app: readonly Web[]): string[] {
   }
   // A line of the app's may be an element of 1 px on the web, which is not told there.
   for (const one of theirs)
-    if (one.w > 1.5 && one.h > 1.5 && !ours.some((other) => near(one, other))) out.add(`  extra    ${size(one)} ${looks(one)}`);
+    if (one.out !== true && one.w > 1.5 && one.h > 1.5 && !ours.some((other) => near(one, other))) out.add(`  extra    ${size(one)} ${looks(one)}`);
   return [...out];
 }
 

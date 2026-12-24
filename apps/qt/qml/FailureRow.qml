@@ -18,10 +18,18 @@ Rectangle {
     signal retry()
     signal dontContinue()
     signal switchModel()
+    /** As wide as its words and buttons ask, the words to 75 characters a line. */
+    readonly property real wide: Math.min(width, 26 + Math.max(Math.min(75 * character.advanceWidth, Math.ceil(unwrapped.implicitWidth)), buttons.asked, waits.visible ? waits.implicitWidth : 0))
     implicitHeight: column.implicitHeight + 26
-    radius: Theme.radius(8)
-    color: Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, 0.06)
-    border.color: Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, 0.35)
+    TextMetrics { id: character; font.family: Theme.sans; font.pixelSize: Theme.body; text: "0" }
+    Text { id: unwrapped; visible: false; text: strip.error; textFormat: Text.PlainText; font.family: Theme.sans; font.pixelSize: Theme.body }
+    Rectangle {
+        width: strip.wide
+        height: strip.height
+        radius: Theme.radius(8)
+        color: Theme.faded(Theme.badBase, 0.06)
+        border.color: Theme.faded(Theme.badBase, 0.35)
+    }
     Accessible.role: Accessible.AlertMessage
     Accessible.name: "The request failed: " + error
 
@@ -40,7 +48,7 @@ Rectangle {
         id: column
         x: 13
         y: 13
-        width: strip.width - 26
+        width: strip.wide - 26
         spacing: 8
         Label {
             text: "The request failed"
@@ -73,6 +81,7 @@ Rectangle {
             onClicked: strip.whole = !strip.whole
         }
         RowLayout {
+            id: waits
             visible: strip.continuing
             spacing: 6
             Icon { shape: "clock"; size: 14; color: Theme.t2 }
@@ -88,6 +97,9 @@ Rectangle {
             }
         }
         Flow {
+            id: buttons
+            /** The buttons in one line. */
+            readonly property real asked: children.reduce((all, each) => each.visible ? all + each.implicitWidth + 8 : all, -8)
             Layout.fillWidth: true
             spacing: 8
             StripButton {

@@ -85,6 +85,8 @@ Rectangle {
         for (let at = mine.indexOf("\n"); at !== -1; at = mine.indexOf("\n", at + 1)) starts.push(at + 1)
         return starts
     }
+    /** The numbers' right edge beside a source: 3 px of a column at least 20 px wide (the web's editor). */
+    readonly property real numbered: Math.max(20, 8 + String(sourceLineCount).length * sourceTextMetrics.advanceWidth) - 3
     readonly property int sourceLineCount: sourceLineStarts.length
     readonly property var sourceRuns: {
         if (file === null) return null
@@ -638,8 +640,9 @@ Rectangle {
             clip: true
             RowLayout {
                 width: parent.availableWidth
-                spacing: 6
+                spacing: 9
                 Text {
+                    topPadding: 4
                     text: viewer.sourceLineNumbers
                     color: Theme.t3
                     font.family: Theme.mono
@@ -647,13 +650,7 @@ Rectangle {
                     horizontalAlignment: Text.AlignRight
                     verticalAlignment: Text.AlignTop
                     wrapMode: Text.NoWrap
-                    TextMetrics {
-                        id: editLineMetrics
-                        font.family: Theme.mono
-                        font.pixelSize: Theme.px(13)
-                        text: String(viewer.sourceLineCount)
-                    }
-                    Layout.preferredWidth: editLineMetrics.width + 6
+                    Layout.preferredWidth: viewer.numbered
                 }
                 TextArea {
                     id: editor
@@ -666,7 +663,14 @@ Rectangle {
                     font.family: Theme.mono
                     font.pixelSize: Theme.px(13)
                     selectionColor: Theme.accentFill
-                    background: null
+                    padding: 0
+                    topPadding: 4
+                    bottomPadding: 4
+                    rightPadding: 8
+                    // The line the cursor is on.
+                    background: Item {
+                        Rectangle { x: -6; y: editor.cursorRectangle.y; width: parent.width + 6; height: editor.cursorRectangle.height; color: Theme.l1 }
+                    }
                     Accessible.name: "Edit " + (viewer.file ? viewer.file.name : "")
                     onTextChanged: viewer.mine = text
                     Keys.onPressed: (event) => {
@@ -780,12 +784,21 @@ Rectangle {
             model: viewer.sourceLineCount
             topMargin: 4
             bottomMargin: 4
-            /** The numbers' right edge: 3 px of a column at least 20 px wide (the web's editor). */
-            readonly property real numbered: Math.max(20, 8 + String(viewer.sourceLineCount).length * sourceTextMetrics.advanceWidth) - 3
+            readonly property real numbered: viewer.numbered
+            /** The line last clicked, marked as the web's editor marks the one its cursor is on. */
+            property int marked: 0
             // Its number, then its words 9 px on: a line is 1.4 of its size high.
             delegate: Item {
                 width: sourceList.width
                 height: words.height
+                Rectangle {
+                    visible: index === sourceList.marked
+                    x: sourceList.numbered + 3
+                    width: parent.width - x
+                    height: parent.height
+                    color: Theme.l1
+                }
+                TapHandler { onTapped: sourceList.marked = index }
                 Label {
                     width: sourceList.numbered
                     horizontalAlignment: Text.AlignRight

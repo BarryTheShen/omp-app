@@ -35,13 +35,13 @@ Rectangle {
 
     height: item.place ? 44 : 32
     radius: Theme.radius(6)
-    color: selected ? Theme.l2 : hover.hovered || menuOpen ? Theme.l1 : "transparent"
+    color: renaming ? Theme.l1 : selected ? Theme.l2 : hover.hovered || menuOpen ? Theme.l1 : "transparent"
     Accessible.role: Accessible.Button
     Accessible.name: ChatList.spoken(pending === "" ? item : Object.assign({}, item, { title: pending }))
     // By keyboard as the web's row buttons: Tab reaches it, Enter or Space opens the chat, the Menu key or Shift+F10
     // its menu. The rows took no focus, so the list could not be used without a mouse (live test, round 7).
     activeFocusOnTab: !renaming
-    border.width: activeFocus ? 2 : 0
+    border.width: renaming ? 1 : activeFocus ? 2 : 0
     border.color: Theme.accent
     function openIt(modifiers) {
         if (renaming) return
@@ -208,9 +208,10 @@ Rectangle {
             selectionColor: Theme.accentFill
             selectedTextColor: "#ffffff"
             font.pixelSize: Theme.px(13)
-            leftPadding: 4
-            rightPadding: 4
-            background: Rectangle { radius: Theme.radius(4); color: Theme.panel; border.color: Theme.accent }
+            leftPadding: 0
+            rightPadding: 8
+            // The whole row is the field: the row draws its fill and line.
+            background: null
             Keys.onReturnPressed: row.finishRename(true)
             Keys.onEnterPressed: row.finishRename(true)
             Keys.onEscapePressed: row.finishRename(false)
