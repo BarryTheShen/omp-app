@@ -469,7 +469,11 @@ Rectangle {
                         size: 16
                         color: Theme.t1
                     }
-                    onClicked: viewer.openAsTab(viewer.file.folder, viewer.file.path)
+                    // The tab reads the file with the edits kept: those typed since the last keep are kept first.
+                    onClicked: {
+                        viewer.keepNow()
+                        viewer.openAsTab(viewer.file.folder, viewer.file.path)
+                    }
                 }
                 PanelButton {
                     id: closeButton

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "links.mjs" as Links
 import "mdblocks.mjs" as Md
 
@@ -142,7 +143,10 @@ ColumnLayout {
         const found = headings(md, [])
         const index = Links.headingIndex(found.map((each) => each.slug), fragment)
         wanted = index === -1 && partsShown < parts.starts.length - 1 ? fragment : ""
-        if (index !== -1) md.anchorAt(found[index], 0)
+        if (index === -1) return
+        // Its part may have been made this moment, and stands at the text's top until it is laid out.
+        Pace.settle(md)
+        md.anchorAt(found[index], 0)
     }
 
     MdBlocks {
