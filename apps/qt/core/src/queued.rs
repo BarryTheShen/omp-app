@@ -16,9 +16,15 @@ pub fn rows<'a>(queue: &Value, going: impl Iterator<Item = &'a Sending>) -> Stri
             rows.push(row(message, name, &queue["images"][name][at], false));
         }
     }
+    // Each one there is one of those on their way: the same words may be sent twice.
+    let mut there: Vec<(&str, &str)> = ["steering", "followUp"]
+        .iter()
+        .flat_map(|name| queue[name].as_array().into_iter().flatten().filter_map(Value::as_str).map(move |words| (*name, words)))
+        .collect();
     for sending in going {
         let Some(name) = sending.queue else { continue };
-        if queue[name].as_array().is_some_and(|there| there.iter().any(|message| message == &sending.text)) {
+        if let Some(at) = there.iter().position(|one| *one == (name, sending.text.as_str())) {
+            there.swap_remove(at);
             continue;
         }
         rows.push(row(&sending.text, name, &Value::Array(sending.images.clone()), true));
@@ -71,6 +77,10 @@ mod tests {
             .map(|row| (row["message"].as_str().unwrap(), row["queue"].as_str().unwrap(), row["going"] == true))
             .collect();
         assert_eq!(words, [("one", "steering", false), ("later", "followUp", false), ("two", "steering", true)]);
+        // The same words again, of which omp has the first.
+        let twice = [sending("one", Some("steering")), sending("one", Some("steering"))];
+        let shown: Value = serde_json::from_str(&rows(&json!({ "steering": ["one"] }), twice.iter())).unwrap();
+        assert_eq!(shown.as_array().unwrap().iter().map(|row| row["going"] == true).collect::<Vec<_>>(), [false, true]);
         assert_eq!(rows(&json!({ "steering": [], "followUp": [] }), [].iter()), "");
         assert_eq!(rows(&Value::Null, [sending("hi", None)].iter()), "");
     }

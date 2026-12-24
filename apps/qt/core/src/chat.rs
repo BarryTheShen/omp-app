@@ -643,13 +643,14 @@ impl ChatState {
         }
     }
 
-    /// Whether omp's copy of a message of the person's is shown that came after `after` (ms, a message's time): its words,
+    /// The time of omp's copy of a message of the person's that came after `after` (ms, a message's time), the first of
+    /// them when the same words were sent again; none while it is not shown. It has the message's words,
     /// with nothing behind them but what the app and omp add (a picture's marker, a tagged block), or its `images`
     /// pictures when it has no words. One that only begins with the same words is another message: "hi", written while
     /// the link was down, was taken for the "hi there" another device had sent meanwhile, and never went (2026-12-24).
-    pub fn holds_message(&self, text: &str, images: usize, after: f64) -> bool {
+    pub fn copy_of(&self, text: &str, images: usize, after: f64) -> Option<f64> {
         let text = text.trim();
-        self.entries.iter().rev().take(200).any(|entry| {
+        let copies = self.entries.iter().rev().take(200).filter(|entry| {
             let message = &entry["message"];
             is_message(entry)
                 && (str_of(message, "role") == Some("user") || str_of(message, "attribution") == Some("user"))

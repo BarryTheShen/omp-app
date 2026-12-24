@@ -205,10 +205,10 @@ fn a_message_just_sent_is_known_by_its_words_among_those_that_came_after() {
     state.set_window(vec![said("u1", "yes", 1_000)], false, false);
     let after = state.newest_time().unwrap();
     // The same words from a moment before are another message.
-    assert!(!state.holds_message("yes", 0, after));
+    assert!(state.copy_of("yes", 0, after).is_none());
     state.set_window(vec![said("u1", "yes", 1_000), said("u2", "yes\n\n<added by an extension>", 1_400)], false, false);
-    assert!(state.holds_message(" yes", 0, after));
-    assert!(!state.holds_message("no", 0, after));
+    assert!(state.copy_of(" yes", 0, after).is_some());
+    assert!(state.copy_of("no", 0, after).is_none());
 }
 
 /// A light window (`host.window-light`): a step's line only, no thinking, a long notice's start.

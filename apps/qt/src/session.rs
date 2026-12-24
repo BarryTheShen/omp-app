@@ -2852,10 +2852,14 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
             Err(error) => failure = Some(error.to_string()),
         }
     }
+    let mut found = Vec::new();
     for message in messages {
         let (id, late) = (shared.next_sending.fetch_add(1, Ordering::SeqCst) + 1, old.saturating_sub(message.at) > unsent::KEPT_FOR_MS);
         // The server had it, only its answer was lost.
-        let there = held.holds_message(&message.text, message.images.len(), message.after);
+        let after = omp_core::sending::after_copies(&found, &message.text, message.after);
+        let copy = held.copy_of(&message.text, message.images.len(), after);
+        found.extend(copy.map(|at| (message.text.clone(), at)));
+        let there = copy.is_some();
         if !there {
             let (text, images) = (message.text.clone(), message.images.clone());
             let shown = on_its_way(id, &message.send_id, &thread_id, &text, &images, message.at as i64, message.after, None, false);
@@ -2887,8 +2891,7 @@ fn tell_chat(shared: &Shared, thread_id: &str, command: Command) {
 
 /// The messages on their way that the chat holds now are drawn from it (a window read after the link came back).
 fn settle_sending(shared: &Shared, thread_id: &str, state: &ChatState) {
-    let mut all = shared.sending.lock().unwrap();
-    all.retain(|sending| sending.thread_id != thread_id || !sending.is_in(state));
+    omp_core::sending::settle(&mut shared.sending.lock().unwrap(), thread_id, state);
 }
 
 /// A message is no longer on its way: with `failure`, why, it comes back into its chat's box, its pictures with it.
@@ -5294,10 +5297,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         {
                             let mut all = shared.sending.lock().unwrap();
                             let before = all.len();
-                            all.retain(|sending| {
-                                sending.thread_id != thread_id
-                                    || !(sending.is_in(&state) || (turn_over && sending.taken))
-                            });
+                            omp_core::sending::settle(&mut all, &thread_id, &state);
+                            all.retain(|sending| sending.thread_id != thread_id || !(turn_over && sending.taken));
                             if heard_person && all.len() == before {
                                 if let Some(at) = all.iter().position(|sending| sending.taken && sending.thread_id == thread_id) {
                                     all.remove(at);
