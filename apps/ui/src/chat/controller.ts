@@ -189,7 +189,7 @@ interface OpenLive {
   readonly threadId: ThreadId;
   readonly subscribing: Promise<AppClientSubscription<ChatSessionEvent>>;
   readonly setup: Promise<unknown>;
-  held: ChatSessionEvent[] | null;
+  held: [payload: ChatSessionEvent, seq: number][] | null;
   dropped: boolean;
 }
 
@@ -699,7 +699,7 @@ export class ChatController {
       // The window is in the store: the events heard meanwhile follow it, in order, and the next ones go straight on.
       const held = early.held ?? [];
       early.held = null;
-      for (const payload of held) this.#onEvent(payload);
+      for (const [payload, seq] of held) this.#onEvent(payload, seq);
       this.#marks.early_events = held.length;
     }
     this.#subscription = await subscribing;
@@ -895,6 +895,16 @@ export class ChatController {
       .catch(() => undefined);
   }
 
+  /** × on a notice: it goes, and the server brings it to no page that opens the chat again (an older one still does). */
+  closeNotice(id: number): void {
+    const seqs = this.store.dismissNotice(id);
+    if (this.#threadId === null || seqs.length === 0) return;
+    this.client
+      .port(ChatSessionPort)
+      .closeNotice({ threadId: this.#threadId, seqs: [...seqs] })
+      .catch(() => undefined);
+  }
+
   /** "Don't continue": the app leaves this chat stopped after its usage limit (#2781). */
   async cancelContinue(): Promise<void> {
     const threadId = this.#threadId;
@@ -970,17 +980,17 @@ export class ChatController {
     const chat = this.client.port(ChatSessionPort);
     // Events wait while `held` is a list (sent beside the open, before the window is in the store); a subscription let go
     // (`dropped`) hears nothing more.
-    const heard: { held: ChatSessionEvent[] | null; dropped: boolean } = {
+    const heard: { held: [payload: ChatSessionEvent, seq: number][] | null; dropped: boolean } = {
       held: hold ? [] : null,
       dropped: false,
     };
     const subscribing = this.client.subscribe(ChatSessionPort, "event", {
       scope: threadId,
       afterSeq: 0,
-      onEvent: (payload) => {
+      onEvent: (payload, seq) => {
         if (heard.dropped) return;
-        if (heard.held === null) this.#onEvent(payload);
-        else heard.held.push(payload);
+        if (heard.held === null) this.#onEvent(payload, seq);
+        else heard.held.push([payload, seq]);
       },
     });
     const marked = <T>(mark: string, step: Promise<T>): Promise<T> =>
@@ -2240,7 +2250,7 @@ export class ChatController {
     this.#refreshWindow("leaf");
   }
 
-  #onEvent(payload: ChatSessionEvent): void {
+  #onEvent(payload: ChatSessionEvent, seq: number): void {
     if (!this.#live) {
       this.#replayEvents += 1;
       this.#replayBytes += JSON.stringify(payload).length;
@@ -2260,7 +2270,7 @@ export class ChatController {
     // A side question's answer redraws its sheet only, not the chat.
     if (payload.kind === "event" && this.btw.apply(payload.event)) return;
     // The server's replay at the open is drawn together, at the next frame.
-    this.store.apply(payload, !this.#live);
+    this.store.apply(payload, !this.#live, seq);
     // The server's replay of the chat's history is not news.
     if (this.#live) {
       const attention = this.#attention.take(payload);
@@ -2656,7 +2666,7 @@ export class ChatController {
     this.#subscription = await this.client.subscribe(ChatSessionPort, "event", {
       scope: opened.threadId,
       afterSeq: 0,
-      onEvent: (payload) => this.#onEvent(payload),
+      onEvent: (payload, seq) => this.#onEvent(payload, seq),
     });
     this.#live = true;
     await stream?.unsubscribe().catch(() => undefined);

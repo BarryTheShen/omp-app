@@ -24,6 +24,7 @@ import {
   type ChatRequestArgs,
   type ChatSessionEvent,
   ChatSessionPort,
+  type CloseNoticeArgs,
   chatSessionEventStream,
   type FirstPromptsArgs,
   type FirstPromptsResult,
@@ -608,10 +609,17 @@ function replayPart(payload: ChatSessionEvent): ReplayPart {
       return { key: `agent:${event.payload.progress.id}`, latest: true };
     case "available_commands":
       return { key: event.type, latest: true, asked: true };
+    case "command_output":
+      return { passing: true };
     default:
       return {};
   }
 }
+
+/** What shows as a notice in the chat, with its × to close it. */
+const NOTICES: ReadonlySet<string> = new Set(["command_output", "notice", "ui_notify"]);
+const isNotice = (payload: ChatSessionEvent): boolean =>
+  payload.kind === "event" && NOTICES.has(payload.event.type);
 
 /** The delta forms already made, one per whole `message_update`: every connection that asked for deltas shares it. */
 const deltaForms = new WeakMap<object, ChatSessionEvent>();
@@ -812,6 +820,7 @@ export class ChatSessionPortRuntime {
     setUpdateHold: (args) => this.setUpdateHold(args as SetUpdateHoldArgs),
     chatHosts: () => this.chatHosts(),
     cancelContinue: (args) => this.cancelContinue(args as { threadId: ThreadId }),
+    closeNotice: (args) => this.closeNotice(args as CloseNoticeArgs),
     setUsagePause: (args) => this.setUsagePause(args as SetUsagePauseArgs),
     usageRules: () => this.usageRules(),
     setUsageRule: (args) => this.setUsageRule(args as UsageRule),
@@ -851,6 +860,17 @@ export class ChatSessionPortRuntime {
   /** "Don't continue": the app does not continue the chat after its usage limit (#2781). */
   cancelContinue(args: { threadId: ThreadId }): null {
     this.#usageResume?.cancel(args.threadId);
+    return null;
+  }
+
+  /** A notice was closed: the chat's stream keeps it no longer, so it does not come back with the next opening. */
+  closeNotice({ threadId, seqs }: CloseNoticeArgs): null {
+    const entry = this.#entryOrUndefined(threadId);
+    if (entry !== undefined)
+      this.#context.replay.forget(
+        entry.stream,
+        ({ seq, payload }) => seqs.includes(seq) && isNotice(payload as ChatSessionEvent),
+      );
     return null;
   }
 

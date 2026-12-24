@@ -173,7 +173,7 @@ export function ChatPane({
       onSwitchModel: () => setModelPickerOpen(true),
       onStopShell: () => controller.stopShell(),
       onWholeShellOutput: (entryId) => controller.wholeShellOutput(entryId),
-      onDismissNotice: (id) => controller.store.dismissNotice(id),
+      onDismissNotice: (id) => controller.closeNotice(id),
       onShareOpened: (shareId) => controller.shareLinkUsed(shareId),
       onReopen: () => controller.reopen(),
       onNewChat: () => controller.startNewChat(),

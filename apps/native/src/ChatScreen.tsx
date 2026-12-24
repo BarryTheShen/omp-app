@@ -1033,7 +1033,7 @@ export const ChatScreen = memo(function ChatScreen({
   );
   const noticeActions = useMemo(
     () => ({
-      dismiss: (id: number) => chat.store.dismissNotice(id),
+      dismiss: (id: number) => chat.closeNotice(id),
       shareUsed: (shareId: string) => chat.shareLinkUsed(shareId),
     }),
     [chat],

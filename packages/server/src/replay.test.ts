@@ -396,6 +396,29 @@ describe("a page that opens a chat", () => {
     expect("frames" in back && back.frames.map(({ seq }) => seq)).toEqual([2, 3]);
   });
 
+  test("a command's words are brought until a reply after them is in the file, and not once their notice is closed", () => {
+    const clock = { now: 1_000_000 };
+    const hub = new EventReplayHub(256, () => clock.now);
+    const print = (text: string) => hub.publish(stream, { text }, { passing: true }).seq;
+    const brought = () => {
+      const opened = hub.replay(stream, 0);
+      return "frames" in opened
+        ? opened.frames.map(({ payload }) => (payload as { readonly text: string }).text)
+        : undefined;
+    };
+    const usage = print("usage");
+    print("tools");
+    expect(brought()).toEqual(["usage", "tools"]);
+    hub.forget(stream, ({ seq }) => seq === usage);
+    expect(brought()).toEqual(["tools"]);
+
+    hub.publish(stream, { text: "a reply ended" }, { turn: "filed" });
+    expect(brought()).toEqual(["tools", "a reply ended"]);
+    clock.now += FILED_AFTER_MS;
+    print("asked since");
+    expect(brought()).toEqual(["asked since"]);
+  });
+
   test("any order of events: a page that opens or comes back shows the chat as it is, or reads it again", () => {
     // A generator with a fixed seed, so a failure comes again.
     let seed = 20261224;

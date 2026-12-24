@@ -31,6 +31,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "setUpdateHold",
     "chatHosts",
     "cancelContinue",
+    "closeNotice",
     "setUsagePause",
     "usageRules",
     "setUsageRule",

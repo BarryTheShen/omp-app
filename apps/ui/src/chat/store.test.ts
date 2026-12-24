@@ -892,6 +892,25 @@ describe("ChatStore", () => {
     ]);
   });
 
+  test("the same words again with nothing between are one notice; closing it names each time they were said", () => {
+    const store = new ChatStore();
+    const retrying = event({ type: "command_output", text: "Retrying the last failed turn." });
+    const shown = () => store.getSnapshot().notices.map(({ text }) => text);
+    for (const seq of [7, 9, 12]) store.apply(retrying, true, seq);
+    store.apply(event({ type: "command_output", text: "Active tools: bash" }), false, 13);
+    store.apply(retrying, false, 14);
+    expect(shown()).toEqual([
+      "Retrying the last failed turn.",
+      "Active tools: bash",
+      "Retrying the last failed turn.",
+    ]);
+    expect(store.dismissNotice(store.getSnapshot().notices[0]?.id ?? 0)).toEqual([7, 9, 12]);
+    expect(shown()).toEqual(["Active tools: bash", "Retrying the last failed turn."]);
+    // The page's own words have no number: closing them tells the server nothing.
+    store.addNotice("omp stopped", "error");
+    expect(store.dismissNotice(store.getSnapshot().notices.at(-1)?.id ?? 0)).toEqual([]);
+  });
+
   test("a command's output stays where it came as the chat goes on: after the reply being written then", () => {
     const store = new ChatStore();
     const said = (text: string, timestamp: number) => ({
