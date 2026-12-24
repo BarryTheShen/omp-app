@@ -293,7 +293,7 @@ impl Kept {
 
     /// Keeps a file that came whole; one that did not only lets go of what was kept of it.
     pub fn keep(&mut self, place: &str, opened: &std::sync::Arc<Opened>) {
-        self.drop(place);
+        self.forget(place);
         if opened.bytes.is_none() {
             return;
         }
@@ -306,7 +306,7 @@ impl Kept {
     }
 
     /// The file was written from here, or is gone.
-    pub fn drop(&mut self, place: &str) {
+    pub fn forget(&mut self, place: &str) {
         self.0.retain(|(kept, _)| kept != place);
     }
 }

@@ -6629,7 +6629,8 @@ impl qobject::Session {
                 let (qt, opened, place) = (qt.clone(), Arc::clone(&opened), place.clone());
                 let (folder, path) = (folder.clone(), path.clone());
                 async move {
-                    show_viewed(&qt, &opened, mine, &path, &fields, quiet, |mut session, fields, colours| {
+                    let named = path.clone();
+                    show_viewed(&qt, &opened, mine, &named, &fields, quiet, move |mut session, fields, colours| {
                         if quiet && fields["state"] == "failed" {
                             unread(session, &folder, &path, fields["error"].as_str().unwrap_or_default());
                         } else {
@@ -6656,7 +6657,7 @@ impl qobject::Session {
                         });
                     }
                     Err(why) if why == missing => {
-                        FILES.lock().unwrap().drop(&kept_at);
+                        FILES.lock().unwrap().forget(&kept_at);
                         show(failed(why)).await;
                     }
                     _ => {}
@@ -7850,7 +7851,7 @@ impl qobject::Session {
 
     pub fn save_file(self: Pin<&mut Self>, folder: &QString, path: &QString, text: &QString, hash: &QString, absent: bool) {
         let (folder, path, text, hash) = (folder.to_string(), path.to_string(), text.to_string(), hash.to_string());
-        FILES.lock().unwrap().drop(&files_place(&self.server().to_string(), &folder, &path));
+        FILES.lock().unwrap().forget(&files_place(&self.server().to_string(), &folder, &path));
         let qt = self.qt_thread();
         let connection = self.rust().shared.connection();
         runtime().spawn(async move {
@@ -7881,7 +7882,7 @@ impl qobject::Session {
     pub fn settle_conflict(self: Pin<&mut Self>, folder: &QString, path: &QString, choice: &QString, mine: &QString) {
         let Some(choice) = save::Choice::named(&choice.to_string()) else { return };
         let (folder, path, mine) = (folder.to_string(), path.to_string(), mine.to_string());
-        FILES.lock().unwrap().drop(&files_place(&self.server().to_string(), &folder, &path));
+        FILES.lock().unwrap().forget(&files_place(&self.server().to_string(), &folder, &path));
         let qt = self.qt_thread();
         let connection = self.rust().shared.connection();
         runtime().spawn(async move {

@@ -215,6 +215,6 @@ async fn a_small_file_opens_in_one_answer_and_a_longer_one_by_its_parts() {
     let again = kept.get("short").unwrap();
     assert!(again.is_of(&stat(5)));
     assert!(!again.is_of(&stat(6)));
-    kept.drop("short");
+    kept.forget("short");
     assert_eq!(kept.get("short"), None);
 }
