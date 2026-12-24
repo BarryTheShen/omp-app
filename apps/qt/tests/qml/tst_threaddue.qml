@@ -47,11 +47,11 @@ Item {
 
         function test_timeOfAThread() {
             compare(shown("by 1:00 PM"), null)
-            const bare = row.implicitHeight
             bench.etas = { one: { at: noon + 3600000 } }
             const due = shown("by 1:00 PM")
             verify(due !== null)
-            tryVerify(() => row.implicitHeight > bare)
+            // The row has room for it.
+            tryVerify(() => row.implicitHeight >= due.mapToItem(row, 0, due.height).y)
             const before = String(due.color)
             // An hour later than it said, two hours on.
             bench.etas = { one: { at: noon + 7200000, was: noon + 3600000 } }
