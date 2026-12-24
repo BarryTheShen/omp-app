@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import type { Desktop, Item, Which } from "./desktop";
-import { chatFiles, saidOnServer, writtenOnServer } from "./line";
+import { chatFiles, menuOf, saidOnServer, writtenOnServer } from "./line";
 import { serverHas, until } from "./server";
 import { world } from "./world";
 
@@ -294,17 +294,31 @@ check(
       await until(name, async () => ((await app.words({ id: "transcript" })) ?? "").includes(name));
       await list(app);
     };
-    await app.newChat();
-    await app.say(ours);
+    // The fake model gives every chat the same title: each gets the name it is known by here.
+    const begin = async (name: string): Promise<void> => {
+      await app.newChat();
+      await app.say(name);
+      await menuOf(app, {
+        kind: "ChatListRow",
+        name: new RegExp(`^(?:${name}|Fake chat title marker)`),
+        at: 0,
+      });
+      await app.press({ says: "Rename", top: true });
+      const field: Which = { name: "Rename", kind: /Field|TextInput/ };
+      await until("its field", async () => (await app.all(field))[0]?.focus === true);
+      app.key("ctrl+a");
+      app.type(name);
+      app.key("Return");
+      await app.one({ kind: "ChatListRow", name: new RegExp(`^${name}`) }, 30_000);
+    };
+    await begin(ours);
     const opened = await tool(app, "thread_open", {
       title: "Release day",
       kind: "task",
       text: "Numbers and notes",
     });
     const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
-    await app.newChat();
-    await app.say(theirs);
-    await app.one({ kind: "ChatListRow", name: new RegExp(`^${theirs}`) }, 30_000);
+    await begin(theirs);
     await list(app);
     await app.gone(row("Release day"));
 
@@ -398,7 +412,8 @@ check(
     await app.press(REPLY);
     app.copyFile(`${server.folder}/README.md`);
     app.key("ctrl+v");
-    await app.press({ ...README, in: await panel() });
+    // Its cross moves as the folder gives the name another number.
+    await app.press({ name: /^Remove README \(1\)/, in: await panel() });
     await app.gone(HELD);
     await app.press(REPLY);
     app.key("ctrl+v");

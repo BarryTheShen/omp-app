@@ -55,7 +55,7 @@ check(
   async ({ app }) => {
     await tab(app, "To do");
     // The filter was left at Done.
-    await app.press(await inIt(app, { text: "To do", kind: "Label", at: -1 }));
+    await app.press(await inIt(app, { text: "To do", kind: "Label", at: 1 }));
     await app.press(await inIt(app, { name: "New to-do" }));
     app.type("Call the shop");
     app.key("Return");
