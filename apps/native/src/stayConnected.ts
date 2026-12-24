@@ -18,6 +18,9 @@ const STRETCH_SECONDS = 60;
 /** Silence that was paused (headphones taken off, a call) goes on after this long, then after twice as long, and so on. */
 const PLAY_ON_MS = 1_000;
 const LONGEST_PLAY_ON_MS = 30_000;
+/** How often an app that stays looks at the clock, and how long it may stand still before iOS is taken to have frozen it. */
+const LOOK_MS = 2_000;
+const FROZEN_MS = 10_000;
 
 const kept = () => new File(Paths.document, "stay-connected.json");
 
@@ -68,7 +71,12 @@ function silence(): string {
 }
 
 /** The stay going on: one leaving of the app, until it is back or the minutes have passed. */
-let stay: { readonly player: AudioPlayer; readonly end: () => void } | null = null;
+let stay: {
+  readonly player: AudioPlayer;
+  readonly end: () => void;
+  /** The longest this app stood still since it was left. */
+  readonly stoodStill: () => number;
+} | null = null;
 /** Counts the leavings and returns: one that is over by the time iOS is ready to play does not start. */
 let turn = 0;
 
@@ -92,7 +100,17 @@ export async function stayOn(): Promise<void> {
   );
   let again: ReturnType<typeof setTimeout> | undefined;
   let wait = PLAY_ON_MS;
+  let lookedAt = leftAt;
+  let longest = 0;
+  const stoodStill = (): number => {
+    const now = Date.now();
+    longest = Math.max(longest, now - lookedAt);
+    lookedAt = now;
+    return longest;
+  };
+  const clock = setInterval(stoodStill, LOOK_MS);
   const end = (): void => {
+    clearInterval(clock);
     clearTimeout(again);
     heard.remove();
     // `remove` alone lets go of the player and leaves it playing until its memory is freed.
@@ -116,18 +134,21 @@ export async function stayOn(): Promise<void> {
       wait = Math.min(2 * wait, LONGEST_PLAY_ON_MS);
     }
   });
-  stay = { player, end };
+  stay = { player, end, stoodStill };
   player.play();
 }
 
 /** How long the app stays, in minutes, for the report of a return (`linkWatch.ts`); 9999: always. */
 export const stayChosen = (): number => minutes ?? 9_999;
 
-/** The app is back in front. True when it went on all the while, so what it knows of its link is true. */
+/**
+ * The app is back in front. True when it went on all the while, so what it knows of its link is true. By its clock, not
+ * by whether the silence plays at this moment: between two stretches, or on a phone with much to do, it does not.
+ */
 export function backInFront(): boolean {
   turn += 1;
   if (stay === null) return false;
-  const wentOn = stay.player.playing;
+  const wentOn = stay.stoodStill() < FROZEN_MS;
   stay.end();
   return wentOn;
 }

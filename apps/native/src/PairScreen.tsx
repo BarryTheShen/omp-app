@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -18,7 +19,7 @@ import { colors } from "./theme";
 /** How often a waiting request asks whether it was answered. */
 const CLAIM_EVERY_MS = 2_000;
 
-const DEVICE_NAME = "iPhone";
+const DEVICE_NAME = Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone";
 
 type Step =
   | { readonly kind: "address" }
@@ -162,7 +163,7 @@ export function PairScreen({
       {step.kind === "waiting" ? (
         <>
           <Text style={styles.note}>
-            Allow this iPhone on a paired device. It shows the same digits:
+            Allow this {DEVICE_NAME} on a paired device. It shows the same digits:
           </Text>
           <Text style={styles.digits} accessibilityLabel="Pairing digits">
             {step.digits}
