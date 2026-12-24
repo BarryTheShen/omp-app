@@ -31,6 +31,8 @@ ColumnLayout {
     /** The reply is still streaming: a figure's fence not yet closed holds its room, a table at its end has no chart yet. */
     property bool streaming: false
     property int weight: Font.Normal
+    /** Whether `implicitWidth` tells the widest block's own width. */
+    property bool ownWidth: false
     signal openThread(string id)
     signal anchorAt(Item item, real y)
     signal said(string text)
