@@ -34,8 +34,13 @@ Item {
     // driver.js's look as the web's runner sets it: the page dimmed to 45 %, 6 px of room around the element.
     readonly property color dim: Qt.rgba(0, 0, 0, 0.45)
     readonly property real pad: 6
-    /** Where targets are looked for: the window's items and its popups (menus and dialogs a step points into). */
-    function searchRoot() { return hostWindow.contentItem.parent || hostWindow.contentItem }
+    /** Where targets are looked for: the window's items and its popups (menus and dialogs a step points into), which hang
+     *  from its root, more than one item over its content. */
+    function searchRoot() {
+        let top = hostWindow.contentItem
+        while (top.parent) top = top.parent
+        return top
+    }
     function richText(value) {
         const pieces = value.split(/(<b>|<\/b>|\{[^}]+\})/g)
         let result = ""
@@ -54,9 +59,27 @@ Item {
         return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
     function locate() {
-        const wanted = step ? (step.qtTarget || step.target) : null
-        targetItem = wanted ? findNamed(searchRoot(), wanted) : null
+        targetItem = null
+        broughtIn = false
+        find()
         targetWait.restart()
+    }
+    /** The step's part, once it is in sight: a page that holds it further down is shown there first. */
+    property bool broughtIn: false
+    function find() {
+        const wanted = step ? (step.qtTarget || step.target) : null
+        const item = wanted ? findNamed(searchRoot(), wanted) : null
+        if (item !== null && !broughtIn) {
+            let row = item
+            while (row !== null && !(row instanceof SteadyRow)) row = row.parent
+            const at = row === null ? 0 : item.mapToItem(row.list, 0, 0).y
+            if (row !== null && (at < 0 || at + Math.min(item.height, 60) > row.list.height)) {
+                broughtIn = true
+                row.list.show(row.index, 60)
+                return
+            }
+        }
+        targetItem = item
     }
     function start(tour) {
         activeTour = tour
@@ -100,8 +123,7 @@ Item {
         property int elapsed: 0
         onTriggered: {
             elapsed += interval
-            const wanted = overlay.step ? (overlay.step.qtTarget || overlay.step.target) : null
-            overlay.targetItem = wanted ? overlay.findNamed(overlay.searchRoot(), wanted) : null
+            overlay.find()
             if (overlay.targetItem !== null || elapsed >= 3000) stop()
         }
         onRunningChanged: if (running) elapsed = 0
@@ -181,10 +203,13 @@ Item {
         border.color: Theme.accentFill
         border.width: 2
         radius: Theme.radius(13)
-        TapHandler {
-            enabled: overlay.step && overlay.step.action.kind === "click"
-            onTapped: overlay.advance()
-        }
+    }
+    // A step that waits for a click: heard in the part itself, which has the same click. Over it, in a dialog, the click
+    // went no further: Qt keeps a modal dialog's from what is not in it.
+    TapHandler {
+        parent: enabled ? overlay.targetItem : overlay
+        enabled: overlay.targetItem !== null && overlay.step !== null && overlay.step.action.kind === "click"
+        onTapped: Qt.callLater(overlay.advance)
     }
     // The popover (`.driver-popover.omp-tour`): 320 px at most, placed as driver.js tries the sides: under the element
     // when there is room, else over it, else to its left, else to its right (a tall element such as the chat list: beside
@@ -276,6 +301,8 @@ Item {
                     rightPadding: 10
                     topPadding: 4
                     bottomPadding: 4
+                    // The keys stay with the page: Esc closes the settings a step says to close, not only the tour.
+                    focusPolicy: Qt.TabFocus
                     onClicked: last ? overlay.finish() : overlay.move(1)
                     contentItem: Label { text: nextButton.text; color: "white"; font.pixelSize: Theme.body; horizontalAlignment: Text.AlignHCenter }
                     background: Rectangle { radius: Theme.radius(6); color: nextButton.hovered ? Qt.lighter(Theme.accentFill, 1.1) : Theme.accentFill }
@@ -290,6 +317,7 @@ Item {
             implicitWidth: 32
             implicitHeight: 28
             Accessible.name: "Close tour"
+            focusPolicy: Qt.TabFocus
             onClicked: overlay.closeTour()
             contentItem: Item { Icon { anchors.centerIn: parent; shape: "x"; size: 12; color: closeButton.hovered ? Theme.t1 : Theme.t3 } }
             background: Item {}

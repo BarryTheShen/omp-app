@@ -173,6 +173,32 @@ check(
   },
 );
 
+check("the tour of the settings goes to a part further down its page", async ({ app }) => {
+  if ((await app.all(SHEET)).length > 0) app.key("Escape");
+  await app.gone(SHEET);
+  await app.press({ name: "What's new", kind: "FootButton" });
+  const about = await app.still({ text: /^Settings, tidied/ });
+  await app.press({
+    says: "Take the tour",
+    in: { x: 0, y: about.y - 20, w: 1600, h: about.h + 40 },
+  });
+  await app.press({ id: "settings" });
+  await app.one({ text: "What matters first" });
+  await app.press({ id: "settings-tab-appearance" });
+  const words = {
+    text: "How omp looks and works when you run it in a terminal. Chats in this app do not use these.",
+  };
+  const page = await app.one(SHEET);
+  const line = await app.still(words);
+  expect(line.y + line.h).toBeLessThan(page.y + page.h);
+  await app.one({ text: /^What only omp's terminal reads is here/ });
+  await app.press({ says: "Next", at: -1 });
+  await app.one({ text: "Close settings" });
+  app.key("Escape");
+  await app.gone(SHEET);
+  await app.gone({ text: "Close settings" });
+});
+
 check("light and dark change the whole window at once, and stay after a start", async ({ app }) => {
   if ((await app.all(SHEET)).length > 0) app.key("Escape");
   await app.gone(SHEET);
