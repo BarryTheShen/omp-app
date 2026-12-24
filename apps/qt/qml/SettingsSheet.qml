@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "settings.mjs" as S
 import "appsections.mjs" as AppSections
 
@@ -117,7 +118,7 @@ Popup {
             if (tab.id === "model") out.push({ kind: "roles" })
             for (const section of S.sections(tab, shownDefs.filter((def) => def.tab === tab.id))) {
                 if (section.group !== null) out.push({ kind: "group", text: section.group })
-                for (const def of section.defs) out.push({ kind: "row", def: def })
+                section.defs.forEach((def, at) => out.push({ kind: "row", def: def, last: at === section.defs.length - 1 }))
             }
         }
         if (keep !== true) page.clear()
@@ -203,9 +204,9 @@ Popup {
             // The sections (`nav`, 224 px): the title, the search, App, then omp's tabs under their label, each with how
             // many settings this scope's file changes; what runs at the foot.
             ColumnLayout {
-                // 224 with its 12 px padding (`w-56 p-3`).
-                Layout.preferredWidth: 200
-                Layout.maximumWidth: 200
+                // 224 with its 12 px padding and its line (`w-56 p-3 border-r`).
+                Layout.preferredWidth: 199
+                Layout.maximumWidth: 199
                 Layout.fillHeight: true
                 Layout.margins: 12
                 spacing: 8
@@ -336,12 +337,11 @@ Popup {
                     Layout.rightMargin: 48
                     Layout.topMargin: 10
                     Layout.bottomMargin: 10
-                    Layout.minimumHeight: 28
                     spacing: 8
                     Rectangle {
                         visible: sheet.folder !== ""
-                        implicitWidth: scopes.implicitWidth + 4
-                        implicitHeight: scopes.implicitHeight + 4
+                        implicitWidth: scopes.implicitWidth + 6
+                        implicitHeight: scopes.implicitHeight + 6
                         radius: Theme.radius(8)
                         color: "transparent"
                         border.color: Theme.l2
@@ -524,7 +524,7 @@ Popup {
                             Component {
                                 id: searchKeysLine
                                 ColumnLayout {
-                                    spacing: 6
+                                    spacing: 8
                                     Accessible.role: Accessible.Grouping
                                     Accessible.name: "Web search keys"
                                     Label {
@@ -612,10 +612,8 @@ Popup {
                                     }
                                     Label {
                                         text: line.modelData.tab.label
-                                        Layout.preferredHeight: Theme.px(28)
-                                        verticalAlignment: Text.AlignVCenter
                                         color: Theme.t1
-                                        font.pixelSize: Theme.px(18)
+                                        font.pixelSize: Math.round(18 * Theme.rem)
                                         font.weight: Font.Medium
                                         Accessible.role: Accessible.Heading
                                     }
@@ -643,7 +641,7 @@ Popup {
                             Component {
                                 id: foundLine
                                 Label {
-                                    topPadding: 18
+                                    topPadding: 24
                                     text: line.modelData.text
                                     color: Theme.t3
                                     font.pixelSize: Theme.small
@@ -656,7 +654,9 @@ Popup {
                                 id: appLinkLine
                                 ItemDelegate {
                                     id: appLink
-                                    implicitHeight: 44
+                                    implicitHeight: 43
+                                    leftPadding: 0
+                                    rightPadding: 0
                                     Accessible.name: line.modelData.text + ": open"
                                     onClicked: sheet.openSection(line.modelData.id)
                                     background: Rectangle {
@@ -664,10 +664,10 @@ Popup {
                                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.l1 }
                                     }
                                     contentItem: RowLayout {
-                                        spacing: 8
+                                        spacing: 12
                                         Label { Layout.fillWidth: true; text: line.modelData.text; color: Theme.t1; font.pixelSize: Theme.body }
                                         Label { text: "Open"; color: Theme.t3; font.pixelSize: Theme.small }
-                                        Icon { shape: "chevron-right"; size: 14; color: Theme.t3 }
+                                        Icon { shape: "chevron-right"; size: 16; color: Theme.t3 }
                                     }
                                 }
                             }
@@ -684,6 +684,7 @@ Popup {
                                 id: rowLine
                                 SettingRow {
                                     def: line.modelData.def
+                                    last: line.modelData.last === true
                                     entries: sheet.entries
                                     fileLayer: sheet.fileLayer
                                     problem: sheet.said.failed === true && sheet.said.key === line.modelData.def.key ? sheet.said.text : ""

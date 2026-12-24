@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "search.mjs" as Search
 
 // The Web search role's page in the Models dialog, as the web's `SearchEngines.tsx`: what a search tries, in order (the

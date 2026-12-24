@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "hub.mjs" as H
 
 // The Models dialog (omp's Alt+M), as the web's `ModelHub.tsx`: every role omp has (default, slow, smol, …, then the
@@ -223,7 +224,9 @@ Popup {
         // The header: its title and what it does.
         RowLayout {
             Layout.fillWidth: true
-            Layout.margins: 14
+            Layout.margins: 12
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
             spacing: 12
             Label { text: "Models"; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
             Label {
@@ -235,32 +238,22 @@ Popup {
                 elide: Text.ElideRight
             }
             // A host before the Models view sends no providers: the roles alone.
-            Rectangle {
+            Row {
                 visible: hubDialog.hub !== null && hubDialog.hub.providers !== undefined
-                implicitWidth: viewRow.implicitWidth + 4
-                implicitHeight: viewRow.implicitHeight + 4
-                radius: Theme.radius(8)
-                color: "transparent"
-                border.color: Theme.l2
+                spacing: 8
                 Accessible.role: Accessible.Grouping
                 Accessible.name: "View"
-                Row {
-                    id: viewRow
-                    x: 2
-                    y: 2
-                    spacing: 2
-                    Repeater {
-                        model: [{ id: "roles", label: "Roles" }, { id: "models", label: "Models" }]
-                        delegate: SettingRow.Segment {
-                            required property var modelData
-                            text: modelData.label
-                            picked: hubDialog.view === modelData.id
-                            onClicked: {
-                                hubDialog.view = modelData.id
-                                hubDialog.query = ""
-                                if (modelData.id === "models") hubBrowser.focusLists()
-                                else rolesList.forceActiveFocus()
-                            }
+                Repeater {
+                    model: [{ id: "roles", label: "Roles" }, { id: "models", label: "Models" }]
+                    delegate: AppToggle {
+                        required property var modelData
+                        text: modelData.label
+                        picked: hubDialog.view === modelData.id
+                        onClicked: {
+                            hubDialog.view = modelData.id
+                            hubDialog.query = ""
+                            if (modelData.id === "models") hubBrowser.focusLists()
+                            else rolesList.forceActiveFocus()
                         }
                     }
                 }
@@ -274,8 +267,8 @@ Popup {
             objectName: "model-presets"
             visible: hubDialog.hub !== null && hubDialog.hub.presets !== undefined
             Layout.fillWidth: true
-            Layout.leftMargin: 14
-            Layout.rightMargin: 14
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
             Layout.topMargin: 8
             Layout.bottomMargin: 8
             spacing: 8
@@ -285,10 +278,11 @@ Popup {
             /** omp 19.6.1 names the preset the chat is on; an older host only the one its roles match. */
             readonly property bool byName: presets.current !== undefined
             readonly property var on: byName ? presets.current : presets.active
-            Label { height: 28; verticalAlignment: Text.AlignVCenter; text: "Preset"; color: Theme.t3; font.pixelSize: Theme.small }
+            Label { height: 32; verticalAlignment: Text.AlignVCenter; text: "Preset"; color: Theme.t3; font.pixelSize: Theme.small }
             SettingRow.Picker {
                 id: presetPick
-                implicitWidth: 192
+                large: true
+                implicitWidth: Math.min(192, implicitContentWidth + 37)
                 enabled: !hubDialog.pending && parent.presets.names.length > 0
                 model: parent.byName && parent.on !== null ? parent.presets.names.concat(["No preset"]) : parent.presets.names
                 // A ComboBox sets its own index when its model changes, which drops a binding on `currentIndex`: the
@@ -306,6 +300,9 @@ Popup {
                 }
             }
             SettingRow.Plain {
+                implicitHeight: 32
+                topInset: 2
+                bottomInset: 2
                 visible: hubDialog.presetName === null
                 outlined: true
                 enabled: !hubDialog.pending
@@ -326,6 +323,9 @@ Popup {
                 onAccepted: presetSave.clicked()
             }
             SettingRow.Plain {
+                implicitHeight: 32
+                topInset: 2
+                bottomInset: 2
                 id: presetSave
                 visible: hubDialog.presetName !== null
                 filled: true
@@ -339,6 +339,9 @@ Popup {
             }
             // Switching to the preset the chat is on drops the chat's own changes, as omp's `/modelpreset switch` does.
             SettingRow.Plain {
+                implicitHeight: 32
+                topInset: 2
+                bottomInset: 2
                 visible: parent.byName && parent.on !== null && parent.on !== undefined && parent.presets.edited === true
                 outlined: true
                 enabled: !hubDialog.pending
@@ -346,6 +349,9 @@ Popup {
                 onClicked: hubDialog.preset("apply", parent.on)
             }
             SettingRow.Plain {
+                implicitHeight: 32
+                topInset: 2
+                bottomInset: 2
                 visible: parent.on !== null && parent.on !== undefined
                 enabled: !hubDialog.pending
                 text: "Delete " + parent.on
@@ -417,6 +423,8 @@ Popup {
             ListView {
                 id: rolesList
                 SmoothScroll {}
+                topMargin: 6
+                bottomMargin: 6
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -452,7 +460,7 @@ Popup {
                     readonly property string level: modelData.kind !== "role" || modelData.role.thinkingLevel === null
                                                     || modelData.role.thinkingLevel === "inherit" ? "" : " · " + modelData.role.thinkingLevel
                     width: ListView.view.width
-                    implicitHeight: modelData.kind === "title" ? 26 : roleColumn.implicitHeight + 12
+                    implicitHeight: modelData.kind === "title" ? 27.4 : (Theme.body + Theme.px(11)) * 1.4 + 14
                     Accessible.role: modelData.kind === "role" ? Accessible.ListItem : Accessible.Heading
                     Accessible.name: modelData.kind === "title" ? modelData.text
                         : (modelData.role.tag === null ? modelData.role.name : modelData.role.tag + " " + modelData.role.name) + ": " +
@@ -571,54 +579,63 @@ Popup {
                 Layout.fillHeight: true
                 Layout.margins: 12
                 spacing: 8
-                Flow {
+                // "Assigning DEFAULT" at the left, the levels at the right, Clear role after them or, short of room, under
+                // them at the left (the web's `flex-wrap` with a spacer).
+                Item {
+                    id: assigning
                     Layout.fillWidth: true
-                    spacing: 8
+                    readonly property bool levelled: hubDialog.own !== undefined && hubDialog.own.thinkingLevels.length > 0
+                    readonly property bool levelsUnder: levelled && assignWords.implicitWidth + 16 + levels.wanted > width
+                    readonly property real used: assignWords.implicitWidth + 16 + (levelled ? levels.wanted + 8 : 0) + clearRole.implicitWidth
+                    readonly property bool clearUnder: clearRole.visible && (levelsUnder || used > width)
+                    readonly property real line: clearRole.visible && !clearUnder ? 28 : 24
+                    readonly property real levelsEnd: levelsUnder ? levels.y + levels.height : line
+                    implicitHeight: clearUnder ? levelsEnd + 8 + 28 : levelsEnd
                     Label {
-                        height: 28
+                        id: assignWords
+                        height: assigning.line
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.StyledText
                         text: hubDialog.pickedRole === undefined ? ""
-                              : "Assigning <b>" + (hubDialog.pickedRole.tag === null ? hubDialog.pickedRole.name : hubDialog.pickedRole.tag) + "</b>"
+                              : "Assigning <font color=\"" + Theme.t1 + "\"><b>" + (hubDialog.pickedRole.tag === null ? hubDialog.pickedRole.name : hubDialog.pickedRole.tag) + "</b></font>"
                         color: Theme.t2
-                        font.pixelSize: Theme.px(13)
+                        font.pixelSize: Theme.body
                     }
-                    Label {
-                        visible: hubDialog.own !== undefined && hubDialog.own.thinkingLevels.length > 0
-                        height: 28
-                        verticalAlignment: Text.AlignVCenter
-                        text: "Thinking"
-                        color: Theme.t3
-                        font.pixelSize: Theme.small
-                    }
-                    Rectangle {
-                        visible: hubDialog.own !== undefined && hubDialog.own.thinkingLevels.length > 0
-                        implicitWidth: levelRow.implicitWidth + 4
-                        implicitHeight: levelRow.implicitHeight + 4
-                        radius: Theme.radius(8)
-                        color: "transparent"
-                        border.color: Theme.l2
+                    Flow {
+                        id: levels
+                        // All on one line, as wide as they are; narrower than that they wrap.
+                        readonly property real wanted: {
+                            let sum = levelsWord.implicitWidth
+                            for (let at = 0; at < levelRepeater.count; at += 1) {
+                                const each = levelRepeater.itemAt(at)
+                                if (each !== null) sum += 8 + each.implicitWidth
+                            }
+                            return Math.ceil(sum)
+                        }
+                        visible: assigning.levelled
+                        x: assigning.levelsUnder ? 0 : assigning.width - width - (clearRole.visible && !assigning.clearUnder ? clearRole.width + 8 : 0)
+                        y: assigning.levelsUnder ? assigning.line + 8 : (assigning.line - 24) / 2
+                        width: Math.min(wanted, assigning.width)
+                        spacing: 8
                         Accessible.role: Accessible.Grouping
                         Accessible.name: "Thinking level"
-                        Row {
-                            id: levelRow
-                            x: 2
-                            y: 2
-                            spacing: 2
-                            Repeater {
-                                id: levelRepeater
-                                model: hubDialog.own === undefined ? [] : hubDialog.own.thinkingLevels
-                                delegate: SettingRow.Segment {
-                                    required property string modelData
-                                    text: modelData
-                                    picked: (hubDialog.pickedRole.thinkingLevel === null ? "inherit" : hubDialog.pickedRole.thinkingLevel) === modelData
-                                    enabled: !hubDialog.pending
-                                    onClicked: if (!picked) hubDialog.assign(hubDialog.own, modelData)
-                                }
+                        Label { id: levelsWord; height: 24; verticalAlignment: Text.AlignVCenter; text: "Thinking"; color: Theme.t3; font.pixelSize: Theme.small }
+                        Repeater {
+                            id: levelRepeater
+                            model: hubDialog.own === undefined ? [] : hubDialog.own.thinkingLevels
+                            delegate: AppToggle {
+                                required property string modelData
+                                text: modelData
+                                picked: (hubDialog.pickedRole.thinkingLevel === null ? "inherit" : hubDialog.pickedRole.thinkingLevel) === modelData
+                                enabled: !hubDialog.pending
+                                onClicked: if (!picked) hubDialog.assign(hubDialog.own, modelData)
                             }
                         }
                     }
                     SettingRow.Plain {
+                        id: clearRole
+                        x: assigning.clearUnder ? 0 : assigning.width - width
+                        y: assigning.clearUnder ? assigning.levelsEnd + 8 : 0
                         visible: hubDialog.pickedRole !== undefined && hubDialog.pickedRole.value !== null
                         outlined: true
                         enabled: !hubDialog.pending
@@ -637,7 +654,7 @@ Popup {
                     visible: hubDialog.roleEntry !== undefined && hubDialog.roleEntry.compaction !== undefined
                              && hubDialog.roleEntry.kind !== "search"
                     Layout.fillWidth: true
-                    implicitHeight: compactColumn.implicitHeight + 16
+                    implicitHeight: compactColumn.implicitHeight + 18
                     radius: Theme.radius(6)
                     color: "transparent"
                     border.color: Theme.l2
@@ -658,9 +675,9 @@ Popup {
                     }
                     ColumnLayout {
                         id: compactColumn
-                        x: 10
-                        y: 8
-                        width: parent.width - 20
+                        x: 11
+                        y: 9
+                        width: parent.width - 22
                         spacing: 6
                         RowLayout {
                             Layout.fillWidth: true
@@ -751,7 +768,7 @@ Popup {
                     objectName: "role-fallbacks"
                     visible: hubDialog.listedRole !== undefined && hubDialog.listedRole.fallbacks !== undefined && !hubDialog.searchShown
                     Layout.fillWidth: true
-                    implicitHeight: fallbackColumn.implicitHeight + 16
+                    implicitHeight: fallbackColumn.implicitHeight + 18
                     radius: Theme.radius(6)
                     color: "transparent"
                     border.color: Theme.l2
@@ -763,10 +780,10 @@ Popup {
                     readonly property var candidates: visible ? H.fallbackCandidates(hubDialog.hub, hubDialog.listedRole) : []
                     ColumnLayout {
                         id: fallbackColumn
-                        x: 10
-                        y: 8
-                        width: parent.width - 20
-                        spacing: 2
+                        x: 11
+                        y: 9
+                        width: parent.width - 22
+                        spacing: 4
                         Label {
                             Layout.fillWidth: true
                             text: fallbackBox.chain.length === 0
@@ -833,7 +850,7 @@ Popup {
                         SettingRow.Picker {
                             visible: fallbackBox.candidates.length > 0
                             Layout.fillWidth: true
-                            Layout.topMargin: 4
+                            large: true
                             enabled: !hubDialog.pending
                             model: fallbackBox.candidates.map((each) => each.name + " (" + hubDialog.keyOf(each) + ")")
                             currentIndex: -1
@@ -892,7 +909,7 @@ Popup {
                         readonly property bool assigned: role !== undefined && role.model !== null && !role.autoSelected && key === hubDialog.keyOf(role.model)
                         readonly property bool inUse: hubDialog.hub !== null && hubDialog.hub.current !== null && key === hubDialog.keyOf(hubDialog.hub.current)
                         width: ListView.view.width
-                        implicitHeight: 30
+                        implicitHeight: Theme.body * 1.4 + 12
                         radius: Theme.radius(6)
                         color: modelHover.hovered || (ListView.isCurrentItem && modelsList.activeFocus) ? Theme.l1 : "transparent"
                         border.width: ListView.isCurrentItem && modelsList.activeFocus ? 2 : 0
@@ -934,6 +951,8 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             Layout.margins: 12
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
             spacing: 8
             Label {
                 Layout.fillWidth: true
@@ -944,23 +963,13 @@ Popup {
                 elide: Text.ElideRight
                 Accessible.role: Accessible.StatusBar
             }
-            Rectangle {
+            Row {
                 visible: hubDialog.hub !== null && hubDialog.hub.storage === "project"
-                implicitWidth: scopeRow.implicitWidth + 4
-                implicitHeight: scopeRow.implicitHeight + 4
-                radius: Theme.radius(8)
-                color: "transparent"
-                border.color: Theme.l2
+                spacing: 8
                 Accessible.role: Accessible.Grouping
                 Accessible.name: "Save to"
-                Row {
-                    id: scopeRow
-                    x: 2
-                    y: 2
-                    spacing: 2
-                    SettingRow.Segment { text: "Project"; picked: hubDialog.scope === "project"; onClicked: hubDialog.scope = "project" }
-                    SettingRow.Segment { text: "Global"; picked: hubDialog.scope === "global"; onClicked: hubDialog.scope = "global" }
-                }
+                AppToggle { text: "Project"; picked: hubDialog.scope === "project"; onClicked: hubDialog.scope = "project" }
+                AppToggle { text: "Global"; picked: hubDialog.scope === "global"; onClicked: hubDialog.scope = "global" }
             }
             SettingRow.Plain {
                 outlined: true

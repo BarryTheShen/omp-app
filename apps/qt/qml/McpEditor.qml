@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "mcp.mjs" as M
 
 // Add an MCP server, or edit one, as the web's `McpServerEditor.tsx`: its name, where omp keeps it, how omp reaches it

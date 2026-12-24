@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "search.mjs" as Search
 
 // One search engine of the Web search role's page (`SearchEngines.qml`, its `host`), as the web's `EngineRow` and

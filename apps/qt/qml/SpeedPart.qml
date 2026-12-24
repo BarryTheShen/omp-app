@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "speed.mjs" as S
 
 // The dashboard's Speed, as the web's (`SpeedSection.tsx`): how many slow moments the person could notice in a minute of
@@ -66,38 +67,6 @@ ColumnLayout {
     /** Whose a slow moment was, as a colour: one not known is no one's, so it is grey. */
     function blameColor(id, index) { return id === "unexplained" ? Theme.t4 : Theme.series(index) }
 
-    // A choice of a few, side by side.
-    component Choice: Rectangle {
-        id: choice
-        property string label: ""
-        property string value: ""
-        property var options: []
-        signal pick(string id)
-        implicitWidth: choices.implicitWidth + 4
-        implicitHeight: 30
-        radius: Theme.radius(8)
-        color: "transparent"
-        border.color: Theme.l2
-        Accessible.role: Accessible.Grouping
-        Accessible.name: label
-        RowLayout {
-            id: choices
-            anchors.fill: parent
-            anchors.margins: 2
-            spacing: 2
-            Repeater {
-                model: choice.options
-                delegate: AppButton {
-                    required property var modelData
-                    size: "xs"
-                    variant: choice.value === modelData.id ? "secondary" : "ghost"
-                    text: modelData.label
-                    onClicked: choice.pick(modelData.id)
-                }
-            }
-        }
-    }
-
     // Whose some moments were, side by side: as wide as each one's part.
     component Blames: Item {
         id: blames
@@ -147,18 +116,18 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: speed.shown !== ""
         spacing: 8
-        Choice {
+        AppChoices {
             visible: speed.summary !== null && speed.summary.devices.length > 1
-            label: "Which app"
-            value: speed.shown
-            options: speed.summary === null ? [] : speed.summary.devices.map((each) => ({ id: each.device, label: S.deviceWords(each.device) }))
-            onPick: (id) => speed.pickDevice(id)
+            Accessible.name: "Which app"
+            current: speed.shown
+            choices: speed.summary === null ? [] : speed.summary.devices.map((each) => ({ id: each.device, label: S.deviceWords(each.device) }))
+            onPicked: (id) => speed.pickDevice(id)
         }
-        Choice {
-            label: "A bar for each"
-            value: speed.by
-            options: [{ id: "day", label: "By day" }, { id: "version", label: "By version" }]
-            onPick: (id) => { speed.by = id; speed.picked = "" }
+        AppChoices {
+            Accessible.name: "A bar for each"
+            current: speed.by
+            choices: [{ id: "day", label: "By day" }, { id: "version", label: "By version" }]
+            onPicked: (id) => { speed.by = id; speed.picked = "" }
         }
     }
     RowLayout {
@@ -198,7 +167,7 @@ ColumnLayout {
                 required property int index
                 readonly property bool on: speed.chosen !== null && speed.chosen.key === modelData.key
                 // Where not every day fits under its bar, the chosen one, the first and the last say theirs.
-                readonly property bool named: graph.barWidth >= Theme.px(38) || on || index === 0 || index === speed.bars.length - 1
+                readonly property bool named: graph.barWidth >= Theme.px(34) || on || index === 0 || index === speed.bars.length - 1
                 width: graph.barWidth
                 height: graph.height
                 Accessible.name: modelData.words
@@ -329,7 +298,7 @@ ColumnLayout {
                 AbstractButton {
                     id: kindRow
                     Layout.fillWidth: true
-                    implicitHeight: 32
+                    implicitHeight: Math.round(Theme.body * 1.4) + 12
                     Accessible.name: S.kindWords(one.modelData.name)
                     onClicked: speed.openKind(one.modelData.name)
                     background: Rectangle {

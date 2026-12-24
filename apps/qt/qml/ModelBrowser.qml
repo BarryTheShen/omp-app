@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "hub.mjs" as H
 
 // omp's Models view, the Models dialog's other half, as the web's `ModelBrowser` (`ModelHub.tsx`): its lists on the

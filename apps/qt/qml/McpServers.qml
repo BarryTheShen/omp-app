@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "mcp.mjs" as M
 
 // omp's MCP servers in Settings → Tools, as the web page's (`McpServers.tsx`): every server in your MCP file and this

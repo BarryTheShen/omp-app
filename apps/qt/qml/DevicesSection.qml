@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "appwords.mjs" as Words
 
 // Settings → App → Devices, as the web's `Devices.tsx`: the devices waiting to pair (Allow, Deny), the devices paired

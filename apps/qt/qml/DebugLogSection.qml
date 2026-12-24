@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // Settings → App → Debug log, as the web's `DebugLog.tsx`: the server's report of what the app did (`A0.app.debugReport`:
 // its versions, the end of its log, the page's errors), saved as one file in this computer's Downloads to attach to an

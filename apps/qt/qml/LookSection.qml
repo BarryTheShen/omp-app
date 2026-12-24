@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "look.mjs" as Look
 
 // Settings → App → Look, as the web's (`AppPage.tsx`, `LookScope.tsx`, `ThemeSwitch.tsx`, `StylePicker.tsx`,
@@ -139,7 +140,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
-                implicitHeight: styleColumn.implicitHeight + 24
+                implicitHeight: styleColumn.implicitHeight + 26
                 radius: Theme.radius(12)
                 color: chosen ? Theme.raise : "transparent"
                 border.color: chosen ? Theme.accentFill : styleHover.hovered ? Theme.l4 : Theme.l2
@@ -150,9 +151,9 @@ ColumnLayout {
                 TapHandler { onTapped: lookSection.change({ style: styleCard.modelData.id }) }
                 ColumnLayout {
                     id: styleColumn
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
+                    x: 13
+                    y: 13
+                    width: parent.width - 26
                     spacing: 4
                     Label { text: styleCard.modelData.name; color: Theme.t1; font.pixelSize: Theme.body; font.weight: Font.Medium; font.family: styleCard.sansFace }
                     Label {
@@ -222,7 +223,7 @@ ColumnLayout {
                             readonly property bool chosen: modelData === (modeBlock.modelData.mode === "dark" ? lookSection.darkId : lookSection.lightId)
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            implicitHeight: 80 + nameRow.implicitHeight + 1
+                            implicitHeight: 82 + nameRow.implicitHeight + 1
                             radius: Theme.radius(12)
                             color: k.panel
                             border.width: chosen ? 2 : 1
@@ -243,7 +244,7 @@ ColumnLayout {
                                 x: 1
                                 y: 1
                                 width: parent.width - 2
-                                height: 79
+                                height: 80
                                 topLeftRadius: Theme.radius(11)
                                 topRightRadius: Theme.radius(11)
                                 color: themeCard.k.page
@@ -288,7 +289,7 @@ ColumnLayout {
                                         x: 6
                                         width: parent.width - 12
                                         y: parent.height - height - 6
-                                        height: 14
+                                        height: 16
                                         radius: 4
                                         color: themeCard.k.card
                                         border.color: themeCard.k.l2
@@ -297,12 +298,12 @@ ColumnLayout {
                                     }
                                 }
                             }
-                            Rectangle { y: 80; x: 1; width: parent.width - 2; height: 1; color: themeCard.k.l2 }
+                            Rectangle { y: 81; x: 1; width: parent.width - 2; height: 1; color: themeCard.k.l2 }
                             RowLayout {
                                 id: nameRow
-                                y: 81
-                                x: 8
-                                width: parent.width - 16
+                                y: 82
+                                x: 9
+                                width: parent.width - 18
                                 height: implicitHeight
                                 spacing: 6
                                 Label {

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "settings.mjs" as S
 
 // One of omp's settings on the Settings page, as the web page's row (`SettingsPage.tsx` SettingRow, `SettingControl.tsx`):
@@ -32,8 +33,10 @@ Item {
         write(def.key, "unset")
     }
 
+    /** The last of its section: no line under it. */
+    property bool last: false
     // `py-3`, a line of l1 under it.
-    implicitHeight: body.implicitHeight + 24
+    implicitHeight: body.implicitHeight + (last ? 24 : 25)
     Accessible.role: Accessible.Grouping
     Accessible.name: def.label
 
@@ -42,38 +45,40 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: 1
+        visible: !row.last
         color: Theme.l1
     }
 
-    ColumnLayout {
+    // Placed to the part of a pixel, as the web's lines are: a layout rounds each up, and 40 rows came out 30 px longer.
+    Column {
         id: body
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.topMargin: 12
+        y: 12
+        width: parent.width
         spacing: 8
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 16
-            ColumnLayout {
-                Layout.fillWidth: true
-                // Its own cap would be its widest visible child's (the description's 54 characters), and the control
-                // then sat right after it mid-row; the web's controls sit at the row's right edge (live test, 2026-12-10).
-                Layout.maximumWidth: Number.POSITIVE_INFINITY
-                spacing: 2
-                RowLayout {
-                    spacing: 6
+        Item {
+            width: parent.width
+            height: Math.max(words.height, side.height)
+            Column {
+                id: words
+                width: parent.width - (side.width > 0 ? side.width + 16 : 0)
+                // 54 of the face's "0" a line at most.
+                readonly property real most: Math.min(width, Math.ceil(zeroWidth.advanceWidth * 54))
+                TextMetrics { id: zeroWidth; font.family: Theme.sans; font.pixelSize: Theme.small; text: "0" }
+                Item {
+                    width: parent.width
+                    height: Theme.body * 1.4
                     Label {
-                        Layout.preferredHeight: Theme.px(18)
-                        verticalAlignment: Text.AlignVCenter
+                        id: title
                         text: row.def.label
                         color: Theme.t1
                         font.pixelSize: Theme.body
                     }
                     Rectangle {
-                        id: dot
                         visible: row.changed
+                        anchors.left: title.right
+                        anchors.leftMargin: 6
+                        anchors.verticalCenter: title.verticalCenter
                         width: 6
                         height: 6
                         radius: 3
@@ -86,29 +91,26 @@ Item {
                         ToolTip.text: Accessible.name
                     }
                 }
-                // 54 of the face's "0" a line at most, the leading relaxed (1.625), "Terminal only." in t2.
+                // The leading relaxed (1.625), "Terminal only." in t2.
                 Label {
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: zeroWidth.advanceWidth * 54
+                    width: words.most
+                    topPadding: 2
+                    height: 2 + lineCount * lineHeight
                     textFormat: Text.StyledText
                     text: (row.def.terminalOnly === true ? '<font color="' + Theme.t2 + '">Terminal only. </font>' : "")
                           + S.escapeHtml(row.def.description)
                     color: Theme.t3
                     font.pixelSize: Theme.small
-                    // The web's leading-relaxed: 1.625 × the font size. A proportional lineHeight multiplies the font's
-                    // own line spacing instead, and wrapped descriptions read double-spaced (live test, 2026-12-10).
-                    lineHeight: Math.round(Theme.small * 1.625)
-                    lineHeightMode: Text.FixedHeight
+                    lineHeight: Theme.small * 1.625
                     wrapMode: Text.Wrap
-                    TextMetrics { id: zeroWidth; font.family: Theme.sans; font.pixelSize: Theme.small; text: "0" }
                 }
                 RowLayout {
                     visible: row.def.warning !== undefined
-                    Layout.fillWidth: true
-                    Layout.topMargin: 2
+                    width: words.most
                     spacing: 4
-                    Icon { shape: "triangle-exclamation-point"; size: 14; color: Theme.warn }
+                    Icon { Layout.topMargin: 4; shape: "triangle-exclamation-point"; size: 14; color: Theme.warn }
                     Label {
+                        Layout.topMargin: 4
                         Layout.fillWidth: true
                         text: row.def.warning || ""
                         color: Theme.warn
@@ -118,7 +120,8 @@ Item {
                 }
                 Label {
                     visible: row.variable !== ""
-                    Layout.fillWidth: true
+                    width: words.most
+                    topPadding: 4
                     text: "$" + row.variable + " sets it while that variable is set."
                     color: Theme.t2
                     font.pixelSize: Theme.small
@@ -126,7 +129,8 @@ Item {
                 }
                 Label {
                     visible: row.problem !== ""
-                    Layout.fillWidth: true
+                    width: parent.width
+                    topPadding: 4
                     text: row.problem
                     color: Theme.bad
                     font.pixelSize: Theme.small
@@ -134,21 +138,24 @@ Item {
                     Accessible.role: Accessible.AlertMessage
                 }
             }
-            Loader {
-                Layout.alignment: Qt.AlignTop
-                active: !row.wide
-                sourceComponent: controlFor(row.control)
-            }
-            Plain {
-                Layout.alignment: Qt.AlignTop
-                visible: row.changed && row.variable === ""
-                text: "Reset"
-                Accessible.name: "Reset " + row.def.label
-                onClicked: row.unset()
+            Row {
+                id: side
+                anchors.right: parent.right
+                spacing: 16
+                Loader {
+                    active: !row.wide
+                    sourceComponent: controlFor(row.control)
+                }
+                Plain {
+                    visible: row.changed && row.variable === ""
+                    text: "Reset"
+                    Accessible.name: "Reset " + row.def.label
+                    onClicked: row.unset()
+                }
             }
         }
         Loader {
-            Layout.fillWidth: true
+            width: parent.width
             // Hidden, it takes no room: an empty one still had the column's 8 px over it.
             visible: row.wide
             active: row.wide
@@ -188,8 +195,8 @@ Item {
         id: segmentControl
         // A few short choices as the web's segmented switch: one bordered strip, the picked one filled.
         Rectangle {
-            implicitWidth: segments.implicitWidth + 4
-            implicitHeight: segments.implicitHeight + 4
+            implicitWidth: segments.implicitWidth + 6
+            implicitHeight: segments.implicitHeight + 6
             radius: Theme.radius(8)
             color: "transparent"
             border.color: Theme.l2
@@ -223,7 +230,8 @@ Item {
             enabled: row.variable === ""
             model: choices.map((choice) => choice.label)
             currentIndex: choices.findIndex((choice) => choice.value === S.fieldText(row.value))
-            displayText: currentIndex < 0 ? "not set" : currentText
+            // A value of none of the choices is shown as it is.
+            displayText: currentIndex < 0 ? S.fieldText(row.value) : currentText
             Accessible.name: row.def.label
             onActivated: (index) => {
                 const picked = S.choiceWrite(row.def, choices[index].value, row.value)
@@ -235,7 +243,7 @@ Item {
     Component {
         id: textControl
         ColumnLayout {
-            spacing: 2
+            spacing: 4
             Field {
                 id: field
                 readonly property string current: S.fieldText(row.value)
@@ -331,8 +339,9 @@ Item {
         id: membersControl
         GridLayout {
             columns: 2
-            columnSpacing: 12
-            rowSpacing: 2
+            uniformCellWidths: true
+            columnSpacing: 4
+            rowSpacing: 4
             Accessible.role: Accessible.List
             Accessible.name: row.def.label
             Repeater {
@@ -341,10 +350,10 @@ Item {
                     required property var modelData
                     required property int index
                     Layout.fillWidth: true
-                    spacing: 4
+                    spacing: 8
                     AppCheck {
-                        implicitWidth: 14
-                        implicitHeight: 28
+                        implicitWidth: 16
+                        implicitHeight: 18
                         checked: modelData.on
                         enabled: row.variable === ""
                         Accessible.name: modelData.label
@@ -357,14 +366,21 @@ Item {
                         color: modelData.on ? Theme.t1 : Theme.t3
                         font.pixelSize: Theme.body
                     }
-                    Plain {
+                    AppButton {
+                        size: "xs"
+                        variant: "ghost"
+                        implicitWidth: 24
+                        Layout.rightMargin: -8
                         visible: row.def.ordered === true && modelData.on
                         shape: "arrow-up"
                         enabled: row.variable === "" && index > 0
                         Accessible.name: "Move " + modelData.label + " up"
                         onClicked: row.save(S.moved(row.value, index, -1))
                     }
-                    Plain {
+                    AppButton {
+                        size: "xs"
+                        variant: "ghost"
+                        implicitWidth: 24
                         visible: row.def.ordered === true && modelData.on
                         shape: "arrow-down"
                         enabled: row.variable === "" && index < (Array.isArray(row.value) ? row.value.length : 0) - 1
@@ -386,15 +402,15 @@ Item {
             placeholderTextColor: Theme.t3
             color: Theme.t1
             font.family: Theme.mono
-            font.pixelSize: Theme.small
+            font.pixelSize: Theme.body
             wrapMode: TextEdit.NoWrap
             Accessible.name: row.def.label
             // The web's Textarea: at least 64 px tall (`min-h-16`), 10 × 8 px inside.
-            leftPadding: 10
-            rightPadding: 10
-            topPadding: 8
-            bottomPadding: 8
-            background: Rectangle { implicitHeight: 64; radius: Theme.radius(6); color: "transparent"; border.color: Theme.l2 }
+            leftPadding: 11
+            rightPadding: 11
+            topPadding: 9
+            bottomPadding: 9
+            background: Rectangle { implicitHeight: 64; radius: Theme.radius(8); color: "transparent"; border.color: Theme.l3 }
             onCurrentChanged: text = current
             onActiveFocusChanged: {
                 if (activeFocus) return
@@ -411,7 +427,7 @@ Item {
     Component {
         id: jsonControl
         ColumnLayout {
-            spacing: 2
+            spacing: 4
             TextArea {
                 id: json
                 readonly property string current: S.jsonText(row.value)
@@ -423,14 +439,14 @@ Item {
                 placeholderTextColor: Theme.t3
                 color: Theme.t1
                 font.family: Theme.mono
-                font.pixelSize: Theme.small
+                font.pixelSize: Theme.body
                 wrapMode: TextEdit.NoWrap
                 Accessible.name: row.def.label
-                leftPadding: 10
-                rightPadding: 10
-                topPadding: 8
-                bottomPadding: 8
-                background: Rectangle { implicitHeight: 64; radius: Theme.radius(6); color: "transparent"; border.color: json.wrong !== "" ? Theme.bad : Theme.l2 }
+                leftPadding: 11
+                rightPadding: 11
+                topPadding: 9
+                bottomPadding: 9
+                background: Rectangle { implicitHeight: 64; radius: Theme.radius(8); color: "transparent"; border.color: json.wrong !== "" ? Theme.bad : Theme.l3 }
                 onCurrentChanged: { text = current; wrong = "" }
                 onTextChanged: if (text !== current) wrong = ""
                 onActiveFocusChanged: {
@@ -456,56 +472,23 @@ Item {
         }
     }
 
-    /** A text field as the app's others: no fill, a line that takes the accent while it has the keys. */
-    component Field: TextField {
+    /** A text field on the sheet's own surface (`dark:bg-transparent`). */
+    component Field: AppField {
         id: fieldLook
-        /** The button Enter presses, as in a form on the web (`AppField.enters`). */
-        property var enters: null
-        onAccepted: if (enters !== null && enters.enabled) enters.clicked()
-        color: Theme.t1
-        placeholderTextColor: Theme.t3
-        selectByMouse: true
-        font.pixelSize: Theme.body
         background: Rectangle {
-            implicitHeight: 30
-            radius: Theme.radius(6)
+            radius: Theme.radius(8)
             color: "transparent"
-            border.color: fieldLook.activeFocus ? Theme.accent : Theme.l3
+            border.width: fieldLook.activeFocus ? 2 : 1
+            border.color: fieldLook.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.l3
         }
     }
-    /** A button: words alone until hovered, outlined, or filled with the accent; half-faded while it cannot be used. */
-    component Plain: Button {
-        id: plain
+    /** A small button: words alone until hovered, outlined, filled with the accent, or in the bad colour. */
+    component Plain: AppButton {
         property bool outlined: false
         property bool filled: false
-        // The web's destructive button: the bad colour as a light tint under its readable shade.
         property bool danger: false
-        /** An icon instead of words, or before them (`Icon.qml`). */
-        property string shape: ""
-        implicitHeight: 28
-        leftPadding: 10
-        rightPadding: 10
-        opacity: enabled ? 1 : 0.5
-        Accessible.name: text
-        contentItem: Row {
-            spacing: 6
-            readonly property color ink: plain.danger ? Theme.bad : plain.filled ? "#ffffff" : plain.hovered ? Theme.t1 : Theme.t2
-            Icon { anchors.verticalCenter: parent.verticalCenter; visible: plain.shape !== ""; shape: plain.shape; size: 14; color: parent.ink }
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: plain.text !== ""
-                text: plain.text
-                color: parent.ink
-                font.pixelSize: Theme.small
-                font.weight: Font.Medium
-            }
-        }
-        background: Rectangle {
-            radius: Theme.radius(6)
-            color: plain.danger ? Qt.rgba(Theme.badBase.r, Theme.badBase.g, Theme.badBase.b, plain.hovered || plain.down ? 0.2 : 0.1)
-                 : plain.filled ? (plain.down ? Qt.darker(Theme.accentFill, 1.15) : Theme.accentFill) : plain.hovered ? Theme.l1 : "transparent"
-            border.color: plain.outlined ? Theme.l3 : "transparent"
-        }
+        size: "sm"
+        variant: danger ? "destructive" : filled ? "default" : outlined ? "outline" : "ghost"
     }
     /** One choice of a segmented switch: the picked one on a fill, the others faint until hovered. */
     component Segment: Button {
@@ -522,6 +505,7 @@ Item {
             text: segment.text
             color: segment.picked || segment.hovered ? Theme.t1 : Theme.t3
             font.pixelSize: Theme.small
+            font.weight: Font.Medium
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }

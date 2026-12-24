@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "update.mjs" as Update
 
 // Settings → App → omp-app, as the web's `AppVersionSection.tsx`: the release the server runs and this app's own, a
@@ -254,6 +255,7 @@ ColumnLayout {
     AppButton {
         // Its words in line with the section's.
         Layout.leftMargin: -8
+        Layout.topMargin: 8
         visible: section.updates !== null
         size: "sm"
         variant: "ghost"

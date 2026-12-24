@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "omp.mjs" as Omp
 
 // Settings → App → omp, as the web's `OmpSection.tsx`: the omp the chats run on; and where a job beside the app updates

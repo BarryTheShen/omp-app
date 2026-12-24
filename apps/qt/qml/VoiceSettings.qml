@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
+import app.omp.desktop
 import "voice.mjs" as Voice
 
 // Settings → App → Voice input, using the server's speech-to-text settings and recordings.
@@ -312,7 +313,7 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 8
+            Layout.topMargin: 4
             spacing: 8
             AppButton {
                 size: "sm"
@@ -379,8 +380,8 @@ ColumnLayout {
         }
         TextArea {
             Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.preferredHeight: 60
+            Layout.topMargin: 6
+            Layout.preferredHeight: 50
             text: voice.settings === null ? "" : voice.settings.context
             Accessible.name: "Words to recognise"
             color: Theme.t1
@@ -399,7 +400,7 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Layout.topMargin: 12
+        Layout.topMargin: 18
         Layout.bottomMargin: 12
         spacing: 16
         ColumnLayout {
@@ -420,7 +421,7 @@ ColumnLayout {
     RowLayout {
         AppButton { size: "sm"; variant: "outline"; text: "Recent recordings"; onClicked: { voice.readRecent(); recentDialog.open() } }
     }
-    Rectangle { Layout.fillWidth: true; Layout.bottomMargin: 12; implicitHeight: 1; color: Theme.l1 }
+    Rectangle { Layout.fillWidth: true; Layout.topMargin: 12; implicitHeight: 1; color: Theme.l1 }
     Label {
         Layout.fillWidth: true
         Layout.topMargin: voice.said === "" ? 0 : 8
