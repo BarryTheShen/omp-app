@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import * as box from "../../ui/src/chat/restored";
 import * as card from "../../ui/src/panels/btw/QuestionCard";
 import * as kept from "../../ui/src/panels/workbench/keptForms";
 import * as search from "../../ui/src/panels/workbench/search";
@@ -84,6 +85,10 @@ const QUERIES = [
   "  menu   qt  ",
 ];
 
+/** What the web's page knows of Workbench, with these threads and none shared. */
+const state = (threads: unknown) =>
+  ({ list: threads === null ? null : { threads }, missing: false, shares: {} }) as never;
+
 describe("Workbench's list as the web app's", () => {
   test("each tab's order, its rows under their parents, the tab's name and the sub-thread counts", () => {
     for (const threads of LISTS)
@@ -107,9 +112,9 @@ describe("Workbench's list as the web app's", () => {
         expect(qt.isOpen(thread)).toBe(web.isOpen(thread));
       }
       for (const here of ["chat-a", "chat-b", null])
-        expect(qt.newIn(here, threads)).toBe(web.newIn(here, threads));
+        expect(qt.newIn(here, threads)).toBe(web.newIn(here, state(threads)));
     }
-    expect(qt.newIn("chat-a", null)).toBe(web.newIn("chat-a", null));
+    expect(qt.newIn("chat-a", null)).toBe(web.newIn("chat-a", state(null)));
     for (const waiting of [true, false])
       for (const fresh of [true, false])
         expect(qt.litOf(waiting, fresh)).toBe(web.litOf(waiting, fresh));
@@ -193,7 +198,7 @@ describe("Workbench's list as the web app's", () => {
       ["changed", "hello"],
       ["", "hello"],
     ] as const)
-      expect(qt.afterSend(now, sent)).toBe(web.afterSend(now, sent));
+      expect(qt.afterSend(now, sent)).toBe(box.afterSend(now, sent));
   });
 });
 
@@ -439,7 +444,7 @@ describe("a thread's question card as the web app's", () => {
         expect(qt.decided(draft)).toBe(card.decided(draft));
       }
     for (const label of ["Other", "other…", "Other:", " OTHER. ", "Others", "Another"])
-      expect(qt.isOtherLabel(label)).toBe(card.isOtherLabel(label));
+      expect(qt.isOtherLabel(label)).toBe(kept.isOtherLabel(label));
   });
 
   test("what Send sends", () => {

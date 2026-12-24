@@ -116,11 +116,16 @@ export function renumberImageMarkers(text, to) {
     })
 }
 
+/** A marker the app wrote, with its picture's size; one without may be a person's own words. */
+const WRITTEN_MARKER = / ?\[Image #([1-9]\d*),[^\]\n]*\]/g
+
 /**
  * What a message sends: when its text names any of its `count` pictures, only the named ones go, numbered 1..K in
- * their order; a text that names none sends every picture. `keep` holds the pictures' places.
+ * their order; a text that names none sends every picture. `keep` holds the pictures' places. The app's marker for a
+ * picture that is not here (it was added on another device, whose text came to this one) is taken out.
  */
-export function compactImageMarkers(text, count) {
+export function compactImageMarkers(typed, count) {
+    const text = typed.replace(WRITTEN_MARKER, (whole, n) => (Number(n) > count ? "" : whole)).trim()
     const named = markedImages(text).filter((n) => n <= count)
     const all = Array.from({ length: count }, (_, index) => index)
     if (named.length === 0) return { text: text, keep: all }
