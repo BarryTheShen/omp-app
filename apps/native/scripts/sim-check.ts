@@ -691,6 +691,8 @@ function flow(name: string, env: Record<string, string> = {}): string {
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
  * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
  * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
+ * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words, after the pairing: a check that was
+ * mended, run again without the rest of its part.
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -710,6 +712,7 @@ const part = (() => {
   }
   return mine;
 })();
+const only = process.env.SIM_ONLY ?? "";
 let block = 1;
 
 const results: { name: string; ok: boolean; note: string }[] = [];
@@ -722,6 +725,8 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
   if (starts > 0) block = starts + 1;
   // Pairing comes first in every block: each runs on its own server and simulator.
   if (part !== null && starts !== 0 && block !== part) return;
+  const pairs = starts === 0 || ((onIpad || onLine) && results.length === 0);
+  if (!pairs && !name.includes(only)) return;
   if (unpaired) {
     results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
     return;
@@ -1509,6 +1514,13 @@ await step(
 line?.close();
 
 serverClient.dispose();
+if (only !== "" && results.length < 2)
+  results.push({
+    name: `SIM_ONLY=${only}`,
+    ok: false,
+    note: "no step of this part holds these words",
+  });
+
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
 // The server's own log is in the output already (`dirs.logs`), there even when the job is stopped at its time limit.

@@ -37,6 +37,9 @@ on:
       app_run:
         description: "Take the simulator app a run (its number) has built, and build none: only the checks changed"
         default: ""
+      only:
+        description: "Of those parts, only the steps whose name holds these words (the app is paired first)"
+        default: ""
 
 permissions:
   contents: read
@@ -391,6 +394,7 @@ jobs:
         if: ${{ !cancelled() && env.SIM_UDID != '' }}
         env:
           SIM_PART: ${{ (matrix.part == 'ipad' || matrix.part == 'line') && matrix.part || format('{0}/4', matrix.part) }}
+          SIM_ONLY: ${{ inputs.only }}
         run: bun apps/native/scripts/sim-check.ts "$SIM_UDID" apps/native/sim-check
 
       - name: Say how each check went
