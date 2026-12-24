@@ -198,7 +198,7 @@ Item {
                             thread: line.modelData.thread
                             under: line.modelData.under
                             reading: every.reading === line.modelData.thread.id
-                            subs: T.subsOf(shared.all, line.modelData.thread.id)
+                            subs: shared.subs[line.modelData.thread.id] ?? null
                             partOf: T.titleOf(shared.all, line.modelData.thread.parent) ?? ""
                             onOpened: every.pick(line.modelData.thread.id)
                         }

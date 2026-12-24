@@ -5,6 +5,7 @@
 # Needs omp-desktop installed, Xvfb, openbox, xdotool, ImageMagick, dbus, gnome-keyring and bun, and
 #   OMP_TEST_SERVER    an extracted omp-app package (its usr/bin/omp-app is the server)
 #   OMP_TEST_PROVIDER  the web tests' fake model, packages/server/test/fake-provider/fake-openai-server.ts
+#   OMP_TEST_DATA      `made`: made-up data of months of use, for the tests that want it (`own.ts`)
 # OMP_TEST_OUT keeps the pictures of failed checks; OMP_TEST_SCREEN is the screen's size.
 set -uo pipefail
 cd "$(dirname "$0")"

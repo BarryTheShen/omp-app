@@ -1,18 +1,116 @@
 #include "pace.h"
 
+#include "applog.h"
+
+#include <QtCore/QAbstractEventDispatcher>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QEvent>
+#include <QtCore/QPointer>
+#include <QtCore/QTimer>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
+#include <QtQml/QQmlContext>
 #include <QtQml/QQmlFileSelector>
 #include <QtQml/QQmlIncubationController>
 #include <QtQml/qqml.h>
 #include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickItem>
+#include <deque>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
+void keep_little()
+{
+#if defined(__GLIBC__)
+    // Left to itself glibc has a pool of memory for each thread, and after the first large text let go keeps pieces of up to
+    // 32 MB in them: a quarter of the app's memory was free and never went back.
+    mallopt(M_ARENA_MAX, 2);
+    mallopt(M_MMAP_THRESHOLD, 256 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 1024 * 1024);
+#endif
+}
+
+namespace {
+/**
+ * Qt cleans its JavaScript up whole (`main.rs`) once enough was made, most often in the middle of building a chat: 25 to 80
+ * ms on top of a part that has its 40. Done as soon as the building is over and the person rests, it seldom comes then.
+ */
+void cleanAtRest(QQmlEngine *engine)
+{
+    static QTimer *const rest = [engine] {
+        auto *timer = new QTimer(engine);
+        timer->setSingleShot(true);
+        timer->setInterval(600);
+        QObject::connect(timer, &QTimer::timeout, engine, [engine, timer] {
+            if (sinceInput() < timer->interval())
+                timer->start();
+            else {
+                engine->collectGarbage();
+#if defined(__GLIBC__)
+                // The memory of what was taken down, which glibc keeps for itself otherwise: 4 ms, 27 at most.
+                malloc_trim(0);
+#endif
+            }
+        });
+        return timer;
+    }();
+    rest->start();
+}
+}
 
 void build_for(QObject *item, std::int32_t ms)
 {
-    const QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
+    QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
+    if (engine)
+        cleanAtRest(engine);
     if (QQmlIncubationController *controller = engine ? engine->incubationController() : nullptr)
         controller->incubateFor(ms);
+}
+
+namespace {
+/** How long the turn of the event loop has gone on that runs now, and who asked for room in it and got none. */
+struct Turn
+{
+    QElapsedTimer began;
+    QElapsedTimer waits;
+    QPointer<QObject> waiting;
+    int since = 0;
+
+    Turn()
+    {
+        began.start();
+        QAbstractEventDispatcher *const loop = QAbstractEventDispatcher::instance();
+        const auto next = [this] {
+            began.restart();
+            since += 1;
+        };
+        // Either, by the kind of loop, says that a turn begins.
+        QObject::connect(loop, &QAbstractEventDispatcher::aboutToBlock, loop, next);
+        QObject::connect(loop, &QAbstractEventDispatcher::awake, loop, next);
+    }
+};
+}
+
+std::int32_t room_for(QObject *item, std::int32_t ms)
+{
+    static Turn *const turn = new Turn;
+    // One that waited goes first; one that no longer asks is not waited for.
+    const bool other = turn->waiting && turn->waiting != item && turn->since < 6;
+    const std::int32_t left = ms - static_cast<std::int32_t>(qMin<qint64>(turn->began.elapsed(), ms));
+    const bool waited = turn->waiting == item && turn->waits.elapsed() > 60;
+    if (!other && (left >= ms / 2 || waited)) {
+        turn->waiting = nullptr;
+        return qMax(left, ms / 2);
+    }
+    if (!other && turn->waiting != item) {
+        turn->waiting = item;
+        turn->waits.start();
+    }
+    if (turn->waiting == item)
+        turn->since = 0;
+    return 0;
 }
 
 namespace {
@@ -69,8 +167,83 @@ public:
 };
 }
 
+namespace {
+/**
+ * What the window no longer shows, taken down in parts. Qt deletes all that was given up in one go, as soon as it comes
+ * by: 0.15 s for the rows of the chat another one took the place of, in the turn that built the new one's.
+ */
+class TakeDown : public QObject
+{
+public:
+    explicit TakeDown(QObject *parent) : QObject(parent)
+    {
+        more.setInterval(1);
+        connect(&more, &QTimer::timeout, this, [this] {
+            spent = 0;
+            while (!waiting.empty() && spent < MOST) {
+                const QPointer<QObject> next = waiting.front();
+                waiting.pop_front();
+                if (next)
+                    take(next);
+            }
+            if (waiting.empty())
+                more.stop();
+        });
+        qApp->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType())
+            return false;
+        // The timer ends the turn's count too.
+        if (!more.isActive()) {
+            spent = 0;
+            more.start();
+        }
+        if (waiting.empty() && spent < MOST)
+            take(object);
+        else
+            waiting.push_back(object);
+        return true;
+    }
+
+private:
+    static constexpr qint64 MOST = 12'000'000;
+
+    /** Whether `object` was made by something inside `outer`, by the contexts its words are read in. */
+    static bool madeIn(QObject *object, const QObject *outer)
+    {
+        for (const QQmlContext *context = qmlContext(object); context; context = context->parentContext())
+            for (const QObject *at = context->contextObject(); at; at = at->parent())
+                if (at == outer)
+                    return true;
+        return false;
+    }
+
+    void take(QObject *object)
+    {
+        QElapsedTimer clock;
+        clock.start();
+        // What waits and was made inside it goes first: it would read from it once more, and find nothing.
+        for (std::size_t at = 0; at < waiting.size(); ++at) {
+            const QPointer<QObject> inner = waiting[at];
+            if (inner && inner != object && madeIn(inner, object))
+                delete inner;
+        }
+        delete object;
+        spent += clock.nsecsElapsed();
+    }
+
+    std::deque<QPointer<QObject>> waiting;
+    QTimer more;
+    qint64 spent = 0;
+};
+}
+
 void prepare_engine(QQmlApplicationEngine &engine)
 {
+    new TakeDown(&engine);
     // It looked on the disk for another version of every icon and every text's base, for this system: 6 % of the time in
     // the app's halts (Dec 23). The app has none.
     delete engine.findChild<QQmlFileSelector *>(QString(), Qt::FindDirectChildrenOnly);

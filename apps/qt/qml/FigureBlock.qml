@@ -17,7 +17,21 @@ ColumnLayout {
     /** The MarkdownText it belongs to: its session, colours and size. */
     property var owner: null
     property bool sourceShown: false
-    readonly property var drawn: block.drawn !== undefined ? block.drawn : null
+    /** The session was still drawing it as its text was read; what it drew since, null while it draws. */
+    readonly property bool drawing: !!block.drawn && block.drawn.drawing === true
+    property var late: null
+    readonly property var drawn: drawing ? (late !== null && late.url !== undefined ? late : null) : block.drawn !== undefined ? block.drawn : null
+    function askLate() {
+        if (!drawing) return
+        const now = owner.drawDiagram(block.source)
+        late = now !== null && now.drawing ? null : now ?? {}
+    }
+    onBlockChanged: askLate()
+    Component.onCompleted: askLate()
+    Connections {
+        target: figure.drawing ? figure.owner.session : null
+        function onDiagramDrawn(source) { if (source === figure.block.source) figure.askLate() }
+    }
     readonly property string label: block.title ? block.title : block.caption ? block.caption
         : ({ mermaid: "Diagram", svg: "Figure", ui: "Card", widget: "Interactive figure" })[block.figure] || "Chart"
     spacing: 6
@@ -30,7 +44,7 @@ ColumnLayout {
         Rectangle {
             id: placeholder
             visible: figure.block.kind !== "chart" && figure.block.kind !== "card" && figure.block.kind !== "widget"
-                && figure.block.closed === false
+                && (figure.block.closed === false || (figure.drawing && figure.late === null))
             width: parent.width
             height: visible ? figure.block.height : 0
             radius: Theme.boxRadius

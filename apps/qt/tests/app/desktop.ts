@@ -413,8 +413,12 @@ export class Desktop {
 
   /** The longest the window stood still since this was last asked, in ms. */
   async stood(): Promise<number> {
-    return (await this.#ask<{ turn?: number }>("frames")).turn ?? 0;
+    const { turn = 0, busy = 0 } = await this.#ask<{ turn?: number; busy?: number }>("frames");
+    this.busy = busy;
+    return turn;
   }
+  /** The most work of the window's thread in one go meanwhile, in ms of the processor: the same on a busy machine. */
+  busy = 0;
 
   /** Does something a person does, waits until it is done, and gives how long the window stood still meanwhile. */
   async pause(doing: () => Promise<unknown>): Promise<number> {

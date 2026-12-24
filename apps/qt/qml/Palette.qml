@@ -20,33 +20,40 @@ Popup {
 
     readonly property var groups: P.groupsOf(rows, scope, query)
     readonly property var shown: P.shownRows(groups)
-    // The list's lines: each group's heading, its rows (with their place among the rows shown) and its notes.
+    // The list's lines: each group's heading, its rows and its notes.
     readonly property var lines: {
         const out = []
-        let at = 0
         for (const group of groups) {
             out.push({ kind: "heading", text: group.group })
-            for (const row of group.shown) out.push({ kind: "row", row: row, index: at++ })
+            for (const row of group.shown) out.push({ kind: "row", id: row.key, text: row.label, detail: row.detail ?? "", keys: row.keys ?? "" })
             if (group.more > 0) out.push({ kind: "note", text: P.moreText(group.more, query) })
             const hint = group.group === "Commands" ? P.typedHint(scope, query) : ""
             if (hint !== "") out.push({ kind: "note", text: hint })
         }
         return out
     }
-    function lineOf(index) {
-        return lines.findIndex((line) => line.kind === "row" && line.index === index)
+    readonly property string activeId: shown[active] === undefined ? "" : shown[active].key
+    function lineOf() {
+        return lines.findIndex((line) => line.kind === "row" && line.id === activeId)
     }
+    /** What is typed, sought once for the keys that came together. */
+    function take() { query = field.text }
     // The row runs once the palette has let go of the keys, so it can move them (into the box, a panel).
-    function run(index) {
-        const row = shown[index]
+    function run(row) {
         if (row === undefined) return
         close()
         Qt.callLater(row.run)
     }
+    /** Enter: the first row of what is typed by now, should the last letter not have been sought yet. */
+    function runActive() {
+        take()
+        run(shown[active])
+    }
     function move(step) {
+        take()
         if (shown.length === 0) return
         active = Math.max(0, Math.min(shown.length - 1, active + step))
-        list.positionViewAtIndex(lineOf(active), ListView.Contain)
+        list.positionViewAtIndex(lineOf(), ListView.Contain)
     }
     onQueryChanged: { active = 0; searched(query, scope) }
     onScopeChanged: { active = 0; searched(query, scope) }
@@ -97,19 +104,19 @@ Popup {
                 border.color: Theme.faded(Theme.t1, 0.045)
                 Icon { x: 9; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 16; color: Theme.t3 }
             }
-            onTextEdited: paletteBox.query = text
+            onTextEdited: Qt.callLater(paletteBox.take)
             Keys.onUpPressed: paletteBox.move(-1)
             Keys.onDownPressed: paletteBox.move(1)
             // Home and End go to the first and the last row, as the web's palette (cmdk) has them, not along the text.
             Keys.onPressed: (event) => {
                 if (event.modifiers !== Qt.NoModifier) return
-                if (event.key === Qt.Key_Home) paletteBox.move(-paletteBox.shown.length)
-                else if (event.key === Qt.Key_End) paletteBox.move(paletteBox.shown.length)
+                if (event.key === Qt.Key_Home) paletteBox.move(-Infinity)
+                else if (event.key === Qt.Key_End) paletteBox.move(Infinity)
                 else return
                 event.accepted = true
             }
-            Keys.onReturnPressed: paletteBox.run(paletteBox.active)
-            Keys.onEnterPressed: paletteBox.run(paletteBox.active)
+            Keys.onReturnPressed: paletteBox.runActive()
+            Keys.onEnterPressed: paletteBox.runActive()
             Keys.onEscapePressed: paletteBox.close()
         }
         // The scopes, as the web's toggle row: 24 px, 12 px medium, the chosen one on a 7 % white fill.
@@ -155,27 +162,38 @@ Popup {
             id: list
             SmoothScroll {}
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.min(contentHeight, (paletteBox.parent ? paletteBox.parent.height : 600) * 0.5)
+            KeyedRows {
+                id: lineRows
+                view: list
+                items: paletteBox.lines
+                keyOf: (line) => line.kind + " " + (line.id ?? line.text)
+            }
+            // By the lines there are: they are made a few at a time.
+            readonly property real tall: paletteBox.lines.reduce((sum, line) => sum + tallOf(line.kind), 0)
+            function tallOf(kind) { return kind === "row" ? 30 : kind === "heading" ? 28 : 24 }
+            Layout.preferredHeight: Math.min(tall, (paletteBox.parent ? paletteBox.parent.height : 600) * 0.5)
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: paletteBox.lines
+            model: lineRows.model
             ScrollBar.vertical: AppScrollBar {}
             delegate: Item {
                 id: line
-                required property var modelData
-                readonly property bool isRow: modelData.kind === "row"
-                readonly property bool lit: isRow && modelData.index === paletteBox.active
+                required property string json
+                readonly property var said: JSON.parse(json)
+                readonly property bool isRow: said.kind === "row"
+                readonly property bool lit: isRow && said.id === paletteBox.activeId
+                function place() { return paletteBox.shown.findIndex((row) => row.key === said.id) }
                 width: list.width
-                implicitHeight: isRow ? 30 : modelData.kind === "heading" ? 28 : 24
+                implicitHeight: list.tallOf(said.kind)
                 Label {
                     visible: !line.isRow
                     anchors.left: parent.left
                     anchors.leftMargin: 16
                     anchors.verticalCenter: parent.verticalCenter
-                    text: line.isRow ? "" : line.modelData.text
+                    text: line.isRow ? "" : line.said.text
                     color: Theme.t3
                     font.pixelSize: Theme.small
-                    font.weight: line.modelData.kind === "heading" ? Font.Medium : Font.Normal
+                    font.weight: line.said.kind === "heading" ? Font.Medium : Font.Normal
                 }
                 Rectangle {
                     visible: line.isRow
@@ -185,7 +203,7 @@ Popup {
                     radius: Theme.radius(8)
                     color: line.lit ? Theme.faded(Theme.t1, 0.07) : "transparent"
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: line.isRow ? line.modelData.row.label : ""
+                    Accessible.name: line.isRow ? line.said.text : ""
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 8
@@ -193,20 +211,20 @@ Popup {
                         spacing: 8
                         Label {
                             Layout.maximumWidth: parent.width * 0.6
-                            text: line.isRow ? line.modelData.row.label : ""
+                            text: line.isRow ? line.said.text : ""
                             color: Theme.t1
                             font.pixelSize: Theme.px(13)
                             elide: Text.ElideRight
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: line.isRow && line.modelData.row.detail !== undefined ? line.modelData.row.detail : ""
+                            text: line.said.detail ?? ""
                             color: line.lit ? Theme.t2 : Theme.t3
                             font.pixelSize: Theme.px(12)
                             elide: Text.ElideRight
                         }
                         Rectangle {
-                            visible: line.isRow && line.modelData.row.keys !== undefined
+                            visible: keysLabel.text !== ""
                             implicitWidth: keysLabel.implicitWidth + 8
                             implicitHeight: 18
                             radius: Theme.radius(3)
@@ -215,15 +233,15 @@ Popup {
                             Label {
                                 id: keysLabel
                                 anchors.centerIn: parent
-                                text: line.isRow && line.modelData.row.keys !== undefined ? line.modelData.row.keys : ""
+                                text: line.said.keys ?? ""
                                 color: Theme.t2
                                 font.family: Theme.mono
                                 font.pixelSize: Theme.px(11)
                             }
                         }
                     }
-                    HoverHandler { onHoveredChanged: if (hovered && line.isRow) paletteBox.active = line.modelData.index }
-                    TapHandler { onTapped: paletteBox.run(line.modelData.index) }
+                    HoverHandler { onHoveredChanged: if (hovered && line.isRow) paletteBox.active = line.place() }
+                    TapHandler { onTapped: paletteBox.run(paletteBox.shown[line.place()]) }
                 }
             }
         }

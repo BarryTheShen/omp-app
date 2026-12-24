@@ -49,6 +49,8 @@ Item {
         function onThreadsChanged() { bench.readList() }
     }
     readonly property var all: list ? list.threads : []
+    /** How many sub-threads each thread has (`T.allSubs`). */
+    readonly property var subs: T.allSubs(all)
     /** Every thread's id, for linking ids written in texts (`T.linkThreadIds`). */
     readonly property var knownIds: T.knownIds(session.threadIds)
     readonly property string shownJson: dashboard ? session.dashboardThread : session.thread

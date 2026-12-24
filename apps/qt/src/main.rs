@@ -26,6 +26,7 @@ fn main() {
     if std::env::var_os("QV4_GC_TIMELIMIT").is_none() {
         std::env::set_var("QV4_GC_TIMELIMIT", "0");
     }
+    pace::ffi::keep_little();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let link = args.iter().find(|arg| chat_link::parse(arg).is_some()).cloned();
     let line = match (&link, args.iter().any(|arg| arg == instance::NEW_WINDOW)) {

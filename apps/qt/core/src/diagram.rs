@@ -3,6 +3,9 @@
 //! table) as a `data:` address Qt's image reads. The web draws the same diagrams with Mermaid's own code
 //! (`apps/ui/src/visuals`); the layouts are close, not the same.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use base64::Engine;
 use mermaid_rs_renderer::{render_with_options, RenderOptions, Theme};
 
@@ -10,7 +13,7 @@ use mermaid_rs_renderer::{render_with_options, RenderOptions, Theme};
 pub const DIAGRAM_MAX: usize = 100_000;
 
 /// The theme's colours a diagram takes (`#rrggbb`; Qt's SVG reads no `rgba(…)`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DiagramColors {
     pub dark: bool,
     pub background: String,
@@ -88,6 +91,57 @@ pub fn diagram(source: &str, colors: &DiagramColors) -> Option<Figure> {
     Some(Figure { url: svg_url(&svg), width, height })
 }
 
+/// How a diagram stands that was asked for (`ask`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Asked {
+    Drawing,
+    /// None when it does not parse.
+    Drawn(Option<Figure>),
+}
+
+/// Called once a diagram is drawn.
+type Told = Box<dyn FnOnce() + Send>;
+
+enum Kept {
+    Drawing(Vec<Told>),
+    Drawn(Option<Figure>),
+}
+
+/// The diagrams drawn, by their source and colours. A reply is read whole again at each of its updates, each time with
+/// the diagrams before its end.
+static KEPT: Mutex<Option<HashMap<(String, DiagramColors), Kept>>> = Mutex::new(None);
+/// More than the chats on a screen hold; past it the drawn ones are let go, and drawn again when asked for.
+const KEPT_MAX: usize = 100;
+
+/// A diagram as it stands, begun on a thread of its own the first time: one takes about 70 ms, the first of a run more, as
+/// the computer's fonts are read. `told` is called once it is drawn, if it is not yet.
+pub fn ask(source: &str, colors: &DiagramColors, told: impl FnOnce() + Send + 'static) -> Asked {
+    let key = (source.to_owned(), colors.clone());
+    let mut held = KEPT.lock().unwrap();
+    let kept = held.get_or_insert_default();
+    match kept.get_mut(&key) {
+        Some(Kept::Drawn(drawn)) => return Asked::Drawn(drawn.clone()),
+        Some(Kept::Drawing(waiting)) => {
+            waiting.push(Box::new(told));
+            return Asked::Drawing;
+        }
+        None => {}
+    }
+    if kept.len() >= KEPT_MAX {
+        kept.retain(|_, one| matches!(one, Kept::Drawing(_)));
+    }
+    kept.insert(key.clone(), Kept::Drawing(vec![Box::new(told)]));
+    drop(held);
+    std::thread::spawn(move || {
+        let drawn = diagram(&key.0, &key.1);
+        let before = KEPT.lock().unwrap().get_or_insert_default().insert(key, Kept::Drawn(drawn));
+        if let Some(Kept::Drawing(waiting)) = before {
+            waiting.into_iter().for_each(|told| told());
+        }
+    });
+    Asked::Drawing
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +170,25 @@ mod tests {
         )
         .unwrap();
         assert!(svg.contains("Build") && svg.contains("#1d1d21"));
+    }
+
+    #[test]
+    fn a_diagram_asked_for_is_drawn_once_and_everyone_who_asked_is_told() {
+        let source = "graph TD\nasked --> once";
+        let (told, heard) = std::sync::mpsc::channel();
+        let tell = |told: &std::sync::mpsc::Sender<()>| {
+            let told = told.clone();
+            move || told.send(()).unwrap()
+        };
+        assert_eq!(ask(source, &colors(), tell(&told)), Asked::Drawing);
+        // Asked again meanwhile it is still being drawn, or just drawn.
+        let again = ask(source, &colors(), tell(&told));
+        heard.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+        if again == Asked::Drawing {
+            heard.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+        }
+        let Asked::Drawn(Some(drawn)) = ask(source, &colors(), || unreachable!()) else { panic!("not drawn") };
+        assert_eq!(Some(drawn), diagram(source, &colors()));
     }
 
     #[test]

@@ -600,7 +600,7 @@ private:
  */
 pthread_t windowThread;
 std::atomic<qint64> lastTick{0};
-constexpr int MOST_FRAMES = 48;
+constexpr int MOST_FRAMES = 72;
 void *askedFrames[MOST_FRAMES];
 std::atomic<int> askedDepth{-1};
 /** A `freeze` line was written for the stall going on now: its `stall` line, once it ends, says so (`told`). */
@@ -715,7 +715,8 @@ void watchWindow()
         if (looks < 40) {
             ++looks;
             // The frames nearest to what it does; the event loop's own at the far end say nothing.
-            const QJsonArray where = newest(askWhere(), 24);
+            // As many as reach the QML it began in: 24 ended in Qt's own making of it.
+            const QJsonArray where = newest(askWhere(), 64);
             // The tick came meanwhile: that was no longer the stall.
             if (lastTick.load() == tick && !where.isEmpty()) {
                 QMutexLocker locked(&whereLock);
@@ -932,6 +933,11 @@ void install_probes(rust::Fn<void(rust::Str)> step, rust::Fn<void(rust::Str, rus
                     {QStringLiteral("screen"), screen ? QStringLiteral("%1x%2").arg(screen->size().width()).arg(screen->size().height())
                                                      : QString()},
                     {QStringLiteral("qt"), QString::fromUtf8(qVersion())}});
+}
+
+qint64 sinceInput()
+{
+    return monotonicMs() - lastInput;
 }
 
 void note_activity(rust::Str kind)

@@ -56,7 +56,10 @@ Item {
 
         function test_atItsTopANewRowShows() {
             const many = Array.from({ length: 40 }, (_, at) => at + 1)
+            // They come in a few at a time.
             fill(many)
+            verify(list.count < 40)
+            tryCompare(list, "count", 40)
             verify(list.atYBeginning)
             fill([99].concat(many))
             verify(list.atYBeginning)

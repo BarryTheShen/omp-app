@@ -1,15 +1,25 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { cp, mkdir, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Desktop, type Item, inside, keep } from "./desktop";
 import { chatFiles } from "./line";
+import { make } from "./made";
 import { Server, until } from "./server";
 
 /**
  * What a person has after months of it: a chat of thousands of entries and hundreds of threads. `OMP_TEST_DATA` holds a
- * copy: `threads/` as a server keeps them, and `chats/<id>.jsonl`, the chat that owns them.
+ * copy: `threads/` as a server keeps them, and `chats/<id>.jsonl`, the chat that owns them. `made`, or `made:<seed>`, is
+ * made-up data of that size (`made.ts`), so these tests run on any machine.
  */
-const DATA = process.env.OMP_TEST_DATA ?? "";
+const DATA = data(process.env.OMP_TEST_DATA ?? "");
+function data(given: string): string {
+  const made = /^made(?::(\d+))?$/.exec(given);
+  if (made === null) return given;
+  const folder = mkdtempSync(join(tmpdir(), "desk-made-"));
+  make(folder, Number(made[1] ?? 1));
+  return folder;
+}
 export const HAS_OWN =
   existsSync(join(DATA, "chats")) && readdirSync(join(DATA, "chats")).length > 0;
 export const OWN_SIZE = [2560, 1370] as const;

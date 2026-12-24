@@ -5,7 +5,8 @@
 //
 //   {"do":"see"}     -> {"windows":[{"title","x","y","w","h","active","items":[...]}],"focus":{...}}
 //   {"do":"frames"}  -> {"frames": <drawn since the start>, "still": <ms since the last one>, "turn": <the longest the app
-//                       did not answer its events since the last such question, in ms>}
+//                       did not answer its events since the last such question, in ms>, "busy": <the most work it did in one
+//                       such turn, in ms of the processor: the same on a computer that has other work>}
 #include "robot.h"
 
 #include <QElapsedTimer>
@@ -25,6 +26,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <ctime>
 
 namespace {
 
@@ -169,6 +171,9 @@ public:
             const qint64 now = clock.elapsed();
             longest = qMax(longest, now - turned - own);
             turned = now;
+            const qint64 worked = work();
+            busiest = qMax(busiest, worked - before);
+            before = worked;
             own = 0;
             for (QWindow *window : QGuiApplication::topLevelWindows()) {
                 auto *quick = qobject_cast<QQuickWindow *>(window);
@@ -186,16 +191,26 @@ public:
     }
 
 private:
+    /** What the window's thread has had of the processor, in ms. */
+    static qint64 work()
+    {
+        timespec used{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used);
+        return used.tv_sec * 1000 + used.tv_nsec / 1000000;
+    }
+
     QJsonObject answer(const QString &what)
     {
         if (what == QLatin1String("frames")) {
-            const QJsonObject told{{"frames", frames}, {"still", clock.elapsed() - drawn}, {"turn", longest}};
+            const QJsonObject told{{"frames", frames}, {"still", clock.elapsed() - drawn}, {"turn", longest}, {"busy", busiest}};
             longest = 0;
+            busiest = 0;
             return told;
         }
         if (what != QLatin1String("see"))
             return {{"error", QStringLiteral("unknown: %1").arg(what)}};
         const qint64 from = clock.elapsed();
+        const qint64 worked = work();
         QJsonArray windows;
         for (QWindow *window : QGuiApplication::topLevelWindows()) {
             auto *quick = qobject_cast<QQuickWindow *>(window);
@@ -208,6 +223,7 @@ private:
                                        {"active", quick->isActive()}, {"items", items}});
         }
         own += clock.elapsed() - from;
+        before += work() - worked;
         return {{"windows", windows}, {"took", clock.elapsed() - from}};
     }
 
@@ -217,6 +233,8 @@ private:
     QList<QQuickWindow *> watched;
     qint64 turned = 0;
     qint64 longest = 0;
+    qint64 before = 0;
+    qint64 busiest = 0;
     qint64 own = 0;
     qint64 drawn = 0;
     qint64 frames = 0;

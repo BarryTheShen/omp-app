@@ -462,7 +462,8 @@ FocusScope {
                             padding: 8
                             onOpened: { tagField.text = ""; tagField.forceActiveFocus() }
                             background: PopSurface { radius: Theme.radius(8) }
-                            readonly property var choices: view.summary ? T.tagsInUse(view.all).filter((tag) => !(view.summary.tags ?? []).includes(tag) && tag.includes(tagField.text.trim().toLowerCase())) : []
+                            // Only while it is open: every thread there is may have its own, and each change of any made all their buttons again.
+                            readonly property var choices: visible && view.summary ? T.tagsInUse(view.all).filter((tag) => !(view.summary.tags ?? []).includes(tag) && tag.includes(tagField.text.trim().toLowerCase())) : []
                             function add(tag) {
                                 const clean = tag.trim().toLowerCase()
                                 if (!/^[a-z0-9][a-z0-9._-]*$/.test(clean) || clean.length > 32) return
@@ -486,17 +487,26 @@ FocusScope {
                                 }
                                 Label {
                                     Layout.fillWidth: true
-                                    visible: tagPopup.choices.length === 0
+                                    visible: tagChoices.count === 0
                                     text: T.tagsInUse(view.all).length === 0 ? "No tags yet: type one." : "Letters and digits, then . - _ (32 at most)."
                                     color: Theme.t3
                                     font.pixelSize: Theme.px(12)
                                     wrapMode: Text.Wrap
                                 }
-                                Repeater {
+                                ListView {
+                                    id: tagChoices
+                                    SmoothScroll {}
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.min(contentHeight, Theme.px(240))
+                                    visible: count > 0
+                                    clip: true
+                                    spacing: 4
+                                    boundsBehavior: Flickable.StopAtBounds
                                     model: tagPopup.choices
-                                    PanelButton {
+                                    ScrollBar.vertical: AppScrollBar {}
+                                    delegate: PanelButton {
                                         required property string modelData
-                                        Layout.fillWidth: true
+                                        width: tagChoices.width
                                         text: modelData
                                         onClicked: tagPopup.add(modelData)
                                     }
