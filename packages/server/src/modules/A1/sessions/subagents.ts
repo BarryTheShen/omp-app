@@ -36,19 +36,22 @@ export type WorkerLeaseProbe = (
  * A worker that records no end is `unknown`, because omp may still be running it. When no live omp holds the worker's
  * own session, nothing runs it: omp was stopped or killed before the worker could record an end, so it is stopped.
  */
-async function settledStatus(
-  status: SubagentFinalStatus,
-  sessionId: string,
-  sessionFile: string,
-  leaseOf: WorkerLeaseProbe | undefined,
-): Promise<SubagentFinalStatus> {
-  if (status !== "unknown" || leaseOf === undefined) return status;
-  return (await leaseOf(sessionId, sessionFile)) === "free" ? "stopped" : status;
+async function settled(
+  worker: SubagentTranscript,
+  leaseOf: WorkerLeaseProbe,
+): Promise<SubagentTranscript> {
+  if (worker.status !== "unknown" || worker.id === undefined) return worker;
+  if ((await leaseOf(worker.id, worker.sessionFile)) !== "free") return worker;
+  return {
+    ...worker,
+    status: "stopped",
+    endedAt: worker.endedAt ?? (await lastWrittenAt(endingFiles(worker.sessionFile))),
+  };
 }
 
 /**
  * How a worker ended: its own records decide, and its abort marker decides when they say nothing. A transcript that
- * records no end is `unknown` here; `settledStatus` may make it `stopped`.
+ * records no end is `unknown` here; `settled` may make it `stopped`.
  */
 function finalStatusOf(facts: TranscriptFacts, aborted: boolean): SubagentFinalStatus {
   if (facts.sawSuccessfulYield) return "completed";
@@ -57,6 +60,12 @@ function finalStatusOf(facts: TranscriptFacts, aborted: boolean): SubagentFinalS
   if (facts.endedNormally) return "stopped";
   return "unknown";
 }
+
+/** The files whose last write says when a worker ended: its transcript, and its abort marker. */
+const endingFiles = (sessionFile: string): readonly string[] => [
+  sessionFile,
+  path.join(path.dirname(sessionFile), tombstoneName(path.basename(sessionFile))),
+];
 
 /** The newest modification time among the files that exist, as an ISO string; null when none does. */
 async function lastWrittenAt(files: readonly string[]): Promise<string | null> {
@@ -81,7 +90,6 @@ interface WalkContext {
   readonly parentKey: string | null;
   readonly output: SubagentTranscript[];
   readonly warnings: ParseWarning[];
-  readonly leaseOf: WorkerLeaseProbe | undefined;
   readonly cache: SubagentScanCache;
 }
 
@@ -194,14 +202,13 @@ async function walkSubagentDirectory(context: WalkContext): Promise<void> {
     if (facts.header !== undefined) {
       const aborted = files.includes(tombstoneName(name));
       const recordedStatus = outcomes.get(agentId);
-      const ended = finalStatusOf(facts, aborted);
-      const status = await settledStatus(ended, facts.header.id, sessionFile, context.leaseOf);
+      const status = finalStatusOf(facts, aborted);
       const endedAt =
         status === "unknown" && recordedStatus === undefined
           ? null
-          : await lastWrittenAt([sessionFile, path.join(context.root, tombstoneName(name))]);
+          : await lastWrittenAt(endingFiles(sessionFile));
       const reason =
-        ended === "failed" ? workerFailureReason(facts.assistantError ?? undefined) : undefined;
+        status === "failed" ? workerFailureReason(facts.assistantError ?? undefined) : undefined;
       context.output.push({
         key,
         agentId,
@@ -229,7 +236,6 @@ async function walkSubagentDirectory(context: WalkContext): Promise<void> {
         parentKey: key,
         output: context.output,
         warnings: context.warnings,
-        leaseOf: context.leaseOf,
         cache: context.cache,
       });
     }
@@ -258,8 +264,13 @@ export async function collectSubagentTranscripts(
     parentKey: null,
     output,
     warnings,
-    leaseOf,
     cache,
   });
-  return { subagents: output, parseWarnings: warnings };
+  // All of them at once, so omp is asked in one question: one after the other, nine that recorded no end took a chat of
+  // 314 workers 0.8 s at each opening (2026-12-24).
+  const subagents =
+    leaseOf === undefined
+      ? output
+      : await Promise.all(output.map((worker) => settled(worker, leaseOf)));
+  return { subagents, parseWarnings: warnings };
 }
