@@ -537,10 +537,12 @@ export const SENT: readonly Sent[] = [
     name: "Write in a thread",
     act: async ({ page }, text) => {
       if (!(await there(panel(page, "Workbench")))) await rail(page, "Workbench").click();
-      if (!(await there(thread(page, THREAD)))) {
+      // The new thread sent just before opens by itself as the server has it: that may still come between the two.
+      await expect(async () => {
+        if (await there(thread(page, THREAD))) return;
         await toList(page);
-        await threadRows(page, THREAD).click();
-      }
+        await threadRows(page, THREAD).click({ timeout: 1_000 });
+      }).toPass({ timeout: 30_000 });
       const box = thread(page, THREAD).getByRole("textbox", { name: "Write in the thread" });
       await box.fill(text);
       await box.press("Enter");
