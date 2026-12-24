@@ -1,7 +1,3 @@
-import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
-import { open } from "node:fs/promises";
-import { dirname } from "node:path";
 import type {
   ChatSearchMatch,
   ChatSearchStatus,
@@ -10,7 +6,9 @@ import type {
   ThreadId,
 } from "@omp-app/contracts";
 import type { Logger } from "../../../logging";
+import { takeOverDatabase } from "./database";
 import { embed as embedTexts } from "./embeddings";
+import { type Chunk, type FileState, KeptIndex, type Kind } from "./kept";
 import { messageText, passagesOf } from "./passages";
 import type { ChatSearchIndex } from "./port";
 import type { ChatSearchConfig } from "./settings";
@@ -25,8 +23,10 @@ export interface IndexedChat {
 }
 
 export interface ChatIndexOptions {
-  /** The index's own file (`<app data>/chat-index.sqlite`). */
+  /** The index's own file (`<app data>/chat-index.dat`). */
   readonly path: string;
+  /** The database an earlier release kept it in: taken over once, so that no chat is embedded again. */
+  readonly before?: string;
   /** Every top-level chat, in every folder. */
   readonly chats: () => Promise<readonly IndexedChat[]>;
   readonly config: () => Promise<ChatSearchConfig>;
@@ -58,26 +58,6 @@ export const FLOOR = 0.45;
 export const BELOW_BEST = 0.25;
 /** How soon after a chat's turn ends its new talk is indexed. */
 export const NUDGE_MS = 5_000;
-/** Rows read from the index's file, or taken out of it, in one go: the server answers everybody between two of them. */
-const ROWS_AT_ONCE = 200;
-/** What was written since the index's file was last brought up to date (its WAL) goes into it from this size on. */
-const SETTLE_BYTES = 4 * 1024 * 1024;
-
-type Kind = "title" | "passage" | "tail";
-interface Chunk {
-  readonly id: number;
-  readonly kind: Kind;
-  readonly text: string;
-  readonly vector: Float32Array;
-}
-interface FileState {
-  thread: ThreadId;
-  title: string;
-  folder: FolderPath;
-  doneTo: number;
-  tail: string;
-  chunks: Chunk[];
-}
 
 /** The vector scaled to length 1, so a dot product is the cosine. */
 function normalized(vector: Float32Array): Float32Array {
@@ -122,16 +102,6 @@ async function readMessages(
   return { texts, doneTo };
 }
 
-/** Waits until a file is on the disk, beside the server's thread. */
-async function onDisk(path: string): Promise<void> {
-  const file = await open(path, "r+");
-  try {
-    await file.sync();
-  } finally {
-    await file.close();
-  }
-}
-
 export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
   start(): void;
   stop(): void;
@@ -141,20 +111,7 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
   runOnce(): Promise<void>;
 } {
   const embed = options.embed ?? embedTexts;
-  mkdirSync(dirname(options.path), { recursive: true });
-  const db = new Database(options.path, { create: true });
-  db.exec("PRAGMA journal_mode = WAL");
-  // SQLite runs on the server's one thread: a commit that waits for the disk holds every chat and page with it, 30 ms at
-  // best and seconds while another program writes a lot. Here none does; `settle` waits for the disk beside the thread.
-  db.exec("PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 0;");
-  db.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS files (file TEXT PRIMARY KEY, thread TEXT NOT NULL, title TEXT NOT NULL,
-      folder TEXT NOT NULL, done_to INTEGER NOT NULL, tail TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS chunks (id INTEGER PRIMARY KEY, file TEXT NOT NULL, kind TEXT NOT NULL,
-      text TEXT NOT NULL, vector BLOB NOT NULL);
-    CREATE INDEX IF NOT EXISTS chunks_file ON chunks(file);`);
-
-  const files = new Map<string, FileState>();
+  const kept = new KeptIndex(options.path);
   /** The chats of the last listing, and the size each was last brought up to date at (this run of the app). */
   let listing: readonly IndexedChat[] = [];
   const seenSize = new Map<string, number>();
@@ -169,131 +126,26 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
   let running: Promise<void> | undefined;
   let rerun = false;
 
-  const insert = db.prepare(
-    "INSERT INTO chunks (file, kind, text, vector) VALUES (?, ?, ?, ?) RETURNING id",
-  );
-  const upsertFile = db.prepare(
-    "INSERT OR REPLACE INTO files (file, thread, title, folder, done_to, tail) VALUES (?, ?, ?, ?, ?, ?)",
-  );
-  // By its id: asked for by chat and kind, every row of the chat was read for the one to go (1,800 pages of a long chat).
-  const removeChunk = db.prepare("DELETE FROM chunks WHERE id = ?");
-
-  const remove = async (ids: readonly number[]): Promise<void> => {
-    for (let at = 0; at < ids.length; at += ROWS_AT_ONCE) {
-      db.transaction(() => {
-        for (const id of ids.slice(at, at + ROWS_AT_ONCE)) removeChunk.run(id);
-      })();
-      await Bun.sleep(0);
-    }
-  };
-
-  /** The index as its file has it, read a little at a time. */
-  const load = async (): Promise<void> => {
-    for (const row of db
-      .query("SELECT file, thread, title, folder, done_to, tail FROM files")
-      .all() as {
-      file: string;
-      thread: string;
-      title: string;
-      folder: string;
-      done_to: number;
-      tail: string;
-    }[]) {
-      files.set(row.file, {
-        thread: row.thread as ThreadId,
-        title: row.title,
-        folder: row.folder as FolderPath,
-        doneTo: row.done_to,
-        tail: row.tail,
-        chunks: [],
-      });
-    }
-    /** Rows of a chat the server stopped in the middle of forgetting. */
-    const left: number[] = [];
-    const after = db.query(
-      "SELECT id, file, kind, text, vector FROM chunks WHERE id > ? ORDER BY id LIMIT ?",
-    );
-    for (let last = 0; !closed; ) {
-      const rows = after.all(last, ROWS_AT_ONCE) as {
-        id: number;
-        file: string;
-        kind: Kind;
-        text: string;
-        vector: Uint8Array;
-      }[];
-      for (const { id, file, kind, text, vector } of rows) {
-        const { buffer, byteOffset, byteLength } = vector;
-        const chunk: Chunk = {
-          id,
-          kind,
-          text,
-          vector: new Float32Array(buffer.slice(byteOffset, byteOffset + byteLength)),
-        };
-        const state = files.get(file);
-        if (state === undefined) left.push(id);
-        else state.chunks.push(chunk);
-        last = id;
-      }
-      if (rows.length < ROWS_AT_ONCE) break;
-      await Bun.sleep(0);
-    }
-    await remove(left);
-  };
+  /** The index as its file has it, read once. */
   let loading: Promise<void> | undefined;
   const loaded = (): Promise<void> => {
-    loading ??= load();
+    loading ??= (async () => {
+      await kept.load(() => closed);
+      if (kept.service === null && options.before !== undefined)
+        await takeOverDatabase(options.before, kept, () => closed);
+    })().catch((failure: unknown) => {
+      loading = undefined;
+      throw failure;
+    });
     return loading;
-  };
-
-  const changes = `${options.path}-wal`;
-  /**
-   * Brings what was written since the last time into the index's file, when it is `least` bytes. Each step waits until the
-   * one before is on the disk, and nothing is written meanwhile (only a run writes, and it waits for this): a power cut
-   * leaves the index as it was some writes ago, never broken.
-   */
-  const settle = async (least = 1): Promise<void> => {
-    if (Bun.file(changes).size < least) return;
-    await onDisk(changes);
-    db.exec("PRAGMA wal_checkpoint(PASSIVE)");
-    await onDisk(options.path);
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    await onDisk(changes);
-  };
-
-  const forget = async (file: string): Promise<void> => {
-    const chunks = files.get(file)?.chunks ?? [];
-    files.delete(file);
-    db.query("DELETE FROM files WHERE file = ?").run(file);
-    await remove(chunks.map(({ id }) => id));
-  };
-
-  const store = (
-    file: string,
-    state: FileState,
-    add: { kind: Kind; text: string; vector: Float32Array }[],
-    drop: Kind[],
-  ) => {
-    db.transaction(() => {
-      for (const chunk of state.chunks) if (drop.includes(chunk.kind)) removeChunk.run(chunk.id);
-      state.chunks = state.chunks.filter((chunk) => !drop.includes(chunk.kind));
-      for (const each of add) {
-        const vector = normalized(each.vector);
-        const row = insert.get(file, each.kind, each.text, new Uint8Array(vector.buffer)) as {
-          id: number;
-        };
-        state.chunks.push({ id: row.id, kind: each.kind, text: each.text, vector });
-      }
-      upsertFile.run(file, state.thread, state.title, state.folder, state.doneTo, state.tail);
-    })();
-    files.set(file, state);
   };
 
   /** One chat brought up to date: its title, the talk added since, its tail. */
   const indexChat = async (config: ChatSearchConfig, chat: IndexedChat): Promise<void> => {
-    const known = files.get(chat.sessionFile);
+    const known = kept.chats.get(chat.sessionFile);
     // A file that shrank was written anew: it is read from the start.
     const fresh = known === undefined || chat.sizeBytes < known.doneTo;
-    if (fresh && known !== undefined) await forget(chat.sessionFile);
+    if (fresh && known !== undefined) await kept.forget(chat.sessionFile);
     let state: FileState = fresh
       ? { thread: chat.threadId, title: "", folder: chat.folder, doneTo: 0, tail: "", chunks: [] }
       : (known as FileState);
@@ -331,54 +183,47 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
     ];
     const vectors = texts.length === 0 ? [] : await embed(config, texts);
     let at = 0;
-    const add: { kind: Kind; text: string; vector: Float32Array }[] = [];
+    const add: Chunk[] = [];
+    const adds = (kind: Kind, text: string): void => {
+      add.push({ kind, text, vector: normalized(vectors[at++] as Float32Array) });
+    };
     const drop: Kind[] = [];
     if (titleChanged) {
       drop.push("title");
-      if (chat.title !== "")
-        add.push({ kind: "title", text: chat.title, vector: vectors[at++] as Float32Array });
+      if (chat.title !== "") adds("title", chat.title);
     }
-    for (const passage of passages)
-      add.push({ kind: "passage", text: passage, vector: vectors[at++] as Float32Array });
+    for (const passage of passages) adds("passage", passage);
     if (tail !== state.tail) {
       drop.push("tail");
-      if (tail !== "")
-        add.push({ kind: "tail", text: tail, vector: vectors[at++] as Float32Array });
+      if (tail !== "") adds("tail", tail);
     }
     const next = { ...state, title: chat.title, folder: chat.folder, doneTo: read.doneTo, tail };
-    store(chat.sessionFile, next, add, drop);
-    await settle(SETTLE_BYTES);
-    return next;
+    return await kept.keep(chat.sessionFile, next, add, drop);
   };
 
   const run = async (): Promise<void> => {
     const config = await options.config();
     if (!config.enabled || config.address === "" || config.model === "") return;
     await loaded();
+    // Stopped while it read its file, it does not know what it holds.
+    if (closed) return;
     // Vectors of another model or service do not compare with new ones: a change of either starts the index anew.
     const fingerprint = `${config.address}\n${config.model}`;
-    const before = (
-      db.query("SELECT value FROM meta WHERE key = 'service'").get() as { value: string } | null
-    )?.value;
-    if (before !== fingerprint) {
-      db.exec("DELETE FROM chunks; DELETE FROM files;");
-      files.clear();
-      db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('service', ?)").run(fingerprint);
-    }
+    if (kept.service !== fingerprint) await kept.restart(fingerprint);
     indexing = true;
     options.changed();
     try {
       const chats = await options.chats();
       listing = chats;
       const present = new Set(chats.map((chat) => chat.sessionFile as string));
-      for (const file of [...files.keys()]) if (!present.has(file)) await forget(file);
+      for (const file of [...kept.chats.keys()]) if (!present.has(file)) await kept.forget(file);
       let done = 0;
       const failures: unknown[] = [];
       for (const chat of chats) {
         if (closed) break;
         if (
           seenSize.get(chat.sessionFile) === chat.sizeBytes &&
-          files.get(chat.sessionFile)?.title === chat.title
+          kept.chats.get(chat.sessionFile)?.title === chat.title
         )
           continue;
         try {
@@ -392,6 +237,7 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
         done += 1;
         if (done % 20 === 0) options.changed();
       }
+      await kept.tidy();
       if (failures.length > 0) throw failures[0];
       problem = null;
     } catch (failure) {
@@ -443,7 +289,7 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       ]);
       const wanted = normalized(raw as Float32Array);
       const best: { file: string; state: FileState; chunk: Chunk; score: number }[] = [];
-      for (const [file, state] of files) {
+      for (const [file, state] of kept.chats) {
         let top: { chunk: Chunk; score: number } | undefined;
         for (const chunk of state.chunks) {
           const score = dot(wanted, chunk.vector);
@@ -488,17 +334,6 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       closed = true;
       clearTimeout(timer);
       timer = undefined;
-      // A run going on stops after its chat; the file closes after it. SQLite keeps the file open while a prepared
-      // statement lives (Windows then cannot remove it), so those this index prepared are finalized first.
-      void Promise.allSettled([running, loading])
-        .then(() => settle())
-        .catch(() => {})
-        .finally(() => {
-          insert.finalize();
-          upsertFile.finalize();
-          removeChunk.finalize();
-          db.close();
-        });
     },
     runOnce: () => runOnce(),
   };

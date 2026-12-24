@@ -1258,13 +1258,14 @@ export async function createCompositionServer(
     logger,
   });
   // Search chats by meaning (Settings → App → Search by meaning): its settings and key in the app's data folder, and its
-  // index of every top-level chat's talk (`chat-index.sqlite`), brought up to date in the background while it is on.
+  // index of every top-level chat's talk (`chat-index.dat`), brought up to date in the background while it is on.
   const chatSearchFiles = {
     settings: join(appDataDir, "search-settings.json"),
     key: join(appDataDir, "search-key"),
   };
   const chatIndex = createChatIndex({
-    path: join(appDataDir, "chat-index.sqlite"),
+    path: join(appDataDir, "chat-index.dat"),
+    before: join(appDataDir, "chat-index.sqlite"),
     chats: async () =>
       (await sessionFileStore.listSessions({})).sessions.map(
         (session): IndexedChat => ({
