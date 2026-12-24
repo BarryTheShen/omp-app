@@ -2426,7 +2426,9 @@ Rectangle {
             id: r
             readonly property var row: parent ? parent.row : ({})
             readonly property bool job: r.row.jobs !== undefined && r.row.jobs.length > 0
-            property bool open: false
+            // Kept by the view, as a step's: the row is made anew when it comes back into sight.
+            readonly property string openKey: "notice:" + (r.row.key ?? "")
+            readonly property bool open: view.callOpen(openKey)
             readonly property WholeEntry rest: WholeEntry { cut: r.row.cut ?? ""; open: r.open; session: view.session }
             width: parent ? parent.width : 0
             spacing: 4
@@ -2512,7 +2514,7 @@ Rectangle {
                         }
                     }
                 }
-                TapHandler { enabled: r.row.folds; onTapped: r.open = !r.open }
+                TapHandler { enabled: r.row.folds; onTapped: view.toggleCall(r.openKey) }
                 HoverHandler { id: noteHover; enabled: r.row.folds; cursorShape: Qt.PointingHandCursor }
             }
             Repeater {
