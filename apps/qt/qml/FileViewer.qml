@@ -148,14 +148,37 @@ Rectangle {
 
     function setMine(text) {
         mine = text
-        if (editing) fillEditor(text)
+        if (editor.filled) fillEditor(text)
     }
     /** The editor holds the text only while it is edited: it lays out every line of it, seen or not. */
-    onEditingChanged: fillEditor(editing ? mine : "")
+    onEditingChanged: if (!editing && editor.filled) fillEditor("")
+    // Its colours are chosen while it is empty: chosen over words that are in, Qt lays the whole text out again for each
+    // line it colours, and 5,000 lines held the window for 5 s and more.
     function fillEditor(text) {
+        const language = editing && file !== null ? Tools.syntaxName(Tools.languageFromPath(file.path)) : ""
         editor.filling = true
+        if (language !== editor.language || Theme.dark !== editor.dark) editor.text = ""
+        editor.language = language
+        editor.dark = Theme.dark
         editor.text = text
+        editor.filled = editing
         editor.filling = false
+    }
+    // Another theme: a short text keeps what can be undone; a long one is put in again, where it was.
+    Connections {
+        target: Theme
+        function onDarkChanged() {
+            if (!editor.filled || viewer.sourceLineCount < 500) {
+                editor.dark = Theme.dark
+                return
+            }
+            const list = readScroll.contentItem
+            const [top, cursor] = [list.contentY, editor.cursorPosition]
+            viewer.fillEditor(viewer.mine)
+            editor.cursorPosition = cursor
+            Pace.settle(readScroll)
+            list.contentY = top
+        }
     }
 
     // A file read: a new one starts fresh; unsaved edits kept from last time come back over it. Read from `file` itself:
@@ -469,7 +492,11 @@ Rectangle {
                         size: 16
                         color: Theme.t1
                     }
-                    onClicked: viewer.openAsTab(viewer.file.folder, viewer.file.path)
+                    // The tab reads the file with the edits kept: those typed since the last keep are kept first.
+                    onClicked: {
+                        viewer.keepNow()
+                        viewer.openAsTab(viewer.file.folder, viewer.file.path)
+                    }
                 }
                 PanelButton {
                     id: closeButton
@@ -628,6 +655,12 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: viewer.showsSource && viewer.editing
+            // Filled once it has its width: in another, all of it is laid out again.
+            onVisibleChanged: {
+                if (!visible || editor.filled) return
+                Pace.settle(parent)
+                viewer.fillEditor(viewer.mine)
+            }
             clip: true
             RowLayout {
                 width: readScroll.availableWidth
@@ -648,26 +681,11 @@ Rectangle {
                     id: editor
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
-                    /** Each line's number, and an empty line for each further one a long line wraps to. Counted when the
-                     *  lines are others, not for every key: it asks each line for its place. */
+                    /** Each line's number (`Pace.numbers`), read when the lines are others, not for every key. */
                     property string numbers: ""
                     property int had: 0
                     function count() {
-                        if (!viewer.wrap || !viewer.showsSource || !viewer.editing || width <= 0) return
-                        const starts = viewer.sourceLineStarts
-                        if (lineCount === starts.length) {
-                            numbers = viewer.sourceLineNumbers
-                            return
-                        }
-                        const high = contentHeight / lineCount
-                        let rows = ""
-                        let top = topPadding
-                        for (let line = 0; line < starts.length; line++) {
-                            const next = line + 1 < starts.length ? positionToRectangle(starts[line + 1]).y : contentHeight + topPadding
-                            rows += (line + 1) + "\n".repeat(Math.max(1, Math.round((next - top) / high)))
-                            top = next
-                        }
-                        numbers = rows.replace(/\s+$/, "")
+                        if (viewer.wrap && viewer.showsSource && viewer.editing && width > 0) numbers = Pace.numbers(textDocument)
                     }
                     onLineCountChanged: Qt.callLater(count)
                     onWidthChanged: Qt.callLater(count)
@@ -696,6 +714,10 @@ Rectangle {
                     Accessible.name: "Edit " + (viewer.file ? viewer.file.name : "")
                     /** Its text is being put in, not typed (it is the file's then, its line ends too). */
                     property bool filling: false
+                    property bool filled: false
+                    /** What its colours are for (`fillEditor`). */
+                    property string language: ""
+                    property bool dark: true
                     onTextChanged: {
                         if (!filling) viewer.mine = text
                         // More than a key: as many lines may break at other places.
@@ -710,8 +732,8 @@ Rectangle {
                     }
                     SyntaxHighlighter {
                         textEdit: editor
-                        definition: viewer.editing && viewer.file ? Tools.syntaxName(Tools.languageFromPath(viewer.file.path)) : ""
-                        theme: Repository.defaultTheme(Theme.dark ? Repository.DarkTheme : Repository.LightTheme)
+                        definition: editor.language
+                        theme: Repository.defaultTheme(editor.dark ? Repository.DarkTheme : Repository.LightTheme)
                     }
                 }
             }
@@ -723,8 +745,9 @@ Rectangle {
             Layout.fillHeight: true
             visible: viewer.ready && viewer.kind !== "other" && viewer.kind !== "pdf" && !(viewer.showsSource && viewer.editing)
             clip: true
-            /** The room about what it shows (the web's `.tr-root` about a rendered page). */
-            readonly property int room: viewer.kind === "markdown" && viewer.rendered ? 24 : viewer.kind === "image" ? 8 : 0
+            /** The room about what it shows (the web's `.tr-root` about a rendered page): by what is there, not by the file.
+             *  As a file closed, a long page became wider and all its words were laid out once more before they went. */
+            readonly property int room: shown.sourceComponent === markdownFile ? 24 : shown.sourceComponent === pictureFile ? 8 : 0
             contentWidth: shown.width + 2 * room
             contentHeight: shown.implicitHeight + 2 * room
             boundsBehavior: Flickable.StopAtBounds

@@ -132,7 +132,8 @@ Item {
                     const wanted = own.fresh ? PaneKeep.keptChat(own.chatId, own.transcript) : own.chatId
                     // New chat asked for while the link was away left the window down as showing the chat before it, and a
                     // click on that one in the list then opened nothing.
-                    if (wanted === null || wanted === pane.threadId || (wanted === "" && !own.fresh && own.state !== "connected")) return
+                    // The layout has the chat already, and its file, which a new one's session is told later than its id.
+                    if (wanted === null || (wanted === pane.threadId && (wanted === "" || pane.sessionFile !== "")) || (wanted === "" && !own.fresh && own.state !== "connected")) return
                     pane.windowSession.setPaneChat(pane.paneId, wanted, "")
                 }
                 onStateChanged: keep()

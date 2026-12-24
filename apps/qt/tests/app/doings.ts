@@ -127,6 +127,8 @@ export const DOINGS: readonly Doing[] = [
     name: "scrolling a chat",
     often: 12,
     run: async ({ app }) => {
+      // The last chat may have been closed just before.
+      if ((await app.all({ id: "transcript" })).length === 0) await longChat(app);
       const chat = await app.one({ id: "transcript" });
       for (let turn = upTo(8) + 2; turn > 0; turn -= 1) {
         app.wheel(chat, (chance() < 0.6 ? -1 : 1) * (upTo(10) + 1));
@@ -182,6 +184,8 @@ export const DOINGS: readonly Doing[] = [
         await app.press(railButton("Files"));
       await app.one({ name: "Close Files" });
       const panel = await shows(app, PANEL, "Files");
+      // Off its button, whose hint lies over the files.
+      app.move(panel.x + panel.w / 2, panel.y + panel.h - 10);
       const name = one(["README.md", "plan.md", "long.ts", "short.ts", "output.log", "rows.json"]);
       await app.press(await app.still({ name: name ?? "", kind: "Rectangle", in: panel, at: 0 }));
       // Its words are under its buttons.

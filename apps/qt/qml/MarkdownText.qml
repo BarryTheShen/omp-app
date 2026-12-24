@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "links.mjs" as Links
 import "mdblocks.mjs" as Md
 
@@ -98,14 +99,15 @@ ColumnLayout {
     property int partsMade: 1
     property int plainMade: 0
     readonly property int partsShown: gradual ? Math.min(partsMade, parts.starts.length - 1) : parts.starts.length - 1
+    readonly property bool toCome: partsShown < parts.starts.length - 1
     onPlainChanged: plainMade = Math.min(plainMade, plain.length)
     Timer {
         interval: 16
         repeat: true
-        running: md.partsShown < md.parts.starts.length - 1 || md.plainMade < md.plain.length
+        running: md.toCome || md.plainMade < md.plain.length || md.wanted !== ""
         onTriggered: {
-            if (md.partsShown < md.parts.starts.length - 1) md.partsMade = md.partsShown + 1
-            else md.plainMade += 1
+            if (md.toCome) md.partsMade = md.partsShown + 1
+            else if (md.plainMade < md.plain.length) md.plainMade += 1
             if (md.wanted !== "") md.reveal(md.wanted)
         }
     }
@@ -136,13 +138,20 @@ ColumnLayout {
     }
 
     // The heading a `#fragment` names, GitHub's way across the whole text: a repeated heading's `-1` is the second. One in a
-    // part that is still to come is shown once it is there.
+    // part that is still to come is shown once it is there, and again as the next parts come: nothing stands under it at
+    // first, so it could come no higher than the view's foot, and what came next took it out of sight.
     property string wanted: ""
+    property int again: 0
     function reveal(fragment) {
         const found = headings(md, [])
         const index = Links.headingIndex(found.map((each) => each.slug), fragment)
-        wanted = index === -1 && partsShown < parts.starts.length - 1 ? fragment : ""
-        if (index !== -1) md.anchorAt(found[index], 0)
+        if (fragment !== wanted) again = toCome ? 4 : 0
+        else if (index !== -1) again -= 1
+        wanted = (index === -1 ? toCome : again > 0) ? fragment : ""
+        if (index === -1) return
+        // Its part may have been made this moment, and stands at the text's top until it is laid out.
+        Pace.settle(md)
+        md.anchorAt(found[index], 0)
     }
 
     MdBlocks {
@@ -151,7 +160,7 @@ ColumnLayout {
         readonly property string words: md.parts.parts[0]
         readonly property bool alone: md.parts.starts.length === 1
         blocks: Md.blocks(words, md.knownIds, alone ? md.endStyle : md.inlineStyle, { first: true, last: alone, defined: md.parts.defined })
-        owner: md
+        of: ({ owner: md })
     }
     // The rest of a long text.
     Loader {
@@ -163,6 +172,8 @@ ColumnLayout {
             SteadyRepeater {
                 id: rest
                 places: md.partsShown
+                // Let go by hand as the text goes: they then end a few at a time (`goesInParts`), not all with it.
+                Component.onDestruction: model = null
                 // Each stands under the one before it as if they were read together.
                 onItemAdded: (index, item) => {
                     item.above = index === 0 ? beginning : itemAt(index - 1)
@@ -170,6 +181,7 @@ ColumnLayout {
                     if (under !== null) under.above = item
                 }
                 delegate: MdBlocks {
+                    readonly property bool goesInParts: true // its end, by `TakeDown` (cpp/pace.cpp)
                     required property int index
                     property MdBlocks above: null
                     readonly property string words: md.parts.parts[index + 1] ?? ""
@@ -177,7 +189,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: above === null ? 0 : Md.between(above.blocks, blocks)
                     blocks: Md.blocks(words, md.knownIds, last ? md.endStyle : md.inlineStyle, { first: false, last: last, defined: md.parts.defined })
-                    owner: md
+                    of: ({ owner: md })
                 }
             }
             Repeater {

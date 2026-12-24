@@ -5,6 +5,16 @@ import type { Desktop, Item, Which } from "./desktop";
 import { until } from "./server";
 import { world } from "./world";
 
+/** A Markdown so long that its later parts come after it is shown, a link at its top to a heading in one of them. */
+function guide(): string {
+  const words = (from: number): string =>
+    Array.from(
+      { length: 120 },
+      (_, at) => `Paragraph ${from + at}: ${"words to read ".repeat(20)}`,
+    ).join("\n\n");
+  return `[${"Go to the far part. ".repeat(12)}](#the-far-part)\n\n${words(1)}\n\n## The far part\n\n${words(121)}\n`;
+}
+
 /** The Files panel and its viewer, as the web's `v2-files.spec.ts` checks them. */
 const check = world({
   size: [1600, 900],
@@ -15,6 +25,11 @@ const check = world({
       "src/main.ts": "export const answer = 42;\n",
       "long.txt": `${Array.from({ length: 4_000 }, (_, at) => `line ${at + 1}`).join("\n")}\n`,
       "drop.txt": "to be dropped\n",
+      "guide.md": guide(),
+      "source.ts": Array.from(
+        { length: 3_000 },
+        (_, at) => `const word${at} = picture(${at}, "words"); // ${at}\n`,
+      ).join(""),
     },
   },
 });
@@ -101,6 +116,20 @@ check("a long file opens at once and scrolls to its end", async ({ app }) => {
   await app.press(await inPanel(app, { name: "Close the file" }));
 });
 
+check("a link to a heading further down than is drawn yet goes to it", async ({ app }) => {
+  await app.press(await file(app, "guide.md"));
+  // On its first line: between two lines of a text there is no link.
+  const link = await app.one(await inPanel(app, { text: /^Go to the far part\./ }));
+  await app.press({ ...link, h: 20 });
+  const heading = await app.one(await inPanel(app, { text: /^The far part$/ }), 10_000);
+  await app.settle();
+  const top = await app.one(await inPanel(app, { name: "Close the file" }));
+  const there = await app.one(await inPanel(app, { text: /^The far part$/ }));
+  expect(heading.text).toBe(there.text);
+  expect(there.y - top.y).toBeLessThan(120);
+  await app.press(await inPanel(app, { name: "Close the file" }));
+});
+
 check(
   "a new file, a new folder and a new name; Delete, and Undo puts it back",
   async ({ app, server }) => {
@@ -141,4 +170,43 @@ check("Mention in chat puts the file into the message", async ({ app }) => {
   await until("it in the box", async () => /README\.md/.test((await app.box()).text ?? ""));
   await app.press(await app.box());
   app.key("ctrl+a", "BackSpace");
+});
+
+check("what was typed last goes along as the file opens as a tab", async ({ app }) => {
+  await app.press(await file(app, "src"));
+  await app.press(await file(app, "main.ts"));
+  await app.press(await inPanel(app, { says: "Edit", kind: /Button/ }));
+  const editors: Which = { name: /^Edit main\.ts/ };
+  await until("the editor", async () => (await app.all(editors))[0]?.focus === true);
+  app.key("ctrl+End");
+  app.type("// typed last");
+  await until("the words", async () => /typed last/.test((await app.all(editors))[0]?.text ?? ""));
+  await app.press(await inPanel(app, { name: "Open as tab" }));
+  await until(
+    "the tab with the words",
+    async () =>
+      (await app.all(editors)).filter((item) => /typed last/.test(item.text ?? "")).length === 2,
+  );
+});
+
+check("a long source is there to edit at once, and in another theme", async ({ app }) => {
+  await app.press(await file(app, "source.ts"));
+  await app.one(await inPanel(app, { text: /word0/ }));
+  const edit = await app.pause(async () => {
+    await app.press(await inPanel(app, { name: "Edit" }));
+    await until(
+      "the editor",
+      async () => (await app.all({ name: "Edit source.ts" }))[0]?.focus === true,
+    );
+  });
+  app.type("// mine ");
+  const theme = await app.pause(() => app.press({ name: "Light" }));
+  await app.one({ name: "Edit source.ts", text: /^\/\/ mine const word0/ });
+  const back = await app.pause(() => app.press({ name: "Dark" }));
+  const close = await app.pause(async () => {
+    await app.press(await inPanel(app, { name: "Close the file" }));
+  });
+  console.log(`a source of 3,000 lines | edit ${edit} theme ${theme} and ${back} close ${close}`);
+  // Seconds, when each line's colour laid the whole text out again.
+  expect(Math.max(edit, theme, back, close)).toBeLessThan(1_000);
 });

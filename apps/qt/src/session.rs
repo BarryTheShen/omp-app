@@ -8684,11 +8684,13 @@ impl qobject::Session {
 
     pub fn set_pane_chat(self: Pin<&mut Self>, id: &QString, thread_id: &QString, session_file: &QString) {
         let (id, thread_id, mut file) = (id.to_string(), thread_id.to_string(), session_file.to_string());
-        // The chat this session shows names its file: kept with the pane, a start opens the chat by its file again (a
-        // chat found by its id alone can fail to open).
+        // The session that shows the chat, this one or a pane's own, names its file: kept with the pane, a start opens the
+        // chat by its file again (a chat found by its id alone can fail to open).
         if file.is_empty() {
-            let open = self.rust().shared.chat.lock().unwrap().as_ref().and_then(|chat| {
-                (chat.thread_id == thread_id).then(|| chat.session_file.clone()).flatten()
+            let sessions: Vec<_> = SESSIONS.lock().unwrap().iter().filter_map(|(_, shared)| shared.upgrade()).collect();
+            let open = sessions.iter().find_map(|shared| {
+                let chat = shared.chat.lock().unwrap();
+                chat.as_ref().filter(|chat| chat.thread_id == thread_id)?.session_file.clone()
             });
             if let Some(open) = open {
                 file = open;
@@ -8700,6 +8702,10 @@ impl qobject::Session {
             thread_id,
             session_file: (!file.is_empty()).then_some(file),
         });
+        // Asked again until the chat's file is known: nothing new is not written down again.
+        if active_layout(&self.rust().shared.tabs.lock().unwrap()).chat_of(&id) == chat && chat.is_some() {
+            return;
+        }
         self.change_panes(|layout| layout.set_chat(&id, chat));
     }
 
@@ -9417,7 +9423,9 @@ async fn send_look(qt: Qt, shared: Arc<Shared>) {
     }
     let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
         // The server's own after a refusal; and what was saved, over an older look that was still on its way here.
-        if session.look_scope().to_string() != "device" {
+        // Not over one chosen since, while this waited for the window.
+        let newer = session.rust().shared.unsent_look.lock().unwrap().is_some();
+        if !newer && session.look_scope().to_string() != "device" {
             let kept = session.rust().shared.server_look.lock().unwrap().0.clone();
             if kept.is_object() && serde_json::from_str(&session.look().to_string()).ok().as_ref() != Some(&kept) {
                 session.as_mut().show_look_here(&kept);

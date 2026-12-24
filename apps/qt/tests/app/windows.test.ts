@@ -1,4 +1,6 @@
 import { expect } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Desktop, Item } from "./desktop";
 import { railButton } from "./line";
 import { until } from "./server";
@@ -224,8 +226,13 @@ check(
     await app.one({ text: /report\.md/, top: true });
     app.key("Escape", "ctrl+a", "BackSpace");
     await choose(server.folder);
-    // Quit and started again, that window's chat still has its own folder, at once.
+    // Quit and started again, that window's chat still has its own folder, at once. It is kept with its file, by which
+    // it opens when the server no longer runs it.
     await app.quit();
+    const state = join(app.root, "home/.local/state/omp-desktop");
+    const kept = readdirSync(state).filter((name) => name.startsWith("panes-"));
+    expect(kept.length).toBe(1);
+    expect(readFileSync(join(state, kept[0] ?? ""), "utf8")).not.toMatch(/"session_file": *null/);
     await app.start();
     await app.one({ kind: "Rich", text: "a chat of the reports" }, 20_000);
     await app.press(await app.box());
