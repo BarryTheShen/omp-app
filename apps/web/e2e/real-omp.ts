@@ -774,7 +774,11 @@ export const realTest = test.extend<{
         const page = await context.newPage();
         pages.push(page);
         page.on("console", (message) => {
-          if (message.type() === "error") problems.push(`console error: ${message.text()}`);
+          if (message.type() !== "error") return;
+          // The browser's own line for a link the page made ready beside a slow one and then did not need.
+          if (/WebSocket is closed before the connection is established/.test(message.text()))
+            return;
+          problems.push(`console error: ${message.text()}`);
         });
         // With where it was thrown: the words alone ("reading 'filter'") name no place in the page's code.
         page.on("pageerror", (error) => {
