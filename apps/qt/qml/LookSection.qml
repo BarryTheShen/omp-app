@@ -19,13 +19,6 @@ ColumnLayout {
     function change(patch) {
         session.changeLook(JSON.stringify(Object.assign({}, look, patch)))
     }
-    // Each style's card is in its own faces: one file at a time, as all of them held the window still for 0.2 s.
-    Timer {
-        interval: 1
-        repeat: true
-        running: Theme.moreFaces < Theme.facesOfStyles
-        onTriggered: Theme.moreFaces += 1
-    }
     /** The theme card the pointer rests on: the app shows in it. Each change draws all of the app again, so the cards a
      *  pointer passes, and those the page brings under it, do not count. */
     property string pointed: ""
@@ -135,7 +128,7 @@ ColumnLayout {
                 id: styleCard
                 required property var modelData
                 readonly property bool chosen: modelData.id === lookSection.styleId
-                readonly property string sansFace: modelData.id === "tern" ? Theme.geist.family : modelData.id === "roomy" ? Theme.systemSans : Theme.inter.family
+                readonly property string sansFace: modelData.id === "tern" ? Theme.geist.family : modelData.id === "roomy" ? Theme.systemSans : Theme.inter.earlyFamily
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -160,7 +153,7 @@ ColumnLayout {
                         text: styleCard.modelData.words
                         color: Theme.t3
                         font.pixelSize: Theme.small
-                        font.family: styleCard.modelData.id === "paper" ? Theme.sourceSerif.family : styleCard.sansFace
+                        font.family: styleCard.modelData.id === "paper" ? Theme.sourceSerif.earlyFamily : styleCard.sansFace
                         wrapMode: Text.Wrap
                     }
                 }

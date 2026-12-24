@@ -88,18 +88,20 @@ QtObject {
         required property string fallback
         /** Loaded only for a style that shows it: a file takes 6 to 12 ms. */
         property bool wanted: true
-        /** How many of its files Settings has asked for, to show each style in its own (`moreFaces`). */
-        property int more: 0
-        function cut(place, which) { return wanted || place < more ? "fonts/" + file + "-" + which + ".woff2" : "" }
+        /** The files Settings shows its style in, there from the start: with each one that comes later Qt lays out every text
+         *  there is once more. Loaded as Settings opened, all 24 had a long chat behind it laid out 24 times. */
+        property list<string> early: []
+        readonly property string earlyFamily: files[0].status === FontLoader.Ready ? files[0].name : fallback
+        function cut(which) { return wanted || early.includes(which) ? "fonts/" + file + "-" + which + ".woff2" : "" }
         readonly property list<FontLoader> files: [
-            FontLoader { source: face.cut(0, "400") },
-            FontLoader { source: face.cut(1, "400-italic") },
-            FontLoader { source: face.cut(2, "500") },
-            FontLoader { source: face.cut(3, "500-italic") },
-            FontLoader { source: face.cut(4, "600") },
-            FontLoader { source: face.cut(5, "600-italic") },
-            FontLoader { source: face.cut(6, "700") },
-            FontLoader { source: face.cut(7, "700-italic") }
+            FontLoader { source: face.cut("400") },
+            FontLoader { source: face.cut("400-italic") },
+            FontLoader { source: face.cut("500") },
+            FontLoader { source: face.cut("500-italic") },
+            FontLoader { source: face.cut("600") },
+            FontLoader { source: face.cut("600-italic") },
+            FontLoader { source: face.cut("700") },
+            FontLoader { source: face.cut("700-italic") }
         ]
         /** Its family (the name inside the files) once every weight has loaded, else the system's. */
         readonly property string family: {
@@ -110,12 +112,9 @@ QtObject {
     }
     readonly property Face geist: Face { file: "geist"; fallback: "sans-serif" }
     readonly property Face geistMono: Face { file: "geist-mono"; fallback: "monospace" }
-    readonly property Face inter: Face { file: "inter"; fallback: "sans-serif"; more: root.moreFaces; wanted: root.styleId !== "tern" && root.styleId !== "roomy" }
-    readonly property Face jetbrainsMono: Face { file: "jetbrains-mono"; fallback: "monospace"; more: root.moreFaces - 8; wanted: root.styleId === "paper" || root.styleId === "blocks" }
-    readonly property Face sourceSerif: Face { file: "source-serif-4"; fallback: "serif"; more: root.moreFaces - 16; wanted: root.styleId === "paper" }
-    /** How many files of the styles' own faces are wanted besides the shown style's: Settings shows each style in its own. */
-    property int moreFaces: 0
-    readonly property int facesOfStyles: 24
+    readonly property Face inter: Face { file: "inter"; fallback: "sans-serif"; early: ["400", "500"]; wanted: root.styleId !== "tern" && root.styleId !== "roomy" }
+    readonly property Face jetbrainsMono: Face { file: "jetbrains-mono"; fallback: "monospace"; wanted: root.styleId === "paper" || root.styleId === "blocks" }
+    readonly property Face sourceSerif: Face { file: "source-serif-4"; fallback: "serif"; early: ["400"]; wanted: root.styleId === "paper" }
     // The UI face, code's and the agent's prose, by style.
     readonly property string sans: styleId === "tern" ? geist.family : styleId === "roomy" ? systemSans : inter.family
     readonly property string mono: (styleId === "paper" || styleId === "blocks" ? jetbrainsMono : geistMono).family
