@@ -227,7 +227,7 @@ Rectangle {
         // Pin and ⋯, 24 px each, shown while the row is hovered (`REVEAL`: their room is kept, so the title never moves).
         RowButton {
             visible: row.item.menu && !row.renaming
-            opacity: hover.hovered || row.menuOpen ? 1 : 0
+            opacity: hover.hovered && !row.menuOpen ? 1 : 0
             shape: row.item.pinned ? "pin-off" : "pin"
             tip: row.item.pinned ? "Unpin" : "Pin"
             onClicked: row.act("pin")
@@ -239,7 +239,8 @@ Rectangle {
             opacity: hover.hovered || row.menuOpen ? 1 : 0
             shape: "ellipsis"
             tip: "More"
-            onClicked: row.popMenu(more, 0, more.height)
+            lit: hovered || row.menuOpen
+            onClicked: row.popMenu(more, 0, more.height + 4)
         }
     }
 
@@ -264,6 +265,8 @@ Rectangle {
         property string tip: text
         /** An icon instead of the text (`Icon.qml`). */
         property string shape: ""
+        /** Drawn as if pointed at: its menu is open. */
+        property bool lit: hovered
         implicitWidth: 24
         implicitHeight: 24
         padding: 0
@@ -274,16 +277,16 @@ Rectangle {
         contentItem: Item {
             implicitWidth: button.shape !== "" ? glyph.implicitWidth : words.implicitWidth
             implicitHeight: words.implicitHeight
-            Icon { id: glyph; anchors.centerIn: parent; visible: button.shape !== ""; shape: button.shape; size: 14; color: button.hovered ? Theme.t1 : Theme.t3 }
+            Icon { id: glyph; anchors.centerIn: parent; visible: button.shape !== ""; shape: button.shape; size: 14; color: button.lit ? Theme.t1 : Theme.t3 }
             Label {
                 id: words
                 anchors.verticalCenter: parent.verticalCenter
                 visible: button.shape === ""
                 text: button.text
-                color: button.hovered ? Theme.t1 : Theme.t3
+                color: button.lit ? Theme.t1 : Theme.t3
                 font.pixelSize: Theme.px(11)
             }
         }
-        background: Rectangle { radius: Theme.radius(4); color: button.hovered ? Theme.l2 : "transparent" }
+        background: Rectangle { radius: Theme.radius(4); color: button.lit ? Theme.l2 : "transparent" }
     }
 }

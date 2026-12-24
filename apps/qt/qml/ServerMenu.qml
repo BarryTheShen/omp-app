@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "keys.mjs" as KeyTable
 
 // The window's server in the chat list's foot, where the connection line was (the web desktop window's `ServerMenu`):

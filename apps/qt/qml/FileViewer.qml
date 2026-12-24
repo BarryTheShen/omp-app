@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import org.kde.syntaxhighlighting
+import app.omp.desktop
 import "segments.mjs" as Seg
 import "attach.mjs" as Attach
 import "tools.mjs" as Tools
@@ -114,7 +115,7 @@ Rectangle {
             if (end > start && mine.charAt(end - 1) === "\r") end--
             longest = Math.max(longest, end - start)
         }
-        return (longest + String(sourceLineCount).length) * sourceTextMetrics.advanceWidth + 18
+        return (longest + String(sourceLineCount).length) * sourceTextMetrics.advanceWidth + 26
     }
 
     TextMetrics {
@@ -368,125 +369,137 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 8
-        spacing: 4
+        spacing: 0
 
-        RowLayout {
+        // The file's name, and its actions at the right: beside it where 128 px of the name have room, else under it
+        // (the web's `flex-wrap`), on as many rows as they need.
+        Item {
+            id: head
+            readonly property bool beside: actions.natural === 0 || width >= 148 + actions.natural
             Layout.fillWidth: true
-            spacing: 6
+            implicitHeight: beside ? 36 : 26 + actions.height + 4
             Label {
-                Layout.fillWidth: true
+                x: 8
+                y: head.beside ? 9 : 4
+                width: head.width - 16 - (head.beside && actions.natural > 0 ? actions.natural + 4 : 0)
                 text: viewer.file === null ? "" : viewer.file.name + (viewer.dirty ? "<font color=\"" + Theme.t3 + "\"> · edited</font>" : "")
                 textFormat: Text.StyledText
                 color: Theme.t1
-                font.pixelSize: Theme.px(14)
+                font.pixelSize: Theme.body
                 elide: Text.ElideRight
             }
-        }
-        // The file's actions, on as many rows as the panel's width needs.
-        Flow {
-            Layout.fillWidth: true
-            visible: viewer.ready
-            spacing: 4
-            Loader {
-                active: viewer.kind === "html"
-                visible: active && item !== null && item.visible
-                sourceComponent: PageShare {
-                    session: viewer.session
-                    folder: viewer.file.folder
-                    path: viewer.file.path
-                    onRefused: (words) => viewer.status = "Could not share it: " + words
+            Flow {
+                id: actions
+                readonly property real natural: {
+                    let sum = 0
+                    for (const each of children) if (each.visible && each.width > 0) sum += each.width + spacing
+                    return Math.ceil(Math.max(0, sum - spacing))
                 }
-            }
-            PanelButton {
-                visible: viewer.kind === "markdown"
-                text: viewer.rendered ? "Source" : "Rendered"
-                onClicked: viewer.rendered = !viewer.rendered
-            }
-            PanelButton {
-                visible: viewer.showsSource
-                text: "Wrap"
-                choice: true
-                pressedLook: viewer.wrap
-                onClicked: viewer.wrap = !viewer.wrap
-            }
-            PanelButton {
-                visible: viewer.kind === "image"
-                text: viewer.fit ? "100%" : "Fit"
-                onClicked: viewer.fit = !viewer.fit
-            }
-            PanelButton {
-                visible: viewer.editable && viewer.textual && !viewer.editing
-                text: "Edit"
-                onClicked: {
-                    viewer.rendered = false
-                    viewer.editing = true
-                    editor.forceActiveFocus()
-                }
-            }
-            PanelButton {
-                visible: viewer.editable && (viewer.dirty || viewer.banner === "deleted")
-                text: "Save"
-                primary: true
-                enabled: !viewer.busy
-                onClicked: viewer.save(false)
-            }
-            PanelButton {
-                visible: viewer.ready && !viewer.textual
-                text: "Open with the system's app"
-                onClicked: viewer.session.openFileWithSystem()
-            }
-            PanelButton {
-                id: downloadButton
+                x: head.width - 8 - width
+                y: head.beside ? 4 : 26
+                width: Math.min(natural, head.width - 16)
                 visible: viewer.ready
-                tip: "Download"
-                Accessible.name: "Download"
-                leftPadding: 6
-                rightPadding: 6
-                contentItem: Icon {
-                    shape: "arrow-down"
-                    size: 16
-                    color: downloadButton.hovered ? Theme.t1 : Theme.t2
+                spacing: 4
+                Loader {
+                    active: viewer.kind === "html"
+                    visible: active && item !== null && item.visible
+                    sourceComponent: PageShare {
+                        session: viewer.session
+                        folder: viewer.file.folder
+                        path: viewer.file.path
+                        onRefused: (words) => viewer.status = "Could not share it: " + words
+                    }
                 }
-                onClicked: viewer.download()
-            }
-            PanelButton {
-                id: openTabButton
-                visible: viewer.tabbable && viewer.file !== null
-                tip: "Open as tab"
-                Accessible.name: "Open as tab"
-                leftPadding: 6
-                rightPadding: 6
-                contentItem: Icon {
-                    shape: "panel-top"
-                    size: 16
-                    color: openTabButton.hovered ? Theme.t1 : Theme.t2
+                PanelButton {
+                    visible: viewer.kind === "markdown"
+                    text: viewer.rendered ? "Source" : "Rendered"
+                    onClicked: viewer.rendered = !viewer.rendered
                 }
-                onClicked: viewer.openAsTab(viewer.file.folder, viewer.file.path)
-            }
-            PanelButton {
-                id: closeButton
-                tip: "Close the file"
-                Accessible.name: "Close the file"
-                leftPadding: 6
-                rightPadding: 6
-                contentItem: Icon {
-                    shape: "x"
-                    size: 16
-                    color: closeButton.hovered ? Theme.t1 : Theme.t2
+                PanelButton {
+                    visible: viewer.showsSource
+                    text: "Wrap"
+                    choice: true
+                    pressedLook: viewer.wrap
+                    onClicked: viewer.wrap = !viewer.wrap
                 }
-                // With unsaved edits it asks first, as the web's viewer does; the edits stay kept here either way and
-                // come back when the file opens again (round 13: Qt closed without a word).
-                onClicked: viewer.dirty ? closeAsk.open() : viewer.closeNow()
-            }
-            AppAlert {
-                id: closeAsk
-                title: "Close without saving?"
-                words: "Your edits to " + (viewer.file === null ? "this file" : viewer.file.name) + " are not saved."
-                cancel: "Keep editing"
-                action: "Close it"
-                danger: true
-                onAccepted: viewer.closeNow()
+                PanelButton {
+                    visible: viewer.kind === "image"
+                    text: viewer.fit ? "100%" : "Fit"
+                    onClicked: viewer.fit = !viewer.fit
+                }
+                PanelButton {
+                    visible: viewer.editable && viewer.textual && !viewer.editing
+                    text: "Edit"
+                    onClicked: {
+                        viewer.rendered = false
+                        viewer.editing = true
+                        editor.forceActiveFocus()
+                    }
+                }
+                PanelButton {
+                    visible: viewer.editable && (viewer.dirty || viewer.banner === "deleted")
+                    text: "Save"
+                    primary: true
+                    enabled: !viewer.busy
+                    onClicked: viewer.save(false)
+                }
+                PanelButton {
+                    visible: viewer.ready && !viewer.textual
+                    text: "Open with the system's app"
+                    onClicked: viewer.session.openFileWithSystem()
+                }
+                PanelButton {
+                    id: downloadButton
+                    visible: viewer.ready
+                    tip: "Download"
+                    Accessible.name: "Download"
+                    leftPadding: 6
+                    rightPadding: 6
+                    contentItem: Icon {
+                        shape: "download"
+                        size: 16
+                        color: Theme.t1
+                    }
+                    onClicked: viewer.download()
+                }
+                PanelButton {
+                    id: openTabButton
+                    visible: viewer.tabbable && viewer.file !== null
+                    tip: "Open as tab"
+                    Accessible.name: "Open as tab"
+                    leftPadding: 6
+                    rightPadding: 6
+                    contentItem: Icon {
+                        shape: "panel-top"
+                        size: 16
+                        color: Theme.t1
+                    }
+                    onClicked: viewer.openAsTab(viewer.file.folder, viewer.file.path)
+                }
+                PanelButton {
+                    id: closeButton
+                    tip: "Close the file"
+                    Accessible.name: "Close the file"
+                    leftPadding: 6
+                    rightPadding: 6
+                    contentItem: Icon {
+                        shape: "x"
+                        size: 16
+                        color: Theme.t1
+                    }
+                    // With unsaved edits it asks first, as the web's viewer does; the edits stay kept here either way and
+                    // come back when the file opens again (round 13: Qt closed without a word).
+                    onClicked: viewer.dirty ? closeAsk.open() : viewer.closeNow()
+                }
+                AppAlert {
+                    id: closeAsk
+                    title: "Close without saving?"
+                    words: "Your edits to " + (viewer.file === null ? "this file" : viewer.file.name) + " are not saved."
+                    cancel: "Keep editing"
+                    action: "Close it"
+                    danger: true
+                    onAccepted: viewer.closeNow()
+                }
             }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
@@ -562,6 +575,10 @@ Rectangle {
         }
         Label {
             Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
             visible: viewer.status !== ""
             text: viewer.status
             color: Theme.t3
@@ -570,6 +587,10 @@ Rectangle {
         }
         Label {
             Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
             visible: viewer.file !== null && (viewer.file.saveProblem ?? "") !== ""
             text: viewer.file ? viewer.file.saveProblem ?? "" : ""
             color: Theme.bad
@@ -582,6 +603,7 @@ Rectangle {
         Label {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.margins: 12
             verticalAlignment: Text.AlignTop
             visible: viewer.file !== null && viewer.file.state !== "shown"
             WaitProbe { name: "files: a file"; screen: "files"; waiting: viewer.file !== null && viewer.file.state === "reading" }
@@ -595,6 +617,7 @@ Rectangle {
         Label {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.margins: 12
             verticalAlignment: Text.AlignTop
             visible: viewer.kind === "other"
             text: viewer.file ? "This file (" + Attach.sizeText(viewer.file.size) + ") can't be shown here: open it with the system's app." : ""
@@ -664,18 +687,23 @@ Rectangle {
             Layout.fillHeight: true
             visible: viewer.ready && viewer.kind !== "other" && viewer.kind !== "pdf" && !(viewer.showsSource && viewer.editing)
             clip: true
-            contentWidth: shown.width + 10
-            contentHeight: shown.implicitHeight
+            /** The room about what it shows (the web's `.tr-root` about a rendered page). */
+            readonly property int room: viewer.kind === "markdown" && viewer.rendered ? 24 : viewer.kind === "image" ? 8 : 0
+            contentWidth: shown.width + 2 * room
+            contentHeight: shown.implicitHeight + 2 * room
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: AppScrollBar {}
             ScrollBar.horizontal: AppScrollBar {}
             Loader {
                 id: shown
+                readonly property real space: page.width - 2 * page.room
+                x: page.room
+                y: page.room
                 // Unwrapped source and a picture at 100% are as wide as they are; the rest as wide as the panel.
-                width: shown.item === null ? page.width - 10
-                    : (viewer.kind === "text" || viewer.kind === "html") && !viewer.wrap ? Math.max(page.width - 10, shown.item.implicitWidth)
-                    : viewer.kind === "image" && !viewer.fit ? Math.max(page.width - 10, shown.item.sourceSize.width)
-                    : page.width - 10
+                width: shown.item === null ? space
+                    : (viewer.kind === "text" || viewer.kind === "html") && !viewer.wrap ? Math.max(space, shown.item.implicitWidth)
+                    : viewer.kind === "image" && !viewer.fit ? Math.max(space, shown.item.sourceSize.width)
+                    : space
                 sourceComponent: !viewer.ready ? null
                     : viewer.kind === "markdown" ? (viewer.rendered ? markdownFile : textFile)
                     : viewer.kind === "text" || viewer.kind === "html" ? textFile
@@ -694,6 +722,7 @@ Rectangle {
         Label {
             id: pdfFailed
             Layout.fillWidth: true
+            Layout.margins: 12
             visible: viewer.kind === "pdf" && (pdfView.status === Loader.Error || (pdfView.item !== null && pdfView.item.failed))
             text: "This PDF can't be drawn here: open it with the system's app."
             color: Theme.t2
@@ -703,6 +732,8 @@ Rectangle {
         // A long text read to its first 2 MB: read-only until all of it is read.
         RowLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
             visible: viewer.ready && viewer.textual && viewer.file.cut === true
             Label {
                 Layout.fillWidth: true
@@ -744,30 +775,32 @@ Rectangle {
             implicitHeight: page.height
             height: page.height
             model: viewer.sourceLineCount
-            delegate: RowLayout {
+            topMargin: 4
+            bottomMargin: 4
+            /** The numbers' right edge: 3 px of a column at least 20 px wide (the web's editor). */
+            readonly property real numbered: Math.max(20, 8 + String(viewer.sourceLineCount).length * sourceTextMetrics.advanceWidth) - 3
+            // Its number, then its words 9 px on: a line is 1.4 of its size high.
+            delegate: Item {
                 width: sourceList.width
-                spacing: 6
-                Text {
+                height: words.height
+                Label {
+                    width: sourceList.numbered
+                    horizontalAlignment: Text.AlignRight
                     text: String(index + 1)
                     color: Theme.t3
                     font.family: Theme.mono
                     font.pixelSize: Theme.px(13)
-                    horizontalAlignment: Text.AlignRight
-                    verticalAlignment: Text.AlignTop
-                    wrapMode: Text.NoWrap
-                    Layout.preferredWidth: String(viewer.sourceLineCount).length * sourceTextMetrics.advanceWidth + 6
-                    // At the top of its line, beside its first row when the line wraps.
-                    Layout.alignment: Qt.AlignTop
                 }
                 Text {
-                    text: viewer.sourceLineHtml(index)
+                    id: words
+                    x: sourceList.numbered + 9
+                    width: parent.width - x - 8
+                    text: '<p style="margin:0; line-height:' + Theme.px(13) * 1.4 + 'px;">' + (viewer.sourceLineHtml(index) || "&nbsp;") + "</p>"
                     textFormat: Text.RichText
                     color: Theme.t1
                     font.family: Theme.mono
                     font.pixelSize: Theme.px(13)
                     wrapMode: viewer.wrap ? Text.WordWrap : Text.NoWrap
-                    verticalAlignment: Text.AlignTop
-                    Layout.fillWidth: true
                 }
             }
             ScrollBar.vertical: AppScrollBar {}
@@ -788,7 +821,7 @@ Rectangle {
     }
 
     // A save met a file changed on disk: the four ways out, then Compare's merge.
-    Popup {
+    AppDialog {
         id: conflictPopup
         /** "ask" or "compare". */
         property string stage: "ask"
@@ -813,158 +846,115 @@ Rectangle {
             close()
             stage = "ask"
         }
-        parent: Overlay.overlay
-        modal: true
-        focus: true
         closePolicy: Popup.CloseOnEscape
-        anchors.centerIn: Overlay.overlay
-        width: stage === "compare" ? Math.min(Overlay.overlay ? Overlay.overlay.width - 80 : 900, 980) : 480
-        padding: 20
-        background: PopSurface {}
-        Overlay.modal: Scrim {}
-        contentItem: ColumnLayout {
-            spacing: 10
-            DialogTitle { Layout.fillWidth: true; text: "This file changed since you opened it" }
-            Label {
+        wide: 768
+        title: "This file changed since you opened it"
+        description: stage === "compare" ? "Merge on the right, then save it."
+            : (viewer.file ? viewer.file.name : "") + " was changed on disk, by an agent or someone else. Nothing is overwritten unless you choose it."
+        GridLayout {
+            visible: conflictPopup.stage === "compare"
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(Overlay.overlay ? Overlay.overlay.height * 0.6 : 480, 640)
+            columns: 2
+            columnSpacing: 8
+            rowSpacing: 4
+            Label { text: "On disk now"; color: Theme.t3; font.pixelSize: Theme.px(12); Layout.fillWidth: true }
+            Label { text: "Yours: merge here"; color: Theme.t3; font.pixelSize: Theme.px(12); Layout.fillWidth: true }
+            ScrollView {
+                id: diskScroll
+                readonly property Item wheel: SmoothScroll { parent: diskScroll; anchors.fill: parent; z: 10; flickable: diskScroll.contentItem as Flickable }
                 Layout.fillWidth: true
-                text: conflictPopup.stage === "compare" ? "Merge on the right, then save it."
-                    : (viewer.file ? viewer.file.name : "") + " was changed on disk, by an agent or someone else. Nothing is overwritten unless you choose it."
-                color: Theme.t2
-                font.pixelSize: Theme.px(13)
-                wrapMode: Text.Wrap
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+                clip: true
+                TextArea {
+                    id: diskArea
+                    readOnly: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.NoWrap
+                    selectByMouse: true
+                    color: Theme.t1
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(12)
+                    selectionColor: Theme.accentFill
+                    background: MergeMarks { area: diskArea; lines: conflictPopup.marks.left; tint: Theme.badBase }
+                    Accessible.name: "On disk now"
+                }
             }
-            GridLayout {
-                visible: conflictPopup.stage === "compare"
+            ScrollView {
+                id: mergedScroll
+                readonly property Item wheel: SmoothScroll { parent: mergedScroll; anchors.fill: parent; z: 10; flickable: mergedScroll.contentItem as Flickable }
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(Overlay.overlay ? Overlay.overlay.height * 0.6 : 480, 640)
-                columns: 2
-                columnSpacing: 8
-                rowSpacing: 4
-                Label { text: "On disk now"; color: Theme.t3; font.pixelSize: Theme.px(12); Layout.fillWidth: true }
-                Label { text: "Yours: merge here"; color: Theme.t3; font.pixelSize: Theme.px(12); Layout.fillWidth: true }
-                ScrollView {
-                    id: diskScroll
-                    readonly property Item wheel: SmoothScroll { parent: diskScroll; anchors.fill: parent; z: 10; flickable: diskScroll.contentItem as Flickable }
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 1
-                    clip: true
-                    TextArea {
-                        id: diskArea
-                        readOnly: true
-                        textFormat: TextEdit.PlainText
-                        wrapMode: TextEdit.NoWrap
-                        selectByMouse: true
-                        color: Theme.t1
-                        font.family: Theme.mono
-                        font.pixelSize: Theme.px(12)
-                        selectionColor: Theme.accentFill
-                        background: MergeMarks { area: diskArea; lines: conflictPopup.marks.left; tint: Theme.badBase }
-                        Accessible.name: "On disk now"
-                    }
-                }
-                ScrollView {
-                    id: mergedScroll
-                    readonly property Item wheel: SmoothScroll { parent: mergedScroll; anchors.fill: parent; z: 10; flickable: mergedScroll.contentItem as Flickable }
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 1
-                    clip: true
-                    TextArea {
-                        id: mergedArea
-                        textFormat: TextEdit.PlainText
-                        wrapMode: TextEdit.NoWrap
-                        selectByMouse: true
-                        color: Theme.t1
-                        font.family: Theme.mono
-                        font.pixelSize: Theme.px(12)
-                        selectionColor: Theme.accentFill
-                        background: MergeMarks { area: mergedArea; lines: conflictPopup.marks.right; tint: Theme.accentFill }
-                        Accessible.name: "Yours: merge here"
-                        onTextChanged: if (conflictPopup.stage === "compare") remark.restart()
-                    }
-                }
-            }
-            Timer {
-                id: remark
-                interval: 300
-                onTriggered: conflictPopup.marks = Merge.changedLines(conflictPopup.diskText, mergedArea.text)
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton {
-                    visible: conflictPopup.stage === "ask"
-                    text: "Discard mine"
-                    enabled: !viewer.busy
-                    onClicked: viewer.choose("discard")
-                }
-                PanelButton {
-                    visible: conflictPopup.stage === "ask"
-                    text: "Save as copy"
-                    enabled: !viewer.busy
-                    onClicked: viewer.choose("copy")
-                }
-                PanelButton {
-                    visible: conflictPopup.stage === "ask"
-                    text: "Overwrite"
-                    enabled: !viewer.busy
-                    onClicked: viewer.choose("overwrite")
-                }
-                PanelButton {
-                    visible: conflictPopup.stage === "ask"
-                    text: "Compare"
-                    primary: true
-                    enabled: !viewer.busy
-                    onClicked: viewer.choose("compare")
-                }
-                PanelButton {
-                    visible: conflictPopup.stage === "compare"
-                    text: "Save merged"
-                    primary: true
-                    enabled: !viewer.busy
-                    onClicked: viewer.saveMerged()
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+                clip: true
+                TextArea {
+                    id: mergedArea
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.NoWrap
+                    selectByMouse: true
+                    color: Theme.t1
+                    font.family: Theme.mono
+                    font.pixelSize: Theme.px(12)
+                    selectionColor: Theme.accentFill
+                    background: MergeMarks { area: mergedArea; lines: conflictPopup.marks.right; tint: Theme.accentFill }
+                    Accessible.name: "Yours: merge here"
+                    onTextChanged: if (conflictPopup.stage === "compare") remark.restart()
                 }
             }
         }
+        Timer {
+            id: remark
+            interval: 300
+            onTriggered: conflictPopup.marks = Merge.changedLines(conflictPopup.diskText, mergedArea.text)
+        }
+        footer: [
+            AppButton {
+                visible: conflictPopup.stage === "ask"
+                variant: "ghost"
+                text: "Discard mine"
+                enabled: !viewer.busy
+                onClicked: viewer.choose("discard")
+            },
+            AppButton {
+                visible: conflictPopup.stage === "ask"
+                variant: "ghost"
+                text: "Save as copy"
+                enabled: !viewer.busy
+                onClicked: viewer.choose("copy")
+            },
+            AppButton {
+                visible: conflictPopup.stage === "ask"
+                variant: "ghost"
+                text: "Overwrite"
+                enabled: !viewer.busy
+                onClicked: viewer.choose("overwrite")
+            },
+            AppButton {
+                text: conflictPopup.stage === "ask" ? "Compare" : "Save merged"
+                enabled: !viewer.busy
+                onClicked: if (conflictPopup.stage === "ask") viewer.choose("compare")
+                           else viewer.saveMerged()
+            }
+        ]
     }
 
     // Saving a file deleted on disk makes it again: asked first.
-    Popup {
+    AppDialog {
         id: recreatePopup
-        parent: Overlay.overlay
-        modal: true
-        focus: true
         closePolicy: Popup.CloseOnEscape
-        anchors.centerIn: Overlay.overlay
-        width: 400
-        padding: 20
-        background: PopSurface {}
-        Overlay.modal: Scrim {}
-        contentItem: ColumnLayout {
-            spacing: 10
-            DialogTitle { Layout.fillWidth: true; text: "Put the file back?" }
-            Label {
-                Layout.fillWidth: true
-                text: (viewer.file ? viewer.file.name : "") + " was deleted on disk. Saving makes it again with your text."
-                color: Theme.t2
-                font.pixelSize: Theme.px(13)
-                wrapMode: Text.Wrap
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton { text: "Cancel"; onClicked: recreatePopup.close() }
-                PanelButton {
-                    text: "Save it again"
-                    primary: true
-                    onClicked: {
-                        recreatePopup.close()
-                        viewer.save(true)
-                    }
+        title: "Put the file back?"
+        description: (viewer.file ? viewer.file.name : "") + " was deleted on disk. Saving makes it again with your text."
+        footer: [
+            AppButton { variant: "ghost"; text: "Cancel"; onClicked: recreatePopup.close() },
+            AppButton {
+                text: "Save it again"
+                onClicked: {
+                    recreatePopup.close()
+                    viewer.save(true)
                 }
             }
-        }
+        ]
     }
 
     FileDialog {

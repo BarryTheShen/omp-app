@@ -34,7 +34,7 @@ Rectangle {
                 ToolTip.text: modelData.label
                 onClicked: session.changeLook(JSON.stringify(Object.assign({}, Look.readLook(session.look), { themeMode: modelData.mode })))
                 contentItem: Item {
-                    Icon { anchors.centerIn: parent; shape: themeChoice.modelData.shape; color: themeChoice.chosen || themeChoice.hovered ? Theme.t1 : Theme.t3 }
+                    Icon { anchors.centerIn: parent; shape: themeChoice.modelData.shape; size: 14; color: themeChoice.chosen || themeChoice.hovered ? Theme.t1 : Theme.t3 }
                 }
                 background: Rectangle { radius: Theme.radius(6); color: themeChoice.chosen ? Theme.l2 : themeChoice.hovered ? Theme.l1 : "transparent" }
             }

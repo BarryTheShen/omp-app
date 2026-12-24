@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // The keys sheet (Ctrl+/), as the web app's (`apps/ui/src/palette/Shortcuts.tsx`): every key this app has, by group in
 // two columns, each binding's words and a keycap per alternative. Keys that wait for another part of the app are not
@@ -38,6 +39,7 @@ Popup {
                 text: "Keys"
                 color: Theme.t1
                 font.pixelSize: Math.round(16 * Theme.rem)
+                lineHeight: font.pixelSize
                 font.weight: Font.Medium
             }
             // Made while the sheet shows: its four groups of rows took ~25 ms of every start (round 33's profile).

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // The window's workspaces as tabs (#14 P5), as the web's tab strip (`workspace/TabStrip.tsx`): each named after its
 // first pane's chat ("New workspace" while it has none), the active one raised, × to close it, and + for a new one.

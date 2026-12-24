@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "access.mjs" as A
 
 // Agent access (#20), as the web app's side panel shows it (`panels/access/AccessPanel.tsx`, `ThisComputer.tsx`,

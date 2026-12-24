@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "update.mjs" as Update
 
 // A card at the window's corner when a newer omp-app is out, as the web's update popup (`UpdatePopup.tsx`): for the

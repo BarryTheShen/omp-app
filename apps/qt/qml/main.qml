@@ -201,6 +201,8 @@ ApplicationWindow {
     // The focused pane's session (#14) and its view: the chat list, the palette, the Models dialog and the side panels act
     // on the chat you are in, whichever window it is in.
     readonly property var chatSession: paneArea.focusedSession
+    /** The window you are in shows the dashboard: no chat's threads are counted at the side then. */
+    readonly property bool onDashboard: paneArea.paneList.some((pane) => pane.id === paneArea.focusedId && pane.dashboard === true)
     readonly property var frontView: paneArea.focusedView
     // A file a link opened shows in the side panel; closed, the panel shown before it comes back. While Files shows, the
     // file opens in its preview instead, under the tree.
@@ -1959,7 +1961,7 @@ ApplicationWindow {
                     PaneHeader {
                         id: firstHeader
                         readonly property var place: paneArea.placeOf(paneArea.firstPane)
-                        visible: paneFrame.headed && place.shown
+                        visible: paneFrame.headed && place.shown && !(chatView.visible && chatView.empty)
                         x: place === null ? 0 : place.x * paneArea.width
                         y: place === null ? 0 : place.y * paneArea.height
                         width: (place === null ? 1 : place.width) * paneArea.width
@@ -1973,7 +1975,9 @@ ApplicationWindow {
                         readonly property var place: paneArea.placeOf(paneArea.firstPane)
                         // The first window shows the dashboard instead while the layout gives it that (below).
                         visible: place.shown && !(paneArea.firstPane !== null && paneArea.firstPane.dashboard)
-                        readonly property real headerRoom: paneFrame.headed ? firstHeader.height : 0
+                        readonly property real headerRoom: paneFrame.headed && !empty ? firstHeader.height : 0
+                        closable: paneFrame.headed
+                        onCloseWanted: if (paneArea.firstPane !== null) session.closePane(paneArea.firstPane.id)
                         x: place === null ? 0 : place.x * paneArea.width
                         y: (place === null ? 0 : place.y * paneArea.height) + headerRoom
                         width: (place === null ? 1 : place.width) * paneArea.width
@@ -2277,6 +2281,7 @@ Rectangle {
                         onOpenAsTab: (folder, path) => {
                             session.openFileBeside(folder, path)
                             root.chatSession.closeFile()
+                            root.panelFocus = false
                         }
                         onOpenThread: (id) => {
                             root.panel = "workbench"
@@ -2396,11 +2401,12 @@ Rectangle {
             ToolButton {
                 id: workbenchButton
                 readonly property string tipSide: "left"
-                readonly property string lit: workbench.waitingCount > 0 ? "waits" : workbench.newCount > 0 ? "news" : "quiet"
+                readonly property int waiting: root.onDashboard ? 0 : workbench.waitingCount
+                readonly property string lit: waiting > 0 ? "waits" : !root.onDashboard && workbench.newCount > 0 ? "news" : "quiet"
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 28
                 implicitHeight: 28
-                Accessible.name: lit === "waits" ? "Workbench, " + workbench.waitingCount + " waiting for you"
+                Accessible.name: lit === "waits" ? "Workbench, " + waiting + " waiting for you"
                                : lit === "news" ? "Workbench, " + workbench.newCount + " with news" : "Workbench"
                 Accessible.checked: root.panel === "workbench"
                 ToolTip.visible: hovered
@@ -2417,24 +2423,7 @@ Rectangle {
                     }
                 }
                 background: Rectangle { radius: Theme.radius(6); color: root.panel === "workbench" ? Theme.l2 : workbenchButton.hovered ? Theme.l1 : "transparent" }
-                Rectangle {
-                    visible: workbench.waitingCount > 0
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: -2
-                    width: Math.max(14, count.implicitWidth + 6)
-                    height: 14
-                    radius: 7
-                    color: Theme.warn
-                    Label {
-                        id: count
-                        anchors.centerIn: parent
-                        text: workbench.waitingCount
-                        color: Theme.page
-                        font.pixelSize: Theme.px(9)
-                        font.weight: Font.Bold
-                    }
-                }
+                RailCount { count: workbenchButton.waiting }
             }
             RailButton {
                 panelName: "questions"
@@ -2544,24 +2533,7 @@ Rectangle {
                         shape: "gauge"
                         color: dashboardButton.hovered ? Theme.t1 : Theme.t3
                     }
-                    // `absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4`.
-                    Rectangle {
-                        visible: dashboardButton.waiting > 0
-                        x: parent.width - width + 2
-                        y: -2
-                        width: Math.max(16, waitingWords.implicitWidth + 8)
-                        height: 16
-                        radius: 8
-                        color: Theme.accentFill
-                        Label {
-                            id: waitingWords
-                            anchors.centerIn: parent
-                            text: dashboardButton.waiting
-                            color: "white"
-                            font.pixelSize: 10
-                            font.weight: Font.Medium
-                        }
-                    }
+                    RailCount { count: dashboardButton.waiting }
                 }
                 background: Rectangle { radius: Theme.radius(6); color: dashboardButton.hovered ? Theme.l1 : "transparent" }
             }

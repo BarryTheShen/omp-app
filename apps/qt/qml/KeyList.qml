@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "keys.mjs" as KeyTable
 
 // Every key this app has, by group in two columns (one when narrow), each binding's words and a keycap per alternative
@@ -14,7 +15,7 @@ GridLayout {
     rowSpacing: 20
     component KeyCap: Rectangle {
         required property string modelData
-        implicitWidth: capText.implicitWidth + 8
+        implicitWidth: capText.implicitWidth + 10
         implicitHeight: capText.implicitHeight + 2
         radius: 4
         color: "transparent"
@@ -61,15 +62,17 @@ GridLayout {
                         wrapMode: Text.Wrap
                     }
                     // A keycap per alternative, at the row's right, in the web's order: the line fills left to right
-                    // and wraps within half the column, each line flush right (the web's `flex-wrap justify-end`), so
+                    // and wraps within 55 % of the column, each line flush right (the web's `flex-wrap justify-end`), so
                     // many or wide ones never run over the words (the Windows group's four-way chords).
                     ColumnLayout {
                         Layout.alignment: Qt.AlignTop
-                        Layout.maximumWidth: keyList.columnWidth * 0.5
+                        Layout.maximumWidth: keyList.columnWidth * 0.55
+                        // Caps on more than one line take all of it, as a wrapping flex box does.
+                        Layout.minimumWidth: lines.length > 1 ? keyList.columnWidth * 0.55 : 0
                         spacing: 4
                         // The caps' indices on each line, from their widths on one line (`natural`).
                         readonly property var lines: {
-                            const most = keyList.columnWidth * 0.5
+                            const most = keyList.columnWidth * 0.55
                             const out = []
                             let line = []
                             let used = 0

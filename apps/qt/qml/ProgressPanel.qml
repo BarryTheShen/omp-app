@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "details.mjs" as D
 
 // The open chat's progress, as the web's Progress panel (`panels/progress/ProgressPanel.tsx`): its goal (objective,
@@ -51,6 +52,7 @@ ScrollView {
             Label { text: "Goal"; color: Theme.t3; font.pixelSize: Theme.px(12); font.weight: Font.Medium }
             Label {
                 visible: !D.showGoal(panel.goal)
+                Layout.bottomMargin: -2
                 text: "No goal in this chat."
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
@@ -158,7 +160,7 @@ ScrollView {
                 font.pixelSize: Theme.px(13)
                 wrapMode: Text.Wrap
             }
-            TodoList { Layout.fillWidth: true; phases: panel.todos }
+            TodoList { visible: D.tasksOf(panel.todos).length > 0; Layout.fillWidth: true; phases: panel.todos }
         }
 
         // Plan mode, when omp offers it.
@@ -199,15 +201,11 @@ ScrollView {
     }
 
     // Set a goal (`goal/GoalDialog.tsx`): the objective, and a token budget if wanted.
-    Popup {
+    AppDialog {
         id: goalDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(440, parent ? parent.width - 48 : 440)
-        modal: true
-        Overlay.modal: Scrim {}
-        focus: true
-        padding: 20
+        title: "Set a goal"
+        description: "omp keeps the goal for this chat and works toward it."
+        footerGap: 12
         onOpened: {
             objective.text = ""
             budget.text = ""
@@ -219,27 +217,15 @@ ScrollView {
             panel.session.createGoal(objective.text.trim(), budget.text.trim() === "" ? 0 : Number(budget.text))
             close()
         }
-        background: PopSurface {}
-        contentItem: ColumnLayout {
-            spacing: 12
-            DialogTitle { Layout.fillWidth: true; text: "Set a goal" }
-            Label {
-                Layout.fillWidth: true
-                text: "omp keeps the goal for this chat and works toward it."
-                color: Theme.t3
-                font.pixelSize: Theme.px(13)
-                wrapMode: Text.Wrap
-            }
-            Label { text: "Objective"; color: Theme.t2; font.pixelSize: Theme.px(13) }
-            TextArea {
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Label { text: "Objective"; color: Theme.t2; font.pixelSize: Theme.body }
+            AppArea {
                 id: objective
                 Layout.fillWidth: true
-                Layout.preferredHeight: 72
-                wrapMode: TextEdit.Wrap
-                color: Theme.t1
-                font.pixelSize: Theme.px(14)
+                Layout.preferredHeight: 73
                 Accessible.name: "Objective"
-                background: Rectangle { radius: Theme.radius(6); color: "transparent"; border.color: objective.activeFocus ? Theme.accent : Theme.l2 }
                 Keys.onReturnPressed: (event) => {
                     if (event.modifiers & Qt.ShiftModifier) event.accepted = false
                     else goalDialog.submit()
@@ -251,35 +237,33 @@ ScrollView {
                     event.accepted = true
                 }
             }
-            Label { text: "Token budget (optional)"; color: Theme.t2; font.pixelSize: Theme.px(13) }
-            TextField {
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Label { text: "Token budget (optional)"; color: Theme.t2; font.pixelSize: Theme.body }
+            AppField {
                 id: budget
                 Layout.fillWidth: true
                 inputMethodHints: Qt.ImhDigitsOnly
-                color: Theme.t1
-                font.pixelSize: Theme.px(14)
                 Accessible.name: "Token budget (optional)"
-                background: Rectangle { radius: Theme.radius(6); color: "transparent"; border.color: goalDialog.budgetWrong !== "" ? Theme.bad : budget.activeFocus ? Theme.accent : Theme.l2 }
                 onAccepted: goalDialog.submit()
             }
-            Label {
-                visible: goalDialog.budgetWrong !== ""
-                text: goalDialog.budgetWrong
-                color: Theme.bad
-                font.pixelSize: Theme.px(12)
-                Accessible.role: Accessible.AlertMessage
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PanelButton { text: "Cancel"; outlined: true; onClicked: goalDialog.close() }
-                PanelButton {
-                    text: "Set goal"
-                    primary: true
-                    enabled: objective.text.trim() !== "" && goalDialog.budgetWrong === ""
-                    onClicked: goalDialog.submit()
-                }
-            }
         }
+        Label {
+            visible: goalDialog.budgetWrong !== ""
+            text: goalDialog.budgetWrong
+            color: Theme.bad
+            font.pixelSize: Theme.px(12)
+            Accessible.role: Accessible.AlertMessage
+        }
+        footer: [
+            AppButton { variant: "outline"; text: "Cancel"; onClicked: goalDialog.close() },
+            AppButton {
+                text: "Set goal"
+                enabled: objective.text.trim() !== "" && goalDialog.budgetWrong === ""
+                onClicked: goalDialog.submit()
+            }
+        ]
     }
 }

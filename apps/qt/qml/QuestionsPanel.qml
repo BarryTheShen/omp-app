@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "btw.mjs" as B
 
 // Questions, as the web's (`panels/btw/BtwPanel.tsx`): the chat's side questions asked with omp's `/btw` (its BTW

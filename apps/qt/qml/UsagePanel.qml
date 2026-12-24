@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "usage.mjs" as U
 import "working.mjs" as W
 
@@ -133,20 +134,25 @@ ScrollView {
         Layout.fillWidth: true
         spacing: 4
         Label { text: group.info.title; color: Theme.t1; font.pixelSize: Theme.px(13); font.weight: Font.Medium }
-        Repeater {
-            model: group.info.rows
-            delegate: RowLayout {
-                required property var modelData
-                Layout.fillWidth: true
-                Label { Layout.fillWidth: true; text: modelData[0]; color: Theme.t3; font.pixelSize: Theme.px(13) }
-                Label {
-                    text: modelData[1]
-                    color: Theme.t1
-                    font.pixelSize: Theme.px(13)
-                    HoverHandler { id: exactHover }
-                    ToolTip.visible: exactHover.hovered && modelData.length > 2 && modelData[2] !== modelData[1]
-                    ToolTip.delay: Theme.tipDelay
-                    ToolTip.text: modelData.length > 2 ? modelData[2] : ""
+        ColumnLayout {
+            visible: group.info.rows.length > 0
+            Layout.fillWidth: true
+            spacing: 2
+            Repeater {
+                model: group.info.rows
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Label { Layout.fillWidth: true; text: modelData[0]; color: Theme.t3; font.pixelSize: Theme.px(13) }
+                    Label {
+                        text: modelData[1]
+                        color: Theme.t1
+                        font.pixelSize: Theme.px(13)
+                        HoverHandler { id: exactHover }
+                        ToolTip.visible: exactHover.hovered && modelData.length > 2 && modelData[2] !== modelData[1]
+                        ToolTip.delay: Theme.tipDelay
+                        ToolTip.text: modelData.length > 2 ? modelData[2] : ""
+                    }
                 }
             }
         }
@@ -220,6 +226,7 @@ ScrollView {
             }
         }
         RowLayout {
+            Layout.topMargin: 2
             spacing: 8
             Label { text: "At"; color: Theme.t2; font.pixelSize: Theme.px(13) }
             TextField {
@@ -229,7 +236,7 @@ ScrollView {
                 enabled: field.enabledNow
                 inputMethodHints: Qt.ImhDigitsOnly
                 text: field.editing ? field.draft : field.shownValue
-                color: Theme.t1
+                color: Theme.t2
                 font.pixelSize: Theme.px(13)
                 Accessible.name: field.fieldName
                 background: Rectangle { radius: Theme.radius(6); color: "transparent"; border.color: field.problem !== "" && field.editing ? Theme.bad : Theme.l2 }
@@ -325,6 +332,7 @@ ScrollView {
             objectName: "usage-pause"
             SectionTitle { text: "Pause at the limit" }
             PercentSwitch {
+                Layout.topMargin: 4
                 label: "Pause this chat at its usage limit"
                 fieldName: "Pause at this percent"
                 checkedNow: pauseBox.marked
@@ -364,6 +372,7 @@ ScrollView {
                 readonly property string line: U.partLine(panel.provider === "" ? null : panel.provider, panel.parts !== null && panel.parts.shares ? panel.parts.shares : null, panel.session.chatId)
                 visible: line !== ""
                 Layout.fillWidth: true
+                Layout.topMargin: 4
                 text: line
                 color: Theme.t2
                 font.pixelSize: Theme.px(13)

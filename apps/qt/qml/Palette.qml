@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "palette.mjs" as P
 
 // The palette (Ctrl+K), as the web app's (`apps/ui/src/palette/Palette.tsx`): one field over the app's commands and
@@ -95,7 +96,7 @@ Popup {
                 radius: Theme.radius(8)
                 color: "transparent"
                 border.color: Theme.faded(Theme.t1, 0.045)
-                Icon { x: 9; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 16; color: Theme.t3 }
+                Icon { x: 9; anchors.verticalCenter: parent.verticalCenter; shape: "search"; size: 16; color: Theme.t3; opacity: 0.5 }
             }
             onTextEdited: paletteBox.query = text
             Keys.onUpPressed: paletteBox.move(-1)
@@ -121,32 +122,14 @@ Popup {
             spacing: 8
             Repeater {
                 model: P.SCOPES
-                ToolButton {
-                    id: scopeButton
+                AppToggle {
                     required property string modelData
                     text: modelData
-                    implicitHeight: 24
-                    leftPadding: 8
-                    rightPadding: 8
-                    topPadding: 0
-                    bottomPadding: 0
+                    picked: paletteBox.scope === modelData
                     Accessible.role: Accessible.PageTab
-                    Accessible.name: modelData
                     onClicked: {
                         paletteBox.scope = modelData
                         field.forceActiveFocus()
-                    }
-                    contentItem: Label {
-                        text: scopeButton.text
-                        color: Theme.t1
-                        font.pixelSize: Theme.small
-                        font.weight: Font.Medium
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: Theme.radius(6)
-                        color: paletteBox.scope === scopeButton.modelData ? Theme.faded(Theme.t1, 0.07)
-                            : scopeButton.hovered ? Theme.faded(Theme.t1, 0.04) : "transparent"
                     }
                 }
             }
@@ -166,7 +149,7 @@ Popup {
                 readonly property bool isRow: modelData.kind === "row"
                 readonly property bool lit: isRow && modelData.index === paletteBox.active
                 width: list.width
-                implicitHeight: isRow ? 30 : modelData.kind === "heading" ? 28 : 24
+                implicitHeight: isRow ? Theme.body * 1.4 + 12 : modelData.kind === "heading" ? 28 : 24
                 Label {
                     visible: !line.isRow
                     anchors.left: parent.left
@@ -216,7 +199,7 @@ Popup {
                                 id: keysLabel
                                 anchors.centerIn: parent
                                 text: line.isRow && line.modelData.row.keys !== undefined ? line.modelData.row.keys : ""
-                                color: Theme.t2
+                                color: line.lit ? Theme.t1 : Theme.t2
                                 font.family: Theme.mono
                                 font.pixelSize: Theme.px(11)
                             }

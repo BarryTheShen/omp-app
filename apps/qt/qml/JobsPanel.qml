@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "details.mjs" as D
 
 // The open chat's background jobs, as the web's Jobs panel (`panels/jobs/JobsPanel.tsx`): Pause all chats and Resume
@@ -342,6 +343,11 @@ Item {
                 wrapMode: Text.Wrap
                 Accessible.role: Accessible.AlertMessage
             }
+        }
+        // Keeps the rest at the top while there is no list to fill the room.
+        Item {
+            visible: panel.openId === ""
+            Layout.fillHeight: true
         }
     }
 }

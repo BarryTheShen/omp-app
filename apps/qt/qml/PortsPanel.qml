@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "ports.mjs" as P
 
 // Ports, as the web's (`panels/ports/PortsPanel.tsx`): the services listening on the server's machine and the pages
@@ -95,6 +96,7 @@ ScrollView {
         Layout.fillWidth: true
         Layout.leftMargin: 16
         Layout.topMargin: 12
+        Layout.bottomMargin: 4
         color: Theme.t2
         font.pixelSize: Theme.px(12)
         font.weight: Font.Medium
@@ -235,6 +237,7 @@ ScrollView {
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
                 Layout.topMargin: 4
+                Layout.bottomMargin: 4
                 text: "No chat has started a service, and nothing is shared."
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
@@ -249,14 +252,20 @@ ScrollView {
                     service: modelData
                 }
             }
-            PanelButton {
+            // A heading that opens: its words alone, no button's fill.
+            ToolButton {
+                id: others
                 visible: panel.groups.others.length > 0
-                Layout.leftMargin: 8
-                Layout.topMargin: 10
-                tiny: true
-                words: Theme.t2
-                shape: "chevron-right"
-                shapeTurn: panel.showOthers ? 90 : 0
+                leftPadding: 16
+                rightPadding: 16
+                topPadding: 12
+                bottomPadding: 4
+                background: Item {}
+                contentItem: Row {
+                    spacing: 4
+                    Icon { anchors.verticalCenter: parent.verticalCenter; shape: "chevron-right"; size: 14; rotation: panel.showOthers ? 90 : 0; color: words.color }
+                    Label { id: words; text: others.text; color: others.hovered ? Theme.t1 : Theme.t2; font.pixelSize: Theme.small; font.weight: Font.Medium }
+                }
                 text: "Other services on this machine (" + panel.groups.others.length + ")"
                 Accessible.checked: panel.showOthers
                 onClicked: panel.showOthers = !panel.showOthers
