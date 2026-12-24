@@ -12,6 +12,7 @@ import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { type Line, reportsTold, startLine, type Wait, waitsTold, waitTable } from "./over-line";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -685,7 +686,7 @@ function flow(name: string, env: Record<string, string> = {}): string {
  * minutes each instead of near two hours on one); unset, every step runs. Each block is a run of steps in their order,
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
  * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
- * runs the iPad's own steps instead, on an iPad.
+ * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -694,9 +695,10 @@ const PART_STARTS = [
   "the server restarts mid-reply",
 ];
 const onIpad = process.env.SIM_PART === "ipad";
+const onLine = process.env.SIM_PART === "line";
 const part = (() => {
   const asked = process.env.SIM_PART;
-  if (asked === undefined || asked === "" || onIpad) return null;
+  if (asked === undefined || asked === "" || onIpad || onLine) return null;
   const [mine, of] = asked.split("/").map(Number);
   if (of !== PART_STARTS.length || mine === undefined || !(mine >= 1 && mine <= of)) {
     console.error(`SIM_PART=${asked}: give n/${PART_STARTS.length}`);
@@ -710,8 +712,8 @@ const results: { name: string; ok: boolean; note: string }[] = [];
 /** Set when this run's pairing failed: every step after it needs the app paired, so they are not run. */
 let unpaired = false;
 async function step(name: string, run: () => Promise<string | undefined>): Promise<void> {
-  // The iPad's own steps on an iPad, the others on an iPhone.
-  if (name.startsWith("iPad: ") !== onIpad) return;
+  // The iPad's own steps on an iPad and those over a bad line in their own part, the others on an iPhone.
+  if (name.startsWith("iPad: ") !== onIpad || name.startsWith("Line: ") !== onLine) return;
   const starts = PART_STARTS.findIndex((first) => name.startsWith(first));
   if (starts > 0) block = starts + 1;
   // Pairing comes first in every block: each runs on its own server and simulator.
@@ -729,7 +731,7 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
     const note = error instanceof Error ? error.message : String(error);
     results.push({ name, ok: false, note });
     log("  FAILED", note);
-    if (starts === 0 || (onIpad && results.length === 1)) unpaired = true;
+    if (starts === 0 || ((onIpad || onLine) && results.length === 1)) unpaired = true;
     spawnSync("xcrun", [
       "simctl",
       "io",
@@ -879,10 +881,10 @@ await step(
       await recordElsewhere([await spoken("These words were said on another device.")]);
       // A flow holds this process while it runs, and the stand-in server with it: the words are written out before.
       for (const end = Date.now() + 60_000; ; await sleep(200)) {
-        const { recordings } = (await port("SpeechToTextPort").list?.({})) as {
+        const list = (await port("SpeechToTextPort").list?.({})) as {
           recordings: { text: string }[];
         };
-        if (recordings.some((each) => each.text === "said on another device")) break;
+        if (list.recordings.some((each) => each.text === "said on another device")) break;
         if (Date.now() > end) throw new Error("the recording's words did not come in 60 s");
       }
       return flow("wb-voice");
@@ -1374,6 +1376,99 @@ await step(
   async () => flow("ipad-search"),
 );
 
+// ---- Over a bad line: every place opened twice, and what is sent (SIM_PART=line, screenshots line-*) --------------
+
+const lineName = process.env.SIM_LINE ?? "evening";
+let line: Line | undefined;
+/** What the app waited for as each place was opened the first time, and once more. */
+const waited: [Wait[], Wait[]] = [[], []];
+
+await step("Line: pairs, and all the phone asks and hears goes over the line", async () => {
+  const address = new URL(ready.url);
+  line = await startLine(Number(address.port));
+  await threadThatAsks("A thread to read", []);
+  await writeNotes();
+  const made = (await own("/pair/new-code", {})) as { code: string };
+  const hung = flow("pair", { SERVER: `http://localhost:${address.port}`, CODE: made.code });
+  const came = await line.become(lineName);
+  if (came < 20_000) throw new Error(`only ${came} bytes came over the line: it goes another way`);
+  return `${hung}${Math.round(came / 1024)} KB came down it; from here on it is "${lineName}"`;
+});
+
+for (const [round, times] of (["the first time", "once more"] as const).entries())
+  for (const [name, what] of [
+    ["line-chats", "the chats, an older part of a long one, the models"],
+    ["line-details", "every tab of a chat's details, a folder and a file"],
+    ["line-dashboard", "every tab of the dashboard, and a thread"],
+    ["line-settings", "the settings' pages"],
+  ] as const)
+    await step(`Line: ${what}, ${times}`, async () => {
+      const [waits, reports] = [waitsTold(dirs.logs).length, reportsTold(dirs.logs)];
+      const hung = flow(name, { ROUND: String(round + 1) });
+      // The flow's last step puts the app away, and it tells its waits then. Without them a long wait would read as none.
+      for (const until = Date.now() + 30_000; reportsTold(dirs.logs) === reports; ) {
+        if (Date.now() > until) throw new Error(`${hung}the app did not tell what it waited for`);
+        await sleep(500);
+      }
+      await sleep(3_000);
+      const these = waitsTold(dirs.logs).slice(waits);
+      waited[round as 0 | 1].push(...these);
+      const longest = these.toSorted((one, other) => other.ms - one.ms)[0];
+      return `${hung}${these.length} waits${longest === undefined ? "" : `, the longest ${longest.name}, ${longest.ms} ms`}`;
+    });
+
+await step("Line: nothing was waited for longer than it may take on this line", async () => {
+  const { over } = waitTable(waited);
+  if (over.length > 0) throw new Error(over.join("; "));
+  return undefined;
+});
+
+/** How often the person said `words` in the chat that began with `firstPrompt`, once omp has answered. */
+async function saidIn(firstPrompt: string, words: string): Promise<number> {
+  await chatHolds(firstPrompt, words, 120_000);
+  await sleep(5_000);
+  return (await chatText(firstPrompt)).split(`"${words}"`).length - 1;
+}
+
+await step(
+  "Line: two messages and a post in a thread show at once, and each comes once",
+  async () => {
+    const hung = flow("line-send");
+    for (const words of ["first over the line", "second over the line"]) {
+      const times = await saidIn("first over the line", words);
+      if (times !== 1) throw new Error(`"${words}" came ${times} times`);
+    }
+    const posts = async () => {
+      const list = (await port("WorkThreadsPort").list?.({})) as {
+        threads: { id: string; title: string }[];
+      };
+      const id = list.threads.find((each) => each.title === "A thread to read")?.id;
+      const read = (await port("WorkThreadsPort").read?.({ id })) as { entries: SentEntry[] };
+      return read.entries.filter((entry) => entry.text === "third over the line").length;
+    };
+    for (const until = Date.now() + 60_000; (await posts()) === 0 && Date.now() < until; )
+      await sleep(1_000);
+    await sleep(5_000);
+    const times = await posts();
+    if (times !== 1) throw new Error(`"third over the line" came ${times} times`);
+    return hung;
+  },
+);
+
+await step(
+  "Line: gone without a word, the app starts and reads what it kept; what is written then goes once it is back",
+  async () => {
+    await line?.become("dead");
+    const hung = flow("line-gone");
+    await line?.become("back");
+    const back = flow("line-back");
+    const times = await saidIn("Why does the build fail?", "written while the line was gone");
+    if (times !== 1) throw new Error(`what was written meanwhile came ${times} times`);
+    return `${hung}${back}`;
+  },
+);
+line?.close();
+
 serverClient.dispose();
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
@@ -1386,12 +1481,13 @@ spawnSync("bash", [
   `mkdir -p "${join(OUT, "crashes")}" && cp ~/Library/Logs/DiagnosticReports/*omp* "${join(OUT, "crashes")}/" 2>/dev/null || true`,
 ]);
 const report = [
-  `# React Native app in the simulator${onIpad ? " (iPad)" : part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
+  `# React Native app in the simulator${onIpad ? " (iPad)" : onLine ? ` (over a bad line: ${lineName})` : part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
   "",
   ...results.map(
     (each) => `- ${each.ok ? "ok" : "FAILED"} ${each.name}${each.note ? `: ${each.note}` : ""}`,
   ),
   "",
+  ...(onLine ? [...waitTable(waited).table, ""] : []),
   "## Moved by itself",
   "",
   ...movedByItself(),

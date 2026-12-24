@@ -54,7 +54,7 @@ flowchart LR
 | `packages/embed` | The library a host page uses to show the chat in its panel |
 | `packages/visuals` | A reply's figures, shared by the web and the iPhone app: finding the `mermaid`, `svg`, `ui` and `widget` fences, the charts under tables, and the language of the cards |
 | `packaging` | The Debian packages and their smoke tests |
-| `.github/workflows` | The five workflows: releases, the desktop checks, macOS and Windows, the iPhone app, and signing the Firefox extension ([testing.md](testing.md#what-ci-runs)) |
+| `.github/workflows` | The six workflows: releases, the browser tests, the desktop checks, macOS and Windows, the iPhone app, and signing the Firefox extension ([testing.md](testing.md#what-ci-runs)) |
 | `docs` | These documents |
 
 Each workspace has its own README: [`packages/server`](../packages/server/README.md), [`packages/client`](../packages/client/README.md), [`packages/contracts`](../packages/contracts/README.md), [`apps/ui`](../apps/ui/README.md), [`apps/web`](../apps/web/README.md), [`apps/desktop`](../apps/desktop/README.md).

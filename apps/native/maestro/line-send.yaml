@@ -1,0 +1,53 @@
+# Over a bad line: two messages in a new chat and one in a thread. Each shows at once; sim-check.ts reads on the server that
+# each came, and came once.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 60000
+- tapOn: "New chat"
+- extendedWaitUntil:
+    visible:
+      id: "message-box"
+    timeout: 20000
+- tapOn:
+    id: "message-box"
+- inputText: "first over the line"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "first over the line"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn:
+    id: "message-box"
+- inputText: "second over the line"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "second over the line"
+    timeout: 10000
+- takeScreenshot: line-sent
+- tapOn: "Chats"
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Workbench"
+    timeout: 20000
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "A thread to read.*"
+    timeout: 60000
+- tapOn: "A thread to read.*"
+- extendedWaitUntil:
+    visible: "Four things to decide"
+    timeout: 60000
+- tapOn:
+    id: "thread-reply"
+- inputText: "third over the line"
+- tapOn: "Send reply"
+- extendedWaitUntil:
+    visible: "third over the line"
+    timeout: 10000
+- takeScreenshot: line-sent-thread

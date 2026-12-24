@@ -6,8 +6,9 @@
 #
 # Three jobs, so the .ipa is out early and the checks share the work: `ipa` builds the device app beside `sim-build`,
 # which builds the simulator app once; four `sim-check` jobs then each run one block of the checks on their own iPhone
-# simulator and server, and `ipad-check` the iPad's own checks on an iPad (a free public repository may run five macOS
-# jobs at once).
+# simulator and server, `ipad-check` the iPad's own checks on an iPad, and `line-check` the app over a bad line (a free
+# public repository may run five macOS jobs at once). By hand, only some of them can be asked for (`parts`), with the
+# simulator app of a run before (`app_run`).
 name: native
 
 on:
@@ -29,6 +30,13 @@ on:
       - patches/**
       - .github/workflows/native.yml
   workflow_dispatch:
+    inputs:
+      parts:
+        description: 'The checks in the simulator to run, of [1, 2, 3, 4, "ipad", "line"]'
+        default: '[1, 2, 3, 4, "ipad", "line"]'
+      app_run:
+        description: "Take the simulator app a run (its number) has built, and build none: only the checks changed"
+        default: ""
 
 permissions:
   contents: read
@@ -42,6 +50,7 @@ jobs:
   # The device app as an unsigned .ipa, uploaded as soon as it is built: the real-phone test of the same build can start
   # while the simulator checks run.
   ipa:
+    if: inputs.app_run == ''
     runs-on: macos-26
     timeout-minutes: 60
     # To put the build on the "iPhone app (latest)" pre-release (its last step).
@@ -186,7 +195,7 @@ jobs:
   # On main, and on a branch when asked for by hand: a run of the checks takes every Mac there is for an hour, and the
   # release's own jobs waited for them.
   sim-build:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: inputs.app_run == '' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -241,16 +250,23 @@ jobs:
   # One block of the checks (SIM_PART, in sim-check.ts) on its own simulator and throwaway server of this checkout with
   # omp's fake model. A block that fails leaves the others running. It runs on macos-15, whose image has the iOS 18
   # runtimes: macos-26 has only iOS 26.2, 26.4 and 26.5 (run 47361648294), each too heavy for the runner (below). The
-  # fifth, `ipad-check`, is the same app on an iPad: its columns and its chats side by side (`maestro/ipad-*.yaml`).
+  # fifth, `ipad-check`, is the same app on an iPad: its columns and its chats side by side (`maestro/ipad-*.yaml`). The
+  # sixth, `line-check`, opens every place of the app and sends over a bad line, with the longest each may take
+  # (`maestro/line-*.yaml`, `scripts/over-line.ts`).
   sim-check:
-    name: ${{ matrix.part == 'ipad' && 'ipad-check' || format('sim-check ({0})', matrix.part) }}
+    name: ${{ matrix.part == 'ipad' && 'ipad-check' || matrix.part == 'line' && 'line-check' || format('sim-check ({0})', matrix.part) }}
     needs: sim-build
+    if: ${{ !cancelled() && (needs.sim-build.result == 'success' || (needs.sim-build.result == 'skipped' && inputs.app_run != '' && github.event_name == 'workflow_dispatch')) }}
     runs-on: macos-15
     timeout-minutes: 75
+    # `actions: read` for the simulator app of another run (`app_run`).
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, ipad]
+        part: ${{ fromJSON(inputs.parts || '[1, 2, 3, 4, "ipad", "line"]') }}
     env:
       # The simulator's name begins with this.
       SIM_DEVICE: ${{ matrix.part == 'ipad' && 'iPad Pro 13' || 'iPhone' }}
@@ -278,6 +294,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: omp-native-sim
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       # What loads the runner while the checks run: every 30 s its load, memory and the busiest and largest processes,
       # kept in the part's artifact (`sim-check/load.log`). It runs on until the job ends.
@@ -372,8 +390,12 @@ jobs:
       - name: Check the app against a server in the simulator
         if: ${{ !cancelled() && env.SIM_UDID != '' }}
         env:
-          SIM_PART: ${{ matrix.part == 'ipad' && 'ipad' || format('{0}/4', matrix.part) }}
+          SIM_PART: ${{ (matrix.part == 'ipad' || matrix.part == 'line') && matrix.part || format('{0}/4', matrix.part) }}
         run: bun apps/native/scripts/sim-check.ts "$SIM_UDID" apps/native/sim-check
+
+      - name: Say how each check went
+        if: always()
+        run: cat apps/native/sim-check/report.md >>"$GITHUB_STEP_SUMMARY" || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
