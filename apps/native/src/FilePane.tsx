@@ -8,10 +8,16 @@ import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { type ReactNode, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+} from "react-native-reanimated";
 import { baseName } from "../../ui/src/panels/files/names";
 import { Icon, type IconName } from "./chrome";
 import { askToClose, FileContent, type Unsaved } from "./FileScreen";
+import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { colors } from "./theme";
 
 /** The file's part of the tab's height: at first, and the least and the most a drag leaves it. */
@@ -32,11 +38,28 @@ const keep = (share: number): void => {
   kept = share;
 };
 
-/** `list`, and `file` under it while one is open. */
+/** The room over the keyboard, in points, from which on both parts show again, and under which the one typed in has it all. */
+const BOTH_FROM = 480;
+const ONE_UNDER = 360;
+
+/**
+ * `list`, and `file` under it while one is open, over the keyboard. In a window on its side the keyboard leaves about 330
+ * points: the part being typed in (the file, or the list's search) then has them alone.
+ */
 export function FilesSplit({ list, file }: { list: ReactNode; file: ReactNode | null }) {
   const share = useSharedValue(kept);
   const from = useSharedValue(kept);
   const room = useSharedValue(0);
+  const inFile = useSharedValue(1);
+  const { below: under, ref, onLayout } = useRoomBelow();
+  const { height: keyboard, screenStyle } = useKeyboardRoom(0, 0, under);
+  /** How much of the room the part typed in has to itself, 0 to 1, as the keyboard comes up. */
+  const alone = useDerivedValue(() => {
+    const covered = Math.max(keyboard.value - under.value, 0);
+    if (covered === 0) return 0;
+    const left = room.value - covered;
+    return Math.max(0, Math.min(1, (BOTH_FROM - left) / (BOTH_FROM - ONE_UNDER)));
+  });
   const drag = useMemo(
     () =>
       Gesture.Pan()
@@ -56,18 +79,36 @@ export function FilesSplit({ list, file }: { list: ReactNode; file: ReactNode | 
         }),
     [from, room, share],
   );
-  const above = useAnimatedStyle(() => ({ flex: 1 - share.value }));
-  const below = useAnimatedStyle(() => ({ flex: share.value }));
+  const above = useAnimatedStyle(() => ({
+    flexGrow: (1 - share.value) * (1 - alone.value) + (1 - inFile.value) * alone.value,
+  }));
+  const below = useAnimatedStyle(() => ({
+    flexGrow: share.value * (1 - alone.value) + inFile.value * alone.value,
+  }));
   return (
-    <View
-      style={styles.fill}
+    <Animated.View
+      ref={ref}
+      style={[styles.fill, screenStyle]}
       onLayout={(event) => {
         room.value = event.nativeEvent.layout.height;
+        onLayout();
       }}
     >
-      <Animated.View style={file === null ? styles.fill : above}>{list}</Animated.View>
+      <Animated.View
+        style={file === null ? styles.fill : [styles.part, above]}
+        onFocus={() => {
+          inFile.value = 0;
+        }}
+      >
+        {list}
+      </Animated.View>
       {file === null ? null : (
-        <Animated.View style={below}>
+        <Animated.View
+          style={[styles.part, below]}
+          onFocus={() => {
+            inFile.value = 1;
+          }}
+        >
           <GestureDetector gesture={drag}>
             <View
               accessible
@@ -87,7 +128,7 @@ export function FilesSplit({ list, file }: { list: ReactNode; file: ReactNode | 
           {file}
         </Animated.View>
       )}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -168,6 +209,7 @@ function HeadButton({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  part: { flexShrink: 1, flexBasis: 0, minHeight: 0, overflow: "hidden" },
   line: {
     height: 16,
     alignItems: "center",
