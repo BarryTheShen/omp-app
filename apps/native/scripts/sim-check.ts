@@ -444,21 +444,17 @@ async function sharesNow(): Promise<Share[]> {
   return list.shares;
 }
 
-/** A voice recording as another device leaves it on the server: two parts of eight seconds, each a tone of its own. */
-async function recordElsewhere(): Promise<void> {
-  const { encodeWav, RATE } = (await import(join(ROOT, "apps/ui/src/voice/wav.ts"))) as {
-    encodeWav: (samples: Int16Array) => Uint8Array;
-    RATE: number;
-  };
+const { encodeWav, RATE } = (await import(join(ROOT, "apps/ui/src/voice/wav.ts"))) as {
+  encodeWav: (samples: Int16Array) => Uint8Array;
+  RATE: number;
+};
+
+/** A voice recording as another device leaves it on the server, in these parts. */
+async function recordElsewhere(parts: readonly Int16Array[]): Promise<void> {
   const recordingId = crypto.randomUUID();
   const startedAt = Date.now() - 60_000;
-  const tones = [440, 660];
-  for (const [index, pitch] of tones.entries()) {
-    const wav = encodeWav(
-      Int16Array.from({ length: 8 * RATE }, (_, at) =>
-        Math.round(8_000 * Math.sin((2 * Math.PI * pitch * at) / RATE)),
-      ),
-    );
+  for (const [index, samples] of parts.entries()) {
+    const wav = encodeWav(samples);
     await port("SpeechToTextPort").putPiece?.({
       recordingId,
       startedAt,
@@ -468,7 +464,88 @@ async function recordElsewhere(): Promise<void> {
       size: wav.length,
     });
   }
-  await port("SpeechToTextPort").finish?.({ recordingId, pieceCount: tones.length });
+  await port("SpeechToTextPort").finish?.({ recordingId, pieceCount: parts.length });
+}
+
+/** Eight seconds of a tone. */
+const tone = (pitch: number): Int16Array =>
+  Int16Array.from({ length: 8 * RATE }, (_, at) =>
+    Math.round(8_000 * Math.sin((2 * Math.PI * pitch * at) / RATE)),
+  );
+
+/** A Mac's own voice saying `words`: the server hears no voice in a tone, and writes nothing out for it. */
+async function spoken(words: string): Promise<Int16Array> {
+  const file = join(root, "said.wav");
+  const said = spawnSync("say", ["-o", file, `--data-format=LEI16@${RATE}`, words], {
+    encoding: "utf8",
+  });
+  if (said.status !== 0) throw new Error(`say: ${said.stderr}`);
+  const wav = await readFile(file);
+  // The samples are in the chunk named "data", after a few others.
+  let at = 12;
+  while (at + 8 < wav.length && wav.toString("latin1", at, at + 4) !== "data")
+    at += 8 + wav.readUInt32LE(at + 4) + (wav.readUInt32LE(at + 4) % 2);
+  const length = Math.min(wav.readUInt32LE(at + 4), wav.length - at - 8);
+  return Int16Array.from({ length: Math.floor(length / 2) }, (_, index) =>
+    wav.readInt16LE(at + 8 + index * 2),
+  );
+}
+
+/** Voice input turned on for `run`, with a transcription server that hears `words` in whatever it gets. */
+async function withVoice<T>(words: string, run: () => Promise<T>): Promise<T> {
+  const asr = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => Response.json({ text: words }),
+  });
+  const store = port("SpeechToTextPort");
+  type Read = { settings: Record<string, unknown>; revision: unknown };
+  const set = async (change: Record<string, unknown>) => {
+    const now = (await store.settings?.({})) as Read;
+    await store.setSettings?.({
+      settings: { ...now.settings, ...change },
+      expectedRevision: now.revision,
+    });
+  };
+  const servers = [
+    {
+      id: "sim",
+      name: "sim",
+      url: `http://127.0.0.1:${asr.port}/v1`,
+      api: "transcriptions",
+      model: "",
+    },
+  ];
+  await set({ enabled: true, servers });
+  try {
+    return await run();
+  } finally {
+    await set({ enabled: false, servers: [] });
+    await asr.stop(true);
+  }
+}
+
+/** Puts a file where the simulator's Files app keeps "On My iPhone". */
+async function putInFiles(name: string, words: string): Promise<void> {
+  const group = "group.com.apple.FileProvider.LocalStorage";
+  const asked = ["simctl", "get_app_container", udid as string, "com.apple.DocumentsApp", group];
+  const found = spawnSync("xcrun", asked, { encoding: "utf8" });
+  if (found.status !== 0) throw new Error(`no place for the Files app's files: ${found.stderr}`);
+  const folder = join(found.stdout.trim(), "File Provider Storage");
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, name), words);
+}
+
+type SentEntry = { type: string; text?: string; images?: unknown[] };
+/** The thread the Workbench step made, with its entries. */
+async function madeThread(): Promise<{ owner: string; entries: SentEntry[] }> {
+  const list = (await port("WorkThreadsPort").list?.({})) as {
+    threads: { id: string; title: string; owner: string }[];
+  };
+  const made = list.threads.find((each) => each.title === "Native check");
+  if (made === undefined) throw new Error("the Workbench step's thread is not there");
+  const read = (await port("WorkThreadsPort").read?.({ id: made.id })) as { entries: SentEntry[] };
+  return { owner: made.owner, entries: read.entries };
 }
 
 /** Where the app keeps each chat as it was read last (`readingPlaces.ts`), written as it is left; the newest last. */
@@ -700,6 +777,52 @@ await step(
   },
 );
 
+await step(
+  "Workbench: a thread's box: ＋ with a photo that goes with the message, ⚡ with what was sent there",
+  async () => {
+    const hung = flow("wb-box");
+    const sent = (await madeThread()).entries.find(
+      (entry) => entry.text?.includes("with a picture from the thread") === true,
+    );
+    if (sent?.images?.length !== 1)
+      throw new Error(`${hung}the message holds ${sent?.images?.length ?? "no"} pictures`);
+    return `${hung}the picture is in the thread`;
+  },
+);
+
+await step(
+  "Workbench: a file sent in a thread is in its chat's own folder, named in the message, and opens from there",
+  async () => {
+    await putInFiles("sim-note.txt", "A note from the phone");
+    const hung = flow("wb-file");
+    const { owner, entries } = await madeThread();
+    const sent = entries.find((entry) => entry.text?.startsWith("read this file") === true);
+    if (sent?.text?.includes("local://sim-note.txt") !== true)
+      throw new Error(`${hung}the message does not name the file: ${sent?.text}`);
+    const own = (await port("PasteFileStore").folder?.({ threadId: owner })) as { folder: string };
+    const held = await readFile(join(own.folder, "sim-note.txt"), "utf8");
+    if (held !== "A note from the phone") throw new Error(`${hung}the folder holds "${held}"`);
+    return `${hung}in the chat's folder`;
+  },
+);
+
+await step(
+  "Workbench: the mic of a thread's box opens the big voice display; a recording's words land in the box",
+  () =>
+    withVoice("said on another device", async () => {
+      spawnSync("xcrun", [
+        "simctl",
+        "privacy",
+        udid as string,
+        "grant",
+        "microphone",
+        "app.ompapp.native",
+      ]);
+      await recordElsewhere([await spoken("These words were said on another device.")]);
+      return flow("wb-voice");
+    }),
+);
+
 // ---- The omp app's features, one by one (screenshots f<n>-*) -----------------------------------------------------
 
 await step(
@@ -879,7 +1002,7 @@ await step(
 await step(
   "F20: Recent recordings plays a recording made on another device, both its parts",
   async () => {
-    await recordElsewhere();
+    await recordElsewhere([tone(440), tone(660)]);
     return flow("f20-recordings");
   },
 );
