@@ -5420,34 +5420,34 @@ const SHARED_THREADS_TOUR: Tour = {
 export const UPDATES: readonly Update[] = [
   {
     id: "2026-12-25-sign-in-ends",
-    when: "2026-12-25T06:00:00Z",
+    when: "2026-12-25T00:10:00Z",
     summary:
       "Sign in once, and every chat that stopped for it goes on by itself. Three days before a sign-in ends its chats say so, and Settings → Providers says until when you are signed in.",
     tours: [SIGN_IN_ENDS_TOUR],
   },
   {
     id: "2026-12-25-setting-rows",
-    when: "2026-12-25T02:10:00Z",
+    when: "2026-12-24T23:30:00Z",
     summary:
       "Settings you had to type as code have rows now: what a tool may do, the models to go on with when one fails, an agent's model.",
     tours: [SETTING_ROWS_TOUR],
   },
   {
     id: "2026-12-25-open-folder",
-    when: "2026-12-25T02:00:00Z",
+    when: "2026-12-24T23:29:00Z",
     summary: "Open a folder shows the folders to click through, on the web and on the phone.",
     tours: [OPEN_FOLDER_TOUR],
   },
   {
     id: "2026-12-25-sign-in",
-    when: "2026-12-25T01:00:00Z",
+    when: "2026-12-24T23:05:00Z",
     summary:
       "Signed out of Claude? The chat still opens and has Sign in, and the sign-in page opens live in the app, on any device: nothing to copy back.",
     tours: [SIGN_IN_HERE_TOUR],
   },
   {
     id: "2026-12-25-settings",
-    when: "2026-12-25T00:00:00Z",
+    when: "2026-12-24T22:26:00Z",
     summary:
       "Settings start with what this app uses: what only omp's terminal reads, and the themes, open when you want them.",
     tours: [SETTINGS_PAGES_TOUR],
