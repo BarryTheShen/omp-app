@@ -208,7 +208,7 @@ ColumnLayout {
                 color: Theme.t1
                 font.pixelSize: Theme.body
                 font.weight: Font.Medium
-                elide: Text.ElideRight
+                wrapMode: Text.Wrap
             }
             SettingRow.Plain {
                 text: "Add another account"

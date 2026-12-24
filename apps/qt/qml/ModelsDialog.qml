@@ -474,7 +474,7 @@ Popup {
                     implicitHeight: modelData.kind === "title" ? 27.4 : (Theme.body + Theme.px(11)) * 1.4 + 14
                     Accessible.role: modelData.kind === "role" ? Accessible.ListItem : Accessible.Heading
                     Accessible.name: modelData.kind === "title" ? modelData.text
-                        : (modelData.role.tag === null ? modelData.role.name : modelData.role.tag + " " + modelData.role.name) + ": " +
+                        : (H.roleTag(modelData.role) === null ? modelData.role.name : H.roleTag(modelData.role) + " " + modelData.role.name) + ": " +
                           H.roleValueText(modelData.role) + level
                     Accessible.selected: chosen
                     Label {
@@ -512,7 +512,7 @@ Popup {
                             RowLayout {
                                 spacing: 8
                                 Label {
-                                    text: roleRow.modelData.kind !== "role" ? "" : roleRow.modelData.role.tag === null ? roleRow.modelData.role.name : roleRow.modelData.role.tag
+                                    text: roleRow.modelData.kind !== "role" ? "" : H.roleTag(roleRow.modelData.role) ?? roleRow.modelData.role.name
                                     color: Theme.t1
                                     font.family: Theme.mono
                                     font.pixelSize: Theme.px(11)
@@ -520,7 +520,7 @@ Popup {
                                     font.letterSpacing: 0.275
                                 }
                                 Label {
-                                    visible: roleRow.modelData.kind === "role" && roleRow.modelData.role.tag !== null
+                                    visible: roleRow.modelData.kind === "role" && H.roleTag(roleRow.modelData.role) !== null
                                     text: roleRow.modelData.kind === "role" ? roleRow.modelData.role.name : ""
                                     color: roleRow.chosen ? Theme.t1 : Theme.t2
                                     font.pixelSize: Theme.px(13)
@@ -610,7 +610,7 @@ Popup {
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.StyledText
                         text: hubDialog.pickedRole === undefined ? ""
-                              : "Assigning <font color=\"" + Theme.t1 + "\"><b>" + (hubDialog.pickedRole.tag === null ? hubDialog.pickedRole.name : hubDialog.pickedRole.tag) + "</b></font>"
+                              : "Assigning <font color=\"" + Theme.t1 + "\"><b>" + (H.roleTag(hubDialog.pickedRole) ?? hubDialog.pickedRole.name) + "</b></font>"
                         color: Theme.t2
                         font.pixelSize: Theme.body
                     }
@@ -789,7 +789,7 @@ Popup {
                     Accessible.name: "Fallbacks"
                     readonly property var chain: visible ? hubDialog.listedRole.fallbacks : []
                     readonly property string label: hubDialog.pickedRole === undefined ? ""
-                        : hubDialog.pickedRole.tag === null ? hubDialog.pickedRole.name : hubDialog.pickedRole.tag
+                        : H.roleTag(hubDialog.pickedRole) ?? hubDialog.pickedRole.name
                     readonly property var candidates: visible ? H.fallbackCandidates(hubDialog.hub, hubDialog.listedRole) : []
                     ColumnLayout {
                         id: fallbackColumn

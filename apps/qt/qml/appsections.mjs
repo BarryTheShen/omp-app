@@ -24,12 +24,12 @@ var APP_SECTIONS = [
   { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
   { id: "sharing", title: "Sharing", words: "share link folder" },
   { id: "debug-log", title: "Debug log", words: "log logs report problem" },
-  { id: "keys", title: "Keys", words: "keyboard shortcuts hotkeys keys" }
+  { id: "keys", title: "Keys", words: "keyboard shortcuts hotkeys keys", notOnPhone: true }
 ];
-function appSectionsMatching(needle, phone) {
+function appSectionsMatching(needle, phone, sections = APP_SECTIONS) {
   if (needle === "")
     return [];
-  return APP_SECTIONS.filter((section) => (phone || section.phoneOnly !== true) && `${section.title}
+  return sections.filter((section) => (phone ? section.notOnPhone !== true : section.phoneOnly !== true) && `${section.title}
 ${section.words}`.toLowerCase().includes(needle));
 }
 function appSectionAnchor(id) {

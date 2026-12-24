@@ -6,7 +6,7 @@ runner=${1:-$(command -v qmltestrunner || echo /usr/lib/qt6/bin/qmltestrunner)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # The parts under test, beside stand-ins for what needs the app itself (`stand-ins/`: its Theme's colours, its Markdown, its icons).
-parts="SteadyList SteadyRow SmoothScroll AppScrollBar Motion KeyedRows AskCard AppButton AppSelect PopSurface CheckMark RadioMark ChoiceWords VoiceParts PortCalls AppSwitch Scrim Palette AppField FieldFace AppToggle WorkspaceStrip ThreadRow SettingRow AppCheck Recording"
+parts="SteadyList SteadyRow SmoothScroll AppScrollBar Motion KeyedRows AskCard AppButton AppSelect PopSurface CheckMark RadioMark ChoiceWords VoiceParts PortCalls AppSwitch Scrim Palette AppField FieldFace AppToggle WorkspaceStrip ThreadRow SettingRow AppCheck Recording AppLine FoldLine"
 cp "$here"/tst_*.qml "$here"/stand-ins/*.qml "$here"/../../qml/{scroll,keyed,asks,palette,threads,attach,sent,settings,voice}.mjs "$work/"
 # What the app's own code gives its parts (`cpp/`), under its module's name.
 native="$work/native/app/omp/desktop"

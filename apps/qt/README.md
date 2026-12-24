@@ -145,7 +145,8 @@ The version given is the package's; the app compares it with a newer release's t
   to it; run it again after lucide-react changes, or to add one (its list, then `build.rs`).
 - **Settings** (**Ctrl+,**, the gear by the server's row, or the palette): omp's settings by its tabs, each with how many
   this scope's file changes, the tab's lead and sections, a search over every tab, and **Every folder** / **This
-  folder** for where changes go. Each row's control follows its type (switch, choice, menu, number, text, secret, list,
+  folder** for where changes go. What only omp's terminal reads is behind one line at its page's end, closed until it is
+  pressed (`FoldLine.qml`). Each row's control follows its type (switch, choice, menu, number, text, secret, list,
   JSON); a change is written at once, and a changed row has a dot and **Reset** (`SettingsSheet.qml`,
   `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The Providers tab opens, as the web's, with sign-in to
   omp's providers (through the open chat, `SignInSection.qml`) and omp's saved secrets: each by name with the
@@ -160,14 +161,15 @@ The version given is the package's; the app compares it with a newer release's t
 - **Settings → App**, the first tab (the web's App page): **omp-app** (the server's release and this app's, a newer
   release with **Update server** after a question, its download and install, **Go back**, **Look for a newer
   release**, this app's own update), **Look** (every device's look, kept by the server, or **This device**'s own,
-  kept on this computer; light, dark or the system's; the style; Group tool calls; the themes as cards in their own
-  colours), **Voice input** (transcription servers, language, words to recognise, and the server's kept recordings),
+  kept on this computer; light, dark or the system's; the style; the dark and the light themes, each behind a line
+  that names the one in use, as cards in their own colours; Group tool calls), **Voice input** (transcription servers, language, words to recognise, and the server's kept recordings),
   **Notifications** (this app's own, the devices the server sends pushes to, and Bark), **Server** (the one it is
   connected to, this computer's own, another by address and code), **omp** (the release the chats run on; where a job
   updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
   did), **Search by meaning** (on or off, the embedding service, **Test**, how far the index is), **Devices**
   (requests to Allow or Deny, the devices paired, each with the omp-app it runs and what brings the newest, Rename
   and Remove, **Pair a new device** with its code and QR code), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,
+  `ThemesSection.qml`, `GroupToolsSection.qml`,
   `NotificationsSection.qml`, `ServerSection.qml`, `OmpSection.qml`, `MeaningSection.qml`, `DevicesSection.qml`,
   `SharingSection.qml`, `DebugLogSection.qml`, `KeyList.qml`; their words in `qml/omp.mjs`, `qml/appwords.mjs` and
   `qml/look.mjs`, held to the web's by `tools/omp.test.ts`, `tools/appwords.test.ts` and `tools/look.test.ts`; the

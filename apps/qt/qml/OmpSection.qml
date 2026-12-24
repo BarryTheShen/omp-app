@@ -89,16 +89,11 @@ ColumnLayout {
     ColumnLayout {
         visible: omp.updates !== null && omp.schedule !== undefined && omp.job !== null
         Layout.fillWidth: true
-        spacing: 10
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            spacing: 16
-            SettingText {
-                title: "Automatic updates"
-                detail: omp.schedule === undefined ? "" : Omp.ended(Omp.everyWords(omp.schedule.everyNights)
+        spacing: 0
+        AppLine {
+            title: "Automatic updates"
+            words: omp.schedule === undefined ? "" : Omp.ended(Omp.everyWords(omp.schedule.everyNights)
                     + " a newer omp is tested on its own. When it passes, the app moves to it " + omp.window + ", with every chat paused across the move")
-            }
             AppSwitch {
                 on: omp.updates !== null && omp.updates.enabled
                 enabled: !omp.saving
@@ -106,14 +101,9 @@ ColumnLayout {
                 onToggled: omp.save({ enabled: checked }, "The switch was not saved")
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            spacing: 16
-            SettingText {
-                title: "Look for a new omp"
-                detail: "How often the job looks for a newer omp to test."
-            }
+        AppLine {
+            title: "Look for a new omp"
+            words: "How often the job looks for a newer omp to test."
             SettingRow.Picker {
                 id: nightsPick
                 readonly property var choices: omp.schedule === undefined ? [] : Omp.menuChoices(Omp.NIGHT_PRESETS, omp.schedule.everyNights, Omp.nightsLabel)
@@ -137,6 +127,7 @@ ColumnLayout {
         RowLayout {
             visible: omp.typing !== null
             Layout.alignment: Qt.AlignRight
+            Layout.bottomMargin: 12
             spacing: 8
             readonly property real typed: omp.typing === null || omp.typing.trim() === "" ? NaN : Number(omp.typing)
             readonly property bool valid: Number.isInteger(typed) && typed >= Omp.NIGHTS.least && typed <= Omp.NIGHTS.most
@@ -166,14 +157,9 @@ ColumnLayout {
             }
             SettingRow.Plain { text: "Cancel"; onClicked: omp.typing = null }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            spacing: 16
-            SettingText {
-                title: "Install from"
-                detail: Omp.ended("A new omp that passed installs " + omp.window + ". Every chat is paused for the move, a reply under way too, and goes on after it")
-            }
+        AppLine {
+            title: "Install from"
+            words: Omp.ended("A new omp that passed installs " + omp.window + ". Every chat is paused for the move, a reply under way too, and goes on after it")
             SettingRow.Plain {
                 id: dialButton
                 outlined: true
@@ -193,14 +179,9 @@ ColumnLayout {
                 }
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            spacing: 16
-            SettingText {
-                title: "Update now"
-                detail: Omp.ended("Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs " + omp.window + ", also while automatic updates are off")
-            }
+        AppLine {
+            title: "Update now"
+            words: Omp.ended("Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs " + omp.window + ", also while automatic updates are off")
             SettingRow.Plain {
                 outlined: true
                 enabled: !omp.saving && !omp.following
@@ -229,6 +210,7 @@ ColumnLayout {
         }
         Label {
             Layout.fillWidth: true
+            Layout.topMargin: 4
             text: omp.job === null ? "" : "Last run, " + omp.dayOf(omp.job.lastNight.at) + ": " + omp.job.lastNight.result
             color: Theme.t3
             font.pixelSize: Theme.small
@@ -237,6 +219,7 @@ ColumnLayout {
         Label {
             visible: omp.job !== null && omp.job.pending !== undefined
             Layout.fillWidth: true
+            Layout.topMargin: 4
             text: !visible ? ""
                   : omp.updates.enabled || omp.job.byRequest === true
                     ? Omp.ended("omp " + omp.job.pending + " is ready: the app moves to it " + omp.window)
@@ -248,6 +231,7 @@ ColumnLayout {
         Label {
             visible: omp.job !== null && omp.job.blocked !== undefined
             Layout.fillWidth: true
+            Layout.topMargin: 4
             text: visible ? "Updates stopped until someone looks: " + omp.job.blocked : ""
             color: Theme.bad
             font.pixelSize: Theme.small
@@ -258,27 +242,12 @@ ColumnLayout {
     Label {
         visible: omp.problem !== ""
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: omp.problem
         color: Theme.bad
         font.pixelSize: Theme.body
         wrapMode: Text.Wrap
         Accessible.role: Accessible.AlertMessage
-    }
-
-    // One setting's name and what it does, left of its control.
-    component SettingText: ColumnLayout {
-        property string title: ""
-        property string detail: ""
-        Layout.fillWidth: true
-        spacing: 2
-        Label { text: parent.title; color: Theme.t1; font.pixelSize: Theme.body }
-        Label {
-            Layout.fillWidth: true
-            text: parent.detail
-            color: Theme.t3
-            font.pixelSize: Theme.small
-            wrapMode: Text.Wrap
-        }
     }
 
     // The day's hours on a clock, a.m. on the outer ring and p.m. on the inner, the install's two hours from the one

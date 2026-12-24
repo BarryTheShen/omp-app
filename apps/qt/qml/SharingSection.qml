@@ -25,23 +25,9 @@ ColumnLayout {
         font.weight: Font.Medium
         Accessible.role: Accessible.Heading
     }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 12
-        Layout.bottomMargin: 12
-        spacing: 16
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Label { text: "Share services that chats start"; color: Theme.t1; font.pixelSize: Theme.body }
-            Label {
-                Layout.fillWidth: true
-                text: "A service a chat starts on a port it chose, such as a development server, is shared with your paired devices once it has run for 5 seconds. Turned off, it is only listed in the Ports panel, where it can still be shared by hand. Services shared already stay shared."
-                color: Theme.t3
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
-        }
+    AppLine {
+        title: "Share services that chats start"
+        words: "A service a chat starts on a port it chose, such as a development server, is shared with your paired devices once it has run for 5 seconds. Turned off, it is only listed in the Ports panel, where it can still be shared by hand. Services shared already stay shared."
         AppSwitch {
             on: sharing.autoShare === true
             enabled: !sharing.saving

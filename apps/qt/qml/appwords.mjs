@@ -133,7 +133,7 @@ export function runsWords(device) {
 
 /** What Settings says of Bark (the web's `push/barkWords.ts`). */
 export const BARK_INTRO =
-  "For an iPhone app that cannot get notifications of its own (the omp RN app, signed with a free Apple ID): every notification the app sends also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in the omp RN app. Bark's server and device key are in the Bark app.";
+  "For the omp app on an iPhone when it is signed with a free Apple ID, which gives it no notifications of its own: every notification also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in the omp app. Bark's server and device key are in the Bark app.";
 
 /** The Bark server set, in words. */
 export function barkSetWords(settings) {

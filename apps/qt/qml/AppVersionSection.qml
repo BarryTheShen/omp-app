@@ -253,13 +253,10 @@ ColumnLayout {
         font.pixelSize: Theme.small
     }
     AppButton {
-        // Its words in line with the section's.
-        Layout.leftMargin: -8
         Layout.topMargin: 8
         visible: section.updates !== null
         size: "sm"
-        variant: "ghost"
-        words: Theme.t3
+        variant: "outline"
         enabled: !section.looking
         text: section.looking ? "Looking…" : "Look for a newer release"
         onClicked: section.read(true)

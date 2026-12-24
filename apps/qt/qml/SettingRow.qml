@@ -69,6 +69,11 @@ Item {
 
     /** The last of its section: no line under it. */
     property bool last: false
+    /** Among a search's finds, where one that only omp's terminal reads says so. */
+    property bool found: false
+    /** Less than 32rem wide: the words run under the name and the control, and what needs more room goes under them. */
+    readonly property bool narrow: width < 512 * Theme.rem
+    readonly property bool under: narrow && S.roomy(def)
     // `py-3`, a line of l1 under it.
     implicitHeight: body.implicitHeight + (last ? 24 : 25)
     Accessible.role: Accessible.Grouping
@@ -92,18 +97,23 @@ Item {
 
         Item {
             width: parent.width
-            height: Math.max(words.height, side.height)
+            height: row.under ? words.height + (side.height > 0 ? 8 + side.height : 0) : Math.max(words.height, side.height)
             Column {
                 id: words
-                width: parent.width - (side.width > 0 ? side.width + 16 : 0)
+                readonly property real beside: parent.width - (side.width > 0 && !row.under ? side.width + 16 : 0)
+                width: row.narrow ? parent.width : beside
                 // 54 of the face's "0" a line at most.
                 readonly property real most: Math.min(width, Math.ceil(zeroWidth.advanceWidth * 54))
                 TextMetrics { id: zeroWidth; font.family: Theme.sans; font.pixelSize: Theme.small; text: "0" }
                 Item {
-                    width: parent.width
-                    height: Theme.body * 1.4
+                    width: words.beside
+                    height: Math.max(title.height, row.narrow && !row.under ? side.height : 0)
                     Label {
                         id: title
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, parent.width - 12)
+                        height: Math.max(1, lineCount) * Theme.body * 1.4
+                        wrapMode: Text.Wrap
                         text: row.def.label
                         color: Theme.t1
                         font.pixelSize: Theme.body
@@ -125,14 +135,19 @@ Item {
                         ToolTip.text: Accessible.name
                     }
                 }
-                // The leading relaxed (1.625), "Terminal only." in t2.
+                // The leading relaxed (1.625), "Terminal only." in t2, and what omp has between backticks as code.
                 Label {
+                    readonly property var parts: S.codeParts(row.def.description)
+                    readonly property bool coded: parts.some((part) => part.code)
+                    readonly property string said: (row.found && row.def.terminalOnly === true ? '<font color="' + Theme.t2 + '">Terminal only. </font>' : "")
+                        + S.partsHtml(parts, Theme.mono, Theme.t2, Theme.over(Theme.pop, Theme.l1))
                     width: words.most
-                    topPadding: 2
-                    height: 2 + lineCount * lineHeight
-                    textFormat: Text.StyledText
-                    text: (row.def.terminalOnly === true ? '<font color="' + Theme.t2 + '">Terminal only. </font>' : "")
-                          + S.escapeHtml(row.def.description)
+                    // Rich text sets its lines 2 px lower.
+                    topPadding: coded ? 0 : 2
+                    bottomPadding: coded ? 2 : 0
+                    height: coded ? implicitHeight : 2 + lineCount * lineHeight
+                    textFormat: coded ? Text.RichText : Text.StyledText
+                    text: coded ? '<p style="margin:0; line-height:' + lineHeight + 'px;">' + said + "</p>" : said
                     color: Theme.t3
                     font.pixelSize: Theme.small
                     lineHeight: Theme.small * 1.625
@@ -174,13 +189,15 @@ Item {
             }
             Row {
                 id: side
-                anchors.right: parent.right
-                spacing: 16
+                x: row.under ? 0 : parent.width - width
+                y: row.under ? words.height + 8 : 0
+                spacing: row.narrow ? 8 : 16
                 Loader {
                     active: !row.wide
                     sourceComponent: controlFor(row.control)
                 }
                 Plain {
+                    id: resets
                     visible: row.changed && row.variable === ""
                     text: "Reset"
                     Accessible.name: "Reset " + row.def.label
@@ -217,14 +234,14 @@ Item {
         id: switchControl
         AppSwitch {
             id: valueSwitch
-            on: row.value === true
+            on: S.switchedOn(row.value)
             Connections {
                 target: row
                 function onProblemChanged() { if (row.problem !== "") valueSwitch.follow() }
             }
             enabled: row.variable === ""
             Accessible.name: row.def.label
-            onToggled: row.save(checked)
+            onToggled: row.save(S.switchValue(row.def, checked))
         }
     }
 
@@ -248,7 +265,7 @@ Item {
                     delegate: Segment {
                         required property var modelData
                         text: modelData.label
-                        picked: S.fieldText(row.value) === modelData.value
+                        picked: S.choiceNow(row.def, row.value) === modelData.value
                         enabled: row.variable === ""
                         onClicked: {
                             const chosen = S.choiceWrite(row.def, modelData.value, row.value)
@@ -266,10 +283,11 @@ Item {
             readonly property var choices: S.choicesOf(row.def)
             enabled: row.variable === ""
             model: choices.map((choice) => choice.label)
-            currentIndex: choices.findIndex((choice) => choice.value === S.fieldText(row.value))
+            readonly property string now: S.choiceNow(row.def, row.value)
+            currentIndex: choices.findIndex((choice) => choice.value === now)
             // A value of none of the choices is shown as it is.
-            displayText: currentIndex < 0 ? S.fieldText(row.value) : currentText
-            told: true
+            displayText: currentIndex >= 0 ? currentText : now === "" ? "Not set" : now
+            told: now !== ""
             Accessible.name: row.def.label
             onActivated: (index) => {
                 const picked = S.choiceWrite(row.def, choices[index].value, row.value)
@@ -286,11 +304,11 @@ Item {
                 id: field
                 readonly property string current: S.fieldText(row.value)
                 property string wrong: ""
-                implicitWidth: row.control === "number" ? 112 : 256
+                implicitWidth: row.control === "number" ? 112 : row.under ? row.width - (resets.visible ? resets.width + 8 : 0) : 256
                 horizontalAlignment: row.control === "number" ? Text.AlignRight : Text.AlignLeft
                 Typed { id: typedText; place: row; field: field; current: field.current }
                 enabled: row.variable === ""
-                placeholderText: row.def.default === undefined ? "not set" : String(row.def.default)
+                placeholderText: row.def.default === undefined ? "Not set" : String(row.def.default)
                 placeholderTextColor: Theme.t3
                 color: Theme.t1
                 Accessible.name: row.def.label

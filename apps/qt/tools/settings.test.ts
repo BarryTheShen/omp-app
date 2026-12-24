@@ -89,6 +89,9 @@ describe("the Settings page's model", () => {
 		for (const one of settings) {
 			expect(qt.choicesOf(one)).toEqual(web.choicesOf(one));
 			expect(qt.segmented(qt.choicesOf(one))).toBe(web.segmented(web.choicesOf(one)));
+			expect(qt.roomy(one)).toBe(web.roomy(one));
+			expect(qt.onOff(one)).toBe(web.onOff(one));
+			expect(qt.codeParts(one.description)).toEqual([...web.codeParts(one.description)]);
 			for (const query of ["model", "retry", "thinking", "zzz-none"]) expect(qt.matches(one, query)).toBe(web.matches(one, query));
 		}
 	});
@@ -97,7 +100,7 @@ describe("the Settings page's model", () => {
 		const control = (one: SettingDef): string => {
 			if (one.secret) return "secret";
 			if (one.type === "boolean") return "switch";
-			if (one.type === "enum") return "choice";
+			if (one.type === "enum") return web.onOff(one) ? "switch" : "choice";
 			if (one.type === "number" || one.type === "string")
 				return web.choicesOf(one).length > 0 ? "choice" : one.type === "number" ? "number" : "text";
 			if (one.type === "array") return one.json === true ? "json" : web.choicesOf(one).length > 0 ? "members" : "lines";
@@ -148,6 +151,31 @@ describe("the Settings page's model", () => {
 		expect(qt.choiceWrite(numberChoice, String(second?.value), Number(first?.value))).toEqual({ value: Number(second?.value) });
 		expect(qt.choiceWrite(numberChoice, String(first?.value), Number(first?.value))).toEqual({ same: true });
 		expect(qt.choiceWrite(def("defaultThinkingLevel"), "high", "auto")).toEqual({ value: "high" });
+	});
+
+	test("omp's own -1 of a number is its choice Default, shown and saved", () => {
+		for (const key of ["compaction.thresholdPercent", "compaction.thresholdTokens"]) {
+			const limit = def(key);
+			expect(qt.choiceWrite(limit, "default", 80)).toEqual({ value: -1 });
+			expect(qt.choiceWrite(limit, "default", -1)).toEqual({ same: true });
+			expect(qt.choiceNow(limit, -1)).toBe(web.choiceNow(limit, -1));
+			expect(qt.valueText(limit, -1)).toBe("Default");
+		}
+	});
+
+	test("a setting that is on or off in words is a switch that saves those words", () => {
+		const words = settings.find((one) => web.onOff(one));
+		if (words === undefined) throw new Error("omp has no setting that is on or off in words");
+		expect([qt.switchedOn("on"), qt.switchedOn("off"), qt.switchedOn(true)]).toEqual([true, false, true]);
+		expect([qt.switchValue(words, true), qt.switchValue(words, false)]).toEqual(["on", "off"]);
+		expect(qt.switchValue(def("compaction.enabled"), true)).toBe(true);
+	});
+
+	test("what only omp's terminal reads is apart, under the web's words", () => {
+		const { here, terminal } = qt.forTerminal(settings);
+		expect({ here, terminal }).toEqual(web.forTerminal(settings) as never);
+		expect(terminal.length).toBeGreaterThan(100);
+		expect(qt.TERMINAL_FOLD).toEqual(web.TERMINAL_FOLD);
 	});
 
 	test("the sign-in's words are the web's SignIn.tsx's, and its lists and question are found as there", () => {

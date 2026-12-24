@@ -166,23 +166,9 @@ ColumnLayout {
         font.weight: Font.Medium
         Accessible.role: Accessible.Heading
     }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 12
-        Layout.bottomMargin: 12
-        spacing: 16
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Label { text: "Voice input"; color: Theme.t1; font.pixelSize: Theme.body }
-            Label {
-                Layout.fillWidth: true
-                text: "A microphone in the message box: what you say goes to your own transcription server, and the text comes back into the box. Each part is kept until its text is in, so a failure loses nothing. Alt+V starts it."
-                color: Theme.t3
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
-        }
+    AppLine {
+        title: "Voice input"
+        words: "A microphone in the message box: what you say goes to your own transcription server, and the text comes back into the box. Each part is kept until its text is in, so a failure loses nothing. Alt+V starts it."
         AppSwitch {
             id: voiceSwitch
             Accessible.name: "Voice input"
@@ -338,23 +324,9 @@ ColumnLayout {
             }
         }
     }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 12
-        Layout.bottomMargin: 12
-        spacing: 16
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Label { text: "Language"; color: Theme.t1; font.pixelSize: Theme.body }
-            Label {
-                Layout.fillWidth: true
-                text: "The languages you speak. Text the model hears in another language is taken for sounds (a cough, a sigh) and left out; Any language keeps all of it."
-                color: Theme.t3
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
-        }
+    AppLine {
+        title: "Language"
+        words: "The languages you speak. Text the model hears in another language is taken for sounds (a cough, a sigh) and left out; Any language keeps all of it."
         AppSelect {
             Layout.minimumWidth: 160
             Accessible.name: "Language"
@@ -393,17 +365,10 @@ ColumnLayout {
             onActiveFocusChanged: if (!activeFocus && voice.settings !== null && text !== voice.settings.context) voice.save({ context: text })
         }
     }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 18
-        Layout.bottomMargin: 12
-        spacing: 16
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Label { text: "Keep recordings for"; color: Theme.t1; font.pixelSize: Theme.body }
-            Label { Layout.fillWidth: true; text: "Each recording's audio and text, on the server."; color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap }
-        }
+    AppLine {
+        Layout.topMargin: 6
+        title: "Keep recordings for"
+        words: "Each recording's audio and text, on the server."
         AppSelect {
             Layout.minimumWidth: 160
             Accessible.name: "Keep recordings for"
