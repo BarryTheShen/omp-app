@@ -346,11 +346,12 @@ realTest.describe("new UI settings", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await openSettings(page);
-      await sheet(page)
-        .getByRole("group", { name: "Whose settings" })
-        .getByRole("button", { name: "This folder" })
-        .click();
+      // The app's own settings are nobody's folder's: the choice stands over omp's pages only.
+      const whose = sheet(page).getByRole("group", { name: "Whose settings" });
+      await expect(tab(page, "Tasks")).toBeVisible();
+      await expect(whose).toHaveCount(0);
       await tab(page, "Tasks").click();
+      await whose.getByRole("button", { name: "This folder" }).click();
       const goal = sheet(page).getByRole("switch", { name: "Goal Mode" });
       await expect(goal).toBeChecked();
       await goal.click();
