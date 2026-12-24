@@ -137,6 +137,8 @@ export interface MessageBoxHandle {
   /** What was said, at the caret; with `send` it goes at once. */
   readonly hear: (words: string, send: boolean) => void;
   readonly send: (by: SentBy) => void;
+  /** Brings the keyboard up for it. */
+  readonly focus: () => void;
   /** Says under what is above the box what went wrong; null: nothing did. */
   readonly say: (problem: string | null) => void;
 }
@@ -177,7 +179,7 @@ export function MessageBox({
   readonly ref: Ref<MessageBoxHandle>;
   readonly client: AppClient;
   /** Which box it is, in its jump reports (`boxJumps.ts`) and in its panels' words. */
-  readonly kind: "chat" | "workbench" | "thread" | "agent";
+  readonly kind: "chat" | "workbench" | "thread" | "agent" | "question";
   /** The recordings of this box: the same for every screen of one chat or thread (`VoiceOwner`). */
   readonly voiceKey: () => string;
   /** What it writes to, for the other boxes while this one records. */
@@ -610,6 +612,7 @@ export function MessageBox({
       take: (message) => now.current.take(message),
       hear: (words, andSend) => now.current.hear(words, andSend),
       send: (by) => now.current.send(by),
+      focus: () => field.current?.focus(),
       say: setProblem,
     }),
     [],
