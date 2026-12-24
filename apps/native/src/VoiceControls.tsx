@@ -58,8 +58,8 @@ export function MicButton({
   owner: VoiceOwner;
   onText: (text: string, send: boolean) => void;
   onStart?: () => void;
-  /** The key's shape where the box draws its keys alike (the main box's end key); else a plain round mic. */
-  style?: StyleProp<ViewStyle>;
+  /** The box's key shape. */
+  style: StyleProp<ViewStyle>;
 }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
@@ -78,7 +78,7 @@ export function MicButton({
         void voice.start(owner, onText);
       }}
       hitSlop={8}
-      style={({ pressed }) => [style ?? styles.mic, pressed && styles.dim]}
+      style={({ pressed }) => [style, pressed && styles.dim]}
     >
       <Icon name="mic" size={17} color={colors.text} />
     </Pressable>
@@ -791,7 +791,6 @@ const styles = StyleSheet.create({
   },
   elsewhereWords: { flex: 1, color: colors.text, fontSize: 14 },
   elsewhereKey: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
-  mic: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   line: { flex: 1, overflow: "hidden", justifyContent: "flex-end" },
   lineQuiet: { color: colors.muted },
   spoken: { color: colors.text, fontSize: 16, lineHeight: 24 },
@@ -823,14 +822,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     backgroundColor: translucent(colors.text, 0.05),
-  },
-  send: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.accent,
   },
   pressed: { opacity: 0.6 },
   problem: { color: colors.danger, fontSize: 13 },
