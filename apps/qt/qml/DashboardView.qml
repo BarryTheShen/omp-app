@@ -72,6 +72,32 @@ Item {
         }
         todoDraftOf = draft
     }
+    /** The to-dos on their way (`{key, title, list, at, problem}`), each from the press on: the field is free for the next. */
+    property var todosAdding: []
+    function addTodo(title, list) {
+        if (title.trim() === "") return
+        const todo = { key: Date.now() + "-" + todosAdding.length, title: title.trim(), list: list.trim() === "" ? "To do" : list.trim(), at: Date.now(), problem: null }
+        todosAdding = todosAdding.concat([todo])
+        sendTodo(todo, false)
+    }
+    /** `asked`: it was sent before, and the line may have taken only the answer: it is looked for first. */
+    function sendTodo(todo, asked) {
+        const say = (problem) => todosAdding = todosAdding.map((each) => each.key === todo.key ? Object.assign({}, each, { problem: problem }) : each)
+        const added = () => { dropTodo(todo); done() }
+        const send = () => calls.call("A0.todos", "add", { title: todo.title, list: todo.list }, added,
+            (words) => look(added, () => say("Could not add it: " + words)))
+        const look = (there, missing) => calls.call("A0.todos", "list", {}, (answer) => {
+            // A minute for two clocks apart.
+            const found = answer.items.some((item) => item.title === todo.title && item.list === todo.list
+                && item.createdAt >= todo.at - 60000 && item.createdBy.kind === "person")
+            if (found) there()
+            else missing()
+        }, missing)
+        say(null)
+        if (asked) look(added, send)
+        else send()
+    }
+    function dropTodo(todo) { todosAdding = todosAdding.filter((each) => each.key !== todo.key) }
     function todoGone(id) { return board !== null && !board.items.some((item) => item.id === id) }
     /** Saves what its editor holds; the editor stays as it is until the server has it. */
     function saveTodo(item, typed) {
@@ -1241,13 +1267,42 @@ Item {
                             variant: "default"
                             text: "Add"
                             enabled: dashboard.todoDraft.trim() !== ""
-                            onClicked: dashboard.calls.call(
-                                "A0.todos",
-                                "add",
-                                { title: dashboard.todoDraft, list: dashboard.todoList.trim() === "" ? "To do" : dashboard.todoList.trim() },
-                                () => { dashboard.todoDraft = ""; dashboard.read() },
-                                (words) => dashboard.problem = words,
-                            )
+                            onClicked: {
+                                dashboard.addTodo(dashboard.todoDraft, dashboard.todoList)
+                                dashboard.todoDraft = ""
+                            }
+                        }
+                    }
+                    SteadyRepeater {
+                        places: dashboard.todosAdding.length
+                        delegate: RowLayout {
+                            id: adding
+                            required property int index
+                            readonly property var todo: dashboard.todosAdding[index] ?? null
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            spacing: 8
+                            Label {
+                                Layout.fillWidth: true
+                                text: adding.todo === null ? "" : adding.todo.title + ": " + (adding.todo.problem ?? "adding…")
+                                color: adding.todo !== null && adding.todo.problem !== null ? Theme.bad : Theme.t3
+                                font.pixelSize: Theme.body
+                                wrapMode: Text.Wrap
+                            }
+                            AppButton {
+                                visible: adding.todo !== null && adding.todo.problem !== null
+                                size: "sm"
+                                variant: "outline"
+                                text: "Add again"
+                                onClicked: dashboard.sendTodo(adding.todo, true)
+                            }
+                            AppButton {
+                                visible: adding.todo !== null && adding.todo.problem !== null
+                                size: "sm"
+                                variant: "ghost"
+                                text: "Drop"
+                                onClicked: dashboard.dropTodo(adding.todo)
+                            }
                         }
                     }
                     RowLayout {
