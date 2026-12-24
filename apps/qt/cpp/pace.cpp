@@ -211,10 +211,21 @@ public:
 private:
     static constexpr qint64 MOST = 12'000'000;
 
-    /** Whether `object` was made by something inside `outer`, by the contexts its words are read in. */
+    /** Where the words of `object` are read. A row let go by its Repeater or list has none any more: by what it holds then. */
+    static QQmlContext *contextOf(QObject *object)
+    {
+        if (QQmlContext *context = qmlContext(object))
+            return context;
+        for (QObject *child : object->children())
+            if (QQmlContext *context = contextOf(child))
+                return context;
+        return nullptr;
+    }
+
+    /** Whether `object` was made by something inside `outer`. */
     static bool madeIn(QObject *object, const QObject *outer)
     {
-        for (const QQmlContext *context = qmlContext(object); context; context = context->parentContext())
+        for (const QQmlContext *context = contextOf(object); context; context = context->parentContext())
             for (const QObject *at = context->contextObject(); at; at = at->parent())
                 if (at == outer)
                     return true;
