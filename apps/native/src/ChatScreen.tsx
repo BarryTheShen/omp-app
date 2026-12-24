@@ -13,7 +13,6 @@ import {
   splitHostContext,
   type ThreadId,
   type WorkspaceRelativePath,
-  type WorkThreadSummary,
 } from "@omp-app/contracts";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -121,7 +120,7 @@ import { Sight } from "./sight";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
-import { useThreadLinks } from "./threadLinks";
+import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { type CountedRows, EntryPlaces, entryAt, rowEntry, rowsAt, thumbPlace } from "./thumbPlace";
 import { TourTarget, tourName, useTourAction } from "./tours/targets";
 import type { ChatList } from "./useChatList";
@@ -189,7 +188,7 @@ export interface ChatHost {
   /** A link in the chat to one of its folder's files. */
   readonly openFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   /** A Workbench thread (from the details' Workbench tab, or a link). */
-  readonly openThread: (key: string, thread: WorkThreadSummary) => void;
+  readonly openThread: (key: string, thread: ThreadToOpen) => void;
   /** Another chat (from the details' Agent access tab). */
   readonly openChat: (threadId: ThreadId) => void;
   /** omp's roles and models (Settings → Model, its roles page), from the model menu. */
@@ -1019,7 +1018,7 @@ export const ChatScreen = memo(function ChatScreen({
   const workLit = litOf(workWaiting > 0, workNew);
   // A thread's id in a reply opens that thread (`linkThreadIds`, `ThreadLinks`).
   const openThread = useCallback(
-    (thread: WorkThreadSummary) => host.openThread(paneKey, thread),
+    (thread: ThreadToOpen) => host.openThread(paneKey, thread),
     [host, paneKey],
   );
   const { known: knownThreads, open: openLinkedThread } = useThreadLinks(client, openThread, sight);

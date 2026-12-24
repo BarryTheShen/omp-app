@@ -4,7 +4,7 @@
  * threads the app knows: any other word of letters and digits stays text. Code blocks, and the words of links already
  * there, are left as they are.
  */
-import type { WorkThreadList } from "@omp-app/contracts";
+import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
 import { createContext } from "react";
 import { threadIdsOf } from "../../ui/src/panels/workbench/knownThreads";
 import { keepSameSet } from "../../ui/src/same";
@@ -50,4 +50,39 @@ export function linkThreadIds(text: string, known: ReadonlySet<string> | null): 
     at = fence.index + fence[0].length;
   }
   return out + linkInline(text.slice(at), known);
+}
+
+/** What the server writes in a thread that was split, over the titles of its pieces, one in a line. */
+const SPLIT = "Split into sub-threads:\n";
+/** The pieces are opened one after the other, right before that is written. */
+const SPLIT_WITHIN_MS = 60_000;
+
+/**
+ * An entry's words with each piece of a split thread as a link to it: a list of names that look like something to tap,
+ * and were plain text. By their order, as a piece may have another name by now; by name once some are not in the list.
+ */
+export function linkPieces(
+  entry: { readonly text: string; readonly at: number },
+  threadId: string,
+  threads: readonly Pick<WorkThreadSummary, "id" | "title" | "parent" | "createdAt">[],
+): string {
+  if (!entry.text.startsWith(SPLIT)) return entry.text;
+  const lines = entry.text.slice(SPLIT.length).split("\n");
+  const pieces = threads
+    .filter(
+      (one) =>
+        one.parent === threadId &&
+        one.createdAt <= entry.at &&
+        one.createdAt > entry.at - SPLIT_WITHIN_MS,
+    )
+    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  const linked = lines.map((line, at) => {
+    const title = line.replace(/^- /, "");
+    const piece =
+      pieces.length === lines.length ? pieces[at] : pieces.find((one) => one.title === title);
+    return piece === undefined
+      ? line
+      : `- [${title.replace(/[\\[\]]/g, "\\$&")}](omp-thread:${piece.id})`;
+  });
+  return SPLIT + linked.join("\n");
 }

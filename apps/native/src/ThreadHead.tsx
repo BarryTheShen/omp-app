@@ -30,6 +30,7 @@ import {
 import { Icon } from "./chrome";
 import { useThreads } from "./inView";
 import { colors } from "./theme";
+import type { ThreadToOpen } from "./threadLinks";
 import { DueText, KindMark, ProgressLine } from "./threadMarks";
 
 const say = (failure: unknown): string =>
@@ -58,7 +59,7 @@ export function ThreadHead({
   entries: readonly WorkThreadEntry[];
   /** The chat the Workbench was opened from; null from the dashboard (every chat's Workbench). */
   chatId: ThreadId | null;
-  onOpenThread: (thread: WorkThreadSummary) => void;
+  onOpenThread: (thread: ThreadToOpen) => void;
   onOpenChat: (threadId: ThreadId) => void;
 }) {
   // Workbench's whole list: the parent's title, the sub-threads, the tags in use.
@@ -213,10 +214,10 @@ export function ThreadHead({
               key={JSON.stringify(link)}
               link={link}
               onOpenChat={onOpenChat}
-              onOpenThread={(linked) => {
-                const thread = threads.find((one) => one.id === linked);
-                if (thread !== undefined) onOpenThread(thread);
-              }}
+              // (One closed long ago is not in the list: its page reads it.)
+              onOpenThread={(linked) =>
+                onOpenThread(threads.find((one) => one.id === linked) ?? { id: linked, title: "" })
+              }
             />
           ))}
         </View>

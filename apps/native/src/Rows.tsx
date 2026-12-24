@@ -367,6 +367,9 @@ function CallLine({
   const light = (result as { outputCut?: unknown } | undefined)?.outputCut === true;
   const waits = [call, ...(light ? [answer] : [])].filter((part) => part.state !== "whole");
   const unread = waits.filter((part) => part.state === "failed");
+  // Its web view starts while the step is still being read (it took its own time after the read, on a thin link), and
+  // shows once there is something to draw in it.
+  const room = waits.length > 0 ? null : height;
   return (
     <View style={[styles.card, look.card, failed && styles.cardFailed, failed && look.cardFailed]}>
       <Pressable
@@ -412,10 +415,10 @@ function CallLine({
                 Could not load this step. Tap to try again.
               </Text>
             </Pressable>
-          ) : height === null || waits.length > 0 ? (
+          ) : room === null ? (
             <ActivityIndicator style={styles.callWait} color={colors.muted} />
           ) : null}
-          {waits.length > 0 ? null : (
+          {unread.length > 0 ? null : (
             <ToolBody
               name={name}
               args={call.value}
@@ -425,7 +428,7 @@ function CallLine({
               onHeight={async (next) => setHeight(next)}
               agentIds={agents?.ids ?? []}
               onOpenAgent={async (agentId) => agents?.open(agentId)}
-              dom={{ scrollEnabled: false, containerStyle: { height: height ?? 1 } }}
+              dom={{ scrollEnabled: false, containerStyle: { height: room ?? 1 } }}
             />
           )}
         </View>

@@ -63,8 +63,8 @@ import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
-import { KnownThreadsContext } from "./threadIds";
-import { useThreadLinks } from "./threadLinks";
+import { KnownThreadsContext, linkPieces } from "./threadIds";
+import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
@@ -96,7 +96,7 @@ export function ThreadScreen({
    * folder of the chat that owns the thread.
    */
   folder: FolderPath | null;
-  onOpenThread: (thread: WorkThreadSummary) => void;
+  onOpenThread: (thread: ThreadToOpen) => void;
   onOpenChat: (threadId: ThreadId) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
@@ -466,7 +466,7 @@ function EntryView({
       return (
         <View style={styles.entry}>
           {head}
-          <Md text={entry.text} selectable />
+          <UpdateWords client={client} threadId={threadId} entry={entry} />
           {entry.progress === undefined ? null : (
             <Text style={styles.meta}>
               {entry.progress.done} of {entry.progress.total} steps done
@@ -549,6 +549,19 @@ function EntryView({
   }
 }
 
+function UpdateWords({
+  client,
+  threadId,
+  entry,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  entry: Extract<WorkThreadEntry, { type: "update" }>;
+}) {
+  const text = useThreads(client, ({ list }) => linkPieces(entry, threadId, list?.threads ?? []));
+  return <Md text={text} selectable />;
+}
+
 /** Some of an ask's questions answered, others not: what is answered can go to the chat now. */
 function SendNow({
   client,
@@ -564,6 +577,18 @@ function SendNow({
   total: number;
 }) {
   const [problem, setProblem] = useRecyclingState<string | null>(null, [ask]);
+  const [sending, setSending] = useRecyclingState(false, [ask]);
+  const send = () => {
+    setSending(true);
+    setProblem(null);
+    client
+      .port(WorkThreadsPort)
+      .sendAnswers({ id: threadId, ask })
+      .catch((failure: unknown) =>
+        setProblem(failure instanceof Error ? failure.message : String(failure)),
+      )
+      .finally(() => setSending(false));
+  };
   return (
     <View style={styles.sendNow}>
       <Text style={styles.meta}>
@@ -571,18 +596,12 @@ function SendNow({
       </Text>
       <Pressable
         accessibilityRole="button"
-        onPress={() =>
-          client
-            .port(WorkThreadsPort)
-            .sendAnswers({ id: threadId, ask })
-            .catch((failure: unknown) =>
-              setProblem(failure instanceof Error ? failure.message : String(failure)),
-            )
-        }
-        style={({ pressed }) => [styles.button, styles.primary, pressed && styles.dim]}
+        disabled={sending}
+        onPress={send}
+        style={({ pressed }) => [styles.button, styles.primary, (pressed || sending) && styles.dim]}
       >
         <Text style={styles.primaryLabel}>
-          Send {ready} {ready === 1 ? "answer" : "answers"} now
+          {sending ? "Sending…" : `Send ${ready} ${ready === 1 ? "answer" : "answers"} now`}
         </Text>
       </Pressable>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
