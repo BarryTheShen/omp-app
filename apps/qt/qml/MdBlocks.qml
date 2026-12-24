@@ -13,12 +13,16 @@ Item {
     id: list
     /** The blocks (`Md.blocks`). */
     property var blocks: []
-    /** The MarkdownText these belong to (or a quote's stand-in for it): its faces, colours and link handling. */
-    property var owner: null
+    /**
+     * `{ owner }`: the MarkdownText these belong to (or a quote's stand-in for it), its faces, colours and link handling. In a
+     * plain value, as Qt tells all who read a property when the object in it is gone: a list in a list, let go but still
+     * there, then read them from nothing.
+     */
+    property var of: ({ owner: null })
     /** The widest block's own width: what holds a short text (a question's card) is as wide as that. */
     implicitWidth: {
         // Read only for who asks: it goes over every block each time one of them gets its width.
-        if (owner === null || owner.ownWidth !== true) return 0
+        if (of.owner === null || of.owner.ownWidth !== true) return 0
         let widest = 0
         for (const each of column.children) if (each.natural !== undefined) widest = Math.max(widest, each.natural)
         return widest
@@ -55,20 +59,20 @@ Item {
     component Rich: TextEdit {
         id: rich
         property string html: ""
-        property real size: list.owner.fontSize
-        property real leading: list.owner.leading
+        property real size: list.of.owner.fontSize
+        property real leading: list.of.owner.leading
         readOnly: true
         selectByMouse: true
         wrapMode: Text.Wrap
         textFormat: TextEdit.RichText
         // CSS's line-height in pixels (Qt's own percentage is of the face's line, not of its size).
         text: '<p style="margin:0; line-height:' + size * leading + 'px;">' + html + "</p>"
-        color: list.owner.color
-        font.family: list.owner.fontFamily
+        color: list.of.owner.color
+        font.family: list.of.owner.fontFamily
         font.pixelSize: Math.round(size)
         font.letterSpacing: Theme.tight(size)
-        font.italic: list.owner.italic
-        font.weight: list.owner.weight
+        font.italic: list.of.owner.italic
+        font.weight: list.of.owner.weight
         selectionColor: Theme.accentFill
         onLinkActivated: (link) => list.activate(link, rich, richHover.point.position)
         CodeChips { words: rich; html: rich.html }
@@ -82,7 +86,7 @@ Item {
             if (item.deselect) item.deselect()
             list.showTex(decodeURIComponent(link.slice(Md.TEX_LINK.length)), item, at)
         }
-        else list.owner.follow(link)
+        else list.of.owner.follow(link)
     }
 
     /**
@@ -160,7 +164,7 @@ Item {
             property string slug: head.slug || ""
             html: head.html
             // collab-web's sizes to its 14 (`Md.headingPx`), semibold, 1.3 apart.
-            size: Math.round(list.owner.headingSize * Md.headingPx(head.level) / 14)
+            size: Math.round(list.of.owner.headingSize * Md.headingPx(head.level) / 14)
             leading: 1.3
             font.weight: Font.DemiBold
         }
@@ -186,17 +190,17 @@ Item {
                     Item {
                         id: marker
                         width: entry.modelData.task ? 24 : 22
-                        height: list.owner.fontSize * list.owner.leading
+                        height: list.of.owner.fontSize * list.of.owner.leading
                         // The browser's disc: a third of the face's height, its edge as far from the words.
                         Rectangle {
                             visible: !entry.modelData.task && !items.listing.ordered
                             anchors.right: parent.right
-                            anchors.rightMargin: Math.round(list.owner.fontSize * 0.85)
+                            anchors.rightMargin: Math.round(list.of.owner.fontSize * 0.85)
                             anchors.verticalCenter: parent.verticalCenter
-                            width: Math.floor((Math.floor(list.owner.fontSize * 2 / 3) + 1) / 2)
+                            width: Math.floor((Math.floor(list.of.owner.fontSize * 2 / 3) + 1) / 2)
                             height: width
                             radius: width / 2
-                            color: list.owner.color
+                            color: list.of.owner.color
                         }
                         Label {
                             visible: !entry.modelData.task && items.listing.ordered
@@ -204,9 +208,9 @@ Item {
                             anchors.rightMargin: 5
                             anchors.verticalCenter: parent.verticalCenter
                             text: Md.marker(items.listing.ordered, items.listing.start, entry.index)
-                            color: list.owner.color
-                            font.family: list.owner.fontFamily
-                            font.pixelSize: list.owner.fontSize
+                            color: list.of.owner.color
+                            font.family: list.of.owner.fontFamily
+                            font.pixelSize: list.of.owner.fontSize
                         }
                         Rectangle {
                             visible: entry.modelData.task
@@ -233,7 +237,7 @@ Item {
                         width: entry.width - x
                         source: "MdBlocks.qml"
                         onLoaded: {
-                            item.owner = list.owner
+                            item.of = list.of
                             item.blocks = Qt.binding(() => entry.modelData.blocks)
                         }
                     }
@@ -247,7 +251,7 @@ Item {
         id: figure
         FigureBlock {
             block: parent ? parent.modelData : ({})
-            owner: list.owner
+            owner: list.of.owner
         }
     }
 
@@ -256,14 +260,14 @@ Item {
         CodeBlock {
             code: parent ? parent.modelData.code : ""
             language: parent ? parent.modelData.language : ""
-            session: list.owner.session
-            fontSize: list.owner.fontSize
+            session: list.of.owner.session
+            fontSize: list.of.owner.fontSize
         }
     }
 
     Component {
         id: proposalBlock
-        ProposalBlock { code: parent ? parent.modelData.code : ""; owner: list.owner }
+        ProposalBlock { code: parent ? parent.modelData.code : ""; owner: list.of.owner }
     }
 
     Component {
@@ -286,7 +290,7 @@ Item {
                 Layout.bottomMargin: 2 + (quoted.held.under ?? 0)
                 source: "MdBlocks.qml"
                 onLoaded: {
-                    item.owner = quoteMd
+                    item.of = { owner: quoteMd }
                     item.blocks = Qt.binding(() => quoted.held.blocks)
                 }
             }
@@ -294,15 +298,15 @@ Item {
             QtObject {
                 id: quoteMd
                 readonly property color color: Theme.t2
-                readonly property string fontFamily: list.owner.fontFamily
-                readonly property real fontSize: list.owner.fontSize
-                readonly property real headingSize: list.owner.headingSize
-                readonly property real leading: list.owner.leading
-                readonly property bool italic: list.owner.italic
-                readonly property int weight: list.owner.weight
-                readonly property var session: list.owner.session
-                readonly property bool ownWidth: list.owner.ownWidth === true
-                function follow(link) { list.owner.follow(link) }
+                readonly property string fontFamily: list.of.owner.fontFamily
+                readonly property real fontSize: list.of.owner.fontSize
+                readonly property real headingSize: list.of.owner.headingSize
+                readonly property real leading: list.of.owner.leading
+                readonly property bool italic: list.of.owner.italic
+                readonly property int weight: list.of.owner.weight
+                readonly property var session: list.of.owner.session
+                readonly property bool ownWidth: list.of.owner.ownWidth === true
+                function follow(link) { list.of.owner.follow(link) }
             }
         }
     }
@@ -355,7 +359,7 @@ Item {
                 if (JSON.stringify(next) !== JSON.stringify(widths)) widths = next
             }
             onWidthChanged: if (whole) measure()
-            FontMetrics { id: cellFont; font.family: list.owner.fontFamily; font.pixelSize: Math.round(Md.TABLE_PX * Theme.rem); font.letterSpacing: Theme.tight(Md.TABLE_PX * Theme.rem) }
+            FontMetrics { id: cellFont; font.family: list.of.owner.fontFamily; font.pixelSize: Math.round(Md.TABLE_PX * Theme.rem); font.letterSpacing: Theme.tight(Md.TABLE_PX * Theme.rem) }
             GridLayout {
                 id: cells
                 columns: tableView.grid.head.length
@@ -404,7 +408,7 @@ Item {
                                 : (tableView.grid.rows[parent.row - 1] ?? [])[parent.column]) ?? ""
                             text: '<p style="margin:0; line-height:' + Md.TABLE_PX * Theme.rem * 1.55 + 'px;">' + html + "</p>"
                             color: Theme.t1
-                            font.family: list.owner.fontFamily
+                            font.family: list.of.owner.fontFamily
                             font.pixelSize: Math.round(Md.TABLE_PX * Theme.rem)
                             font.letterSpacing: Theme.tight(Md.TABLE_PX * Theme.rem)
                             font.weight: parent.header ? 550 : Font.Normal
@@ -472,8 +476,8 @@ Item {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: Md.KATEX_ERROR
-                font.family: list.owner.fontFamily
-                font.pixelSize: list.owner.fontSize
+                font.family: list.of.owner.fontFamily
+                font.pixelSize: list.of.owner.fontSize
             }
         }
     }

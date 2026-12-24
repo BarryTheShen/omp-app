@@ -160,7 +160,7 @@ ColumnLayout {
         readonly property string words: md.parts.parts[0]
         readonly property bool alone: md.parts.starts.length === 1
         blocks: Md.blocks(words, md.knownIds, alone ? md.endStyle : md.inlineStyle, { first: true, last: alone, defined: md.parts.defined })
-        owner: md
+        of: ({ owner: md })
     }
     // The rest of a long text.
     Loader {
@@ -189,7 +189,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: above === null ? 0 : Md.between(above.blocks, blocks)
                     blocks: Md.blocks(words, md.knownIds, last ? md.endStyle : md.inlineStyle, { first: false, last: last, defined: md.parts.defined })
-                    owner: md
+                    of: ({ owner: md })
                 }
             }
             Repeater {

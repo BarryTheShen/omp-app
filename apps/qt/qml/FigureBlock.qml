@@ -30,7 +30,7 @@ ColumnLayout {
     onBlockChanged: askLate()
     Component.onCompleted: askLate()
     Connections {
-        target: figure.drawing ? figure.owner.session : null
+        target: figure.drawing && figure.owner !== null ? figure.owner.session : null
         function onDiagramDrawn(source) { if (source === figure.block.source) figure.askLate() }
     }
     readonly property string label: block.title ? block.title : block.caption ? block.caption
