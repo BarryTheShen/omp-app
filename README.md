@@ -29,7 +29,7 @@ omp app keeps your [omp](https://github.com/can1357/oh-my-pi) chats running on y
 ### The same chats on every device
 
 - **Your other devices,** at an HTTPS address that you serve the app at (Tailscale Serve, a reverse proxy, a tunnel). The server listens on this computer only; each device pairs once with a code or by being allowed from a paired device ([docs/devices.md](docs/devices.md)).
-- **Phone and iPad.** A layout for phones and touch screens, which you can add to the Home Screen of an iPhone or iPad. The native iPhone app runs the app's pages in its own shell, and the Apple Watch app shows the questions waiting on you and answers them through the iPhone app ([docs/ios.md](docs/ios.md)).
+- **Phone and iPad.** A layout for phones and touch screens, which you can add to the Home Screen of an iPhone or iPad. The native iPhone and iPad app keeps your chats on the device, and the Apple Watch app shows the questions waiting on you and answers them through the iPhone app ([docs/ios.md](docs/ios.md)).
 - **Panels in other apps.** The chat in Firefox's and Zen's sidebar, Chrome's and Edge's side panel, VS Code's side bar, or a SiYuan page you allow, acting on the page or folder you have open ([docs/integrations.md](docs/integrations.md)).
 - **Unsent text is kept on the server,** per chat, so what you typed is not lost when a page closes.
 
@@ -94,11 +94,11 @@ Each release also carries `omp-app_*.ipa`, the native iPhone app, unsigned: it i
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Who can contribute, and the checks a change must pass. |
 | [AGENTS.md](AGENTS.md) | For AI coding agents: setting the app up for someone, and working on the code. |
 | [SECURITY.md](SECURITY.md) | What the app guards, and how to report a vulnerability. |
-| [packages/server](packages/server/README.md), [packages/client](packages/client/README.md), [packages/contracts](packages/contracts/README.md), [packages/embed](packages/embed/README.md), [apps/ui](apps/ui/README.md), [apps/desktop](apps/desktop/README.md), [apps/device](apps/device/README.md), [apps/zen](apps/zen/README.md), [apps/vscode](apps/vscode/README.md), [apps/web](apps/web/README.md) | One short page for each part of the code. |
+| [packages/server](packages/server/README.md), [packages/client](packages/client/README.md), [packages/contracts](packages/contracts/README.md), [packages/embed](packages/embed/README.md), [apps/ui](apps/ui/README.md), [apps/desktop](apps/desktop/README.md), [apps/native](apps/native/README.md), [apps/device](apps/device/README.md), [apps/zen](apps/zen/README.md), [apps/vscode](apps/vscode/README.md), [apps/web](apps/web/README.md) | One short page for each part of the code. |
 
 ## Project status
 
-The app runs the omp release it pins, omp **19.3.0** (the `@oh-my-pi/pi-coding-agent` package in [`packages/server/package.json`](packages/server/package.json)), and no other. Features are switched on by the capabilities omp reports when a session starts, not by version numbers.
+The app runs the omp release it pins, omp **19.8.9** (the `@oh-my-pi/pi-coding-agent` package in [`packages/server/package.json`](packages/server/package.json)), and no other. Features are switched on by the capabilities omp reports when a session starts, not by version numbers.
 
 It is a personal project, used and tested on Ubuntu (GNOME) and, as a Home Screen app over [Tailscale](https://tailscale.com), on iPhone and iPad; the macOS and Windows windows are built and started on every release but not used day to day. Issues and pull requests are open to collaborators only. Report a security problem through [SECURITY.md](SECURITY.md), not in an issue.
 

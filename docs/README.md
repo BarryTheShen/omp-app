@@ -36,6 +36,7 @@ Each workspace has a short page of its own:
 | [packages/contracts](../packages/contracts/README.md) | The shared types and schemas. |
 | [apps/ui](../apps/ui/README.md) | The web app. |
 | [apps/desktop](../apps/desktop/README.md) | The desktop window. |
+| [apps/native](../apps/native/README.md) | The iPhone and iPad app (React Native): building it, its updates over the air, the widget and the watch app, its checks in the simulator. |
 | [apps/device](../apps/device/README.md) | `omp-app-device`: agent access on a computer, its parts, setup and command line. |
 | [apps/zen](../apps/zen/README.md) | The Firefox and Zen extension, and the same for Chrome and Edge: the chat in the browser's side panel, for one tab. |
 | [apps/vscode](../apps/vscode/README.md) | The VS Code extension: the chat in VS Code's side bar, for the open folder. |

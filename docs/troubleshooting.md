@@ -151,6 +151,13 @@ The window can also say "omp app could not reach" a computer, or "omp app did no
 - `omp-app pair` or `omp-app devices` says "the app is not running, and only the running app can pair or list devices. Start it first (systemctl --user start omp-app when it runs as the service, or omp-app)." Start the app first.
 - `omp-app devices remove <device>` says `no paired device is named "<device>". omp-app devices lists them.`, or `several paired devices match "<device>": give more of the id.` Use the id or name that `omp-app devices` lists.
 
+## The app is slow, or a message does not go out
+
+1. **Look at the dashboard's Speed** (Ctrl+Shift+D, then **Speed**). It lists the slow moments you could notice, each with its reason in words and whose it was: the network's, the server's or the app's ([Using the app](using.md#the-dashboard)).
+2. **The network's:** the page keeps working from this device's copies, and a message says "Sending" until the server has it; nothing you sent is lost. Over Tailscale, `tailscale status` on the server's computer says whether the device is reached directly or through a relay, which is slower. The day's file in [`netlog/`](configuration.md#the-state-folder) has each round trip.
+3. **A message that says "Not sent"** gives the reason: no connection, no answer, or what the server refused. The debug log has the same as a `send-failed` line.
+4. **The server's or the app's:** save the debug log (below) and attach it to an issue with the time it happened.
+
 ## How do I save the debug log?
 
 The app writes a log of what it does to `omp-app.log` in its state folder, `~/.local/state/omp-app` (or under `$XDG_STATE_HOME` when that is an absolute path). The part before it is in `omp-app.log.1`, and together they never pass 15 MiB. It records the versions and folders, omp's start and checks, every omp process, every browser connection (opened, closed with its code, turned away), every failed call, crashes, the page's errors (uncaught errors, unhandled promise rejections and console errors, at most 30 a minute), the page's measurements (such as how a lost connection came back), and every 30 seconds the server's memory and how long it was blocked at worst.
