@@ -55,6 +55,7 @@ jobs:
           unzip -q bun-linux-x64.zip
           mkdir -p "$HOME/.bun/bin"
           install -m 0755 bun-linux-x64/bun "$HOME/.bun/bin/bun"
+          ln -s bun "$HOME/.bun/bin/bunx"
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
 
       - name: Install dependencies
@@ -122,6 +123,7 @@ jobs:
           unzip -q bun-linux-x64.zip
           mkdir -p "$HOME/.bun/bin"
           install -m 0755 bun-linux-x64/bun "$HOME/.bun/bin/bun"
+          ln -s bun "$HOME/.bun/bin/bunx"
           echo "$HOME/.bun/bin" >>"$GITHUB_PATH"
 
       - name: Install dependencies

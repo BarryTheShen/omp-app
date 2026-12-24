@@ -12,8 +12,9 @@ name: native
 
 on:
   push:
-    # Branches only: a release's tag (the desktop app's desktop-v<version>) is no change of the phone app.
-    branches: ["**"]
+    # Branches only: a release's tag (the desktop app's desktop-v<version>) is no change of the phone app. A branch that
+    # only runs the browser suite (`browser.yml`) needs no phone app.
+    branches: ["**", "!browser/**"]
     paths:
       - apps/native/**
       - packages/client/**
