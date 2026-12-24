@@ -1925,7 +1925,8 @@ ApplicationWindow {
                     function keepWindowChat() {
                         if (firstPane === null || firstPane.dashboard) return
                         const wanted = session.fresh ? PaneKeep.keptChat(session.chatId, session.transcript) : session.chatId
-                        if (wanted !== null && wanted !== (firstPane.threadId || "")) session.setPaneChat(firstPane.id, wanted, "")
+                        const known = wanted === (firstPane.threadId || "") && (wanted === "" || !!firstPane.sessionFile)
+                        if (wanted !== null && !known) session.setPaneChat(firstPane.id, wanted, "")
                     }
                     function syncHandles() {
                         const wanted = (layoutView === null ? [] : layoutView.handles).map((each) => ({
