@@ -40,6 +40,7 @@ import { signInHref } from "../../ui/src/chat/signInHref";
 import { CardContext, cardName, forgetCard, useCardField } from "./cardState";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
+import { SignInWords } from "./SignInWords";
 import { colors } from "./theme";
 
 const spansText = (spans: readonly FormSpan[]): string => spans.map((span) => span.text).join("");
@@ -753,13 +754,15 @@ function SignInLinks({ link }: { link: SignInLink }) {
   const href = signInHref(link.url);
   return (
     <View style={styles.field}>
+      <Text style={styles.title}>Sign in to {link.name}</Text>
+      <SignInWords url={link.url} />
       {href === null ? (
         <Text selectable style={styles.muted}>
           {link.name}'s sign-in address is not a web page the app opens: {link.url}
         </Text>
       ) : (
         <SmallButton
-          label={`Open ${link.name}'s sign-in page`}
+          label="Open the sign-in page"
           primary
           onPress={() => void Linking.openURL(href)}
         />
@@ -796,7 +799,9 @@ function SmallButton({
         (pressed || disabled) && styles.dim,
       ]}
     >
-      <Text style={primary ? styles.primaryLabel : styles.quietLabel}>{label}</Text>
+      <Text style={[primary ? styles.primaryLabel : styles.quietLabel, styles.centered]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -1025,6 +1030,7 @@ const styles = StyleSheet.create({
   reviewRow: { gap: 2, paddingVertical: 4 },
   small: {
     minHeight: 36,
+    paddingVertical: 6,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
@@ -1047,5 +1053,6 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.5 },
   primaryLabel: { color: colors.onAccent, fontSize: 16, fontWeight: "600" },
   quietLabel: { color: colors.accent, fontSize: 16 },
+  centered: { textAlign: "center" },
   problem: { color: colors.danger, fontSize: 14 },
 });

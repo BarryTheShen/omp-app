@@ -92,8 +92,11 @@ export const kit = StyleSheet.create({
 
 const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
+  // A label longer than the row wraps inside its button, in the middle; without `flexShrink` the button ran off the card.
   button: {
+    flexShrink: 1,
     paddingHorizontal: 12,
+    paddingVertical: 6,
     minHeight: 34,
     justifyContent: "center",
     borderRadius: 10,
@@ -103,7 +106,7 @@ const styles = StyleSheet.create({
   },
   primary: { backgroundColor: colors.accent, borderColor: colors.accent },
   dim: { opacity: 0.55 },
-  buttonText: { color: colors.text, fontSize: 14, fontWeight: "500" },
+  buttonText: { color: colors.text, fontSize: 14, fontWeight: "500", textAlign: "center" },
   primaryText: { color: colors.onAccent, fontWeight: "600" },
   heading: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
   headingText: { flex: 1, color: colors.text, fontSize: 17, fontWeight: "700" },

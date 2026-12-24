@@ -13,12 +13,14 @@ import type {
   ProviderAuthSource,
 } from "@omp-app/contracts/chat-host";
 import * as Clipboard from "expo-clipboard";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert, Linking, Text, View } from "react-native";
+import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { ActionSheetIOS, Alert, Linking, StyleSheet, Text, View } from "react-native";
 import { signInHref } from "../../../ui/src/chat/signInHref";
 import type { NativeChat } from "../chat";
 import { Button, kit } from "../dashboard/kit";
 import { useFocusedChat } from "../focusedChat";
+import { SignInWords } from "../SignInWords";
+import { colors } from "../theme";
 import { Section } from "../UsageTab";
 import { Field, failureWords } from "./app/kit";
 
@@ -242,24 +244,37 @@ export function SignInProgress({ chat, name }: { chat: NativeChat; name: string 
   const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const href = signIn === null ? null : signInHref(signIn.url);
+  const cancel = (
+    <Button
+      label="Cancel sign-in"
+      disabled={cancelling}
+      onPress={() => {
+        setCancelling(true);
+        setProblem(null);
+        chat
+          .cancelSignIn()
+          .catch((failure: unknown) => setProblem(`Not cancelled: ${failureWords(failure)}`))
+          .finally(() => setCancelling(false));
+      }}
+    />
+  );
   return (
     <View style={kit.card}>
       {signIn === null ? (
         <Text style={kit.muted}>Starting the sign-in to {name}…</Text>
       ) : (
         <>
-          {signIn.instructions === undefined ? null : (
-            <Text style={kit.muted}>{signIn.instructions}</Text>
-          )}
+          <Text style={styles.name}>Sign in to {name}</Text>
+          <SignInWords url={signIn.url} instructions={signIn.instructions} />
           {href === null ? (
             <Text selectable style={kit.muted}>
               {name}'s sign-in address is not a web page the app opens: {signIn.url}
             </Text>
           ) : null}
-          <View style={kit.row}>
+          <View style={styles.buttons}>
             {href === null ? null : (
               <Button
-                label={`Open ${name}'s sign-in page`}
+                label="Open the sign-in page"
                 primary
                 onPress={() => void Linking.openURL(href)}
               />
@@ -273,29 +288,25 @@ export function SignInProgress({ chat, name }: { chat: NativeChat; name: string 
           </View>
         </>
       )}
-      {question === undefined ? null : (
-        <SignInAnswer key={question.id} chat={chat} question={question} />
+      {question === undefined ? (
+        <View style={styles.buttons}>{cancel}</View>
+      ) : (
+        <SignInAnswer key={question.id} chat={chat} question={question} cancel={cancel} />
       )}
-      <View style={kit.row}>
-        <Button
-          label="Cancel sign-in"
-          disabled={cancelling}
-          onPress={() => {
-            setCancelling(true);
-            setProblem(null);
-            chat
-              .cancelSignIn()
-              .catch((failure: unknown) => setProblem(`Not cancelled: ${failureWords(failure)}`))
-              .finally(() => setCancelling(false));
-          }}
-        />
-      </View>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
     </View>
   );
 }
 
-function SignInAnswer({ chat, question }: { chat: NativeChat; question: SignInQuestion }) {
+function SignInAnswer({
+  chat,
+  question,
+  cancel,
+}: {
+  chat: NativeChat;
+  question: SignInQuestion;
+  cancel: ReactNode;
+}) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -307,7 +318,7 @@ function SignInAnswer({ chat, question }: { chat: NativeChat; question: SignInQu
         placeholder={question.params.placeholder}
         onChangeText={setText}
       />
-      <View style={kit.row}>
+      <View style={styles.buttons}>
         <Button
           label="Finish sign-in"
           primary
@@ -321,8 +332,14 @@ function SignInAnswer({ chat, question }: { chat: NativeChat; question: SignInQu
               .finally(() => setSending(false));
           }}
         />
+        {cancel}
       </View>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  name: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+});

@@ -3,11 +3,12 @@ import { Check, Copy, ExternalLink } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { writeClipboard } from "../clipboard";
-import { signInHref } from "./signInHref";
+import { COPY_BACK_STEPS, endsOnServer, OWN_COMPUTER, signInHref } from "./signInHref";
 
 /**
  * A sign-in's page (#2784): opened in a browser tab, or copied, to be opened in any browser, on any device; wherever the
  * sign-in's question is answered, the chat or Settings. A copy that the browser refuses shows the address to copy by hand.
+ * One that ends on the server's own computer (`endsOnServer`) says, on any other device, what to bring back from it.
  */
 export function SignInPage({
   link,
@@ -23,8 +24,19 @@ export function SignInPage({
     const timer = setTimeout(() => setCopied(null), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
+  const bringsBack = endsOnServer(link.url) && !OWN_COMPUTER.has(window.location.hostname);
   return (
     <div className="flex flex-col gap-1.5">
+      <p className="text-sm font-medium text-t1">Sign in to {link.name}</p>
+      {bringsBack ? (
+        <ol className="list-decimal pl-5 text-sm text-t2">
+          {COPY_BACK_STEPS.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      ) : (
+        instructions !== undefined && <p className="text-sm text-t2">{instructions}</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {href !== null ? (
           <a
@@ -34,7 +46,7 @@ export function SignInPage({
             className={buttonVariants({ size: "sm" })}
           >
             <ExternalLink />
-            Open {link.name}'s sign-in page
+            Open the sign-in page
           </a>
         ) : (
           <span className="text-sm text-t2">
@@ -65,7 +77,6 @@ export function SignInPage({
           className="w-full rounded-md border border-l3 bg-transparent px-2 py-1 font-mono text-xs text-t1"
         />
       )}
-      {instructions !== undefined && <p className="text-sm text-t2">{instructions}</p>}
     </div>
   );
 }

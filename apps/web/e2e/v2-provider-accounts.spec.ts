@@ -57,9 +57,7 @@ realTest.describe("provider accounts", () => {
     await page.getByRole("option", { name: /^Test Accounts/ }).click();
     await signIn(page).getByRole("button", { name: "Sign in", exact: true }).click();
     const signingIn = signIn(page).getByRole("group", { name: "Signing in to Test Accounts" });
-    await expect(
-      signingIn.getByRole("link", { name: "Open Test Accounts's sign-in page" }),
-    ).toBeVisible();
+    await expect(signingIn.getByRole("link", { name: "Open the sign-in page" })).toBeVisible();
     // omp asks for the email: Settings shows the chat's own question (#2784).
     await signingIn.getByRole("textbox", { name: "Your email" }).fill(email);
     await signingIn.getByRole("button", { name: "Finish sign-in" }).click();
