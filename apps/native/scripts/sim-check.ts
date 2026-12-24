@@ -7,7 +7,7 @@
  *   bun apps/native/scripts/sim-check.ts <simulator udid> <output folder>
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -357,6 +357,27 @@ function flowLimitMs(name: string): number {
   const starts = steps.filter((step) => step.startsWith("- launchApp")).length;
   const minutesMore = Math.max(0, starts - 1) + longWaits.length;
   return 300_000 + 60_000 * minutesMore + 4_000 * Math.max(0, steps.length - 40);
+}
+
+/** Where the app keeps each chat as it was read last (`readingPlaces.ts`), written as it is left; the newest last. */
+function placesRead(): [string, { key: string; into: number }][] {
+  const app = ["simctl", "get_app_container", udid as string, "app.ompapp.native", "data"];
+  const data = spawnSync("xcrun", app, { encoding: "utf8" }).stdout.trim();
+  return JSON.parse(readFileSync(join(data, "Documents/reading-places.json"), "utf8"));
+}
+
+/** What moved under someone who did not touch it, as the app told it itself, for whoever reads the report. */
+function movedByItself(): string[] {
+  const folder = join(dirs.logs, "moments");
+  const days = existsSync(folder) ? readdirSync(folder) : [];
+  return days.flatMap((day) =>
+    readFileSync(join(folder, day), "utf8")
+      .split("\n")
+      .filter((line) => line.includes('"type":"jump"'))
+      .map((line) => JSON.parse(line) as { t: string; name: string; px: number; why?: string })
+      .filter(({ px }) => px >= 100)
+      .map(({ t, name, px, why }) => `- ${t.slice(11, 19)} ${name}: ${px} points (${why ?? ""})`),
+  );
 }
 
 /** A build Mac (3 cores) busier than this misses touches and takes a minute to start a chat. */
@@ -894,8 +915,22 @@ await step("iPad: turned upright and back; what does not fit comes back with the
   flow("ipad-turn"),
 );
 
-await step("iPad: closed and opened again, the same chats and columns are there", async () =>
-  flow("ipad-again"),
+await step(
+  "iPad: closed and opened again, the same chats and columns are there, each chat where it was read",
+  async () => {
+    const left = placesRead();
+    const hung = flow("ipad-again");
+    const back = new Map(placesRead());
+    if (left.length === 0) throw new Error("no chat was left away from its end");
+    for (const [chat, was] of left) {
+      const is = back.get(chat);
+      if (is?.key !== was.key || Math.abs(is.into - was.into) > 24)
+        throw new Error(
+          `${hung}left ${was.into} points into ${was.key}, back ${is?.into} points into ${is?.key}`,
+        );
+    }
+    return `${hung}${left.length} left away from the end, back at the same line`;
+  },
 );
 
 await step(
@@ -924,6 +959,10 @@ const report = [
   ...results.map(
     (each) => `- ${each.ok ? "ok" : "FAILED"} ${each.name}${each.note ? `: ${each.note}` : ""}`,
   ),
+  "",
+  "## Moved by itself",
+  "",
+  ...movedByItself(),
   "",
 ].join("\n");
 await writeFile(join(OUT, "report.md"), report);

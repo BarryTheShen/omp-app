@@ -32,10 +32,13 @@ appId: app.ompapp.native
     visible: "Which way?"
     timeout: 20000
 - takeScreenshot: thread-question
-- tapOn: "Right"
+# (On a second try the question answered at the first stands above, with only what was picked.)
+- tapOn:
+    text: "Right"
+    below: "Left"
 - tapOn: "Answer"
 - extendedWaitUntil:
-    visible: "Answers sent to the chat"
+    notVisible: "Answer"
     timeout: 20000
 - tapOn:
     id: "thread-reply"
