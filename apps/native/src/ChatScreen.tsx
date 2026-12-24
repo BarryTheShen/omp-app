@@ -661,6 +661,7 @@ export const ChatScreen = memo(function ChatScreen({
     return () => clearTimeout(timer);
   }, [placing, hasRows]);
   useWaitProbe(client, "chat: the place it was left at", placing && hasRows, "chat");
+  const swing = useSwingWatch(client, "chat");
   /**
    * The end in view, while the reader follows it: the only thing that moves the list to its end (FlashList's own
    * autoscroll at the end is off: it jumped back mid-drag, so a pull up met resistance). Never while the list is pulled
@@ -675,11 +676,12 @@ export const ChatScreen = memo(function ChatScreen({
     if (!following.current || dragging.current) return;
     const { offset, content, view } = metrics.current;
     if (view > 0 && offset + view > content + 1) return;
+    swing.put("end");
     // FlashList types the ref as ScrollView's component; it holds the instance.
     (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollToEnd({
       animated: false,
     });
-  }, []);
+  }, [swing]);
   pinned.current = pinEnd;
   /** Where the list is held while its rows are laid out: the place the chat was left at, or the text being read. */
   const held = useMemo(
@@ -699,11 +701,13 @@ export const ChatScreen = memo(function ChatScreen({
               measured: layout.isHeightMeasured === true,
             };
           },
-          scrollTo: (y) =>
+          scrollTo: (y) => {
+            swing.put("held");
             (list.current?.getNativeScrollRef() as unknown as ScrollViewInstance | null)?.scrollTo({
               y,
               animated: false,
-            }),
+            });
+          },
           toEnd: pinEnd,
         },
         (off) => {
@@ -713,7 +717,7 @@ export const ChatScreen = memo(function ChatScreen({
           reading.rests();
         },
       ),
-    [client, pinEnd, reading],
+    [client, pinEnd, reading, swing],
   );
   useEffect(() => () => held.letGo(), [held]);
   /**
@@ -1111,11 +1115,10 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd();
     fillList();
   });
-  const watchSwing = useSwingWatch(client, "chat");
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     placeThumb(nativeEvent);
-    watchSwing(contentOffset.y);
+    swing.moved(nativeEvent);
     metrics.current = {
       offset: contentOffset.y,
       content: contentSize.height,

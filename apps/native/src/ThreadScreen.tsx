@@ -247,7 +247,7 @@ export function ThreadScreen({
         animated: false,
       });
   };
-  const watchSwing = useSwingWatch(client, "thread");
+  const swing = useSwingWatch(client, "thread");
   // While none of the questions that wait is in view, a line over the box says so and leads to the nearest.
   const waiting = waitingIn(shown, asks);
   const [away, setAway] = useState<{ entry: WorkThreadEntry["id"]; above: boolean } | null>(null);
@@ -295,7 +295,7 @@ export function ThreadScreen({
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
-                watchSwing(nativeEvent.contentOffset.y);
+                swing.moved(nativeEvent);
                 lookForWaiting();
                 if (!dragged.current) return;
                 const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;

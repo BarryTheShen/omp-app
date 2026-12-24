@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { STEADY, swingOn } from "../src/swing";
+import { ClientTraceReport } from "@omp-app/contracts";
+import { STEADY, swingOn, swingWatch } from "../src/swing";
 
 /** What is told over these places of a list, one each frame. */
 function told(places: readonly number[], frameMs = 16): number[] {
@@ -26,4 +27,33 @@ describe("text flung back and forth", () => {
     const rest = Array.from({ length: 120 }, (_, frame) => 330 + (frame % 2));
     expect(told([...wave, ...flick, ...rest])).toEqual([]);
   });
+});
+
+test("a swing's trace says where the list was at each step, and when the app put it to its end", () => {
+  let at = 0;
+  const traces: ClientTraceReport[] = [];
+  const jumps: number[] = [];
+  const watch = swingWatch(
+    {
+      noteEvent: (event) => void (event.type === "jump" && jumps.push(event.px ?? 0)),
+      noteTrace: (report) => void traces.push(ClientTraceReport.parse(report)),
+    },
+    "chat",
+    () => at,
+  );
+  for (let frame = 0; frame < 60; frame++) {
+    at += 16;
+    if (frame % 2 === 0) watch.put("end");
+    watch.moved({
+      contentOffset: { y: frame % 2 === 0 ? 900.4 : -20 },
+      contentSize: { height: 2_000 },
+      layoutMeasurement: { height: 700 },
+    });
+  }
+  expect(jumps.length).toBeGreaterThan(1);
+  // (One in thirty seconds.)
+  expect(traces).toHaveLength(1);
+  expect(traces[0]?.supported.slice(0, 3)).toEqual(["swing", "native", "chat"]);
+  expect(traces[0]?.supported).toContain("end-ms16");
+  expect(traces[0]?.supported).toContain("y-20-rows2000-list700-ms16");
 });
