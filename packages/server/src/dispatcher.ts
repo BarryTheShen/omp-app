@@ -50,6 +50,8 @@ export interface DispatcherOptions {
   readonly greeted?: (connectionId: string, client: { name: string; version: string }) => void;
   /** Which answers keep their place behind a chat's events over a full link; without it every answer may go first. */
   readonly answerOrder?: AnswerOrder;
+  /** Puts the pictures that went ahead of a message back into the call that names them (`PicturesAhead.filled`). */
+  readonly filled?: (args: unknown) => unknown;
 }
 
 interface PendingCall {
@@ -149,6 +151,7 @@ export class DispatcherSession {
   readonly #logger: Logger | undefined;
   readonly #timed: DispatcherOptions["timed"];
   readonly #greets: DispatcherOptions["greeted"];
+  readonly #filled: DispatcherOptions["filled"];
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #subscriptions = new Map<StreamKey, () => void>();
   /** The chats its client is opening, and the place of the answers among the chats' events. */
@@ -169,6 +172,7 @@ export class DispatcherSession {
     this.#logger = options.logger;
     this.#timed = options.timed;
     this.#greets = options.greeted;
+    this.#filled = options.filled;
     if (options.answerOrder !== undefined)
       this.#openings = new ChatOpenings(options.answerOrder, {
         hold: (stream) => socket.hold?.(stream),
@@ -331,7 +335,15 @@ export class DispatcherSession {
       });
       return;
     }
-    const parsedArgs = method.args.safeParse(frame.args);
+    let asked = frame.args;
+    if (this.#filled !== undefined)
+      try {
+        asked = this.#filled(frame.args);
+      } catch (error) {
+        this.#sendError(frame.id, appErrorFromUnknown(error));
+        return;
+      }
+    const parsedArgs = method.args.safeParse(asked);
     if (!parsedArgs.success) {
       this.#sendError(frame.id, invalidArgs(z.prettifyError(parsedArgs.error)));
       return;

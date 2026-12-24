@@ -32,19 +32,64 @@ export const asAttachment = (image: ChatHostImage, index: number): Attachment =>
   image,
 });
 
-/** A picture's size in pixels, or undefined where the browser cannot decode it here. */
-async function pictureSize(
-  file: Blob,
-): Promise<{ readonly width: number; readonly height: number } | undefined> {
-  if (typeof createImageBitmap !== "function") return undefined;
+/** A heavier picture goes as a light copy when there is one: a wide screen's screenshot is 1 to 3 MB as a PNG. */
+const HEAVY_BYTES = 300 * 1024;
+/**
+ * The longest side of that copy. omp gives a model 1,568 points at most; in a thread it is also looked at closely, and an
+ * agent cuts parts out of it.
+ */
+const LONGEST_SIDE = 2560;
+const COPY_QUALITY = 0.9;
+
+interface Picture {
+  readonly file: Blob;
+  /** In pixels; absent where the browser cannot decode it. */
+  readonly size?: { readonly width: number; readonly height: number };
+}
+
+/** A picture as it goes with the message. */
+async function madeReady(file: Blob): Promise<Picture> {
+  if (typeof createImageBitmap !== "function") return { file };
+  let bitmap: ImageBitmap;
   try {
-    const bitmap = await createImageBitmap(file);
-    const size = { width: bitmap.width, height: bitmap.height };
-    bitmap.close();
-    return size;
+    bitmap = await createImageBitmap(file);
   } catch {
-    return undefined;
+    return { file };
   }
+  const { width, height } = bitmap;
+  const copy = await lightCopy(file, bitmap).catch(() => undefined);
+  bitmap.close();
+  return copy ?? { file, size: { width, height } };
+}
+
+/** A heavy PNG or JPEG as a WebP; undefined when it goes as it is (a GIF may move, a WebP is light already). */
+async function lightCopy(file: Blob, bitmap: ImageBitmap): Promise<Picture | undefined> {
+  const heavy =
+    file.size > HEAVY_BYTES && (file.type === "image/png" || file.type === "image/jpeg");
+  if (!heavy || typeof OffscreenCanvas !== "function") return undefined;
+  const scale = Math.min(1, LONGEST_SIDE / Math.max(bitmap.width, bitmap.height));
+  const size = {
+    width: Math.max(1, Math.round(bitmap.width * scale)),
+    height: Math.max(1, Math.round(bitmap.height * scale)),
+  };
+  const canvas = new OffscreenCanvas(size.width, size.height);
+  const pen = canvas.getContext("2d");
+  if (pen === null || !givesBackWhatIsDrawn(pen)) return undefined;
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(bitmap, 0, 0, size.width, size.height);
+  const copy = await canvas.convertToBlob({ type: "image/webp", quality: COPY_QUALITY });
+  // A browser that cannot write WebP (Safari) gives a PNG.
+  return copy.type === "image/webp" && copy.size < file.size / 2 ? { file: copy, size } : undefined;
+}
+
+/** A browser that hides its canvas from fingerprinting (Firefox's `resistFingerprinting`) gives back noise for a picture. */
+function givesBackWhatIsDrawn(pen: OffscreenCanvasRenderingContext2D): boolean {
+  const drawn = [12, 120, 228];
+  pen.fillStyle = `rgb(${drawn.join(",")})`;
+  pen.fillRect(0, 0, 1, 1);
+  const read = pen.getImageData(0, 0, 1, 1).data;
+  pen.clearRect(0, 0, 1, 1);
+  return drawn.every((colour, index) => Math.abs(colour - (read[index] ?? 0)) <= 4);
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -70,22 +115,25 @@ export async function readImages(
   const others: File[] = [];
   let total = alreadyBytes;
   for (const file of files) {
-    if (
-      !IMAGE_TYPES.includes(file.type) ||
-      total + file.size > MAX_IMAGE_BYTES ||
-      added.length >= room
-    ) {
+    if (!IMAGE_TYPES.includes(file.type) || added.length >= room) {
       others.push(file);
       continue;
     }
-    total += file.size;
-    const data = toBase64(new Uint8Array(await file.arrayBuffer()));
-    const size = await pictureSize(file);
+    const { file: goes, size } = await madeReady(file);
+    if (total + goes.size > MAX_IMAGE_BYTES) {
+      others.push(file);
+      continue;
+    }
+    total += goes.size;
     added.push({
       id: crypto.randomUUID(),
       name: file.name === "" ? "image" : file.name,
-      bytes: file.size,
-      image: { type: "image", data, mimeType: file.type },
+      bytes: goes.size,
+      image: {
+        type: "image",
+        data: toBase64(new Uint8Array(await goes.arrayBuffer())),
+        mimeType: goes.type,
+      },
       ...(size === undefined ? {} : { size }),
     });
   }

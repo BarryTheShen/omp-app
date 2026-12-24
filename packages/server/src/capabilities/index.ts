@@ -90,6 +90,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   /** `A0.devices.versions`: which omp-app each paired device runs, and whether a newer one is there for it. */
   "host.device-versions",
   "host.metadata",
+  /** A message's pictures may go up before it, and be named in it (`A0.pictures`). */
+  "host.pictures-ahead",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",
   /** A chat's window read with `since` brings only the entries after that one (`SessionEntryWindowArgs.since`). */

@@ -101,6 +101,7 @@ import { MomentLog } from "../src/moment-log";
 import { Moments, momentsReport } from "../src/moments";
 import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
+import { PicturesAhead } from "../src/pictures/ahead";
 import {
   type A0PortContext,
   AppUpdater,
@@ -1345,6 +1346,7 @@ export async function createCompositionServer(
       return entry === null || entry.secret || entry.value !== "off";
     },
   });
+  const pictures = new PicturesAhead();
   const registry: PortRegistry = createPortRegistry([
     ...a0Runtime.registrations,
     createDevicesPortRegistration({
@@ -1366,6 +1368,7 @@ export async function createCompositionServer(
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
     createStatsRegistration({ stats: ompStats }),
+    pictures.registration,
     // How smoothly the person's apps ran for them, from the lines `moments` writes.
     ...(options.logger === undefined
       ? []
@@ -1396,6 +1399,7 @@ export async function createCompositionServer(
     resting,
     links,
     answerOrder: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
+    filled: (args) => pictures.filled(args),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     greeted: (connectionId, client) => deviceVersions.heard(connectionId, client.version),
     earlierLaunchTokens: launchHistory.earlier,

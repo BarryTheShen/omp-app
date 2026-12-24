@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { withAttached } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AttachedFile } from "./attachedFiles";
 import type { Attachment } from "./attachments";
 import type { BoxFolder } from "./boxUploads";
@@ -11,6 +11,7 @@ import { expandMentions } from "./mentionLabels";
 import { withRestored } from "./restored";
 import { type BoxFiles, useBoxFiles } from "./useBoxFiles";
 import { type BoxText, useBoxText } from "./useBoxText";
+import { usePicturesAhead } from "./usePicturesAhead";
 
 /** Enter, or Ctrl+Enter, which queues a follow-up while omp works. */
 export type SendMode = "auto" | "followUp";
@@ -111,6 +112,10 @@ export function useMessageBox({
     onProblem: setProblem,
     onStuck: () => setWaiting(null),
   });
+  usePicturesAhead(
+    client,
+    useMemo(() => files.pictures.map(({ image }) => image), [files.pictures]),
+  );
 
   const send = (mode: SendMode): void => {
     const typed = text.now();

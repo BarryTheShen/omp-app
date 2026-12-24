@@ -1,5 +1,5 @@
-import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { anyByte, png } from "../e2e/png";
 import {
   type App,
   chatRow,
@@ -324,30 +324,8 @@ async function quiet({ page }: App): Promise<void> {
   if (await there(stopButton(page))) await stopButton(page).last().click();
   await stopButton(page).last().waitFor({ state: "hidden", timeout: 120_000 });
 }
-/** A picture of about 60 KB that nothing makes smaller. */
-const picture = (): Buffer => {
-  const pixels = Buffer.alloc(3 * 142 * 142 + 142);
-  for (let at = 0; at < pixels.length; at += 1) pixels[at] = (at * 2654435761) >>> 24;
-  for (let row = 0; row < 142; row += 1) pixels[row * (3 * 142 + 1)] = 0;
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const framed = Buffer.alloc(body.length + 8);
-    framed.writeUInt32BE(data.length, 0);
-    body.copy(framed, 4);
-    framed.writeUInt32BE(crc32(body), body.length + 4);
-    return framed;
-  };
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(142, 0);
-  head.writeUInt32BE(142, 4);
-  head.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", head),
-    chunk("IDAT", deflateSync(pixels)),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-};
+/** A picture that nothing makes smaller: three bytes a point, so about 60 KB with a `side` of 142. */
+const picture = (side = 142): Buffer => png(side, side, () => [anyByte(), anyByte(), anyByte()]);
 /** Whether omp's setting "Goal Mode" is on, in the settings of `page`. */
 const goalMode = (page: Page): Locator =>
   settingsDialog(page).getByRole("switch", { name: "Goal Mode" });
@@ -369,6 +347,57 @@ async function toList(page: Page): Promise<void> {
   const back = panel(page, "Workbench").getByRole("button", { name: "Threads", exact: true });
   if (await there(back)) await back.click();
 }
+
+async function attach({ page }: App, text: string, buffer: Buffer): Promise<void> {
+  await page
+    .getByLabel("Files to attach")
+    .last()
+    .setInputFiles({ name: `${text}.png`, mimeType: "image/png", buffer });
+  await page.getByRole("list", { name: "Attachments" }).last().waitFor({ timeout: 10_000 });
+}
+/** Words behind the picture's marker, sent. */
+const withPicture: Pick<Sent, "act" | "reacts" | "done" | "arrived"> = {
+  act: async ({ page }, text) => {
+    await boxOf(page).press("Control+End");
+    await boxOf(page).pressSequentially(` ${text}`);
+    await boxOf(page).press("Enter");
+  },
+  reacts: async ({ page }, text) => (await empty(boxOf(page))) && (await said(page, text)),
+  done: answered,
+  arrived: async ({ near }, text) => {
+    await chatRow(near, "hello").click();
+    const said = near.getByRole("region", { name: "Transcript" }).last().getByText(text);
+    await said.first().waitFor({ timeout: 60_000 });
+    return said.count();
+  },
+};
+
+/** The thread every page finds, open in the Workbench. */
+async function toThread(page: Page): Promise<void> {
+  if (!(await there(panel(page, "Workbench")))) await rail(page, "Workbench").click();
+  // A new thread sent just before opens by itself as the server has it: that may still come between the two.
+  await expect(async () => {
+    if (await there(thread(page, THREAD))) return;
+    await toList(page);
+    await threadRows(page, THREAD).click({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+}
+/** Words written in that thread. */
+const inThread: Pick<Sent, "reacts" | "done" | "arrived"> = {
+  reacts: async ({ page }, text) =>
+    (await empty(thread(page, THREAD).getByRole("textbox", { name: "Write in the thread" }))) &&
+    (await there(thread(page, THREAD).getByText(text, { exact: true }))),
+  done: async ({ page }, text) => {
+    const entry = thread(page, THREAD).getByRole("listitem").filter({ hasText: text });
+    return (await entry.count()) > 0 && !/Sending…/.test(await entry.last().innerText());
+  },
+  arrived: async ({ near }, text) => {
+    if (!(await there(thread(near, THREAD)))) await threadRows(near, THREAD).click();
+    const entries = thread(near, THREAD).getByText(text, { exact: true });
+    await entries.first().waitFor({ timeout: 30_000 });
+    return entries.count();
+  },
+};
 
 export const SENT: readonly Sent[] = [
   {
@@ -392,26 +421,21 @@ export const SENT: readonly Sent[] = [
   },
   {
     name: "Send a picture with it",
-    before: async ({ page }, text) => {
-      await page
-        .getByLabel("Files to attach")
-        .last()
-        .setInputFiles({ name: `${text}.png`, mimeType: "image/png", buffer: picture() });
-      await page.getByRole("list", { name: "Attachments" }).last().waitFor({ timeout: 10_000 });
+    before: (app, text) => attach(app, text, picture()),
+    ...withPicture,
+  },
+  {
+    // 300 KB: 10 s on the evening line, had it not gone up while the person writes.
+    name: "Send a big picture once it is up",
+    before: async (app, text) => {
+      const big = picture(316);
+      // The page's link packs base64 back to about the picture's own bytes.
+      const till = app.line.bytes.up + big.length;
+      await attach(app, text, big);
+      await expect.poll(() => app.line.bytes.up, { timeout: 90_000 }).toBeGreaterThan(till);
+      await app.page.waitForTimeout(3_000);
     },
-    act: async ({ page }, text) => {
-      await boxOf(page).press("Control+End");
-      await boxOf(page).pressSequentially(` ${text}`);
-      await boxOf(page).press("Enter");
-    },
-    reacts: async ({ page }, text) => (await empty(boxOf(page))) && (await said(page, text)),
-    done: answered,
-    arrived: async ({ near }, text) => {
-      await chatRow(near, "hello").click();
-      const said = near.getByRole("region", { name: "Transcript" }).last().getByText(text);
-      await said.first().waitFor({ timeout: 60_000 });
-      return said.count();
-    },
+    ...withPicture,
   },
   {
     name: "Send while omp works",
@@ -536,29 +560,41 @@ export const SENT: readonly Sent[] = [
   {
     name: "Write in a thread",
     act: async ({ page }, text) => {
-      if (!(await there(panel(page, "Workbench")))) await rail(page, "Workbench").click();
-      // The new thread sent just before opens by itself as the server has it: that may still come between the two.
-      await expect(async () => {
-        if (await there(thread(page, THREAD))) return;
-        await toList(page);
-        await threadRows(page, THREAD).click({ timeout: 1_000 });
-      }).toPass({ timeout: 30_000 });
+      await toThread(page);
       const box = thread(page, THREAD).getByRole("textbox", { name: "Write in the thread" });
       await box.fill(text);
       await box.press("Enter");
     },
+    ...inThread,
+  },
+  {
+    name: "Send a picture in a thread",
+    before: async ({ page }, text) => {
+      await toThread(page);
+      await thread(page, THREAD)
+        .locator('input[type="file"]')
+        .setInputFiles({ name: `${text}.png`, mimeType: "image/png", buffer: picture() });
+      const attached = thread(page, THREAD).getByRole("list", { name: "Attachments" });
+      await attached.waitFor({ timeout: 10_000 });
+    },
+    act: async ({ page }, text) => {
+      const box = thread(page, THREAD).getByRole("textbox", { name: "Write in the thread" });
+      await box.press("Control+End");
+      await box.pressSequentially(text);
+      await box.press("Enter");
+    },
+    ...inThread,
+    // The words stand behind the picture's marker.
     reacts: async ({ page }, text) =>
       (await empty(thread(page, THREAD).getByRole("textbox", { name: "Write in the thread" }))) &&
-      (await there(thread(page, THREAD).getByText(text, { exact: true }))),
-    done: async ({ page }, text) => {
-      const entry = thread(page, THREAD).getByRole("listitem").filter({ hasText: text });
-      return (await entry.count()) > 0 && !/Sending…/.test(await entry.last().innerText());
-    },
+      (await there(thread(page, THREAD).getByText(text).last())),
+    // The entry that says it, with its picture: one of each.
     arrived: async ({ near }, text) => {
       if (!(await there(thread(near, THREAD)))) await threadRows(near, THREAD).click();
-      const entries = thread(near, THREAD).getByText(text, { exact: true });
-      await entries.first().waitFor({ timeout: 30_000 });
-      return entries.count();
+      const entry = thread(near, THREAD).getByRole("listitem").filter({ hasText: text });
+      const shown = entry.getByRole("button", { name: "Open image 1 of 1 full size" });
+      await shown.first().waitFor({ timeout: 30_000 });
+      return shown.count();
     },
   },
 ];

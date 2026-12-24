@@ -118,6 +118,8 @@ export interface AppServerOptions {
   readonly netLog?: NetLog;
   /** Which answers keep their place behind a chat's events over a full link (`answer-order.ts`). */
   readonly answerOrder?: AnswerOrder;
+  /** Puts the pictures that went ahead of a message back into it (`pictures/ahead.ts`). */
+  readonly filled?: (args: unknown) => unknown;
   /** The open links, for what asks where a chat's events are (`shown-check.ts`). */
   readonly links?: OpenLinks;
   /** The links of apps that go on behind others (`resting-links.ts`). */
@@ -466,6 +468,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     ...(options.timed === undefined ? {} : { timed: options.timed }),
     ...(options.greeted === undefined ? {} : { greeted: options.greeted }),
     ...(options.answerOrder === undefined ? {} : { answerOrder: options.answerOrder }),
+    ...(options.filled === undefined ? {} : { filled: options.filled }),
   });
   const uiRoot = options.uiRoot ?? `${process.cwd()}/apps/ui/dist`;
   const liteFramedBy = liteHeaders(options.frameAncestors ?? []);

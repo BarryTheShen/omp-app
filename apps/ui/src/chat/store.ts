@@ -692,6 +692,23 @@ export class ChatStore {
   /** Hears that the file held the message shown since Send: whether its reply still runs has to be asked. */
   onSentFound: (() => void) | null = null;
 
+  #readsAsked = 0;
+  #readShown = 0;
+
+  /**
+   * A read of the file's end is asked. Its answer is shown only when what this returns says so: one that comes after the
+   * answer to a read asked later holds less than is shown, and would take the newest messages off the screen.
+   */
+  windowAsked(): () => boolean {
+    this.#readsAsked += 1;
+    const asked = this.#readsAsked;
+    return () => {
+      if (asked < this.#readShown) return false;
+      this.#readShown = asked;
+      return true;
+    };
+  }
+
   /**
    * The file's entries after `after` (a window read `since` it), in place of what is shown after it: as `setWindow` with
    * the whole window, but only what is new came over the link. False when `after` is no longer shown (read it whole).

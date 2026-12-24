@@ -20,6 +20,7 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -48,6 +49,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
+import { usePicturesAhead } from "../../ui/src/chat/usePicturesAhead";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useVoiceSettings } from "../../ui/src/voice/settings";
@@ -413,6 +415,13 @@ export function MessageBox({
   function changeHeld(next: (now: readonly Attached[]) => readonly Attached[]) {
     if (place !== null) boxAttachments.change(place.box, next);
   }
+  usePicturesAhead(
+    client,
+    useMemo(
+      () => attached.flatMap((each) => (each.kind === "image" ? [each.picked.image] : [])),
+      [attached],
+    ),
+  );
   /**
    * How far the panel is open: it opens when no keyboard leaves room for it, and closes after, over the keyboard's
    * own time and curve (iOS's keyboard takes about 250 ms, easing out), so the box glides as it does with the keyboard:

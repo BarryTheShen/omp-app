@@ -66,7 +66,14 @@ function setUp(waiting: { ids: string[] } = { ids: [] }, sessionFile: string | n
   /** The chat's file: `written` entries in one line, of which a window holds ten. */
   const file = {
     written: 0,
+    /** What the answer of a read asked from now on waits for. */
+    answers: async (): Promise<void> => undefined,
     readEntryWindow: async (args: { leafId?: string; before?: string; since?: string }) => {
+      const answer = file.read(args);
+      await file.answers();
+      return answer;
+    },
+    read: (args: { leafId?: string; before?: string; since?: string }) => {
       const at = (id: string) => Number(id.slice(1));
       const end =
         args.before !== undefined
@@ -228,6 +235,27 @@ describe("ChatController", () => {
     expect(controller.held).toBe(false);
     await settle();
     expect([count("open"), held]).toEqual([2, 2]);
+    await controller.dispose();
+  });
+
+  test("a read of the file answered after a later one takes no newer message off the screen", async () => {
+    const { controller, entries, eventsLost, file } = setUp({ ids: [] }, "/chats/a.jsonl");
+    file.written = 3;
+    await controller.open();
+    await settle();
+    let answerFirst = (): void => undefined;
+    file.answers = () => new Promise((done) => (answerFirst = done));
+    file.written = 4;
+    eventsLost();
+    await settle();
+    file.answers = async () => undefined;
+    file.written = 6;
+    eventsLost();
+    await settle();
+    expect(entries()).toEqual([1, 2, 3, 4, 5, 6]);
+    answerFirst();
+    await settle();
+    expect(entries()).toEqual([1, 2, 3, 4, 5, 6]);
     await controller.dispose();
   });
 
