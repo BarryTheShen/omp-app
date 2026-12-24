@@ -188,6 +188,7 @@ ColumnLayout {
             spacing: 4
             Label { text: "Folder path"; color: Theme.t2; font.pixelSize: Theme.body }
             AppField {
+                line: Theme.l2
                 id: pathField
                 Layout.fillWidth: true
                 Accessible.name: "Folder path"

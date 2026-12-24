@@ -5,6 +5,8 @@ import QtQuick.Controls
 // it has the keys), 10 by 8 px inside its line, 13 px text.
 TextArea {
     id: area
+    /** The line around it while it has not the keys. */
+    property color line: Theme.l3
     leftPadding: 11
     rightPadding: 11
     topPadding: 9
@@ -15,5 +17,5 @@ TextArea {
     selectionColor: Theme.accentFill
     selectedTextColor: "#ffffff"
     font.pixelSize: Theme.body
-    background: FieldFace { keyed: area.activeFocus }
+    background: FieldFace { keyed: area.activeFocus; line: area.line }
 }

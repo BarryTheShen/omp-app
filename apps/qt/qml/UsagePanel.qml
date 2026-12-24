@@ -239,7 +239,7 @@ ScrollView {
                 color: Theme.t2
                 font.pixelSize: Theme.px(13)
                 Accessible.name: field.fieldName
-                background: Rectangle { radius: Theme.radius(6); color: "transparent"; border.color: field.problem !== "" && field.editing ? Theme.bad : Theme.l2 }
+                background: Rectangle { radius: Theme.radius(8); color: "transparent"; border.color: field.problem !== "" && field.editing ? Theme.bad : Theme.l3 }
                 onTextEdited: {
                     field.editing = true
                     field.draft = text

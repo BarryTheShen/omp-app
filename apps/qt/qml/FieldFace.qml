@@ -6,9 +6,10 @@ import app.omp.desktop
 Rectangle {
     id: face
     property bool keyed: false
+    property color line: Theme.l3
     radius: Theme.radius(8)
     color: Theme.dark ? Theme.alpha(Theme.l3, 0.3) : "transparent"
-    border.color: keyed ? Theme.accent : Theme.over(color, Theme.l3)
+    border.color: keyed ? Theme.accent : Theme.over(color, line)
     Rectangle {
         visible: face.keyed
         anchors.fill: parent

@@ -222,6 +222,7 @@ ScrollView {
             spacing: 4
             Label { text: "Objective"; color: Theme.t2; font.pixelSize: Theme.body }
             AppArea {
+                line: Theme.l2
                 id: objective
                 Layout.fillWidth: true
                 Layout.preferredHeight: 73
@@ -243,6 +244,7 @@ ScrollView {
             spacing: 4
             Label { text: "Token budget (optional)"; color: Theme.t2; font.pixelSize: Theme.body }
             AppField {
+                line: Theme.l2
                 id: budget
                 Layout.fillWidth: true
                 inputMethodHints: Qt.ImhDigitsOnly

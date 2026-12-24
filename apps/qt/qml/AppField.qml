@@ -5,6 +5,8 @@ import QtQuick.Controls
 // while it has the keys) on its 30 % tint in the dark, 10 px aside, 13 px text.
 TextField {
     id: field
+    /** The line around it while it has not the keys. */
+    property color line: Theme.l3
     /** The button Enter presses, as in a form on the web; none: the field does what Enter does, if anything. */
     property var enters: null
     onAccepted: if (enters !== null && enters.enabled) enters.clicked()
@@ -20,5 +22,5 @@ TextField {
     selectedTextColor: "#ffffff"
     selectByMouse: true
     font.pixelSize: Theme.body
-    background: FieldFace { keyed: field.activeFocus }
+    background: FieldFace { keyed: field.activeFocus; line: field.line }
 }

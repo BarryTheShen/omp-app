@@ -146,6 +146,11 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "The bar at a row's edge: the web draws it as a shadow, which is not told.",
   },
   {
+    on: /^Dialog-(?:models|search-engines)$/,
+    what: /extra    box .* no fill line #26ffffff$/,
+    why: "The web draws the line of these selects as a shadow, which is not told.",
+  },
+  {
     on: /./,
     what: /line #1aededed for none|line #(?:3dffffff|805a8cff|ff5a8cff) for|box .* no fill line #805a8cff$/,
     why: "Rings (a popup's edge, the field with the keys) are shadows on the web, which are not told.",
