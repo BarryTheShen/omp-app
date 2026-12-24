@@ -59,6 +59,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.config-changed-only",
   "host.drafts",
   "host.extension-catalog",
+  /** `A1.pasteFileStore.folder`: any chat's own folder (omp's `local://`), for the files sent in its threads. */
+  "host.chat-folder",
   /** `A1.workspaceFiles.open`: a small file's stat and content in one answer. */
   "host.file-open",
   "host.file-search",

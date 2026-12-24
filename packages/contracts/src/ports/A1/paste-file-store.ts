@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { definePort } from "../../core/envelope";
-import { ThreadId } from "../../core/ids";
+import { FolderPath, ThreadId } from "../../core/ids";
 import { MAX_ATTACHMENT_BYTES } from "./attachment-store";
 
 /** A large paste's full text, saved for the chat as a file the agent can read with its `local://` reference. */
@@ -53,6 +53,16 @@ export const PasteFileStore = definePort({
       args: PasteFileSaveFileArgs,
       result: PasteFileSaveFileResult,
       capability: "host.attachments",
+    },
+    /**
+     * The chat's own folder on the server, omp's `local://`, made when it is missing: where the files sent in a Workbench
+     * thread go up, for the chat the thread belongs to. That chat is not started for it, as its omp is when it is asked
+     * itself (`local_folder`).
+     */
+    folder: {
+      args: z.strictObject({ threadId: ThreadId }),
+      result: z.strictObject({ folder: FolderPath }),
+      capability: "host.chat-folder",
     },
   },
   events: {},
