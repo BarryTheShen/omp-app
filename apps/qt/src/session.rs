@@ -1600,10 +1600,10 @@ pub mod qobject {
         #[cxx_name = "pastePicture"]
         fn paste_picture(self: Pin<&mut Session>) -> QString;
 
-        /// What the clipboard holds for a paste of files (JSON `{uriList, text}`).
+        /// What the clipboard holds for a paste of files (JSON `{uriList, text}`), its text no longer than `most` characters.
         #[qinvokable]
         #[cxx_name = "clipboardFiles"]
-        fn clipboard_files(self: &Session) -> QString;
+        fn clipboard_files(self: &Session, most: i32) -> QString;
 
         /// The address of a file that holds the picture of a `data:` address, for the system's viewer.
         #[qinvokable]

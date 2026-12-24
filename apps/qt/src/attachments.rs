@@ -400,6 +400,10 @@ pub(super) struct GoingUp {
     cancelled: Arc<AtomicBool>,
 }
 
+/// The clipboard's text when a paste was told only its beginning: the file it becomes is written from it, as asking for 12 MB
+/// a second time holds the window for 0.1 s.
+static LONG_TEXT: Mutex<Option<String>> = Mutex::new(None);
+
 /// The next such file's number, one count for every window: a box shows in more than one.
 static BOX_FILES: AtomicI32 = AtomicI32::new(1);
 
@@ -701,12 +705,16 @@ impl qobject::Session {
 
     pub fn pasted_text_file(&self) -> QString {
         let number = BOX_FILES.fetch_add(1, Ordering::SeqCst);
-        let path = pasted_file(&format!("text-{number}"), "pasted-text.txt", clipboard::clipboard_text().as_bytes());
+        let text = LONG_TEXT.lock().unwrap().take().unwrap_or_else(clipboard::clipboard_text);
+        let path = pasted_file(&format!("text-{number}"), "pasted-text.txt", text.as_bytes());
         path.map(|path| QString::from(path.to_string_lossy().as_ref())).unwrap_or_default()
     }
 
-    pub fn clipboard_files(&self) -> QString {
-        let found = json!({ "uriList": clipboard::clipboard_uri_list(), "text": clipboard::clipboard_text() });
+    pub fn clipboard_files(&self, most: i32) -> QString {
+        let text = clipboard::clipboard_text();
+        let end = text.char_indices().nth(usize::try_from(most).unwrap_or(0)).map(|(end, _)| end);
+        let found = json!({ "uriList": clipboard::clipboard_uri_list(), "text": &text[..end.unwrap_or(text.len())] });
+        *LONG_TEXT.lock().unwrap() = end.map(|_| text);
         QString::from(found.to_string().as_str())
     }
 

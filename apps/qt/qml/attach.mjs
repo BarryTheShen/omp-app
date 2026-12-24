@@ -151,18 +151,22 @@ const pasteLines = (value) =>
         .map((line) => line.trim())
         .filter((line) => line !== "" && !line.startsWith("#"))
 
-/** Whether a paste holds files a file manager copied: their `file://` addresses, or their paths as its only text. */
-export function pastesCopiedFiles(uriList, text) {
-    if (pasteLines(uriList).some((line) => line.startsWith("file://"))) return true
-    const paths = pasteLines(text)
-    return paths.length > 0 && paths.every((line) => line.startsWith("file://") || line.startsWith("/"))
-}
-
 /**
  * Text longer than this goes in as a file (`BoxField.tsx` `LONG_PASTE`): in the message it is read again with everything
  * written later, and the box itself slows down under it.
  */
 const LONG_PASTE = 50_000
+
+/**
+ * Whether a paste holds files a file manager copied: their `file://` addresses, or their paths as its only text. A long
+ * text of paths is a listing, not files to attach.
+ */
+export function pastesCopiedFiles(uriList, text) {
+    if (pasteLines(uriList).some((line) => line.startsWith("file://"))) return true
+    if (text.length > LONG_PASTE) return false
+    const paths = pasteLines(text)
+    return paths.length > 0 && paths.every((line) => line.startsWith("file://") || line.startsWith("/"))
+}
 
 /** Whether pasted `text` goes in as a file, into a box that takes files and holds `pictures`: not the box's own words. */
 export function pastesAsFile(text, pictures) {

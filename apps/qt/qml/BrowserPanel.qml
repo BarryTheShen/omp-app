@@ -153,8 +153,8 @@ ScrollView {
         if (page !== null) act("A0.browser", "input", { id: page.id, input: input })
     }
     function pasteText() {
-        const clipboard = JSON.parse(session.clipboardFiles())
-        if (clipboard.text !== "") sendInput({ kind: "text", text: clipboard.text.slice(0, 10000) })
+        const clipboard = JSON.parse(session.clipboardFiles(10000))
+        if (clipboard.text !== "") sendInput({ kind: "text", text: clipboard.text })
     }
     function sendText() {
         if (typing !== "") sendInput({ kind: "text", text: typing.slice(0, 10000) })

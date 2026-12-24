@@ -247,6 +247,22 @@ check(
 );
 
 check(
+  "a paste of 12 MB goes in as a file, and the window does not stand still for it",
+  async ({ app }) => {
+    await app.newChat();
+    app.copyText("a line of a long log\n".repeat(600_000));
+    await app.press(await app.box());
+    const stood = await app.pause(async () => {
+      app.key("ctrl+v");
+      await app.one({ text: /^pasted-text\.txt/ }, 30_000);
+    });
+    expect(stood).toBeLessThan(200);
+    await app.press({ name: /^Remove pasted-text/ });
+  },
+  90_000,
+);
+
+check(
   "a heavy photo goes as a light copy, and its marker says the copy's size",
   async ({ app, server }) => {
     await app.newChat();

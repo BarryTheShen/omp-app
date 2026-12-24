@@ -111,7 +111,8 @@ ColumnLayout {
     // A paste: the files a file manager copied, else text as text (a very long one as a file), else a copied picture (QML
     // pastes only text).
     function paste() {
-        const copied = JSON.parse(session.clipboardFiles())
+        // Its first 200,000 characters tell how it goes in: the page's own language crashed on the lines of 12 MB.
+        const copied = JSON.parse(session.clipboardFiles(200000))
         if (Attach.pastesCopiedFiles(copied.uriList, copied.text)) {
             attached(Attach.copiedPaths(copied.uriList, copied.text))
             return true
