@@ -356,7 +356,7 @@ Popup {
         implicitWidth: choiceRow.implicitWidth + 12
         implicitHeight: Math.max(36, choiceRow.implicitHeight)
         Accessible.role: Accessible.RadioButton
-        Accessible.name: label
+        Accessible.name: label.replace(/ \(.*\)$/, "")
         Accessible.checked: chosen
         TapHandler { onTapped: choice.picked() }
         Row {

@@ -41,7 +41,7 @@ ColumnLayout {
 
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 34
+        implicitHeight: 36
         radius: Theme.radius(6)
         color: rowHover.hovered ? Theme.l1 : "transparent"
         border.width: row.open ? 1 : 0
@@ -66,7 +66,7 @@ ColumnLayout {
             Label {
                 visible: row.place >= 0
                 text: row.place === 0 ? "searches first" : (row.place + 1) + " in order"
-                color: Theme.accent
+                color: Theme.accentInk
                 font.pixelSize: Theme.px(11)
             }
             Item { Layout.fillWidth: true }

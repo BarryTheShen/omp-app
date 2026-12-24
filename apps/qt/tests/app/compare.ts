@@ -273,8 +273,11 @@ for (const name of readdirSync(webFolder)
   const counted = (one: Rect): boolean => WITH_LIST.test(title) || one.x > LIST_W;
   const out: string[] = [];
   const words = pairs(wanted.words, shown.words);
-  /** How far what stands above in the same column is off: a gap is told at what stands under it, not down the page. */
-  const above = (one: Rect): number => {
+  /**
+   * How far what stands above in the same column is off: a gap is told at what stands under it, not down the page. What is
+   * scrolled out of sight with nothing above it is as far off as the page under it adds up to: `own`.
+   */
+  const above = (one: Thing, own: number): number => {
     let best = Number.POSITIVE_INFINITY;
     let off = 0;
     for (const [mine, near] of words) {
@@ -283,7 +286,7 @@ for (const name of readdirSync(webFolder)
       best = down + aside / 2;
       off = middle(near) - middle(mine);
     }
-    return off;
+    return best === Number.POSITIVE_INFINITY && one.out === true ? own : off;
   };
   /** Whether a time stands left of it on its line: one is up to 9 px longer than another. */
   const timed = (one: Rect): boolean =>
@@ -303,7 +306,7 @@ for (const name of readdirSync(webFolder)
       const y = middle(near) - middle(one);
       const moved = [
         Math.abs(x) > OFF && one.w > 0 && near.w > 0 ? `x ${Math.round(x)}` : "",
-        Math.abs(y) > OFF && (Math.abs(y) > DRIFT || Math.abs(y - above(one)) > OFF) ? `y ${Math.round(y)}` : "",
+        Math.abs(y) > OFF && (Math.abs(y) > DRIFT || Math.abs(y - above(one, y)) > OFF) ? `y ${Math.round(y)}` : "",
         what === "icon" && Math.abs(near.w - one.w) > 1.5 ? `size ${near.w} for ${one.w}` : "",
         what === "word" && one.w > 0 && Math.abs(near.h - one.h) > 9 ? `tall ${Math.round(near.h)} for ${Math.round(one.h)}` : "",
         near.px && one.px && Math.abs(near.px - one.px) > 0.6 ? `size ${near.px} for ${one.px}` : "",

@@ -116,6 +116,11 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "A row under the list's lower edge: one app tells it, the other takes it as covered.",
   },
   {
+    on: /^(?:A-long-thread|A-file|A-code-file|A-new-thread|A-thread|Threads|Workbench-panel|Files-panel)/,
+    what: /differs +word "(?:Beginning of the chat|tool said|call_tool thread|thread_(?:open|ask|update)|\{\\").*: y -?\d+(?:, tall 65 for 40)?$/,
+    why: "A thread's id is another each run, and the width of its letters decides whether a line of a tool's answer breaks.",
+  },
+  {
     on: /^Questions-panel-asked$/,
     what: /"\/btw answer ready/,
     why: "A passing note of a few seconds: one app's is told, the other's has gone.",

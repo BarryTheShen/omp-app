@@ -381,6 +381,8 @@ Rectangle {
             Label {
                 x: 8
                 y: head.beside ? 9 : 4
+                // In a window of its own the window's title says it.
+                visible: !viewer.tabbed || viewer.dirty
                 width: head.width - 16 - (head.beside && actions.natural > 0 ? actions.natural + 4 : 0)
                 text: viewer.file === null ? "" : viewer.file.name + (viewer.dirty ? "<font color=\"" + Theme.t3 + "\"> · edited</font>" : "")
                 textFormat: Text.StyledText
@@ -478,6 +480,7 @@ Rectangle {
                 }
                 PanelButton {
                     id: closeButton
+                    visible: !viewer.tabbed
                     tip: "Close the file"
                     Accessible.name: "Close the file"
                     leftPadding: 6

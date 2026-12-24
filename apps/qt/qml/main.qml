@@ -1863,7 +1863,8 @@ ApplicationWindow {
                         if (!split || firstPane === null || focusedId === firstPane.id) return session
                         for (let i = 0; i < extraPanes.count; ++i) {
                             const item = extraPanes.itemAt(i)
-                            if (item !== null && item.paneId === focusedId && item.paneSession !== null) return item.paneSession
+                            // A file's window has no chat of its own: the panel stays with the first window's.
+                            if (item !== null && item.paneId === focusedId && item.view !== null) return item.paneSession
                         }
                         return session
                     }

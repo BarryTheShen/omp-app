@@ -81,7 +81,8 @@ Flickable {
         placed = true
         counted = count
         atEnd = index < 0 || index >= count
-        atStart = index === 0 && !atEnd
+        // Its first row under the room asked for over it, not the list's own top.
+        atStart = index === 0 && !atEnd && lead === 0
         // In this order: none is wanted in between. A few entries may have room in the view, which they then fill from its
         // top; more are built from the end up.
         start = index
