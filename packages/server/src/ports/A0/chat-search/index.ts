@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
   ChatSearchMatch,
@@ -57,6 +58,10 @@ export const FLOOR = 0.45;
 export const BELOW_BEST = 0.25;
 /** How soon after a chat's turn ends its new talk is indexed. */
 export const NUDGE_MS = 5_000;
+/** Rows read from the index's file, or taken out of it, in one go: the server answers everybody between two of them. */
+const ROWS_AT_ONCE = 200;
+/** What was written since the index's file was last brought up to date (its WAL) goes into it from this size on. */
+const SETTLE_BYTES = 4 * 1024 * 1024;
 
 type Kind = "title" | "passage" | "tail";
 interface Chunk {
@@ -117,6 +122,16 @@ async function readMessages(
   return { texts, doneTo };
 }
 
+/** Waits until a file is on the disk, beside the server's thread. */
+async function onDisk(path: string): Promise<void> {
+  const file = await open(path, "r+");
+  try {
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+}
+
 export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
   start(): void;
   stop(): void;
@@ -129,6 +144,9 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
   mkdirSync(dirname(options.path), { recursive: true });
   const db = new Database(options.path, { create: true });
   db.exec("PRAGMA journal_mode = WAL");
+  // SQLite runs on the server's one thread: a commit that waits for the disk holds every chat and page with it, 30 ms at
+  // best and seconds while another program writes a lot. Here none does; `settle` waits for the disk beside the thread.
+  db.exec("PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 0;");
   db.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS files (file TEXT PRIMARY KEY, thread TEXT NOT NULL, title TEXT NOT NULL,
       folder TEXT NOT NULL, done_to INTEGER NOT NULL, tail TEXT NOT NULL);
@@ -137,38 +155,6 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
     CREATE INDEX IF NOT EXISTS chunks_file ON chunks(file);`);
 
   const files = new Map<string, FileState>();
-  for (const row of db
-    .query("SELECT file, thread, title, folder, done_to, tail FROM files")
-    .all() as {
-    file: string;
-    thread: string;
-    title: string;
-    folder: string;
-    done_to: number;
-    tail: string;
-  }[]) {
-    files.set(row.file, {
-      thread: row.thread as ThreadId,
-      title: row.title,
-      folder: row.folder as FolderPath,
-      doneTo: row.done_to,
-      tail: row.tail,
-      chunks: [],
-    });
-  }
-  for (const row of db.query("SELECT id, file, kind, text, vector FROM chunks").all() as {
-    id: number;
-    file: string;
-    kind: Kind;
-    text: string;
-    vector: Uint8Array;
-  }[]) {
-    const vector = new Float32Array(
-      row.vector.buffer.slice(row.vector.byteOffset, row.vector.byteOffset + row.vector.byteLength),
-    );
-    files.get(row.file)?.chunks.push({ id: row.id, kind: row.kind, text: row.text, vector });
-  }
-
   /** The chats of the last listing, and the size each was last brought up to date at (this run of the app). */
   let listing: readonly IndexedChat[] = [];
   const seenSize = new Map<string, number>();
@@ -189,11 +175,96 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
   const upsertFile = db.prepare(
     "INSERT OR REPLACE INTO files (file, thread, title, folder, done_to, tail) VALUES (?, ?, ?, ?, ?, ?)",
   );
+  // By its id: asked for by chat and kind, every row of the chat was read for the one to go (1,800 pages of a long chat).
+  const removeChunk = db.prepare("DELETE FROM chunks WHERE id = ?");
 
-  const forget = (file: string): void => {
-    db.query("DELETE FROM chunks WHERE file = ?").run(file);
-    db.query("DELETE FROM files WHERE file = ?").run(file);
+  const remove = async (ids: readonly number[]): Promise<void> => {
+    for (let at = 0; at < ids.length; at += ROWS_AT_ONCE) {
+      db.transaction(() => {
+        for (const id of ids.slice(at, at + ROWS_AT_ONCE)) removeChunk.run(id);
+      })();
+      await Bun.sleep(0);
+    }
+  };
+
+  /** The index as its file has it, read a little at a time. */
+  const load = async (): Promise<void> => {
+    for (const row of db
+      .query("SELECT file, thread, title, folder, done_to, tail FROM files")
+      .all() as {
+      file: string;
+      thread: string;
+      title: string;
+      folder: string;
+      done_to: number;
+      tail: string;
+    }[]) {
+      files.set(row.file, {
+        thread: row.thread as ThreadId,
+        title: row.title,
+        folder: row.folder as FolderPath,
+        doneTo: row.done_to,
+        tail: row.tail,
+        chunks: [],
+      });
+    }
+    /** Rows of a chat the server stopped in the middle of forgetting. */
+    const left: number[] = [];
+    const after = db.query(
+      "SELECT id, file, kind, text, vector FROM chunks WHERE id > ? ORDER BY id LIMIT ?",
+    );
+    for (let last = 0; !closed; ) {
+      const rows = after.all(last, ROWS_AT_ONCE) as {
+        id: number;
+        file: string;
+        kind: Kind;
+        text: string;
+        vector: Uint8Array;
+      }[];
+      for (const { id, file, kind, text, vector } of rows) {
+        const { buffer, byteOffset, byteLength } = vector;
+        const chunk: Chunk = {
+          id,
+          kind,
+          text,
+          vector: new Float32Array(buffer.slice(byteOffset, byteOffset + byteLength)),
+        };
+        const state = files.get(file);
+        if (state === undefined) left.push(id);
+        else state.chunks.push(chunk);
+        last = id;
+      }
+      if (rows.length < ROWS_AT_ONCE) break;
+      await Bun.sleep(0);
+    }
+    await remove(left);
+  };
+  let loading: Promise<void> | undefined;
+  const loaded = (): Promise<void> => {
+    loading ??= load();
+    return loading;
+  };
+
+  const changes = `${options.path}-wal`;
+  /**
+   * Brings what was written since the last time into the index's file, when it is `least` bytes. Each step waits until the
+   * one before is on the disk, and nothing is written meanwhile (only a run writes, and it waits for this): a power cut
+   * leaves the index as it was some writes ago, never broken.
+   */
+  const settle = async (least = 1): Promise<void> => {
+    if (Bun.file(changes).size < least) return;
+    await onDisk(changes);
+    db.exec("PRAGMA wal_checkpoint(PASSIVE)");
+    await onDisk(options.path);
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    await onDisk(changes);
+  };
+
+  const forget = async (file: string): Promise<void> => {
+    const chunks = files.get(file)?.chunks ?? [];
     files.delete(file);
+    db.query("DELETE FROM files WHERE file = ?").run(file);
+    await remove(chunks.map(({ id }) => id));
   };
 
   const store = (
@@ -203,8 +274,7 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
     drop: Kind[],
   ) => {
     db.transaction(() => {
-      for (const kind of drop)
-        db.query("DELETE FROM chunks WHERE file = ? AND kind = ?").run(file, kind);
+      for (const chunk of state.chunks) if (drop.includes(chunk.kind)) removeChunk.run(chunk.id);
       state.chunks = state.chunks.filter((chunk) => !drop.includes(chunk.kind));
       for (const each of add) {
         const vector = normalized(each.vector);
@@ -223,7 +293,7 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
     const known = files.get(chat.sessionFile);
     // A file that shrank was written anew: it is read from the start.
     const fresh = known === undefined || chat.sizeBytes < known.doneTo;
-    if (fresh && known !== undefined) forget(chat.sessionFile);
+    if (fresh && known !== undefined) await forget(chat.sessionFile);
     let state: FileState = fresh
       ? { thread: chat.threadId, title: "", folder: chat.folder, doneTo: 0, tail: "", chunks: [] }
       : (known as FileState);
@@ -277,12 +347,14 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
     }
     const next = { ...state, title: chat.title, folder: chat.folder, doneTo: read.doneTo, tail };
     store(chat.sessionFile, next, add, drop);
+    await settle(SETTLE_BYTES);
     return next;
   };
 
   const run = async (): Promise<void> => {
     const config = await options.config();
     if (!config.enabled || config.address === "" || config.model === "") return;
+    await loaded();
     // Vectors of another model or service do not compare with new ones: a change of either starts the index anew.
     const fingerprint = `${config.address}\n${config.model}`;
     const before = (
@@ -299,7 +371,7 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       const chats = await options.chats();
       listing = chats;
       const present = new Set(chats.map((chat) => chat.sessionFile as string));
-      for (const file of [...files.keys()]) if (!present.has(file)) forget(file);
+      for (const file of [...files.keys()]) if (!present.has(file)) await forget(file);
       let done = 0;
       const failures: unknown[] = [];
       for (const chat of chats) {
@@ -365,7 +437,10 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       problem,
     }),
     search: async (config, query, limit): Promise<ChatSearchMatch[]> => {
-      const [raw] = await embed(config, [`${QUERY_INSTRUCTION}${query}`]);
+      const [[raw]] = await Promise.all([
+        embed(config, [`${QUERY_INSTRUCTION}${query}`]),
+        loaded(),
+      ]);
       const wanted = normalized(raw as Float32Array);
       const best: { file: string; state: FileState; chunk: Chunk; score: number }[] = [];
       for (const [file, state] of files) {
@@ -414,12 +489,14 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       clearTimeout(timer);
       timer = undefined;
       // A run going on stops after its chat; the file closes after it. SQLite keeps the file open while a prepared
-      // statement lives (Windows then cannot remove it), so the two this index prepared are finalized first.
-      void (running ?? Promise.resolve())
+      // statement lives (Windows then cannot remove it), so those this index prepared are finalized first.
+      void Promise.allSettled([running, loading])
+        .then(() => settle())
         .catch(() => {})
         .finally(() => {
           insert.finalize();
           upsertFile.finalize();
+          removeChunk.finalize();
           db.close();
         });
     },
