@@ -208,7 +208,8 @@ describe("AppPort", () => {
       dir: "/m",
       write: async (_file, text) => void written.push(text),
     });
-    const netLog = new NetLog({ dir: "/n", write: async () => undefined });
+    // Its clock stands still: the answer below took the server no time, however busy this computer is.
+    const netLog = new NetLog({ dir: "/n", write: async () => undefined, now: () => 1_000 });
     const alerts: Alert[] = [];
     const watch = new AlertWatch({ logged: (alert) => alerts.push(alert) });
     const handlers = appHandlers({ logger, moments, netLog, alerts: watch });
