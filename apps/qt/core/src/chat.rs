@@ -104,6 +104,8 @@ pub struct ChatState {
     /// The page a sign-in asks to open (omp's `ui_open_url`: `{url, instructions?}`), until the sign-in ends.
     sign_in: Option<Value>,
     toast_seq: i64,
+    /// The number on the chat's stream of the event being applied (`hear`).
+    seq: Option<u64>,
     now: Box<dyn Fn() -> i64 + Send>,
 }
 
@@ -309,6 +311,7 @@ impl ChatState {
             toast: None,
             sign_in: None,
             toast_seq: 0,
+            seq: None,
             now: Box::new(now),
         }
     }
@@ -671,10 +674,7 @@ impl ChatState {
 
     /// An error of the chat's own as a row under everything, until it is put away: it says how the chat is now.
     pub fn say_error(&mut self, text: String) {
-        self.notify(text, "error");
-        if let Some(said) = self.notices.last_mut() {
-            said.after = None;
-        }
+        self.notify_after(None, text, "error");
     }
 
     fn stop_working(&mut self) {
@@ -686,9 +686,20 @@ impl ChatState {
     }
 
     fn notify(&mut self, text: String, level: &str) {
+        self.notify_after(Some(self.newest()), text, level);
+    }
+
+    fn notify_after(&mut self, after: Option<String>, text: String, level: &str) {
+        // Said again with nothing between (a `/retry` pressed four times): one row, which one press closes.
+        if let Some(last) = self.notices.last_mut() {
+            if last.text == text && last.level == level && last.after == after && last.share.is_none() {
+                last.seqs.extend(self.seq);
+                return;
+            }
+        }
         let id = self.notices.last().map_or(0, |last| last.id) + 1;
-        let after = Some(self.newest());
-        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, share: None });
+        let seqs = self.seq.into_iter().collect();
+        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, share: None, seqs });
     }
 
     /// A service this chat started is shared (`A0.shares`' `sharedForChat`): a row that says so, with Open; one for each
@@ -794,9 +805,11 @@ impl ChatState {
         self.expecting = false;
     }
 
-    /// The notice's row goes (its ×).
-    pub fn dismiss_notice(&mut self, id: i64) {
-        self.notices.retain(|notice| notice.id != id);
+    /// The notice's row goes (its ×). Its events' numbers come back: the server is told, or the next opening brings it
+    /// again.
+    pub fn dismiss_notice(&mut self, id: i64) -> Vec<u64> {
+        let at = self.notices.iter().position(|notice| notice.id == id);
+        at.map(|at| self.notices.remove(at).seqs).unwrap_or_default()
     }
 
     /// A `!!` command or `$$` code sent from here: once omp runs it, its row says it is kept out of the model's context
@@ -832,6 +845,13 @@ impl ChatState {
             Some(known) => *known = tool,
             None => self.active_tools.push(tool),
         }
+    }
+
+    /// Applies an event of the chat's stream, `seq` its number there (0 for one the link made itself).
+    pub fn hear(&mut self, payload: &Value, seq: u64) {
+        self.seq = (seq > 0).then_some(seq);
+        self.apply(payload);
+        self.seq = None;
     }
 
     /// Applies one payload of the chat's event stream (`ChatSessionEvent`): an event of omp's, the process's status, or a

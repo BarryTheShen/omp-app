@@ -137,6 +137,8 @@ pub struct Notice {
     pub after: Option<String>,
     /// The share it tells of, when a service this chat started was shared by itself: its row has Open.
     pub share: Option<String>,
+    /// The numbers its events have on the chat's stream, one for each time it was said; none for the app's own.
+    pub seqs: Vec<u64>,
 }
 
 /// The place of a notice that came before anything was said (`Notice::after`): ahead of the first entry.

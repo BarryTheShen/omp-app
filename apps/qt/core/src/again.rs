@@ -29,6 +29,7 @@ const AGAIN: &[&str] = &[
     "A0.chatSession.setUpdateHold",
     "A0.chatSession.chatHosts",
     "A0.chatSession.cancelContinue",
+    "A0.chatSession.closeNotice",
     "A0.chatSession.setUsagePause",
     "A0.chatSession.usageRules",
     "A0.chatSession.setUsageRule",

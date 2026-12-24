@@ -4861,7 +4861,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             arrived = event.seq.max(arrived);
             history_lost |= event.payload["kind"] == HISTORY_LOST;
             queue = follow::queue_of(&event.payload).or(queue);
-            state.apply(&event.payload);
+            state.hear(&event.payload, event.seq);
             asks.apply(&event.payload, false);
             details.apply(&event.payload);
             btw.apply(&event.payload);
@@ -5189,7 +5189,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     let Some(event) = event else { break };
                     arrived = event.seq.max(arrived);
                     newest_due |= event.payload["kind"] == HISTORY_LOST && file.is_some();
-                    state.apply(&event.payload);
+                    state.hear(&event.payload, event.seq);
                     heard_person |= follow::is_the_persons(&event.payload);
                     turn_over |= follow::ends_turn(&event.payload);
                     // The turn of a message still shown as on its way never began: a command took it, its start failed (no
@@ -5367,7 +5367,12 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             continue;
                         }
                         Command::DismissNotice(id) => {
-                            state.dismiss_notice(id);
+                            let seqs = state.dismiss_notice(id);
+                            if !seqs.is_empty() {
+                                let (shared, asked) = (Arc::clone(&shared), json!({ "threadId": thread_id, "seqs": seqs }));
+                                // A server that is older refuses, and brings it again.
+                                runtime().spawn(async move { ask(&shared, "A0.chatSession", "closeNotice", asked).await });
+                            }
                             dirty = true;
                             continue;
                         }

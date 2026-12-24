@@ -160,6 +160,39 @@ check(
 );
 
 check(
+  "what a command printed three times is one row, and closed it stays closed when the chat opens again",
+  async ({ app }) => {
+    await chatOf(app, "a chat with a command");
+    const said = { text: /nothing to retry/i };
+    for (let time = 0; time < 3; time += 1) {
+      await app.press(await app.box());
+      app.type("/retry");
+      await until("the words", async () => (await app.box()).text === "/retry");
+      // The first Enter takes it from the menu.
+      app.key("Return", "Return");
+      await app.one(said, 20_000);
+      await app.settle();
+    }
+    expect(await app.all(said)).toHaveLength(1);
+    // It comes back while nobody closed it.
+    await app.quit();
+    await app.start();
+    await app.one(said, 20_000);
+    await app.settle();
+    expect(await app.all(said)).toHaveLength(1);
+    await app.press({ name: "Dismiss" });
+    await app.gone(said);
+    await Bun.sleep(500);
+    await app.quit();
+    await app.start();
+    await app.one({ kind: "Rich", text: "pong" }, 20_000);
+    await Bun.sleep(2_000);
+    expect(await app.all(said)).toEqual([]);
+  },
+  120_000,
+);
+
+check(
   "a picture in a chat opens large; Escape and a click beside it close it",
   async ({ app, server }) => {
     await app.newChat();

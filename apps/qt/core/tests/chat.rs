@@ -344,3 +344,21 @@ fn of_steps_that_end_at_the_same_moment_each_shows_its_result() {
     state.set_window(vec![user, read], false, true);
     assert_eq!(shown(&state), ["c1", "c2"]);
 }
+
+#[test]
+fn a_notice_said_again_is_one_row_and_closing_it_names_all_its_events() {
+    let said = |text: &str| json!({ "kind": "event", "event": { "type": "command_output", "text": text } });
+    let mut state = ChatState::new(|| 7);
+    for seq in [4, 5, 9] {
+        state.hear(&said("Retrying the last failed turn."), seq);
+    }
+    state.hear(&said("Another word."), 10);
+    // The app's own words have no number, and are not taken for a command's.
+    state.say_error("The link was lost.".into());
+    let notices = state.snapshot().notices;
+    assert_eq!(notices.iter().map(|notice| &*notice.text).collect::<Vec<_>>(), ["Retrying the last failed turn.", "Another word.", "The link was lost."]);
+    assert_eq!(state.dismiss_notice(notices[0].id), [4, 5, 9]);
+    assert_eq!(state.dismiss_notice(notices[0].id), [0u64; 0]);
+    assert_eq!(state.dismiss_notice(notices[2].id), [0u64; 0]);
+    assert_eq!(state.snapshot().notices.len(), 1);
+}
