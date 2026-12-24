@@ -8,6 +8,7 @@ interface Status {
   playing: boolean;
   isLoaded: boolean;
   didJustFinish: boolean;
+  error: string | null;
 }
 
 /** A sound player that says what it was told, and is told what iOS would do with it (`finish`, `tell`). */
@@ -42,7 +43,13 @@ export class FakePlayer {
   }
   async seekTo(_seconds: number) {}
   tell(status: Partial<Status>) {
-    this.listener?.({ playing: this.playing, isLoaded: true, didJustFinish: false, ...status });
+    this.listener?.({
+      playing: this.playing,
+      isLoaded: true,
+      didJustFinish: false,
+      error: null,
+      ...status,
+    });
   }
   /** The stretch played to its end. */
   async finish() {

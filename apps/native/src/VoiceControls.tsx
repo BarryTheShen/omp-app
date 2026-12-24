@@ -18,10 +18,12 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Rect } from "react-native-svg";
+import { follow } from "../../ui/src/follow";
 import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { Icon, type IconName } from "./chrome";
 import { colors, translucent } from "./theme";
 import { type NativeVoice, recordsFor, type VoiceOwner, voiceFor, voiceUsable } from "./voice";
+import { voicePlayerFor } from "./voicePlayer";
 
 export function VoiceHost({ client }: { client: AppClient }) {
   const voice = voiceFor(client);
@@ -99,8 +101,8 @@ function recordedLength(recording: SpeechRecording): string {
 
 /**
  * Recent recordings, as the earlier app's (the web's `RecentRecordings`): each a card with when, how long and what is
- * still being written or failed, its text, and Insert (into the box), Copy, Retry for parts not transcribed, and Delete
- * (asked again: "Delete it?").
+ * still being written or failed, its text, and Insert (into the box), Copy, Play, Retry for parts not transcribed, and
+ * Delete (asked again: "Delete it?"). It follows what another device records or deletes meanwhile.
  */
 export function RecentRecordings({
   client,
@@ -113,34 +115,53 @@ export function RecentRecordings({
   onClose: () => void;
   onInsert?: (text: string) => void;
 }) {
-  const [recordings, setRecordings] = useState<readonly SpeechRecording[]>([]);
+  /** Null until the server gave them. */
+  const [kept, setRecordings] = useState<readonly SpeechRecording[] | null>(null);
+  const recordings = kept ?? [];
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  // Read again on each opening and after each change (`refresh`).
-  const [reads, setReads] = useState(0);
-  const refresh = () => setReads((n) => n + 1);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` asks for a fresh list after a change.
+  const player = voicePlayerFor(client);
+  const playing = useSyncExternalStore(player.subscribe, player.getSnapshot);
   useEffect(() => {
-    if (!visible) {
-      setDeleting(null);
-      return;
-    }
-    let live = true;
-    client
-      .port(SpeechToTextPort)
-      .list({})
-      .then(
-        ({ recordings: rows }) => {
-          if (!live) return;
-          setRecordings(rows);
-          setError(null);
-        },
-        () => live && setError("Could not load recent recordings."),
-      );
-    return () => {
-      live = false;
+    if (!visible) return;
+    const read = (): void => {
+      client
+        .port(SpeechToTextPort)
+        .list({})
+        .then(
+          ({ recordings: rows }) => {
+            setRecordings(rows);
+            setError(null);
+          },
+          () => setError("Could not load recent recordings."),
+        );
     };
-  }, [visible, client, reads]);
+    read();
+    const stops = [
+      follow(client.subscribe(SpeechToTextPort, "recording"), (recording) =>
+        setRecordings((before) =>
+          before === null
+            ? before
+            : before.some((each) => each.id === recording.id)
+              ? before.map((each) => (each.id === recording.id ? recording : each))
+              : [recording, ...before],
+        ),
+      ),
+      follow(client.subscribe(SpeechToTextPort, "removed"), ({ recordingId }) =>
+        setRecordings((before) => before?.filter((each) => each.id !== recordingId) ?? null),
+      ),
+      client.onOutage(read),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+      setDeleting(null);
+      // Nothing is on the screen any more to stop it with.
+      player.stop();
+    };
+  }, [visible, client, player]);
+  useEffect(() => {
+    if (kept !== null) player.keepOnly(new Set(kept.map(({ id }) => id)));
+  }, [kept, player]);
   const voice = voiceFor(client);
   return (
     <Modal
@@ -190,6 +211,11 @@ export function RecentRecordings({
                   <Text selectable style={[styles.recordingText, noText && styles.noText]}>
                     {noText ? "No text yet." : recording.text}
                   </Text>
+                  {playing.problem?.id === recording.id ? (
+                    <Text accessibilityLiveRegion="polite" style={styles.problem}>
+                      The audio could not be played: {playing.problem.words}
+                    </Text>
+                  ) : null}
                   <View style={styles.actions}>
                     {onInsert ? (
                       <SmallButton
@@ -210,6 +236,21 @@ export function RecentRecordings({
                       disabled={noText}
                       onPress={() => void Clipboard.setStringAsync(recording.text)}
                     />
+                    <SmallButton
+                      label={playing.id === recording.id ? "Stop" : "Play"}
+                      icon={playing.id === recording.id ? "pause" : "play"}
+                      kind="outline"
+                      busy={playing.id === recording.id && playing.fetching}
+                      disabled={recording.pieces.length === 0}
+                      onPress={() => {
+                        if (playing.id === recording.id) player.stop();
+                        else {
+                          // The microphone would hear it: its recording waits, and goes on at a tap.
+                          voice.pause();
+                          player.play(recording);
+                        }
+                      }}
+                    />
                     {failed.length > 0 ? (
                       <SmallButton
                         label="Retry"
@@ -220,7 +261,7 @@ export function RecentRecordings({
                             void client
                               .port(SpeechToTextPort)
                               .retry({ recordingId: recording.id, index: piece.index })
-                              .then(refresh, () => undefined);
+                              .catch(() => undefined);
                         }}
                       />
                     ) : null}
@@ -237,7 +278,7 @@ export function RecentRecordings({
                         setDeleting(null);
                         void voice
                           .deleteRecording(recording.id)
-                          .then(refresh, () => setError("Could not delete the recording."));
+                          .catch(() => setError("Could not delete the recording."));
                       }}
                     />
                   </View>
@@ -258,19 +299,22 @@ function SmallButton({
   kind,
   onPress,
   disabled = false,
+  busy = false,
 }: {
   label: string;
   icon: IconName;
   kind: "primary" | "outline" | "ghost";
   onPress: () => void;
   disabled?: boolean;
+  /** A wheel in the icon's place. */
+  busy?: boolean;
 }) {
   const ink = kind === "primary" ? colors.onAccent : kind === "ghost" ? colors.muted : colors.text;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -281,7 +325,11 @@ function SmallButton({
         pressed && styles.pressed,
       ]}
     >
-      <Icon name={icon} size={14} color={ink} />
+      {busy ? (
+        <ActivityIndicator size={14} color={ink} />
+      ) : (
+        <Icon name={icon} size={14} color={ink} />
+      )}
       <Text style={[styles.smallText, { color: ink }]}>{label}</Text>
     </Pressable>
   );
@@ -820,7 +868,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 6, flexWrap: "wrap", alignItems: "center", paddingTop: 2 },
   grow: { flex: 1 },
   small: {
-    height: 32,
+    minHeight: 32,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,

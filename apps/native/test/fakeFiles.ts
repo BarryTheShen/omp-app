@@ -110,9 +110,24 @@ export class FakeFile {
       typeof content === "string" ? content : Buffer.from(content).toString("latin1"),
     );
   }
-  async write(content: string | Uint8Array): Promise<void> {
+  async write(
+    content: string | Uint8Array,
+    options: { append?: boolean; encoding?: "utf8" | "base64" } = {},
+  ): Promise<void> {
     if (phone.writesLater) await Promise.resolve();
-    this.writeSync(content);
+    if (options.append !== true) {
+      this.writeSync(content);
+      return;
+    }
+    if (!this.exists) throw new Error(`no file ${this.key}`);
+    // Base64 is decoded as iOS does it: what is appended piece by piece is one file's bytes.
+    const bytes =
+      typeof content === "string" ? Buffer.from(content, options.encoding ?? "utf8") : content;
+    files.set(this.key, this.textSync() + Buffer.from(bytes).toString("latin1"));
+  }
+  async move(to: FakeFile): Promise<void> {
+    files.set(to.key, this.textSync());
+    files.delete(this.key);
   }
   delete(): void {
     files.delete(this.key);

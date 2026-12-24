@@ -80,7 +80,7 @@ begun on another device and after iOS ended the app meanwhile. The phone offers 
   (`src/sideSwipe.ts`, `src/sideSwipeScroll.tsx`).
 - **Row actions:** a chat row in the chats list opens on Pin and Delete with a swipe to the right (the list itself
   shuts with a swipe to the left); a Workbench row opens on Pin and Close with a swipe to the left (`src/SwipeRow.tsx`).
-- **Voice input:** recordings are cut into parts as the microphone hears them; Done waits for the text and puts it in the box, Send now sends it, failed parts can be retried, and an iOS background stop leaves the recording resumable.
+- **Voice input:** recordings are cut into parts as the microphone hears them; Done waits for the text and puts it in the box, Send now sends it, failed parts can be retried, and an iOS background stop leaves the recording resumable. **Recent recordings** plays any device's recordings (`src/voicePlayer.ts`): fetched once into the cache, and on with the phone locked. The web's **Attach audio** is not there.
 - **Staying connected:** left, the app goes on for the time chosen in Settings → App → Stay connected (10 minutes unless
   changed; Off, 30 minutes, Always), so a return finds its link open and its chats current (`src/stayConnected.ts`). iOS
   freezes an app a few seconds after it leaves the screen unless it plays audio, so it plays silence beside whatever else
