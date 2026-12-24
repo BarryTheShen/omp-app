@@ -152,7 +152,6 @@ export function PortsTab({ client }: { client: AppClient }) {
   );
 }
 
-/** A shared service or page: Open, Copy link, Stop sharing, and who opened it; once it ended, a line that says so. */
 const styles = StyleSheet.create({
   tab: { gap: 10 },
   heading: { color: colors.text, fontSize: 13, fontWeight: "600", marginTop: 6 },

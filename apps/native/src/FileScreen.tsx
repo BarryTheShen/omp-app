@@ -4,7 +4,8 @@
  * open from its own folder) or as source, pictures to fit or at full size; text up to 2 MB is editable and saved over
  * the version read only, so a file an agent changed meanwhile is never overwritten without asking; a longer text shows
  * its first 2 MB (Load all). Anything else shows its name, size and time, and Share hands it to iOS (Save to Files,
- * another app). An HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk shows at once, or waits while you edit.
+ * another app). An HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk shows at
+ * once, or waits while you edit.
  */
 import type { AppClient } from "@omp-app/client";
 import {
