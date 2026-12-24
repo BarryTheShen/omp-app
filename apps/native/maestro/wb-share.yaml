@@ -50,7 +50,7 @@ appId: app.ompapp.native
     visible: "Chats"
     timeout: 30000
 - tapOn: "Chats"
-- tapOn: "Plan the trip"
+- tapOn: "Plan the trip, .*"
 - tapOn: "Details.*"
 - tapOn: "Workbench"
 - extendedWaitUntil:
