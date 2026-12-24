@@ -14,7 +14,8 @@ import "wbkeys.mjs" as WbKeys
 // its steps folded to one line; its links; the thread it is part of. Then the timeline: what stops the chat when it is
 // this chat's, its sub-threads, each entry (words under their author, yours on a card; events as one muted line) and
 // its asks to answer, in the order they were written; while no question that waits is in view, a line under it leads to
-// the nearest (the web's `WaitingAway`). The reply box at the foot. Opened, a thread that waits on you shows the first
+// the nearest (the web's `WaitingAway`). The reply box at the foot. Opened, a thread stands where
+// it was left, unless there are new words or it was left at its end; else one that waits on you shows the first
 // words you have not read, else what it asks, unless you wrote since; any other its newest entry. A new entry while you
 // read at the end keeps the end in view. Shown, the thread counts as read on every device.
 FocusScope {
@@ -82,9 +83,20 @@ FocusScope {
     }
     // Another thread in its place: it is placed afresh, its steps folded.
     onThreadIdChanged: {
+        leave()
         timeline.clear()
         stepsOpen = false
         renaming = false
+    }
+
+    /** The thread whose entries the timeline has. */
+    property string placedId: ""
+    /** Keeps where the thread is left, for when it is shown again. */
+    function leave() {
+        if (placedId === "") return
+        const place = timeline.place()
+        T.leave(placedId, place === null ? null : { entry: heldIds[place.index], under: place.under })
+        placedId = ""
     }
 
     function focusReply() { reply.focusText() }
@@ -136,6 +148,7 @@ FocusScope {
         const ids = view.heldIds
         const jsons = view.heldJsons
         const held = new Set(ids)
+        if (view.read === null || view.read.summary.id !== view.placedId) view.leave()
         // Another thread (or the first read): its entries go in at once, one change for the list.
         if (list.length > 0 && !list.some((entry) => held.has(entry.id))) {
             timeline.clear()
@@ -150,7 +163,11 @@ FocusScope {
                 rows.push({ json: json })
             }
             entryRows.append(rows)
-            timeline.show(list.indexOf(T.opensAt(list, T.asksIn(view.read.entries), view.summary.seenAt ?? 0)))
+            view.placedId = view.threadId
+            const seenAt = view.summary.seenAt ?? 0
+            const left = T.leftAt(view.threadId)
+            if (T.opensWhereLeft(list, seenAt, left)) timeline.show(ids.indexOf(left.entry), left.under)
+            else timeline.show(list.indexOf(T.opensAt(list, T.asksIn(view.read.entries), seenAt)))
             return
         }
         for (let at = 0; at < list.length; at++) {

@@ -64,6 +64,26 @@ Item {
         }
         function whole(list) { tryVerify(() => list.first === 0 && list.last === list.count && !list.building, 20000) }
 
+        function test_comesBackWhereItWasLeft() {
+            const list = fill(120)
+            list.show(60)
+            tryVerify(() => !list.filling)
+            list.go(list.contentY + 130)
+            const left = list.place()
+            verify(left !== null)
+            const name = "row" + left.index
+            const top = topOf(list, name)
+            compare(Math.round(left.under), top)
+            const again = fill(120)
+            again.show(left.index, left.under)
+            tryVerify(() => !again.filling)
+            compare(topOf(again, name), top)
+            whole(again)
+            compare(topOf(again, name), top)
+            again.toEnd()
+            compare(again.place(), null)
+        }
+
         function test_opensAtItsEnd() {
             const list = fill(120)
             list.show(-1)

@@ -466,6 +466,24 @@ describe("Workbench's words as the web app's", () => {
       expect(opens(thread(update, ask("one"), message, update), 3)).toBe("e4");
       expect(opens(thread(ask("one"), update, sent("e1", "one"), update), 0)).toBeUndefined();
     });
+
+    test("it opens where it was left, unless there are new words or that entry is gone", () => {
+      const entries = qt.readingOrder(thread(update, message, update));
+      const left = { entry: "e2", under: -40 };
+      for (const [seenAt, place] of [
+        [5 * 60_000, left],
+        [5 * 60_000, undefined],
+        [5 * 60_000, { entry: "gone", under: 0 }],
+        [0, left],
+      ] as const)
+        expect(qt.opensWhereLeft(entries, seenAt, place)).toBe(
+          words.opensWhereLeft(entries as never, seenAt, place),
+        );
+      qt.leave("t", left);
+      expect(qt.leftAt("t")).toEqual(left);
+      qt.leave("t", null);
+      expect(qt.leftAt("t")).toBeUndefined();
+    });
   });
 });
 

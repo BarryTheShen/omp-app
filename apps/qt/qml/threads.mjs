@@ -464,9 +464,31 @@ export function opensAt(shown, asks, seenAt) {
   const waits = waitingIn(shown, asks).asks[0];
   if (waits === undefined) return null;
   const at = shown.findIndex((entry) => entry.id === waits);
-  const unread = shown.find((entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.includes(entry.type));
+  const unread = firstUnread(shown, seenAt);
   if (unread !== undefined) return unread;
   return shown.slice(at + 1).some((entry) => entry.type === "message") ? null : shown[at];
+}
+
+function firstUnread(shown, seenAt) {
+  return shown.find((entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.includes(entry.type));
+}
+
+/**
+ * Whether a thread opens where it was left (`place`: the first entry in view, and how far under the view's top it began,
+ * less than 0 above it): the entry is still there, and there are no new words to read instead.
+ */
+export function opensWhereLeft(shown, seenAt, place) {
+  return place !== undefined && shown.some((entry) => entry.id === place.entry) && firstUnread(shown, seenAt) === undefined;
+}
+
+/** Where each thread was left, unless at its end; kept while the app runs, for every place that shows threads. */
+const PLACES = new Map();
+export function leftAt(id) {
+  return PLACES.get(id);
+}
+export function leave(id, place) {
+  if (place === null) PLACES.delete(id);
+  else PLACES.set(id, place);
 }
 
 /** The thread a page shows by itself: the one it shows already while the list has it, else the list's first; "" for none. */

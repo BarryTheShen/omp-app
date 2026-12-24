@@ -136,7 +136,14 @@ check(
     await shows(/Waiting on you · 1 question/);
     await app.gone(waits);
 
-    // All read by now, and you wrote since it asked: it opens at its end.
+    // All read by now: it opens where it was left, and at its end once it was left there.
+    await app.press(BACK);
+    await app.press(row("New config"));
+    await shows(/Waiting on you · 1 question/);
+    expect(await seen(/Line 30 of news/)).toEqual([]);
+    app.wheel(await app.one({ id: "thread-entries" }), 200);
+    await shows(/Line 30 of news/);
+    await app.settle();
     await app.press(BACK);
     await app.press(row("New config"));
     await shows(/Line 30 of news/);
