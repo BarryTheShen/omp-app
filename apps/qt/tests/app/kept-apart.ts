@@ -86,6 +86,16 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "The browser's scroll bar takes 6 px, so these words break into two lines.",
   },
   {
+    on: /^Settings$/,
+    what: /"(?:No device is paired yet|This is the newest release|, as of |omp desktop on|desktop window · Paired|This device|Rename|Remove)/,
+    why: "The app is a paired device itself, and its server cannot ask for the newest release.",
+  },
+  {
+    on: /^Settings-Model$/,
+    what: /"Argv template for the command/,
+    why: "Qt breaks these long words at a slash, and takes a line less.",
+  },
+  {
     on: /^Dialog-models$/,
     what: /^ *extra .*"(?:No presets yet|Add a fallback…)"/,
     why: "The web's are the browser's own selects, whose words it does not tell.",
@@ -161,6 +171,18 @@ export const ROOM: readonly { readonly on: RegExp; readonly from: RegExp; readon
     by: -30.2,
     end: [1300, 745],
     why: "The phone's tour of Settings is not listed on a computer's app.",
+  },
+  {
+    on: /^Settings$/,
+    from: /^Sharing$/,
+    by: 24,
+    why: "The app's own device is in its Devices section, with its buttons; the web's test pages are not paired.",
+  },
+  {
+    on: /^Settings-Model$/,
+    from: /^Image URL Public Base$/,
+    by: -18.4,
+    why: "The long words above it break before a slash in Qt, and take a line less.",
   },
   {
     on: /^Reply-stream_math$/,

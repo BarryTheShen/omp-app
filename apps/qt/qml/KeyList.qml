@@ -37,7 +37,8 @@ GridLayout {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: 1
-            spacing: 6
+            // The web's 6 px, and the part of a pixel each line of words has over a whole one there (18.2 px).
+            spacing: 6.2
             Accessible.role: Accessible.Grouping
             Accessible.name: modelData.group
             Label {
