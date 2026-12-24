@@ -84,7 +84,8 @@ export function AccessTab({
   useEffect(() => {
     read();
     let live = true;
-    const stops: (() => void)[] = [];
+    // A server replaced meanwhile tells of no change before it: the list is read again then.
+    const stops: (() => void)[] = [client.onOutage(read)];
     const keep = (stop: () => void) => {
       if (live) stops.push(stop);
       else stop();

@@ -1,9 +1,5 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  type SpeechRecording,
-  type SpeechSettingsRead,
-  SpeechToTextPort,
-} from "@omp-app/contracts";
+import { type SpeechRecording, SpeechToTextPort } from "@omp-app/contracts";
 import { useAudioStream } from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -22,10 +18,12 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Rect } from "react-native-svg";
+import { follow } from "../../ui/src/follow";
 import { useVoiceSettings } from "../../ui/src/voice/settings";
 import { Icon, type IconName } from "./chrome";
 import { colors, translucent } from "./theme";
-import { type NativeVoice, voiceFor, voiceUsable } from "./voice";
+import { type NativeVoice, recordsFor, type VoiceOwner, voiceFor, voiceUsable } from "./voice";
+import { voicePlayerFor } from "./voicePlayer";
 
 export function VoiceHost({ client }: { client: AppClient }) {
   const voice = voiceFor(client);
@@ -57,17 +55,19 @@ export function MicButton({
   style,
 }: {
   client: AppClient;
-  owner: string;
+  owner: VoiceOwner;
   onText: (text: string, send: boolean) => void;
   onStart?: () => void;
-  /** The key's shape where the box draws its keys alike (the main box's end key); else a plain round mic. */
-  style?: StyleProp<ViewStyle>;
+  /** The box's key shape. */
+  style: StyleProp<ViewStyle>;
 }) {
   const voice = voiceFor(client);
-  const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  const busy = useSyncExternalStore(voice.subscribe, () => {
+    const { phase } = voice.getSnapshot();
+    return phase !== "idle" && phase !== "error";
+  });
   const usable = voiceUsable(useVoiceSettings(client));
   if (!usable) return null;
-  const busy = snapshot.phase !== "idle" && snapshot.phase !== "error";
   return (
     <Pressable
       accessibilityRole="button"
@@ -80,7 +80,7 @@ export function MicButton({
         void voice.start(owner, onText);
       }}
       hitSlop={8}
-      style={({ pressed }) => [style ?? styles.mic, pressed && styles.dim]}
+      style={({ pressed }) => [style, pressed && styles.dim]}
     >
       <Icon name="mic" size={17} color={colors.text} />
     </Pressable>
@@ -103,8 +103,8 @@ function recordedLength(recording: SpeechRecording): string {
 
 /**
  * Recent recordings, as the earlier app's (the web's `RecentRecordings`): each a card with when, how long and what is
- * still being written or failed, its text, and Insert (into the box), Copy, Retry for parts not transcribed, and Delete
- * (asked again: "Delete it?").
+ * still being written or failed, its text, and Insert (into the box), Copy, Play, Retry for parts not transcribed, and
+ * Delete (asked again: "Delete it?"). It follows what another device records or deletes meanwhile.
  */
 export function RecentRecordings({
   client,
@@ -117,34 +117,53 @@ export function RecentRecordings({
   onClose: () => void;
   onInsert?: (text: string) => void;
 }) {
-  const [recordings, setRecordings] = useState<readonly SpeechRecording[]>([]);
+  /** Null until the server gave them. */
+  const [kept, setRecordings] = useState<readonly SpeechRecording[] | null>(null);
+  const recordings = kept ?? [];
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  // Read again on each opening and after each change (`refresh`).
-  const [reads, setReads] = useState(0);
-  const refresh = () => setReads((n) => n + 1);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` asks for a fresh list after a change.
+  const player = voicePlayerFor(client);
+  const playing = useSyncExternalStore(player.subscribe, player.getSnapshot);
   useEffect(() => {
-    if (!visible) {
-      setDeleting(null);
-      return;
-    }
-    let live = true;
-    client
-      .port(SpeechToTextPort)
-      .list({})
-      .then(
-        ({ recordings: rows }) => {
-          if (!live) return;
-          setRecordings(rows);
-          setError(null);
-        },
-        () => live && setError("Could not load recent recordings."),
-      );
-    return () => {
-      live = false;
+    if (!visible) return;
+    const read = (): void => {
+      client
+        .port(SpeechToTextPort)
+        .list({})
+        .then(
+          ({ recordings: rows }) => {
+            setRecordings(rows);
+            setError(null);
+          },
+          () => setError("Could not load recent recordings."),
+        );
     };
-  }, [visible, client, reads]);
+    read();
+    const stops = [
+      follow(client.subscribe(SpeechToTextPort, "recording"), (recording) =>
+        setRecordings((before) =>
+          before === null
+            ? before
+            : before.some((each) => each.id === recording.id)
+              ? before.map((each) => (each.id === recording.id ? recording : each))
+              : [recording, ...before],
+        ),
+      ),
+      follow(client.subscribe(SpeechToTextPort, "removed"), ({ recordingId }) =>
+        setRecordings((before) => before?.filter((each) => each.id !== recordingId) ?? null),
+      ),
+      client.onOutage(read),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+      setDeleting(null);
+      // Nothing is on the screen any more to stop it with.
+      player.stop();
+    };
+  }, [visible, client, player]);
+  useEffect(() => {
+    if (kept !== null) player.keepOnly(new Set(kept.map(({ id }) => id)));
+  }, [kept, player]);
   const voice = voiceFor(client);
   return (
     <Modal
@@ -194,6 +213,11 @@ export function RecentRecordings({
                   <Text selectable style={[styles.recordingText, noText && styles.noText]}>
                     {noText ? "No text yet." : recording.text}
                   </Text>
+                  {playing.problem?.id === recording.id ? (
+                    <Text accessibilityLiveRegion="polite" style={styles.problem}>
+                      The audio could not be played: {playing.problem.words}
+                    </Text>
+                  ) : null}
                   <View style={styles.actions}>
                     {onInsert ? (
                       <SmallButton
@@ -214,6 +238,21 @@ export function RecentRecordings({
                       disabled={noText}
                       onPress={() => void Clipboard.setStringAsync(recording.text)}
                     />
+                    <SmallButton
+                      label={playing.id === recording.id ? "Stop" : "Play"}
+                      icon={playing.id === recording.id ? "pause" : "play"}
+                      kind="outline"
+                      busy={playing.id === recording.id && playing.fetching}
+                      disabled={recording.pieces.length === 0}
+                      onPress={() => {
+                        if (playing.id === recording.id) player.stop();
+                        else {
+                          // The microphone would hear it: its recording waits, and goes on at a tap.
+                          voice.pause();
+                          player.play(recording);
+                        }
+                      }}
+                    />
                     {failed.length > 0 ? (
                       <SmallButton
                         label="Retry"
@@ -224,7 +263,7 @@ export function RecentRecordings({
                             void client
                               .port(SpeechToTextPort)
                               .retry({ recordingId: recording.id, index: piece.index })
-                              .then(refresh, () => undefined);
+                              .catch(() => undefined);
                         }}
                       />
                     ) : null}
@@ -241,7 +280,7 @@ export function RecentRecordings({
                         setDeleting(null);
                         void voice
                           .deleteRecording(recording.id)
-                          .then(refresh, () => setError("Could not delete the recording."));
+                          .catch(() => setError("Could not delete the recording."));
                       }}
                     />
                   </View>
@@ -262,19 +301,22 @@ function SmallButton({
   kind,
   onPress,
   disabled = false,
+  busy = false,
 }: {
   label: string;
   icon: IconName;
   kind: "primary" | "outline" | "ghost";
   onPress: () => void;
   disabled?: boolean;
+  /** A wheel in the icon's place. */
+  busy?: boolean;
 }) {
   const ink = kind === "primary" ? colors.onAccent : kind === "ghost" ? colors.muted : colors.text;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -285,17 +327,21 @@ function SmallButton({
         pressed && styles.pressed,
       ]}
     >
-      <Icon name={icon} size={14} color={ink} />
+      {busy ? (
+        <ActivityIndicator size={14} color={ink} />
+      ) : (
+        <Icon name={icon} size={14} color={ink} />
+      )}
       <Text style={[styles.smallText, { color: ink }]}>{label}</Text>
     </Pressable>
   );
 }
 
 /** Whether `owner`'s box is recording now: the box shows the recording's line and keys (`RecordingLine`, `RecordingKeys`). */
-export function useRecordingHere(client: AppClient, owner: string): boolean {
+export function useRecordingHere(client: AppClient, owner: VoiceOwner): boolean {
   const voice = voiceFor(client);
-  const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
-  return snapshot.owner === owner && snapshot.phase !== "idle";
+  // Not the recording itself, which ticks: each tick drew every message box there is, the covered ones too.
+  return useSyncExternalStore(voice.subscribe, () => recordsFor(voice.getSnapshot(), owner));
 }
 
 function clock(ms: number): string {
@@ -354,12 +400,12 @@ export function RecordingLine({
   textStyle,
 }: {
   client: AppClient;
-  owner: string;
+  owner: VoiceOwner;
   textStyle: StyleProp<TextStyle>;
 }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
-  if (snapshot.owner !== owner || snapshot.phase === "idle") return null;
+  if (!recordsFor(snapshot, owner)) return null;
   const words = wordsOf(snapshot);
   return (
     <View style={styles.line} accessibilityLabel={words === "" ? "Voice input" : `Heard: ${words}`}>
@@ -392,14 +438,14 @@ export function RecordingKeys({
   keyStyle,
 }: {
   client: AppClient;
-  owner: string;
+  owner: VoiceOwner;
   onText?: (text: string, send: boolean) => void;
   keyStyle: StyleProp<ViewStyle>;
 }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
   const [sendAfter, setSendAfter] = useState(false);
-  if (snapshot.owner !== owner || snapshot.phase === "idle") return null;
+  if (!recordsFor(snapshot, owner)) return null;
   const running = snapshot.phase === "recording";
   const paused = snapshot.phase === "paused";
   const stopped = snapshot.phase === "stopped";
@@ -507,13 +553,100 @@ function Key({
 }
 
 /**
+ * Above every other box while one records: where the recording is for, ✕ Cancel and ✓ Done, which puts its words into
+ * that box. Another chat's box showed the recording as its own, and its Send now sent the words into the chat it was
+ * begun in.
+ */
+export function RecordingElsewhere({ client, owner }: { client: AppClient; owner: VoiceOwner }) {
+  const voice = voiceFor(client);
+  const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  if (snapshot.phase === "idle" || snapshot.owner === null || recordsFor(snapshot, owner))
+    return null;
+  const finishing = snapshot.phase === "finishing";
+  return (
+    <View style={styles.elsewhere}>
+      {snapshot.phase === "recording" ? <View style={styles.dot} /> : null}
+      <Text style={styles.elsewhereWords} numberOfLines={1}>
+        {finishing ? "Writing it out for" : "Recording in"} {snapshot.owner.title}
+      </Text>
+      <Text style={styles.timeText}>{clock(snapshot.ms)}</Text>
+      <Key
+        label="Cancel: keep the recording in Recent recordings"
+        icon="xmark"
+        style={styles.elsewhereKey}
+        disabled={finishing}
+        onPress={() => void voice.cancel()}
+      />
+      <Key
+        label={`Done: put the text in the box of ${snapshot.owner.title}`}
+        icon="checkmark"
+        style={styles.elsewhereKey}
+        busy={finishing}
+        disabled={finishing || snapshot.phase === "error"}
+        onPress={() => void voice.done(false, snapshot.phase === "review")}
+      />
+    </View>
+  );
+}
+
+/**
+ * Above a chat's box: iOS or a crash ended the app in the middle of a recording. It is saved and sent by itself at the
+ * next start, and nothing said so: the person took the words for lost. ✓ puts its text in the box.
+ */
+export function RecoveredRecording({
+  client,
+  onText,
+}: {
+  client: AppClient;
+  onText: (text: string) => void;
+}) {
+  const voice = voiceFor(client);
+  const { recovered, phase } = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
+  const [writing, setWriting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (recovered.length === 0 || phase !== "idle") return null;
+  const take = () => {
+    setWriting(true);
+    setProblem(null);
+    voice
+      .recoveredText()
+      .then(onText, (failure: unknown) =>
+        setProblem(failure instanceof Error ? failure.message : String(failure)),
+      )
+      .finally(() => setWriting(false));
+  };
+  return (
+    <View style={styles.elsewhere}>
+      <Text style={styles.elsewhereWords} numberOfLines={2}>
+        {problem ?? "The app was closed while you recorded. What you said is saved."}
+      </Text>
+      <Key
+        label="Close: it stays in Recent recordings"
+        icon="xmark"
+        style={styles.elsewhereKey}
+        disabled={writing}
+        onPress={() => voice.dismissRecovered()}
+      />
+      <Key
+        label="Put its text in the message box"
+        icon="checkmark"
+        style={styles.elsewhereKey}
+        busy={writing}
+        disabled={writing}
+        onPress={take}
+      />
+    </View>
+  );
+}
+
+/**
  * The big voice display, in the keyboard's place under the box while it records: the level line drawn large, the
  * timer, what is going on, and every word heard so far, with Retry for a part that could not be written out.
  */
-export function VoicePanel({ client, owner }: { client: AppClient; owner: string }) {
+export function VoicePanel({ client, owner }: { client: AppClient; owner: VoiceOwner }) {
   const voice = voiceFor(client);
   const snapshot = useSyncExternalStore(voice.subscribe, voice.getSnapshot);
-  if (snapshot.owner !== owner || snapshot.phase === "idle") return null;
+  if (!recordsFor(snapshot, owner)) return null;
   const running = snapshot.phase === "recording";
   const status = statusOf(snapshot);
   const parts = partsOf(snapshot);
@@ -648,7 +781,18 @@ function LevelLine({
 }
 
 const styles = StyleSheet.create({
-  mic: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
+  elsewhere: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 36,
+    paddingLeft: 12,
+    paddingRight: 4,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  elsewhereWords: { flex: 1, color: colors.text, fontSize: 14 },
+  elsewhereKey: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
   line: { flex: 1, overflow: "hidden", justifyContent: "flex-end" },
   lineQuiet: { color: colors.muted },
   spoken: { color: colors.text, fontSize: 16, lineHeight: 24 },
@@ -680,14 +824,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     backgroundColor: translucent(colors.text, 0.05),
-  },
-  send: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.accent,
   },
   pressed: { opacity: 0.6 },
   problem: { color: colors.danger, fontSize: 13 },
@@ -725,7 +861,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 6, flexWrap: "wrap", alignItems: "center", paddingTop: 2 },
   grow: { flex: 1 },
   small: {
-    height: 32,
+    minHeight: 32,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,

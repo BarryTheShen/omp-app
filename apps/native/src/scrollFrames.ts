@@ -2,6 +2,7 @@ import { type AppClient, noteStep } from "@omp-app/client";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { runOnJS, runOnUI, useFrameCallback, useSharedValue } from "react-native-reanimated";
+import { smoothScrolls } from "./smoothness";
 
 /**
  * How smoothly the chat scrolls under the finger, timed where it is drawn: each frame of the UI thread, from the finger
@@ -50,7 +51,7 @@ export function useScrollFrames(client: AppClient): ScrollFrames {
   const began = useCallback(() => {
     if (from.current !== null) return;
     from.current = performance.now();
-    noteStep("finger scrolls");
+    smoothScrolls();
     tally.value = { frames: 0, worst: 0, late: 0 };
     frames.setActive(true);
   }, [frames, tally]);

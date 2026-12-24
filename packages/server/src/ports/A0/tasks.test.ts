@@ -6,6 +6,7 @@ import {
   AppFailure,
   type FolderPath,
   type QueuedTask,
+  splitAppNotice,
   type ThreadId,
   withAppNotice,
 } from "@omp-app/contracts";
@@ -77,6 +78,7 @@ function setup(more: Partial<TaskQueueDeps> = {}) {
       const key = target.kind === "chat" ? target.threadId : `new:${target.folder}`;
       const outcome = answers.get(key)?.shift() ?? "sent";
       if (outcome === "gone") return { outcome, problem: "The chat is no longer on the server." };
+      if (outcome === "shut") return { outcome, problem: "Its omp did not start." };
       if (outcome !== "sent") return { outcome };
       sent.push(`${key}: ${text}${steer ? " (steered)" : ""}`);
       return {
@@ -139,6 +141,97 @@ describe("the task queue (#14)", () => {
     expect(sent).toEqual([]);
     await timer.advance(TASKS_TICK_MS);
     expect(sent).toEqual(["chat-a: when free"]);
+  });
+
+  test("a chat that cannot be opened is tried again, after longer each time, and its task fails after an hour", async () => {
+    const { timer, sent, answers, queue } = setup();
+    answers.set(A, ["shut", "shut", "shut"]);
+    await queue.add({ text: "for A", target: toChat(A), when: free });
+    await queue.add({ text: "for B", target: toChat(B), when: free });
+    await settle();
+    expect(sent).toEqual(["chat-b: for B"]);
+    await timer.advance(MIN / 2);
+    expect(answers.get(A)).toHaveLength(1);
+    // Not at the next look: a minute after the second try.
+    await timer.advance(MIN / 2);
+    expect(answers.get(A)).toHaveLength(1);
+    await timer.advance(MIN / 2);
+    expect(answers.get(A)).toHaveLength(0);
+    await timer.advance(2 * MIN);
+    expect(sent).toEqual(["chat-b: for B", "chat-a: for A"]);
+
+    answers.set(
+      A,
+      Array.from({ length: 50 }, () => "shut" as const),
+    );
+    queue.onTurnEnd(A);
+    await queue.add({ text: "never", target: toChat(A), when: free });
+    await timer.advance(90 * MIN);
+    expect(queue.list().find((task) => task.text === "never")).toMatchObject({
+      state: "failed",
+      problem: "Its omp did not start.",
+    });
+    // An omp is started for each try: few in that hour.
+    expect(50 - (answers.get(A)?.length ?? 0)).toBeLessThan(11);
+  });
+
+  test("a chat that stands still holds up no other", async () => {
+    const stuck = Promise.withResolvers<TaskDelivery>();
+    const went: string[] = [];
+    const { timer, queue } = setup({
+      deliver: (target, text) => {
+        if (target.kind === "chat" && target.threadId === A) return stuck.promise;
+        went.push(text);
+        return Promise.resolve({ outcome: "sent", threadId: B });
+      },
+    });
+    await queue.add({ text: "for A", target: toChat(A), when: free });
+    await queue.add({ text: "for B", target: toChat(B), when: free });
+    await settle();
+    expect(went).toEqual(["for B"]);
+    queue.onTurnEnd(B);
+    await queue.add({ text: "B again", target: toChat(B), when: free });
+    await timer.advance(TASKS_TICK_MS);
+    expect(went).toEqual(["for B", "B again"]);
+    stuck.resolve({ outcome: "sent", threadId: A });
+    await settle();
+    expect(queue.list().every((task) => task.state === "sent")).toBe(true);
+  });
+
+  test("a notice is on disk before it is sent, goes with its images, in order, and leaves the list once sent", async () => {
+    const saved: (readonly QueuedTask[])[] = [];
+    const got: string[] = [];
+    const opens = Promise.withResolvers<void>();
+    const { queue } = setup({
+      save: async (tasks) => void saved.push(tasks),
+      deliver: async (_target, text, _steer, images) => {
+        await opens.promise;
+        got.push(`${splitAppNotice(text)?.text} with ${images.length}`);
+        return { outcome: "sent", threadId: A };
+      },
+    });
+    const image = { type: "image", data: "AA==", mimeType: "image/png" } as const;
+    // It answers at once, though the chat has to be started first.
+    await queue.tell(A, withAppNotice("thread", "one"), { images: [image] });
+    await queue.tell(A, withAppNotice("thread", "x".repeat(25_000)));
+    expect(saved.at(-1)?.map((task) => task.state)).toEqual(["waiting", "waiting"]);
+    // As long as a page's list may hold.
+    expect(queue.list().map((task) => task.text.length <= 20_000)).toEqual([true, true]);
+    opens.resolve();
+    await settle();
+    expect(got).toEqual(["one with 1", `${"x".repeat(25_000)} with 0`]);
+    expect(queue.list()).toEqual([]);
+  });
+
+  test("a notice whose chat is gone says so to who sent it", async () => {
+    const { answers, queue } = setup();
+    answers.set(A, ["gone"]);
+    const failed: string[] = [];
+    await queue.tell(A, withAppNotice("thread", "one"), {
+      onFailed: (why) => void failed.push(why),
+    });
+    await settle();
+    expect(failed).toEqual(["The chat is no longer on the server."]);
   });
 
   test("a task waits for its time, one for the reset waits for it and a minute, and Send now lets one go at once", async () => {

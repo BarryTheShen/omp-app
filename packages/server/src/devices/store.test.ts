@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DeviceStore, deviceKeyHash } from "./store";
 
@@ -92,6 +92,23 @@ describe("the paired devices", () => {
     expect(store.list()).toEqual([]);
     const { key } = await store.add("Laptop", "browser");
     expect((await DeviceStore.open({ appDataDir: dir })).deviceForKey(key)).toBeDefined();
+  });
+
+  test("a device of a kind this version does not know loses itself alone, and the file as it was is kept", async () => {
+    const dir = await folder();
+    const file = join(dir, "devices.json");
+    const store = await DeviceStore.open({ appDataDir: dir });
+    const { key } = await store.add("Laptop", "browser");
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    saved.devices.push({ ...saved.devices[0], id: "newer", kind: "wrist-watch-2030" });
+    const text = JSON.stringify(saved);
+    await writeFile(file, text);
+    const older = await DeviceStore.open({ appDataDir: dir });
+    expect(older.deviceForKey(key)?.name).toBe("Laptop");
+    expect(older.list()).toHaveLength(1);
+    await older.add("Phone", "browser");
+    const aside = (await readdir(dir)).find((name) => name.startsWith("devices.json.unreadable-"));
+    expect(await readFile(join(dir, aside ?? ""), "utf8")).toBe(text);
   });
 
   test("a device keeps the frame it paired from; the app that paired last names the origin, and records from before read as pages of their own", async () => {

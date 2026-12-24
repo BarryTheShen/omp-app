@@ -1,0 +1,34 @@
+# The chat list's search finds the app's own places too: a tab of the side panel beside the chats, and a page of the
+# settings over them, from where the way back is to the chats.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 60000
+- tapOn: "Search chats"
+- inputText: "usage"
+- extendedWaitUntil:
+    visible: "Go to Side panel: Usage"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-search
+- tapOn: "Go to Side panel: Usage"
+- extendedWaitUntil:
+    visible: "Usage.*"
+    timeout: 10000
+- assertVisible: "Close Fix the build"
+- tapOn: "Search chats"
+- eraseText: 20
+- inputText: "voice"
+- extendedWaitUntil:
+    visible: "Go to Settings: Voice input"
+    timeout: 10000
+- tapOn: "Go to Settings: Voice input"
+- extendedWaitUntil:
+    notVisible: "Close Fix the build"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-search-settings

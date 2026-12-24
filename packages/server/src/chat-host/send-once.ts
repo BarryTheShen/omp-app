@@ -1,0 +1,50 @@
+import type { ChatHostError } from "@omp-app/contracts/chat-host";
+
+/** How many messages a host remembers by the id their page gave them. */
+const REMEMBERED = 512;
+
+export type HostAnswer =
+  | { readonly ok: true; readonly result: unknown }
+  | { readonly ok: false; readonly error: ChatHostError };
+
+/**
+ * Takes a message once by the id its page gave it (`sendId`). The app sends one again when its answer did not come: its line
+ * dropped, or the server was replaced with the answer on its way, which this chat lives through and that server's own memory
+ * of it does not. A repeat gets the first one's answer under its own request's id; a first one that failed is forgotten, so
+ * its repeat goes through.
+ */
+export class SendOnce {
+  readonly #respond: (id: string, answer: HostAnswer) => void;
+  readonly #taken = new Map<string, Promise<HostAnswer>>();
+  /** Who waits for the answer to a request, by the request's id. */
+  readonly #waiting = new Map<string, (answer: HostAnswer) => void>();
+
+  constructor(respond: (id: string, answer: HostAnswer) => void) {
+    this.#respond = respond;
+  }
+
+  /** Runs a message's request, or answers it as the one it repeats was answered. */
+  async take(id: string, sendId: string | undefined, run: () => Promise<void>): Promise<void> {
+    if (sendId === undefined) return run();
+    const first = this.#taken.get(sendId);
+    if (first !== undefined) return this.#respond(id, await first);
+    const { promise, resolve } = Promise.withResolvers<HostAnswer>();
+    this.#taken.set(sendId, promise);
+    this.#waiting.set(id, (answer) => {
+      if (!answer.ok) this.#taken.delete(sendId);
+      resolve(answer);
+    });
+    for (const oldest of this.#taken.keys()) {
+      if (this.#taken.size <= REMEMBERED) break;
+      this.#taken.delete(oldest);
+    }
+    await run();
+  }
+
+  /** A request was answered: what repeats it gets the same. */
+  answered(id: string, answer: HostAnswer): void {
+    const waiting = this.#waiting.get(id);
+    this.#waiting.delete(id);
+    waiting?.(answer);
+  }
+}

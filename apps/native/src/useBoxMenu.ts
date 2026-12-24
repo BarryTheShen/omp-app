@@ -10,6 +10,7 @@ import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
 import { keepFiles, keptCommands, keptFiles } from "../../ui/src/chat/keptMenus";
 import { askedAs, type ExtensionAnswer, offeredRows } from "../../ui/src/chat/triggers";
+import { whenLinkQuiet } from "../../ui/src/linkQuiet";
 import { type MenuRow, menuRows, type Trigger, triggerAt } from "./boxMenu";
 import type { NativeChat } from "./chat";
 
@@ -70,7 +71,19 @@ export function useBoxMenu(
   } | null>(null);
   const [extension, setExtension] = useState<ExtensionAnswer | null>(null);
 
-  const wantsCommands = trigger?.kind === "command" && !read;
+  /** The folder's commands were never listed on this phone: read once the link is quiet, so the first `/` has them. */
+  const [ahead, setAhead] = useState(false);
+  const unlisted = commands === null && !mentionsOnly;
+  useEffect(() => {
+    if (!unlisted || chat === null) return;
+    return whenLinkQuiet(chat.client, () => {
+      const kept = folder === null ? undefined : keptCommands(folder).get();
+      if (kept === undefined) setAhead(true);
+      else setCommands(kept);
+    });
+  }, [unlisted, chat, folder]);
+
+  const wantsCommands = !read && (ahead || trigger?.kind === "command");
   useEffect(() => {
     if (!wantsCommands || chat === null) return;
     let alive = true;

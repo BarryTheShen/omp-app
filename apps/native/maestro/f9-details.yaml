@@ -21,6 +21,8 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Progress"
     timeout: 10000
+# The panel opens on the tab it was left on: a second try of this flow finds it on Usage.
+- tapOn: "Progress"
 - assertVisible: "Set a goal…"
 - takeScreenshot: f9-progress
 - tapOn: "More modules"
@@ -29,12 +31,15 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "In its context now"
     timeout: 30000
+# Each swipe and look takes some 5 s on a busy runner: 20 s, Maestro's own limit, was over with the words on the screen.
 - scrollUntilVisible:
     element: "Your accounts"
     direction: DOWN
+    timeout: 90000
 - scrollUntilVisible:
     element: "This chat"
     direction: UP
+    timeout: 90000
 - takeScreenshot: f9-usage
 - tapOn: "Agents"
 - assertVisible: "No subagents in this chat yet. omp starts them with its task tool."

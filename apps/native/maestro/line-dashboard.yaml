@@ -1,0 +1,75 @@
+# Over a bad line: every tab of the dashboard, and a thread opened from its Workbench (see line-chats.yaml).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 60000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Spent in 24 hours.*"
+    timeout: 60000
+- takeScreenshot: line-overview-${ROUND}
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "A thread to read.*"
+    timeout: 60000
+- tapOn: "A thread to read.*"
+- extendedWaitUntil:
+    visible: "Four things to decide"
+    timeout: 60000
+- takeScreenshot: line-thread-${ROUND}
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Briefing"
+    timeout: 20000
+- tapOn: "Questions"
+- extendedWaitUntil:
+    visible: "No chat is stopped waiting for you.*|Questions from .*"
+    timeout: 60000
+- tapOn:
+    text: "Chats"
+    index: 0
+- extendedWaitUntil:
+    visible: "(Pause|Continue|Open) .*|No chat is running now."
+    timeout: 60000
+- tapOn: "Tasks"
+- extendedWaitUntil:
+    visible: "New task"
+    timeout: 60000
+# The tab row is wider than the screen: the last ones are past its right edge until the row is swiped.
+- swipe:
+    start: "90%,14%"
+    end: "15%,14%"
+    duration: 400
+- tapOn:
+    text: "To do"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "todo-title"
+    timeout: 60000
+- tapOn: "Usage"
+# A tap while the tab row still settles can miss: once more if the page did not change.
+- extendedWaitUntil:
+    visible: "Usage windows"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "Usage windows"
+    commands:
+      - tapOn: "Usage"
+- extendedWaitUntil:
+    visible: "Usage windows"
+    timeout: 60000
+- takeScreenshot: line-limits-${ROUND}
+- pressKey: home

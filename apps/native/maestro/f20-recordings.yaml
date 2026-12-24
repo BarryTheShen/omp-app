@@ -1,0 +1,33 @@
+# Recent recordings plays a recording made on another device (sim-check.ts puts one on the server, of two parts): Play,
+# Stop while it sounds, and Play again once both parts are over.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "App"
+- scrollUntilVisible:
+    element: "Recent recordings"
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- tapOn: "Recent recordings"
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f20-recordings
+- tapOn: "Play"
+- extendedWaitUntil:
+    visible: "Stop"
+    timeout: 10000
+- takeScreenshot: f20-playing
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 90000
+- assertNotVisible: "The audio could not be played.*"
+- takeScreenshot: f20-played

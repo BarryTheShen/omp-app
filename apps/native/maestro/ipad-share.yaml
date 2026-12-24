@@ -1,0 +1,31 @@
+# In the side panel an HTML file is shared as a page from the bar over it, beside the chats, and stopped there.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 60000
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "notes"
+    timeout: 20000
+- tapOn: "notes"
+- extendedWaitUntil:
+    visible: "page.html"
+    timeout: 20000
+- tapOn: "page.html"
+- extendedWaitUntil:
+    visible: "Share as a page"
+    timeout: 20000
+- tapOn: "Share as a page"
+- extendedWaitUntil:
+    visible: "Open in browser"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-share
+- tapOn: "Stop sharing"
+- extendedWaitUntil:
+    visible: "Share as a page"
+    timeout: 20000

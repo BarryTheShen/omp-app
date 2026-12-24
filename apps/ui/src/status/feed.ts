@@ -72,7 +72,12 @@ export class StatusFeed {
     });
     const stopResync = this.#client.onResync((event) => {
       // History the server no longer holds: read the scope again.
-      if (event.stream?.endsWith(`/${this.#scope}`)) void this.#read();
+      if (!event.stream?.endsWith(`/${this.#scope}`)) return;
+      // Another run of the server counts its events from the start again: by the last run's numbers its answer looked
+      // older than what is shown and was left out, and chats that had gone on stood as paused for an hour (2026-12-24).
+      if (event.reason === "instance-changed")
+        for (const [name, { value }] of this.#sections) this.#sections.set(name, { value, seq: 0 });
+      void this.#read();
     });
     this.#stop = () => {
       stopState();
@@ -127,7 +132,7 @@ const feeds = new WeakMap<AppClient, Map<StatusScope, { feed: StatusFeed; holder
 
 /**
  * The scope's feed for `client`, started on first use and stopped when the last panel lets it go (the function this
- * returns); null when the server has no status hub (an older one: the panel reads as it did).
+ * returns); null when the server has no status hub, or not this scope (an older one: the panel reads as it did).
  */
 export function holdStatus(
   client: AppClient,
@@ -135,6 +140,7 @@ export function holdStatus(
   keep?: StatusKeep,
 ): { readonly feed: StatusFeed; readonly release: () => void } | null {
   if (!client.hasCapability("host.status")) return null;
+  if (scope === "threads" && !client.hasCapability("host.threads-shared")) return null;
   let byScope = feeds.get(client);
   if (byScope === undefined) {
     byScope = new Map();

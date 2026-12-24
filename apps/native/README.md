@@ -44,6 +44,12 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   (**Check for updates**, which downloads what it finds, and **Restart to update**). A look that fails (iOS froze a
   download when the phone locked, a slow connection) is tried again on the next return after a minute.
 
+The **server's** own update (Settings → App → omp-app → **Update server**) is followed through its restart
+(`src/serverUpdate.ts`): the download with its share, the install, the server gone, and the server back on the new
+release, or why it did not install. The banner under the top bar shows it over every other screen, also for an update
+begun on another device and after iOS ended the app meanwhile. The phone offers no new server release by itself: Settings
+→ App says when there is one.
+
 ## The widget and the Apple Watch app
 
 - **The widget** (Home and Lock Screen) shows what waits on you in Workbench: the threads with questions first, then
@@ -63,6 +69,14 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   Agent access. The first four in your order sit in the tab bar at the panel's foot; **More** holds the rest and
   **Edit**, one list of every module with handles to drag and Move up/Move down. Holding a tab in the bar also opens
   Edit. The order is kept on the phone.
+- **Sharing by link:** an HTML file has **Share as a page** in the bar over it, and the dashboard's Statistics have
+  **Show omp's statistics**; both then show **Open** (in Safari), **Copy link** and **Stop sharing** (`src/pageShares.ts`,
+  `src/SharedRow.tsx`). A link works once, within a minute. **Share** on a file hands over the file itself.
+- **The message box** is one (`src/MessageBox.tsx`): the card with its photos and files, voice, the panels in the
+  keyboard's place and their keys. A chat's (`src/Composer.tsx`) adds what only a chat has: the model, plan mode, `/`
+  commands, Pause and Stop, the queue. A thread's and Workbench's (`src/ThreadBox.tsx`) hold what the server takes (8
+  pictures, 10 MB) and put files into the folder of the chat that gets them (`src/threadMessage.ts`; a server without
+  `host.chat-folder` gets no files). A running agent's (`src/AgentView.tsx`) takes words, typed or said.
 - **Side swipes:** the chats list comes from the left and the details panel from the right, each shut the way it
   came; the details panel only from a swipe that starts at the screen's right edge (32 pt). The whole path decides, not
   its first points: a touch that goes flatter than about 42° is a swipe, steeper is
@@ -71,7 +85,7 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   (`src/sideSwipe.ts`, `src/sideSwipeScroll.tsx`).
 - **Row actions:** a chat row in the chats list opens on Pin and Delete with a swipe to the right (the list itself
   shuts with a swipe to the left); a Workbench row opens on Pin and Close with a swipe to the left (`src/SwipeRow.tsx`).
-- **Voice input:** recordings are cut into parts as the microphone hears them; Done waits for the text and puts it in the box, Send now sends it, failed parts can be retried, and an iOS background stop leaves the recording resumable.
+- **Voice input:** recordings are cut into parts as the microphone hears them; Done waits for the text and puts it in the box, Send now sends it, failed parts can be retried, and an iOS background stop leaves the recording resumable. **Recent recordings** plays any device's recordings (`src/voicePlayer.ts`): fetched once into the cache, and on with the phone locked. The web's **Attach audio** is not there.
 - **Staying connected:** left, the app goes on for the time chosen in Settings → App → Stay connected (10 minutes unless
   changed; Off, 30 minutes, Always), so a return finds its link open and its chats current (`src/stayConnected.ts`). iOS
   freezes an app a few seconds after it leaves the screen unless it plays audio, so it plays silence beside whatever else
@@ -90,6 +104,22 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
 - **Tours and What's new:** the phone's own tours (`src/tours/tours.ts`) point at parts wrapped in `TourTarget`; the
   web's point at its page, so What's new only names them. What's new shows by itself once at launch, the first time
   and after an update, from what the phone keeps in `whats-new.json` ([Tours and What's new](../../docs/using.md#tours-and-whats-new)).
+
+## A wide window (an iPad)
+
+From 700 pt on the window has columns, by its width and never by the device (`src/layout.ts`); under that, as in a narrow
+half beside another app, it is the iPhone's one screen.
+
+- **The chat list** at the left, 280 pt: hidden by the button at its head, shown by the one at the left of the chat's bar.
+  It starts shown from 1,000 pt and hidden under that; each keeps its own choice.
+- **Chats** in the middle, one to three of at least 360 pt (`src/chatPanes.ts`). A tap in the list opens a chat in the
+  window in front, or brings it to the front where it is open already; **Open beside**, in the menu of a touch-and-hold,
+  opens it next to the others. The chat touched last is in front, with the accent's line under its header. A line between
+  two is dragged to share the width.
+- **The side panel** at the right, the details of the chat in front (`src/SidePanel.tsx`), opened and shut by the chat's
+  Details button; its edge is dragged between 320 and 520 pt.
+- What does not fit after turning is hidden, not closed, and comes back with the room. The keyboard lifts only the box being
+  typed in (`src/KeyboardArea.tsx`). The chats, their order and widths, and the columns are kept for the next start.
 
 ## Checks
 

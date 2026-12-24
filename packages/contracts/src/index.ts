@@ -5,6 +5,7 @@ export * from "./core/embed";
 export * from "./core/envelope";
 export * from "./core/errors";
 export * from "./core/fixtures";
+export * from "./core/frame-context";
 export * from "./core/host-context";
 export * from "./core/ids";
 export * from "./core/image-markers";

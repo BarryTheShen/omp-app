@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
   ThreadId,
@@ -7,6 +7,7 @@ import type {
   UsageSharesResult,
 } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { readKept } from "../fs";
 
 /** The window a chat's part is counted in: its provider's 5-hour window (#14). */
 const FIVE_HOUR_MS = 5 * 3_600_000;
@@ -115,11 +116,9 @@ export class UsageShares {
     options: { readonly now?: () => number; readonly logger?: Logger } = {},
   ): Promise<UsageShares> {
     const shares = new UsageShares(path, options.now ?? Date.now, options.logger);
-    const text = await readFile(path, "utf8").catch(() => null);
-    if (text === null) return shares;
     try {
-      const file = JSON.parse(text) as SharesFile;
-      if (file.version !== 1) return shares;
+      const file = await readKept(path, null, (saved) => saved as SharesFile);
+      if (file?.version !== 1) return shares;
       for (const [providerId, [used, resetsAt, outside, since, chats]] of Object.entries(
         file.windows,
       )) {
@@ -173,6 +172,29 @@ export class UsageShares {
     const was = spent.get(threadId) ?? { cost: 0, tokens: 0 };
     spent.set(threadId, { cost: was.cost + cost, tokens: was.tokens + tokens });
     this.#spent.set(provider, spent);
+    this.#keep();
+  }
+
+  /** The chat goes on under another id: what it spent and its parts of the windows go with it. */
+  move(from: ThreadId, to: ThreadId): void {
+    for (const spent of this.#spent.values()) {
+      const was = spent.get(from);
+      if (was === undefined) continue;
+      const own = spent.get(to) ?? { cost: 0, tokens: 0 };
+      spent.delete(from);
+      spent.set(to, { cost: own.cost + was.cost, tokens: own.tokens + was.tokens });
+    }
+    for (const { chats } of this.#windows.values()) {
+      const was = chats.get(from);
+      if (was === undefined) continue;
+      const own = chats.get(to) ?? { share: 0, cost: 0, tokens: 0 };
+      chats.delete(from);
+      chats.set(to, {
+        share: own.share + was.share,
+        cost: own.cost + was.cost,
+        tokens: own.tokens + was.tokens,
+      });
+    }
     this.#keep();
   }
 

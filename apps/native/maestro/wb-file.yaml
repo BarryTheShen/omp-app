@@ -1,0 +1,68 @@
+# A file in a thread: Files (iOS's own picker, whose parts are the system's, so its steps may differ and are optional)
+# gives sim-note.txt, which sim-check.ts put on the simulator; it goes up into the chat's folder, the message names it,
+# and a tap on its name opens it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Native check.*"
+    timeout: 20000
+- tapOn: "Native check.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 20000
+- tapOn: "Attach"
+- tapOn:
+    text: "Allow Full Access"
+    optional: true
+- extendedWaitUntil:
+    visible: "Files"
+    timeout: 15000
+- tapOn: "Files"
+- waitForAnimationToEnd
+- takeScreenshot: thread-file-picker
+- runFlow:
+    when:
+      notVisible: "sim-note.*"
+    commands:
+      - tapOn:
+          text: "Browse"
+          optional: true
+      - tapOn:
+          text: "On My iPhone"
+          optional: true
+- extendedWaitUntil:
+    visible: "sim-note.*"
+    timeout: 20000
+- tapOn: "sim-note.*"
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Remove sim-note.txt"
+    timeout: 30000
+- tapOn:
+    id: "thread-reply"
+- inputText: "read this file"
+- waitForAnimationToEnd
+- takeScreenshot: thread-file-chip
+- tapOn: "Send reply"
+- extendedWaitUntil:
+    visible: ".*sim-note.txt"
+    timeout: 30000
+- assertNotVisible: "Remove sim-note.txt"
+- takeScreenshot: thread-file-went
+- tapOn: ".*sim-note.txt"
+- extendedWaitUntil:
+    visible: "(?s).*A note from the phone.*"
+    timeout: 30000
+- takeScreenshot: thread-file-open

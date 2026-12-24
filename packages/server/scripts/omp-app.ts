@@ -46,6 +46,7 @@ import {
 import { runMaintenance } from "../src/launcher/maintenance-cli";
 import { startRelayCarrier } from "../src/launcher/relay-carrier";
 import { readSecretValue, runSecretCommand } from "../src/launcher/secrets-cli";
+import { holdServerLock } from "../src/launcher/server-lock";
 import {
   TUI_SETTINGS,
   tuiCommands,
@@ -66,6 +67,7 @@ import { createConfigStore } from "../src/modules/A1/config";
 import { hideSecretsThrough, SecretStoreService } from "../src/modules/A1/secrets";
 import { ompCommand } from "../src/omp-host/chat-command";
 import { appDataFolder, handBackHosts, hostsFolder } from "../src/process";
+import { keepProgramInMemory } from "../src/process/program-pages";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { type CompositionServer, createCompositionServer } from "./dev";
 
@@ -459,8 +461,19 @@ function attachToRunning(running: RunningInstance): never {
   process.exit(0);
 }
 
+/** How long a start waits for the answer of a server that has the data folder: it starts too, or stands still. */
+const OTHER_SERVER_MS = 30_000;
 const running = await readRunning();
 if (running) attachToRunning(running);
+for (const until = Date.now() + OTHER_SERVER_MS; !holdServerLock(appDataFolder(Bun.env, home)); ) {
+  const other = await readRunning();
+  if (other) attachToRunning(other);
+  if (Date.now() > until)
+    fail(
+      "omp app runs already, but it does not answer. Restart it with: systemctl --user restart omp-app.service",
+    );
+  await Bun.sleep(500);
+}
 
 const folder = existingFolder(args.folder ?? process.cwd());
 const searchPath = ompSearchPath(home, Bun.env.PATH, existsSync);
@@ -475,6 +488,9 @@ const envPort = Number(Bun.env.OMP_APP_PORT ?? DEFAULT_PORT);
 let port = args.port ?? (Number.isInteger(envPort) ? envPort : DEFAULT_PORT);
 if (port !== 0 && !(await portIsFree(port))) {
   if (args.port !== undefined) fail(`port ${port} is in use. Pick another with --port.`);
+  // The app's address on the person's other devices leads to this port alone.
+  if (Bun.env[REMOTE_ORIGIN_ENV])
+    fail(`port ${port} is in use, and the app's address outside this computer leads there.`);
   console.log(`Port ${port} is in use; using a free one.`);
   port = 0;
 }
@@ -514,7 +530,10 @@ try {
 if ("running" in started) attachToRunning(started.running);
 const { server } = started;
 const address = `${server.url}/#token=${encodeURIComponent(server.token)}`;
-await recordInstance(record, { pid: process.pid, url: address, version });
+// On a full disk it goes on without: an app that ends here cannot be opened to make room.
+await recordInstance(record, { pid: process.pid, url: address, version }).catch((error: unknown) =>
+  logger.warn("instance.not-saved", { message: String(error) }),
+);
 console.log(`omp app ${version}\n\n  ${address}\n\nPress Ctrl+C or close this window to quit.`);
 if (server.remoteUrl !== undefined) {
   console.log(
@@ -527,6 +546,8 @@ if (server.health.status !== "ok") {
   );
 }
 if (args.open) openBrowser(address);
+// The file this process runs from, also once an update has put another in its place.
+if (COMPILED && process.platform === "linux") keepProgramInMemory("/proc/self/exe");
 
 let stopping = false;
 async function stop(): Promise<void> {

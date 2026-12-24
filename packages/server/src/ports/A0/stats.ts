@@ -23,11 +23,17 @@ const SYNC_MS = 60_000;
 
 /**
  * How long a read waits for a newer reading once the page has one. omp's watcher keeps that one current (`OmpStats`
- * starts it), so a reading usually ends within a moment; only a long one, such as a long chat read whole on a busy
- * computer, runs past this, and the read then answers with the reading before it rather than wait on. A turn's end reads
- * the chat's numbers once, so this leaves room for the reading of that turn.
+ * starts it), within seconds of what a chat wrote. The reading asked for goes over every chat: on a quiet computer it ends
+ * within this, so a turn's end finds that turn's numbers; while chats work it does not, however long it is waited for,
+ * and the read answers with the reading before it (each took the 10 s this was, once a minute, 2026-12-23).
  */
-const SYNC_HELD_MS = 10_000;
+const SYNC_HELD_MS = 1_500;
+
+/**
+ * How long a read waits for the page at all once it has answered that read before: while it reads a long chat it answers
+ * nothing, and a chat's numbers stood empty for up to 30 s (2026-12-24). They show as it said them last then.
+ */
+const ANSWER_HELD_MS = SYNC_HELD_MS + 500;
 
 /** How often it asks whether the page has. */
 const SYNC_POLL_MS = 50;
@@ -96,7 +102,7 @@ export interface StatsContext {
   /** omp's statistics page on this machine: its port, started when first asked (`OmpStats`). */
   readonly stats: { start(): Promise<number> };
   readonly fetch?: typeof fetch;
-  /** `SYNC_HELD_MS`, shorter in tests. */
+  /** `SYNC_HELD_MS`, and `ANSWER_HELD_MS` with it, shorter in tests. */
   readonly heldMs?: number;
 }
 
@@ -153,87 +159,136 @@ export function createStatsRegistration(context: StatsContext): PortRegistration
     });
     return reading;
   };
-  const handlers = {
-    summary: async (args: unknown): Promise<StatsSummary> => {
-      const { range } = args as { range: StatsRange };
-      try {
-        const port = await context.stats.start();
-        await readChatsOnce(port);
-        const query = `?range=${encodeURIComponent(range)}`;
-        const [overview, byModel] = await Promise.all([
-          read(port, `/api/stats/overview${query}`, Overview),
-          read(port, `/api/stats/models${query}`, ByModel),
-        ]);
-        const { overall } = overview;
-        return {
-          range,
-          totals: {
-            requests: overall.totalRequests,
-            failed: overall.failedRequests,
-            errorRate: overall.errorRate,
-            cost: overall.totalCost,
-            inputTokens: overall.totalInputTokens,
-            outputTokens: overall.totalOutputTokens,
-            cacheReadTokens: overall.totalCacheReadTokens,
-            cacheWriteTokens: overall.totalCacheWriteTokens,
-            cacheRate: overall.cacheRate,
-            averageDuration: overall.avgDuration,
-            averageFirstToken: overall.avgTtft,
-            tokensPerSecond: overall.avgTokensPerSecond,
-          },
-          buckets: overview.timeSeries.map((point) => ({
-            at: point.timestamp,
-            requests: point.requests,
-            errors: point.errors,
-            tokens: point.tokens,
-            cost: point.cost,
+  /**
+   * What `ask` reads once the page has read the chats, or after a while without that when it `holds` something: what the
+   * page knew before the app's server, and it, were replaced. Its first reading after a start took 19 s, and a chat's
+   * numbers came only then.
+   */
+  const answered = async <T>(
+    port: number,
+    ask: () => Promise<T>,
+    holds: (answer: T) => boolean,
+  ): Promise<T> => {
+    const readFirst = readChatsOnce(port);
+    const done = await Promise.race([
+      readFirst.then(() => true),
+      Bun.sleep(held).then(() => false),
+    ]);
+    // Not from sums it is still building.
+    if (!done && (await read(port, "/api/status", Status).catch(() => null))?.indexingHours === 0) {
+      const answer = await ask();
+      if (holds(answer)) return answer;
+    }
+    await readFirst;
+    return ask();
+  };
+  /** What each read was answered last, for as long as this server runs. */
+  const said = new Map<string, unknown>();
+  /** What `reading` answers, or what `key` was answered last when that takes too long. */
+  const orLast = async <T>(key: string, reading: () => Promise<T>): Promise<T> => {
+    const answer = reading().then((fresh) => {
+      said.set(key, fresh);
+      return fresh;
+    });
+    if (!said.has(key)) return answer;
+    const last = said.get(key) as T;
+    const late = Bun.sleep(context.heldMs ?? ANSWER_HELD_MS).then(() => last);
+    // A failure after that has nobody to tell.
+    answer.catch(() => undefined);
+    return Promise.race([answer, late]);
+  };
+  const summaryOf = async (range: StatsRange): Promise<StatsSummary> => {
+    try {
+      const port = await context.stats.start();
+      const query = `?range=${encodeURIComponent(range)}`;
+      const [overview, byModel] = await answered(
+        port,
+        () =>
+          Promise.all([
+            read(port, `/api/stats/overview${query}`, Overview),
+            read(port, `/api/stats/models${query}`, ByModel),
+          ]),
+        ([{ overall }]) => overall.totalRequests > 0,
+      );
+      const { overall } = overview;
+      return {
+        range,
+        totals: {
+          requests: overall.totalRequests,
+          failed: overall.failedRequests,
+          errorRate: overall.errorRate,
+          cost: overall.totalCost,
+          inputTokens: overall.totalInputTokens,
+          outputTokens: overall.totalOutputTokens,
+          cacheReadTokens: overall.totalCacheReadTokens,
+          cacheWriteTokens: overall.totalCacheWriteTokens,
+          cacheRate: overall.cacheRate,
+          averageDuration: overall.avgDuration,
+          averageFirstToken: overall.avgTtft,
+          tokensPerSecond: overall.avgTokensPerSecond,
+        },
+        buckets: overview.timeSeries.map((point) => ({
+          at: point.timestamp,
+          requests: point.requests,
+          errors: point.errors,
+          tokens: point.tokens,
+          cost: point.cost,
+        })),
+        models: [...byModel]
+          .sort((left, right) => right.totalCost - left.totalCost)
+          .slice(0, STATS_MODELS_SHOWN)
+          .map((model) => ({
+            model: model.model,
+            provider: model.provider,
+            requests: model.totalRequests,
+            cost: model.totalCost,
+            errorRate: model.errorRate,
           })),
-          models: [...byModel]
-            .sort((left, right) => right.totalCost - left.totalCost)
-            .slice(0, STATS_MODELS_SHOWN)
-            .map((model) => ({
-              model: model.model,
-              provider: model.provider,
-              requests: model.totalRequests,
-              cost: model.totalCost,
-              errorRate: model.errorRate,
-            })),
-        };
-      } catch (error) {
-        throw unavailable(error);
-      }
+      };
+    } catch (error) {
+      throw unavailable(error);
+    }
+  };
+  /**
+   * A chat's whole history (#19): asked by its file's name, which holds the chat's id, among the chats omp's list folds
+   * (the 300 used last), and that one taken by its name.
+   */
+  const chatOf = async (name: string): Promise<StatsChatResult> => {
+    try {
+      const port = await context.stats.start();
+      const row = await answered(
+        port,
+        async () =>
+          (await read(port, `/api/sessions?limit=10&q=${encodeURIComponent(name)}`, Sessions)).find(
+            (candidate) => basename(candidate.file) === name,
+          ),
+        (found) => found !== undefined,
+      );
+      return {
+        chat:
+          row === undefined
+            ? null
+            : {
+                cost: row.costTotal,
+                requests: row.requests,
+                toolCalls: row.toolCalls,
+                tokens: row.totalTokens,
+                subagents: row.subagents,
+                unpriced: row.unpricedRequests,
+              },
+      };
+    } catch (error) {
+      throw unavailable(error);
+    }
+  };
+  const handlers = {
+    summary: (args: unknown): Promise<StatsSummary> => {
+      const { range } = args as { range: StatsRange };
+      return orLast(`summary:${range}`, () => summaryOf(range));
     },
-    /**
-     * A chat's whole history (#19): asked by its file's name, which holds the chat's id, among the chats omp's list
-     * folds (the 300 used last), and that one taken by its name.
-     */
-    chat: async (args: unknown): Promise<StatsChatResult> => {
+    chat: (args: unknown): Promise<StatsChatResult> => {
       const name = basename((args as { file: string }).file);
-      try {
-        const port = await context.stats.start();
-        await readChatsOnce(port);
-        const rows = await read(
-          port,
-          `/api/sessions?limit=10&q=${encodeURIComponent(name)}`,
-          Sessions,
-        );
-        const row = rows.find((candidate) => basename(candidate.file) === name);
-        return {
-          chat:
-            row === undefined
-              ? null
-              : {
-                  cost: row.costTotal,
-                  requests: row.requests,
-                  toolCalls: row.toolCalls,
-                  tokens: row.totalTokens,
-                  subagents: row.subagents,
-                  unpriced: row.unpricedRequests,
-                },
-        };
-      } catch (error) {
-        throw unavailable(error);
-      }
+      return orLast(`chat:${name}`, () => chatOf(name));
     },
   };
   return { port: StatsPort, context, handlers };

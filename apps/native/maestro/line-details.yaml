@@ -1,0 +1,79 @@
+# Over a bad line: every tab of a chat's details, then a folder of its files and a file (see line-chats.yaml).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 60000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
+    timeout: 60000
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 60000
+- tapOn: "Details.*"
+- extendedWaitUntil:
+    visible: "Progress"
+    timeout: 20000
+- tapOn: "Progress"
+- extendedWaitUntil:
+    visible: "Set a goal…"
+    timeout: 60000
+- tapOn: "Agents"
+- extendedWaitUntil:
+    visible: "No subagents in this chat yet.*"
+    timeout: 60000
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "No open thread in this chat."
+    timeout: 60000
+- takeScreenshot: line-workbench-${ROUND}
+- tapOn: "More modules"
+- tapOn: "Usage"
+- extendedWaitUntil:
+    visible: "In its context now"
+    timeout: 60000
+- takeScreenshot: line-usage-${ROUND}
+- tapOn: "More modules"
+- tapOn: "Jobs"
+- extendedWaitUntil:
+    visible: "No background jobs"
+    timeout: 60000
+- tapOn: "More modules"
+- tapOn: "Questions"
+- extendedWaitUntil:
+    visible: "No side questions yet"
+    timeout: 60000
+- tapOn: "More modules"
+- tapOn: "Ports"
+- extendedWaitUntil:
+    visible: "(Started by your chats, or shared|This server can't share pages yet.*)"
+    timeout: 60000
+- tapOn: "More modules"
+- tapOn: "Browser"
+- extendedWaitUntil:
+    visible: "(Chats use|This server has no browser yet.*|Could not reach the app's browser.*)"
+    timeout: 60000
+- tapOn: "More modules"
+- tapOn: "Agent access"
+- extendedWaitUntil:
+    visible: "(Recent activity|Agent access is not enabled on this server.)"
+    timeout: 60000
+- takeScreenshot: line-access-${ROUND}
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "notes"
+    timeout: 60000
+- tapOn: "notes"
+- extendedWaitUntil:
+    visible: "plan.md"
+    timeout: 60000
+- tapOn: "plan.md"
+- extendedWaitUntil:
+    visible: "Source"
+    timeout: 60000
+- takeScreenshot: line-file-${ROUND}
+- pressKey: home

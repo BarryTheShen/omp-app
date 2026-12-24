@@ -2,7 +2,7 @@
  * The dashboard's Overview, as the web app's (`apps/ui/src/dashboard/Overview.tsx`, `StatsSummary.tsx`): what was
  * spent in 24 hours and 7 days, the tokens and failed requests of the last 24 hours, the running chats by what they
  * do, each usage window as a bar; then Statistics for 24 hours, 7 days or 30 days: the totals, the cost per hour or
- * day as columns, and the models by cost.
+ * day as columns, and the models by cost, with omp's own page of them opened through a share.
  */
 import type { AppClient } from "@omp-app/client";
 import type { RunningChat, StatsRange } from "@omp-app/contracts";
@@ -21,9 +21,12 @@ import {
   whole,
 } from "../../../ui/src/dashboard/words";
 import { combinedShare, limitTone, resetsInWords } from "../../../ui/src/panels/usage/usage-words";
+import { canShare, shareStats, stopShare, useShares } from "../pageShares";
+import { sayFailure } from "../panelReads";
+import { SharedRow } from "../SharedRow";
 import { colors } from "../theme";
 import { Bar } from "../UsageTab";
-import { Dot, Heading, kit, STATE_COLOR, seriesColor } from "./kit";
+import { Button, Dot, Heading, kit, STATE_COLOR, seriesColor } from "./kit";
 
 export function OverviewPart({
   client,
@@ -258,7 +261,60 @@ function Statistics({ client }: { client: AppClient }) {
           ) : null}
         </>
       )}
+      <StatisticsPage client={client} />
     </>
+  );
+}
+
+/** omp's own page of its statistics (tools, errors, traces), started and shared at a tap; nothing where shares are not. */
+function StatisticsPage({ client }: { client: AppClient }) {
+  const [list, read] = useShares(client, true);
+  const [made, setMade] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (!canShare(list)) return null;
+  // One that ended (its service stopped, or it was stopped in Ports) is out of the list.
+  const share = list.shares.find((each) => each.id === made);
+  const start = (): void => {
+    setStarting(true);
+    setProblem(null);
+    void shareStats(client).then((shared) => {
+      setStarting(false);
+      if (typeof shared === "string") setProblem(shared);
+      else setMade(shared.id);
+      read();
+    });
+  };
+  return (
+    <View style={styles.page}>
+      {share === undefined ? (
+        <View style={kit.row}>
+          <Button
+            label={starting ? "Starting omp's statistics…" : "Show omp's statistics"}
+            disabled={starting}
+            onPress={start}
+          />
+        </View>
+      ) : (
+        <SharedRow
+          key={share.id}
+          client={client}
+          share={share}
+          openLabel="Open omp's statistics"
+          onStop={() =>
+            void stopShare(client, share).then(read, (failure: unknown) =>
+              setProblem(`Could not stop sharing: ${sayFailure(failure)}`),
+            )
+          }
+          onEnded={read}
+        />
+      )}
+      {problem === null ? null : (
+        <Text style={kit.problem} accessibilityLiveRegion="polite">
+          {problem}
+        </Text>
+      )}
+    </View>
   );
 }
 
@@ -272,6 +328,7 @@ function Figure({ name, value }: { name: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  page: { gap: 6 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tile: { flexBasis: "47%", flexGrow: 1, gap: 2 },
   tileName: { color: colors.muted, fontSize: 13, fontWeight: "600" },

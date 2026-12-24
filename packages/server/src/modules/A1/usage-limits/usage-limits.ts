@@ -150,6 +150,12 @@ function uniqueLabel(label: string, taken: readonly { readonly label: string }[]
   }
 }
 
+/**
+ * omp's window for a provider that gives no numbers of its own (pi-ai `RETRY_AFTER_WINDOW_ID`): "used up" until the pause
+ * after its last refusal is over.
+ */
+const REFUSED_WINDOW_ID = "retry-after";
+
 /** One provider's windows as summed so far, and its accounts in the order omp reported them. */
 interface ProviderSummary {
   readonly windows: Map<string, WindowSummary>;
@@ -159,29 +165,48 @@ interface ProviderSummary {
 /**
  * Per provider and window: the fullest account's share and its reset time (what the usage rules act on), how many
  * accounts report the window and, as omp's combined line counts them, their shares added up; with two or more
- * accounts, each account's own windows under the name omp gives it (#13).
+ * accounts, each account's own windows under the name omp gives it (#13). A refusal over before the next read is no
+ * limit: a search service out of credits is refused for a minute again at each search, and stood here as "100% used,
+ * resets now" all day.
  */
-function summarize(reports: readonly unknown[]): UsageLimitProvider[] {
+function summarize(reports: readonly unknown[], now: number): UsageLimitProvider[] {
   const byProvider = new Map<string, ProviderSummary>();
-  for (const raw of reports) {
+  const read = reports.flatMap((raw) => {
     const report = ReportInput.safeParse(raw);
-    if (!report.success) continue;
-    const entry: ProviderSummary = byProvider.get(report.data.provider) ?? {
+    if (!report.success) return [];
+    const limits = (report.data.limits ?? []).flatMap((rawLimit) => {
+      const limit = LimitInput.safeParse(rawLimit);
+      return limit.success ? [limit.data] : [];
+    });
+    return [{ ...report.data, limits }];
+  });
+  const refusing = new Set(
+    read.flatMap(({ provider, limits }) =>
+      limits.some(
+        ({ window }) =>
+          window?.id === REFUSED_WINDOW_ID && (window.resetsAt ?? 0) - now >= USAGE_LIMITS_WATCH_MS,
+      )
+        ? provider
+        : [],
+    ),
+  );
+  for (const report of read) {
+    const limits = refusing.has(report.provider)
+      ? report.limits
+      : report.limits.filter(({ window }) => window?.id !== REFUSED_WINDOW_ID);
+    if (limits.length === 0 && report.limits.length > 0) continue;
+    const entry: ProviderSummary = byProvider.get(report.provider) ?? {
       windows: new Map(),
       accounts: [],
     };
-    byProvider.set(report.data.provider, entry);
-    const limits: z.infer<typeof LimitInput>[] = [];
+    byProvider.set(report.provider, entry);
     const own = new Map<string, AccountShare>();
-    for (const rawLimit of report.data.limits ?? []) {
-      const limit = LimitInput.safeParse(rawLimit);
-      if (!limit.success) continue;
-      limits.push(limit.data);
-      if (limit.data.window === undefined) continue;
-      const fraction = usedFractionOf(limit.data.amount);
+    for (const limit of limits) {
+      if (limit.window === undefined) continue;
+      const fraction = usedFractionOf(limit.amount);
       if (fraction === undefined) continue;
-      const { label, resetsAt } = limit.data.window;
-      const durationMs = durationOf(limit.data.window);
+      const { label, resetsAt } = limit.window;
+      const durationMs = durationOf(limit.window);
       const mine = own.get(label);
       if (mine === undefined) own.set(label, { fraction, resetsAt, durationMs });
       else if (fraction > mine.fraction)
@@ -209,7 +234,7 @@ function summarize(reports: readonly unknown[]): UsageLimitProvider[] {
       }
     }
     entry.accounts.push({
-      label: uniqueLabel(accountLabel(report.data, limits, entry.accounts.length), entry.accounts),
+      label: uniqueLabel(accountLabel(report, limits, entry.accounts.length), entry.accounts),
       windows: [...own].map(([label, mine]) => ({
         label,
         usedPercent: Math.round(mine.fraction * 1_000) / 10,
@@ -252,7 +277,7 @@ function parseUsageOutput(text: string, fetchedAt: number): UsageLimitsResult {
   return {
     state: "ready",
     fetchedAt: new Date(fetchedAt).toISOString(),
-    providers: summarize(usage.data.reports),
+    providers: summarize(usage.data.reports, fetchedAt),
   };
 }
 

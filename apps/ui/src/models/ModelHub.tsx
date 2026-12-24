@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ChatController } from "../chat/controller";
-import { ownLastSeen } from "../lastSeen";
+import { FOLDERS_KEPT, ownLastSeenOf } from "../lastSeen";
 import { SignInProgress } from "../settings/SignInProgress";
 import {
   assignLevel,
@@ -35,7 +35,7 @@ import {
 import { SearchEngines } from "./SearchEngines";
 
 /** The hub as the dialog showed it last for a folder (its project settings are the folder's). */
-const keptHub = (folder: string) => ownLastSeen<Hub>(`model-hub:${folder}`);
+const keptHub = ownLastSeenOf<Hub>("model-hub", FOLDERS_KEPT);
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);

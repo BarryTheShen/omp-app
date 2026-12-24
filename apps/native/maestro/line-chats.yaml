@@ -1,0 +1,59 @@
+# Over a bad line: the chat list, a long chat back to its first question, a chat with steps, and the models. How long each
+# of it is waited for the app says itself, as it leaves the front at the end (`scripts/over-line.ts`). All of it is done
+# twice; ROUND names the pictures.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 60000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Long chat, .*"
+    timeout: 60000
+- takeScreenshot: line-list-${ROUND}
+- tapOn: "Long chat, .*"
+- extendedWaitUntil:
+    visible: "(?s)(Question 1:|Answer 100\\.).*"
+    timeout: 90000
+# Opened once more it stands where it was left, at its first question.
+- runFlow:
+    when:
+      visible: "(?s)Question 1:.*"
+    commands:
+      - tapOn: "Jump to latest"
+- extendedWaitUntil:
+    visible: "(?s)Answer 100\\..*"
+    timeout: 90000
+- scrollUntilVisible:
+    element:
+      text: "(?s)Question 1:.*"
+    direction: UP
+    timeout: 240000
+    speed: 100
+- takeScreenshot: line-older-${ROUND}
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
+    timeout: 20000
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 60000
+- takeScreenshot: line-chat-${ROUND}
+- tapOn: "Attach"
+- swipe:
+    start: "50%,88%"
+    end: "50%,48%"
+    duration: 300
+- tapOn: "This chat"
+- extendedWaitUntil:
+    visible: "Done"
+    timeout: 20000
+- tapOn: "Model, .*"
+- extendedWaitUntil:
+    visible: "Find a model"
+    timeout: 60000
+- takeScreenshot: line-models-${ROUND}
+- pressKey: home

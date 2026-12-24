@@ -9,7 +9,12 @@ import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
-import { adoptRunningHosts, handBackHosts, restartsWhenSettled } from "./detached-process";
+import {
+  adoptRunningHosts,
+  chatMemoryMax,
+  handBackHosts,
+  restartsWhenSettled,
+} from "./detached-process";
 import { hostsFolderIsPrivate } from "./hosts-folder";
 import type { OmpProcess } from "./omp-process";
 
@@ -43,6 +48,8 @@ function fakeHost(
   options: {
     readonly protocol?: number;
     readonly silent?: boolean;
+    /** It says nothing on its first connection only, as one still loading its chat. */
+    readonly late?: boolean;
     readonly keepsRunning?: boolean;
     readonly after?: readonly string[];
   } = {},
@@ -58,11 +65,13 @@ function fakeHost(
     pid: 0,
   };
   let partial = "";
+  let connections = 0;
   const listener = Bun.listen({
     unix: socketPath,
     socket: {
       open(socket) {
-        if (options.silent) return;
+        connections += 1;
+        if (options.silent || (options.late && connections === 1)) return;
         socket.write(`${JSON.stringify(hello)}\n${(options.after ?? []).join("")}`);
       },
       data(socket, data) {
@@ -118,7 +127,7 @@ describe("adoptRunningHosts", () => {
       handingBack: (threadId) => handingBack.push(threadId),
     });
 
-    expect(found).toEqual({ adopted: 1, handedBack: 1 });
+    expect(found).toEqual({ adopted: 1, handedBack: 1, silent: 0 });
     expect(adopted).toEqual([current.id]);
     expect(handingBack).toEqual([older.id]);
     await until(() => older.received.some((line) => line.method === "hand_back"));
@@ -145,14 +154,14 @@ describe("adoptRunningHosts", () => {
         handingBack: () => undefined,
       };
       await chmod(dir, 0o755);
-      expect(await adoptRunningHosts(options)).toEqual({ adopted: 0, handedBack: 0 });
+      expect(await adoptRunningHosts(options)).toEqual({ adopted: 0, handedBack: 0, silent: 0 });
       expect(await handBackHosts({ hostsDir: dir, waitMs: 100 })).toEqual({
         handedBack: 0,
         finishing: 0,
       });
       expect(host.received).toEqual([]);
       await chmod(dir, 0o700);
-      expect(await adoptRunningHosts(options)).toEqual({ adopted: 1, handedBack: 0 });
+      expect(await adoptRunningHosts(options)).toEqual({ adopted: 1, handedBack: 0, silent: 0 });
       expect(adopted).toEqual([host.id]);
     },
   );
@@ -181,10 +190,42 @@ describe("adoptRunningHosts", () => {
         throw new Error("a held host is not asked to hand back");
       },
     });
-    expect(found).toEqual({ adopted: 0, handedBack: 0 });
+    expect(found).toEqual({ adopted: 0, handedBack: 0, silent: 1 });
     // Listed, not stat'ed: Windows lists a socket's file but refuses to stat it (EACCES), so existsSync says false there.
     expect(await readdir(dir)).toContain("a.sock");
   }, 10_000);
+});
+
+describe("adoptRunningHosts, with a host that says nothing at first", () => {
+  test("asks all at once, and takes the late one over when it answers; none once the server stops", async () => {
+    const dir = await hostsDir();
+    const late = fakeHost(join(dir, "a.sock"), { late: true });
+    const ready = fakeHost(join(dir, "b.sock"));
+    const closing = new AbortController();
+    const adopted: string[] = [];
+    const options = {
+      hostsDir: dir,
+      protocol: CHAT_HOST_PROTOCOL_VERSION,
+      adopt: (process: OmpProcess, hello: { session: { id: string } }) => {
+        adopted.push(hello.session.id);
+        void process.release?.();
+      },
+      handingBack: () => undefined,
+      closing: closing.signal,
+      againMs: 50,
+    };
+    const taking = adoptRunningHosts(options);
+    // The one that answers does not wait for the other.
+    await until(() => adopted.length === 1, 2_000);
+    expect(adopted).toEqual([ready.id]);
+    expect(await taking).toEqual({ adopted: 1, handedBack: 0, silent: 1 });
+    await until(() => adopted.length === 2);
+    expect(adopted).toEqual([ready.id, late.id]);
+
+    closing.abort();
+    expect(await adoptRunningHosts(options)).toEqual({ adopted: 0, handedBack: 0, silent: 0 });
+    expect(adopted).toHaveLength(2);
+  }, 15_000);
 });
 
 describe("handBackHosts", () => {
@@ -249,6 +290,14 @@ describe("an attached host's output", () => {
 
     await attached.release?.();
   });
+});
+
+test("a chat may take half of the computer's memory, a very long one what its file needs, up to three quarters", () => {
+  const GIB = 1024 ** 3;
+  expect(chatMemoryMax(0, 24 * GIB)).toBe("50%");
+  expect(chatMemoryMax(0.2 * GIB, 24 * GIB)).toBe("50%");
+  expect(chatMemoryMax(1.9 * GIB, 24 * GIB)).toBe("59%");
+  expect(chatMemoryMax(1.9 * GIB, 8 * GIB)).toBe("75%");
 });
 
 describe("which adopted hosts are restarted between turns", () => {

@@ -8,6 +8,8 @@ import {
   ClientTraceReport,
   definePort,
   EventFrame,
+  FRAME_CONTEXT_MARK,
+  FrameContext,
   LINK_BEAT_STREAM,
   parseClientFrame,
   type RequestId,
@@ -22,6 +24,7 @@ import {
   type AppClient,
   type ConnectionStateEvent,
   createAppClient,
+  type FrameUnpacker,
   LinkLost,
   linkTrace,
   type OutageReport,
@@ -82,6 +85,25 @@ class FakeSocket implements WebSocketLike {
     if (!this.closed) this.onmessage?.({ data: serializeFrame(frame) });
   }
 }
+
+/** The server's end of a link that packs each frame against the ones before it (`FRAMES_CONTEXT_PARAM`). */
+function packsInContext(socket: FakeSocket): void {
+  const context = new FrameContext();
+  socket.deliver = (frame) => {
+    const text = Buffer.from(serializeFrame(frame));
+    const dictionary = context.before;
+    const packed = deflateRawSync(text, dictionary === undefined ? {} : { dictionary });
+    context.add(text);
+    const message = new Uint8Array([FRAME_CONTEXT_MARK, ...packed]);
+    if (!socket.closed) socket.onmessage?.({ data: message.buffer });
+  };
+}
+
+const unpackFrames: FrameUnpacker = {
+  inflate: (deflated, dictionary) =>
+    inflateRawSync(deflated, dictionary === undefined ? {} : { dictionary }),
+  text: (bytes) => Buffer.from(bytes).toString("utf8"),
+};
 
 class FakeServer {
   readonly connections: FakeConnection[] = [];
@@ -403,11 +425,38 @@ describe("createAppClient", () => {
       },
       timers: immediateTimers,
       reconnect: { baseDelayMs: 0, maxDelayMs: 0, maxAttempts: 2 },
-      inflateFrames: (deflated) => inflateRawSync(deflated).toString("utf8"),
+      unpackFrames,
     });
     await eventually(() => client.connectionState === "open");
-    expect(server.current().url).toBe("ws://127.0.0.1:4317/ws?token=test-token&frames=deflate");
+    expect(server.current().url).toBe(
+      "ws://127.0.0.1:4317/ws?token=test-token&frames=deflate&context=1",
+    );
     expect(sockets[0]?.binaryType).toBe("arraybuffer");
+    expect(await client.port(AppPort).health({})).toEqual({ status: "ok" });
+    client.dispose();
+  });
+
+  test("frames packed against the ones before them are read, on each link from its first on", async () => {
+    const server = new FakeServer();
+    const factory = server.connectFactory();
+    const client = createAppClient({
+      url: "ws://127.0.0.1:4317/ws",
+      token: "test-token",
+      webSocketFactory: (url) => {
+        const socket = factory(url) as FakeSocket;
+        packsInContext(socket);
+        return socket;
+      },
+      timers: immediateTimers,
+      reconnect: { baseDelayMs: 0, maxDelayMs: 0 },
+      unpackFrames,
+    });
+    await eventually(() => client.connectionState === "open");
+    // Far more than what is kept of it.
+    for (let at = 0; at < 1_500; at += 1)
+      expect(await client.port(AppPort).health({})).toEqual({ status: "ok" });
+    server.closeCurrent();
+    await eventually(() => server.connections.length === 2 && client.connectionState === "open");
     expect(await client.port(AppPort).health({})).toEqual({ status: "ok" });
     client.dispose();
   });
@@ -1186,7 +1235,10 @@ describe("createAppClient", () => {
    * connection one that opens, takes frames and never answers (a link that stalls after its handshake), and
    * `stallNext({ opens: false })` one whose socket never opens (a handshake that never gets through).
    */
-  async function openStallable(server: FakeServer): Promise<{
+  async function openStallable(
+    server: FakeServer,
+    packed = false,
+  ): Promise<{
     client: AppClient;
     fire: () => void;
     stallNext: (options?: { readonly opens?: boolean }) => void;
@@ -1203,6 +1255,7 @@ describe("createAppClient", () => {
       token: "test-token",
       webSocketFactory: (url) => {
         const socket = factory(url);
+        if (packed) packsInContext(socket as FakeSocket);
         if (stall > 0) {
           stall -= 1;
           server.silent.add(server.current());
@@ -1223,6 +1276,7 @@ describe("createAppClient", () => {
       },
       clock: () => clock.now,
       reconnect: { baseDelayMs: 0, maxDelayMs: 0 },
+      ...(packed ? { unpackFrames } : {}),
     });
     await eventually(() => client.connectionState === "open");
     return {
@@ -1368,6 +1422,34 @@ describe("createAppClient", () => {
     client.dispose();
   });
 
+  test("a spare's own messages are read while it waits: what comes once it is the link is packed against them", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server, true);
+    const first = server.connections[0];
+    if (first !== undefined) server.silent.add(first);
+    const look = async (ms: number) => {
+      for (let at = 0; at < ms; at += 1_000) {
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+    };
+    await look(7_000);
+    expect(server.connections).toHaveLength(2);
+    server.current().socket.deliver({
+      type: "event",
+      stream: LINK_BEAT_STREAM,
+      seq: 1,
+      payload: {},
+    });
+    await look(4_000);
+    expect(first?.socket.closed).toBe(true);
+    expect(await client.port(AppPort).health({})).toEqual({ status: "ok" });
+    expect(server.connections).toHaveLength(2);
+    client.dispose();
+  });
+
   test("a link at rest behind other apps is told so, allowed the longer silence its server keeps, and told on a new link too", async () => {
     const server = new FakeServer();
     server.capabilities = {
@@ -1478,6 +1560,54 @@ describe("createAppClient", () => {
     server.silent.add(first);
     await look(12_000); // silent 12 s after the message came: dead
     expect(first.socket.closed).toBe(true);
+    client.dispose();
+  });
+
+  test("a link lost while its streams are taken up, with a spare in its place at once, keeps the streams", async () => {
+    const server = new FakeServer();
+    server.capabilities = { "host.link-beat": { state: "available", via: "host" } };
+    const { client, fire, clock } = await openStallable(server);
+    const heard: string[] = [];
+    await client.subscribe(EventPort, "updated", {
+      scope: "thread-1",
+      onEvent: ({ value }) => heard.push(value),
+    });
+    const resyncs: string[] = [];
+    client.onResync(({ reason }) => resyncs.push(reason));
+    /** The link dies without closing; a spare takes its place. */
+    const dies = async () => {
+      const before = server.connections.filter(({ socket }) => socket.closed).length;
+      server.silent.add(server.current());
+      for (let at = 0; at < 20; at += 1) {
+        if (server.connections.filter(({ socket }) => socket.closed).length > before) return;
+        clock.now += 1_000;
+        fire();
+        await turns(10);
+      }
+      throw new Error("no spare took over");
+    };
+    server.holdNextSubscribe = true;
+    await dies();
+    expect(server.heldSubscribes).toHaveLength(1);
+    await dies();
+    await turns(20);
+    expect(client.connectionState).toBe("open");
+    server.emit("A0.testEvents/updated/thread-1", 1, { value: "news" });
+    await turns(10);
+    expect(heard).toEqual(["news"]);
+    expect(resyncs).toEqual([]);
+    client.dispose();
+  });
+
+  test("a list that was loading as the laptop was closed is asked for again once awake", async () => {
+    const server = new FakeServer();
+    const { client, clock } = await openStallable(server);
+    server.holdNextHealth = true;
+    const loading = client.port(AppPort).health({});
+    await turns(10);
+    clock.now += 8 * 60 * 60_000;
+    client.reconnectNow("away");
+    expect(await loading).toEqual({ status: "ok" });
     client.dispose();
   });
 

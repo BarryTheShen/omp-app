@@ -1,6 +1,7 @@
 import type { AppError, StreamKey } from "@omp-app/contracts";
 import { EventFrame as EventFrameSchema, StreamKey as StreamKeySchema } from "@omp-app/contracts";
 import type { z } from "zod";
+import { eventOf, joinedUpdate } from "./event-pieces";
 
 export type ReplayEventFrame = z.output<typeof EventFrameSchema>;
 
@@ -15,39 +16,61 @@ export interface ReplayResult {
 export type StreamActivityListener = (stream: StreamKey, active: boolean) => void;
 
 /**
- * How a frame stands in a replay (`publish`): a piece (`whole: false`) of what a later frame with the same `key` carries
- * whole (`whole: true`), as a streamed message's updates and its end; a replay that carries the whole leaves the pieces
- * before it out. With `latest`, each frame of `key` is a whole state (the chat's commands) and only the newest is
- * replayed. With `turn`, it belongs to a turn of a chat (`in`) or ends one (`end`): a replay from the stream's start
- * leaves out the turns that ended `TURN_SETTLED_MS` before it, which the chat's file holds.
+ * How a chat's frame stands in a replay (`publish`). A page that opens a chat reads its file, and omp's state by their own
+ * requests: a replay from the stream's start brings what neither holds, and is whole as long as only what they hold was
+ * let go of. In a stream whose frames have no part each frame counts.
+ *
+ * - `key`: what the frame tells of: a streamed message, a tool's run, a state. A frame that is `whole` (a message's end)
+ *   or the `latest` (a running tool's output so far) says all of the ones before it, which are left out; a message's
+ *   updates before its end are joined into one.
+ * - `turn`: it belongs to a turn of the chat. `filed`, the end of one of omp's messages: the file holds it and all of the
+ *   turn before it but the `start`; `end`: the turn is over, and the file holds all of it.
+ * - `asked`: a state a page asks for when it needs it. No replay from the start brings it.
  */
 export interface ReplayPart {
   readonly key?: string;
-  readonly whole?: boolean;
+  readonly whole?: true;
   readonly latest?: true;
-  readonly turn?: "in" | "end";
+  readonly asked?: true;
+  readonly turn?: "start" | "in" | "filed" | "end";
 }
 
 /**
- * How long after a turn ended its frames still go in a replay from the start: a page reads the chat's file as it
- * subscribes, and a turn that ended just then may be missing from what it read. Older finished turns are in the file,
- * and replaying them cost a page from China seconds of every open (about 30 KB on a short chat, Dec 20).
+ * How long after a message ended it still goes in a replay from the start: a page reads the chat's file about when it
+ * subscribes, and what ended just then may be missing from what it read. What is older is in the file, and replaying it
+ * cost a page from China seconds of every open (about 30 KB on a short chat, Dec 20).
  */
-export const TURN_SETTLED_MS = 30_000;
+export const FILED_AFTER_MS = 30_000;
 
 interface Kept {
   readonly frame: ReplayEventFrame;
   readonly part?: ReplayPart;
   /** When it was published (the hub's clock). */
   readonly at: number;
+  /** The first of the updates this one stands for, when the hub joined them to make room. */
+  readonly since?: number;
 }
 
 interface StreamState {
   nextSeq: number;
   frames: Kept[];
+  /** The newest frame let go of: a page that heard none of those up to it can not go on from where it was. */
+  goneTo: number;
+  /** The newest one let go of that a page opening the stream needs, unless its file holds it (`filed`). */
+  neededTo: number;
+  /** The newest one let go of that says what the chat's file holds. */
+  filed?: { readonly seq: number; readonly at: number };
 }
 
 type Subscriber = (frame: ReplayEventFrame) => void;
+
+const HISTORY_GONE: ReplayConflict = {
+  error: {
+    code: "conflict",
+    message: "The requested event history is no longer available",
+    retryable: true,
+  },
+};
 
 /** Per-stream sequence assignment, bounded replay, and subscriber activity notifications. */
 export class EventReplayHub {
@@ -67,7 +90,7 @@ export class EventReplayHub {
 
   publish(stream: StreamKey, payload: unknown, part?: ReplayPart): ReplayEventFrame {
     const validStream = StreamKeySchema.parse(stream);
-    const state = this.#streams.get(validStream) ?? { nextSeq: 0, frames: [] };
+    const state = this.#streamOf(validStream);
     const frame = EventFrameSchema.parse({
       type: "event",
       stream: validStream,
@@ -77,8 +100,7 @@ export class EventReplayHub {
     state.nextSeq = frame.seq;
     const at = this.#clock();
     state.frames.push(part === undefined ? { frame, at } : { frame, part, at });
-    if (state.frames.length > this.#limit) state.frames.shift();
-    this.#streams.set(validStream, state);
+    if (state.frames.length > this.#limit) this.#makeRoom(state);
 
     for (const subscriber of this.#subscribers.get(validStream) ?? []) subscriber(frame);
     return frame;
@@ -90,7 +112,7 @@ export class EventReplayHub {
    */
   publishLive(stream: StreamKey, payload: unknown): void {
     const validStream = StreamKeySchema.parse(stream);
-    const state = this.#streams.get(validStream) ?? { nextSeq: 0, frames: [] };
+    const state = this.#streamOf(validStream);
     const frame = EventFrameSchema.parse({
       type: "event",
       stream: validStream,
@@ -98,29 +120,69 @@ export class EventReplayHub {
       payload,
     });
     state.nextSeq = frame.seq;
-    state.frames.length = 0;
-    this.#streams.set(validStream, state);
+    state.frames = [];
+    state.goneTo = frame.seq;
+    state.neededTo = Number.POSITIVE_INFINITY;
     for (const subscriber of this.#subscribers.get(validStream) ?? []) subscriber(frame);
   }
 
   replay(stream: StreamKey, afterSeq: number | undefined): ReplayResult | ReplayConflict {
-    const validStream = StreamKeySchema.parse(stream);
-    const state = this.#streams.get(validStream) ?? { nextSeq: 0, frames: [] };
+    const state = this.#streams.get(StreamKeySchema.parse(stream));
     if (afterSeq === undefined) return { frames: [] };
-    const oldestSeq = state.frames[0]?.frame.seq ?? state.nextSeq + 1;
-    if (afterSeq > state.nextSeq || afterSeq < oldestSeq - 1) {
-      return {
-        error: {
-          code: "conflict",
-          message: "The requested event history is no longer available",
-          retryable: true,
-        },
-      };
+    if (afterSeq > (state?.nextSeq ?? 0)) return HISTORY_GONE;
+    if (state === undefined) return { frames: [] };
+    if (afterSeq === 0) return this.#fromStart(state);
+    // Joined with updates the page heard already, one would bring their text a second time.
+    const heardInPart = ({ since, frame }: Kept) =>
+      since !== undefined && since <= afterSeq && afterSeq < frame.seq;
+    if (afterSeq < state.goneTo || state.frames.some(heardInPart)) return HISTORY_GONE;
+    // What ended while the page was away stays in: it has not read the file again.
+    const missed = state.frames.filter(({ frame }) => frame.seq > afterSeq);
+    return { frames: numbered(condensed(missed), afterSeq) };
+  }
+
+  /** What a page that opens the chat reads neither in its file nor by its own requests. */
+  #fromStart(state: StreamState): ReplayResult | ReplayConflict {
+    const filedBefore = this.#clock() - FILED_AFTER_MS;
+    const isFiled = ({ part, at }: Kept) =>
+      (part?.turn === "filed" || part?.turn === "end") && at <= filedBefore;
+    const filed = state.frames.findLast(isFiled)?.frame.seq;
+    const filedTo =
+      filed ?? (state.filed !== undefined && state.filed.at <= filedBefore ? state.filed.seq : 0);
+    if (state.neededTo > filedTo) return HISTORY_GONE;
+    const endedTo =
+      state.frames.findLast((kept) => kept.part?.turn === "end" && isFiled(kept))?.frame.seq ?? 0;
+    const lacking = condensed(state.frames).filter(({ frame, part }) => {
+      if (part?.asked === true) return false;
+      if (part?.turn === undefined) return true;
+      return frame.seq > (part.turn === "start" ? endedTo : filedTo);
+    });
+    return { frames: numbered(lacking, state.goneTo) };
+  }
+
+  /**
+   * Room for the next frames of a stream that holds as many as it may: what a replay says in one goes first, then the
+   * oldest. The newest half keeps its updates apart, for a page that was away for a moment.
+   */
+  #makeRoom(state: StreamState): void {
+    const frames = condensed(state.frames, Math.floor(this.#limit / 2));
+    const over = frames.length - (this.#limit - Math.floor(this.#limit / 8));
+    state.frames = over > 0 ? frames.slice(over) : frames;
+    for (const { frame, part, at } of over > 0 ? frames.slice(0, over) : []) {
+      state.goneTo = frame.seq;
+      if (part === undefined) state.neededTo = Number.POSITIVE_INFINITY;
+      if (part?.turn === undefined || part.turn === "start") continue;
+      state.neededTo = Math.max(state.neededTo, frame.seq);
+      if (part.turn !== "in") state.filed = { seq: frame.seq, at };
     }
-    const kept = state.frames.filter((kept) => kept.frame.seq > afterSeq);
-    // From the start (a page opening the chat, which reads its file): the turns that ended a while ago stay out. A resume
-    // keeps them: a page that was away when a turn ended still needs its end.
-    return { frames: compact(kept, afterSeq === 0 ? lastSettledEnd(kept, this.#clock()) : -1) };
+  }
+
+  #streamOf(stream: StreamKey): StreamState {
+    const known = this.#streams.get(stream);
+    if (known !== undefined) return known;
+    const state: StreamState = { nextSeq: 0, frames: [], goneTo: 0, neededTo: 0 };
+    this.#streams.set(stream, state);
+    return state;
   }
 
   /** Register a callback for first/last activity of every stream beginning with `prefix`. */
@@ -186,9 +248,21 @@ export class EventReplayHub {
     if (source === target || state === undefined) return;
     this.#streams.delete(source);
     this.#streams.set(target, {
-      nextSeq: state.nextSeq,
+      ...state,
       frames: state.frames.map((kept) => ({ ...kept, frame: { ...kept.frame, stream: target } })),
     });
+  }
+
+  /**
+   * Lets go of what a stream keeps, its numbering kept, as its chat closes: 256 events of every chat ever opened stayed in
+   * memory for as long as the server ran. One that is still followed keeps them. The chat's file holds all of it, so a page
+   * that opens the chat again misses nothing.
+   */
+  letGo(stream: StreamKey): void {
+    const state = this.#streams.get(stream);
+    if (state === undefined || (this.#subscribers.get(stream)?.size ?? 0) > 0) return;
+    const { nextSeq } = state;
+    this.#streams.set(stream, { nextSeq, frames: [], goneTo: nextSeq, neededTo: 0 });
   }
 
   #notifyActivity(stream: StreamKey, active: boolean): void {
@@ -199,52 +273,51 @@ export class EventReplayHub {
   }
 }
 
-/** Where in `kept` the last turn ended at least `TURN_SETTLED_MS` before `now` (-1: none did). */
-function lastSettledEnd(kept: readonly Kept[], now: number): number {
-  for (let at = kept.length - 1; at >= 0; at--) {
-    const one = kept[at];
-    if (one?.part?.turn === "end" && now - one.at >= TURN_SETTLED_MS) return at;
+/**
+ * Frames without what the ones after them say (`ReplayPart.key`): the pieces before their whole, the states before the
+ * latest; and the updates of a message still being written, among the first `joinTo`, as one where the last of them stood.
+ */
+function condensed(kept: readonly Kept[], joinTo = kept.length): Kept[] {
+  const said = new Set<string>();
+  const standing = kept.map((one) => ({ one, stands: true }));
+  for (const each of standing.toReversed()) {
+    const { key, whole, latest } = each.one.part ?? {};
+    if (key === undefined) continue;
+    // A whole that is no state stays: a job reports on after its call's end.
+    if (said.has(key) && (whole !== true || latest === true)) each.stands = false;
+    else if (whole === true || latest === true) said.add(key);
   }
-  return -1;
+  const before = new Map<string, (typeof standing)[number]>();
+  for (const each of standing.slice(0, joinTo)) {
+    const key = each.one.part?.key;
+    if (key === undefined || !each.stands) continue;
+    const last = before.get(key);
+    before.set(key, each);
+    const joined = last === undefined ? undefined : joinedKept(last.one, each.one);
+    if (last === undefined || joined === undefined) continue;
+    last.stands = false;
+    each.one = joined;
+  }
+  return standing.filter(({ stands }) => stands).map(({ one }) => one);
 }
 
-/**
- * A replay's frames without the pieces whose whole comes later in it, without the states a newer one of the same key
- * replaces (`ReplayPart.latest`), and without the turns' frames up to `settled` (the end of the last turn the chat's file
- * holds for sure, -1: none): the frame after each run left out says where the run began (`from`), so a client still
- * sees an unbroken sequence.
- */
-function compact(kept: readonly Kept[], settled: number): ReplayEventFrame[] {
-  // Walking back from the newest: a whole seen makes the pieces before it redundant; a state seen, the older states.
-  const left = new Set<number>();
-  const wholes = new Set<string>();
-  const states = new Set<string>();
-  for (let at = kept.length - 1; at >= 0; at--) {
-    const part = kept[at]?.part;
-    if (part === undefined) continue;
-    if (part.turn !== undefined && at <= settled) {
-      left.add(at);
-      // Its pieces before it (a tool's updates, not the turn's) go with it: the file holds the whole.
-      if (part.key !== undefined && part.whole === true && part.latest !== true)
-        wholes.add(part.key);
-      continue;
-    }
-    if (part.key === undefined) continue;
-    if (part.latest === true) {
-      if (states.has(part.key)) left.add(at);
-      states.add(part.key);
-    } else if (part.whole) wholes.add(part.key);
-    else if (wholes.has(part.key)) left.add(at);
-  }
-  const frames: ReplayEventFrame[] = [];
-  let from: number | undefined;
-  kept.forEach(({ frame }, at) => {
-    if (left.has(at)) {
-      from ??= frame.seq;
-      return;
-    }
-    frames.push(from === undefined ? frame : { ...frame, from });
-    from = undefined;
+function joinedKept(first: Kept, second: Kept): Kept | undefined {
+  const before = eventOf(first.frame.payload);
+  const after = eventOf(second.frame.payload);
+  const event = before && after && joinedUpdate(before, after);
+  if (event === undefined) return undefined;
+  const payload = { ...(second.frame.payload as object), event };
+  return {
+    ...second,
+    frame: { ...second.frame, payload },
+    since: first.since ?? first.frame.seq,
+  };
+}
+
+/** The frames as they are sent after `last`: one that follows left out ones says where those began (`from`). */
+function numbered(kept: readonly Kept[], last: number): ReplayEventFrame[] {
+  return kept.map(({ frame }, at) => {
+    const from = (kept[at - 1]?.frame.seq ?? last) + 1;
+    return from === frame.seq ? frame : { ...frame, from };
   });
-  return frames;
 }

@@ -2,6 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
   DeviceOverview,
+  type DeviceRuns,
   DevicesPort,
   formatPairingCode,
   type PairedDevice,
@@ -25,6 +26,7 @@ import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
 import { DEVICE_KIND_WORDS } from "../pairing/deviceKinds";
 import { panelInside, panelWarning } from "../pairing/panelWords";
 import { Qr } from "../pairing/Qr";
+import { runsWords, useDeviceRuns } from "../pairing/runs";
 import { relTime } from "../vendor/collab-web/lib/format";
 
 const failureText = (failure: unknown): string =>
@@ -44,6 +46,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
   const [older, setOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [code, setCode] = useState<PairingCode | null>(null);
+  const runs = useDeviceRuns(client);
 
   useEffect(() => {
     let alive = true;
@@ -153,6 +156,7 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
                 <DeviceRow
                   key={device.id}
                   device={device}
+                  runs={runs.find((each) => each.deviceId === device.id)}
                   current={device.id === overview.thisDeviceId}
                   onRename={(name) =>
                     act(() => client.port(DevicesPort).rename({ deviceId: device.id, name }))
@@ -199,11 +203,14 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
 
 function DeviceRow({
   device,
+  runs,
   current,
   onRename,
   onRemove,
 }: {
   readonly device: PairedDevice;
+  /** What it runs; none from a device that has not said, or a server that does not keep it. */
+  readonly runs: DeviceRuns | undefined;
   readonly current: boolean;
   readonly onRename: (name: string) => void;
   readonly onRemove: () => void;
@@ -237,6 +244,11 @@ function DeviceRow({
           </p>
           {panelInside(device) !== null && (
             <p className="mt-0.5 text-xs text-t3">In a panel inside {panelInside(device)}</p>
+          )}
+          {runs !== undefined && (
+            <p className={`mt-0.5 text-xs ${runs.newer === null ? "text-t3" : "text-t2"}`}>
+              {runsWords(runs)}
+            </p>
           )}
         </div>
       ) : (

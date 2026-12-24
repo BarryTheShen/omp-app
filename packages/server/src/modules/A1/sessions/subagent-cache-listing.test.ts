@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { SUBAGENT_CACHE_FILE, SubagentScanCache } from "./subagent-cache";
 import {
@@ -189,6 +189,26 @@ function workerOf(listing: SubagentCollection, key: string) {
 }
 
 describe("subagent listing through the cache", () => {
+  test("asks about all the workers that record no end at once, one of a nested worker among them", async () => {
+    const tree = await makeTree();
+    const open = await readFile(path.join(tree.workers, "Unknown.jsonl"), "utf8");
+    await writeFile(path.join(tree.workers, "Later.jsonl"), open);
+    await writeFile(path.join(tree.workers, "Nested", "Deep.jsonl"), open);
+    let asked = 0;
+    const all = Promise.withResolvers<void>();
+    // Answers only once the third has asked: one after the other, the first would wait for ever.
+    const listing = await uncachedOf(tree.chat, async () => {
+      if (++asked === 3) all.resolve();
+      await all.promise;
+      return "free";
+    });
+    for (const key of ["Unknown", "Later", "Nested/Deep"]) {
+      expect(workerOf(listing, key).status).toBe("stopped");
+      expect(workerOf(listing, key).endedAt).not.toBeNull();
+    }
+    expect(asked).toBe(3);
+  });
+
   test("a cached listing equals an uncached one through every change a worker's files can take", async () => {
     const tree = await makeTree();
     let lease: "free" | "held" = "held";

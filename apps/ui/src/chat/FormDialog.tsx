@@ -24,6 +24,7 @@ import {
   initialValues,
   type TextValue,
 } from "./form-answer";
+import { type HalfAnswer, writtenText } from "./keptAnswers";
 
 /** The round mark of Other…: no option index is a string. */
 const OTHER = "other";
@@ -68,6 +69,12 @@ const textOf = (spans: readonly FormSpan[]): string =>
     .replace(/\s+/g, " ")
     .trim();
 
+/** The answers half given, by field; a text left out is the form's own. */
+interface GivenForm {
+  readonly values: readonly (Partial<TextValue> | ChoiceValue)[];
+  readonly verdicts: readonly (boolean | null)[];
+}
+
 /**
  * omp's question form (its `ask`, omp 18.18.3) as one card: the form's sections in order, each with its text, pictures
  * and fields (round marks, tick boxes, lists, one-line and longer boxes), Other… where omp offers it, omp's own checks
@@ -81,20 +88,41 @@ export function FormDialog({
   error,
   waiting,
   onAnswer,
+  half = null,
   inPanel = false,
 }: {
   readonly dialog: FormDialogParams;
+  /** What was given before the card was drawn anew, and its keeper. */
+  readonly half?: HalfAnswer<GivenForm> | null;
   readonly busy: boolean;
   readonly error: string | null;
   readonly waiting: number;
   readonly onAnswer: (answer: HostDialogAnswer) => void;
   readonly inPanel?: boolean;
 }): ReactNode {
-  const [values, setValues] = useState<FieldValue[]>(() => initialValues(dialog));
+  const [before] = useState(half?.given);
+  const [values, setValues] = useState<FieldValue[]>(() => {
+    const initial = initialValues(dialog);
+    return initial.map((value, index) => ({ ...value, ...before?.values[index] }) as FieldValue);
+  });
   /** Each card's verdict: its yes side, its no side, or none yet (skipped). */
-  const [verdicts, setVerdicts] = useState<(boolean | null)[]>(() =>
-    (dialog.cards ?? []).map(() => null),
+  const [verdicts, setVerdicts] = useState<(boolean | null)[]>(
+    () => before?.verdicts.slice() ?? (dialog.cards ?? []).map(() => null),
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: at each change of the answers, not of who keeps them
+  useEffect(() => {
+    half?.keep(
+      { values, verdicts },
+      {
+        values: values.map((value) =>
+          "text" in value
+            ? { text: writtenText(value.text) }
+            : { checked: value.checked, other: writtenText(value.other) },
+        ),
+        verdicts,
+      },
+    );
+  }, [values, verdicts]);
   const [shownErrors, setShownErrors] = useState<ReadonlyMap<number, string>>(new Map());
   const [hidden, setHidden] = useState(false);
   const secondsLeft = useSecondsLeft(dialog.timeout);

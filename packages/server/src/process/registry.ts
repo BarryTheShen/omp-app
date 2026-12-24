@@ -17,6 +17,13 @@ const UNUSED_IDLE_CLOSE_MS = 30_000;
 /** At most this many chats nobody views stay up: past it, the one left unviewed longest is stopped first. */
 const DEFAULT_MAX_IDLE = 12;
 
+/**
+ * A server that took chats over holds that cap back for so long: nobody views any of them until the pages and apps that
+ * had them open are linked again, on a bad line after minutes. Chats open in windows were stopped a second after an
+ * update, and started again (2026-12-23).
+ */
+const VIEWERS_COME_BACK_MS = 10 * 60_000;
+
 /** How long a wait for omp to stop lasts before it refuses. A stop takes at most about five seconds (SIGTERM, then SIGKILL). */
 const STOP_LIMIT_MS = 10 * 1000;
 
@@ -89,7 +96,10 @@ interface Entry {
   /** `!` commands running in this thread's omp, each holding it up (see `holdCommand`). */
   commands: number;
   idleTimer: unknown;
-  /** When the thread was last left with nobody viewing it, as a count; undefined while it is viewed, busy or running a command. */
+  /**
+   * When the thread was last left with nobody viewing it, as a count; undefined while it is viewed, busy or running a
+   * command. One taken over and not viewed since stands before those: below zero, by how long ago it was used (ms).
+   */
   idleOrder: number | undefined;
 }
 
@@ -137,6 +147,8 @@ export class OmpProcessRegistry {
   #idleCount = 0;
   /** Set once the server begins to stop (`beginShutdown`, `closeAll`): from then on the idle rule stops no thread (D2). */
   #shuttingDown = false;
+  /** Runs while the cap waits for the viewers of the threads taken over (`VIEWERS_COME_BACK_MS`). */
+  #viewersComeBack: unknown;
   readonly #createProcess: (options: OmpProcessOptions) => OmpProcess;
   readonly #timer: ProcessTimer;
   readonly #isUnused: ((threadId: ThreadId) => boolean) | undefined;
@@ -223,9 +235,10 @@ export class OmpProcessRegistry {
   /**
    * Registers the process of a chat that was already running when this server started (D2: a host an earlier server
    * left running), under the chat's own thread id. Nobody watches it yet, so the idle rule applies (its chat's runtime
-   * says whether the chat has settled) until a browser opens the chat, whose `acquire` then finds it here.
+   * says whether the chat has settled) until a browser opens the chat, whose `acquire` then finds it here; the cap on
+   * unwatched threads leaves the browsers time for that first. `unusedMs` is how long ago the chat was used.
    */
-  adopt(threadId: ThreadId, folder: string, process: OmpProcess): void {
+  adopt(threadId: ThreadId, folder: string, process: OmpProcess, unusedMs = 0): void {
     if (this.#entries.has(threadId)) {
       throw new AppFailure({
         code: "conflict",
@@ -242,11 +255,15 @@ export class OmpProcessRegistry {
       pausedAt: null,
       commands: 0,
       idleTimer: undefined,
-      idleOrder: undefined,
+      idleOrder: -unusedMs,
       unsubscribe: () => undefined,
     };
     entry.unsubscribe = this.#forgetWhenStopped(entry);
     this.#entries.set(threadId, entry);
+    this.#viewersComeBack ??= this.#timer.setTimeout(() => {
+      this.#viewersComeBack = undefined;
+      this.#trimIdle();
+    }, VIEWERS_COME_BACK_MS);
     this.#scheduleIdleIfNeeded(entry);
   }
 
@@ -357,8 +374,7 @@ export class OmpProcessRegistry {
     if (entry === undefined) return;
     const changed = entry.busy !== busy;
     entry.busy = busy;
-    if (busy) this.#cancelIdle(entry);
-    else this.#scheduleIdleIfNeeded(entry);
+    this.#scheduleIdleIfNeeded(entry);
     if (changed) this.#notifyBusy(threadId, busy);
   }
 
@@ -371,7 +387,7 @@ export class OmpProcessRegistry {
     const entry = this.#entries.get(threadId);
     if (entry === undefined) return () => undefined;
     entry.commands += 1;
-    this.#cancelIdle(entry);
+    this.#scheduleIdleIfNeeded(entry);
     let released = false;
     return () => {
       if (released) return;
@@ -639,6 +655,7 @@ export class OmpProcessRegistry {
    */
   beginShutdown(): void {
     this.#shuttingDown = true;
+    this.#timer.clearTimeout(this.#viewersComeBack);
     for (const entry of this.#entries.values()) this.#cancelIdle(entry);
   }
 
@@ -647,12 +664,11 @@ export class OmpProcessRegistry {
    * ending it, so its chat keeps running.
    */
   async closeAll(): Promise<void> {
-    this.#shuttingDown = true;
+    this.beginShutdown();
     const entries = [...this.#entries.values()];
     this.#entries.clear();
     await Promise.all(
       entries.map((entry) => {
-        this.#cancelIdle(entry);
         entry.unsubscribe();
         return entry.process.release?.() ?? entry.process.stop();
       }),
@@ -699,9 +715,11 @@ export class OmpProcessRegistry {
    * Past `maxIdle` unwatched threads, some are checked now instead of after the idle wait, each stopped once omp says it
    * is settled: first the ones that never got a message (`isUnused`: a person passing through tabs starts many, and
    * stopping one loses nothing), then the ones with history, unwatched longest first within each. One that is not
-   * settled keeps its timer and is not asked again by this trim.
+   * settled keeps its timer and is not asked again by this trim. None while the viewers of the threads taken over may
+   * still come back.
    */
   #trimIdle(): void {
+    if (this.#viewersComeBack !== undefined) return;
     const idle = [...this.#entries.values()].filter(
       (entry) => entry.idleOrder !== undefined && entry.idleTimer !== undefined,
     );

@@ -4,15 +4,25 @@
  * you" (chats waiting for your answer), "Pinned", "Running in other folders" and "Chats", each row marked by what its
  * chat does now; a touch-and-hold opens a chat's menu (Pin, Rename, Stop running, Add to the to-do list, Delete…). The
  * server is at the bottom. A search also asks the server for chats close in meaning (the web's `useMeaningSearch`):
- * those the titles did not find show under "By meaning", each with the passage that matched.
+ * those the titles did not find show under "By meaning", each with the passage that matched. In a wide window
+ * (`layout.ts`) the same list is a column beside the chats: a button at its head hides it, a tap opens a chat in the
+ * window in front, and a chat's menu can open it beside the others.
  */
 
 import type { AppClient } from "@omp-app/client";
-import type { ChatSearchMatch, ThreadId } from "@omp-app/contracts";
-import { useDrawerStatus } from "@react-navigation/drawer";
+import type { ChatSearchMatch, FolderPath, ThreadId } from "@omp-app/contracts";
+import { useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -23,10 +33,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import Animated from "react-native-reanimated";
+import Animated, { runOnJS, useAnimatedReaction } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { dashboardLabel } from "../../ui/src/dashboard/waiting";
-import { useInbox } from "../../ui/src/inbox/inbox";
+import { dashboardLabel, useDashboardWaiting } from "../../ui/src/dashboard/waiting";
+import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
@@ -36,8 +46,12 @@ import { Icon } from "./chrome";
 import { drawerItems } from "./drawerItems";
 import { FolderPicker } from "./FolderPicker";
 import { useFolded } from "./foldedSections";
+import { type Place, placesFound } from "./goTo";
 import { InboxSheet } from "./InboxSheet";
+import { SightContext, useInSight, useMinutes, usePart } from "./inView";
+import { useLatest } from "./latest";
 import { SwipeRow } from "./SwipeRow";
+import { Sight } from "./sight";
 import { colors } from "./theme";
 import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
@@ -60,59 +74,114 @@ const MARK_WORDS: Record<NonNullable<ChatMark>, string> = {
   continuing: "continues after its usage limit",
 };
 
-export function ChatDrawer({
+/** What the list's own buttons and rows do: the same functions for as long as the list is there. */
+export interface ChatListCalls {
+  readonly onOpen: (row: ChatRow) => void;
+  readonly onNew: () => void;
+  readonly onServer: () => void;
+  readonly onDashboard: () => void;
+  /** A chat by its id: an inbox row, a match by meaning. */
+  readonly onOpenChatId: (threadId: ThreadId, folder?: FolderPath) => void;
+  readonly onSettings: () => void;
+  /** One of the app's own places, which the search finds too (`goTo.ts`). */
+  readonly onGo: (place: Place) => void;
+}
+
+/** What it does as a column of a wide window. */
+export interface ColumnCalls {
+  readonly onHide: () => void;
+  /** Opens a chat in a window of its own beside those there (its menu's Open beside). */
+  readonly onBeside: (row: ChatRow) => void;
+}
+
+interface ChatDrawerProps {
+  /** The server, for the search by meaning. */
+  readonly client: AppClient;
+  readonly list: ChatList;
+  readonly currentId: string | null;
+  readonly calls: ChatListCalls;
+  /** As a column of a wide window; null in the drawer. */
+  readonly column:
+    | (ColumnCalls & {
+        /** The chats open now: marked, and without Open beside. */
+        readonly openIds: ReadonlySet<string>;
+      })
+    | null;
+}
+
+/**
+ * The chats in the drawer over the chat, as the phone has them. Shut, the list stays as it was seen last, and is drawn
+ * again as a finger begins to pull it in or ☰ opens it: it was drawn for every thread that changed and with every chat
+ * opened from it, unseen (Dec 24). From the tap that shuts it on, it only slides away.
+ */
+export function SlidingChats(props: Omit<ChatDrawerProps, "column">) {
+  const open = useDrawerStatus() === "open";
+  const progress = useDrawerProgress();
+  const [pulled, setPulled] = useState(false);
+  const pulls = useLatest((out: boolean) => {
+    if (!open) setPulled(out);
+  });
+  useAnimatedReaction(
+    () => progress.value > 0,
+    (out, was) => {
+      if (was !== null && out !== was) runOnJS(pulls)(out);
+    },
+  );
+  // Shut by a tap or a finger let go: what is left of its slide shows it as it is.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each time it opens or shuts
+  useLayoutEffect(() => setPulled(false), [open]);
+  const seen = open || pulled;
+  const [sight] = useState(() => {
+    const made = new Sight();
+    made.hide("shut", !seen);
+    return made;
+  });
+  useLayoutEffect(() => sight.hide("shut", !seen), [sight, seen]);
+  // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current === open) return;
+    was.current = open;
+    void Haptics.selectionAsync();
+  }, [open]);
+  const drawn = useRef<ReactElement | null>(null);
+  if (seen || drawn.current === null) drawn.current = <ChatDrawer {...props} column={null} />;
+  return <SightContext.Provider value={sight}>{drawn.current}</SightContext.Provider>;
+}
+
+/** Times how long its person looks at a list not read yet; a part of its own, so nothing is drawn as it shows. */
+function ListWait({ client, reading }: { client: AppClient; reading: boolean }) {
+  useWaitProbe(client, "chats: list", useInSight() && reading, "chats");
+  return null;
+}
+
+export const ChatDrawer = memo(function ChatDrawer({
   client,
   list,
+  column,
   currentId,
-  onOpen,
-  onNew,
-  onServer,
-  waiting,
-  onDashboard,
-  onOpenChatId,
-  onSettings,
-}: {
-  /** The server, for the search by meaning. */
-  client: AppClient;
-  list: ChatList;
-  currentId: string | null;
-  onOpen: (row: ChatRow) => void;
-  onNew: () => void;
-  onServer: () => void;
-  /** What waits for you on the dashboard: questions, threads asking you, to-dos due. */
-  waiting: number;
-  onDashboard: () => void;
-  /** A chat by its id: an inbox row, a match by meaning. */
-  onOpenChatId: (threadId: ThreadId) => void;
-  onSettings: () => void;
-}) {
+  calls,
+}: ChatDrawerProps) {
+  const { onOpen, onNew, onServer, onDashboard, onOpenChatId, onSettings, onGo } = calls;
   const insets = useSafeAreaInsets();
-  // A light tick when the drawer settles open or closed (a swipe or ☰), as iOS's own sidebars do; not at the start.
-  const status = useDrawerStatus();
   useDrawn("chat list");
-  useWaitProbe(
-    client,
-    "chats: list",
-    status === "open" && !list.loaded && list.problem === null,
-    "chats",
-  );
-  const inboxRows = useInbox();
+  // How long ago each chat changed is said anew each minute it is looked at, and as the drawer is opened again; only the
+  // rows whose words change are drawn for it (`ChatLine`).
+  const minute = useMinutes();
+  const inboxRows = usePart(inbox, wholeInbox);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const was = useRef(status);
-  useEffect(() => {
-    if (was.current === status) return;
-    was.current = status;
-    void Haptics.selectionAsync();
-  }, [status]);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [folded, fold] = useFolded();
   const items = drawerItems(list, query, folded);
   const meaning = useMeaningSearch(client, query);
+  const places = placesFound(query, column !== null);
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
-  const firstJumps = useViewJumps(client, "chat-list-first", () => scrolling.current);
+  const firstJumps = useViewJumps(client, "chat-list-first", {
+    scrolling: () => scrolling.current,
+  });
   const shownByTitle = new Set(
     items.flatMap((item) => (item.kind === "header" || item.kind === "note" ? [] : [item.row.id])),
   );
@@ -127,15 +196,21 @@ export function ChatDrawer({
   };
 
   /** Pin or unpin: the menu's first item, and a row's swipe action. */
-  const togglePin = (row: ChatRow) =>
-    run("Could not pin it", () => list.setPinned(row.id, !row.pinned));
+  const togglePin = useLatest((row: ChatRow) =>
+    run("Could not pin it", () => list.setPinned(row.id, !row.pinned)),
+  );
   /** Delete, after asking: the menu's last item, and a row's swipe action. */
-  const askDelete = (row: ChatRow) => confirmDelete(row, list, run);
+  const askDelete = useLatest((row: ChatRow) => confirmDelete(row, list, run));
 
-  /** A chat's menu, as the omp app's touch-and-hold on a phone. */
-  const openMenu = (row: ChatRow) => {
+  /** A chat's menu, as the omp app's touch-and-hold on a phone. In a wide window it points at the row (`anchor`). */
+  const openMenu = useLatest((row: ChatRow, anchor: number | null) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const options = chatActions(row, list, run);
+    const options = [
+      ...(column === null || column.openIds.has(row.id)
+        ? []
+        : [{ label: "Open beside", destructive: false, act: () => column.onBeside(row) }]),
+      ...chatActions(row, list, run),
+    ];
     const labels = [...options.map((option) => option.label), "Cancel"];
     const destructive = options.findIndex((option) => option.destructive === true);
     ActionSheetIOS.showActionSheetWithOptions(
@@ -144,14 +219,33 @@ export function ChatDrawer({
         options: labels,
         cancelButtonIndex: options.length,
         ...(destructive === -1 ? {} : { destructiveButtonIndex: destructive }),
+        ...(column === null || anchor === null ? {} : { anchor }),
       },
       (index) => options[index]?.act(),
     );
-  };
+  });
 
   return (
     <View style={[styles.drawer, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 4 }]}>
-      <FolderPicker list={list} />
+      <ListWait client={client} reading={!list.loaded && list.problem === null} />
+      {column === null ? (
+        <FolderPicker list={list} />
+      ) : (
+        <View style={styles.head}>
+          <View style={styles.grow}>
+            <FolderPicker list={list} />
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hide the chat list"
+            onPress={column.onHide}
+            hitSlop={4}
+            style={({ pressed }) => [styles.hide, pressed && styles.pressed]}
+          >
+            <Icon name="sidebar.left" size={18} color={colors.muted} />
+          </Pressable>
+        </View>
+      )}
       <View style={styles.search}>
         <Icon name="magnifyingglass" size={15} color={colors.muted} />
         <TextInput
@@ -175,6 +269,20 @@ export function ChatDrawer({
         <Icon name="square.and.pencil" size={17} />
         <Text style={styles.itemText}>New chat</Text>
       </Pressable>
+      {places.map(({ label, icon, place }) => (
+        <Pressable
+          key={label}
+          accessibilityRole="button"
+          accessibilityLabel={`Go to ${label}`}
+          onPress={() => onGo(place)}
+          style={({ pressed }) => [styles.item, styles.place, pressed && styles.pressed]}
+        >
+          <Icon name={icon} size={17} color={colors.muted} />
+          <Text style={styles.itemText} numberOfLines={1}>
+            {label}
+          </Text>
+        </Pressable>
+      ))}
       {problem === null ? null : (
         <Text style={styles.problem} numberOfLines={3}>
           {problem}
@@ -193,6 +301,7 @@ export function ChatDrawer({
           <FlashList
             automaticallyAdjustsScrollIndicatorInsets={false}
             data={items}
+            extraData={minute}
             // Read from the top: a row added above (a chat pinned, one waiting for you) shows instead of pushing the
             // view down, as FlashList's default keeps the rows on screen in place.
             maintainVisibleContentPosition={{ disabled: true }}
@@ -256,45 +365,21 @@ export function ChatDrawer({
                     </Pressable>
                   );
                 if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
-                const row = item.row;
-                const state = row.mark === null ? ago(row.updatedAt) : MARK_WORDS[row.mark];
+                const { row } = item;
                 return (
-                  <ChatSwipe
+                  <ChatLine
                     key={row.id}
-                    pinned={row.pinned}
-                    deletable={row.file !== null}
-                    onPin={() => togglePin(row)}
-                    onDelete={() => askDelete(row)}
-                  >
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${row.title}, ${state}`}
-                      accessibilityHint="Swipe right for Pin and Delete; touch and hold for the chat's menu"
-                      onPress={() => onOpen(row)}
-                      onLongPress={() => openMenu(row)}
-                      delayLongPress={350}
-                      style={({ pressed }) => [
-                        styles.row,
-                        row.id === currentId && styles.current,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <View style={styles.rowText}>
-                        <Text style={styles.title} numberOfLines={1}>
-                          {row.title}
-                        </Text>
-                        {row.elsewhere === null ? null : (
-                          <Text style={styles.folder} numberOfLines={1}>
-                            {row.elsewhere.slice(row.elsewhere.lastIndexOf("/") + 1)}
-                          </Text>
-                        )}
-                      </View>
-                      <Mark mark={row.mark} />
-                      {row.mark === null ? (
-                        <Text style={styles.when}>{ago(row.updatedAt)}</Text>
-                      ) : null}
-                    </Pressable>
-                  </ChatSwipe>
+                    row={row}
+                    when={row.mark === null ? ago(row.updatedAt) : null}
+                    current={row.id === currentId}
+                    beside={
+                      column !== null && column.openIds.size > 1 && column.openIds.has(row.id)
+                    }
+                    onOpen={onOpen}
+                    onMenu={openMenu}
+                    onPin={togglePin}
+                    onDelete={askDelete}
+                  />
                 );
               })();
               // The list's top row: the whole list moving while chats load in shows as it moving (`viewJumps.ts`).
@@ -310,25 +395,7 @@ export function ChatDrawer({
         )}
       </View>
       <View style={styles.footRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={dashboardLabel(waiting)}
-          onPress={onDashboard}
-          style={({ pressed }) => [
-            styles.item,
-            styles.foot,
-            styles.grow,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Icon name="gauge.with.dots.needle.50percent" size={16} color={colors.muted} />
-          <Text style={styles.footText}>Dashboard</Text>
-          {waiting > 0 ? (
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{waiting}</Text>
-            </View>
-          ) : null}
-        </Pressable>
+        <DashboardKey client={client} onPress={onDashboard} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={inboxRows.length === 0 ? "Inbox" : `Inbox: ${inboxRows.length}`}
@@ -370,7 +437,89 @@ export function ChatDrawer({
       />
     </View>
   );
+});
+
+const wholeInbox = (rows: readonly InboxEntry[]): readonly InboxEntry[] => rows;
+
+/** The dashboard's button, with what waits there for you: questions, threads asking you, to-dos due. */
+function DashboardKey({ client, onPress }: { client: AppClient; onPress: () => void }) {
+  const waiting = useDashboardWaiting(client);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={dashboardLabel(waiting)}
+      onPress={onPress}
+      style={({ pressed }) => [styles.item, styles.foot, styles.grow, pressed && styles.pressed]}
+    >
+      <Icon name="gauge.with.dots.needle.50percent" size={16} color={colors.muted} />
+      <Text style={styles.footText} numberOfLines={1}>
+        Dashboard
+      </Text>
+      {waiting > 0 ? (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{waiting}</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
 }
+
+/** One chat of the list. Drawn again only when what its row says changes (`keepRows`). */
+const ChatLine = memo(function ChatLine({
+  row,
+  when,
+  current,
+  beside,
+  onOpen,
+  onMenu,
+  onPin,
+  onDelete,
+}: {
+  row: ChatRow;
+  /** How long ago it changed; null while a mark says what it does. */
+  when: string | null;
+  /** The chat in front. */
+  current: boolean;
+  /** It is one of several open now. */
+  beside: boolean;
+  onOpen: (row: ChatRow) => void;
+  onMenu: (row: ChatRow, anchor: number | null) => void;
+  onPin: (row: ChatRow) => void;
+  onDelete: (row: ChatRow) => void;
+}) {
+  return (
+    <ChatSwipe
+      pinned={row.pinned}
+      deletable={row.file !== null}
+      onPin={() => onPin(row)}
+      onDelete={() => onDelete(row)}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${row.title}, ${row.mark === null ? when : MARK_WORDS[row.mark]}`}
+        accessibilityHint="Swipe right for Pin and Delete; touch and hold for the chat's menu"
+        onPress={() => onOpen(row)}
+        onLongPress={({ nativeEvent }) => onMenu(row, Number(nativeEvent.target) || null)}
+        delayLongPress={350}
+        style={({ pressed }) => [styles.row, current && styles.current, pressed && styles.pressed]}
+      >
+        {beside ? <View style={styles.openBeside} /> : null}
+        <View style={styles.rowText}>
+          <Text style={styles.title} numberOfLines={1}>
+            {row.title}
+          </Text>
+          {row.elsewhere === null ? null : (
+            <Text style={styles.folder} numberOfLines={1}>
+              {row.elsewhere.slice(row.elsewhere.lastIndexOf("/") + 1)}
+            </Text>
+          )}
+        </View>
+        <Mark mark={row.mark} />
+        {when === null ? null : <Text style={styles.when}>{when}</Text>}
+      </Pressable>
+    </ChatSwipe>
+  );
+});
 
 /** The search by meaning's part of the list: its state, or the chats the titles did not find, each with its passage. */
 function ByMeaning({
@@ -383,7 +532,7 @@ function ByMeaning({
   search: ReturnType<typeof useMeaningSearch>;
   query: string;
   shownByTitle: ReadonlySet<string>;
-  onOpen: (threadId: ThreadId) => void;
+  onOpen: (threadId: ThreadId, folder: FolderPath) => void;
   onSettings: () => void;
 }) {
   if (search.kind === "idle") return null;
@@ -410,7 +559,7 @@ function ByMeaning({
           key={match.threadId}
           accessibilityRole="button"
           accessibilityLabel={match.title === "" ? "Untitled chat" : match.title}
-          onPress={() => onOpen(match.threadId)}
+          onPress={() => onOpen(match.threadId, match.folder)}
           style={({ pressed }) => [styles.meaningRow, pressed && styles.pressed]}
         >
           <Text style={styles.title} numberOfLines={1}>
@@ -506,6 +655,18 @@ function Mark({ mark }: { mark: ChatMark }) {
 
 const styles = StyleSheet.create({
   drawer: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 10 },
+  head: { flexDirection: "row", alignItems: "flex-start" },
+  hide: { width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  // Open among several; the one in front is filled as well (`current`).
+  openBeside: {
+    position: "absolute",
+    left: 0,
+    top: 13,
+    bottom: 13,
+    width: 3,
+    borderRadius: 1.5,
+    backgroundColor: colors.accent,
+  },
   actions: { flexDirection: "row", alignItems: "stretch", marginRight: 8 },
   action: {
     width: 72,
@@ -538,6 +699,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     marginTop: 6,
   },
+  /** One of the places a search found, close under the others. */
+  place: { marginTop: 0 },
   itemText: { color: colors.text, fontSize: 16, fontWeight: "500" },
   sectionHead: {
     flexDirection: "row",

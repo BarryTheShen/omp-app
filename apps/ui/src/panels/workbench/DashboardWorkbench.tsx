@@ -1,6 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
-import { type ReactNode, useEffect, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState, type WheelEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -11,12 +11,15 @@ import {
 } from "@/components/ui/select";
 import type { ChatTarget } from "../../chat/controller";
 import { TabButton } from "../btw/BtwPanel";
+import { useThreadEtas } from "./etas";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
+import { chatName, isOf, sharedWith } from "./shares";
 import {
   FILTERS,
   type Filter,
   filtered,
   nested,
+  stillFirst,
   subsOf,
   tabName,
   useEveryThread,
@@ -34,6 +37,17 @@ interface ChatGroup {
 
 const ALL = "all";
 
+/** Whether the wheel turns something in here, not the page that goes by under the pointer. */
+function scrolls(event: WheelEvent<HTMLElement>): boolean {
+  for (
+    let at = event.target as Element | null;
+    at !== null && at !== event.currentTarget;
+    at = at.parentElement
+  )
+    if (at.scrollHeight > at.clientHeight && getComputedStyle(at).overflowY === "auto") return true;
+  return false;
+}
+
 /**
  * Every chat's Workbench on the dashboard: on the left the threads of every chat, under each chat's name, with the
  * side panel's tabs and a chat to narrow it to; on the right the thread picked, as large as the page allows. A narrow
@@ -49,15 +63,21 @@ export function DashboardWorkbench({
   /** A thread to show, asked from elsewhere on the page (a briefing's link): picked once per ask. */
   readonly open?: { readonly id: string; readonly at: number } | null;
 }): ReactNode {
-  const { list, missing } = useWorkThreadList(client);
+  const { list, missing, shares } = useWorkThreadList(client);
+  const etas = useThreadEtas(client);
   // Every chat's threads, closed ones too: the page's start list holds only open and recent closed ones.
   useEveryThread(client, true);
   const [filter, setFilter] = useState<Filter>("Open");
   const [chat, setChat] = useState<string>(ALL);
   const [picked, setPicked] = useState<WorkThreadId | null>(null);
-  useEffect(() => {
+  /** The thread shown while none is picked. */
+  const [first, setFirst] = useState<WorkThreadId | null>(null);
+  // Once per ask: an effect runs again when the page is back from a workspace behind.
+  const [taken, setTaken] = useState<typeof open>(null);
+  if (taken !== open) {
+    setTaken(open);
     if (open !== null) setPicked(open.id as WorkThreadId);
-  }, [open]);
+  }
   // The side panel's search (#146), over every chat's threads; the chat picker narrows them as before.
   const [searchText, setSearchText] = useState("");
   const query = parseQuery(searchText);
@@ -69,10 +89,9 @@ export function DashboardWorkbench({
     return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
   if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;
 
-  const names = new Map((list.chats ?? []).map((one) => [one.threadId as string, one.title]));
   const nameOf = (owner: ThreadId | null): string =>
-    owner === null ? "No chat" : (names.get(owner) ?? "A chat");
-  const ofChat = list.threads.filter((thread) => chat === ALL || thread.owner === chat);
+    owner === null ? "No chat" : chatName(list, owner);
+  const ofChat = list.threads.filter((thread) => chat === ALL || isOf(thread, chat, shares));
   const searching = !emptyQuery(query);
   const mine = ofChat.filter((thread) => matchesQuery(thread, query, found));
   const groups: ChatGroup[] = [];
@@ -87,8 +106,15 @@ export function DashboardWorkbench({
   ];
   const shownPicked = picked !== null && list.threads.some((thread) => thread.id === picked);
   // A wide page never leaves its right half empty: without a pick it shows the list's first thread (one that waits on
-  // you, if any). A narrow page shows the list until you pick one.
-  const reading = shownPicked ? picked : (groups[0]?.threads[0]?.id ?? null);
+  // you, if any), and goes on with it while it is there: every post by any chat can put another one first, and a reply
+  // being written went with the thread it stood in. A narrow page shows the list until you pick one.
+  const standing = stillFirst(first, groups);
+  if (standing !== first) setFirst(standing);
+  const reading = shownPicked ? picked : standing;
+  /** Clicked, scrolled or typed in, the thread shown by itself is the one picked. */
+  const take = (): void => {
+    if (!shownPicked && reading !== null) setPicked(reading);
+  };
 
   // A workspace of its own height, as a window's: the list scrolls in its column and the thread in its pane, so a
   // thread's head (Close) and its reply box are on screen together however long the thread or the list.
@@ -199,6 +225,10 @@ export function DashboardWorkbench({
                         list.threads.find((one) => one.id === (thread.parent ?? null))?.title ??
                         null
                       }
+                      sharedWith={sharedWith(thread, shares, group.threadId).map((one) =>
+                        chatName(list, one),
+                      )}
+                      etas={etas}
                       onOpen={() => setPicked(thread.id)}
                       edits={edits}
                     />
@@ -211,6 +241,14 @@ export function DashboardWorkbench({
       </section>
       <div
         className={`h-[min(46rem,calc(100dvh-6rem))] min-h-0 min-w-0 rounded-lg border border-l2 @4xl:h-full ${shownPicked ? "flex" : "hidden @4xl:flex"} flex-col`}
+        onPointerDownCapture={take}
+        onWheelCapture={(event) => {
+          if (scrolls(event)) take();
+        }}
+        onKeyDownCapture={(event: KeyboardEvent) => {
+          // A shortcut of the app is not about the thread.
+          if (!event.ctrlKey && !event.metaKey && !event.altKey) take();
+        }}
       >
         {reading !== null ? (
           <ThreadView
@@ -222,6 +260,7 @@ export function DashboardWorkbench({
             onBack={() => setPicked(null)}
             onOpenThread={setPicked}
             listBeside
+            glance={!shownPicked}
           />
         ) : (
           <p className="m-auto px-4 text-sm text-t3">Pick a thread to read it here.</p>

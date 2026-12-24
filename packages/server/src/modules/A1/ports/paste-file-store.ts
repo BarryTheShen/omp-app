@@ -42,6 +42,11 @@ export function createPasteFileStoreRegistration(context: A1PortContext): PortRe
         );
         return context.pasteFileStore.saveFile({ sessionFile, name: args.name, text: args.text });
       },
+      folder: async (args, handlerContext) => {
+        assertNotAborted(handlerContext);
+        const sessionFile = await resolveChatSessionFile(context, args.threadId, "the file");
+        return { folder: await context.pasteFileStore.folder(sessionFile) };
+      },
     },
     context.publish,
     [],

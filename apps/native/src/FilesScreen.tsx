@@ -88,11 +88,14 @@ const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
   );
 
 let showIgnoredNow = false;
+/** How long after a letter in Find in Files the server is asked. */
+const TYPED_MS = 150;
 
 export function FilesScreen({
   client,
   folder,
   dir,
+  opened = null,
   onOpenFile,
   onOpenDir,
 }: {
@@ -100,6 +103,8 @@ export function FilesScreen({
   folder: FolderPath;
   /** The folder on screen, in the chat's folder; "" for the chat's folder itself. */
   dir: string;
+  /** The file open under the list (`FilePane`): its row is marked. */
+  opened?: WorkspaceRelativePath | null;
   onOpenFile: (path: WorkspaceRelativePath) => void;
   onOpenDir: (dir: string) => void;
 }) {
@@ -123,7 +128,11 @@ export function FilesScreen({
   const where = dir === "" ? "the folder" : dir;
   const typed = match.trim();
 
+  // Answers may come out of order: only the newest question's shows (the search for a first letter finds the most and
+  // may take the longest).
+  const asked = useRef(0);
   const read = useCallback(async (): Promise<void> => {
+    const mine = ++asked.current;
     try {
       const dirPath = dir === "" ? null : pathOf(dir);
       const listed = await client.port(WorkspaceFilesPort).list({
@@ -132,18 +141,22 @@ export function FilesScreen({
         showIgnored,
         ...(typed === "" ? {} : { match: typed }),
       });
+      if (mine !== asked.current) return;
       setEntries(listed.entries);
       setCounts({ truncated: listed.truncated, total: listed.total });
       setProblem(null);
     } catch (failure) {
+      if (mine !== asked.current) return;
       setProblem(`Could not list ${dir || "the folder"}: ${failureText(failure)}`);
     }
     gitMarks(client, folder).then(setGit, () => setGit(new Map()));
   }, [client, folder, dir, showIgnored, typed]);
 
+  // While a word is typed, once: a moment after its last letter.
   useEffect(() => {
-    void read();
-  }, [read]);
+    const timer = setTimeout(() => void read(), typed === "" ? 0 : TYPED_MS);
+    return () => clearTimeout(timer);
+  }, [read, typed]);
 
   // What changes in this folder (an agent writes, another device uploads) shows a moment later.
   const readNow = useRef(read);
@@ -437,6 +450,7 @@ export function FilesScreen({
                 accessibilityRole="button"
                 accessibilityLabel={item.name}
                 accessibilityHint={badge === undefined ? undefined : "Changed in git"}
+                accessibilityState={{ selected: path === opened }}
                 onPress={() => {
                   if (isDir) onOpenDir(path);
                   else if (
@@ -450,6 +464,7 @@ export function FilesScreen({
                 onLongPress={() => openMenu(item)}
                 style={({ pressed }) => [
                   styles.row,
+                  path === opened && styles.opened,
                   item.ignored && styles.ignored,
                   pressed && styles.pressed,
                 ]}
@@ -546,6 +561,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  opened: { backgroundColor: colors.surface },
   ignored: { opacity: 0.6 },
   pressed: { backgroundColor: colors.surface },
   name: { flex: 1, color: colors.text, fontSize: 16 },

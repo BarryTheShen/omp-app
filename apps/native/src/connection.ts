@@ -12,6 +12,10 @@ import { lastSeenFiles } from "./lastSeenFiles";
 import type { SavedServer } from "./saved";
 import { watchSmoothness } from "./smoothness";
 
+/** The app's build and its update, whose time is its name in the server's list of updates. */
+const RUNNING =
+  `${Updates.runtimeVersion?.slice(0, 7) ?? "dev"} ${Updates.createdAt?.getTime() ?? ""}`.trim();
+
 /** React Native's WebSocket takes headers as a third argument, which the DOM's type does not declare. */
 type NativeWebSocket = new (
   url: string,
@@ -43,18 +47,21 @@ export function connect(server: SavedServer, behind = false): AppClient {
     webSocketFactory: (url, protocols) =>
       new Socket(url, protocols, { headers: { origin: server.origin } }),
     clientName: "@omp-app/native",
+    clientVersion: RUNNING,
     knownCapabilities: keptServerCan(),
     wants: LIGHT_WANTS,
-    // Its WebSocket (SocketRocket) has no compression: the server deflates larger frames and they are inflated here.
-    inflateFrames: (deflated) => strFromU8(inflateSync(deflated)),
+    // Its WebSocket (SocketRocket) has no compression: the server deflates the frames and they are inflated here.
+    unpackFrames: {
+      inflate: (deflated, dictionary) =>
+        inflateSync(deflated, dictionary === undefined ? undefined : { dictionary }),
+      text: (bytes) => strFromU8(bytes),
+    },
     ...(behind
       ? {}
       : {
-          // What the person waits for and notices, for the server's report, with the update that runs: its time is its
-          // name in the server's list of updates.
+          // What the person waits for and notices, for the server's report, with the update that runs.
           timesDevice: "iphone",
-          timesApp:
-            `${Updates.runtimeVersion?.slice(0, 7) ?? "dev"} ${Updates.createdAt?.getTime() ?? ""}`.trim(),
+          timesApp: RUNNING,
           // Beside the link, on iOS's own connections: any answer will do, an older server's "not found" too.
           ping: (signal) => fetch(`${server.origin}${PING_PATH}`, { cache: "no-store", signal }),
         }),

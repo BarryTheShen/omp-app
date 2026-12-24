@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { DEVICE_KIND_WORDS } from "../../../../ui/src/pairing/deviceKinds";
 import { panelInside, panelWarning } from "../../../../ui/src/pairing/panelWords";
+import { runsWords, useDeviceRuns } from "../../../../ui/src/pairing/runs";
 import { relTime } from "../../../../ui/src/vendor/collab-web/lib/format";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
@@ -29,6 +30,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
   const [older, setOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [code, setCode] = useState<PairingCode | null>(null);
+  const runs = useDeviceRuns(client);
   useEffect(() => {
     let alive = true;
     let stop: (() => void) | undefined;
@@ -131,6 +133,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
           ))}
           {overview.devices.map((device) => {
             const current = device.id === overview.thisDeviceId;
+            const ran = runs.find((each) => each.deviceId === device.id);
             const seen =
               device.lastSeenAt === null
                 ? "Not connected yet"
@@ -146,6 +149,9 @@ export function DevicesPart({ client }: { client: AppClient }) {
                 </Text>
                 {panelInside(device) === null ? null : (
                   <Text style={kit.note}>In a panel inside {panelInside(device)}</Text>
+                )}
+                {ran === undefined ? null : (
+                  <Text style={ran.newer === null ? kit.note : kit.muted}>{runsWords(ran)}</Text>
                 )}
                 <View style={kit.row}>
                   <Button

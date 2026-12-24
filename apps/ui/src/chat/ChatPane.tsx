@@ -22,7 +22,7 @@ import { useDrawn } from "../perf/drawn";
 import { useWaitProbe } from "../perf/waits";
 import { PlanCard } from "../plan/PlanCard";
 import { matchesHotkey } from "../tour/keys";
-import { FoldContext, type Folds, NO_FOLDS } from "../vendor/collab-web/lib/fold";
+import { FoldContext, type Folds, NO_FOLDS, nextFold } from "../vendor/collab-web/lib/fold";
 import {
   type ReadEntry,
   WholeEntryContext,
@@ -295,7 +295,7 @@ export function ChatPane({
     event.preventDefault();
     setFolds((current) => ({
       ...current,
-      [which]: { open: !current[which].open, epoch: current[which].epoch + 1 },
+      [which]: { open: !current[which].open, epoch: nextFold() },
     }));
   };
   return (
@@ -314,6 +314,7 @@ export function ChatPane({
               place={controller.threadId}
               client={controller.client}
               onDrawn={controller.noteShown}
+              onFollows={controller.noteFollows}
             />
           </WholeEntryContext>
         </WholeStepContext>

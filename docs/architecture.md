@@ -44,12 +44,17 @@ flowchart LR
 |---|---|
 | `apps/ui` | The app's web UI (React, Vite, Tailwind), served at the server's root |
 | `apps/desktop` | The desktop window (Tauri), which starts and opens the server |
+| `apps/native` | The iPhone and iPad app (Expo, React Native), with the widget and the Apple Watch app |
+| `apps/device` | `omp-app-device`: agent access on a computer |
+| `apps/zen`, `apps/vscode` | The chat in a browser's side panel (Firefox, Zen, Chrome, Edge) and in VS Code's side bar |
 | `apps/web` | The end-to-end tests (Playwright): each spec runs the real server and omp on a fake model |
 | `packages/server` | The server, the chat host on omp's SDK (`src/chat-host/`), the stores |
 | `packages/client` | The browser's WebSocket client: typed ports, reconnects, resumed streams |
 | `packages/contracts` | Shared types and schemas: ports, frames, errors, the chat host's protocol |
+| `packages/embed` | The library a host page uses to show the chat in its panel |
+| `packages/visuals` | A reply's figures, shared by the web and the iPhone app: finding the `mermaid`, `svg`, `ui` and `widget` fences, the charts under tables, and the language of the cards |
 | `packaging` | The Debian packages and their smoke tests |
-| `.github/workflows` | `release.yml` (the scheduled release) and `desktop.yml` (the desktop checks) |
+| `.github/workflows` | The six workflows: releases, the browser tests, the desktop checks, macOS and Windows, the iPhone app, and signing the Firefox extension ([testing.md](testing.md#what-ci-runs)) |
 | `docs` | These documents |
 
 Each workspace has its own README: [`packages/server`](../packages/server/README.md), [`packages/client`](../packages/client/README.md), [`packages/contracts`](../packages/contracts/README.md), [`apps/ui`](../apps/ui/README.md), [`apps/web`](../apps/web/README.md), [`apps/desktop`](../apps/desktop/README.md).
@@ -117,6 +122,8 @@ The page and the server speak protocol `omp-app/1` over one WebSocket at `/ws` (
 
 Errors use one shape, `AppError` (`packages/contracts/src/core/errors.ts`): a code such as `unavailable`, `invalid_args`, `conflict`, `cancelled` or `not_found`, a message, and whether retrying may help.
 
+The server compresses the WebSocket for a client that asks (`permessage-deflate`); the iPhone app, whose WebSocket has no compression, deflates its frames itself. A page load's frames shrink about 14 times. A chat's history goes out light: each step as its closed line shows it, long outputs and long thinking cut, and the rest is read when it is opened (`host.window-thinking-cut` and its neighbours in the capability map).
+
 ### Ports and the dispatcher
 
 A port is a named set of methods and events declared with `definePort` (`packages/contracts/src/core/envelope.ts`): each method has an argument schema, a result schema and optionally the capability it needs. A port's name is `<group>.<name>`:
@@ -126,6 +133,10 @@ A port is a named set of methods and events declared with `definePort` (`package
 
 `packages/server/src/registry/ports.ts` builds the registry and refuses a registration that lacks a handler for one of its methods or has one the port does not declare. `packages/server/src/dispatcher.ts` is the rest: one session per connection. For each `call` it finds the port and method, checks the arguments against the schema, runs the handler with an `AbortSignal` that a `cancel` frame or a closed connection aborts, checks the result against its schema, and sends exactly one `result`. A handler that throws an `AppFailure` gives its typed error; any other throw reaches the page as `internal` and is written to the debug log without its arguments. The page's side is `createAppClient(...).port(P)` (`packages/client/src/client.ts`): a typed proxy with one async function per method.
 
+### The status streams
+
+What the panels show of a chat (its jobs, its subagents, its numbers) and of the app (the chats that run, the to-dos, the usage limits) is kept by the server and sent over one stream for each scope, `app` or `chat:<thread id>`, a section at a time and only when it changed (`A0.status`: `packages/contracts/src/ports/A0/status.ts`, `packages/server/src/ports/A0/status.ts`, capability `host.status`). A device reads a scope and follows its stream in one round trip, shows its last copy meanwhile, and after a reconnect goes on from its last event. A new panel takes its data from here, not from a read of its own every second.
+
 ### Replay and resumed streams
 
 Events go through `EventReplayHub` (`packages/server/src/replay.ts`). Each stream key (`<port>/<event>` or `<port>/<event>/<scope>`) numbers its events from 1 and keeps the last 256. A client that reconnects subscribes again with the last `seq` it saw and receives what it missed before the subscription is acknowledged. When the server no longer holds those events, or the server restarted (the `welcome` carries a new `instanceId` and the numbering starts over), the subscription fails with `conflict` and the client reports a resync, so the page reads the state again instead of resuming. Live pictures, such as the app's browser's frames, are published with `publishLive`, which keeps no copy.
@@ -133,6 +144,8 @@ Events go through `EventReplayHub` (`packages/server/src/replay.ts`). Each strea
 ### The client's reconnects and link checks
 
 `packages/client/src/client.ts` reconnects by itself: the first try after 100 ms, then doubling up to 5 seconds. A try that is not welcomed within 8 seconds is dropped and the next goes at once (the limit doubles after each such drop, up to 32 seconds). `nudge()` and `reconnectNow()` start a waiting try early, `checkLink(withinMs)` tests that an open link still answers, and `onOutage` reports each outage once its streams are resumed.
+
+Silence tells a client that its link is dead: a link the server sent nothing on for 5 seconds gets a small beat (`packages/server/src/link-beat.ts`, `host.link-beat`), and a large message is announced before it goes, so a slow link that is bringing one is not taken for dead. A try not welcomed after 1.5 seconds, or a link silent for about 7, gets a spare connection beside it: the first one welcomed is the link, or the spare takes over at once when the old one stays silent. What must happen once (a message, a Workbench post) carries an id, so the server takes it once however often it is sent (`host.send-once`, `host.threads-send-once`).
 
 The iPhone app goes on behind other apps for a while after it is left, and says so with `rest(true)` (`A0.app.restLink`, `host.link-rest`): the server then counts nobody as looking at the chats open there, so they are pushed about, and sends that link a beat every 45 seconds instead of 5. The client judges the link's silence by that, and waits up to a minute between two tries for a lost one.
 
@@ -203,6 +216,7 @@ A server that takes over a running host compares the host's `hello` with its own
 | `settings/` | The settings sheet: omp's settings from `omp-settings.json`, sign-in, MCP servers, devices, quick prompts |
 | `models/`, `agents/`, `goal/`, `plan/`, `todos/`, `questions/`, `btw/` | The model hub, the Agent Hub, goals, plan review, the checklist and the questions the agent asks |
 | `pairing/`, `inbox/`, `palette/`, `keys/`, `shares/`, `dashboard/`, `folders/` | Pairing screens, the inbox, the command palette, the key table, shared pages, the dashboard and the folder choice |
+| `visuals/` | The figures in replies, over `packages/visuals`: diagrams, charts, and the sandboxed frames that cards and small pages run in |
 | `tour/` | The guided tours and the "What's new" list |
 | `theme/`, `styles/` | The themes and the design tokens |
 | `desktop/` | The bridge to the desktop window's commands, which exists only inside the window |
@@ -242,4 +256,6 @@ See [`apps/desktop/README.md`](../apps/desktop/README.md) for building and check
 - **The debug log.** `packages/server/src/logging/` writes `omp-app.log` in the state folder, one event per line, mode 0600. When it reaches half of 15 MB it moves to `omp-app.log.1`, so the two never pass 15 MB. `scrub.ts` removes key, token, bearer, basic-credential and URL-password shapes from every line as it is written, and the launch token is registered as an exact secret. The dispatcher logs each connection (opened, closed with its code, refused), each failed call and each call slower than 250 ms; `packages/server/src/process/log.ts` logs every chat process and the last lines of one that dies; `stats.ts` writes a `stats` line every 30 seconds with the server's memory, its worst event-loop delay since the last line, and each chat process's memory. A server started by `bun packages/server/scripts/dev.ts` writes no log, because that entry creates no logger.
 - **Reading it.** `omp-app logs` prints the tail; `omp-app debug-report` writes a report that is scrubbed again (`logging/report.ts`: what is running, the last 2,000 lines, the processes). The `A0.app` port has a `debugReport` method that returns the same text, which the page's **Save debug log** downloads (`apps/ui/src/debugLog.ts`, from the palette and Settings → App).
 - **The page's errors.** `apps/ui/src/pageErrors.ts` sends the page's uncaught errors, unhandled promise rejections and `console.error` calls through `A0.app.reportClientError`, written to the log as `client.error` lines (at most 30 a minute). A report carries the page's address without its query or fragment, where a launch link's token is, and an object passed to `console.error` only as its kind; the same message again within a second counts once, and up to 20 reports made before the connection opens wait for it.
+- **Slow moments.** Every app keeps a recording of what the person could notice (a wait, a rough scroll, text that moved by itself) and what the app did around it, and tells the server (`A0.app.reportEvents`). `packages/server/src/moments.ts` writes them to `moments/` in the state folder with whose each was (`verdict.ts`) and how long each app was used; the dashboard's Speed reads them (`A0.moments`). `packages/server/src/alerts.ts` writes an alert for what took too long or never showed and tells the main chat once an hour. A new screen, or a new wait in one, is timed from the moment the person could see it waiting to the moment it showed (`apps/ui/src/perf/waits.ts`).
+- **The network log.** `packages/server/src/netlog.ts` writes to `netlog/` what each link did: a ping's round trip every 5 seconds, each call's sizes and times, bytes by kind of frame, and what each device timed itself.
 - **The page's traces.** The page reports measurements, never content, through `A0.app.reportClientTrace`: numbers and tags only, written to the log as `trace` lines. `apps/ui/src/linkCheck.ts` reports each outage of the link, and `apps/ui/src/perf/` reports samples of scrolling, of how a phone's page fits around its keyboard (touch screens only), and of a transcript that left its end without the reader's input.

@@ -54,13 +54,14 @@ import type { ToolResultLike } from "../../ui/src/vendor/collab-web/tool-render/
 import { callSummary } from "./callSummary";
 import { Icon } from "./chrome";
 import { FailureStrip } from "./FailureStrip";
-import { FigureView } from "./FigureView";
-import { useFollowLink } from "./links";
+import { FigureView, RowKeyContext } from "./FigureView";
+import { useFollowLink, useLinkedFiles } from "./links";
 import { useLookPrefs } from "./lookPrefs";
 import { bracketMath } from "./mathDelimiters";
 import { linkMath, TEX_LINK, texOfLink } from "./mathLinks";
 import { openMessageMenu } from "./messageMenu";
 import { replyParts } from "./replyParts";
+import { SentFiles } from "./SentFiles";
 import { styleLook } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
@@ -275,6 +276,7 @@ export function Md({
   selectable?: boolean;
 }) {
   const follow = useFollowLink();
+  useLinkedFiles(streaming || bubble ? "" : text);
   const { style } = useLookPrefs();
   const known = useContext(KnownThreadsContext);
   // A reply's figures and the charts under its tables are drawn by the web app's code (`FigureView`); a person's own
@@ -365,6 +367,9 @@ function CallLine({
   const light = (result as { outputCut?: unknown } | undefined)?.outputCut === true;
   const waits = [call, ...(light ? [answer] : [])].filter((part) => part.state !== "whole");
   const unread = waits.filter((part) => part.state === "failed");
+  // Its web view starts while the step is still being read (it took its own time after the read, on a thin link), and
+  // shows once there is something to draw in it.
+  const room = waits.length > 0 ? null : height;
   return (
     <View style={[styles.card, look.card, failed && styles.cardFailed, failed && look.cardFailed]}>
       <Pressable
@@ -410,10 +415,10 @@ function CallLine({
                 Could not load this step. Tap to try again.
               </Text>
             </Pressable>
-          ) : height === null || waits.length > 0 ? (
+          ) : room === null ? (
             <ActivityIndicator style={styles.callWait} color={colors.muted} />
           ) : null}
-          {waits.length > 0 ? null : (
+          {unread.length > 0 ? null : (
             <ToolBody
               name={name}
               args={call.value}
@@ -423,7 +428,7 @@ function CallLine({
               onHeight={async (next) => setHeight(next)}
               agentIds={agents?.ids ?? []}
               onOpenAgent={async (agentId) => agents?.open(agentId)}
-              dom={{ scrollEnabled: false, containerStyle: { height: height ?? 1 } }}
+              dom={{ scrollEnabled: false, containerStyle: { height: room ?? 1 } }}
             />
           )}
         </View>
@@ -666,11 +671,7 @@ function UserMessage({
             <View style={styles.grow}>{words}</View>
           </View>
         )}
-        {files.map((file) => (
-          <Text key={`${file.name}:${file.size}`} style={styles.file} numberOfLines={1}>
-            📎 {file.name}
-          </Text>
-        ))}
+        <SentFiles files={files} />
       </Pressable>
       {pictures.length === 0 ? null : (
         <View style={styles.pictures}>
@@ -909,17 +910,18 @@ function webColor(name: string, fallback: string): string {
  * calls inside it.
  */
 function Group({
+  id,
   items,
   busy,
   results,
 }: {
+  /** The row's key: the same while the run grows at either end, so what was opened in it stays open. */
+  id: string;
   items: readonly GroupItem[];
   busy: boolean;
   results: ReadonlyMap<string, ToolResultMessage>;
 }) {
-  const [open, setOpen] = useRecyclingState(false, [
-    items[0]?.kind === "call" ? items[0].id : items.length,
-  ]);
+  const [open, setOpen] = useRecyclingState(false, [id]);
   const toggled = useContext(ReaderToggleContext);
   const look = styleLook(useLookPrefs().style);
   const calls = items.filter((item) => item.kind === "call");
@@ -1045,7 +1047,7 @@ export const RowView = memo(function RowView({ row, results }: RowViewProps) {
       );
       break;
     case "toolgroup":
-      body = <Group items={row.items} busy={row.busy === true} results={results} />;
+      body = <Group id={row.key} items={row.items} busy={row.busy === true} results={results} />;
       break;
     case "working":
       // That omp works shows in the box (Pause and Stop); here only a spinner where its next words will come.
@@ -1066,7 +1068,11 @@ export const RowView = memo(function RowView({ row, results }: RowViewProps) {
       body = <ShellRow run={row.run} />;
       break;
   }
-  return <View style={styles.row}>{body}</View>;
+  return (
+    <RowKeyContext.Provider value={row.key}>
+      <View style={styles.row}>{body}</View>
+    </RowKeyContext.Provider>
+  );
 }, sameView);
 
 function sameView(was: RowViewProps, now: RowViewProps): boolean {
@@ -1223,7 +1229,6 @@ const styles = StyleSheet.create({
   pictureCaption: { color: colors.muted, fontSize: 12 },
   actions: { flexDirection: "row", gap: 22, paddingTop: 2, paddingBottom: 4 },
   tag: { color: colors.muted, fontSize: 12, maxWidth: "86%" },
-  file: { color: colors.muted, fontSize: 14 },
   // As the web's `tr-custom` (transcript.css): no frame or bar, the heading in the text's colour.
   notice: { gap: 4 },
   noticeHead: { color: colors.text, fontSize: 13, fontWeight: "600" },

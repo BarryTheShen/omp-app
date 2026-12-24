@@ -28,6 +28,7 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
+import { useKeyboardPlaceHeld } from "./KeyboardNow";
 import { modelCache } from "./modelCache";
 import { colors } from "./theme";
 
@@ -50,6 +51,7 @@ export function ChatSheet({
   /** Opens omp's roles and models (Settings → Model, its roles page); the sheet goes first. */
   onRoles: () => void;
 }) {
+  useKeyboardPlaceHeld(visible);
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {

@@ -12,8 +12,11 @@ import {
   DEVICE_KEY_SHAPE,
   type DeviceEvent,
   type EventFrame,
+  FRAME_CONTEXT_MARK,
+  FRAMES_CONTEXT_PARAM,
   FRAMES_DEFLATE,
   FRAMES_PARAM,
+  FrameContext,
   goneIsDone,
   HelloFrame,
   LINK_BEAT_STREAM,
@@ -42,6 +45,7 @@ import { z } from "zod";
 import { Pings } from "./pings";
 import { noteStep, recorded } from "./recorder";
 import { CallTimes } from "./times";
+import { Tries } from "./tries";
 
 const CLIENT_NAME = "@omp-app/client";
 const CLIENT_VERSION = "0.0.0";
@@ -56,8 +60,15 @@ export interface WebSocketLike {
   close(code?: number, reason?: string): void;
   /** Bytes sent but not yet handed to the network (a browser's socket has it; the test server's need not). */
   readonly bufferedAmount?: number;
-  /** How binary messages arrive; set to `arraybuffer` when the client inflates frames (`inflateFrames`). */
+  /** How binary messages arrive; set to `arraybuffer` when the client inflates frames (`unpackFrames`). */
   binaryType?: string;
+}
+
+/** How a platform without a compressing WebSocket unpacks a frame: raw deflate (RFC 1951), then UTF-8. */
+export interface FrameUnpacker {
+  /** With `before`, the bytes the frame was packed against (its dictionary). */
+  readonly inflate: (deflated: Uint8Array, before?: Uint8Array) => Uint8Array;
+  readonly text: (bytes: Uint8Array) => string;
 }
 
 /** Opens a socket to `url`, offering `protocols` (`Sec-WebSocket-Protocol`) when given. */
@@ -186,11 +197,10 @@ export interface CreateAppClientOptions {
    */
   readonly ping?: (signal: AbortSignal) => Promise<unknown>;
   /**
-   * For a WebSocket without compression of its own (React Native's): the client asks the server to deflate its larger
-   * frames (`FRAMES_DEFLATE`) and reads each binary message through this, which returns the frame's JSON text from its
-   * raw-deflated bytes.
+   * For a WebSocket without compression of its own (React Native's): the client asks the server to deflate its frames
+   * (`FRAMES_DEFLATE`, `FRAMES_CONTEXT_PARAM`) and reads each binary message through this.
    */
-  readonly inflateFrames?: (deflated: Uint8Array) => string;
+  readonly unpackFrames?: FrameUnpacker;
 }
 
 export interface AppClientSubscription<Payload> {
@@ -217,6 +227,11 @@ export interface AppClient {
   /** All of them, for the app to keep for its next start. */
   readonly capabilityKeys: readonly CapabilityKey[];
   onConnectionState(listener: (event: ConnectionStateEvent) => void): () => void;
+  /**
+   * Hears each link that takes the place of another, also a spare one's, which `onConnectionState` does not show: what the
+   * server keeps with a link is gone with it.
+   */
+  onNewLink(listener: () => void): () => void;
   onResync(listener: (event: ResyncEvent) => void): () => void;
   port<P extends Port>(port: P): PortClient<P>;
   subscribe<P extends Port, E extends keyof P["events"]>(
@@ -653,6 +668,7 @@ class AppClientImpl implements AppClient {
   private readonly pending = new Map<string, PendingRequest>();
   private readonly subscriptions = new Map<StreamKey, SubscriptionRecord>();
   private readonly stateListeners = new Set<(event: ConnectionStateEvent) => void>();
+  private readonly linkListeners = new Set<(event: undefined) => void>();
   private readonly resyncListeners = new Set<(event: ResyncEvent) => void>();
   private readonly outageListeners = new Set<(report: OutageReport) => void>();
   private readonly openWaiters = new Set<OpenWaiter>();
@@ -720,6 +736,8 @@ class AppClientImpl implements AppClient {
   private linkAskedOrder = 0;
   /** Until when what was sent may still be on its way up (`SENDING_KB_PER_SECOND`). */
   private sendingUntil = 0;
+  /** What each link carried, for the frames packed against it (`unpackFrames`). */
+  private readonly contexts = new WeakMap<WebSocketLike, FrameContext>();
   /** When the link last brought an answer: those to what was asked later stand behind it. */
   private answeredAt = 0;
 
@@ -841,6 +859,11 @@ class AppClientImpl implements AppClient {
     this.stateListeners.add(listener);
     this.notifyListener(listener, { state: this._connectionState, attempt: this.reconnectAttempt });
     return () => this.stateListeners.delete(listener);
+  }
+
+  onNewLink(listener: () => void): () => void {
+    this.linkListeners.add(listener);
+    return () => this.linkListeners.delete(listener);
   }
 
   onResync(listener: (event: ResyncEvent) => void): () => void {
@@ -1124,8 +1147,8 @@ class AppClientImpl implements AppClient {
   private openSocket(): WebSocketLike {
     let url = this.options.url;
     if (this.options.token !== undefined) url = withParam(url, "token", this.options.token);
-    if (this.options.inflateFrames !== undefined)
-      url = withParam(url, FRAMES_PARAM, FRAMES_DEFLATE);
+    if (this.options.unpackFrames !== undefined)
+      url = withParam(withParam(url, FRAMES_PARAM, FRAMES_DEFLATE), FRAMES_CONTEXT_PARAM, "1");
     // Only a key of a key's shape: the browser throws on a protocol with any other character, which would retry for ever;
     // without it the server answers that the panel is not paired, and the panel pairs again.
     const device = this.options.device;
@@ -1134,7 +1157,10 @@ class AppClientImpl implements AppClient {
         ? undefined
         : [SOCKET_PROTOCOL, `${SOCKET_DEVICE_PROTOCOL_PREFIX}${device}`];
     const socket = this.factory(url, protocols);
-    if (this.options.inflateFrames !== undefined) socket.binaryType = "arraybuffer";
+    if (this.options.unpackFrames !== undefined) {
+      socket.binaryType = "arraybuffer";
+      this.contexts.set(socket, new FrameContext());
+    }
     return socket;
   }
 
@@ -1217,7 +1243,7 @@ class AppClientImpl implements AppClient {
       if (!this.isCurrent(socket, generation)) return;
       this.lastFrameAt = this.clock();
       const welcomed = this.welcomeReceived;
-      void this.receiveMessage(event.data)
+      void this.receiveMessage(event.data, socket)
         .then(() => {
           if (welcomed && this.isCurrent(socket, generation)) this.linkBrought();
         })
@@ -1387,8 +1413,9 @@ class AppClientImpl implements AppClient {
       }
     };
     socket.onmessage = (event) => {
-      if (this.spare !== spare || spare.welcome !== undefined) return;
-      void this.frameText(event.data)
+      if (this.spare !== spare) return;
+      // Read also when nothing in it matters here: what follows may be packed against it.
+      void this.frameText(event.data, socket)
         .then((text) => {
           if (this.spare !== spare || spare.welcome !== undefined) return;
           const parsed = parseServerFrame(text);
@@ -1624,9 +1651,9 @@ class AppClientImpl implements AppClient {
     return !this.disposed && this.socket === socket && this.socketGeneration === generation;
   }
 
-  private async receiveMessage(data: unknown): Promise<void> {
+  private async receiveMessage(data: unknown, socket: WebSocketLike): Promise<void> {
     const began = performance.now();
-    const text = await this.frameText(data);
+    const text = await this.frameText(data, socket);
     // An announced message that came: once the last of them has, the link's silence counts from it again.
     if (text.length >= LINK_COMING_MIN_BYTES && this.comingLeft > 0) {
       this.comingLeft -= 1;
@@ -1666,22 +1693,31 @@ class AppClientImpl implements AppClient {
     }
   }
 
-  /** A message's JSON text: as it came, or inflated (`inflateFrames`). */
-  private async frameText(data: unknown): Promise<string> {
+  /** The JSON text of a message that came by `socket`: as it came, or unpacked (`unpackFrames`). */
+  private async frameText(data: unknown, socket: WebSocketLike): Promise<string> {
     let text: string | undefined;
-    const inflate = this.options.inflateFrames;
+    const context = this.contexts.get(socket);
     if (typeof data === "string") {
       text = data;
-    } else if (inflate !== undefined && data instanceof ArrayBuffer) {
-      text = inflate(new Uint8Array(data));
-    } else if (inflate !== undefined && ArrayBuffer.isView(data)) {
-      text = inflate(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+    } else if (context !== undefined && data instanceof ArrayBuffer) {
+      text = this.unpacked(new Uint8Array(data), context);
+    } else if (context !== undefined && ArrayBuffer.isView(data)) {
+      text = this.unpacked(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), context);
     } else if (isTextReader(data)) {
       const result = await data.text();
       if (typeof result === "string") text = result;
     }
     if (text === undefined) throw new Error("WebSocket message is not text");
     return text;
+  }
+
+  /** A packed frame's text: packed against what this link carried before it, or on its own by an older server. */
+  private unpacked(message: Uint8Array, context: FrameContext): string {
+    const { inflate, text } = this.options.unpackFrames as FrameUnpacker;
+    if (message[0] !== FRAME_CONTEXT_MARK) return text(inflate(message));
+    const frame = inflate(message.subarray(1), context.before);
+    context.add(frame);
+    return text(frame);
   }
 
   private handleWelcome(frame: z.output<typeof WelcomeFrame>, at?: number): void {
@@ -1692,6 +1728,7 @@ class AppClientImpl implements AppClient {
     this._instanceId = frame.instanceId;
     this.capabilities = availableIn(frame.capabilities);
     this.welcomeReceived = true;
+    const another = this.everOpen;
     this.everOpen = true;
     this.reconnectAttempt = 0;
     this.clearTryTimer();
@@ -1701,6 +1738,8 @@ class AppClientImpl implements AppClient {
     // The link's own welcome came first: a spare opened beside its try is not needed.
     this.dropSpare();
     this.setConnectionState("open");
+    if (another)
+      for (const listener of this.linkListeners) this.notifyListener(listener, undefined);
     this.resolveOpenWaiters();
     if (this.resting) this.tellRest();
     this.watchSilence();
@@ -1994,10 +2033,12 @@ class AppClientImpl implements AppClient {
             undefined,
           );
         } catch (error) {
-          // A disconnect during resume is retried on the next welcome. A refusal from the server is
-          // final for this record: stop it and tell consumers instead of going silent. The record leaves the map, so a
-          // later subscribe to the stream makes a fresh record instead of joining this dead one.
-          if (!this.welcomeReceived || this.disposed) return;
+          // A link lost during resume: the next one's welcome resumes the stream, and has begun to when a spare took the
+          // lost one's place at once. Told from a refusal by whether a link was welcomed, such a stream was ended for good
+          // (until 2026-12-24): the line was up, and chats, lists and drafts stood still until the page was loaded again.
+          if (error instanceof LinkLost || this.disposed) return;
+          // A refusal from the server is final for this record: stop it and tell consumers instead of going silent. The
+          // record leaves the map, so a later subscribe to the stream makes a fresh record instead of joining this dead one.
           record.active = false;
           record.subscribed = false;
           if (this.subscriptions.get(record.stream) === record)
@@ -2047,14 +2088,14 @@ class AppClientImpl implements AppClient {
    * was loading then shows as it comes; it is no failure of the list. For what may be asked twice (`askedAgain`).
    */
   private async untilAnswered(ask: () => Promise<unknown>, goneIsDone: boolean): Promise<unknown> {
-    const started = this.clock();
-    for (let tries = 1; ; tries += 1) {
+    const tries = new Tries(AGAIN_TRIES, AGAIN_WITHIN_MS, this.clock);
+    for (let again = false; ; again = true) {
+      const last = tries.begin();
       try {
         return await ask();
       } catch (failure) {
-        if (tries > 1 && goneIsDone && isNotFound(failure)) return null;
-        const over = tries >= AGAIN_TRIES || this.clock() - started >= AGAIN_WITHIN_MS;
-        if (!(failure instanceof LinkLost) || this.disposed || over) throw failure;
+        if (again && goneIsDone && isNotFound(failure)) return null;
+        if (!(failure instanceof LinkLost) || this.disposed || last) throw failure;
         await this.lossHeard();
       }
     }

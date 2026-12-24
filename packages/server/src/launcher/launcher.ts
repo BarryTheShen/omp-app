@@ -47,9 +47,11 @@ Each device that opens the app pairs once, and stays paired until it is removed:
                  start of it) or its name: its key stops working and its open windows close
 
 A job's word to a Workbench thread when it ends, so the thread follows the work by itself:
-  thread <thread id> [--step <name or number>] [--text <words>] [--kind <kind>] [--title <name>] [--close]
+  thread <thread id> [--step <name or number>] [--text <words>] [--kind <kind>] [--title <name>]
+         [--eta <time>] [--close]
                  tick the step the job finished, post its words, sort the thread (bug, feature,
-                 task or question), name it, close it (one or more);
+                 task or question), name it, say when its work is there (+90m, +2h, +3d, an ISO
+                 time with its zone, none), close it (one or more);
                  for example: bash release.sh && omp-app thread <thread id> --step Release --close
 
 Your own browser for the app's chats, from the computer it runs on (Browser panel → Your own
@@ -135,13 +137,14 @@ export type LauncherArgs = {
   readonly thread?: ThreadHookCommand;
 };
 
-/** `omp-app thread <id> [--step <name|number>] [--text <words>] [--kind <kind>] [--title <name>] [--close]`. */
+/** `omp-app thread <id> [--step <name|number>] [--text <words>] [--kind <kind>] [--title <name>] [--eta <time>] [--close]`. */
 export interface ThreadHookCommand {
   readonly id: string;
   readonly step?: string | number;
   readonly text?: string;
   readonly kind?: string;
   readonly title?: string;
+  readonly eta?: string;
   readonly close: boolean;
 }
 
@@ -149,33 +152,37 @@ export interface ThreadHookCommand {
 export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | string {
   const id = argv[0] ?? "";
   if (id === "" || id.startsWith("-"))
-    return "Name the thread: omp-app thread <thread id> --step <step> | --text <words> | --kind <kind> | --title <name> | --close.";
+    return "Name the thread: omp-app thread <thread id> --step <step> | --text <words> | --kind <kind> | --title <name> | --eta <time> | --close.";
   let step: string | number | undefined;
   let text: string | undefined;
   let kind: string | undefined;
   let title: string | undefined;
+  let eta: string | undefined;
   let close = false;
   for (let at = 1; at < argv.length; at++) {
-    const flag = argv[at];
+    const flag = argv[at] ?? "";
     if (flag === "--close") close = true;
-    else if (flag === "--step" || flag === "--text" || flag === "--kind" || flag === "--title") {
+    else if (["--step", "--text", "--kind", "--title", "--eta"].includes(flag)) {
       const value = argv[at + 1];
       if (value === undefined || value === "") return `${flag} needs a value.`;
       at += 1;
       if (flag === "--text") text = value;
       else if (flag === "--kind") kind = value;
       else if (flag === "--title") title = value;
+      else if (flag === "--eta") eta = value;
       else step = /^[0-9]+$/.test(value) ? Number(value) : value;
-    } else return `omp-app thread takes --step, --text, --kind, --title and --close, not ${flag}.`;
+    } else
+      return `omp-app thread takes --step, --text, --kind, --title, --eta and --close, not ${flag}.`;
   }
   if (
     step === undefined &&
     text === undefined &&
     kind === undefined &&
     title === undefined &&
+    eta === undefined &&
     !close
   )
-    return "Say what happened: --step <step>, --text <words>, --kind <kind>, --title <name> or --close.";
+    return "Say what happened: --step <step>, --text <words>, --kind <kind>, --title <name>, --eta <time> or --close.";
   return {
     id,
     close,
@@ -183,6 +190,7 @@ export function parseThreadHook(argv: readonly string[]): ThreadHookCommand | st
     ...(text === undefined ? {} : { text }),
     ...(kind === undefined ? {} : { kind }),
     ...(title === undefined ? {} : { title }),
+    ...(eta === undefined ? {} : { eta }),
   };
 }
 

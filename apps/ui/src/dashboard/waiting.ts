@@ -6,9 +6,9 @@ import {
   TodosPort,
 } from "@omp-app/contracts";
 import { isOmpQuestion } from "@omp-app/contracts/chat-host";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { follow } from "../follow";
-import { useWorkThreadList, waitsOnYou } from "../panels/workbench/threads";
+import { sharedListOf, waitsOnYou } from "../panels/workbench/threads";
 
 /** Today as `YYYY-MM-DD`, in this device's own time. */
 function today(now: Date = new Date()): string {
@@ -38,7 +38,12 @@ export function dueIn(board: TodoBoard, on: string = today()): number {
 export function useDashboardWaiting(client: AppClient): number {
   const [questions, setQuestions] = useState(0);
   const [due, setDue] = useState(0);
-  const threads = useWorkThreadList(client).list?.threads.filter(waitsOnYou).length ?? 0;
+  // Only their number is followed: the list is new with each thing any agent writes in any thread.
+  const shared = sharedListOf(client);
+  const threads = useSyncExternalStore(
+    shared.subscribe,
+    () => shared.getSnapshot().list?.threads.filter(waitsOnYou).length ?? 0,
+  );
   useEffect(() => {
     let active = true;
     const readQuestions = (): void => {

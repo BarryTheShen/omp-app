@@ -42,3 +42,15 @@ export function resolveFileLink(href: string, folder: string, from = ""): FileLi
   if (!full.startsWith(`${root}/`) || !path.success) return { kind: "outside", path: full };
   return { kind: "file", path: path.data };
 }
+
+/** The files of the chat's folder that these links name. */
+export function filesOf(
+  hrefs: readonly string[],
+  folder: string,
+  from = "",
+): WorkspaceRelativePath[] {
+  return hrefs.flatMap((href) => {
+    const link = resolveFileLink(href, folder, from);
+    return link.kind === "file" ? [link.path] : [];
+  });
+}

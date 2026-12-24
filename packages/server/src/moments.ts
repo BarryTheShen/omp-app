@@ -194,8 +194,12 @@ export const amountOf = (event: DeviceEvent): number =>
     : event.type === "scroll" || event.type === "typing"
       ? (event.worstMs ?? 0)
       : (event.ms ?? 0);
+const sizeText = (kb: number): string =>
+  kb < 1024 ? `${kb} KB` : `${(kb / 1024).toFixed(kb < 10_240 ? 1 : 0)} MB`;
 const amountText = (event: DeviceEvent): string =>
-  event.type === "jump" ? `${amountOf(event)} pt` : seconds(amountOf(event));
+  event.type === "jump"
+    ? `${amountOf(event)} pt`
+    : `${seconds(amountOf(event))}${event.kb === undefined ? "" : ` for ${sizeText(event.kb)}`}`;
 
 function counted(blames: readonly Blame[]): string {
   const by = new Map<Blame, number>();

@@ -270,6 +270,26 @@ describe("DraftStoreService", () => {
     store.dispose();
   });
 
+  test("a draft file left blank by a power cut is no draft, and the next one is written over it", async () => {
+    const store = new DraftStoreService({ appDataDir: join(await temporaryDirectory(), "app") });
+    const scope = { kind: "thread", threadId: "cut" } as const;
+    await store.save({ scope, draft: draftInput("before the cut"), expectedRevision: null });
+    const path = join(store.draftsDir, "threads", `${hashContent("cut")}.json`);
+    for (const left of ["", "\0\0\0\0"]) {
+      await writeFile(path, left, "utf8");
+      expect((await store.get({ scope })).draft).toBeNull();
+      expect(store.hasThreadDraft("cut")).toBe(false);
+      expect((await store.referencedAttachments()).complete).toBe(true);
+      const saved = await store.save({
+        scope,
+        draft: draftInput("after it"),
+        expectedRevision: null,
+      });
+      expect((await store.get({ scope })).draft?.revision).toBe(saved.revision);
+    }
+    store.dispose();
+  });
+
   test("an unreadable draft file is named in a report and skipped; other pictures still count", async () => {
     const root = await temporaryDirectory();
     const errors: AppFailure[] = [];
@@ -286,20 +306,15 @@ describe("DraftStoreService", () => {
     const folders = join(store.draftsDir, "folders");
     await mkdir(threads, { recursive: true });
     await mkdir(folders, { recursive: true });
-    const empty = join(threads, "empty.json");
     const notJson = join(threads, "not-json.json");
     const newerVersion = join(folders, "newer.json");
-    await writeFile(empty, "", "utf8");
     await writeFile(notJson, "{not-json", "utf8");
     const newer = { version: 2, kind: "draft", text: "", attachments: [], failedSends: [] };
     await writeFile(newerVersion, `${JSON.stringify(newer)}\n`, "utf8");
 
     expect(await store.referencedAttachments()).toEqual({ refs: [attachment()], complete: false });
     const messages = errors.map((error) => error.appError.message);
-    expect(messages).toHaveLength(3);
-    expect(messages).toContain(
-      `Cannot read draft file ${empty}: Draft file contains malformed JSON.`,
-    );
+    expect(messages).toHaveLength(2);
     expect(messages).toContain(
       `Cannot read draft file ${notJson}: Draft file contains malformed JSON.`,
     );
@@ -307,7 +322,7 @@ describe("DraftStoreService", () => {
       `Cannot read draft file ${newerVersion}: Draft file has an unsupported format.`,
     );
     // The unreadable files are left as they are, and the readable draft still loads.
-    expect(await readFile(empty, "utf8")).toBe("");
+    expect(await readFile(notJson, "utf8")).toBe("{not-json");
     const loaded = await store.get({ scope: { kind: "thread", threadId: "readable" } });
     expect(loaded.draft?.text).toBe("kept");
     store.dispose();

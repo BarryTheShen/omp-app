@@ -1,0 +1,411 @@
+/**
+ * One question at a time: every question that waits on the person, from every chat, asked one after another on a screen
+ * of its own (the phone's `QuestionRound.tsx`). Here are its rules, without a screen or a server: the order, what an
+ * answer, a wait or a change elsewhere does to it, what the end says, and the times a question can be put away until.
+ * `roundRun.ts` runs one.
+ */
+import type {
+  FolderPath,
+  OpenQuestionsChat,
+  ThreadId,
+  WaitingQuestion,
+  WorkThreadAnswer,
+  WorkThreadQuestion,
+} from "@omp-app/contracts";
+import { isOmpQuestion, type OmpQuestionRequest } from "@omp-app/contracts/chat-host";
+import type { Draft } from "./keptForms";
+
+/** A question asked in a thread: it is answered here, or put away until later. */
+export interface ThreadItem {
+  readonly kind: "thread";
+  readonly key: string;
+  readonly chat: ThreadId | null;
+  readonly asked: WaitingQuestion;
+}
+/** omp's own question that stops its chat: its card answers it (`Questions.tsx`), and it cannot be put away. */
+export interface OmpItem {
+  readonly kind: "omp";
+  readonly key: string;
+  readonly chat: ThreadId;
+  readonly title: string | null;
+  readonly folder: FolderPath | null;
+  readonly request: OmpQuestionRequest;
+}
+export type RoundItem = ThreadItem | OmpItem;
+
+const threadKey = (asked: WaitingQuestion): string =>
+  `${asked.thread}:${asked.ask}:${asked.question.id}`;
+
+/** What a round asks, in its order: what stops a chat first, then the threads' questions in the server's order. */
+export function itemsOf(
+  chats: readonly OpenQuestionsChat[],
+  waiting: readonly WaitingQuestion[],
+  now: number,
+): readonly RoundItem[] {
+  return [
+    ...chats.flatMap((chat) =>
+      chat.requests.filter(isOmpQuestion).map(
+        (request): OmpItem => ({
+          kind: "omp",
+          key: `omp:${chat.threadId}:${request.id}`,
+          chat: chat.threadId,
+          title: chat.title,
+          folder: chat.folder,
+          request,
+        }),
+      ),
+    ),
+    ...waiting
+      .filter((asked) => !isAway(asked, now))
+      .map(
+        (asked): ThreadItem => ({ kind: "thread", key: threadKey(asked), chat: asked.chat, asked }),
+      ),
+  ];
+}
+
+/** Put away until a time still to come. */
+export const isAway = (asked: WaitingQuestion, now: number): boolean =>
+  asked.until !== undefined && asked.until > now;
+
+/** What the person did with a question. */
+export type Given =
+  | { readonly kind: "answer"; readonly answer: WorkThreadAnswer }
+  | { readonly kind: "away"; readonly until: number };
+
+export type Done =
+  /** `before`: what was picked and written as a tap, a skip or a wait took its place. */
+  | { readonly item: ThreadItem; readonly given: Given; readonly before: Draft | null }
+  /** Answered on omp's own card. */
+  | { readonly item: OmpItem; readonly given: null };
+export type DoneThread = Extract<Done, { readonly item: ThreadItem }>;
+
+export interface Round {
+  readonly startedAt: number;
+  /** When the last question was done; null while there is one. */
+  readonly endedAt: number | null;
+  /** The questions still to do, the one on the screen first. */
+  readonly left: readonly RoundItem[];
+  readonly done: readonly Done[];
+  /** The newest of `done` while it can be taken back: it is not sent yet. */
+  readonly held: DoneThread | null;
+  /** What is picked and written, by the question's key. */
+  readonly drafts: Readonly<Record<string, Draft>>;
+  /** Why the answer to a question that came back did not go. */
+  readonly refused: { readonly key: string; readonly reason: string } | null;
+  /** The question on the screen was answered, withdrawn or closed somewhere else. */
+  readonly elsewhere: boolean;
+  /** Whether the question on the screen came from behind (the next one) or is one that came back. */
+  readonly way: "on" | "back";
+}
+
+export const EMPTY_DRAFT: Draft = {
+  picked: [],
+  typed: undefined,
+  note: undefined,
+  skipped: false,
+};
+
+export const beginRound = (items: readonly RoundItem[], now: number): Round => ({
+  startedAt: now,
+  endedAt: items.length === 0 ? now : null,
+  left: items,
+  done: [],
+  held: null,
+  drafts: {},
+  refused: null,
+  elsewhere: false,
+  way: "on",
+});
+
+/** Where the round is: the question on the screen, of how many, and how many are done. */
+export function placeIn(round: Round): {
+  readonly at: number;
+  readonly of: number;
+  readonly done: number;
+} {
+  const done = round.done.length;
+  const of = done + round.left.length;
+  return { at: Math.min(done + 1, of), of, done };
+}
+
+const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> => {
+  const { [key]: _, ...rest } = record;
+  return rest;
+};
+
+/** The round after `done`, which is no longer among those left. */
+function after(round: Round, done: Done, now: number): Round {
+  const left = round.left.filter(({ key }) => key !== done.item.key);
+  return {
+    ...round,
+    left,
+    done: [...round.done, done],
+    drafts: without(round.drafts, done.item.key),
+    refused: null,
+    elsewhere: false,
+    way: "on",
+    endedAt: left.length === 0 ? now : null,
+  };
+}
+
+/** The question on the screen has its answer, or is put away; it can be taken back until it is sent (`sent`). */
+export function give(round: Round, given: Given, now: number): Round {
+  const item = round.left[0];
+  if (item?.kind !== "thread") return round;
+  const done = { item, given, before: round.drafts[item.key] ?? null };
+  return { ...after(round, done, now), held: done };
+}
+
+/** omp has the answer its own card gave. */
+export function ompAnswered(round: Round, key: string, now: number): Round {
+  const item = round.left.find((each) => each.key === key);
+  return item?.kind === "omp" ? after(round, { item, given: null }, now) : round;
+}
+
+/** The question on the screen goes behind the last one. */
+export function toTheEnd(round: Round): Round {
+  const [first, ...rest] = round.left;
+  if (first === undefined || rest.length === 0) return round;
+  return { ...round, left: [...rest, first], refused: null, elsewhere: false, way: "on" };
+}
+
+/** The held one is on its way to the server: it can no longer be taken back. */
+export const sent = (round: Round): Round =>
+  round.held === null ? round : { ...round, held: null };
+
+/** What an answer was made of, to go on from. */
+const draftOf = ({ picked, typed, note }: WorkThreadAnswer): Draft => ({
+  picked,
+  typed,
+  note,
+  skipped: false,
+});
+
+function backInFront(round: Round, { item }: DoneThread, draft: Draft | null): Round {
+  return {
+    ...round,
+    endedAt: null,
+    left: [item, ...round.left.filter(({ key }) => key !== item.key)],
+    done: round.done.filter((each) => each.item.key !== item.key),
+    held: round.held?.item.key === item.key ? null : round.held,
+    drafts:
+      draft === null ? without(round.drafts, item.key) : { ...round.drafts, [item.key]: draft },
+    refused: null,
+    elsewhere: false,
+    way: "back",
+  };
+}
+
+/**
+ * The held one is on the screen again, as it was before: pressed by mistake, the one answer to give is not chosen any
+ * more; what took more than a tap (several picked, words) is there. With `note` the choice stays, and the field for a
+ * note is open.
+ */
+export function takeBack(round: Round, note = false): Round {
+  const { held } = round;
+  if (held === null) return round;
+  const { given, item, before } = held;
+  if (given.kind === "away" || given.answer.skipped) return backInFront(round, held, before);
+  const draft = draftOf(given.answer);
+  if (note) return backInFront(round, held, { ...draft, note: draft.note ?? "" });
+  const oneTap =
+    !item.asked.question.multi && draft.typed === undefined && draft.note === undefined;
+  return backInFront(round, held, oneTap ? before : draft);
+}
+
+/** An answer did not go through: its question is on the screen again, with what was picked and written, and why. */
+export function refuse(round: Round, done: DoneThread, reason: string): Round {
+  const { given, item, before } = done;
+  const draft = given.kind === "answer" && !given.answer.skipped ? draftOf(given.answer) : before;
+  return { ...backInFront(round, done, draft), refused: { key: item.key, reason } };
+}
+
+/**
+ * The round after the questions that wait changed: a new one goes behind the last, one answered, withdrawn or closed
+ * elsewhere leaves. `answering`: omp's question whose card is sending its answer; it stays until omp has it. The end
+ * stays the end: what is asked while it shows is for the next round.
+ */
+export function follow(
+  round: Round,
+  items: readonly RoundItem[],
+  answering: ReadonlySet<string>,
+  now: number,
+): Round {
+  if (round.endedAt !== null) return round;
+  const known = new Map(items.map((item) => [item.key, item]));
+  const kept = round.left.flatMap(
+    (item) => known.get(item.key) ?? (answering.has(item.key) ? [item] : []),
+  );
+  const mine = new Set(
+    [...round.left, ...round.done.map(({ item }) => item)].map(({ key }) => key),
+  );
+  const left = [...kept, ...items.filter(({ key }) => !mine.has(key))];
+  const gone = left[0]?.key !== round.left[0]?.key;
+  const held = round.held !== null && known.has(round.held.item.key) ? round.held : null;
+  if (
+    held === round.held &&
+    left.length === round.left.length &&
+    left.every((item, at) => item === round.left[at])
+  )
+    return round;
+  return {
+    ...round,
+    left,
+    held,
+    endedAt: left.length === 0 ? now : null,
+    ...(gone ? { refused: null, elsewhere: true, way: "on" as const } : {}),
+  };
+}
+
+export const setDraft = (round: Round, key: string, draft: Draft): Round => ({
+  ...round,
+  drafts: { ...round.drafts, [key]: draft },
+});
+
+/** The answer a draft makes, as the server takes it; null while nothing is picked or written. */
+export function answerOf(draft: Draft): WorkThreadAnswer | null {
+  const typed = draft.typed?.trim() ?? "";
+  const note = draft.note?.trim() ?? "";
+  if (draft.picked.length === 0 && typed === "") return null;
+  return {
+    picked: [...draft.picked],
+    ...(typed === "" ? {} : { typed }),
+    ...(note === "" ? {} : { note }),
+    skipped: false,
+  };
+}
+
+/** Whether a draft holds more than one tap makes again: what is kept when the person leaves the question. */
+export const worthKeeping = (draft: Draft, { multi }: WorkThreadQuestion): boolean =>
+  (draft.typed ?? "").trim() !== "" ||
+  (draft.note ?? "").trim() !== "" ||
+  (multi && draft.picked.length > 0);
+
+const count = (number: number, one: string): string => `${number} ${one}${number === 1 ? "" : "s"}`;
+const chatsOf = (items: readonly RoundItem[]): string =>
+  `from ${count(new Set(items.map(({ chat }) => chat)).size, "chat")}`;
+
+/** The button that opens a round of `items`. */
+export const offerWords = (
+  items: readonly RoundItem[],
+): { readonly title: string; readonly from: string } => ({
+  title: `Answer ${count(items.length, "question")}`,
+  from: chatsOf(items),
+});
+
+/** What the end says. `cheer`: at least one was answered. */
+export function endWords(round: Round): {
+  readonly cheer: boolean;
+  readonly title: string;
+  readonly line: string | null;
+  readonly away: string | null;
+} {
+  const ended = round.endedAt ?? round.startedAt;
+  const answered = round.done.filter(({ given }) => given?.kind !== "away");
+  const untils = round.done.flatMap(({ given }) => (given?.kind === "away" ? [given.until] : []));
+  const minutes = Math.round((ended - round.startedAt) / 60_000);
+  const took =
+    ended - round.startedAt < 60_000 ? "in under a minute" : `in ${count(minutes, "minute")}`;
+  const cheer = answered.length > 0;
+  return {
+    cheer,
+    title: cheer ? "All done" : "Nothing left for now",
+    line: cheer
+      ? `${count(answered.length, "question")} ${chatsOf(answered.map(({ item }) => item))}, ${took}`
+      : null,
+    away: awayWords(untils, ended),
+  };
+}
+
+function awayWords(untils: readonly number[], now: number): string | null {
+  const first = Math.min(...untils);
+  if (untils.length === 0) return null;
+  const when = dayAndTime(first, now);
+  const together = untils.every((until) => dayAndTime(until, now) === when);
+  return `${untils.length} ${untils.length === 1 ? "comes" : "come"} back${together ? "" : ", the first"} ${when}`;
+}
+
+/** The line that offers to take the held one back. */
+export function heldWords({ given }: DoneThread, now: number): string {
+  if (given.kind === "away") return `Back ${dayAndTime(given.until, now)}`;
+  const { picked, typed, skipped } = given.answer;
+  return skipped ? "Skipped" : [...picked, ...(typed === undefined ? [] : [typed])].join(", ");
+}
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+const clock = (at: Date): string =>
+  `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+/** How many days after `now`'s day `at`'s is, as the calendar has them. */
+const daysAfter = (at: Date, now: Date): number =>
+  Math.round(
+    (new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() -
+      new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) /
+      86_400_000,
+  );
+const dayName = (at: Date): string => WEEKDAYS[at.getDay()] as string;
+const date = (at: Date): string => `${at.getDate()} ${MONTHS[at.getMonth()]}`;
+
+/** "tonight at 20:00", "tomorrow at 09:00", "on Sunday at 09:00", "on 3 Jan at 09:00". */
+function dayAndTime(until: number, from: number): string {
+  const at = new Date(until);
+  const days = daysAfter(at, new Date(from));
+  const day =
+    days === 0
+      ? at.getHours() >= 18
+        ? "tonight"
+        : "today"
+      : days === 1
+        ? "tomorrow"
+        : `on ${days < 7 ? dayName(at) : date(at)}`;
+  return `${day} at ${clock(at)}`;
+}
+
+/** A time a question can be put away until. */
+export interface Reminder {
+  readonly label: string;
+  /** Its day and clock time. */
+  readonly when: string;
+  readonly until: number;
+}
+
+/** `now`'s day and `days` more, at `hours`:00, or at `now`'s own time. */
+function onDay(now: Date, days: number, hours?: number): Date {
+  const at = new Date(now);
+  at.setDate(at.getDate() + days);
+  if (hours !== undefined) at.setHours(hours, 0, 0, 0);
+  return at;
+}
+
+/** From this hour on, tonight is nearly over: a few hours from now is offered in its place. */
+const EVENING = 19;
+const MORNING = 9;
+
+export function reminders(from: number): readonly Reminder[] {
+  const now = new Date(from);
+  const reminder = (label: string, at: Date): Reminder => {
+    const days = daysAfter(at, now);
+    const day =
+      days === 0 ? "Today" : days === 1 ? "Tomorrow" : `${dayName(at).slice(0, 3)} ${date(at)}`;
+    return { label, when: `${day} ${clock(at)}`, until: at.getTime() };
+  };
+  return [
+    now.getHours() >= EVENING
+      ? reminder("In 3 hours", new Date(from + 3 * 3_600_000))
+      : reminder("Tonight", onDay(now, 0, 20)),
+    reminder("In a day", onDay(now, 1)),
+    reminder("Tomorrow morning", onDay(now, 1, MORNING)),
+    reminder("In 3 days", onDay(now, 3)),
+    reminder("In a week", onDay(now, 7)),
+  ];
+}
+
+/** The next 14 days, each until 09:00: `label` its weekday, `when` its date. */
+export function reminderDays(from: number): readonly Reminder[] {
+  const now = new Date(from);
+  return Array.from({ length: 14 }, (_, index) => {
+    const at = onDay(now, index + 1, MORNING);
+    return { label: dayName(at).slice(0, 3), when: date(at), until: at.getTime() };
+  });
+}

@@ -1,0 +1,11 @@
+# The line is back: what was written meanwhile has gone, and its answer is there.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      text: "Copy reply"
+      below: "written while the line was gone"
+    timeout: 120000
+- takeScreenshot: line-back

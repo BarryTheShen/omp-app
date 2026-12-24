@@ -5,6 +5,7 @@
 import type { AppClient } from "@omp-app/client";
 import { AppFailure, type Port } from "@omp-app/contracts";
 import { useEffect } from "react";
+import { keepReading } from "../../ui/src/follow";
 
 export const sayFailure = (failure: unknown): string =>
   failure instanceof AppFailure
@@ -18,26 +19,11 @@ export const isUnknownPort = (failure: unknown): boolean =>
   failure instanceof AppFailure &&
   (failure.appError.code === "not_found" || failure.appError.code === "invalid_args");
 
-/** Reads now, and again at each `changed` event of `port`, while the tab is shown. */
+/** Reads now, at each `changed` event of `port`, and after an outage, while the tab is shown. */
 export function useReadOnChange<P extends Port>(
   client: AppClient,
   port: P,
   read: () => void,
 ): void {
-  useEffect(() => {
-    read();
-    let live = true;
-    let stop: (() => void) | null = null;
-    client
-      .subscribe(port, "changed" as keyof P["events"], { onEvent: () => read() })
-      .then((subscription) => {
-        stop = () => void subscription.unsubscribe();
-        if (!live) stop();
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [client, port, read]);
+  useEffect(() => keepReading(client, port, read), [client, port, read]);
 }

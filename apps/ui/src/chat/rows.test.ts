@@ -313,6 +313,32 @@ describe("groupToolRuns", () => {
     expect(whole[0]?.key).toBe(window[0]?.key);
   });
 
+  test("a call drawn alone keeps its row's key when older calls load in front of it, or the next one follows", () => {
+    const step = (n: number, ...before: unknown[]) => [
+      reply(`a${n}`, n * 2, [...before, call(`c${n}`)]),
+      result(`r${n}`, `c${n}`, n * 2 + 1),
+    ];
+    const grown = (first: number, last: number, from: number, to: number) => {
+      const steps = [1, 2, 3, 4].flatMap((n) => step(n));
+      const keys = new Map<string, string>();
+      const rows = (a: number, b: number) =>
+        groupToolRuns(buildRows({ ...idle, entries: steps.slice((a - 1) * 2, b * 2) }), keys);
+      return [rows(first, last), rows(from, to)] as const;
+    };
+    for (const [alone, run] of [grown(3, 3, 1, 3), grown(3, 3, 3, 4)]) {
+      expect(alone.map((row) => row.kind)).toEqual(["entry"]);
+      expect(run.map((row) => row.kind)).toEqual(["toolgroup"]);
+      expect(run[0]?.key).toBe(alone[0]?.key);
+    }
+    // The key stays with the reply's text where it has some: two rows never share one.
+    const keys = new Map<string, string>();
+    const worded = [...step(1), ...step(2, said("Now this."))];
+    groupToolRuns(buildRows({ ...idle, entries: worded }), keys);
+    const more = groupToolRuns(buildRows({ ...idle, entries: [...worded, ...step(3)] }), keys);
+    expect(shape(more).at(-1)).toBe("group[c2,c3]");
+    expect(new Set(more.map((row) => row.key)).size).toBe(more.length);
+  });
+
   test("a group keeps its key while its calls go from running to saved", () => {
     const saved = [reply("a1", 1, [call("c1")]), result("r1", "c1", 2)];
     const live = groupToolRuns(
@@ -394,6 +420,23 @@ describe("groupToolRuns", () => {
       entries: [reply("a1", 1, [said("Checking:"), call("c1")])],
     });
     expect(groupToolRuns(plain)).toBe(plain);
+  });
+
+  test("a thinking in a group has one key while its reply is written and once it is done, so it stays open", () => {
+    const saved = [reply("a1", 1, [call("c1"), call("c2")])];
+    const content = [{ type: "thinking", thinking: "hm" }, call("c3")];
+    const thinkings = (source: Partial<Parameters<typeof buildRows>[0]>) =>
+      groupToolRuns(buildRows({ ...idle, entries: saved, working: true, ...source })).flatMap(
+        (row) =>
+          row.kind === "toolgroup"
+            ? row.items.flatMap((item) => (item.kind === "thinking" ? [item.key] : []))
+            : [],
+      );
+    const writing = thinkings({
+      stream: { role: "assistant", content, timestamp: T + 3 } as never,
+    });
+    expect(writing).toHaveLength(1);
+    expect(thinkings({ entries: [...saved, reply("a2", 3, content)] })).toEqual(writing);
   });
 
   test("a lead-in still being written joins only once a call follows it", () => {

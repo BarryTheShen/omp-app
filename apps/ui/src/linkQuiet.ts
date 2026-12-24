@@ -33,3 +33,20 @@ export function whenLinkQuiet(
     if (timer !== undefined) clearTimeout(timer);
   };
 }
+
+/** What is loaded ahead looks this often whether the link is free, and goes after this long all the same. */
+const LOOK_MS = 100;
+const NO_LONGER_MS = 10_000;
+
+/**
+ * Resolves once no call waits for its answer, whatever else comes over the link: for what is loaded before anyone asks
+ * for it, one small call after the other. A file tapped while the threads loaded ahead stood 4 s behind them, over a link
+ * that answered a ping in 0.3 s (the owner, from China, Dec 24).
+ */
+export async function whenNoneWaits(
+  client: Pick<AppClient, "quietMs" | "callsWaiting">,
+): Promise<void> {
+  const until = performance.now() + NO_LONGER_MS;
+  while ((client.callsWaiting > 0 || client.quietMs() === undefined) && performance.now() < until)
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+}

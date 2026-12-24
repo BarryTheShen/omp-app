@@ -7,9 +7,13 @@ import {
   splitAppNotice,
   type TaskTarget,
   ThreadId,
+  type WaitingQuestions,
+  WorkThreadId,
   type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
+import { PutAway } from "../../threads/put-away";
+import { SET_ASIDE_MS } from "../../threads/set-aside";
 import { WorkThreadStore } from "../../threads/store";
 import { createWorkThreadsRuntime, GLANCE_CLIENT, recentOf } from "./work-threads";
 
@@ -33,13 +37,22 @@ interface Sent {
 
 async function setup(
   options: {
-    failDelivery?: boolean;
+    /** The chat is gone: the notice is kept, and never taken. */
+    gone?: boolean;
+    /** Handing a notice over fails, as when the server stops just then. */
+    stops?: boolean;
     titleOf?: (threadId: ThreadId) => Promise<string | null>;
     now?: () => number;
+    /** When a chat last did something. */
+    lastActiveOf?: (threadId: ThreadId) => Promise<number | null>;
+    /** The folder of a server before this one. */
+    root?: string;
+    /** Questions can be put away. */
+    away?: boolean;
   } = {},
 ) {
   await Bun.write(join(DATA, ".keep"), "");
-  const root = await mkdtemp(join(DATA, "threads-port-"));
+  const root = options.root ?? (await mkdtemp(join(DATA, "threads-port-")));
   roots.push(root);
   let id = 0;
   const store = await WorkThreadStore.open(root, {
@@ -49,17 +62,27 @@ async function setup(
     },
   });
   const sent: Sent[] = [];
+  const told = (target: TaskTarget, text: string, images: readonly unknown[]): void => {
+    const notice = splitAppNotice(text);
+    sent.push({ target, source: notice?.source, text: notice?.text ?? text, images });
+  };
   const events: unknown[] = [];
+  const away = options.away === true ? await PutAway.open(store, options.now) : undefined;
   const runtime = createWorkThreadsRuntime({
     store,
+    ...(away === undefined ? {} : { away }),
     publish: (_stream, payload) => events.push(payload),
     ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
     ...(options.now === undefined ? {} : { now: options.now }),
-    deliver: async (target, text, images = []) => {
-      if (options.failDelivery === true) throw new Error("the chat could not be opened");
-      const notice = splitAppNotice(text);
-      sent.push({ target, source: notice?.source, text: notice?.text ?? text, images });
-      return target.kind === "chat" ? target.threadId : NEW;
+    ...(options.lastActiveOf === undefined ? {} : { lastActiveOf: options.lastActiveOf }),
+    tell: async (threadId, text, { images = [], onFailed }) => {
+      if (options.stops === true) throw new Error("the server stops");
+      if (options.gone === true) return onFailed?.("Thread chat-owner was not found");
+      told({ kind: "chat", threadId }, text, images);
+    },
+    start: async (folder, text, images) => {
+      told({ kind: "new", folder }, text, images);
+      return NEW;
     },
   });
   const handlers = runtime.registration.handlers as Record<
@@ -70,7 +93,8 @@ async function setup(
     Promise.resolve().then(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
-  return { store, sent, events, call, hook: runtime.hook, refreshed: runtime.refreshed };
+  const { hook, refreshed, setAside, cameBack } = runtime;
+  return { root, store, sent, events, call, hook, refreshed, setAside, cameBack };
 }
 
 describe("a page's start list (closed: recent)", () => {
@@ -171,6 +195,30 @@ describe("a list a page keeps (since)", () => {
     const restarted = await list("0a1b2c3d:7");
     expect([restarted.threads.length, restarted.since]).toEqual([2, undefined]);
     expect(restarted.stamp).toBe(news.stamp as string);
+  });
+
+  test("a thread opened while another page's list is being made comes with the next one", async () => {
+    let named = (): void => {};
+    const naming = new Promise<void>((resolve) => {
+      named = resolve;
+    });
+    const { call } = await setup({ titleOf: () => naming.then(() => "A chat") });
+    const open = (title: string) =>
+      call<WorkThreadSummary>("open", {
+        title,
+        kind: "task",
+        text: "What it is about",
+        to: { kind: "chat", threadId: CHAT },
+      });
+    const list = (since: string) => call<WorkThreadList>("list", { closed: "recent", since });
+    await open("First");
+    // Its chat's name is still being read as the second thread comes.
+    const early = list("");
+    await open("Second");
+    const late = list("");
+    named();
+    await early;
+    expect((await late).threads.map((thread) => thread.title).sort()).toEqual(["First", "Second"]);
   });
 
   test("a new briefing comes with it once", async () => {
@@ -291,6 +339,27 @@ describe("a chat's open threads read ahead (readOpen)", () => {
     ]);
   });
 
+  test("sends a thread the page holds that closed, or went to another chat, since: it would open it as it was", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const open = (title: string) =>
+      store.open({ title, kind: "task", text: "x", owner: CHAT }, person);
+    const [closed, known, unheld] = [
+      await open("Closed"),
+      await open("Known"),
+      await open("Unheld"),
+    ];
+    for (const { id } of [closed, known, unheld])
+      await store.post(id, { type: "state", state: "closed" }, person);
+    const read = await call<{ threads: { summary: { title: string; state: string } }[] }>(
+      "readOpen",
+      { owner: CHAT, have: { [closed.id]: 1, [known.id]: 2 } },
+    );
+    expect(read.threads.map(({ summary }) => [summary.title, summary.state])).toEqual([
+      ["Closed", "closed"],
+    ]);
+  });
+
   test("answers in pieces, newest first, until what the page holds covers them all", async () => {
     const { store, call } = await setup();
     const person = { kind: "person" } as const;
@@ -309,6 +378,36 @@ describe("a chat's open threads read ahead (readOpen)", () => {
       more = piece.more === true;
     }
     expect(pieces).toEqual([["Four", "Three", "Two"], ["One"]]);
+  });
+
+  test("with tails, a thread brings the entries after those the page holds, and one too long for a piece goes on in the next", async () => {
+    const { store, call } = await setup();
+    const person = { kind: "person" } as const;
+    const long = await store.open({ title: "Long", kind: "task", text: "1", owner: CHAT }, person);
+    for (let entry = 2; entry <= 6; entry += 1)
+      await store.post(long.id, { type: "message", text: `${entry}`.repeat(3_000) }, person);
+    const read = await call<{ entries: { id: string }[]; from: number }>("read", {
+      id: long.id,
+      have: 5,
+    });
+    expect([read.from, read.entries.map(({ id }) => id)]).toEqual([5, ["e6"]]);
+    // More than there are (the server's store was put back to an older one): all of it.
+    expect(await call("read", { id: long.id, have: 9 })).toMatchObject({ from: 0 });
+
+    const have: Record<string, number> = { [long.id]: 1 };
+    const pieces: string[] = [];
+    for (let more = true; more; ) {
+      const piece = await call<{
+        threads: { summary: { id: string }; entries: { id: string }[]; from: number }[];
+        more?: boolean;
+      }>("readOpen", { owner: CHAT, have, tails: true, piece: 6_000 });
+      for (const { summary, entries, from } of piece.threads) {
+        pieces.push(`${from}: ${entries.map(({ id }) => id).join(" ")}`);
+        have[summary.id] = from + entries.length;
+      }
+      more = piece.more === true;
+    }
+    expect(pieces).toEqual(["1: e2 e3", "3: e4 e5", "5: e6"]);
   });
 
   test("a change that adds an entry carries it", async () => {
@@ -407,6 +506,39 @@ describe("Workbench's list", () => {
     expect(mine.threads.map((thread) => thread.title)).toEqual(["Mine"]);
     expect(mine.chats.map((chat) => chat.threadId)).toEqual([CHAT]);
     expect("briefing" in mine).toBe(false);
+  });
+
+  test("a question set aside waits on nobody, in every answer and for every page; a word in its thread brings it back", async () => {
+    const clock = { now: Date.now() };
+    const { call, store, events, setAside } = await setup({
+      now: () => clock.now,
+      lastActiveOf: async () => 0,
+    });
+    const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+    const { id } = await store.open({ title: "Old", kind: "task", text: "x", owner: CHAT }, by);
+    const questions = [{ id: "go", question: "Approve?", options: [], multi: false }];
+    await store.post(id, { type: "question", questions }, by);
+    const waiting = async (args: unknown): Promise<unknown[]> =>
+      (await call<WorkThreadList>("list", args)).threads.map((thread) => thread.unanswered);
+    expect(await waiting({})).toEqual([1]);
+    const { stamp } = await call<WorkThreadList>("list", { since: "" });
+
+    clock.now += SET_ASIDE_MS + 60_000;
+    events.length = 0;
+    expect([...(await setAside())]).toEqual([id]);
+    await setAside();
+    // Told once, and to a page that asks only for what changed since it was last here.
+    expect(events).toMatchObject([{ id, summary: { unanswered: 0 } }]);
+    expect(await waiting({ since: stamp })).toEqual([0]);
+    expect(await waiting({ closed: "recent" })).toEqual([0]);
+    const read = await call<{ summary: WorkThreadSummary; entries: unknown[] }>("read", { id });
+    expect(read.summary.unanswered).toBe(0);
+    expect(read.entries).toHaveLength(2);
+    expect(await call("seen", { id, at: clock.now })).toMatchObject({ unanswered: 0 });
+    expect(await call("setPinned", { id, pinned: true })).toMatchObject({ unanswered: 0 });
+
+    expect(await call("message", { id, text: "Still wanted." })).toMatchObject({ unanswered: 1 });
+    expect(await waiting({})).toEqual([1]);
   });
 
   test("lists asked for together share one reading; after a minute a list serves the name it has and reads it again behind", async () => {
@@ -769,16 +901,95 @@ describe("Workbench's port", () => {
       `Thread ${thread.id} "Relay" (feature, open) is now this chat's.`,
     );
 
-    const broken = await setup({ failDelivery: true });
+    const broken = await setup({ gone: true });
     const kept = await broken.store.open(
       { title: "Kept", kind: "task", text: "x", owner: CHAT },
       { kind: "person" },
     );
-    const caught = await failure(broken.call("message", { id: kept.id, text: "still here" }));
-    expect(caught.appError.code).toBe("unavailable");
-    expect(caught.message).toContain("Kept in the thread");
-    expect(broken.store.read(kept.id)?.summary.last?.text).toBe("still here");
+    // A chat that is gone: the message stays, and the thread says that nobody was told.
+    await broken.call("message", { id: kept.id, text: "still here" });
+    await broken.store.settled();
+    const words = broken.store.read(kept.id)?.entries.slice(1) as { type: string; text: string }[];
+    expect(words.map((entry) => entry.text)).toEqual([
+      "still here",
+      "Its chat was not told: Thread chat-owner was not found",
+    ]);
     expect((await failure(call("read", { id: "nothread9" }))).appError.code).toBe("not_found");
+  });
+
+  test("a post sent again to the server after an update stands once, and its chat is told once", async () => {
+    const first = await setup();
+    const opening = {
+      title: "Relay",
+      kind: "task",
+      text: "x",
+      to: { kind: "chat", threadId: CHAT },
+    };
+    const { id } = await first.call<{ id: string }>("open", { ...opening, sendId: "send-open-1" });
+    const message = { id, text: "once", sendId: "send-message-1" };
+    await first.call("message", message);
+    expect(first.sent).toHaveLength(2);
+
+    // The answers were lost with that server; the page sends both again to the next one.
+    const next = await setup({ root: first.root });
+    expect(await next.call("open", { ...opening, sendId: "send-open-1" })).toMatchObject({ id });
+    await next.call("message", message);
+    expect(next.sent).toEqual([]);
+    expect(next.store.list()).toHaveLength(1);
+    expect(next.store.read(WorkThreadId.parse(id))?.entries).toHaveLength(2);
+    // The same words written once more are another message.
+    await next.call("message", { ...message, sendId: "send-message-2" });
+    expect(next.sent).toHaveLength(1);
+  });
+
+  test("a server that stopped between a post and its notice is made up for when the page sends it again", async () => {
+    const stopping = await setup({ stops: true });
+    const thread = await stopping.store.open(
+      { title: "Relay", kind: "task", text: "x", owner: CHAT },
+      { kind: "person" },
+    );
+    const message = { id: thread.id, text: "told late", sendId: "send-message-1" };
+    await expect(stopping.call("message", message)).rejects.toThrow("the server stops");
+
+    const next = await setup({ root: stopping.root });
+    await next.call("message", message);
+    await next.call("message", message);
+    expect(next.sent.map((notice) => notice.text)).toHaveLength(1);
+    expect(next.sent[0]?.text).toContain("told late");
+    expect(next.store.read(thread.id)?.entries).toHaveLength(2);
+  });
+
+  test("answers count as sent once they are handed over: a server that stops before leaves them to be sent again", async () => {
+    const stopping = await setup({ stops: true });
+    const thread = await stopping.store.open(
+      { title: "Relay", kind: "task", text: "x", owner: CHAT },
+      { kind: "person" },
+    );
+    const { entry } = await stopping.store.post(
+      thread.id,
+      {
+        type: "question",
+        questions: [{ id: "q", question: "Go?", options: [{ label: "Yes" }], multi: false }],
+      },
+      { kind: "chat", threadId: CHAT, title: null },
+    );
+    const answer = {
+      id: thread.id,
+      ask: entry.id,
+      questionId: "q",
+      answer: { picked: ["Yes"], skipped: false },
+    };
+    await expect(stopping.call("answer", answer)).rejects.toThrow("the server stops");
+    expect(stopping.store.askOf(thread.id, entry.id)?.sent.size).toBe(0);
+
+    const next = await setup({ root: stopping.root });
+    await next.call("answer", answer);
+    expect(next.sent).toHaveLength(1);
+    expect(next.sent[0]?.text).toContain("Yes");
+    expect(next.store.askOf(thread.id, entry.id)?.sent.size).toBe(1);
+    // Once more: it was taken.
+    await next.call("answer", answer);
+    expect(next.sent).toHaveLength(1);
   });
 
   test("a reply in a closed thread reopens it; closing and reopening by hand tell its chat once", async () => {
@@ -824,5 +1035,91 @@ describe("Workbench's port", () => {
     const told = sent.length;
     await call("setKind", { id: thread.id, kind: "feature" });
     expect(sent).toHaveLength(told);
+  });
+
+  test("every question that waits, in every chat's threads, the thread asked in last first, with its chat and the words beside it", async () => {
+    const clock = { now: 1_000_000 };
+    const { call, store } = await setup({
+      now: () => clock.now,
+      titleOf: async (chat) => (chat === CHAT ? "Release" : null),
+    });
+    const by = { kind: "chat", threadId: CHAT, title: "Release" } as const;
+    const ask = async (title: string, asked: readonly object[], owner: ThreadId | null) => {
+      const thread = await store.open({ title, kind: "task", text: "", owner }, by);
+      const posted = await store.post(
+        thread.id,
+        {
+          type: "question",
+          questions: asked.map((question, at) => ({
+            id: `q${at + 1}`,
+            question: `${title} ${at + 1}?`,
+            options: [],
+            multi: false,
+            ...question,
+          })),
+        },
+        by,
+      );
+      return { id: thread.id, ask: posted.entry.id };
+    };
+    const first = await ask("First", [{}, { context: "Because." }], CHAT);
+    await store.post(first.id, { type: "update", text: "What I found so far." }, by);
+    const second = await ask("Second", [{}], null);
+    const closed = await ask("Closed", [{}], CHAT);
+    await store.post(closed.id, { type: "state", state: "closed" }, by);
+    await call("answer", {
+      id: second.id,
+      ask: second.ask,
+      questionId: "q1",
+      answer: { picked: [], typed: "yes", skipped: false },
+    });
+    const third = await ask("Third", [{}], null);
+
+    const { questions } = await call<WaitingQuestions>("waiting", {});
+    expect(
+      questions.map((each) => [each.title, each.question.id, each.chatTitle, each.words]),
+    ).toEqual([
+      ["Third", "q1", null, undefined],
+      ["First", "q1", "Release", "What I found so far."],
+      ["First", "q2", "Release", undefined],
+    ]);
+    expect(questions[0]).toMatchObject({ thread: third.id, ask: third.ask, chat: null });
+  });
+
+  test("a question put away leaves the count on every page until its time, and can be answered meanwhile", async () => {
+    const clock = { now: Date.now() };
+    const { call, store, events, cameBack } = await setup({ now: () => clock.now, away: true });
+    const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+    const { id } = await store.open({ title: "Plan", kind: "task", text: "", owner: CHAT }, by);
+    const questions = ["one", "two"].map((one) => ({
+      id: one,
+      question: `${one}?`,
+      options: [],
+      multi: false,
+    }));
+    const { entry } = await store.post(id, { type: "question", questions }, by);
+    const put = (questionId: string, until: number | null) =>
+      call<WorkThreadSummary>("putAway", { id, ask: entry.id, questionId, until });
+    const counted = async () => (await call<WorkThreadList>("list", {})).threads[0]?.unanswered;
+
+    expect((await put("one", clock.now + 1_000)).unanswered).toBe(1);
+    expect(events.at(-1)).toMatchObject({ id, summary: { unanswered: 1 } });
+    expect(await counted()).toBe(1);
+    const listed = await call<WaitingQuestions>("waiting", {});
+    expect(listed.questions.map((each) => [each.question.id, each.until])).toEqual([
+      ["one", clock.now + 1_000],
+      ["two", undefined],
+    ]);
+    clock.now += 1_000;
+    cameBack([id]);
+    expect(events.at(-1)).toMatchObject({ id, summary: { unanswered: 2 } });
+
+    await put("two", clock.now + 1_000);
+    const answer = { picked: [], typed: "yes", skipped: false };
+    await call("answer", { id, ask: entry.id, questionId: "two", answer });
+    expect(await counted()).toBe(1);
+    // Put away on a page that had not heard of the answer yet: nothing comes back.
+    expect((await put("two", clock.now + 1_000)).unanswered).toBe(1);
+    await expect(put("three", clock.now + 1_000)).rejects.toThrow("has no such question");
   });
 });

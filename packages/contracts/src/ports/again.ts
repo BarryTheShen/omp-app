@@ -48,7 +48,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "firstPrompts",
   ],
   "A0.deviceAccess": ["list", "history", "off"],
-  "A0.devices": ["list", "rename", "allow", "deny"],
+  "A0.devices": ["list", "versions", "rename", "allow", "deny"],
   "A0.moments": ["summary", "recent"],
   "A0.push": ["key", "devices", "subscribe", "unsubscribe", "bark", "setBark", "removeBark"],
   "A0.questions": ["list"],
@@ -63,6 +63,8 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "glance",
     "readOpen",
     "image",
+    "waiting",
+    "putAway",
     "answer",
     "setState",
     "setKind",
@@ -70,6 +72,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "setTags",
     "search",
     "setOwner",
+    "share",
     "seen",
     "setPinned",
     "setMainChat",
@@ -115,7 +118,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
   "A1.speechToText": ["settings", "setSettings", "test", "list", "audio"],
   "A1.urlCatalog": ["list", "refresh"],
   "A1.usageLimitStore": ["read", "pace", "history"],
-  "A1.workspaceFiles": ["list", "stat", "read", "downloadLink", "watch"],
+  "A1.workspaceFiles": ["list", "stat", "read", "open", "downloadLink", "watch"],
   "A1.workspaceState": ["read"],
 };
 
@@ -128,7 +131,7 @@ const GONE_IS_DONE: ReadonlySet<string> = new Set([
 
 /** Of what a chat asks omp (`A0.chatSession.request`), made again too: what reads, and what sets something. */
 const CHAT_AGAIN =
-  /^(?:(?:get|set|inspect|preview)_|extension_completions$|assign_model_role$|clear_model_role$)/;
+  /^(?:(?:get|set|inspect|preview)_|extension_completions$|local_folder$|assign_model_role$|clear_model_role$)/;
 
 /** The calls made once, by why: the person, or what sent them, decides what a lost answer means. */
 const ONCE: readonly { readonly why: string; readonly calls: readonly string[] }[] = [

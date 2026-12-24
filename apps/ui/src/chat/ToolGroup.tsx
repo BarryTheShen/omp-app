@@ -1,9 +1,9 @@
 import type { ToolResultMessage } from "@oh-my-pi/pi-wire";
-import { type ReactNode, useContext, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { Markdown } from "../vendor/collab-web/components/transcript/Markdown";
 import { ToolCard } from "../vendor/collab-web/components/transcript/ToolCard";
 import { ThinkingBlock } from "../vendor/collab-web/components/transcript/Transcript";
-import { FoldContext } from "../vendor/collab-web/lib/fold";
+import { useFold } from "../vendor/collab-web/lib/fold";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
 import {
   normalizeArgs,
@@ -35,9 +35,6 @@ function NowRunning({
   );
 }
 
-/** The groups opened in this page, by key: a group scrolled out of view and back keeps its state. */
-const opened = new Set<string>();
-
 /**
  * A run of tool calls as one card (`groupToolRuns`): how many, by which tools, the call running now and how many
  * failed; a click shows the calls themselves, each the card it is outside a group. Alt+O opens or folds groups too.
@@ -58,15 +55,7 @@ export function ToolGroup({
   /** omp works on after the group's last call (`workingInGroup`): the head spins as while a call runs. */
   readonly busy?: boolean;
 }): ReactNode {
-  const fold = useContext(FoldContext).tools;
-  const [open, setOpen] = useState(opened.has(groupKey) || (fold.epoch > 0 && fold.open));
-  useEffect(() => {
-    if (fold.epoch > 0) setOpen(fold.open);
-  }, [fold.epoch, fold.open]);
-  useEffect(() => {
-    if (open) opened.add(groupKey);
-    else opened.delete(groupKey);
-  }, [open, groupKey]);
+  const [open, toggle] = useFold("tools", groupKey);
 
   const calls = items.flatMap((item) => (item.kind === "call" ? [item] : []));
   const running = calls.filter(
@@ -81,12 +70,7 @@ export function ToolGroup({
 
   return (
     <div className={`tv-card tv-group${failed > 0 ? " tv-card--error" : ""}`}>
-      <button
-        type="button"
-        className="tv-head"
-        aria-expanded={open}
-        onClick={() => setOpen((was) => !was)}
-      >
+      <button type="button" className="tv-head" aria-expanded={open} onClick={toggle}>
         {status === "run" ? (
           <span className="tv-spin" role="img" aria-label="running" />
         ) : (
@@ -111,6 +95,7 @@ export function ToolGroup({
             item.kind === "thinking" ? (
               <ThinkingBlock
                 key={item.key}
+                foldKey={item.key}
                 text={item.text}
                 redacted={item.redacted}
                 cutFrom={item.cutFrom}

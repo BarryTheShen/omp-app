@@ -46,16 +46,16 @@ function lister(sessions: readonly unknown[]) {
     },
   } as unknown as A1PortContext;
   const registration = createSessionFileStoreRegistration(context);
-  const call = async () => {
+  const call = async (args: { withoutSubagents?: boolean } = {}) => {
     const handler = registration.handlers.listSessions;
     if (handler === undefined) throw new Error("no listSessions handler");
-    return (await handler({ folder: "/w" }, {
+    return (await handler({ folder: "/w", ...args }, {
       signal: new AbortController().signal,
       connectionId: "c",
       requestId: "r",
       portContext: undefined,
     } as never)) as {
-      sessions: { id: string; parentSession: string | null }[];
+      sessions: { id: string; parentSession: string | null; subagents: unknown[] }[];
       nextCursor: string | null;
     };
   };
@@ -77,6 +77,24 @@ describe("listing sessions", () => {
   test("a parent that is a path is kept as it is", async () => {
     const { call } = lister([internalSession("child", { parentSession: PARENT_PATH })]);
     expect((await call()).sessions[0]?.parentSession).toBe(PARENT_PATH);
+  });
+
+  test("subagents are listed, and left out for a page that asks for the list without them", async () => {
+    const worker = {
+      key: "Reader",
+      agentId: "Reader",
+      parent: null,
+      sessionFile: "/home/u/.omp/agent/sessions/-w/parent/Reader.jsonl",
+      leafId: null,
+      entryCount: 2,
+      aborted: false,
+      status: "unknown",
+      endedAt: null,
+      agent: null,
+    };
+    const { call } = lister([internalSession("parent", { subagents: [worker] })]);
+    expect((await call()).sessions[0]?.subagents).toHaveLength(1);
+    expect((await call({ withoutSubagents: true })).sessions[0]?.subagents).toEqual([]);
   });
 
   test("a chat without a parent is listed without one", async () => {

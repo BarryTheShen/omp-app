@@ -10,14 +10,17 @@ import { PHONE_BOX_KEY } from "./phoneBoxKey";
 export function QuickPromptsKey({
   open,
   onPress,
+  tour,
 }: {
   /** Whether the quick panel is open in the keyboard's place. */
   readonly open: boolean;
   readonly onPress: () => void;
+  /** It carries its name for a tour's step (the chat's box alone). */
+  readonly tour: boolean;
 }): ReactNode {
   return (
     <Button
-      data-tour="quick-prompts-key"
+      data-tour={tour ? "quick-prompts-key" : undefined}
       type="button"
       variant="ghost"
       size="icon"

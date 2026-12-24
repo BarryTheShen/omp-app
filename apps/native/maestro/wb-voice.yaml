@@ -1,0 +1,65 @@
+# Voice in a thread: the mic opens the big display in the keyboard's place, and Cancel puts it away. The build Mac hears
+# nothing, so the words come from a recording made on another device (sim-check.ts): Insert puts them in this box.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Native check.*"
+    timeout: 20000
+- tapOn: "Native check.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 20000
+- tapOn:
+    id: "thread-reply"
+- extendedWaitUntil:
+    visible: "Voice input"
+    timeout: 15000
+- tapOn: "Voice input"
+- tapOn:
+    text: "Allow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Cancel: keep the recording in Recent recordings"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: thread-voice
+- tapOn: "Cancel: keep the recording in Recent recordings"
+# "Voice input" is the name of the line that listens too, so its going is what is waited for.
+- extendedWaitUntil:
+    notVisible: "Listening.*"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: thread-voice-over
+- tapOn: "Attach"
+- extendedWaitUntil:
+    visible: "Take a photo"
+    timeout: 15000
+- swipe:
+    start: "50%,88%"
+    end: "50%,48%"
+    duration: 300
+- tapOn: "Recent recordings"
+- extendedWaitUntil:
+    visible: "(?s).*said on another device.*"
+    timeout: 60000
+# The one just cancelled may stand above it, without words.
+- tapOn:
+    text: "Insert"
+    below: "(?s).*said on another device.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+      text: "(?s).*said on another device.*"
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: thread-voice-words

@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { appendFile, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import * as path from "node:path";
-import { AppFailure } from "@omp-app/contracts";
+import { AppFailure, SessionFilePath } from "@omp-app/contracts";
 import { sessionLeaseProbe } from "../../../process";
 import {
   parseSessionContent,
@@ -328,6 +328,41 @@ describe("SessionFileStore", () => {
           tempRoot: path.join(root, "tmp"),
         }).readSession(path.join(bucket, "missing.jsonl")),
       ).rejects.toMatchObject({ appError: { code: "not_found" } });
+    } finally {
+      await removeRoot(root);
+    }
+  });
+
+  test("reads a window only of a file the listing shows", async () => {
+    const root = await makeTempRoot();
+    try {
+      const sessionsRoot = path.join(root, "sessions");
+      const bucket = path.join(sessionsRoot, "-workspace");
+      const cwd = path.join(root, "workspace");
+      const chat = path.join(bucket, "chat.jsonl");
+      const refused = [
+        path.join(root, "elsewhere", "chat.jsonl"),
+        path.join(sessionsRoot, "chat.jsonl"),
+        path.join(bucket, "chat", "0-Agent.jsonl"),
+        path.join(bucket, "chat.bak-1.jsonl"),
+      ];
+      for (const file of [chat, ...refused])
+        await writeSession(file, { id: "chat", cwd, timestamp: "2026-10-04T12:00:00.000Z" });
+      const linked = path.join(bucket, "linked.jsonl");
+      await symlink(refused[0] as string, linked);
+      await symlink(path.join(root, "elsewhere"), path.join(sessionsRoot, "-linked"));
+      const store = new SessionFileStore({ sessionsRoot, home: root });
+      const window = (file: string) =>
+        store.readEntryWindow({ sessionFile: SessionFilePath.parse(file) });
+      expect(await window(chat)).toMatchObject({ sessionFile: chat });
+      expect(await window(`${bucket}/../-workspace/chat.jsonl`)).toBeDefined();
+      for (const file of [
+        ...refused,
+        linked,
+        path.join(sessionsRoot, "-linked", "chat.jsonl"),
+        path.join(bucket, "gone.jsonl"),
+      ])
+        await expect(window(file)).rejects.toMatchObject({ appError: { code: "not_found" } });
     } finally {
       await removeRoot(root);
     }

@@ -104,3 +104,21 @@ test("a chat that stays behind is told of when it is new, moves elsewhere, or ha
   links.set("c", undefined);
   expect(news("lost", 90_000)).toBe(0);
 });
+
+test("a link that stops answering its pings is silent, one that was never asked is not; a chat's shown place only goes on", () => {
+  const { link } = setUp();
+  const links = new OpenLinks();
+  links.set("phone", link);
+  links.set("old page", link);
+  links.heard("phone", 1_000);
+  expect(links.silent("phone", 21_000)).toBe(false);
+  expect(links.silent("phone", 21_001)).toBe(true);
+  expect(links.silent("old page", 900_000)).toBe(false);
+  links.heard("phone", 30_000);
+  expect(links.silent("phone", 31_000)).toBe(false);
+  links.show([{ threadId, shown: 12, arrived: 12 }]);
+  // Another device is further back.
+  links.show([{ threadId, shown: 7, arrived: 9 }]);
+  expect(links.shownOf(threadId)).toBe(12);
+  expect(links.shownOf("chat-2")).toBe(0);
+});

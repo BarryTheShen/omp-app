@@ -113,7 +113,7 @@ A paired device keeps its key in a cookie that only the app's own pages send. Th
 
 ## How do I manage the paired devices?
 
-**Settings → App → Devices** lists the paired devices with their kind (Home Screen app, desktop window or browser), when each was paired, and when it last connected ("Last seen" and the time, or "Not connected yet"). The device you are using is marked "This device".
+**Settings → App → Devices** lists the paired devices with their kind (Home Screen app, desktop window or browser), when each was paired, and when it last connected ("Last seen" and the time, or "Not connected yet"). The device you are using is marked "This device". Under each stands which omp app it runs, and, when a newer one is out, what brings it there: reload the page, close and open the app, press Update in it, or install it again.
 
 - **Rename** names a device (up to 60 characters); **Save** keeps the name.
 - **Remove** asks "Remove <name>?" and, once you confirm with **Remove**, closes the device's open windows and ends its sessions, including on every shared port. It pairs again to come back. Removing the device you are using closes this page the same way. The next time a removed device's page reaches the app, it forgets the chats it kept for opening them quickly (the newest part of up to 40 chats, kept in that browser).
@@ -131,7 +131,7 @@ Below 640 pixels wide the app uses the phone layout, and a touch screen wider th
 
 **Undo:** remove the icon from the Home Screen, and remove the device in Settings → App → Devices.
 
-**An app instead:** each release also has an iPhone app, `omp-app_<version>.ipa`, installed with a free Apple ID from a computer. It keeps the server's address and key in the iPhone's Keychain and takes the server's newer pages by itself; see [The iPhone app](ios.md).
+**An app instead:** each release also has an iPhone app, `omp-app_<version>.ipa`, installed with a free Apple ID from a computer. It keeps the server's address and key in the iPhone's Keychain and takes the app's updates from the server; see [The iPhone app](ios.md).
 
 ## How do I get notifications on a device?
 
@@ -172,7 +172,7 @@ The side panel's **Ports** panel lists the services running on this computer, so
 
 - Only devices paired with the app get in. A one-time ticket from the app signs a device in to that one share.
 - A service that a chat starts on a port someone picked (a dev server's 3000, 5173 or 8080) is shared by itself once it has listened for 5 seconds, and the chat shows a line with **Open**. A service on a port the system handed out at random (Linux hands those out from its `net.ipv4.ip_local_port_range`, 32768–60999 unless changed), such as a test server or an editor's own port, and a debugger's port (2345, 5005, 5678, 9222, 9229) are only listed: **Share** opens them. The panel lists a chat's services first, under "Started by your chats, or shared"; every other port is folded under "Other services on this machine".
-- An HTML file written in a chat's folder can be shared as a page, from the write's card in the chat or from the Files panel: **Share as a page**, then **Open in browser**. Shared pages are listed under "Pages".
+- An HTML file written in a chat's folder can be shared as a page, from the write's card in the chat or from the Files panel: **Share as a page**, then **Open in browser**. Shared pages are listed under "Pages". The iPhone app has the same on the file it shows, with **Copy link** and **Stop sharing** beside it.
 - A share ends when its service stops (the panel then says "This share ended: the service stopped."), when you press **Stop sharing**, or after 12 hours unused. The app, remote login, sync and network tools, databases, browsers and omp's browser relay are never shared: the panel says "Never shared: it is on the never-share list."
 - With no address for shares, the panel says "This machine has no address for shares, so nothing can be shared." Set `OMP_APP_SHARE_ADDRESS` to an address of this computer that your devices reach (see [Configuration](configuration.md#environment-variables)).
 

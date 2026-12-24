@@ -11,8 +11,11 @@ import {
   CapabilityMap,
   DEFLATED_FRAME_MIN_BYTES,
   DOWNLOAD_PATH_PREFIX,
+  FRAME_CONTEXT_MARK,
+  FRAMES_CONTEXT_PARAM,
   FRAMES_DEFLATE,
   FRAMES_PARAM,
+  FrameContext,
   LINK_SILENCE_LIMIT_SECONDS,
   PING_PATH,
   REST_BEAT_EVERY_MS,
@@ -21,9 +24,10 @@ import {
   WelcomeFrame as WelcomeFrameSchema,
   WORK_THREAD_HOOK_PATH,
 } from "@omp-app/contracts";
-import type { AnswersAfter } from "./answer-order";
+import type { AnswerOrder } from "./answer-order";
 import { APP_UPDATES_PREFIX, appUpdatesRoute } from "./app-updates/route";
 import type { CarriedLink, CarryLink, RelayHost } from "./browser/edge-relay";
+import { HTTP_IDLE_SECONDS } from "./connection-rules";
 import {
   type DevicePairing,
   deviceCookie,
@@ -72,8 +76,18 @@ const deflatedByBrowserLink = (text: string): number =>
   text.length < DEFLATED_FRAME_MIN_BYTES
     ? Math.ceil(text.length / 12)
     : deflateRawSync(text).length;
-/** How long an HTTP connection may carry nothing before the server closes it (Bun allows at most 255 s). */
-export const HTTP_IDLE_SECONDS = 240;
+
+/** A frame as the message of a link that keeps what came before (`FRAMES_CONTEXT_PARAM`). */
+function packedAgainst(context: FrameContext, text: string): Uint8Array<ArrayBuffer> {
+  const frame = Buffer.from(text);
+  const dictionary = context.before;
+  const deflated = deflateRawSync(frame, dictionary === undefined ? {} : { dictionary });
+  context.add(frame);
+  const message = new Uint8Array(deflated.length + 1);
+  message[0] = FRAME_CONTEXT_MARK;
+  message.set(deflated, 1);
+  return message;
+}
 
 export interface AppServerOptions {
   readonly port?: number;
@@ -103,13 +117,15 @@ export interface AppServerOptions {
   /** The network log (`netlog.ts`): each page's link, its round trips, calls and bytes. Off without it. */
   readonly netLog?: NetLog;
   /** Which answers keep their place behind a chat's events over a full link (`answer-order.ts`). */
-  readonly answersAfter?: AnswersAfter;
+  readonly answerOrder?: AnswerOrder;
   /** The open links, for what asks where a chat's events are (`shown-check.ts`). */
   readonly links?: OpenLinks;
   /** The links of apps that go on behind others (`resting-links.ts`). */
   readonly resting?: RestingLinks;
   /** Each call's handling time by kind, for the slow-load alarm (`DispatcherOptions.timed`). */
   readonly timed?: (kind: string, ms: number) => void;
+  /** An app connected, with its name and version (`DispatcherOptions.greeted`). */
+  readonly greeted?: (connectionId: string, client: { name: string; version: string }) => void;
   /** Digests (`launchTokenDigest`) of the launch tokens earlier starts printed: a link with one of them reads as expired, not as never printed. */
   readonly earlierLaunchTokens?: ReadonlySet<string>;
   /** Device pairing: a paired device signs in with its key's cookie, and `/pair/*` pairs new ones. */
@@ -448,7 +464,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     welcome,
     ...(options.logger === undefined ? {} : { logger: options.logger }),
     ...(options.timed === undefined ? {} : { timed: options.timed }),
-    ...(options.answersAfter === undefined ? {} : { answersAfter: options.answersAfter }),
+    ...(options.greeted === undefined ? {} : { greeted: options.greeted }),
+    ...(options.answerOrder === undefined ? {} : { answerOrder: options.answerOrder }),
   });
   const uiRoot = options.uiRoot ?? `${process.cwd()}/apps/ui/dist`;
   const liteFramedBy = liteHeaders(options.frameAncestors ?? []);
@@ -506,6 +523,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     readonly hadToken: boolean;
     /** The client asked for its frames deflated by the app (`FRAMES_DEFLATE`), its WebSocket having no compression. */
     readonly deflateFrames: boolean;
+    /** And it keeps what came before: each frame is deflated against that (`FRAMES_CONTEXT_PARAM`). */
+    readonly frameContext?: FrameContext;
     /** Its WebSocket offered `permessage-deflate`, which this server accepts: frames it is sent are compressed on the way. */
     readonly wsDeflate: boolean;
     session?: DispatcherSession;
@@ -652,6 +671,10 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
             url.searchParams.has("device"),
           hadToken: url.searchParams.has("token"),
           deflateFrames: url.searchParams.get(FRAMES_PARAM) === FRAMES_DEFLATE,
+          ...(url.searchParams.get(FRAMES_PARAM) === FRAMES_DEFLATE &&
+          url.searchParams.has(FRAMES_CONTEXT_PARAM)
+            ? { frameContext: new FrameContext() }
+            : {}),
           wsDeflate: (request.headers.get("sec-websocket-extensions") ?? "").includes(
             "permessage-deflate",
           ),
@@ -811,10 +834,13 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           if (coming !== null) write(coming);
           // A client that asked gets a larger frame deflated here, as a binary message: its WebSocket compresses
           // nothing, and the phone's chat reads ran to 663 KB a frame on a cross-border link (2026-12-18).
+          const context = socket.data.frameContext;
           const packed =
-            socket.data.deflateFrames && text.length >= DEFLATED_FRAME_MIN_BYTES
-              ? deflateRawSync(text)
-              : undefined;
+            context !== undefined
+              ? packedAgainst(context, text)
+              : socket.data.deflateFrames && text.length >= DEFLATED_FRAME_MIN_BYTES
+                ? deflateRawSync(text)
+                : undefined;
           const status = packed === undefined ? socket.send(text, true) : socket.send(packed);
           if (status === 0) {
             socket.close(1011, "Frames were dropped: reconnect.");
@@ -849,6 +875,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           send: (frame: ServerFrame, after?: StreamKey): void => paced.send(frame, after),
           follows: (stream: StreamKey, seq: number): void => paced.follows(stream, seq),
           drop: (stream: StreamKey): void => paced.drop(stream),
+          hold: (stream: StreamKey): void => paced.hold(stream),
+          release: (stream: StreamKey): void => paced.release(stream),
           close: (code: number, reason: string) => socket.close(code, reason),
           isOpen: () => socket.readyState === 1,
         };
@@ -910,6 +938,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
       },
       pong: (socket, data) => {
         const id = Buffer.from(data).toString();
+        options.links?.heard(socket.data.id);
         socket.data.link?.pong(id, socket.getBufferedAmount());
         socket.data.paced?.pong(id);
       },

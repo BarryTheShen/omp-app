@@ -1,0 +1,45 @@
+# An HTML file of the chat's folder (sim-check.ts writes notes/page.html) shared as a page from the file itself, its link
+# copied, and opened in Safari; sim-check.ts then asks the server whether this phone opened it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- inputText: "share check"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 120000
+- tapOn: "Details"
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "notes"
+    timeout: 20000
+- tapOn: "notes"
+- extendedWaitUntil:
+    visible: "page.html"
+    timeout: 20000
+- tapOn: "page.html"
+- extendedWaitUntil:
+    visible: "Share as a page"
+    timeout: 20000
+- takeScreenshot: f19-page
+- tapOn: "Share as a page"
+- extendedWaitUntil:
+    visible: "Open in browser"
+    timeout: 20000
+- assertVisible: "Not opened yet."
+- tapOn: "Copy link"
+- extendedWaitUntil:
+    visible: "Copied: it works once, within a minute."
+    timeout: 20000
+- takeScreenshot: f19-page-shared
+- tapOn: "Open in browser"
+- waitForAnimationToEnd:
+    timeout: 15000
+- takeScreenshot: f19-page-safari

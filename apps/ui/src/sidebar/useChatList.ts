@@ -15,7 +15,9 @@ import { readFirstPrompts } from "../chat/firstPrompts";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
 import { follow } from "../follow";
-import { lastSeen } from "../lastSeen";
+import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
+import { keepSameList, keepSameSet } from "../same";
+import { listArgs } from "./listArgs";
 import { titleOf } from "./title";
 import { useCopiesCurrent } from "./useCopiesCurrent";
 
@@ -29,17 +31,16 @@ const OLDER_PAGE = 100;
  * A folder's chats as the list showed them last, also after a reload, so the list is there at once while it is read
  * again. The copy kept leaves out each chat's subagents (the list does not show them, and they can be many).
  */
-const keptChats = (folder: FolderPath) =>
-  lastSeen<readonly SessionFile[]>(`chats:${folder}`, (stored) => {
-    if (!Array.isArray(stored)) return undefined;
-    const sessions: SessionFile[] = [];
-    for (const each of stored) {
-      const parsed = SessionFile.safeParse(each);
-      if (!parsed.success) return undefined;
-      sessions.push(parsed.data);
-    }
-    return sessions;
-  });
+const keptChats = lastSeenOf<readonly SessionFile[]>("chats", FOLDERS_KEPT, (stored) => {
+  if (!Array.isArray(stored)) return undefined;
+  const sessions: SessionFile[] = [];
+  for (const each of stored) {
+    const parsed = SessionFile.safeParse(each);
+    if (!parsed.success) return undefined;
+    sessions.push(parsed.data);
+  }
+  return sessions;
+});
 
 /** The launch folder's chats, kept current: which run a turn now, and which are pinned (omp's pins). */
 export interface ChatList {
@@ -121,12 +122,16 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     // The paused chats; a server older than the pause list has none to give, and the list reads on without them.
     const readPaused = async (): Promise<void> => {
       const listed = await client.port(SessionFileStore).listPaused({ folder });
-      if (active) setPaused(new Set(listed.chats.map((chat) => chat.id)));
+      if (!active) return;
+      const ids = new Set(listed.chats.map((chat) => chat.id));
+      setPaused((current) => keepSameSet(current, ids));
     };
     // The chats the app continues after their usage limit; a server older than that list has none to give.
     const readContinuing = async (): Promise<void> => {
       const listed = await client.port(SessionFileStore).listContinuing({ folder });
-      if (active) setContinuing(new Set(listed.chats.map((chat) => chat.id)));
+      if (!active) return;
+      const ids = new Set(listed.chats.map((chat) => chat.id));
+      setContinuing((current) => keepSameSet(current, ids));
     };
     // The first messages of chats another page started: the rows show them as that page's do, until omp writes the
     // file (#2825).
@@ -141,25 +146,27 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     const read = async (): Promise<void> => {
       void readPaused().catch(() => undefined);
       void readContinuing().catch(() => undefined);
-      const listed = await client.port(SessionFileStore).listSessions({ folder, limit: LIMIT });
+      const listed = await client
+        .port(SessionFileStore)
+        .listSessions({ folder, limit: LIMIT, ...listArgs(client) });
       if (!active) return;
       listedNow.current = listed.sessions;
-      keptChats(folder).set(listed.sessions.map((session) => ({ ...session, subagents: [] })));
-      setSessions(listed.sessions);
+      const rows = listed.sessions.map((session) => ({ ...session, subagents: [] }));
+      keptChats(folder).set(rows);
+      setSessions((current) => keepSameList(current, rows));
       firstCursor.current = listed.nextCursor;
       listedIds.current = new Set(listed.sessions.map((session) => session.id));
       // A window and its workspace show the name the list shows (#2829).
       noteSavedTitles(listed.sessions.map((session) => [session.id, titleOf(session)] as const));
-      setStarting(listed.running ?? []);
+      setStarting((current) => keepSameList(current, listed.running ?? []));
       void nameStarting(listed.running ?? []);
-      setRunning(
-        new Set([
-          ...listed.sessions
-            .filter((session) => session.turn === "running")
-            .map((session) => session.id),
-          ...(listed.running ?? []).map((chat) => chat.id),
-        ]),
-      );
+      const busy = new Set([
+        ...listed.sessions
+          .filter((session) => session.turn === "running")
+          .map((session) => session.id),
+        ...(listed.running ?? []).map((chat) => chat.id),
+      ]);
+      setRunning((current) => keepSameSet(current, busy));
     };
     const soon = (): void => {
       clearTimeout(timer);
@@ -181,7 +188,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           const next = new Set(current);
           if (change.busy) next.add(change.id);
           else next.delete(change.id);
-          return next;
+          return keepSameSet(current, next);
         });
         // A chat whose first reply starts has no file yet: its row shows now, named by its first message, instead of
         // after the list is read again (seconds in a folder of many chats). A chat kept ready has no id of its own yet.
@@ -205,7 +212,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           const next = new Set(current);
           if (change.pausedAt === null) next.delete(change.id);
           else next.add(change.id);
-          return next;
+          return keepSameSet(current, next);
         });
       }),
       follow(client.subscribe(SessionFileStore, "continueChanged"), (change) => {
@@ -214,7 +221,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           const next = new Set(current);
           if (change.continuesAt === null) next.delete(change.id);
           else next.add(change.id);
-          return next;
+          return keepSameSet(current, next);
         });
       }),
     ];
@@ -233,7 +240,12 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
 
   const readPins = useCallback(async (): Promise<void> => {
     const listed = await client.port(SessionPinStore).list({});
-    setPins({ ids: new Set(listed.pins.map((pin) => pin.sessionId)), revision: listed.revision });
+    const ids = new Set(listed.pins.map((pin) => pin.sessionId));
+    setPins((current) =>
+      current.revision === listed.revision && keepSameSet(current.ids, ids) === current.ids
+        ? current
+        : { ids, revision: listed.revision },
+    );
   }, [client]);
 
   useEffect(() => {
@@ -291,7 +303,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
         while (cursor !== null) {
           const page = await client
             .port(SessionFileStore)
-            .listSessions({ folder, cursor, limit: OLDER_PAGE });
+            .listSessions({ folder, cursor, limit: OLDER_PAGE, ...listArgs(client) });
           if (read !== olderRead.current) return;
           found.push(...page.sessions.map((session) => ({ ...session, subagents: [] })));
           // Each page as it comes: the first older matches show while the rest are read.

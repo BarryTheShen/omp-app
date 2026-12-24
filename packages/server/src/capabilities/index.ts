@@ -59,6 +59,10 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.config-changed-only",
   "host.drafts",
   "host.extension-catalog",
+  /** `A1.pasteFileStore.folder`: any chat's own folder (omp's `local://`), for the files sent in its threads. */
+  "host.chat-folder",
+  /** `A1.workspaceFiles.open`: a small file's stat and content in one answer. */
+  "host.file-open",
   "host.file-search",
   "host.git-state",
   /** A quiet link gets a beat every `LINK_BEAT_EVERY_MS` (`link-beat.ts`): a silent link is a dead one. */
@@ -75,8 +79,16 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.status",
   /** `A0.threads.glance`: the widget's and watch's Workbench view in one small answer. */
   "host.threads-glance",
+  /** `A0.threads.waiting` and `putAway`: every question that waits on the person, and putting one away until later. */
+  "host.threads-waiting",
+  /** `A0.threads.share`: a thread stands in the Workbench of several chats (`WorkThreadShares`). */
+  "host.threads-shared",
   /** `A0.threads.list` with `since` brings only the threads that changed since the list a page kept. */
   "host.threads-since",
+  /** `A0.threads.read` and `readOpen` send only the entries after those a page holds (`have`), in pieces of its size. */
+  "host.thread-tails",
+  /** `A0.devices.versions`: which omp-app each paired device runs, and whether a newer one is there for it. */
+  "host.device-versions",
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",
@@ -103,6 +115,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.provider-accounts",
   "host.rules",
   "host.session-files",
+  /** `A1.sessionFileStore.listSessions` with `withoutSubagents` leaves the chats' subagents out. */
+  "host.sessions-without-subagents",
   "host.session-import",
   "host.session-pins",
   "host.url-catalog",

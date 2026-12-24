@@ -23,6 +23,34 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
     return page;
   }
 
+  realTest(
+    "Enter on a command typed before omp's commands came waits for them and picks its row",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      const box = page.getByRole("textbox", { name: "Message" });
+      await box.fill("/ret");
+      await box.press("Enter");
+      await expect(box).toHaveValue("/retry ");
+      await expect(page.getByRole("listbox", { name: "omp's commands" })).toHaveCount(0);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a command omp does not have, entered before its commands came, is sent as it is",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      const box = page.getByRole("textbox", { name: "Message" });
+      await box.fill("/nosuchcommand");
+      await box.press("Enter");
+      await expect(page.getByRole("region", { name: "Transcript" })).toContainText("pong", {
+        timeout: 60_000,
+      });
+      await expect(box).toHaveValue("");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
   realTest("`/` lists omp's commands and `@` lists the folder's files", async ({ realApp }) => {
     const page = await newChat(realApp);
     const box = page.getByRole("textbox", { name: "Message" });
@@ -236,13 +264,14 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
         await note.click();
         await expect(message).toHaveValue("see @src/parser.ts and @Lab report ");
 
-        // Sent: a thread opens and its chat gets the words.
+        // Sent: a thread opens and its chat gets the words. The thread shows by itself when the server answers at once,
+        // else its row is opened.
         await message.press("Enter");
-        await expect(
-          panel.getByRole("region", { name: /^Thread: see @src\/parser\.ts/ }),
-        ).toBeVisible({
-          timeout: 30_000,
-        });
+        const thread = panel.getByRole("region", { name: /^Thread: see @src\/parser\.ts/ });
+        const row = panel.getByRole("button", { name: /^see @src\/parser\.ts/ }).first();
+        await expect(thread.or(row).first()).toBeVisible({ timeout: 30_000 });
+        if (!(await thread.isVisible())) await row.click();
+        await expect(thread).toBeVisible({ timeout: 30_000 });
         await expectInNotices(transcript, "see @src/parser.ts and @");
 
         expect(realApp.problems).toEqual([]);

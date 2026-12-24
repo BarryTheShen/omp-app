@@ -1,22 +1,14 @@
+import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
   type FileHash,
   type FolderPath,
+  WorkspaceFilesPort,
   type WorkspaceRelativePath,
   type WorkspaceStatResult,
 } from "@omp-app/contracts";
-import { createStore, del, get, set } from "idb-keyval";
 import { Download, ExternalLink, PanelTop, X } from "lucide-react";
-import {
-  lazy,
-  type ReactNode,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,15 +18,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Boundary } from "../../Boundary";
 import { downloads } from "../../downloads/store";
 import { LinkPlace } from "../../links/LinkEngine";
 import { loadable } from "../../loadable";
+import { useWaitProbe } from "../../perf/waits";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { previewDocument } from "./htmlPreview";
 import { baseName } from "./names";
+import { bytesOf, type OpenedFile, openedFiles } from "./openedFiles";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
-import { type FilesClient, readFileBytes, readFileRange, sizeText } from "./transfer";
+import { readFileBytes, readFileRange, sizeText } from "./transfer";
+import { forgetEdits, keepEdits, keptEdits, unsavedKey } from "./unsaved";
 import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./viewer";
 
 /**
@@ -44,21 +40,11 @@ import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./
 export const codeEditor = loadable(() => import("./CodeEditor").then((module) => module.default));
 const CodeEditor = codeEditor.Component;
 /** The merge view loads only when a save meets a changed file. */
-const MergeCompare = lazy(() => import("./MergeCompare"));
+const { Component: MergeCompare } = loadable(() =>
+  import("./MergeCompare").then((module) => module.default),
+);
 /** PDF.js loads only when a PDF is shown (#2785). */
-const PdfView = lazy(() => import("./PdfView"));
-
-/**
- * Unsaved edits, per folder and path, kept every 2 seconds: they come back after a reload or a crash. A database of its
- * own: idb-keyval makes a store only when it makes the database, so two stores can't share one.
- */
-const unsavedStore = createStore("omp-app-files-unsaved", "unsaved");
-const UNSAVED_KEEP_MS = 2000;
-
-interface Unsaved {
-  readonly text: string;
-  readonly hash: FileHash | null;
-}
+const { Component: PdfView } = loadable(() => import("./PdfView").then((module) => module.default));
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
 export interface DiskChange {
@@ -81,7 +67,7 @@ type Shown =
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export interface FileViewerProps {
-  readonly files: FilesClient;
+  readonly client: AppClient;
   readonly folder: FolderPath;
   readonly path: WorkspaceRelativePath;
   readonly change: DiskChange | null;
@@ -106,7 +92,7 @@ export interface FileViewerProps {
  * edited one; unsaved edits are kept and come back.
  */
 export function FileViewer({
-  files,
+  client,
   folder,
   path,
   change,
@@ -118,8 +104,10 @@ export function FileViewer({
   tabbed = false,
 }: FileViewerProps): ReactNode {
   const name = baseName(path);
-  const unsavedKey = `${folder}\0${path}`;
+  const keptKey = unsavedKey(folder, path);
+  const files = useMemo(() => client.port(WorkspaceFilesPort), [client]);
   const [shown, setShown] = useState<Shown>({ state: "loading" });
+  useWaitProbe(client, "files: a file", shown.state === "loading", "files");
   /** The text in the editor, and the text and hash on disk it was opened from or last saved as. */
   const [mine, setMine] = useState("");
   const [baseText, setBaseText] = useState("");
@@ -141,31 +129,38 @@ export function FileViewer({
   /** Why PDF.js could not draw this PDF; the viewer offers Open and Download instead. */
   const [pdfFailure, setPdfFailure] = useState<string | null>(null);
   const dirty = shown.state === "ready" && mine !== baseText;
+  const known = shown.state === "ready" && shown.complete && shown.choice.editable;
+  const keep = useRef({ known, dirty, mine, baseHash });
+  keep.current = { known, dirty, mine, baseHash };
 
+  /** Shows the file: `first`, as this connection last had it, until its folder says whether it still is that. */
   const load = useCallback(
-    async (all = false) => {
-      try {
-        const stat = await files.stat({ folder, path });
+    async (all = false, first = false) => {
+      const opened = openedFiles(client);
+      const show = async (stat: WorkspaceStatResult, whole: Uint8Array | null): Promise<void> => {
         let choice = chooseViewer(stat.mediaType, stat.size);
-        // A PDF is read as PDF.js asks for its parts (`pdfSource`), not whole first: a large one showed nothing until
-        // every byte had come over the link.
-        if (choice.kind === "other" || choice.kind === "pdf") {
+        // A longer PDF is read as PDF.js asks for its parts (`pdfSource`), not whole first: a large one showed nothing
+        // until every byte had come over the link.
+        if (choice.kind === "other" || (choice.kind === "pdf" && whole === null)) {
           setShown({ state: "ready", stat, choice, bytes: new Uint8Array(), complete: false });
           return;
         }
-        const read = await readFileBytes(
-          files,
-          folder,
-          path,
-          choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
-        );
+        const read =
+          whole !== null
+            ? { bytes: whole, size: whole.length }
+            : await readFileBytes(
+                files,
+                folder,
+                path,
+                choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
+              );
         const complete = read.bytes.length >= read.size;
         if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
           const text = decodeText(read.bytes);
           if (text === null) {
             choice = { kind: "other", editable: false, partial: false, sniff: false };
           } else {
-            const kept = await get<Unsaved>(unsavedKey, unsavedStore).catch(() => undefined);
+            const kept = await keptEdits(keptKey);
             const restore = kept !== undefined && kept.text !== text && choice.editable && complete;
             setBaseText(text);
             setBaseHash(restore ? kept.hash : stat.hash);
@@ -175,17 +170,37 @@ export function FileViewer({
           }
         }
         setShown({ state: "ready", stat, choice, bytes: read.bytes, complete });
+      };
+      const before: OpenedFile | null = first ? opened.kept(folder, path) : null;
+      try {
+        if (before !== null) {
+          await show(before.stat, bytesOf(before));
+          // Changed since, it shows as it is now, unless something was typed meanwhile: that is told as a change is.
+          if (await opened.current(folder, path, before)) return;
+          if (keep.current.dirty) {
+            setBanner("changed");
+            return;
+          }
+        }
+        const file = await opened.open(folder, path);
+        await show(file.stat, bytesOf(file));
       } catch (error) {
         // A link to a file that is not there (a path from the wrong folder) names both, not the server's "docs is not
         // there" for the first missing folder on the way.
         const missing = error instanceof AppFailure && error.appError.code === "not_found";
+        // What is shown stays: the line went before its folder could say whether it still is that, or it is gone from there.
+        if (before !== null) {
+          if (missing) setBanner("deleted");
+          else setStatus("Shown as it was: could not check whether it changed");
+          return;
+        }
         setShown({
           state: "failed",
           message: missing ? `${path} is not in ${folder}.` : errorText(error),
         });
       }
     },
-    [files, folder, path, unsavedKey],
+    [client, files, folder, path, keptKey],
   );
 
   useEffect(() => {
@@ -193,27 +208,13 @@ export function FileViewer({
     setEditing(false);
     setBanner(null);
     setStatus(null);
-    void load();
+    void load(false, true);
   }, [load]);
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
-  // Unsaved edits are kept every 2 seconds, and forgotten once saved or dropped.
-  const keep = useRef({ dirty, mine, baseHash });
-  keep.current = { dirty, mine, baseHash };
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const now = keep.current;
-      if (now.dirty)
-        void set(
-          unsavedKey,
-          { text: now.mine, hash: now.baseHash } satisfies Unsaved,
-          unsavedStore,
-        );
-      else void del(unsavedKey, unsavedStore);
-    }, UNSAVED_KEEP_MS);
-    return () => clearInterval(timer);
-  }, [unsavedKey]);
+  // Unsaved edits are kept every 2 seconds and as the file goes, and forgotten once saved or dropped.
+  useEffect(() => keepEdits(keptKey, () => keep.current), [keptKey]);
 
   // A change on disk: an unedited file reloads in place; an edited one gets a banner. A disk holding what this viewer
   // last read or saved is no change: a save's own write is told too, and must not read as someone else's.
@@ -259,10 +260,14 @@ export function FileViewer({
 
   const pdfSource = useMemo((): PdfSource | null => {
     if (shown.state !== "ready" || shown.choice.kind !== "pdf") return null;
-    const version = { size: shown.stat.size, modifiedMs: shown.stat.modifiedMs };
+    const { bytes, complete, stat } = shown;
+    const version = { size: stat.size, modifiedMs: stat.modifiedMs };
     return {
-      size: shown.stat.size,
-      read: (begin, end) => readFileRange(files, folder, path, begin, end, version),
+      size: stat.size,
+      read: async (begin, end) =>
+        complete
+          ? bytes.slice(begin, end)
+          : readFileRange(files, folder, path, begin, end, version),
     };
   }, [shown, files, folder, path]);
 
@@ -281,7 +286,16 @@ export function FileViewer({
     };
   }, [pdfFailure, shown, files, folder, path]);
 
-  const forget = () => void del(unsavedKey, unsavedStore);
+  const forget = () => void forgetEdits(keptKey);
+  /** The file on disk holds `text` now. */
+  const nowOnDisk = (text: string, hash: FileHash | null): void => {
+    openedFiles(client).drop(folder, path);
+    setBaseText(text);
+    setBaseHash(hash);
+    setShown((was) =>
+      was.state === "ready" ? { ...was, bytes: new TextEncoder().encode(text) } : was,
+    );
+  };
 
   const save = async (recreate = false): Promise<void> => {
     if (busy) return;
@@ -302,8 +316,7 @@ export function FileViewer({
         setConflict({ stage: "ask" });
         return;
       }
-      setBaseText(mine);
-      setBaseHash(result.hash);
+      nowOnDisk(mine, result.hash);
       setBanner(null);
       setStatus("Saved");
       forget();
@@ -327,14 +340,12 @@ export function FileViewer({
       setBanner(null);
       forget();
       if (outcome.kind === "overwritten") {
-        setBaseText(mine);
-        setBaseHash(outcome.hash);
+        nowOnDisk(mine, outcome.hash);
         setStatus("Saved over the version on disk");
         return;
       }
       setMine(outcome.diskText);
-      setBaseText(outcome.diskText);
-      setBaseHash(outcome.diskHash);
+      nowOnDisk(outcome.diskText, outcome.diskHash);
       if (outcome.kind === "copied") {
         setStatus(`Saved yours as ${baseName(outcome.copy)}`);
         onCopySaved?.(outcome.copy);
@@ -357,8 +368,7 @@ export function FileViewer({
         return;
       }
       setMine(merged);
-      setBaseText(merged);
-      setBaseHash(result.hash);
+      nowOnDisk(merged, result.hash);
       setConflict(null);
       setBanner(null);
       setStatus("Saved");
@@ -370,7 +380,12 @@ export function FileViewer({
     }
   };
 
-  const download = (): Promise<void> => downloads.start(files, folder, path);
+  /** Saves the file as it is shown, without what is typed and not saved; one shown in part comes from its folder. */
+  const download = (): Promise<void> => {
+    const whole =
+      shown.state === "ready" && shown.complete && banner !== "changed" ? shown.bytes : null;
+    return downloads.start(client, folder, path, whole);
+  };
 
   const ready = shown.state === "ready" ? shown : null;
   const kind = ready?.choice.kind;
@@ -502,16 +517,18 @@ export function FileViewer({
           </p>
         )}
         {ready !== null && showsSource && (
-          <Suspense fallback={<p className="p-3 text-sm text-t3">Loading the editor…</p>}>
-            <CodeEditor
-              value={mine}
-              path={path}
-              readOnly={!(editable && editing)}
-              wrap={wrap}
-              onChange={setMine}
-              onSave={() => void save()}
-            />
-          </Suspense>
+          <Boundary>
+            <Suspense fallback={<p className="p-3 text-sm text-t3">Loading the editor…</p>}>
+              <CodeEditor
+                value={mine}
+                path={path}
+                readOnly={!(editable && editing)}
+                wrap={wrap}
+                onChange={setMine}
+                onSave={() => void save()}
+              />
+            </Suspense>
+          </Boundary>
         )}
         {ready !== null && kind === "markdown" && rendered && (
           <section className="tr-root px-3 py-2" aria-label="Rendered">
@@ -541,9 +558,11 @@ export function FileViewer({
           </div>
         )}
         {ready !== null && kind === "pdf" && pdfSource !== null && pdfFailure === null && (
-          <Suspense fallback={<p className="p-3 text-sm text-t3">Drawing the PDF…</p>}>
-            <PdfView source={pdfSource} name={name} onFailed={setPdfFailure} />
-          </Suspense>
+          <Boundary>
+            <Suspense fallback={<p className="p-3 text-sm text-t3">Drawing the PDF…</p>}>
+              <PdfView source={pdfSource} name={name} onFailed={setPdfFailure} />
+            </Suspense>
+          </Boundary>
         )}
         {ready !== null && kind === "pdf" && pdfFailure !== null && (
           <div className="flex flex-col gap-2 p-3">
@@ -602,9 +621,16 @@ export function FileViewer({
             </DialogDescription>
           </DialogHeader>
           {conflict?.stage === "compare" && (
-            <Suspense fallback={<p className="text-sm text-t3">Loading the comparison…</p>}>
-              <MergeCompare disk={conflict.diskText} mine={mine} path={path} onChange={setMerged} />
-            </Suspense>
+            <Boundary>
+              <Suspense fallback={<p className="text-sm text-t3">Loading the comparison…</p>}>
+                <MergeCompare
+                  disk={conflict.diskText}
+                  mine={mine}
+                  path={path}
+                  onChange={setMerged}
+                />
+              </Suspense>
+            </Boundary>
           )}
           <DialogFooter className="flex-wrap gap-2">
             {conflict?.stage === "compare" ? (

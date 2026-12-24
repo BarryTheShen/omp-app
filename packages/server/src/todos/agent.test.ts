@@ -34,6 +34,16 @@ const text = (answer: { content: readonly { type: string; text?: string }[] }): 
   answer.content.map((part) => part.text ?? "").join("");
 
 describe("a chat's agent and the to-do list", () => {
+  test("an item asked for again by the same call (the server was replaced before it answered) is added once", async () => {
+    const list = await store();
+    const add = { agent: "main", action: "add", title: "Once" };
+    const first = await answerAgentCall(list, CHAT, add, "41:host-3");
+    expect(await answerAgentCall(list, CHAT, add, "41:host-3")).toEqual(first);
+    expect(list.board().items).toHaveLength(1);
+    await answerAgentCall(list, CHAT, add, "41:host-4");
+    expect(list.board().items).toHaveLength(2);
+  });
+
   test("the chat's agent adds, starts and drops items, each change in its chat's name and linked to it", async () => {
     const list = await store();
     const added = await answerAgentCall(list, CHAT, {

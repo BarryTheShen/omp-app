@@ -246,7 +246,9 @@ function normalizeStoredTombstone(value: unknown): StoredTombstoneValue | null {
   return { kind: "cleared", scope: scope.data, clearedAt: value.clearedAt };
 }
 
-function parseStoredValue(content: string): StoredValue {
+/** Null for a blank file, or one of zeros: the computer lost its power before the disk had the words. */
+function parseStoredValue(content: string): StoredValue | null {
+  if (/^[\0\s]*$/.test(content)) return null;
   let value: unknown;
   try {
     value = JSON.parse(content);
@@ -343,7 +345,7 @@ export class DraftStoreService {
       }
       for (const entry of entries) {
         const path = join(root, entry);
-        let value: StoredValue;
+        let value: StoredValue | null;
         try {
           value = parseStoredValue(await fs.readFile(path, "utf8"));
         } catch (error) {
@@ -351,7 +353,7 @@ export class DraftStoreService {
           reportError(this.#options.onError, unreadableDraft(path, error));
           continue;
         }
-        if (value.kind !== "draft") continue;
+        if (value?.kind !== "draft") continue;
         for (const attachment of value.attachments) refs.set(attachment.id, attachment);
         for (const failedSend of value.failedSends) {
           for (const attachment of failedSend.attachments) refs.set(attachment.id, attachment);
@@ -372,7 +374,7 @@ export class DraftStoreService {
         readFileSync(this.pathForScope(normalizeScope({ kind: "thread", threadId })), "utf8"),
       );
       return (
-        value.kind === "draft" &&
+        value?.kind === "draft" &&
         (value.text.trim() !== "" || value.attachments.length > 0 || value.failedSends.length > 0)
       );
     } catch (error) {
@@ -402,7 +404,7 @@ export class DraftStoreService {
     const content = serializeDraft(scope, input, updatedAt);
     let result: { hash: string };
     try {
-      result = await compareAndSwapFile(this.pathForScope(scope), content, before.snapshot.hash);
+      result = await this.#write(scope, content, before);
     } catch (error) {
       if (isConflict(error)) throw await this.conflictFor(scope);
       throw toFailure(error, "save draft");
@@ -429,7 +431,7 @@ export class DraftStoreService {
 
     const content = serializeTombstone(scope, new Date().toISOString());
     try {
-      await compareAndSwapFile(this.pathForScope(scope), content, before.snapshot.hash);
+      await this.#write(scope, content, before);
     } catch (error) {
       if (isConflict(error)) throw await this.conflictFor(scope);
       throw toFailure(error, "clear draft");
@@ -501,6 +503,17 @@ export class DraftStoreService {
     return join(this.draftsDir, directory, `${id}.json`);
   }
 
+  /** Not waited for on the disk: the app that writes the draft keeps it too, until it is sent. */
+  #write(
+    scope: DraftScopeValue,
+    content: string,
+    before: DraftState,
+  ): Promise<{ readonly hash: string }> {
+    return compareAndSwapFile(this.pathForScope(scope), content, before.snapshot.hash, {
+      unflushed: true,
+    });
+  }
+
   private async readState(scope: DraftScopeValue): Promise<DraftState> {
     const path = this.pathForScope(scope);
     let snapshot: FileSnapshot;
@@ -509,8 +522,8 @@ export class DraftStoreService {
     } catch (error) {
       throw toFailure(error, "read draft");
     }
-    if (!snapshot.exists) return { kind: "missing", snapshot, value: null };
     const value = parseStoredValue(snapshot.content ?? "");
+    if (value === null) return { kind: "missing", snapshot, value };
     if (!scopesEqual(value.scope, scope))
       throw appFailure("internal", "Draft file scope does not match its key.");
     if (value.kind === "cleared") return { kind: "cleared", snapshot, value };

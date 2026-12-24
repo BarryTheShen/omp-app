@@ -1,0 +1,39 @@
+# Over a bad line: pages of the settings, omp's and the app's own (see line-chats.yaml).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 60000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 20000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance.*"
+    timeout: 60000
+- tapOn: "Appearance.*"
+- extendedWaitUntil:
+    visible: "Color-Blind Mode"
+    timeout: 60000
+- takeScreenshot: line-appearance-${ROUND}
+- tapOn: "Settings"
+- tapOn: "Providers.*"
+- extendedWaitUntil:
+    visible: "Sign in to a provider…|Add another account"
+    timeout: 60000
+- takeScreenshot: line-providers-${ROUND}
+- tapOn: "Settings"
+- tapOn: "Tools.*"
+- extendedWaitUntil:
+    visible: "Add a server"
+    timeout: 60000
+- tapOn: "Settings"
+- tapOn: "App"
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 60000
+- takeScreenshot: line-app-${ROUND}
+- pressKey: home

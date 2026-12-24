@@ -7,12 +7,14 @@ import {
   type StreamKey,
   streamKey,
 } from "@omp-app/contracts";
-import type { DevicePairing } from "../../devices";
+import type { DevicePairing, DeviceVersions } from "../../devices";
 import type { Logger } from "../../logging";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
 
 export interface DevicesPortContext {
   readonly pairing: DevicePairing;
+  /** What each device runs. */
+  readonly versions: DeviceVersions;
   /** Publishes an event into the replay hub: every paired page hears the list change. */
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
   /** What to open on a new device: the address other devices open the app at, else the loopback one. */
@@ -44,6 +46,7 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
     context,
     handlers: {
       list: (_args: unknown, call: PortHandlerContext) => overview(call),
+      versions: async () => ({ devices: await context.versions.read() }),
       rename: async (args: unknown, call: PortHandlerContext) => {
         const { deviceId, name } = args as { deviceId: string; name: string };
         if (!(await store.rename(deviceId, name))) throw notFound("That device is not paired.");
@@ -52,6 +55,7 @@ export function createDevicesPortRegistration(context: DevicesPortContext): Port
       remove: async (args: unknown, call: PortHandlerContext) => {
         const { deviceId } = args as { deviceId: string };
         if (!(await store.remove(deviceId))) throw notFound("That device is not paired.");
+        context.versions.forget(deviceId);
         context.logger?.info("device.removed", { device: deviceId.slice(0, 8) });
         return overview(call);
       },

@@ -27,19 +27,24 @@ export interface ThinkingFrom {
   readonly part: number;
 }
 
+/**
+ * A block's place among its reply's parts: a reply drawn in several rows holds only some of them in each, and says of
+ * each which it is (`part`).
+ */
+export function partOf(block: object, at: number): number {
+  const { part } = block as { readonly part?: unknown };
+  return typeof part === "number" ? part : at;
+}
+
 /** Where a reply's block came from, when its thinking came cut (`at`: its place among the parts shown). */
 export function thinkingFrom(
   block: object,
   entryId: string | undefined,
   at: number,
 ): ThinkingFrom | undefined {
-  const { thinkingCut, part } = block as {
-    readonly thinkingCut?: unknown;
-    readonly part?: unknown;
-  };
+  const { thinkingCut } = block as { readonly thinkingCut?: unknown };
   if (entryId === undefined || thinkingCut !== true) return undefined;
-  // A reply drawn in several rows holds only some of its parts in each: the window says which part of the file's this is.
-  return { entryId, part: typeof part === "number" ? part : at };
+  return { entryId, part: partOf(block, at) };
 }
 
 /** A reply's thinking as the file holds it, for `useWhole`. */

@@ -1,13 +1,13 @@
 /**
  * The background check: now and then (iOS decides when, at the earliest every 15 minutes, often hours apart) iOS wakes
  * the app for a moment; it asks the server which chats run, and shows a notification for each chat that started
- * waiting for you or ended its turn since the last check, in the inbox's words, a tap opening that chat. A server that
+ * waiting for you or ended its turn since the last check, or since you had the app before you (`knownChats.ts`), in the
+ * inbox's words, a tap opening that chat. A server that
  * sends its notifications through Bark already reaches the phone, so the check then shows nothing. Needs no push and
  * no entitlement: the notifications are the app's own (`modules/local-notify`).
  */
-import { PushPort, type RunningChat, RunningChatsPort, type ThreadId } from "@omp-app/contracts";
+import { PushPort, type RunningChat, RunningChatsPort } from "@omp-app/contracts";
 import * as BackgroundTask from "expo-background-task";
-import { File, Paths } from "expo-file-system";
 import * as TaskManager from "expo-task-manager";
 import { INBOX_SAID } from "../../ui/src/inbox/inbox";
 import { LocalNotify } from "../modules/local-notify";
@@ -16,59 +16,12 @@ import { chatCache } from "./chatCache";
 import { chatLink } from "./chatLink";
 import { refreshChats } from "./chatRefresh";
 import { connect } from "./connection";
-import { feedInbox, type Known, type News } from "./inboxFeed";
+import { feedInbox, type News } from "./inboxFeed";
 import { keptFolder } from "./keptFolder";
+import { keepKnownChats, readKnownChats } from "./knownChats";
 import { loadServer } from "./saved";
 
 export const CHECK_TASK = "omp-app.chats-check";
-
-/** What the last check saw: each running chat's state and title. */
-const kept = () => new File(Paths.document, "background-check.json");
-
-function readKnown(): Known | null {
-  try {
-    const file = kept();
-    if (!file.exists) return null;
-    const saved = JSON.parse(file.textSync()) as {
-      chats: {
-        threadId: string;
-        state: RunningChat["state"];
-        title: string;
-        sessionFile: string;
-      }[];
-    };
-    return new Map(
-      saved.chats.map((chat) => [
-        chat.threadId as ThreadId,
-        {
-          state: chat.state,
-          chat: {
-            threadId: chat.threadId as ThreadId,
-            title: chat.title,
-            sessionFile: chat.sessionFile as never,
-          },
-        },
-      ]),
-    );
-  } catch {
-    return null;
-  }
-}
-
-function writeKnown(known: Known): void {
-  const file = kept();
-  if (!file.exists) file.create();
-  file.write(
-    JSON.stringify({
-      chats: [...known.values()].map(({ state, chat }) => ({
-        threadId: chat.threadId,
-        state,
-        title: chat.title,
-        sessionFile: chat.sessionFile,
-      })),
-    }),
-  );
-}
 
 /** The link opens, the server answers once, then the link closes; at most `ms`. */
 async function askServer(
@@ -97,7 +50,7 @@ async function askServer(
 export async function checkOnce(): Promise<void> {
   const answer = await askServer(20_000);
   if (answer === null) return;
-  const was = readKnown();
+  const was = readKnownChats();
   const news: News[] = [];
   const now = feedInbox(
     { setWaiting: () => {}, add: () => {} },
@@ -106,7 +59,7 @@ export async function checkOnce(): Promise<void> {
     null,
     (item) => news.push(item),
   );
-  writeKnown(now);
+  keepKnownChats(now);
   // The first check only learns what runs; a server with Bark has told the phone already.
   if (was === null || answer.bark) return;
   for (const item of news)

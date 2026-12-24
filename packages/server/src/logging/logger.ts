@@ -1,6 +1,6 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, statSync } from "node:fs";
-import { dirname } from "node:path";
-import { logPath, readLogTail } from "./files";
+import { appendFile, chmod, rename } from "node:fs/promises";
+import { logPath } from "./files";
 import { scrubText, truncate } from "./scrub";
 
 /** Both files together stay under this: the current one and the one before it. */
@@ -18,8 +18,8 @@ export interface Logger {
   error(event: string, fields?: LogFields): void;
   /** Exact secret values (this launch's token) that must never be written, whatever the text. */
   addSecret(value: string): void;
-  /** The last `lines` lines, oldest first, across the current and the previous file. */
-  tail(lines: number): string;
+  /** Resolves once every line said so far is in the file (or could not be written). */
+  flush(): Promise<void>;
 }
 
 export interface LoggerOptions {
@@ -43,13 +43,27 @@ function formatValue(key: string, value: FieldValue): string | undefined {
   return /^[\w./:@+,-]+$/.test(short) ? short : JSON.stringify(short);
 }
 
+/** The loggers with lines that are not in their file yet: the process writes them as it ends. */
+const unwritten = new Set<FileLogger>();
+process.on("exit", () => {
+  for (const logger of unwritten) logger.finish();
+});
+
+/**
+ * Lines are written beside the server's one thread, those said meanwhile together: a line written on it waited 0.6 s for
+ * a disk another program was filling, and every chat with it (2026-12-24).
+ */
 class FileLogger implements Logger {
   readonly path: string;
   readonly #previous: string;
   readonly #halfMax: number;
   readonly #now: () => Date;
   readonly #secrets: string[] = [];
+  /** What the file holds; the lines being written now; those said since. */
   #bytes = 0;
+  #going = "";
+  #waiting = "";
+  #writing: Promise<void> = Promise.resolve();
 
   constructor(options: LoggerOptions) {
     mkdirSync(options.dir, { recursive: true, mode: 0o700 });
@@ -58,7 +72,14 @@ class FileLogger implements Logger {
     this.#halfMax = Math.floor((options.maxBytes ?? DEFAULT_MAX_LOG_BYTES) / 2);
     this.#now = options.now ?? (() => new Date());
     this.#bytes = existsSync(this.path) ? statSync(this.path).size : 0;
-    if (this.#bytes >= this.#halfMax) this.#rotate();
+    if (this.#bytes < this.#halfMax) return;
+    try {
+      renameSync(this.path, this.#previous);
+      this.#bytes = 0;
+      chmodSync(this.#previous, 0o600);
+    } catch {
+      // Keep appending to the current file if the rename is refused.
+    }
   }
 
   info(event: string, fields?: LogFields): void {
@@ -77,8 +98,19 @@ class FileLogger implements Logger {
     if (value.length >= 6) this.#secrets.push(value);
   }
 
-  tail(lines: number): string {
-    return readLogTail(dirname(this.path), lines);
+  flush(): Promise<void> {
+    return this.#writing;
+  }
+
+  /** As the process ends: what is not in the file yet, now. */
+  finish(): void {
+    try {
+      const size = existsSync(this.path) ? statSync(this.path).size : 0;
+      const landed = size >= this.#bytes + Buffer.byteLength(this.#going);
+      appendFileSync(this.path, `${landed ? "" : this.#going}${this.#waiting}`, { mode: 0o600 });
+    } catch {
+      // The process ends all the same.
+    }
   }
 
   #write(level: Level, event: string, fields: LogFields | undefined): void {
@@ -87,24 +119,34 @@ class FileLogger implements Logger {
       const formatted = formatValue(key, value);
       if (formatted !== undefined) parts.push(`${key}=${formatted}`);
     }
-    const line = `${scrubText(parts.join(" "), this.#secrets)}\n`;
-    try {
-      appendFileSync(this.path, line, { mode: 0o600 });
-      this.#bytes += Buffer.byteLength(line);
-      if (this.#bytes >= this.#halfMax) this.#rotate();
-    } catch {
-      // A log that can't be written must never take the app down with it.
-    }
+    this.#waiting += `${scrubText(parts.join(" "), this.#secrets)}\n`;
+    if (unwritten.has(this)) return;
+    unwritten.add(this);
+    this.#writing = this.#drain();
   }
 
-  #rotate(): void {
-    try {
-      renameSync(this.path, this.#previous);
-      this.#bytes = 0;
-      chmodSync(this.#previous, 0o600);
-    } catch {
-      // Keep appending to the current file if the rename is refused.
+  async #drain(): Promise<void> {
+    while (this.#waiting !== "") {
+      // As many lines as the file still takes: a burst keeps to the limit too.
+      const room = this.#halfMax - this.#bytes;
+      const end = this.#waiting.length > room ? this.#waiting.indexOf("\n", room) + 1 : undefined;
+      this.#going = this.#waiting.slice(0, end);
+      this.#waiting = end === undefined ? "" : this.#waiting.slice(end);
+      try {
+        await appendFile(this.path, this.#going, { mode: 0o600 });
+        this.#bytes += Buffer.byteLength(this.#going);
+        this.#going = "";
+        if (this.#bytes >= this.#halfMax) {
+          await rename(this.path, this.#previous);
+          this.#bytes = 0;
+          await chmod(this.#previous, 0o600);
+        }
+      } catch {
+        // A log that can't be written, or moved aside, must never take the app down with it.
+        this.#going = "";
+      }
     }
+    unwritten.delete(this);
   }
 }
 
@@ -112,7 +154,7 @@ export function createLogger(options: LoggerOptions): Logger {
   return new FileLogger(options);
 }
 
-/** For tests and embeddings that don't log: every call is a no-op and the tail is empty. */
+/** For tests and embeddings that don't log: every call is a no-op. */
 export function createNullLogger(): Logger {
   return {
     path: "",
@@ -120,6 +162,6 @@ export function createNullLogger(): Logger {
     warn: () => undefined,
     error: () => undefined,
     addSecret: () => undefined,
-    tail: () => "",
+    flush: () => Promise.resolve(),
   };
 }

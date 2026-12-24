@@ -2,13 +2,15 @@
  * One Workbench thread, as the omp app shows it: its head (state, kind, tags, steps, links, the thread it is part of and
  * its sub-threads, Close or Reopen), its timeline (the chat's updates as Markdown with their pictures, every event in a
  * line, what the person wrote), its questions answered in place (the answers go to the chat once each has one, or
- * sooner with Send now), and a box for words and pictures over the keyboard. It goes to the chat that owns the thread.
+ * sooner with Send now), and a message box, whose words, pictures and files go to the chat that owns the thread.
  */
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
+  type SentFile,
+  splitAttached,
   type ThreadId,
-  type WorkspaceRelativePath,
+  WorkspaceRelativePath,
   type WorkThreadAnswer,
   type WorkThreadEntry,
   type WorkThreadQuestion,
@@ -17,35 +19,66 @@ import {
 } from "@omp-app/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { FlashList, type FlashListRef, useRecyclingState } from "@shopify/flash-list";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
+import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
+import { changeKept, useKeptValue } from "../../ui/src/panels/workbench/kept";
 import {
-  outboxOf,
-  useRealThreadId,
-  useWorkThreadList,
-} from "../../ui/src/panels/workbench/threads";
-import { asksIn, authorName, kindLabel } from "../../ui/src/panels/workbench/words";
+  type Draft,
+  isOtherLabel,
+  type KeptDrafts,
+  keptDrafts,
+  NO_DRAFTS,
+  withChoice,
+  withOther,
+} from "../../ui/src/panels/workbench/keptForms";
+import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
+import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
+import { hereOf } from "../../ui/src/panels/workbench/shares";
+import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
+import {
+  asksIn,
+  authorName,
+  kindLabel,
+  opensAt,
+  questionsWait,
+  readingOrder,
+  waitingIn,
+} from "../../ui/src/panels/workbench/words";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { ago } from "./ChatDrawer";
+import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
+import { useMinutes, useThreads } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace, ThreadLinks } from "./links";
+import { Choice } from "./Questions";
 import { Md } from "./Rows";
+import { SentFiles } from "./SentFiles";
 import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
+import { useSharedWith } from "./ThreadChats";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
-import { KnownThreadsContext, useThreadLinks } from "./threadIds";
+import { KnownThreadsContext, linkPieces } from "./threadIds";
+import { type ThreadToOpen, useThreadLinks } from "./threadLinks";
 import { useThread } from "./workbench";
 
 type QuestionEntry = Extract<WorkThreadEntry, { type: "question" }>;
 type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
+
+/** This near its end (points) the thread counts as read at its end. */
+const AT_END_WITHIN = 120;
+/** A question with less than this in view (points) is not there to be read. */
+const SEEN_FROM = 40;
+/** The line that says a question waits, over the box: its height, and with the gap under it the room it takes. */
+const AWAY_HEIGHT = 36;
+const AWAY_ROOM = AWAY_HEIGHT + 6;
 
 export function ThreadScreen({
   client,
@@ -65,14 +98,14 @@ export function ThreadScreen({
    * folder of the chat that owns the thread.
    */
   folder: FolderPath | null;
-  onOpenThread: (thread: WorkThreadSummary) => void;
+  onOpenThread: (thread: ThreadToOpen) => void;
   onOpenChat: (threadId: ThreadId) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
 }) {
-  // Opened while on its way to the server, it goes on under the id it got there; its reply box keeps its text meanwhile.
+  // Opened while on its way to the server, it goes on under the id it got there, its reply box with it (`renameKept`).
   const id = useRealThreadId(client, opened);
-  const replyBox = `reply:${opened}` as const;
-  const { summary: readSummary, entries, reread, problem } = useThread(client, id);
+  const replyBox = `reply:${id}` as const;
+  const { summary: readSummary, entries, reread, problem, current } = useThread(client, id);
   useDrawn("thread");
   // Every thread has its opening entry: with none, its first read is on its way.
   useWaitProbe(
@@ -81,9 +114,17 @@ export function ThreadScreen({
     entries.length === 0 && problem === null,
     "workbench",
   );
-  const { list } = useWorkThreadList(client);
+  // Of Workbench's list only what is drawn from it: it is new with each thing any agent writes in any thread.
+  const listed = useThreads(client, ({ list }) =>
+    readSummary !== null ? undefined : list?.threads.find((thread) => thread.id === id),
+  );
+  const mainChat = useThreads(client, ({ list }) => list?.mainChat);
   // Until its read arrives, the thread's head shows the summary the list already has: its title, state and steps at once.
-  const summary = readSummary ?? list?.threads.find((thread) => thread.id === id) ?? null;
+  const summary = readSummary ?? listed ?? null;
+  const etas = useThreadEtas(client);
+  useMinutes();
+  const now = Date.now();
+  const due = summary === null ? null : dueOf(summary, etas, now);
   // The top bar's title follows the thread's (a rename here, on another device or by the chat shows there too), and a
   // tap on it opens the thread's head, as the bar under it does.
   const navigation = useNavigation();
@@ -97,63 +138,189 @@ export function ThreadScreen({
       });
   }, [navigation, title]);
   // A thread's id in an entry opens that thread (`linkThreadIds`, `ThreadLinks`).
-  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(
-    client,
-    list,
-    onOpenThread,
-  );
+  const { known: knownThreads, open: openLinkedThread } = useThreadLinks(client, onOpenThread);
   const insets = useSafeAreaInsets();
-  // The reply box rides the keyboard frame by frame, with the home indicator's room below it when it is down.
-  const room = useKeyboardRoom(insets.bottom, 4);
+  // The screen gives the keyboard its room frame by frame; the box keeps what is under it itself (`MessageBox`).
+  const room = useKeyboardRoom(insets.bottom, 0);
   // The latest answer to each question of each ask, by `ask:questionId`, and what each ask sent already.
   const answers = new Map<string, AnswerEntry>();
   for (const entry of entries)
     if (entry.type === "answer") answers.set(`${entry.ask}:${entry.questionId}`, entry);
   const asks = asksIn(entries);
-  const shown = entries.filter((entry) => entry.type !== "answer");
+  const shown = readingOrder(entries);
   const owner = summary?.owner ?? null;
+  const shared = useSharedWith(client, id);
+  const isHere = (chat: ThreadId | null): boolean =>
+    chat !== null && (chat === owner || shared.includes(chat));
+  // A shared thread is read in another chat than its owner's too: its links start in the owner's folder all the same.
+  const ownerFolder = useThreads(
+    client,
+    ({ list }) => list?.chats?.find((chat) => chat.threadId === owner)?.folder,
+  );
   // A thread of the chat under it: `@` in its reply box offers that chat's files and extensions' rows.
   const focused = useFocusedChat();
-  const mentionChat = owner !== null && focused?.threadId === owner ? focused : null;
+  const mentionChat = isHere(focused?.threadId ?? null) ? focused : null;
+  // The files sent here are in the folder of the chat the thread's messages go to.
+  const files = threadChat(owner, mainChat);
+  const canFile = client.hasCapability("host.chat-folder");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another server may answer for its folders after an update
+  const localFolder = useMemo(() => chatFolder(client, files), [client, files, canFile]);
+  const openSent =
+    localFolder === undefined
+      ? undefined
+      : (name: string) =>
+          localFolder().then(
+            (where) => onOpenFile(where, WorkspaceRelativePath.parse(name)),
+            (failure: unknown) =>
+              Alert.alert(
+                `Could not open ${name}`,
+                failure instanceof Error ? failure.message : String(failure),
+              ),
+          );
+  const sent = useMemo(() => sentIn(entries), [entries]);
   const send = async (
     text: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
     // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
+    stays.current = true;
+    standsOn.current = "end";
     await outboxOf(client).send({ kind: "message", thread: id, text, images, box: replyBox });
     return undefined;
   };
-  // The thread opens on its latest entry and stays there while its entries arrive and their heights settle (Markdown,
-  // pictures and question cards measure taller than the list's first guess), until the person scrolls it themselves.
-  // `initialScrollIndex` alone lands part-way down: it is placed once, by estimated heights, and not at all when the
-  // entries come after the list's first layout.
+  // The thread opens on its latest entry, or while it waits on the person on the first words they have not read
+  // (`opensAt`), and stays there while its entries arrive and their heights settle (Markdown, pictures and question
+  // cards measure taller than the list's first guess), until the person scrolls it themselves. `initialScrollIndex` alone
+  // lands part-way down: it is placed once, by estimated heights, and not at all when the entries come after the list's
+  // first layout.
   const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
-  const stayAtEnd = useRef(true);
+  const stays = useRef(true);
+  /** What the thread stands on: an entry, its end, or the place it is at. Chosen once it is as the server has it. */
+  const standsOn = useRef<WorkThreadEntry["id"] | "end" | "here">("end");
+  const chosen = useRef(false);
+  if (!chosen.current && readSummary !== null && shown.length > 0) {
+    standsOn.current = opensAt(shown, asks, readSummary.seenAt ?? 0)?.id ?? "end";
+    chosen.current = current;
+  }
+  /** That entry's place in the list; -1: the end. */
+  const standingAt = (): number => shown.findIndex((entry) => entry.id === standsOn.current);
+  /** From the reader's finger down until their scroll comes to rest. */
+  const dragged = useRef(false);
+  const stand = () => {
+    const list = listRef.current;
+    if (!stays.current || standsOn.current === "here" || list === null || shown.length === 0)
+      return;
+    const at = standingAt();
+    const place = at === -1 ? undefined : list.getLayout(at);
+    if (place === undefined) {
+      list.scrollToEnd({ animated: false });
+      return;
+    }
+    const above = list.getFirstItemOffset();
+    const end = above + list.getChildContainerDimensions().height - list.getWindowSize().height;
+    list.scrollToOffset({
+      offset: Math.max(0, Math.min(end, above + place.y)),
+      animated: false,
+    });
+  };
+  /**
+   * The keyboard (or the box's panel in its place) makes the list shorter, and iOS leaves its place: what stood right
+   * above the box went under. At its end the list stays there; standing on an entry it moves up as the keyboard does,
+   * and stays where that leaves it: a question's field one taps into is as a rule at the foot of the screen.
+   */
+  const height = useRef(0);
+  const resized = (now: number) => {
+    const shorter = height.current - now;
+    height.current = now;
+    if (!stays.current) return;
+    if (shorter > 0 && standingAt() !== -1) standsOn.current = "here";
+    if (standsOn.current !== "here") stand();
+    else if (listRef.current !== null)
+      listRef.current.scrollToOffset({
+        offset: Math.max(0, listRef.current.getAbsoluteLastScrollOffset() + shorter),
+        animated: false,
+      });
+  };
+  // While none of the questions that wait is in view, a line over the box says so and leads to the nearest.
+  const waiting = waitingIn(shown, asks);
+  const [away, setAway] = useState<{ entry: WorkThreadEntry["id"]; above: boolean } | null>(null);
+  const awayShown = away !== null && waiting.asks.includes(away.entry);
+  const lookForWaiting = () => {
+    const list = listRef.current;
+    if (list === null || (waiting.asks.length === 0 && away === null)) return;
+    const top = list.getAbsoluteLastScrollOffset() - list.getFirstItemOffset();
+    const bottom = top + list.getWindowSize().height;
+    let nearest: typeof away = null;
+    for (const entry of waiting.asks) {
+      const place = list.getLayout(shown.findIndex((one) => one.id === entry));
+      if (place === undefined) continue;
+      if (place.y + place.height < top + SEEN_FROM) nearest = { entry, above: true };
+      else {
+        if (place.y <= bottom - SEEN_FROM) nearest = null;
+        else nearest ??= { entry, above: false };
+        break;
+      }
+    }
+    setAway((was) =>
+      was?.entry === nearest?.entry && was?.above === nearest?.above ? was : nearest,
+    );
+  };
 
   return (
-    <LinkPlace folder={chatId === null || owner === chatId ? folder : null} onOpenFile={onOpenFile}>
+    <LinkPlace
+      client={client}
+      folder={chatId === null || owner === chatId ? folder : (ownerFolder ?? null)}
+      onOpenFile={onOpenFile}
+    >
       <ThreadLinks onOpenThread={openLinkedThread}>
         <KnownThreadsContext.Provider value={knownThreads}>
           <Animated.View style={[styles.screen, room.screenStyle]}>
             {summary === null ? null : (
-              <ThreadBar summary={summary} onOpen={() => setDetails(true)} />
+              <ThreadBar summary={summary} due={due} onOpen={() => setDetails(true)} />
             )}
             <FlashList<WorkThreadEntry>
               ref={listRef}
               automaticallyAdjustsScrollIndicatorInsets={false}
               data={shown}
               onScrollBeginDrag={() => {
-                stayAtEnd.current = false;
+                dragged.current = true;
+                stays.current = false;
+              }}
+              // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
+              onScroll={({ nativeEvent }) => {
+                lookForWaiting();
+                if (!dragged.current) return;
+                const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+                const below = contentSize.height - contentOffset.y - layoutMeasurement.height;
+                stays.current = below < AT_END_WITHIN;
+                standsOn.current = "end";
+              }}
+              onScrollEndDrag={({ nativeEvent }) => {
+                if (Math.abs(nativeEvent.velocity?.y ?? 0) < 0.01) dragged.current = false;
+              }}
+              onMomentumScrollEnd={() => {
+                dragged.current = false;
               }}
               onContentSizeChange={() => {
-                if (stayAtEnd.current && shown.length > 0)
-                  listRef.current?.scrollToEnd({ animated: false });
+                stand();
+                lookForWaiting();
+              }}
+              onLayout={({ nativeEvent }) => {
+                // That line makes it shorter too, which is not the keyboard's doing.
+                resized(nativeEvent.layout.height + (awayShown ? AWAY_ROOM : 0));
+                lookForWaiting();
               }}
               keyExtractor={(entry) => entry.id}
               getItemType={(entry) => entry.type}
-              // Opens on the newest entry; a thread shorter than the screen starts right under its head, as written, with
-              // no gap above it (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
-              initialScrollIndex={shown.length > 0 ? shown.length - 1 : undefined}
+              // A thread shorter than the screen starts right under its head, as written, with no gap above it
+              // (`startRenderingFromBottom` pushed a new thread's few entries down to the box).
+              initialScrollIndex={
+                shown.length === 0
+                  ? undefined
+                  : standingAt() === -1
+                    ? shown.length - 1
+                    : standingAt()
+              }
               maintainVisibleContentPosition={{
                 autoscrollToBottomThreshold: 0.1,
                 animateAutoScrollToBottom: false,
@@ -175,36 +342,58 @@ export function ThreadScreen({
                 <EntryView
                   client={client}
                   threadId={id}
-                  owner={owner}
+                  here={hereOf(owner, shared, chatId)}
                   entry={item}
                   answers={answers}
                   sent={asks.get(item.id)?.sent ?? null}
                   onOpenChat={onOpenChat}
                   onOpenThread={openLinkedThread}
+                  onOpenSent={openSent}
                 />
               )}
             />
-            <Animated.View style={room.homeStyle}>
+            <View>
+              {!awayShown ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    stays.current = true;
+                    standsOn.current = away.entry;
+                    stand();
+                  }}
+                  style={styles.away}
+                >
+                  <Icon
+                    name={away.above ? "arrow.up" : "arrow.down"}
+                    size={12}
+                    color={colors.warning}
+                  />
+                  <Text style={styles.awayText}>{questionsWait(waiting.questions)}</Text>
+                </Pressable>
+              )}
               <ThreadBox
                 client={client}
                 box="thread"
+                title={title ?? "the thread"}
                 label="Write in the thread"
                 placeholder="Reply in the thread…"
                 sendLabel="Send reply"
                 kept={replyBox}
+                sent={sent}
+                localFolder={localFolder}
                 onSend={send}
                 chat={mentionChat}
                 testID="thread-reply"
               />
-            </Animated.View>
+            </View>
           </Animated.View>
           {summary === null ? null : (
             <ThreadHeadSheet open={details} onClose={() => setDetails(false)}>
               <ThreadHead
                 client={client}
                 summary={summary}
+                due={due}
                 entries={entries}
-                threads={list?.threads ?? []}
                 chatId={chatId}
                 onOpenThread={(thread) => {
                   setDetails(false);
@@ -223,56 +412,72 @@ export function ThreadScreen({
   );
 }
 
+/** An entry's words, and the files named under them when a person wrote it. */
+const written = ({
+  by,
+  text,
+}: Extract<WorkThreadEntry, { type: "created" | "message" }>): {
+  readonly text: string;
+  readonly files: readonly SentFile[];
+} => (by.kind === "person" ? splitAttached(text) : { text, files: [] });
+
 function EntryView({
   client,
   threadId,
-  owner,
+  here,
   entry,
   answers,
   sent,
   onOpenChat,
   onOpenThread,
+  onOpenSent,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
-  owner: ThreadId | null;
+  /** The chat it calls "This chat". */
+  here: ThreadId | null;
   entry: WorkThreadEntry;
   answers: ReadonlyMap<string, AnswerEntry>;
   /** For an ask: the questions already sent to the chat. */
   sent: ReadonlySet<string> | null;
   onOpenChat: (threadId: ThreadId) => void;
   onOpenThread: (id: WorkThreadSummary["id"]) => void;
+  /** Opens a file a message here named; undefined: its chat's folder is not known. */
+  onOpenSent: ((name: string) => void) | undefined;
 }) {
   const head = (
     <Text style={styles.by}>
-      {authorName(entry.by, owner)} ·{" "}
+      {authorName(entry.by, here)} ·{" "}
       {isStandIn(entry.id) ? SENDING : ago(new Date(entry.at).toISOString())}
     </Text>
   );
   /** An event: who did it and what, in one muted line, as a repository's issue shows a close or a label. */
   const event = (words: string) => (
     <Text style={styles.line}>
-      {authorName(entry.by, owner)} {words}
+      {authorName(entry.by, here)} {words}
     </Text>
   );
   switch (entry.type) {
-    case "created":
+    case "created": {
+      const { text, files } = written(entry);
       return entry.text.trim() === "" && (entry.images?.length ?? 0) === 0 ? (
         event("opened it")
       ) : (
         <View style={styles.entry}>
           {head}
-          {entry.text.trim() === "" ? null : <Md text={entry.text} selectable />}
+          {text.trim() === "" ? null : <Md text={text} selectable />}
+          <SentFiles files={files} onOpen={onOpenSent} />
           {(entry.images?.length ?? 0) === 0 ? null : (
             <EntryImages client={client} thread={threadId} entry={entry} />
           )}
         </View>
       );
+    }
     case "update":
       return (
         <View style={styles.entry}>
           {head}
-          <Md text={entry.text} selectable />
+          <UpdateWords client={client} threadId={threadId} entry={entry} />
           {entry.progress === undefined ? null : (
             <Text style={styles.meta}>
               {entry.progress.done} of {entry.progress.total} steps done
@@ -284,11 +489,13 @@ function EntryView({
       return event(
         `moved it to step ${Math.min(entry.progress.done + 1, entry.progress.total)} of ${entry.progress.total}`,
       );
-    case "message":
+    case "message": {
+      const { text, files } = written(entry);
       return entry.by.kind === "person" ? (
         <View style={styles.mineWrap}>
           <View style={styles.mine}>
-            {entry.text === "" ? null : <Md text={entry.text} bubble selectable />}
+            {text === "" ? null : <Md text={text} bubble selectable />}
+            <SentFiles files={files} onOpen={onOpenSent} />
             {(entry.images?.length ?? 0) === 0 ? null : (
               <EntryImages client={client} thread={threadId} entry={entry} />
             )}
@@ -303,6 +510,7 @@ function EntryView({
           )}
         </View>
       );
+    }
     case "question": {
       const waiting = entry.questions.filter(
         (question) =>
@@ -317,16 +525,7 @@ function EntryView({
       return (
         <View style={styles.entry}>
           {head}
-          {entry.questions.map((question) => (
-            <QuestionView
-              key={question.id}
-              client={client}
-              threadId={threadId}
-              ask={entry}
-              question={question}
-              answered={answers.get(`${entry.id}:${question.id}`)?.answer ?? null}
-            />
-          ))}
+          <AskQuestions client={client} threadId={threadId} ask={entry} answers={answers} />
           {waiting > 0 && ready > 0 ? (
             <SendNow
               client={client}
@@ -339,12 +538,10 @@ function EntryView({
         </View>
       );
     }
-    case "sent":
-      return <Text style={styles.line}>Answers sent to the chat</Text>;
     case "link":
       return (
         <View style={styles.linkLine}>
-          <Text style={styles.lineText}>{authorName(entry.by, owner)} linked </Text>
+          <Text style={styles.lineText}>{authorName(entry.by, here)} linked </Text>
           <LinkLine link={entry.link} onOpenChat={onOpenChat} onOpenThread={onOpenThread} />
         </View>
       );
@@ -363,6 +560,19 @@ function EntryView({
   }
 }
 
+function UpdateWords({
+  client,
+  threadId,
+  entry,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  entry: Extract<WorkThreadEntry, { type: "update" }>;
+}) {
+  const text = useThreads(client, ({ list }) => linkPieces(entry, threadId, list?.threads ?? []));
+  return <Md text={text} selectable />;
+}
+
 /** Some of an ask's questions answered, others not: what is answered can go to the chat now. */
 function SendNow({
   client,
@@ -378,6 +588,18 @@ function SendNow({
   total: number;
 }) {
   const [problem, setProblem] = useRecyclingState<string | null>(null, [ask]);
+  const [sending, setSending] = useRecyclingState(false, [ask]);
+  const send = () => {
+    setSending(true);
+    setProblem(null);
+    client
+      .port(WorkThreadsPort)
+      .sendAnswers({ id: threadId, ask })
+      .catch((failure: unknown) =>
+        setProblem(failure instanceof Error ? failure.message : String(failure)),
+      )
+      .finally(() => setSending(false));
+  };
   return (
     <View style={styles.sendNow}>
       <Text style={styles.meta}>
@@ -385,23 +607,74 @@ function SendNow({
       </Text>
       <Pressable
         accessibilityRole="button"
-        onPress={() =>
-          client
-            .port(WorkThreadsPort)
-            .sendAnswers({ id: threadId, ask })
-            .catch((failure: unknown) =>
-              setProblem(failure instanceof Error ? failure.message : String(failure)),
-            )
-        }
-        style={({ pressed }) => [styles.button, styles.primary, pressed && styles.dim]}
+        disabled={sending}
+        onPress={send}
+        style={({ pressed }) => [styles.button, styles.primary, (pressed || sending) && styles.dim]}
       >
         <Text style={styles.primaryLabel}>
-          Send {ready} {ready === 1 ? "answer" : "answers"} now
+          {sending ? "Sending…" : `Send ${ready} ${ready === 1 ? "answer" : "answers"} now`}
         </Text>
       </Pressable>
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
     </View>
   );
+}
+
+/**
+ * An ask's questions. What is picked and written in them is kept until it is sent, as the web's card keeps it and under
+ * its key: the list gives this view to another entry when it scrolls away, and the answers went with it, as they did when
+ * the thread was left or iOS ended the app.
+ */
+function AskQuestions({
+  client,
+  threadId,
+  ask,
+  answers,
+}: {
+  client: AppClient;
+  threadId: WorkThreadSummary["id"];
+  ask: QuestionEntry;
+  answers: ReadonlyMap<string, AnswerEntry>;
+}) {
+  const answered = (question: WorkThreadQuestion) =>
+    answers.get(`${ask.id}:${question.id}`)?.answer ?? null;
+  const waits = ask.questions.some((question) => answered(question) === null);
+  const key = waits ? (`answers:${threadId}:${ask.id}` as const) : null;
+  const [kept, keep, forget] = useKeptValue(client, key, NO_DRAFTS, keptDrafts);
+  const shown = useRef(key);
+  shown.current = key;
+  /** One question's answer is with the server: what was kept of it goes. */
+  const sent = (from: typeof key, question: string) => {
+    if (from === null) return;
+    const without = ({ [question]: _, ...rest }: KeptDrafts) => rest;
+    if (shown.current === from) {
+      const rest = without(kept);
+      if (Object.keys(rest).length === 0) forget();
+      else keep(rest);
+      return;
+    }
+    // The answer closed the card before its own call came back, or the view shows another entry by now.
+    void changeKept(client, from, (held) => {
+      if (held === "") return held;
+      const rest = without(keptDrafts(JSON.parse(held)) ?? NO_DRAFTS);
+      return Object.keys(rest).length === 0 ? "" : JSON.stringify(rest);
+    });
+  };
+  const sentNow = useRef(sent);
+  sentNow.current = sent;
+  return ask.questions.map((question) => (
+    <QuestionView
+      key={question.id}
+      client={client}
+      threadId={threadId}
+      ask={ask}
+      question={question}
+      answered={answered(question)}
+      draft={kept[question.id] ?? null}
+      onDraft={(draft) => keep({ ...kept, [question.id]: draft })}
+      onSent={() => sentNow.current(key, question.id)}
+    />
+  ));
 }
 
 /** A question of an ask: its answers to pick (or words of your own), Answer or Skip; once answered, what you said. */
@@ -411,24 +684,46 @@ function QuestionView({
   ask,
   question,
   answered,
+  draft,
+  onDraft,
+  onSent,
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
   ask: QuestionEntry;
   question: WorkThreadQuestion;
   answered: WorkThreadAnswer | null;
+  /** What was picked and written so far; null while nothing was, and the recommended choice stands. */
+  draft: Draft | null;
+  onDraft: (draft: Draft) => void;
+  /** The answer is with the server. */
+  onSent: () => void;
 }) {
+  const choices = question.options.length > 0;
+  const recommended =
+    question.recommended === undefined ? undefined : question.options[question.recommended];
+  const now: Draft = draft ?? {
+    picked: recommended === undefined ? [] : [recommended.label],
+    typed: undefined,
+    note: undefined,
+    skipped: false,
+  };
+  const { multi } = question;
+  const { typed } = now;
+  // With one answer to give, Other… is it: this app kept, and sent, the choice above it too until 2026-12-25.
+  const picked = choices && !multi && typed !== undefined ? [] : now.picked;
+  const written = typed?.trim() ?? "";
+  const undecided = picked.length === 0 && written === "";
+  // Written in the web's card, which has a field for it.
+  const note = now.note?.trim() ?? "";
+  const change = (next: Draft) => onDraft({ ...next, skipped: false });
   // FlashList reuses this view for another question while scrolling: the state starts again for each question.
-  const [picked, setPicked] = useRecyclingState<readonly string[]>(
-    () =>
-      question.recommended === undefined
-        ? []
-        : [question.options[question.recommended]?.label ?? ""].filter((label) => label !== ""),
-    [ask.id, question.id],
-  );
-  const [typed, setTyped] = useRecyclingState("", [ask.id, question.id]);
   const [problem, setProblem] = useRecyclingState<string | null>(null, [ask.id, question.id]);
   const [sending, setSending] = useRecyclingState(false, [ask.id, question.id]);
+  /** Other… was just pressed: its field takes the keyboard, which one that scrolls into view does not. */
+  const [writing, setWriting] = useRecyclingState(false, [ask.id, question.id]);
+  /** What Other… held when a choice took its place: pressed by mistake, the words are back with Other…. */
+  const [words, setWords] = useRecyclingState("", [ask.id, question.id]);
 
   const send = async (answer: WorkThreadAnswer) => {
     setSending(true);
@@ -441,6 +736,7 @@ function QuestionView({
           .port(WorkThreadsPort)
           .answer({ id: threadId, ask: ask.id, questionId: question.id, answer }),
       );
+      onSent();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {
@@ -465,46 +761,51 @@ function QuestionView({
   return (
     <View style={styles.question}>
       {question.header === undefined ? null : <Text style={styles.meta}>{question.header}</Text>}
-      <Text style={styles.questionText}>{question.question}</Text>
       {question.context === undefined ? null : <Md text={question.context} selectable />}
-      {question.options.map((option) => {
-        const on = picked.includes(option.label);
-        return (
-          <Pressable
+      <Text style={styles.questionText}>{question.question}</Text>
+      {question.options.map((option, at) =>
+        isOtherLabel(option.label) ? null : (
+          <Choice
             key={option.label}
-            accessibilityRole={question.multi ? "checkbox" : "radio"}
-            accessibilityLabel={option.label}
-            accessibilityState={{ checked: on }}
-            onPress={() =>
-              setPicked((current) =>
-                question.multi
-                  ? on
-                    ? current.filter((label) => label !== option.label)
-                    : [...current, option.label]
-                  : [option.label],
-              )
-            }
-            style={[styles.option, on && styles.optionOn]}
-          >
-            <Text style={styles.mark}>{question.multi ? (on ? "☑" : "☐") : on ? "●" : "○"}</Text>
-            <View style={styles.optionWords}>
-              <Text style={styles.optionText}>{option.label}</Text>
-              {option.description === undefined ? null : (
-                <Text style={styles.meta}>{option.description}</Text>
-              )}
-            </View>
-          </Pressable>
-        );
-      })}
-      <TextInput
-        style={styles.input}
-        value={typed}
-        onChangeText={setTyped}
-        placeholder={question.options.length === 0 ? "Your answer" : "Other…"}
-        placeholderTextColor={colors.muted}
-        multiline
-        accessibilityLabel={question.options.length === 0 ? "Your answer" : "Other…"}
-      />
+            label={option.label}
+            description={option.description}
+            recommended={question.recommended === at}
+            multi={multi}
+            picked={picked.includes(option.label)}
+            onPress={() => {
+              if (typed !== undefined) setWords(typed);
+              change(withChoice({ ...now, picked }, option.label, multi));
+            }}
+          />
+        ),
+      )}
+      {choices ? (
+        <Choice
+          label="Other…"
+          description="Write your own answer"
+          multi={multi}
+          picked={typed !== undefined}
+          onPress={() => {
+            if (typed === undefined) setWriting(true);
+            // The one answer to give stays on when it is pressed again, as the others do.
+            else if (!multi) return;
+            else setWords(typed);
+            change(withOther(now, typed === undefined ? words : undefined, multi));
+          }}
+        />
+      ) : null}
+      {choices && typed === undefined ? null : (
+        <TextInput
+          style={styles.input}
+          value={typed ?? ""}
+          onChangeText={(text) => change(withOther(now, text, multi))}
+          placeholder={choices ? "Write your own answer" : "Your answer"}
+          placeholderTextColor={colors.muted}
+          multiline
+          autoFocus={writing}
+          accessibilityLabel={choices ? "Your own answer" : "Your answer"}
+        />
+      )}
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       <View style={styles.buttons}>
         <Pressable
@@ -519,18 +820,19 @@ function QuestionView({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Answer"
-          disabled={sending || (picked.length === 0 && typed.trim() === "")}
+          disabled={sending || undecided}
           onPress={() =>
             void send({
               picked: [...picked],
-              ...(typed.trim() === "" ? {} : { typed: typed.trim() }),
+              ...(written === "" ? {} : { typed: written }),
+              ...(note === "" ? {} : { note }),
               skipped: false,
             })
           }
           style={({ pressed }) => [
             styles.button,
             styles.primary,
-            (pressed || sending || (picked.length === 0 && typed.trim() === "")) && styles.dim,
+            (pressed || sending || undecided) && styles.dim,
           ]}
         >
           <Text style={styles.primaryLabel}>Answer</Text>
@@ -555,6 +857,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 9,
+    gap: 4,
   },
   question: {
     gap: 6,
@@ -566,22 +869,21 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   questionText: { color: colors.text, fontSize: 16, fontWeight: "600" },
-  answered: { color: colors.accent, fontSize: 15 },
-  option: {
+  away: {
     flexDirection: "row",
+    alignSelf: "center",
     alignItems: "center",
-    gap: 10,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 10,
+    gap: 6,
+    height: AWAY_HEIGHT,
+    marginBottom: AWAY_ROOM - AWAY_HEIGHT,
+    paddingHorizontal: 14,
+    borderRadius: AWAY_HEIGHT / 2,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surface,
   },
-  optionOn: { borderColor: colors.accent },
-  mark: { color: colors.accent, fontSize: 17, width: 20, textAlign: "center" },
-  optionWords: { flex: 1, paddingVertical: 8, gap: 2 },
-  optionText: { color: colors.text, fontSize: 16 },
+  awayText: { color: colors.warning, fontSize: 14, fontWeight: "600" },
+  answered: { color: colors.accent, fontSize: 15 },
   input: {
     color: colors.text,
     backgroundColor: colors.background,

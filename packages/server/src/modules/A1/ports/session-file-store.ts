@@ -265,7 +265,9 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
         let firstProblem: string | undefined;
         for (const file of result.sessions) {
           // One chat that does not fit the contract must not empty the whole list.
-          const mapped = SessionFile.safeParse(mapSession(file));
+          const mapped = SessionFile.safeParse(
+            mapSession(args.withoutSubagents === true ? { ...file, subagents: [] } : file),
+          );
           if (mapped.success) {
             sessions.push(mapped.data);
           } else {

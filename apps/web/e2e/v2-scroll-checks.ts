@@ -268,6 +268,76 @@ export function defineScrollChecks(engine: string): void {
     );
 
     realTest(
+      "after the chat's width changed, each wheel step up still moves the line being read as far as it asks",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        await openLongChat(page);
+        const transcript = page.getByRole("region", { name: "Transcript" });
+        await transcript.hover();
+        // The rows' heights are known from the wide window.
+        for (let n = 0; n < 12; n += 1) {
+          await page.mouse.wheel(0, -300);
+          await settled(page);
+        }
+        await page.getByRole("button", { name: "Jump to latest" }).click();
+        await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
+        await page.setViewportSize({ width: 860, height: 800 });
+        await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(2);
+        await page.waitForTimeout(500);
+        await transcript.hover();
+        const off: string[] = [];
+        for (let n = 1; n <= 10; n += 1) {
+          const before = await topRow(page);
+          await page.mouse.wheel(0, -300);
+          await settled(page);
+          const now = before === null ? null : await rowPlace(page, before.text);
+          const moved = now === null || before === null ? null : Math.round(now.top - before.top);
+          if (moved === null || Math.abs(moved - 300) > 4) off.push(`step ${n}: ${moved} px`);
+        }
+        expect(off).toEqual([]);
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    realTest(
+      "the page loaded again shows the place the reader was at, also one above the newest messages it has kept",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        await openLongChat(page);
+        // The place is looked for during 2.5 s (`PLACE_WITHIN_MS`), which a busy machine may not make: then it is left
+        // and looked for again.
+        for (let attempt = 1; ; attempt += 1) {
+          // Into the older windows, which a page loaded again does not have at first.
+          for (let n = 0; n < 2; n += 1) {
+            await readerToTop(page);
+            await page.waitForTimeout(1_500);
+          }
+          await page.getByRole("region", { name: "Transcript" }).hover();
+          await page.mouse.wheel(0, 600);
+          await settled(page);
+          await page.waitForTimeout(500);
+          const left = await topRow(page);
+          expect(left).not.toBeNull();
+          await page.reload();
+          const back = expect.poll(async () => (await topRow(page))?.text, { timeout: 20_000 });
+          if (attempt < 3) {
+            const found = await back.toBe(left?.text).then(
+              () => true,
+              () => false,
+            );
+            if (!found) continue;
+          } else await back.toBe(left?.text);
+          await page.waitForTimeout(1_500);
+          const now = await topRow(page);
+          expect(now?.text).toBe(left?.text);
+          expect(Math.abs((now?.top ?? 0) - (left?.top ?? 0))).toBeLessThanOrEqual(2);
+          break;
+        }
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    realTest(
       "on a phone, going back to a chat left scrolled up shows the place the reader left; one left at its end shows its end",
       async ({ realApp, browser }) => {
         const context = await browser.newContext({

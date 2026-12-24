@@ -1,7 +1,8 @@
 import type { AssistantMessage, SessionEntry, ToolResultMessage } from "@oh-my-pi/pi-wire";
 import { silentAbort } from "../vendor/collab-web/lib/abort";
+import { thinkingKey } from "../vendor/collab-web/lib/fold";
 import type { ActiveTool } from "../vendor/collab-web/lib/types";
-import { type ThinkingFrom, thinkingFrom } from "../vendor/collab-web/lib/whole";
+import { partOf, type ThinkingFrom, thinkingFrom } from "../vendor/collab-web/lib/whole";
 import type { ChatNotice, ChatSnapshot } from "./store";
 
 /** A `!` (bash) or `$` (Python) run: the command, what it printed and how it ended; `running` while omp runs it. */
@@ -182,9 +183,18 @@ export function entryKey(entry: SessionEntry): string {
   return (entry.type === "message" ? keyOfMessage(entry.message) : null) ?? entry.id;
 }
 
-/** A message's role and time: its entry's key, which the reply being written has before it is one. */
+/**
+ * A message's role and time: its entry's key, which the reply being written has before it is one. A tool's result goes by
+ * its call: of two that ended in the same millisecond one was taken for the other, and its step showed no output until the
+ * whole turn was over (1 of 90 in the owner's chats, 2026-12-24).
+ */
 export function keyOfMessage(message: unknown): string | null {
-  const { role, timestamp } = message as { readonly role: string; readonly timestamp?: number };
+  const { role, timestamp, toolCallId } = message as {
+    readonly role: string;
+    readonly timestamp?: number;
+    readonly toolCallId?: string;
+  };
+  if (toolCallId !== undefined) return `m:${role}:${toolCallId}`;
   return timestamp === undefined ? null : `m:${role}:${timestamp}`;
 }
 
@@ -512,6 +522,16 @@ function replyOf(
     : { message, pending: false };
 }
 
+const THINKING: ReadonlySet<string> = new Set(["thinking", "redactedThinking"]);
+
+/** Some of a reply's blocks, each thinking with its place in the reply (`partOf`), by which it stays open. */
+const pick = (content: AssistantMessage["content"], indices: readonly number[]) =>
+  indices.flatMap((index) => {
+    const block = content[index];
+    if (block === undefined) return [];
+    return THINKING.has(block.type) ? { ...block, part: partOf(block, index) } : block;
+  });
+
 /** The pieces of saved entries' rows, which never change. */
 const PIECES = new WeakMap<TranscriptRow, readonly Piece[]>();
 
@@ -523,6 +543,12 @@ function piecesOf(row: TranscriptRow): readonly Piece[] {
     PIECES.set(row, pieces);
   }
   return pieces;
+}
+
+/** Whether a row draws one tool call and, beside it, nothing a group would not hold. */
+function onlyCall(row: TranscriptRow): boolean {
+  const items = piecesOf(row).map((piece) => ("whole" in piece ? null : piece.item));
+  return !items.includes(null) && items.filter((item) => item?.kind === "call").length === 1;
 }
 
 /** Whether nothing after this row can join what is in it: it ends with something no group holds. */
@@ -555,7 +581,8 @@ function makePieces(row: TranscriptRow): Piece[] {
       index,
       item: blockItem(
         block,
-        `${row.key}:${index}`,
+        (THINKING.has(block.type) ? thinkingKey(reply.message, partOf(block, index)) : undefined) ??
+          `${row.key}:${index}`,
         reply.pending,
         !reply.pending || index < reply.message.content.length - 1,
         row.kind === "entry" ? thinkingFrom(block, row.entry.id, index) : undefined,
@@ -577,7 +604,7 @@ function keptEntry(entry: SessionEntry, indices: readonly number[]): SessionEntr
   const message = (entry as Extract<SessionEntry, { type: "message" }>).message as AssistantMessage;
   const derived = {
     ...entry,
-    message: { ...message, content: indices.map((index) => message.content[index]) },
+    message: { ...message, content: pick(message.content, indices) },
   } as SessionEntry;
   byEntry.set(sign, derived);
   return derived;
@@ -598,7 +625,7 @@ function partRow(source: TranscriptRow, indices: readonly number[], key: string)
         key,
         message: {
           ...source.message,
-          content: indices.flatMap((index) => source.message.content[index] ?? []),
+          content: pick(source.message.content, indices),
         },
       };
     case "entry":
@@ -608,14 +635,19 @@ function partRow(source: TranscriptRow, indices: readonly number[], key: string)
   }
 }
 
+/** The start of the key of a group that began as one. */
+const GROUP_KEY = "group:";
+
 /**
  * The transcript with each run of tool calls drawn as one group: two calls or more with no text, message or notice
  * between them (thinking may sit inside). A run can cross replies, the reply being written and the tools running now.
  * A reply's text around a group stays in rows of its own, the first under the reply's key.
  *
  * A group keeps the key it was first drawn under while it grows at either end: calls added as omp works, and older
- * calls in front once older entries load above it. `keys` (call id → group key, kept by the caller across draws)
- * remembers them; a new group takes its first call's id.
+ * calls in front once older entries load above it. `keys` (call id → the key of the row it was drawn in, kept by the
+ * caller across draws) remembers them; a new group takes the key of a row that drew one of its calls alone, else its
+ * first call's id. (Under a new key a list finds its reader's row nowhere: older calls joined the lone one at the top of
+ * the screen, and the text jumped by all that had landed.)
  */
 export function groupToolRuns(
   rows: readonly TranscriptRow[],
@@ -649,6 +681,12 @@ export function groupRows(
     if (calls >= 2) for (let inRun = start; inRun < at; inRun++) grouped.add(inRun);
     start = at + 1;
   }
+  // A reply that is one call alone: the group it may grow into goes on under its key.
+  pieces.forEach((piece, at) => {
+    if ("whole" in piece || piece.source.kind !== "entry" || grouped.has(at)) return;
+    const { item, source } = piece;
+    if (item?.kind === "call" && onlyCall(source)) keys.set(item.id, source.key);
+  });
   if (grouped.size === 0) return rows;
 
   const split = new Set<TranscriptRow>();
@@ -660,6 +698,8 @@ export function groupRows(
   const partsMade = new Map<TranscriptRow, number>();
   let part: { readonly source: TranscriptRow; readonly indices: number[] } | null = null;
   let group: GroupItem[] = [];
+  /** The replies the group holds whole: a key of theirs is no other row's. */
+  let whole = new Set<string>();
   const flushPart = (): void => {
     if (part === null) return;
     const { source, indices } = part;
@@ -678,14 +718,20 @@ export function groupRows(
   const flushGroup = (last = false): void => {
     if (group.length === 0) return;
     const ids = group.flatMap((item) => (item.kind === "call" ? [item.id] : []));
-    const known = ids.map((id) => keys.get(id)).find((key) => key !== undefined && !isTaken(key));
-    let key = known ?? `group:${ids[0] ?? ""}`;
+    const known = ids
+      .map((id) => keys.get(id))
+      .find(
+        (key) =>
+          key !== undefined && !isTaken(key) && (key.startsWith(GROUP_KEY) || whole.has(key)),
+      );
+    let key = known ?? `${GROUP_KEY}${ids[0] ?? ""}`;
     // A run split in two (a message now between its calls) leaves the second half a key of its own.
     while (isTaken(key)) key = `${key}+`;
     used.add(key);
     for (const id of ids) keys.set(id, key);
     out.push({ kind: "toolgroup", key, items: group, ...(last && live ? { busy: true } : {}) });
     group = [];
+    whole = new Set();
     live = false;
   };
   pieces.forEach((piece, at) => {
@@ -698,6 +744,7 @@ export function groupRows(
     if (grouped.has(at) && piece.item !== null) {
       flushPart();
       group.push(piece.item);
+      if (onlyCall(piece.source)) whole.add(piece.source.key);
       if (piece.source.kind === "stream" && piece.source.pending) live = true;
       return;
     }

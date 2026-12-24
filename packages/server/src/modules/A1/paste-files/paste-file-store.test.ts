@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AppFailure, SessionFilePath } from "@omp-app/contracts";
@@ -18,6 +18,18 @@ afterEach(async () => {
 function sessionFileIn(dir: string): SessionFilePath {
   return SessionFilePath.parse(join(dir, "sessions", "2026-10-12T00-00-00-000Z_chat-1.jsonl"));
 }
+
+describe("a chat's own folder", () => {
+  test("is there once it was asked for, and what it holds already stays", async () => {
+    const sessionFile = sessionFileIn(root);
+    const store = createPasteFileStore();
+    const folder: string = await store.folder(sessionFile);
+    expect(folder).toBe(localRootOf(sessionFile));
+    await writeFile(join(folder, "report.pdf"), "pages");
+    await store.folder(sessionFile);
+    expect(await readdir(folder)).toEqual(["report.pdf"]);
+  });
+});
 
 describe("paste file store", () => {
   test("saves the full text as paste-1.md in the chat's local folder, beside its session file", async () => {

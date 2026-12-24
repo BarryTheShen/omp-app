@@ -1,6 +1,6 @@
 import type { ConfigEntry, ConfigWriteValue, JsonValue } from "@omp-app/contracts";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -18,8 +18,29 @@ import { isImeEnter } from "../keys/ime";
 import type { SettingDef } from "./data";
 import { type Choice, choicesOf, segmented } from "./model";
 
-/** Saves a value, or `"unset"` takes the setting out of the file (omp's default again). */
-type Write = (value: ConfigWriteValue | "unset") => void;
+/**
+ * Saves a value, or `"unset"` takes the setting out of the file (omp's default again). Answers whether it is saved; the
+ * row says why it is not.
+ */
+type Write = (value: ConfigWriteValue | "unset") => Promise<boolean>;
+
+/**
+ * What a field shows: what is typed in it, else the value in force. What was typed gives way to the value in force only
+ * once it is saved: a write shows its value as the one in force at once and takes it back when the server refuses it,
+ * and a field that followed lost a long list with it.
+ */
+function useDraft(inForce: string, write: Write) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return {
+    draft: typed ?? inForce,
+    type: (text: string) => setTyped(text === inForce ? null : text),
+    revert: () => setTyped(null),
+    save: (text: string, value: ConfigWriteValue | "unset"): void =>
+      void write(value).then((saved) => {
+        if (saved) setTyped((now) => (now === text ? null : now));
+      }),
+  };
+}
 
 /** Esc in a field puts back the value in force, and keeps the settings open while it does. */
 function revertOnEscape(event: KeyboardEvent, changed: boolean, revert: () => void): void {
@@ -61,7 +82,7 @@ export function SettingControl({
           aria-label={def.label}
           checked={value === true}
           disabled={disabled}
-          onCheckedChange={(checked) => write({ secret: false, value: checked })}
+          onCheckedChange={(checked) => void write({ secret: false, value: checked })}
         />
       );
     case "enum":
@@ -95,7 +116,7 @@ function ChoiceControl({ def, value, disabled, write }: ControlProps): ReactNode
   // A number's choices carry the number as text.
   const pick = (next: string): void => {
     if (next !== current)
-      write({ secret: false, value: def.type === "number" ? Number(next) : next });
+      void write({ secret: false, value: def.type === "number" ? Number(next) : next });
   };
   if (segmented(choices)) {
     return (
@@ -158,20 +179,16 @@ function TextControl({
   numeric,
 }: ControlProps & { readonly numeric: boolean }): ReactNode {
   const inForce = value === undefined || value === null ? "" : String(value);
-  const [draft, setDraft] = useState(inForce);
+  const { draft, type, revert, save } = useDraft(inForce, write);
   const [wrong, setWrong] = useState<string | null>(null);
-  useEffect(() => {
-    setDraft(inForce);
-    setWrong(null);
-  }, [inForce]);
   const commit = (): void => {
     if (draft === inForce) return;
     if (draft.trim() === "") {
-      write("unset");
+      save(draft, "unset");
       return;
     }
     if (!numeric) {
-      write({ secret: false, value: draft });
+      save(draft, { secret: false, value: draft });
       return;
     }
     const number = Number(draft.trim());
@@ -179,7 +196,7 @@ function TextControl({
       setWrong("Type a number.");
       return;
     }
-    write({ secret: false, value: number });
+    save(draft, { secret: false, value: number });
   };
   return (
     <div className="flex flex-col items-end gap-1">
@@ -193,7 +210,7 @@ function TextControl({
         // Over the sheet's own background: the input's tint left dark mode's placeholder too faint.
         className={`dark:bg-transparent ${numeric ? "h-8 w-28 text-right" : "h-8 w-64"}`}
         onChange={(event) => {
-          setDraft(event.target.value);
+          type(event.target.value);
           setWrong(null);
         }}
         onBlur={commit}
@@ -205,7 +222,7 @@ function TextControl({
             return;
           }
           revertOnEscape(event, draft !== inForce, () => {
-            setDraft(inForce);
+            revert();
             setWrong(null);
           });
         }}
@@ -233,6 +250,7 @@ function SecretControl({
 }): ReactNode {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
   const stop = (): void => {
     setEditing(false);
     setDraft("");
@@ -243,9 +261,12 @@ function SecretControl({
         className="flex items-center gap-1.5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (draft === "") return;
-          write({ secret: true, action: "set", value: draft });
-          stop();
+          if (draft === "" || saving) return;
+          setSaving(true);
+          void write({ secret: true, action: "set", value: draft }).then((saved) => {
+            setSaving(false);
+            if (saved) stop();
+          });
         }}
       >
         <Input
@@ -254,12 +275,13 @@ function SecretControl({
           aria-label={def.label}
           autoFocus
           value={draft}
+          readOnly={saving}
           className="h-8 w-56 dark:bg-transparent"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => revertOnEscape(event, true, stop)}
         />
-        <Button type="submit" size="sm" disabled={draft === ""}>
-          Save
+        <Button type="submit" size="sm" disabled={draft === "" || saving}>
+          {saving ? "Saving…" : "Save"}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={stop}>
           Cancel
@@ -294,7 +316,7 @@ const moved = (list: readonly string[], index: number, by: -1 | 1): string[] => 
 function MemberControl({ def, value, disabled, write }: ControlProps): ReactNode {
   const choices = choicesOf(def);
   const members = Array.isArray(value) ? value.map(String) : [];
-  const set = (next: string[]): void => write({ secret: false, value: next });
+  const set = (next: string[]): void => void write({ secret: false, value: next });
   const ordered = def.ordered === true;
   const rows: readonly Choice[] = ordered
     ? [
@@ -357,8 +379,7 @@ function MemberControl({ def, value, disabled, write }: ControlProps): ReactNode
 /** A list of free entries, one per line, saved on leaving the field. */
 function LinesControl({ def, value, disabled, write }: ControlProps): ReactNode {
   const inForce = Array.isArray(value) ? value.map(String).join("\n") : "";
-  const [draft, setDraft] = useState(inForce);
-  useEffect(() => setDraft(inForce), [inForce]);
+  const { draft, type, revert, save } = useDraft(inForce, write);
   return (
     <Textarea
       aria-label={def.label}
@@ -368,15 +389,15 @@ function LinesControl({ def, value, disabled, write }: ControlProps): ReactNode 
       placeholder="One per line"
       rows={Math.min(8, Math.max(2, draft.split("\n").length))}
       className="font-mono text-xs dark:bg-transparent"
-      onChange={(event) => setDraft(event.target.value)}
+      onChange={(event) => type(event.target.value)}
       onBlur={() => {
         const lines = draft
           .split("\n")
           .map((line) => line.trim())
           .filter((line) => line !== "");
-        if (lines.join("\n") !== inForce) write({ secret: false, value: lines });
+        if (lines.join("\n") !== inForce) save(draft, { secret: false, value: lines });
       }}
-      onKeyDown={(event) => revertOnEscape(event, draft !== inForce, () => setDraft(inForce))}
+      onKeyDown={(event) => revertOnEscape(event, draft !== inForce, revert)}
     />
   );
 }
@@ -384,17 +405,13 @@ function LinesControl({ def, value, disabled, write }: ControlProps): ReactNode 
 /** A map, or a list omp edits as JSON, saved on leaving the field when it is the right kind of JSON. */
 function JsonControl({ def, value, disabled, write }: ControlProps): ReactNode {
   const inForce = value === undefined || value === null ? "" : JSON.stringify(value, null, 2);
-  const [draft, setDraft] = useState(inForce);
+  const { draft, type, revert, save } = useDraft(inForce, write);
   const [wrong, setWrong] = useState<string | null>(null);
-  useEffect(() => {
-    setDraft(inForce);
-    setWrong(null);
-  }, [inForce]);
   const list = def.type === "array";
   const commit = (): void => {
     if (draft.trim() === inForce.trim()) return;
     if (draft.trim() === "") {
-      write("unset");
+      save(draft, "unset");
       return;
     }
     let parsed: JsonValue;
@@ -410,7 +427,7 @@ function JsonControl({ def, value, disabled, write }: ControlProps): ReactNode {
       );
       return;
     }
-    write({ secret: false, value: parsed });
+    save(draft, { secret: false, value: parsed });
   };
   return (
     <div className="flex flex-col gap-1">
@@ -424,13 +441,13 @@ function JsonControl({ def, value, disabled, write }: ControlProps): ReactNode {
         rows={Math.min(10, Math.max(3, draft.split("\n").length))}
         className="font-mono text-xs dark:bg-transparent"
         onChange={(event) => {
-          setDraft(event.target.value);
+          type(event.target.value);
           setWrong(null);
         }}
         onBlur={commit}
         onKeyDown={(event) =>
           revertOnEscape(event, draft !== inForce, () => {
-            setDraft(inForce);
+            revert();
             setWrong(null);
           })
         }

@@ -275,7 +275,7 @@ realTest.describe("new UI settings", () => {
     async ({ realApp }) => {
       // The page's writes of Goal Mode are held on their way to the server (`hold`), or sent with a revision the server
       // does not have (`refuse`), so that it refuses them.
-      const writes = { hold: false, refuse: false };
+      const writes = { hold: false, refuse: false, refuseAll: false };
       const page = await realApp.open({
         path: "/",
         beforeLoad: (opened) =>
@@ -289,7 +289,8 @@ realTest.describe("new UI settings", () => {
                   message.includes('"port":"A1.configStore"') &&
                   message.includes('"method":"write"') &&
                   message.includes('"key":"goal.enabled"');
-                if (goalWrite && writes.refuse)
+                const write = typeof message === "string" && message.includes('"expectedRevision"');
+                if ((goalWrite && writes.refuse) || (write && writes.refuseAll))
                   server.send(
                     message.replace(
                       /"expectedRevision":(?:null|"[^"]*")/,
@@ -323,6 +324,20 @@ realTest.describe("new UI settings", () => {
       await expect(sheet(page).getByRole("alert")).toContainText("Could not save it");
       await expect(goal).not.toBeChecked();
       expect(await readFile(file, "utf8")).toMatch(/goal:\n {2}enabled: false/);
+
+      // What was typed stays in its field, to be tried again.
+      writes.refuse = false;
+      writes.refuseAll = true;
+      await tab(page, "Model").click();
+      const lifetime = sheet(page).getByRole("textbox", { name: "Image URL Lifetime (hours)" });
+      await lifetime.fill("37");
+      await lifetime.press("Enter");
+      await expect(sheet(page).getByRole("alert")).toContainText("Could not save it");
+      await expect(lifetime).toHaveValue("37");
+      writes.refuseAll = false;
+      await lifetime.press("Enter");
+      await expect.poll(async () => readFile(file, "utf8")).toContain("37");
+      await expect(lifetime).toHaveValue("37");
     },
   );
 

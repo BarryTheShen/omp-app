@@ -1,0 +1,7 @@
+# The server's update (2/3): sim-check.ts stopped the server in the middle of the install, as its restart does.
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "The server restarts with omp-app 0.4.1. .*"
+    timeout: 60000
+- takeScreenshot: f14-server-gone

@@ -5,6 +5,7 @@ import {
   type WatchedPath,
   type WorkspaceFileChanged,
   WorkspaceFilesPort,
+  type WorkspaceRelativePath,
 } from "@omp-app/contracts";
 
 /**
@@ -24,6 +25,16 @@ class WatchHub {
   constructor(client: AppClient, folder: FolderPath) {
     this.#client = client;
     this.#folder = folder;
+    // The server's watches go with the link. On a new one all is watched again, and what is watched counts as changed, as
+    // a change in between was told to nobody: the panel stood as it was until it was opened again.
+    client.onNewLink(() => {
+      this.#sent = "";
+      if (this.#wants.size === 0) return;
+      this.#send();
+      for (const path of this.#paths())
+        for (const listener of this.#listeners)
+          listener({ folder, path: path as WorkspaceRelativePath, change: "modified" });
+    });
   }
 
   /** `owner` watches `paths` from now on (none: it stops); the call to the server follows shortly after. */
@@ -34,7 +45,7 @@ class WatchHub {
     this.#timer = setTimeout(() => this.#send(), 100);
   }
 
-  /** Hears changes in the folder; returns the stop. */
+  /** Hears changes in the folder, of a watched folder itself too; returns the stop. */
   listen(listener: (event: WorkspaceFileChanged) => void): () => void {
     this.#listeners.add(listener);
     if (this.#subscription === null) {
@@ -56,9 +67,13 @@ class WatchHub {
     };
   }
 
+  #paths(): WatchedPath[] {
+    return [...new Set([...this.#wants.values()].flat())].slice(0, MAX_WATCHED_PATHS);
+  }
+
   #send(): void {
     this.#timer = null;
-    const paths = [...new Set([...this.#wants.values()].flat())].slice(0, MAX_WATCHED_PATHS);
+    const paths = this.#paths();
     const key = paths.join("\0");
     if (key === this.#sent) return;
     this.#sent = key;

@@ -137,6 +137,11 @@ export class Smoothness {
     return this.#scrolling || this.#keyWaiting !== 0;
   }
 
+  /** The finger that went down goes on to scroll: neither it nor the ones before it were taps. */
+  dragged(): void {
+    this.#rage = [];
+  }
+
   /** A click at `x`, `y` on `name`; the third in a second in the same spot is a rage click. */
   click(now: number, x: number, y: number, name: string): void {
     this.#rage = this.#rage.filter(

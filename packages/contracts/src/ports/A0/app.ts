@@ -203,6 +203,8 @@ export const DeviceEvent = z
     screen: z.string().max(40).optional(),
     /** How far it moved (`jump`). */
     px: z.int().nonnegative().optional(),
+    /** How big the file was that was waited for (`wait`: a download). */
+    kb: z.int().nonnegative().optional(),
     /** When it began, by the device's clock (ms since 1970). */
     at: z.number().finite().nonnegative().optional(),
     /** The chat it happened in. */
@@ -225,6 +227,8 @@ export const NOTICED = {
   typingMs: 150,
   /** Something waited for longer than this (the owner's "under a second") is slow. */
   waitMs: 1_000,
+  /** A download may take this much longer for each KB of the file: half a megabyte a second. */
+  waitMsPerKb: 2,
 } as const;
 
 /** Whether an event is past its line, so a person could have noticed it: a device sends those with their recording. */
@@ -233,7 +237,7 @@ export function pastLine(event: DeviceEvent): boolean {
     case "hitch":
       return (event.ms ?? 0) >= NOTICED.hitchMs;
     case "wait":
-      return (event.ms ?? 0) > NOTICED.waitMs;
+      return (event.ms ?? 0) > NOTICED.waitMs + (event.kb ?? 0) * NOTICED.waitMsPerKb;
     case "typing":
       return (event.worstMs ?? 0) > NOTICED.typingMs;
     case "scroll": {

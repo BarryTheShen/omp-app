@@ -1,31 +1,33 @@
 /**
  * Watches a message box on screen, every frame on the UI thread, and tells each jump of it (a `jump` event, with what
  * the app did around it), so a box that moves by itself is seen in real use, not only when someone notices it (2026-12-02:
- * "a detector that just looks at when the text bar teleport around"). The rule: the box stays put; only the keyboard
- * moves it, by as much as the keyboard moves in that frame. A frame where the box's bottom edge moves more than
- * `JUMP_PT` differently from the keyboard is a jump, and so is a frame where its height changes by more than `GROW_PT`
- * (more than a line at once). Each report names the box, the edge, how far, what the keyboard did, and what happened on
- * the box just before (`tag`: a send, the ⚡ panel, the `@` menu). It watches only when turned on (Settings → App →
+ * "a detector that just looks at when the text bar teleport around"). The rule: the box stands on what is under it (the
+ * keyboard, the home indicator, the ⚡ panel) and moves only as that does (`watchBox`); a frame where its height changes
+ * by more than `GROW_PT` (more than a line at once) is a jump too. Each report names the box, the edge, how far, what the
+ * keyboard did, and what happened on the box just before (`tag`: a send, the ⚡ panel, the `@` menu). It watches only
+ * when turned on (Settings → App →
  * Debug log, `boxJumpsSwitch.ts`), while the box is laid out and its screen is in front: a box under another screen,
  * or not yet laid out, has no place to measure (Reanimated warned on each such frame, `LayoutMetrics`, 2026-12-02).
  */
 import type { AppClient } from "@omp-app/client";
-import { NavigationContext } from "@react-navigation/native";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import type { View } from "react-native";
 import {
   type MeasuredDimensions,
   measure,
   runOnJS,
   type SharedValue,
-  useAnimatedKeyboard,
   useAnimatedRef,
   useFrameCallback,
   useSharedValue,
 } from "react-native-reanimated";
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
+import { useKeyboardNow } from "./KeyboardNow";
+import { unlessLaidOut } from "./laidOut";
+import { UNSEEN, watchBox } from "./slides";
+import { useWatching } from "./watching";
 
-/** A move of the bottom edge this much off the keyboard's in one frame is a jump. */
+/** The bottom edge this much off its place is a jump. */
 const JUMP_PT = 12;
 /** A change of height this much in one frame is a jump too (a line is about 22 pt). */
 const GROW_PT = 30;
@@ -59,38 +61,54 @@ export interface BoxJumps {
   readonly tag: (what: string) => void;
 }
 
-/**
- * `extra`: another height under the box that moves it on purpose (the chat box's ⚡ panel): its change in a frame is
- * expected of the box, as the keyboard's.
- */
+/** `under`: the room taken under the box now (`useKeyboardRoom`), and `extra`, the panel in the keyboard's place, with it. */
 export function useBoxJumps(
   client: AppClient | null,
-  box: "chat" | "workbench" | "thread",
+  box: "chat" | "workbench" | "thread" | "agent" | "question",
+  under: SharedValue<number>,
   extra?: SharedValue<number>,
 ): BoxJumps {
   const ref = useAnimatedRef<View>();
-  const keyboard = useAnimatedKeyboard();
-  const last = useSharedValue({ top: -1, bottom: -1, keyboard: 0, extra: 0, expected: 0 });
+  const { height: keyboardHeight, state: keyboardState } = useKeyboardNow();
+  const last = useSharedValue(-1);
+  const watch = useSharedValue(UNSEEN);
   const recent = useRef<{ readonly what: string; readonly at: number }[]>([]);
   const reported = useRef<number[]>([]);
 
   const report = useCallback(
-    (edge: "bottom" | "height", moved: number, expected: number, height: number, state: number) => {
+    (edge: "bottom" | "height", moved: number, height: number, state: number) => {
       if (client === null) return;
       const now = Date.now();
-      reported.current = reported.current.filter((at) => now - at < 60_000);
-      if (reported.current.length >= MOST_PER_MINUTE) return;
-      reported.current.push(now);
       recent.current = recent.current.filter((each) => now - each.at < RECENT_MS);
       const tags = [...new Set(recent.current.map((each) => each.what))];
+      // What was sent has left the box: it is one line high again.
+      if (edge === "height" && moved < 0 && tags.includes("send")) return;
       const after = tags.length === 0 ? "" : ` after ${tags.join(", ")}`;
       const keyboardWas = `keyboard ${KEYBOARD_STATES[state] ?? "unknown"} at ${Math.round(height)}`;
-      client.noteEvent({
-        type: "jump",
-        name: `message box (${box}, its ${edge}, ${keyboardWas}${after})`,
-        px: Math.round(Math.abs(moved - expected)),
+      unlessLaidOut((from) => {
+        reported.current = reported.current.filter((at) => now - at < 60_000);
+        if (reported.current.length >= MOST_PER_MINUTE) return;
+        reported.current.push(now);
+        const event = {
+          type: "jump",
+          name: `message box (${box}, its ${edge}, ${keyboardWas}${after})`,
+          px: Math.round(Math.abs(moved)),
+        } as const;
+        client.noteEvent(event, from);
       });
     },
+    [client, box],
+  );
+
+  /** Said once for this box: which of its measures were no numbers. The simulated iPhones had some in each run. */
+  const placeless = useSharedValue(false);
+  const sayPlaceless = useCallback(
+    (parts: string[]) =>
+      client?.noteTrace({
+        marks: {},
+        gaps: [],
+        supported: ["box-placeless", "native", box, ...parts],
+      }),
     [client, box],
   );
 
@@ -99,57 +117,45 @@ export function useBoxJumps(
     const shape = placeOf(ref);
     if (shape === null) {
       // Off screen or gone: where it shows again is not a jump.
-      last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0, expected: 0 };
+      last.value = -1;
+      watch.value = UNSEEN;
       return;
     }
-    const top = shape.pageY;
-    const bottom = shape.pageY + shape.height;
-    const height = keyboard.height.value;
-    const under = extra?.value ?? 0;
     const was = last.value;
-    // The keyboard (and the panel) rising by k should lift the box's bottom by k (up is negative on screen).
-    const expected = was.bottom < 0 ? 0 : -(height - was.keyboard + under - was.extra);
-    last.value = { top, bottom, keyboard: height, extra: under, expected };
-    if (was.bottom < 0) return;
-    const moved = bottom - was.bottom;
-    // The box's layout lands a frame after what moves it: a glide reads as "expected 58, moved 0", then "moved 58"
-    // (the ⚡ panel), or two frames' worth at once (104 + 35 = 139 pt as the keyboard closed), 2026-12-02. So a move
-    // that matches this frame's motion, the last frame's, or both is a glide, not a jump.
-    const off = Math.min(
-      Math.abs(moved - expected),
-      Math.abs(moved - was.expected),
-      Math.abs(moved - was.expected - expected),
-    );
-    if (off > JUMP_PT) runOnJS(report)("bottom", moved, expected, height, keyboard.state.value);
-    const grew = bottom - top - (was.bottom - was.top);
-    if (Math.abs(grew) > GROW_PT) runOnJS(report)("height", -grew, 0, height, keyboard.state.value);
+    last.value = shape.height;
+    const taken = under.value + (extra?.value ?? 0);
+    if (!placeless.value && !Number.isFinite(shape.pageY + shape.height + taken)) {
+      placeless.value = true;
+      runOnJS(sayPlaceless)(
+        [
+          Number.isFinite(shape.pageY) ? "" : "top",
+          Number.isFinite(shape.height) ? "" : "height",
+          Number.isFinite(under.value) ? "" : "under",
+          Number.isFinite(extra?.value ?? 0) ? "" : "panel",
+          Number.isFinite(keyboardHeight.value) ? "" : "keyboard",
+        ].filter((part) => part !== ""),
+      );
+    }
+    const seen = watchBox(watch.value, shape.pageY + shape.height, taken, JUMP_PT);
+    watch.value = seen.watch;
+    const tell = (edge: "bottom" | "height", moved: number): void => {
+      runOnJS(report)(edge, moved, keyboardHeight.value, keyboardState.value);
+    };
+    if (seen.jump !== null) tell("bottom", seen.jump);
+    const grew = shape.height - was;
+    if (was >= 0 && Math.abs(grew) > GROW_PT) tell("height", grew);
   }, false);
 
-  // Watching only when turned on, while the box is laid out and its screen is in front (a box outside any screen
-  // counts as in front).
-  const on = useBoxJumpsOn();
-  const navigation = useContext(NavigationContext);
-  const [front, setFront] = useState(() => navigation?.isFocused() ?? true);
-  const [laidOut, setLaidOut] = useState(false);
-  useEffect(() => {
-    if (navigation === undefined) return;
-    const shown = navigation.addListener("focus", () => setFront(true));
-    const hidden = navigation.addListener("blur", () => setFront(false));
-    return () => {
-      shown();
-      hidden();
-    };
-  }, [navigation]);
-  const watching = on && front && laidOut;
-  useEffect(() => {
+  // Watching only when turned on, while the box is laid out and its screen is in front.
+  const onLayout = useWatching(useBoxJumpsOn(), (watching) => {
     // Where the box is when watching starts again is not a jump from where it was before.
-    last.value = { top: -1, bottom: -1, keyboard: 0, extra: 0, expected: 0 };
+    last.value = -1;
+    watch.value = UNSEEN;
     frames.setActive(watching);
-  }, [watching, frames, last]);
+  });
 
   const tag = useCallback((what: string) => {
     recent.current.push({ what, at: Date.now() });
   }, []);
-  const onLayout = useCallback(() => setLaidOut(true), []);
   return useMemo(() => ({ ref, onLayout, tag }), [ref, onLayout, tag]);
 }

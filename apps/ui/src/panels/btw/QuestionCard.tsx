@@ -1,5 +1,5 @@
 import type { QuestionAnswer, QuestionRecord } from "@omp-app/contracts/chat-host";
-import { type KeyboardEvent, type ReactNode, useId } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -7,30 +7,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { OptionText } from "../../chat/QuestionsDialog";
 import { Clamped } from "../../questions/Clamped";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
+import { type Draft, isOtherLabel, withChoice, withOther } from "../workbench/keptForms";
 
 /** The radio value of Other…: no choice can have it, as the host refuses empty labels. */
 const OTHER = "\u0000other";
-
-/**
- * A choice that is only "Other" ("Other…", "Other...", "Other"): the card's own Other… row is that choice, so the
- * asker's copy is not drawn a second time.
- */
-export const isOtherLabel = (label: string): boolean => /^other[\s.…:]*$/i.test(label.trim());
 
 /** A choice's row, all of it its target: on a phone 44 px for one line, the mark beside its first line. */
 const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
 
 /** A question's name: its header, else its text. */
 const nameOf = (record: QuestionRecord): string => record.header ?? record.question;
-
-/** One question's answer as the card holds it before it goes: the choices, the written answer, the note, or a skip. */
-export interface Draft {
-  readonly picked: readonly string[];
-  /** The written answer: Other…'s, or the whole answer when there are no choices; undefined while Other… is off. */
-  readonly typed: string | undefined;
-  readonly note: string | undefined;
-  readonly skipped: boolean;
-}
 
 /** Where a question's answer starts: its waiting answer, else the recommended choice already picked. */
 export function draftOf(record: QuestionRecord, held: QuestionAnswer | null): Draft {
@@ -57,8 +43,8 @@ export const decided = (draft: Draft): boolean =>
   draft.skipped || draft.picked.length > 0 || (draft.typed ?? "").trim() !== "";
 
 /**
- * One question of a card: its header and Skip, the question, the agent's context, then the answer: choices with Other…,
- * or a box to write in; and a note. A skipped question shows only that it is skipped, with Answer to take it back. In
+ * One question of a card: its header and Skip, the agent's context, the question it leads to, then the answer: choices
+ * with Other…, or a box to write in; and a note. A skipped question shows only that it is skipped, with Answer to take it back. In
  * the panel (`onReadAll`), a question longer than about 12 lines, or one with a table, shows its start and Read all.
  */
 export function QuestionFields({
@@ -78,6 +64,9 @@ export function QuestionFields({
   const choices = record.options.length > 0;
   const { picked, typed, note, skipped } = draft;
   const otherOn = typed !== undefined;
+  /** What Other… held last: turned off by a choice pressed by mistake, it comes back with its words. */
+  const words = useRef("");
+  if (choices && typed !== undefined) words.current = typed;
   const clamp = onReadAll !== undefined;
   const otherRow = (
     <span className="flex min-w-0 flex-col">
@@ -108,6 +97,14 @@ export function QuestionFields({
           {skipped ? "Answer" : "Skip"}
         </Button>
       </div>
+      {!skipped && record.context !== undefined && (
+        <section
+          aria-label="Context"
+          className="rounded-lg border border-l2 bg-l1 px-3 py-2 text-xs text-t2"
+        >
+          <Markdown text={record.context} />
+        </section>
+      )}
       <Clamped
         clamp={clamp}
         onReadAll={onReadAll ?? (() => undefined)}
@@ -119,14 +116,6 @@ export function QuestionFields({
         <p className="text-xs text-t3">Skipped: nothing goes to omp for it.</p>
       ) : (
         <>
-          {record.context !== undefined && (
-            <section
-              aria-label="Context"
-              className="rounded-lg border border-l2 bg-l1 px-3 py-2 text-xs text-t2"
-            >
-              <Markdown text={record.context} />
-            </section>
-          )}
           {!choices ? (
             <div className="flex flex-col gap-1">
               <label htmlFor={writtenId} className="text-xs font-medium text-t2">
@@ -155,15 +144,7 @@ export function QuestionFields({
                       className="mt-0.5"
                       aria-label={option.label}
                       checked={picked.includes(option.label)}
-                      onCheckedChange={(checked) =>
-                        onChange({
-                          ...draft,
-                          picked:
-                            checked === true
-                              ? [...picked, option.label]
-                              : picked.filter((label) => label !== option.label),
-                        })
-                      }
+                      onCheckedChange={() => onChange(withChoice(draft, option.label, true))}
                     />
                     <OptionText
                       label={option.label}
@@ -180,7 +161,7 @@ export function QuestionFields({
                   aria-label="Other…"
                   checked={otherOn}
                   onCheckedChange={(checked) =>
-                    onChange({ ...draft, typed: checked === true ? "" : undefined })
+                    onChange(withOther(draft, checked === true ? words.current : undefined, true))
                   }
                 />
                 {otherRow}
@@ -192,9 +173,8 @@ export function QuestionFields({
               aria-label={record.question}
               value={otherOn ? OTHER : (picked[0] ?? null)}
               onValueChange={(value) => {
-                if (value === OTHER) onChange({ ...draft, picked: [], typed: "" });
-                else if (typeof value === "string")
-                  onChange({ ...draft, picked: [value], typed: undefined });
+                if (value === OTHER) onChange(withOther(draft, words.current, false));
+                else if (typeof value === "string") onChange(withChoice(draft, value, false));
               }}
             >
               {record.options.map((option, at) =>
