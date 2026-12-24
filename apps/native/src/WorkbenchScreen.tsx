@@ -51,7 +51,6 @@ import {
   subsOf,
   tabName,
   useEveryThread,
-  useMinute,
   waitsOnYou,
 } from "../../ui/src/panels/workbench/threads";
 import {
@@ -65,7 +64,7 @@ import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
-import { useThreads } from "./inView";
+import { useMinutes, useThreads } from "./inView";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
 import { useLatest } from "./latest";
 import { NewThreadSheet } from "./NewThreadSheet";
@@ -111,7 +110,8 @@ export function WorkbenchScreen({
   // This chat's Workbench: `@` in its box offers the chat's files and extensions' rows.
   const focused = useFocusedChat();
   const mentionChat = chatId !== null && focused?.threadId === chatId ? focused : null;
-  const now = useMinute();
+  useMinutes();
+  const now = Date.now();
   // The files sent from its box go into the chat's own folder.
   const canFile = client.hasCapability("host.chat-folder");
   // biome-ignore lint/correctness/useExhaustiveDependencies: another server may answer for its folders after an update

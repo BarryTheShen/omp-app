@@ -1,10 +1,10 @@
 import "./fakeReactNative";
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createElement, type ReactNode } from "react";
+import { afterAll, beforeAll, expect, jest, test } from "bun:test";
+import { createElement, memo, type ReactNode } from "react";
 import { Held } from "../src/held";
 import { Sight } from "../src/sight";
 
-const { SightContext, usePart } = await import("../src/inView");
+const { SightContext, useMinutes, usePart } = await import("../src/inView");
 
 /** The little of a page that React asks for to draw parts that put nothing on it. */
 const node = () => ({
@@ -129,4 +129,47 @@ test("a part hidden for two reasons is seen once neither holds", () => {
   screen.hide("covered", false);
   expect(chat.now()).toBe(true);
   expect(told.at(-1)).toBe(true);
+});
+
+test("how long ago something was is said anew each minute it is seen, and as it is seen again", () => {
+  const start = Date.parse("2026-12-24T10:00:30.000Z");
+  jest.useFakeTimers({ now: start });
+  try {
+    const sight = new Sight();
+    let list = 0;
+    const said: string[] = [];
+    const Row = memo(function Row({ when }: { when: string }) {
+      said.push(when);
+      return null;
+    });
+    const age = (at: number) => Math.floor((Date.now() - at) / 60_000);
+    const List = () => {
+      useMinutes();
+      list++;
+      return [
+        createElement(Row, { key: "new", when: `${age(start - 100_000)} min` }),
+        createElement(Row, {
+          key: "old",
+          when: age(start - 86_400_000) >= 1440 ? "Yesterday" : "",
+        }),
+      ];
+    };
+    const root = drawing.createRoot({ ...node(), ownerDocument: page });
+    drawing.flushSync(() =>
+      root.render(createElement(SightContext.Provider, { value: sight }, createElement(List))),
+    );
+    const pass = (ms: number) => drawing.flushSync(() => jest.advanceTimersByTime(ms));
+    expect(said.splice(0)).toEqual(["1 min", "Yesterday"]);
+    pass(31_000);
+    // Only the row whose words changed.
+    expect([list, said.splice(0)]).toEqual([2, ["2 min"]]);
+    drawing.flushSync(() => sight.hide("shut", true));
+    pass(3_600_000);
+    expect([list, said.splice(0)]).toEqual([2, []]);
+    drawing.flushSync(() => sight.hide("shut", false));
+    expect([list, said.splice(0)]).toEqual([3, ["62 min"]]);
+    drawing.flushSync(() => root.unmount());
+  } finally {
+    jest.useRealTimers();
+  }
 });

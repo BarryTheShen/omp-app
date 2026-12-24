@@ -48,7 +48,7 @@ import { FolderPicker } from "./FolderPicker";
 import { useFolded } from "./foldedSections";
 import { type Place, placesFound } from "./goTo";
 import { InboxSheet } from "./InboxSheet";
-import { SightContext, useInSight, usePart } from "./inView";
+import { SightContext, useInSight, useMinutes, usePart } from "./inView";
 import { useLatest } from "./latest";
 import { SwipeRow } from "./SwipeRow";
 import { Sight } from "./sight";
@@ -165,6 +165,9 @@ export const ChatDrawer = memo(function ChatDrawer({
   const { onOpen, onNew, onServer, onDashboard, onOpenChatId, onSettings, onGo } = calls;
   const insets = useSafeAreaInsets();
   useDrawn("chat list");
+  // How long ago each chat changed is said anew each minute it is looked at, and as the drawer is opened again; only the
+  // rows whose words change are drawn for it (`ChatLine`).
+  const minute = useMinutes();
   const inboxRows = usePart(inbox, wholeInbox);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -298,6 +301,7 @@ export const ChatDrawer = memo(function ChatDrawer({
           <FlashList
             automaticallyAdjustsScrollIndicatorInsets={false}
             data={items}
+            extraData={minute}
             // Read from the top: a row added above (a chat pinned, one waiting for you) shows instead of pushing the
             // view down, as FlashList's default keeps the rows on screen in place.
             maintainVisibleContentPosition={{ disabled: true }}

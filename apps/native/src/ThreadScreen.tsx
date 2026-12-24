@@ -36,7 +36,7 @@ import {
 } from "../../ui/src/panels/workbench/keptForms";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
-import { outboxOf, useMinute, useRealThreadId } from "../../ui/src/panels/workbench/threads";
+import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
 import {
   asksIn,
   authorName,
@@ -53,7 +53,7 @@ import { ago } from "./ChatDrawer";
 import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
-import { useThreads } from "./inView";
+import { useMinutes, useThreads } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace, ThreadLinks } from "./links";
 import { Choice } from "./Questions";
@@ -120,7 +120,8 @@ export function ThreadScreen({
   // Until its read arrives, the thread's head shows the summary the list already has: its title, state and steps at once.
   const summary = readSummary ?? listed ?? null;
   const etas = useThreadEtas(client);
-  const now = useMinute();
+  useMinutes();
+  const now = Date.now();
   const due = summary === null ? null : dueOf(summary, etas, now);
   // The top bar's title follows the thread's (a rename here, on another device or by the chat shows there too), and a
   // tap on it opens the thread's head, as the bar under it does.

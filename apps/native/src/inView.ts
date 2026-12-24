@@ -13,6 +13,7 @@ import { createContext, useCallback, useContext, useRef, useSyncExternalStore } 
 import { AppState } from "react-native";
 import type { ChatSnapshot, ChatStore } from "../../ui/src/chat/store";
 import { type ListState, sharedListOf } from "../../ui/src/panels/workbench/threads";
+import { minutes } from "./minutes";
 import { Sight } from "./sight";
 
 /** Whether the part of the screen this is drawn in can be seen. */
@@ -67,6 +68,13 @@ export const useThreads = <T>(
   read: (threads: ListState) => T,
   sight?: Sight,
 ): T => usePart(sharedListOf(client), read, sight);
+
+/**
+ * Draws a part again as a minute is full, for its words that say how long ago something was; one out of sight as it is
+ * seen again, if a minute was full meanwhile.
+ */
+export const useMinutes = (): number => usePart(minutes, sameNumber);
+const sameNumber = (minute: number): number => minute;
 
 /**
  * Whether the part this is drawn in is looked at now: in view, and the app not behind others. What comes over the line
