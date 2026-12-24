@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AppFailure,
@@ -12,6 +12,7 @@ import {
   type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { PutAway } from "../../threads/put-away";
 import { SET_ASIDE_MS } from "../../threads/set-aside";
 import { WorkThreadStore } from "../../threads/store";
@@ -20,7 +21,7 @@ import { createWorkThreadsRuntime, GLANCE_CLIENT, recentOf } from "./work-thread
 const DATA = join(import.meta.dir, "../../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 const CHAT = ThreadId.parse("chat-owner");

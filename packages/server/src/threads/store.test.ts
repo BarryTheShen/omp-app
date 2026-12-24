@@ -9,12 +9,13 @@ import {
   type WorkThreadPost,
   withAttached,
 } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { WorkThreadRefused, WorkThreadStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 async function folder(): Promise<string> {

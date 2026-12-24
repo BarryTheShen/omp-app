@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { ThreadId, type WorkThreadAuthor, type WorkThreadId } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { type Away, backMessage, PutAway } from "./put-away";
 import { WorkThreadStore } from "./store";
 
@@ -10,7 +11,7 @@ const roots: string[] = [];
 const open: PutAway[] = [];
 afterEach(async () => {
   for (const away of open.splice(0)) away.close();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 const CHAT = ThreadId.parse("chat-owner");
