@@ -85,6 +85,7 @@ import { crumb } from "./diagnostics";
 import { FileScreen } from "./FileScreen";
 import { FilesScreen } from "./FilesScreen";
 import { goInFiles } from "./filesPlace";
+import type { Place } from "./goTo";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { KeyboardArea } from "./KeyboardArea";
@@ -155,8 +156,10 @@ type Screens = {
   Dashboard: DrawerOpened;
   Settings: DrawerOpened;
   SettingsTab: { readonly tabId: string; readonly title: string };
-  /** Opened at one of its sections when a settings search found it. */
-  SettingsApp: { readonly section?: string } | undefined;
+  /** Opened at one of its sections when a search found it; `back`: what it was opened over, when not the settings. */
+  SettingsApp:
+    | { readonly section?: string; readonly back?: string; readonly fromDrawer?: true }
+    | undefined;
   SettingsRoles: undefined;
   SettingsRole: { readonly roleId: string; readonly title: string };
 };
@@ -167,6 +170,13 @@ type Screens = {
  * it is shown the flag goes, so going back slides as any screen does.
  */
 type DrawerOpened = { readonly fromDrawer?: true } | undefined;
+
+/** The page one of the app's places is, opened from the chat list. */
+function pageOf(place: Exclude<Place, { readonly to: "panel" }>) {
+  return place.to === "SettingsApp"
+    ? ([place.to, { section: place.section, back: "Chat", fromDrawer: true }] as const)
+    : ([place.to, { fromDrawer: true }] as const);
+}
 
 function drawerOpenedOptions(route: { readonly params?: DrawerOpened }) {
   return {
@@ -806,6 +816,15 @@ export function Navigator({
                         toChats();
                         chatsRoute.current?.navigate("Settings", { fromDrawer: true });
                       }}
+                      onGo={(place) => {
+                        if (place.to === "panel") {
+                          setPanelTab(place.tab);
+                          setLayout((was) => withPanel(was, true));
+                          return;
+                        }
+                        toChats();
+                        chatsRoute.current?.navigate(...pageOf(place));
+                      }}
                     />
                   </TourTarget>
                 </KeyboardArea>
@@ -847,6 +866,12 @@ export function Navigator({
                             screen: "Settings",
                             params: { fromDrawer: true },
                           });
+                          navigation.closeDrawer();
+                        }}
+                        onGo={(place) => {
+                          if (place.to === "panel") return;
+                          const [screen, params] = pageOf(place);
+                          navigation.navigate("Main", { screen, params });
                           navigation.closeDrawer();
                         }}
                       />
@@ -1079,11 +1104,13 @@ export function Navigator({
                         </Stack.Screen>
                         <Stack.Screen
                           name="SettingsApp"
-                          options={{
+                          options={({ route }) => ({
                             title: "App",
-                            headerBackTitle: "Settings",
+                            headerBackTitle: route.params?.back ?? "Settings",
                             fullScreenGestureEnabled: true,
-                          }}
+                            ...drawerOpenedOptions(route),
+                          })}
+                          listeners={drawerOpenedListeners}
                         >
                           {({ route }) =>
                             strip(

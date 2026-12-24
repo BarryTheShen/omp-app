@@ -38,6 +38,7 @@ import { Icon } from "./chrome";
 import { drawerItems } from "./drawerItems";
 import { FolderPicker } from "./FolderPicker";
 import { useFolded } from "./foldedSections";
+import { type Place, placesFound } from "./goTo";
 import { InboxSheet } from "./InboxSheet";
 import { SwipeRow } from "./SwipeRow";
 import { colors } from "./theme";
@@ -83,6 +84,7 @@ export function ChatDrawer({
   onDashboard,
   onOpenChatId,
   onSettings,
+  onGo,
 }: {
   /** The server, for the search by meaning. */
   client: AppClient;
@@ -107,6 +109,8 @@ export function ChatDrawer({
   /** A chat by its id: an inbox row, a match by meaning. */
   onOpenChatId: (threadId: ThreadId, folder?: FolderPath) => void;
   onSettings: () => void;
+  /** One of the app's own places, which the search finds too (`goTo.ts`). */
+  onGo: (place: Place) => void;
 }) {
   const insets = useSafeAreaInsets();
   useDrawn("chat list");
@@ -126,6 +130,7 @@ export function ChatDrawer({
   const [folded, fold] = useFolded();
   const items = drawerItems(list, query, folded);
   const meaning = useMeaningSearch(client, query);
+  const places = placesFound(query, column !== null);
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
   const scrolling = useRef(false);
   const firstJumps = useViewJumps(client, "chat-list-first", {
@@ -216,6 +221,20 @@ export function ChatDrawer({
         <Icon name="square.and.pencil" size={17} />
         <Text style={styles.itemText}>New chat</Text>
       </Pressable>
+      {places.map(({ label, icon, place }) => (
+        <Pressable
+          key={label}
+          accessibilityRole="button"
+          accessibilityLabel={`Go to ${label}`}
+          onPress={() => onGo(place)}
+          style={({ pressed }) => [styles.item, styles.place, pressed && styles.pressed]}
+        >
+          <Icon name={icon} size={17} color={colors.muted} />
+          <Text style={styles.itemText} numberOfLines={1}>
+            {label}
+          </Text>
+        </Pressable>
+      ))}
       {problem === null ? null : (
         <Text style={styles.problem} numberOfLines={3}>
           {problem}
@@ -598,6 +617,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     marginTop: 6,
   },
+  /** One of the places a search found, close under the others. */
+  place: { marginTop: 0 },
   itemText: { color: colors.text, fontSize: 16, fontWeight: "500" },
   sectionHead: {
     flexDirection: "row",

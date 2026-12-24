@@ -9,41 +9,13 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath } from "@omp-app/contracts";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { APP_SECTIONS, appSectionsMatching } from "../../ui/src/settings/appSections";
+import { appSectionsMatching } from "../../ui/src/settings/appSections";
 import { changedHere, matches } from "../../ui/src/settings/model";
 import { Icon } from "./chrome";
+import { SECTIONS } from "./settings/phoneSections";
 import { SettingRow } from "./settings/SettingRow";
 import { type Settings, setThisFolder, useSettings } from "./settings/useSettings";
 import { colors } from "./theme";
-
-/**
- * The web's App sections (`appSections.ts`) that this phone's App screen has: a search finds them by their title or
- * words and opens the App screen at them (it found only omp's settings: "voice" missed Voice input; live test,
- * 2026-12-11). Themes, Set up, Workspaces and Keys are the desktop's.
- */
-const PHONE_SECTIONS = new Set([
-  "version",
-  "look",
-  "group-tools",
-  "voice",
-  "quick-prompts",
-  "server",
-  "omp",
-  "search",
-  "devices",
-  "notifications",
-  "sharing",
-  "debug-log",
-]);
-/** What a search looks through: those, and the ones only this app has. */
-const SECTIONS = [
-  ...APP_SECTIONS.filter((section) => PHONE_SECTIONS.has(section.id)),
-  {
-    id: "stay",
-    title: "Stay connected",
-    words: "connection disconnect background leave away minutes battery reconnect",
-  },
-];
 
 export function SettingsScreen({
   client,
@@ -55,7 +27,7 @@ export function SettingsScreen({
   /** The chat list's folder: This folder's `.omp`. */
   folder: FolderPath | null;
   onTab: (tabId: string, label: string) => void;
-  /** Settings → App, at one of its sections (`PHONE_SECTIONS`) when a search found it. */
+  /** Settings → App, at one of its sections (`phoneSections.ts`) when a search found it. */
   onApp: (section?: string) => void;
 }) {
   const settings = useSettings(client, folder);

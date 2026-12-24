@@ -960,6 +960,11 @@ await step(
   },
 );
 
+await step(
+  "iPad: the chat list's search finds a tab of the side panel and a page of the settings, and goes there",
+  async () => flow("ipad-search"),
+);
+
 serverClient.dispose();
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
