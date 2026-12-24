@@ -766,9 +766,12 @@ await step(
     };
     const hungAnswer = flow("wb-answer", { ASK: `call_tool thread_ask ${JSON.stringify(ask)}` });
     const read = (await port("WorkThreadsPort").read?.({ id: thread.id })) as {
-      entries: { type: string; text?: string; answer?: { picked: string[] } }[];
+      entries: { type: string; text?: string; answer?: { picked: string[]; typed?: string } }[];
     };
-    const answered = read.entries.some((entry) => entry.answer?.picked.includes("Right") === true);
+    // Written in Other… after a choice was picked: the words alone.
+    const answered = read.entries.some(
+      ({ answer }) => answer?.typed === "Straight on" && answer.picked.length === 0,
+    );
     const replied = read.entries.some(
       (entry) => entry.type === "message" && entry.text === "Looks good from the phone",
     );

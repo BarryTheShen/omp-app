@@ -1,5 +1,5 @@
 import type { QuestionAnswer, QuestionRecord } from "@omp-app/contracts/chat-host";
-import { type KeyboardEvent, type ReactNode, useId } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -7,16 +7,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { OptionText } from "../../chat/QuestionsDialog";
 import { Clamped } from "../../questions/Clamped";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
-import type { Draft } from "../workbench/keptForms";
+import { type Draft, isOtherLabel, withChoice, withOther } from "../workbench/keptForms";
 
 /** The radio value of Other…: no choice can have it, as the host refuses empty labels. */
 const OTHER = "\u0000other";
-
-/**
- * A choice that is only "Other" ("Other…", "Other...", "Other"): the card's own Other… row is that choice, so the
- * asker's copy is not drawn a second time.
- */
-export const isOtherLabel = (label: string): boolean => /^other[\s.…:]*$/i.test(label.trim());
 
 /** A choice's row, all of it its target: on a phone 44 px for one line, the mark beside its first line. */
 const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
@@ -70,6 +64,9 @@ export function QuestionFields({
   const choices = record.options.length > 0;
   const { picked, typed, note, skipped } = draft;
   const otherOn = typed !== undefined;
+  /** What Other… held last: turned off by a choice pressed by mistake, it comes back with its words. */
+  const words = useRef("");
+  if (choices && typed !== undefined) words.current = typed;
   const clamp = onReadAll !== undefined;
   const otherRow = (
     <span className="flex min-w-0 flex-col">
@@ -147,15 +144,7 @@ export function QuestionFields({
                       className="mt-0.5"
                       aria-label={option.label}
                       checked={picked.includes(option.label)}
-                      onCheckedChange={(checked) =>
-                        onChange({
-                          ...draft,
-                          picked:
-                            checked === true
-                              ? [...picked, option.label]
-                              : picked.filter((label) => label !== option.label),
-                        })
-                      }
+                      onCheckedChange={() => onChange(withChoice(draft, option.label, true))}
                     />
                     <OptionText
                       label={option.label}
@@ -172,7 +161,7 @@ export function QuestionFields({
                   aria-label="Other…"
                   checked={otherOn}
                   onCheckedChange={(checked) =>
-                    onChange({ ...draft, typed: checked === true ? "" : undefined })
+                    onChange(withOther(draft, checked === true ? words.current : undefined, true))
                   }
                 />
                 {otherRow}
@@ -184,9 +173,8 @@ export function QuestionFields({
               aria-label={record.question}
               value={otherOn ? OTHER : (picked[0] ?? null)}
               onValueChange={(value) => {
-                if (value === OTHER) onChange({ ...draft, picked: [], typed: "" });
-                else if (typeof value === "string")
-                  onChange({ ...draft, picked: [value], typed: undefined });
+                if (value === OTHER) onChange(withOther(draft, words.current, false));
+                else if (typeof value === "string") onChange(withChoice(draft, value, false));
               }}
             >
               {record.options.map((option, at) =>

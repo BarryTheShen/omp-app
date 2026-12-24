@@ -44,12 +44,19 @@ appId: app.ompapp.native
       below: "Which way?"
     timeout: 20000
 - takeScreenshot: thread-replied
-# (On a second try the question answered at the first stands above, with only what was picked.)
+# Other… is a choice as the others: it takes their place, and what is written in it is the whole answer.
+# (On a second try the question answered at the first stands above, with only what was answered.)
 - tapOn:
     text: "Right"
     below: "Left"
+- tapOn:
+    text: "Other…"
+    below: "Right"
+- inputText: "Straight on"
+- takeScreenshot: thread-other
 - tapOn: "Answer"
 - extendedWaitUntil:
     notVisible: "Answer"
     timeout: 20000
+- assertVisible: "Straight on"
 - takeScreenshot: thread-answered
