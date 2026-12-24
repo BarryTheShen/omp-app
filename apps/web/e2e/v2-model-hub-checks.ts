@@ -83,7 +83,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
 
         // Default switches this chat.
         await roles(page)
-          .getByRole("option", { name: /^DEFAULT Default: / })
+          .getByRole("option", { name: /^Default: / })
           .click();
         await models(page)
           .getByRole("option", { name: /^Claude Fable 5, fake\/claude-fable-5/ })
@@ -118,7 +118,7 @@ export function defineModelHubChecks(engine: "chromium" | "webkit"): void {
         await newChat(page);
         await box(page).press("Alt+m");
         await expect(hub(page)).toBeVisible();
-        const defaultRole = roles(page).getByRole("option", { name: /^DEFAULT Default: / });
+        const defaultRole = roles(page).getByRole("option", { name: /^Default: / });
         await defaultRole.click();
         const fallbacks = hub(page).getByRole("group", { name: "Fallbacks" });
         const rows = fallbacks.getByRole("listitem");
