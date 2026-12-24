@@ -11,7 +11,8 @@ import {
   type WelcomeFrame as WelcomeFrameSchema,
 } from "@omp-app/contracts";
 import { z } from "zod";
-import type { AnswersAfter } from "./answer-order";
+import type { AnswerOrder, AskedCall } from "./answer-order";
+import { ChatOpenings } from "./chat-openings";
 import type { Logger } from "./logging";
 import type { PortHandlerContext, PortRegistration, PortRegistry } from "./registry/ports";
 import type { EventReplayHub, ReplayEventFrame } from "./replay";
@@ -24,6 +25,9 @@ export interface DispatcherSocket {
   readonly follows?: (stream: StreamKey, seq: number) => void;
   /** What waits of a stream its client no longer follows need not go. */
   readonly drop?: (stream: StreamKey) => void;
+  /** What waits of a chat's events stays until `release`, while the answers its page needs first go. */
+  readonly hold?: (stream: StreamKey) => void;
+  readonly release?: (stream: StreamKey) => void;
   close(code: number, reason: string): void;
   /** Whether the connection is still open (see `Dispatcher.sweep`); a socket that cannot tell (a test's) counts as open. */
   readonly isOpen?: () => boolean;
@@ -45,7 +49,7 @@ export interface DispatcherOptions {
   /** A connection's client said hello, with its name and version. */
   readonly greeted?: (connectionId: string, client: { name: string; version: string }) => void;
   /** Which answers keep their place behind a chat's events over a full link; without it every answer may go first. */
-  readonly answersAfter?: AnswersAfter;
+  readonly answerOrder?: AnswerOrder;
 }
 
 interface PendingCall {
@@ -147,7 +151,8 @@ export class DispatcherSession {
   readonly #greets: DispatcherOptions["greeted"];
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #subscriptions = new Map<StreamKey, () => void>();
-  readonly #answersAfter: AnswersAfter | undefined;
+  /** The chats its client is opening, and the place of the answers among the chats' events. */
+  readonly #openings: ChatOpenings | undefined;
   #greeted = false;
   /** The name its client said hello with. */
   #client: string | undefined;
@@ -164,7 +169,11 @@ export class DispatcherSession {
     this.#logger = options.logger;
     this.#timed = options.timed;
     this.#greets = options.greeted;
-    this.#answersAfter = options.answersAfter;
+    if (options.answerOrder !== undefined)
+      this.#openings = new ChatOpenings(options.answerOrder, {
+        hold: (stream) => socket.hold?.(stream),
+        release: (stream) => socket.release?.(stream),
+      });
   }
 
   receive(text: string | ArrayBuffer | Uint8Array): void {
@@ -244,6 +253,7 @@ export class DispatcherSession {
     });
     for (const pending of this.#pending.values()) pending.controller.abort("connection_closed");
     this.#pending.clear();
+    this.#openings?.close();
     for (const dispose of this.#subscriptions.values()) dispose();
     this.#subscriptions.clear();
     for (const registration of this.#registry.values()) {
@@ -328,17 +338,21 @@ export class DispatcherSession {
     }
     const controller = new AbortController();
     this.#pending.set(frame.id, { controller });
-    void this.#runCall(frame, registration, method, handler, parsedArgs.data, controller);
+    const call = { port: frame.port, method: frame.method, args: parsedArgs.data };
+    this.#openings?.asked(call, this.#subscriptions);
+    void this.#runCall(frame.id, call, registration, method, handler, controller);
   }
 
   async #runCall(
-    { id, port, method: name }: Extract<ClientFrame, { type: "call" }>,
+    id: RequestId,
+    call: AskedCall,
     registration: PortRegistration,
     method: { args: z.ZodType; result: z.ZodType },
     handler: (args: unknown, context: PortHandlerContext) => unknown | Promise<unknown>,
-    args: unknown,
     controller: AbortController,
   ): Promise<void> {
+    const { port, method: name, args } = call;
+    let answered = false;
     const label = `${port}.${name}`;
     const startedAt = performance.now();
     const rssBeforeMb = Math.round(process.memoryUsage().rss / 1_048_576);
@@ -365,8 +379,8 @@ export class DispatcherSession {
         this.#sendError(id, INTERNAL_ERROR);
         return;
       }
-      const after = this.#answersAfter?.({ port, method: name, args }, this.#subscriptions);
-      this.#sendResult(id, parsedResult.data, after);
+      this.#sendResult(id, parsedResult.data, this.#openings?.behind(call, this.#subscriptions));
+      answered = true;
     } catch (error) {
       if (!this.#pending.has(id)) return;
       this.#pending.delete(id);
@@ -391,6 +405,7 @@ export class DispatcherSession {
       }
       this.#sendError(id, appErrorFromUnknown(error));
     } finally {
+      this.#openings?.answered(call, answered);
       clearTimeout(lagTimer);
       const ms = performance.now() - startedAt;
       // A chat request's method (a fixed name its port checked, never words of the user): which of them it was.
@@ -447,6 +462,7 @@ export class DispatcherSession {
           };
     const dispose = this.#replay.subscribe(frame.stream, send);
     this.#subscriptions.set(frame.stream, dispose);
+    this.#openings?.followed(frame.stream, frame.afterSeq === 0);
     // A replay from the start leaves out what the page reads elsewhere: only what is said from now on is owed.
     this.#socket.follows?.(
       frame.stream,
@@ -459,6 +475,7 @@ export class DispatcherSession {
   #unsubscribe(frame: Extract<ClientFrame, { type: "unsubscribe" }>): void {
     this.#subscriptions.get(frame.stream)?.();
     this.#subscriptions.delete(frame.stream);
+    this.#openings?.end(frame.stream);
     this.#socket.drop?.(frame.stream);
     this.#sendResult(frame.id, null);
   }

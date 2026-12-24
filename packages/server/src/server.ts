@@ -21,7 +21,7 @@ import {
   WelcomeFrame as WelcomeFrameSchema,
   WORK_THREAD_HOOK_PATH,
 } from "@omp-app/contracts";
-import type { AnswersAfter } from "./answer-order";
+import type { AnswerOrder } from "./answer-order";
 import { APP_UPDATES_PREFIX, appUpdatesRoute } from "./app-updates/route";
 import type { CarriedLink, CarryLink, RelayHost } from "./browser/edge-relay";
 import { HTTP_IDLE_SECONDS } from "./connection-rules";
@@ -102,7 +102,7 @@ export interface AppServerOptions {
   /** The network log (`netlog.ts`): each page's link, its round trips, calls and bytes. Off without it. */
   readonly netLog?: NetLog;
   /** Which answers keep their place behind a chat's events over a full link (`answer-order.ts`). */
-  readonly answersAfter?: AnswersAfter;
+  readonly answerOrder?: AnswerOrder;
   /** The open links, for what asks where a chat's events are (`shown-check.ts`). */
   readonly links?: OpenLinks;
   /** The links of apps that go on behind others (`resting-links.ts`). */
@@ -450,7 +450,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     ...(options.logger === undefined ? {} : { logger: options.logger }),
     ...(options.timed === undefined ? {} : { timed: options.timed }),
     ...(options.greeted === undefined ? {} : { greeted: options.greeted }),
-    ...(options.answersAfter === undefined ? {} : { answersAfter: options.answersAfter }),
+    ...(options.answerOrder === undefined ? {} : { answerOrder: options.answerOrder }),
   });
   const uiRoot = options.uiRoot ?? `${process.cwd()}/apps/ui/dist`;
   const liteFramedBy = liteHeaders(options.frameAncestors ?? []);
@@ -851,6 +851,8 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
           send: (frame: ServerFrame, after?: StreamKey): void => paced.send(frame, after),
           follows: (stream: StreamKey, seq: number): void => paced.follows(stream, seq),
           drop: (stream: StreamKey): void => paced.drop(stream),
+          hold: (stream: StreamKey): void => paced.hold(stream),
+          release: (stream: StreamKey): void => paced.release(stream),
           close: (code: number, reason: string) => socket.close(code, reason),
           isOpen: () => socket.readyState === 1,
         };

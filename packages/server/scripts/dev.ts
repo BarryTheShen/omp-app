@@ -1374,7 +1374,7 @@ export async function createCompositionServer(
     ...(netLog === undefined ? {} : { netLog }),
     resting,
     links,
-    answersAfter: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
+    answerOrder: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
     greeted: (connectionId, client) => deviceVersions.heard(connectionId, client.version),
     earlierLaunchTokens: launchHistory.earlier,

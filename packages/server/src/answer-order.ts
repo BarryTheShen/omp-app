@@ -10,14 +10,28 @@ import {
 /** The streams of the chats' events, each with its chat's id after it. */
 export const CHAT_STREAMS = `${ChatSessionPort.name}/event/`;
 
-/**
- * The stream an answer must not reach its client ahead of; undefined for one that may go as soon as it is there.
- * `follows` are the streams the client is subscribed to.
- */
-export type AnswersAfter = (
-  call: { readonly port: string; readonly method: string; readonly args: unknown },
-  follows: ReadonlyMap<StreamKey, unknown>,
-) => StreamKey | undefined;
+/** A client's call, as far as its answer's place in the line depends on it. */
+export interface AskedCall {
+  readonly port: string;
+  readonly method: string;
+  readonly args: unknown;
+}
+
+/** What a client's calls have to do with its chats' events, for the order in which they go over a full link. */
+export interface AnswerOrder {
+  /**
+   * The chat of `chats` (by their streams) the answer to `call` is part of, whose events it must not overtake; undefined
+   * for one that may go as soon as it is there.
+   */
+  readonly chatOf: (
+    call: AskedCall,
+    chats: ReadonlyMap<StreamKey, unknown>,
+  ) => StreamKey | undefined;
+  /** The chat `call` opens by its id. */
+  readonly opens: (call: AskedCall) => StreamKey | undefined;
+  /** Whether `call` reads a chat's newest entries. */
+  readonly readsNewest: (call: AskedCall) => boolean;
+}
 
 /**
  * Over a full link an answer goes ahead of the chats' events (`PacedLink`), but not ahead of its own chat's: a chat's
@@ -26,21 +40,36 @@ export type AnswersAfter = (
  */
 export function chatAnswersInOrder(
   sessionFileOf: (threadId: ThreadId) => SessionFilePath | undefined,
-): AnswersAfter {
-  return ({ port, method, args }, follows) => {
-    const named = args as { threadId?: ThreadId; sessionFile?: string; before?: string } | null;
-    if (port === ChatSessionPort.name && named?.threadId !== undefined) {
-      const stream = chatSessionEventStream(named.threadId);
-      return follows.has(stream) ? stream : undefined;
-    }
-    if (port !== SessionFileStore.name || method !== "readEntryWindow") return undefined;
-    if (named?.before !== undefined) return undefined;
-    for (const stream of follows.keys())
-      if (
-        stream.startsWith(CHAT_STREAMS) &&
-        sessionFileOf(stream.slice(CHAT_STREAMS.length) as ThreadId) === named?.sessionFile
-      )
-        return stream;
-    return undefined;
+): AnswerOrder {
+  const threadOf = ({ port, args }: AskedCall): ThreadId | undefined =>
+    port === ChatSessionPort.name
+      ? (args as { readonly threadId?: ThreadId } | null)?.threadId
+      : undefined;
+  const readsNewest = ({ port, method, args }: AskedCall): boolean =>
+    port === SessionFileStore.name &&
+    method === "readEntryWindow" &&
+    (args as { readonly before?: string }).before === undefined;
+  return {
+    readsNewest,
+    opens: (call) => {
+      const threadId = call.method === "open" ? threadOf(call) : undefined;
+      return threadId === undefined ? undefined : chatSessionEventStream(threadId);
+    },
+    chatOf: (call, chats) => {
+      const threadId = threadOf(call);
+      if (threadId !== undefined) {
+        const stream = chatSessionEventStream(threadId);
+        return chats.has(stream) ? stream : undefined;
+      }
+      if (!readsNewest(call)) return undefined;
+      const { sessionFile } = call.args as { readonly sessionFile?: string };
+      for (const stream of chats.keys())
+        if (
+          stream.startsWith(CHAT_STREAMS) &&
+          sessionFileOf(stream.slice(CHAT_STREAMS.length) as ThreadId) === sessionFile
+        )
+          return stream;
+      return undefined;
+    },
   };
 }

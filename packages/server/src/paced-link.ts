@@ -102,6 +102,8 @@ export class PacedLink {
   readonly #chats = new Map<StreamKey, Waiting[]>();
   /** Each page's newest picture that waits. */
   readonly #pictures = new Map<StreamKey, Picture>();
+  /** The chats whose events wait for something else, however much room there is (`hold`). */
+  readonly #held = new Set<StreamKey>();
   readonly #marks: Mark[] = [];
   /** The chats the client follows, and from which event on. */
   readonly #follows = new Map<StreamKey, number>();
@@ -154,8 +156,19 @@ export class PacedLink {
     if (stream.startsWith(CHAT_STREAMS)) this.#follows.set(stream, seq);
   }
 
+  /** The events of `stream`, a chat's, wait until `release`: the answers its page needs first are on their way. */
+  hold(stream: StreamKey): void {
+    this.#held.add(stream);
+  }
+
+  /** The events of `stream` that waited have their turn again. */
+  release(stream: StreamKey): void {
+    if (this.#held.delete(stream)) this.#pumpQuietly();
+  }
+
   /** The events that wait of `stream` are no longer wanted: its client stopped following it. Its answers still go. */
   drop(stream: StreamKey): void {
+    this.#held.delete(stream);
     this.#pictures.delete(stream);
     this.#follows.delete(stream);
     this.#sentOf.delete(stream);
@@ -228,6 +241,7 @@ export class PacedLink {
     this.#first.length = 0;
     this.#chats.clear();
     this.#pictures.clear();
+    this.#held.clear();
     this.#marks.length = 0;
   }
 
@@ -288,7 +302,7 @@ export class PacedLink {
     while (!this.#closed) {
       const next = this.#next();
       if (next === undefined) {
-        if (this.state.waiting === 0) return;
+        if (this.#first.length + this.#pictures.size === 0 && this.#turn() === undefined) return;
         this.#full = true;
         // The rest goes once what is on its way has arrived: a ping behind it says when.
         if (this.#marked < this.#sent) this.#ping();
@@ -311,12 +325,18 @@ export class PacedLink {
     this.#options.ping(id);
   }
 
+  /** The chat whose turn it is, with what waits of it. */
+  #turn(): readonly [StreamKey, Waiting[]] | undefined {
+    for (const chat of this.#chats) if (!this.#held.has(chat[0])) return chat;
+    return undefined;
+  }
+
   /** What goes now; undefined when nothing waits, or nothing of it may go yet. */
   #next(): Waiting | undefined {
     const onTheWay = this.#unpaced ? 0 : this.#sent - this.#arrived;
     const answers = Math.max(ANSWERS_BYTES, this.#best() * (this.#trip + ANSWERS_MS));
     if (onTheWay >= answers && !this.#unpaced) return undefined;
-    const [stream, queue] = this.#chats.entries().next().value ?? [];
+    const [stream, queue] = this.#turn() ?? [];
     const first = queue?.[0];
     const starved =
       first !== undefined && this.#now() - Math.max(first.at, this.#chatAt) > STARVED_MS;
