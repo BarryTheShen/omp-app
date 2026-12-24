@@ -5,17 +5,21 @@
  * with the keyboard from its first frame (the field itself is told a few frames after). On the phone's one screen
  * (`alone`) everything follows the keyboard, as it always did.
  */
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useEffect } from "react";
 import { Keyboard, type StyleProp, View, type ViewStyle } from "react-native";
 import {
   makeMutable,
   type SharedValue,
-  useAnimatedKeyboard,
   useAnimatedReaction,
   useDerivedValue,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { isUIRuntime } from "react-native-worklets";
+import { SightContext } from "./inView";
+import { useKeyboardNow } from "./KeyboardNow";
+import { heightUnder } from "./keyboardRules";
+import type { Sight } from "./sight";
 
 /** The part being typed in, by its name. One for the app, as there is one keyboard. */
 const typingIn = makeMutable("");
@@ -44,14 +48,14 @@ export function KeyboardArea({
   readonly hidden?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
-  const keyboard = useAnimatedKeyboard();
+  const { height } = useKeyboardNow();
   const lift = useSharedValue(alone ? 1 : 0);
   useAnimatedReaction(
     () => (alone || typingIn.value === name ? 1 : 0),
     (to, was) => {
       if (to === was) return;
       lift.value =
-        was === null || keyboard.height.value <= 0 ? to : withTiming(to, { duration: HANDOVER_MS });
+        was === null || height.value <= 0 ? to : withTiming(to, { duration: HANDOVER_MS });
     },
     [alone, name],
   );
@@ -73,14 +77,32 @@ export function KeyboardArea({
   );
 }
 
-/** The keyboard's height as it counts here, frame by frame: 0 while another part of the window is being typed in. */
-export function useKeyboardHeight(
-  keyboard: ReturnType<typeof useAnimatedKeyboard>,
-): SharedValue<number> {
+/**
+ * The keyboard's height as it counts here, frame by frame: 0 while another part of the window is being typed in, and out
+ * of sight (`sight`, else the part's it is in) never more than it was (`heightUnder`).
+ */
+export function useKeyboardHeight(sight?: Sight): SharedValue<number> {
+  const { height } = useKeyboardNow();
   const lift = useContext(LiftContext);
-  const lifted = useDerivedValue(
-    () => keyboard.height.value * (lift === null ? 1 : lift.value),
-    [lift],
-  );
-  return lift === null ? keyboard.height : lifted;
+  const within = useContext(SightContext);
+  const seen = sight ?? within;
+  const covered = useSharedValue(!seen.now());
+  useEffect(() => {
+    const look = () => {
+      covered.value = !seen.now();
+    };
+    look();
+    return seen.subscribe(look);
+  }, [seen, covered]);
+  /** The height before, changed in place on the UI thread: nothing is to run again for it. */
+  const before = useSharedValue({ height: 0 });
+  return useDerivedValue(() => {
+    const now = heightUnder(
+      covered.value,
+      height.value * (lift === null ? 1 : lift.value),
+      before.value.height,
+    );
+    if (isUIRuntime()) before.value.height = now;
+    return now;
+  }, [height, lift]);
 }

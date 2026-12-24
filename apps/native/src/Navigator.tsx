@@ -77,6 +77,7 @@ import { goInFiles } from "./filesPlace";
 import { InboxBanner, useBannerNews } from "./InboxBanner";
 import { useInboxFeed } from "./inboxFeed";
 import { KeyboardArea } from "./KeyboardArea";
+import { KeyboardFollowed } from "./KeyboardNow";
 import { keepLayout, keptLayout, listOpen, withList, withPanel } from "./keptLayout";
 import { columnsChanged } from "./laidOut";
 import { lastChats, rememberChats } from "./lastChat";
@@ -776,143 +777,145 @@ export function Navigator({
     );
 
   return (
-    <TourProvider
-      // A tour points at the chat screen: one started from Settings goes back to the chat first.
-      prepare={() =>
-        nav.dispatch(CommonActions.navigate({ name: "Main", params: { screen: "Chat" } }))
-      }
-    >
-      <SideSwipeProvider value={side}>
-        <View
-          style={styles.app}
-          onLayout={({ nativeEvent }) => setWindowWidth(nativeEvent.layout.width)}
-        >
-          <VoiceHost client={client} />
-          <PairPrompt client={client} />
-          <NavigationContainer
-            ref={nav}
-            theme={theme}
-            // A theme picked in Settings → App → Look reloaded the app: it opens that page again.
-            onReady={() => {
-              if (!takeReopenLook()) return;
-              nav.dispatch(
-                CommonActions.navigate({ name: "Main", params: { screen: "Settings" } }),
-              );
-              nav.dispatch(
-                CommonActions.navigate({ name: "Main", params: { screen: "SettingsApp" } }),
-              );
-            }}
-            onStateChange={(state) => {
-              const drawerOpen = (state?.history ?? []).some(
-                (entry) =>
-                  typeof entry === "object" &&
-                  entry !== null &&
-                  "type" in entry &&
-                  entry.type === "drawer" &&
-                  "status" in entry &&
-                  entry.status === "open",
-              );
-              setDrawerOpen(drawerOpen);
-              // The flight recorder's line: where the app is (a crash report says what it was doing last).
-              const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
-              setOnChats(route?.name === "Chat");
-              const shown = `${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`;
-              crumb(`screen ${shown}`);
-              smoothScreen(shown);
-            }}
+    <KeyboardFollowed>
+      <TourProvider
+        // A tour points at the chat screen: one started from Settings goes back to the chat first.
+        prepare={() =>
+          nav.dispatch(CommonActions.navigate({ name: "Main", params: { screen: "Chat" } }))
+        }
+      >
+        <SideSwipeProvider value={side}>
+          <View
+            style={styles.app}
+            onLayout={({ nativeEvent }) => setWindowWidth(nativeEvent.layout.width)}
           >
-            <ColumnLines lines={onChats ? lines : panelLine(lines)} onMoved={lineMoved}>
-              {columns.list === 0 ? null : (
-                <KeyboardArea
-                  name="chat list"
-                  alone={false}
-                  style={[styles.listColumn, { width: columns.list }]}
-                >
-                  <TourTarget name="chats" style={styles.app}>
-                    <ChatDrawer
-                      client={client}
-                      list={list}
-                      column={column}
-                      currentId={current?.threadId ?? null}
-                      calls={columnCalls}
-                    />
-                  </TourTarget>
-                </KeyboardArea>
-              )}
-              <View style={wide ? styles.middle : styles.whole}>
-                <PagesAroundContext.Provider value={around}>
-                  <ChatsContext.Provider value={chatsShown}>
-                    <Drawer.Navigator
-                      drawerContent={({ navigation }) => {
-                        drawerRoute.current = navigation;
-                        return wide ? null : (
-                          <SlidingChats
-                            client={client}
-                            list={list}
-                            currentId={current?.threadId ?? null}
-                            calls={drawerCalls}
-                          />
-                        );
-                      }}
-                      screenOptions={{
-                        headerShown: false,
-                        drawerType: "slide",
-                        drawerStyle: { width: "84%", backgroundColor: colors.background },
-                        overlayColor: "rgba(0,0,0,0.45)",
-                        // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
-                        swipeEdgeWidth: width,
-                        configureGestureHandler: rightwardOnly,
-                      }}
-                    >
-                      <Drawer.Screen
-                        name="Main"
-                        // A swipe right opens the drawer from the chat; over Workbench it goes back instead; over the chat's
-                        // details panel it shuts the panel.
-                        options={({ route }) => ({
-                          swipeEnabled:
-                            !wide &&
-                            (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat" &&
-                            !detailsOpen,
-                        })}
+            <VoiceHost client={client} />
+            <PairPrompt client={client} />
+            <NavigationContainer
+              ref={nav}
+              theme={theme}
+              // A theme picked in Settings → App → Look reloaded the app: it opens that page again.
+              onReady={() => {
+                if (!takeReopenLook()) return;
+                nav.dispatch(
+                  CommonActions.navigate({ name: "Main", params: { screen: "Settings" } }),
+                );
+                nav.dispatch(
+                  CommonActions.navigate({ name: "Main", params: { screen: "SettingsApp" } }),
+                );
+              }}
+              onStateChange={(state) => {
+                const drawerOpen = (state?.history ?? []).some(
+                  (entry) =>
+                    typeof entry === "object" &&
+                    entry !== null &&
+                    "type" in entry &&
+                    entry.type === "drawer" &&
+                    "status" in entry &&
+                    entry.status === "open",
+                );
+                setDrawerOpen(drawerOpen);
+                // The flight recorder's line: where the app is (a crash report says what it was doing last).
+                const route = nav.getCurrentRoute() as { readonly name?: string } | undefined;
+                setOnChats(route?.name === "Chat");
+                const shown = `${route?.name ?? "?"}${drawerOpen ? " + chats" : ""}`;
+                crumb(`screen ${shown}`);
+                smoothScreen(shown);
+              }}
+            >
+              <ColumnLines lines={onChats ? lines : panelLine(lines)} onMoved={lineMoved}>
+                {columns.list === 0 ? null : (
+                  <KeyboardArea
+                    name="chat list"
+                    alone={false}
+                    style={[styles.listColumn, { width: columns.list }]}
+                  >
+                    <TourTarget name="chats" style={styles.app}>
+                      <ChatDrawer
+                        client={client}
+                        list={list}
+                        column={column}
+                        currentId={current?.threadId ?? null}
+                        calls={columnCalls}
+                      />
+                    </TourTarget>
+                  </KeyboardArea>
+                )}
+                <View style={wide ? styles.middle : styles.whole}>
+                  <PagesAroundContext.Provider value={around}>
+                    <ChatsContext.Provider value={chatsShown}>
+                      <Drawer.Navigator
+                        drawerContent={({ navigation }) => {
+                          drawerRoute.current = navigation;
+                          return wide ? null : (
+                            <SlidingChats
+                              client={client}
+                              list={list}
+                              currentId={current?.threadId ?? null}
+                              calls={drawerCalls}
+                            />
+                          );
+                        }}
+                        screenOptions={{
+                          headerShown: false,
+                          drawerType: "slide",
+                          drawerStyle: { width: "84%", backgroundColor: colors.background },
+                          overlayColor: "rgba(0,0,0,0.45)",
+                          // A swipe right anywhere on the chat opens the drawer, not only from the screen's edge.
+                          swipeEdgeWidth: width,
+                          configureGestureHandler: rightwardOnly,
+                        }}
                       >
-                        {pages}
-                      </Drawer.Screen>
-                    </Drawer.Navigator>
-                  </ChatsContext.Provider>
-                </PagesAroundContext.Provider>
-              </View>
-              {columns.panel === 0 ? null : (
-                <SidePanel
-                  client={client}
-                  left={columns.list + columns.room}
-                  width={columns.panel}
-                  tab={panelTab}
-                  onTab={setPanelTab}
-                  onClose={() => setLayout((was) => withPanel(was, false))}
-                  onOpenThread={(thread) => {
-                    if (current !== null) host.openThread(current.key, thread);
-                  }}
-                  onOpenFile={host.openFile}
-                  onOpenWide={(folder, path) => over("File", { folder, path })}
-                  onOpenChat={host.openChat}
-                  agentAsk={agentAsk?.key === current?.key ? (agentAsk?.ask ?? null) : null}
-                />
-              )}
-            </ColumnLines>
-          </NavigationContainer>
-          <UpdateBanner client={client} />
-          <WhatsNewAtLaunch />
-          <InboxBanner
-            news={banner.news}
-            onClose={banner.clear}
-            onOpen={(news) => {
-              banner.clear();
-              showChat(news.chat.threadId);
-            }}
-          />
-        </View>
-      </SideSwipeProvider>
-    </TourProvider>
+                        <Drawer.Screen
+                          name="Main"
+                          // A swipe right opens the drawer from the chat; over Workbench it goes back instead; over the chat's
+                          // details panel it shuts the panel.
+                          options={({ route }) => ({
+                            swipeEnabled:
+                              !wide &&
+                              (getFocusedRouteNameFromRoute(route) ?? "Chat") === "Chat" &&
+                              !detailsOpen,
+                          })}
+                        >
+                          {pages}
+                        </Drawer.Screen>
+                      </Drawer.Navigator>
+                    </ChatsContext.Provider>
+                  </PagesAroundContext.Provider>
+                </View>
+                {columns.panel === 0 ? null : (
+                  <SidePanel
+                    client={client}
+                    left={columns.list + columns.room}
+                    width={columns.panel}
+                    tab={panelTab}
+                    onTab={setPanelTab}
+                    onClose={() => setLayout((was) => withPanel(was, false))}
+                    onOpenThread={(thread) => {
+                      if (current !== null) host.openThread(current.key, thread);
+                    }}
+                    onOpenFile={host.openFile}
+                    onOpenWide={(folder, path) => over("File", { folder, path })}
+                    onOpenChat={host.openChat}
+                    agentAsk={agentAsk?.key === current?.key ? (agentAsk?.ask ?? null) : null}
+                  />
+                )}
+              </ColumnLines>
+            </NavigationContainer>
+            <UpdateBanner client={client} />
+            <WhatsNewAtLaunch />
+            <InboxBanner
+              news={banner.news}
+              onClose={banner.clear}
+              onOpen={(news) => {
+                banner.clear();
+                showChat(news.chat.threadId);
+              }}
+            />
+          </View>
+        </SideSwipeProvider>
+      </TourProvider>
+    </KeyboardFollowed>
   );
 }
 

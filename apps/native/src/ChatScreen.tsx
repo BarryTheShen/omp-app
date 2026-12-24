@@ -271,8 +271,6 @@ export const ChatScreen = memo(function ChatScreen({
   const insets = useSafeAreaInsets();
   // The room the bar takes at the top: the floating buttons, or the header of a chat with others beside it.
   const topHeight = insets.top + (several ? CHAT_HEAD + 8 : 58);
-  // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
-  const keyboardRoom = useKeyboardRoom(insets.bottom, 0);
   // Why the chat could not open, as it was said; null while it opens and once it is open.
   const [failure, setFailure] = useState<{ readonly why: unknown } | null>(null);
   const problem =
@@ -330,6 +328,8 @@ export const ChatScreen = memo(function ChatScreen({
   const [sight] = useState(() => new Sight(paneSight));
   useLayoutEffect(() => paneSight.hide("no room", offScreen), [paneSight, offScreen]);
   const underDetails = useCallback((under: boolean) => sight.hide("details", under), [sight]);
+  // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
+  const keyboardRoom = useKeyboardRoom(insets.bottom, 0, undefined, sight);
   const snapshot = useChatPart(chat.store, whole, sight);
   useEffect(() => chat.noteShown(snapshot), [chat, snapshot]);
   useEffect(

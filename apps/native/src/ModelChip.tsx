@@ -16,6 +16,7 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
+import { useKeyboardNow } from "./KeyboardNow";
 import { gutterOf } from "./layout";
 import { modelCache } from "./modelCache";
 import { usePanePlace } from "./panePlace";
@@ -42,6 +43,27 @@ export function ModelChip({
   onRoles: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // iOS puts the keyboard away under the menu and brings it back at once as the menu goes: the box fell and leapt up
+  // again (294 pt, Dec 23 and 24). It keeps its place, and the menu takes the keyboard's.
+  const { hold } = useKeyboardNow();
+  const letGo = useRef<(() => void) | false>(false);
+  const [inItsPlace, setInItsPlace] = useState(false);
+  const show = () => {
+    letGo.current = hold();
+    setInItsPlace(letGo.current !== false);
+    setOpen(true);
+  };
+  const shut = () => {
+    setOpen(false);
+    if (letGo.current !== false) letGo.current();
+    letGo.current = false;
+  };
+  useEffect(
+    () => () => {
+      if (letGo.current !== false) letGo.current();
+    },
+    [],
+  );
   const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
   const inUse = rolesInUse(roles, model, thinking);
   // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`viewJumps.ts`). Each report
@@ -84,7 +106,7 @@ export function ModelChip({
           accessibilityLabel={`Model: ${words}. Change the role, model or thinking`}
           onPress={() => {
             void Haptics.selectionAsync();
-            setOpen(true);
+            show();
           }}
           hitSlop={6}
           style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
@@ -102,13 +124,14 @@ export function ModelChip({
         roles={roles}
         inUse={inUse}
         thinking={thinking}
-        onClose={() => setOpen(false)}
+        inItsPlace={inItsPlace}
+        onClose={shut}
         onAllModels={() => {
-          setOpen(false);
+          shut();
           onAllModels();
         }}
         onRoles={() => {
-          setOpen(false);
+          shut();
           onRoles();
         }}
       />
@@ -123,6 +146,7 @@ function ModelMenu({
   roles,
   inUse,
   thinking,
+  inItsPlace,
   onClose,
   onAllModels,
   onRoles,
@@ -133,6 +157,8 @@ function ModelMenu({
   roles: readonly RoleModel[];
   inUse: readonly RoleModel[];
   thinking: string | null;
+  /** The keyboard was up: the box stays over its place, where the menu stands meanwhile. */
+  inItsPlace: boolean;
   onClose: () => void;
   onAllModels: () => void;
   onRoles: () => void;
@@ -188,7 +214,7 @@ function ModelMenu({
       <Pressable style={styles.scrim} onPressIn={onClose} accessibilityLabel="Close the model menu">
         <Animated.View ref={jumps.ref} onLayout={jumps.onLayout}>
           <Pressable
-            style={[styles.menu, { marginBottom: insets.bottom + 72 }, over]}
+            style={[styles.menu, { marginBottom: insets.bottom + (inItsPlace ? 12 : 72) }, over]}
             onPress={() => undefined}
           >
             {roles.length > 0 ? (

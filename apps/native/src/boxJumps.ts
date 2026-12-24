@@ -17,12 +17,12 @@ import {
   measure,
   runOnJS,
   type SharedValue,
-  useAnimatedKeyboard,
   useAnimatedRef,
   useFrameCallback,
   useSharedValue,
 } from "react-native-reanimated";
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
+import { useKeyboardNow } from "./KeyboardNow";
 import { unlessLaidOut } from "./laidOut";
 import { UNSEEN, watchBox } from "./slides";
 import { useWatching } from "./watching";
@@ -69,7 +69,7 @@ export function useBoxJumps(
   extra?: SharedValue<number>,
 ): BoxJumps {
   const ref = useAnimatedRef<View>();
-  const keyboard = useAnimatedKeyboard();
+  const { height: keyboardHeight, state: keyboardState } = useKeyboardNow();
   const last = useSharedValue(-1);
   const watch = useSharedValue(UNSEEN);
   const recent = useRef<{ readonly what: string; readonly at: number }[]>([]);
@@ -115,7 +115,7 @@ export function useBoxJumps(
     const seen = watchBox(watch.value, shape.pageY + shape.height, taken, JUMP_PT);
     watch.value = seen.watch;
     const tell = (edge: "bottom" | "height", moved: number): void => {
-      runOnJS(report)(edge, moved, keyboard.height.value, keyboard.state.value);
+      runOnJS(report)(edge, moved, keyboardHeight.value, keyboardState.value);
     };
     if (seen.jump !== null) tell("bottom", seen.jump);
     const grew = shape.height - was;
