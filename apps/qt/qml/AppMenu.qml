@@ -27,6 +27,8 @@ Menu {
         popup(button, end === true ? button.width - width : 0, button.height + 4)
     }
     onAboutToShow: fit()
+    // Items made as it opens know their width only now.
+    onOpened: fit()
     background: Rectangle {
         implicitWidth: 128
         radius: Theme.radius(8)

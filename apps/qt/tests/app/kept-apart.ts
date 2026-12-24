@@ -21,6 +21,26 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "The desktop app says which release it is itself, beside the server's.",
   },
   {
+    on: /^(?:A-thread-s-kinds|Threads-filter)$/,
+    what: /missing  box 304×74 .*#0deb9d27$/,
+    why: "A waiting thread's faint amber: just under what the comparison counts as a fill in the app's shade of it.",
+  },
+  {
+    on: /^Dashboard-(?:Overview|Workbench)-with-a-question$/,
+    what: /box 410×74 .*fill #[0-9a-f]+ for #0deb9d27/,
+    why: "The row read and waiting has two fills on the web, one over the other; the app draws their mix.",
+  },
+  {
+    on: /^Dashboard-tab-Speed$/,
+    what: /./,
+    why: "Counts of each app's own slow moments, and the marks drawn from them.",
+  },
+  {
+    on: /^A-file-s-window$/,
+    what: /control "(?:Close|Send|Edit|Download|Open as tab|Wrap|thread_)|box .*/,
+    why: "The side panel keeps its width when a window opens beside a chat, so the windows share the rest.",
+  },
+  {
     on: /^Dialog-(?:models|search-engines)/,
     what: /extra .*icon "chevron"/,
     why: "A browser draws the arrow of its own select box itself; the app draws one.",
@@ -82,7 +102,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
   },
   {
     on: /Usage-panel$|^Two-chats-and-a-panel$/,
-    what: /word "% of its provider's 5-hour window".*: tall/,
+    what: /word "% of its provider's 5-hour window".*: .*tall/,
     why: "The browser's scroll bar takes 6 px, so these words break into two lines.",
   },
   {

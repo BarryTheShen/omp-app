@@ -33,9 +33,10 @@ Rectangle {
     // a bar at its edge (`DashboardWorkbench.tsx`).
     property bool reading: false
 
+    readonly property color warned: Theme.faded(Theme.warn, 0.05)
     implicitHeight: column.implicitHeight + 16
     radius: Theme.radius(6)
-    color: hover.hovered && !renaming ? Theme.l1 : reading ? Theme.l2 : waiting ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.05) : "transparent"
+    color: hover.hovered && !renaming ? Theme.l1 : reading ? (waiting ? Qt.tint(Theme.l2, warned) : Theme.l2) : waiting ? warned : "transparent"
     border.width: keyed ? 1 : 0
     border.color: Theme.accent
     Accessible.role: Accessible.Button

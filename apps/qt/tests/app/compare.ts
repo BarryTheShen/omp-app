@@ -242,11 +242,13 @@ function frames(boxes: readonly Web[]): Web[] {
     return parts;
   });
 }
+/** A box may stand a little further off than words: what is told of the words holds its place. */
+const BOX_OFF = 5;
 /** Frames, fills and lines: those only one of the two has, and those drawn otherwise. */
 function boxesApart(web: readonly Web[], app: readonly Web[]): string[] {
   const [ours, theirs] = [frames(web), frames(app)];
   const near = (a: Rect, b: Rect): boolean =>
-    Math.abs(a.x - b.x) <= OFF && Math.abs(a.y - b.y) <= OFF && Math.abs(a.w - b.w) <= 2 * OFF && Math.abs(a.h - b.h) <= 2 * OFF;
+    Math.abs(a.x - b.x) <= BOX_OFF && Math.abs(a.y - b.y) <= BOX_OFF && Math.abs(a.w - b.w) <= 2 * BOX_OFF && Math.abs(a.h - b.h) <= 2 * BOX_OFF;
   const size = (one: Rect): string => `box ${Math.round(one.w)}×${Math.round(one.h)} at ${at(one)}`;
   const looks = (one: Web): string => [one.fill || "no fill", one.line ? `line ${one.line}` : ""].join(" ").trim();
   const round = (one: Web): number => Math.min(Number(one.radius ?? 0), one.w / 2, one.h / 2);

@@ -1029,7 +1029,7 @@ Item {
                             readonly property int at: dashboard.waitingTasks.findIndex((task) => task.id === modelData.id)
                             visible: dashboard.editingTask !== modelData.id
                             Layout.fillWidth: true
-                            Layout.topMargin: 4
+                            Layout.topMargin: at > 0 || dashboard.taskForm ? 4 : 0
                             implicitHeight: taskColumn.implicitHeight + 18
                             radius: Theme.radius(8)
                             color: "transparent"

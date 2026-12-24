@@ -47,7 +47,6 @@ ColumnLayout {
     spacing: 0
     Label {
         Layout.topMargin: 24
-        Layout.bottomMargin: 4
         text: "Look"
         color: Theme.t3
         font.pixelSize: Theme.small

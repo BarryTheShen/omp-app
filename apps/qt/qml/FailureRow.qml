@@ -9,7 +9,7 @@ import "mdblocks.mjs" as Md
 // four lines, with Show all of it), and what to do about it. Retry and Switch model are offered on the chat's last word
 // only. When the app continues the chat by itself after a usage limit, the strip says when, Retry becomes Continue now,
 // and Don't continue leaves the chat stopped. Copy error copies omp's words.
-Rectangle {
+Item {
     id: strip
     property string error: ""
     property bool latest: false
