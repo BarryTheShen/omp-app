@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { crc32, deflateSync } from "node:zlib";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { anyByte, png } from "../e2e/png";
 import {
   type App,
   chatRow,
@@ -326,28 +325,7 @@ async function quiet({ page }: App): Promise<void> {
   await stopButton(page).last().waitFor({ state: "hidden", timeout: 120_000 });
 }
 /** A picture that nothing makes smaller: three bytes a point, so about 60 KB with a `side` of 142. */
-const picture = (side = 142): Buffer => {
-  const pixels = randomBytes(3 * side * side + side);
-  for (let row = 0; row < side; row += 1) pixels[row * (3 * side + 1)] = 0;
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const framed = Buffer.alloc(body.length + 8);
-    framed.writeUInt32BE(data.length, 0);
-    body.copy(framed, 4);
-    framed.writeUInt32BE(crc32(body), body.length + 4);
-    return framed;
-  };
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(side, 0);
-  head.writeUInt32BE(side, 4);
-  head.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", head),
-    chunk("IDAT", deflateSync(pixels)),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-};
+const picture = (side = 142): Buffer => png(side, side, () => [anyByte(), anyByte(), anyByte()]);
 /** Whether omp's setting "Goal Mode" is on, in the settings of `page`. */
 const goalMode = (page: Page): Locator =>
   settingsDialog(page).getByRole("switch", { name: "Goal Mode" });

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
+import { anyByte, png } from "./png";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -226,6 +227,69 @@ realTest(
     await page.reload();
     await expect(sent.getByRole("img")).toHaveCount(2, { timeout: 60_000 });
     await expect(attached).toHaveCount(0);
+    expect(realApp.problems).toEqual([]);
+  },
+);
+
+realTest(
+  "a wide screenshot goes with the message as a light copy that looks the same",
+  async ({ realApp }, testInfo) => {
+    testInfo.setTimeout(240_000);
+    const page = await openApp(realApp, { uploads: false });
+    await startNewChat(page);
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+
+    // A model that reads pictures: omp drops them for one that does not.
+    await page.getByRole("button", { name: /^Model: / }).click();
+    await page.getByPlaceholder("Find a model").fill("fake vision");
+    await page
+      .getByRole("group", { name: "fake", exact: true })
+      .getByRole("option", { name: /^Fake Vision/ })
+      .click();
+
+    // Three fields of colour under a grain that a PNG cannot pack: about 3 MB.
+    const fields = [
+      [200, 40, 40],
+      [40, 160, 60],
+      [50, 70, 210],
+    ] as const;
+    const grain = (): number => anyByte() % 8;
+    const wide = png(3200, 800, (x) => {
+      const [red, green, blue] = fields[Math.floor((3 * x) / 3200)] ?? [0, 0, 0];
+      return [red + grain(), green + grain(), blue + grain()];
+    });
+    expect(wide.length).toBeGreaterThan(2_000_000);
+    await page
+      .getByLabel("Files to attach")
+      .setInputFiles({ name: "wide.png", mimeType: "image/png", buffer: wide });
+    // Its marker says the size it goes with.
+    await expect(box(page)).toHaveValue("[Image #1, 2560x640] ", { timeout: 30_000 });
+    const chip = page.getByRole("list", { name: "Attachments" }).locator("img");
+    await expect(chip).toHaveAttribute("src", /^data:image\/webp;base64,/);
+    const seen = await chip.evaluate(async (img) => {
+      const picture = img as HTMLImageElement;
+      await picture.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = picture.naturalWidth;
+      canvas.height = picture.naturalHeight;
+      const pen = canvas.getContext("2d");
+      pen?.drawImage(picture, 0, 0);
+      const at = (part: number) =>
+        [
+          ...(pen?.getImageData(Math.round(canvas.width * part), 320, 1, 1).data ?? []).slice(0, 3),
+        ].map(Number);
+      return { bytes: picture.src.length, fields: [at(1 / 6), at(1 / 2), at(5 / 6)] };
+    });
+    expect(seen.bytes).toBeLessThan(wide.length / 3);
+    for (const [index, field] of fields.entries())
+      for (const [part, colour] of field.entries())
+        expect(Math.abs((seen.fields[index]?.[part] ?? 0) - colour - 4)).toBeLessThan(16);
+
+    await box(page).press("Control+End");
+    await box(page).pressSequentially("count_images here");
+    await box(page).press("Enter");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    await expect(transcript.getByText("images: 1")).toBeVisible({ timeout: 90_000 });
     expect(realApp.problems).toEqual([]);
   },
 );
