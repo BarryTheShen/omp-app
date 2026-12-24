@@ -21,6 +21,8 @@ Rectangle {
 
     readonly property bool waiting: T.waitsOnYou(thread)
     readonly property bool fresh: T.isNew(thread)
+    /** When its work is there, or was due (`T.dueOf`); null for none. */
+    readonly property var due: T.dueOf(thread, bench.etas, bench.now)
     readonly property string lit: T.litOf(waiting, fresh)
     readonly property bool pinned: thread.pinnedAt !== undefined
     readonly property string questions: thread.unanswered + " question" + (thread.unanswered === 1 ? "" : "s")
@@ -41,7 +43,8 @@ Rectangle {
     border.color: Theme.accent
     Accessible.role: Accessible.Button
     Accessible.name: thread.title + ", " + T.STATE_LABELS[thread.state] + (pinned ? ", pinned" : "")
-                     + (waiting ? ", waiting on you: " + questions : "") + (fresh ? ", new since you read it" : "")
+                     + (waiting ? ", waiting on you: " + questions : "") + (due !== null ? ", " + due.text : "")
+                     + (fresh ? ", new since you read it" : "")
                      + (partOf !== "" ? ", sub-thread of " + partOf : "")
 
     // What waits on you, as a bar on the row's left edge; the thread being read has one in the accent (the web's
@@ -127,7 +130,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 20
-            visible: row.waiting || row.thread.progress !== null
+            visible: row.waiting || row.thread.progress !== null || row.due !== null
             spacing: 8
             Label {
                 visible: row.waiting
@@ -157,6 +160,12 @@ Rectangle {
                     color: Theme.accentFill
                     width: row.thread.progress ? parent.width * row.thread.progress.done / row.thread.progress.total : 0
                 }
+            }
+            Label {
+                visible: row.due !== null
+                text: row.due ? row.due.text : ""
+                color: row.due && row.due.late ? Theme.warn : Theme.t3
+                font.pixelSize: Theme.px(12)
             }
         }
         Label {

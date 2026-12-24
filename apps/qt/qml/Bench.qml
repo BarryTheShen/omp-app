@@ -54,6 +54,14 @@ Item {
     readonly property var subs: T.allSubs(all)
     /** Every thread's id, for linking ids written in texts (`T.linkThreadIds`). */
     readonly property var knownIds: T.knownIds(session.threadIds)
+    /** When each open thread's work is there (`T.dueOf`); empty on a server that keeps no times. */
+    readonly property var etas: {
+        try {
+            return JSON.parse(session.threadEtas || "{}")
+        } catch (error) {
+            return {}
+        }
+    }
     readonly property string shownJson: dashboard ? session.dashboardThread : session.thread
     readonly property var shown: {
         try {

@@ -515,6 +515,15 @@ FocusScope {
                     }
                 }
             }
+            // When its work is there, or was due.
+            Label {
+                readonly property var due: view.summary ? T.dueOf(view.summary, view.bench.etas, view.bench.now) : null
+                Layout.leftMargin: 4
+                visible: due !== null
+                text: due ? due.text : ""
+                color: due && due.late ? Theme.warn : Theme.t2
+                font.pixelSize: Theme.px(12)
+            }
             // Its steps folded to one line ("Step 3 of 5: Proxy"); open, the whole plan as a checklist.
             ColumnLayout {
                 Layout.fillWidth: true

@@ -139,6 +139,43 @@ export function whenText(at) {
   return `${dayText(at)}, ${two(twelve)}:${two(date.getMinutes())} ${hours < 12 ? "AM" : "PM"}`;
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** A time of day, as "8:00 PM". */
+function clockText(at) {
+  const date = new Date(at);
+  const hours = date.getHours();
+  const minutes = date.getMinutes();
+  return `${hours % 12 === 0 ? 12 : hours % 12}:${minutes < 10 ? "0" : ""}${minutes} ${hours < 12 ? "AM" : "PM"}`;
+}
+
+/** Calendar days from `now` to `at`, where the reader is. */
+function daysTo(at, now) {
+  const midnight = (time) => new Date(time).setHours(0, 0, 0, 0);
+  return Math.round((midnight(at) - midnight(now)) / 86400000);
+}
+
+/** A moment in the fewest words that name it from today: its time, with the day unless it is today's. */
+function momentText(at, now) {
+  const days = daysTo(at, now);
+  if (days === 0) return clockText(at);
+  if (days === 1) return `tomorrow ${clockText(at)}`;
+  if (days === -1) return `yesterday ${clockText(at)}`;
+  return Math.abs(days) < 7 ? `${WEEKDAYS[new Date(at).getDay()]} ${clockText(at)}` : dayText(at);
+}
+
+/**
+ * What an open thread says of its time (the web's `etas.ts`): "by 12:30 PM", "by Sat 8:00 PM, was 12:30 PM" once it
+ * moved, "due 12:30 PM" once it passed (`late`). Null without one, closed, or while it waits on the reader.
+ */
+export function dueOf(thread, etas, now) {
+  const eta = etas[thread.id];
+  if (eta === undefined || thread.state !== "open" || waitsOnYou(thread)) return null;
+  const late = now > eta.at;
+  const was = eta.was === undefined ? "" : `, was ${daysTo(eta.was, eta.at) === 0 ? clockText(eta.was) : momentText(eta.was, now)}`;
+  return { text: `${late ? "due" : "by"} ${momentText(eta.at, now)}${was}`, late };
+}
+
 /** In place of the time of what the server does not have yet (the web's `SENDING`). */
 export const SENDING = "Sending…";
 /** An entry's time, or that it is on its way. */

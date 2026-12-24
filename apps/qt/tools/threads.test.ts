@@ -145,6 +145,31 @@ describe("Workbench's list as the web app's", () => {
       expect(qt.whenText(at.getTime())).toBe(when.format(at));
   });
 
+  test("when a thread's work is there, in the web's words", () => {
+    /** A moment where the test runs. */
+    const at = (day: number, hour: number, minute = 0): number =>
+      new Date(2026, 11, day, hour, minute).getTime();
+    const now = at(24, 11);
+    const thread = { id: "one", state: "open", unanswered: 0 };
+    const said = (eta: { at: number; was?: number }, of = thread) =>
+      qt.dueOf(of, { one: eta }, now);
+    expect(said({ at: at(24, 12, 30) })).toEqual({ text: "by 12:30 PM", late: false });
+    expect(said({ at: at(25, 9) })?.text).toBe("by tomorrow 9:00 AM");
+    expect(said({ at: at(26, 20) })?.text).toBe("by Sat 8:00 PM");
+    expect(said({ at: at(31, 9) })?.text).toBe("by Dec 31");
+    expect(said({ at: at(24, 14), was: at(24, 12, 30) })?.text).toBe("by 2:00 PM, was 12:30 PM");
+    expect(said({ at: at(26, 20), was: at(24, 12, 30) })?.text).toBe(
+      "by Sat 8:00 PM, was 12:30 PM",
+    );
+    expect(said({ at: at(26, 20), was: at(26, 9) })?.text).toBe("by Sat 8:00 PM, was 9:00 AM");
+    expect(said({ at: at(24, 10, 30) })).toEqual({ text: "due 10:30 AM", late: true });
+    expect(said({ at: at(23, 20) })?.text).toBe("due yesterday 8:00 PM");
+    // Not while it waits on the reader, once closed, or without a time.
+    expect(said({ at: at(24, 12, 30) }, { ...thread, unanswered: 1 })).toBeNull();
+    expect(said({ at: at(24, 12, 30) }, { ...thread, state: "closed" })).toBeNull();
+    expect(qt.dueOf(thread, {}, now)).toBeNull();
+  });
+
   test("a message's thread, and what stays in the box once sent", () => {
     const long = "word ".repeat(30);
     for (const message of [

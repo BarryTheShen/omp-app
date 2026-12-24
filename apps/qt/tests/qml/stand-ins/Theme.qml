@@ -22,6 +22,7 @@ QtObject {
     readonly property color accentInk: "#6af"
     readonly property color accentFill: "#36e"
     readonly property color warn: "#fb4"
+    readonly property color warnBase: "#fa0"
     readonly property color bad: "#f66"
     readonly property color badBase: "#f44"
     readonly property string sans: "sans-serif"

@@ -146,6 +146,9 @@ pub mod qobject {
         #[qproperty(QString, threads)]
         #[qproperty(QString, thread_ids, cxx_name = "threadIds")]
         #[qproperty(i32, threads_waiting, cxx_name = "threadsWaiting")]
+        /// When each open thread's work is there, as its chat said (`thread-etas` of the status hub, JSON: `{id: {at,
+        /// was?}}`); empty on a server that keeps none.
+        #[qproperty(QString, thread_etas, cxx_name = "threadEtas")]
         /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown: the side
         /// panel's, and the dashboard's, which shows one of its own beside it.
         #[qproperty(QString, thread)]
@@ -3052,6 +3055,7 @@ pub struct SessionRust {
     plan: QString,
     threads: QString,
     thread_ids: QString,
+    thread_etas: QString,
     threads_waiting: i32,
     thread: QString,
     dashboard_thread: QString,
@@ -3290,6 +3294,7 @@ enum Change {
     ChatList { folder: String, sections: String, chats: Option<String> },
     /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
     Threads(ListShown),
+    ThreadEtas(String),
     Thread(Place, String),
     ThreadsProblem(String),
     /// A Workbench call's result or refusal, with its tag.
@@ -3388,6 +3393,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                     }
                 }
                 Change::Threads(list) => session.as_mut().show_threads(&list),
+                Change::ThreadEtas(etas) => session.as_mut().set_thread_etas(QString::from(etas.as_str())),
                 Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
@@ -4500,7 +4506,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                 ChatChange::Status(status_json(&state, &shared, &thread_id)),
                 ChatChange::Details(details.view().to_string()),
                 ChatChange::SideQuestions(btw_view(&btw, &None)),
-                ChatChange::Proposal(if proposal.is_null() { String::new() } else { proposal.to_string() }),
+                ChatChange::Proposal(json_or_empty(&proposal)),
                 ChatChange::Widgets(json!(widgets).to_string()),
             ],
         );
@@ -7284,7 +7290,7 @@ impl qobject::Session {
             let mut cursor = first;
             loop {
                 let page = connection
-                    .call(SESSION_FILES, "listSessions", json!({ "folder": folder, "cursor": cursor, "limit": 100 }))
+                    .call(SESSION_FILES, "listSessions", chats_asked(&connection, &folder, Some(&cursor)))
                     .await;
                 if shared.older_read.load(Ordering::SeqCst) != read {
                     return;
@@ -9567,8 +9573,7 @@ async fn follow_server_update(qt: Qt, generation: Arc<AtomicU64>, mine: u64, con
         }
         // A server older than the progress method refuses it: the job alone says how far it is.
         if let Ok(progress) = connection.call("A0.app", "appUpdateProgress", json!({})).await {
-            let json = if progress.is_null() { String::new() } else { progress.to_string() };
-            apply(&qt, &generation, mine, vec![Change::ServerUpdateProgress(json)]);
+            apply(&qt, &generation, mine, vec![Change::ServerUpdateProgress(json_or_empty(&progress))]);
         }
         tick += 1;
         if tick % 6 != 0 {
@@ -9670,16 +9675,40 @@ async fn follow_machines(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connecti
 
 /// The requests to pair over one connection: listed, then kept current by `changed`; none on an older server.
 const SESSION_FILES: &str = "A1.sessionFileStore";
+/// `listSessions`' question: a hundred of `folder`'s chats, the ones after `cursor` if given. Without their subagents,
+/// most of the answer and shown nowhere in the list, where the server can leave them out.
+fn chats_asked(connection: &Connection, folder: &str, cursor: Option<&str>) -> Value {
+    let mut asked = json!({ "folder": folder, "limit": 100 });
+    if let Some(cursor) = cursor {
+        asked["cursor"] = json!(cursor);
+    }
+    if connection.has_capability("host.sessions-without-subagents") {
+        asked["withoutSubagents"] = json!(true);
+    }
+    asked
+}
 const PINS: &str = "A1.sessionPinStore";
 const RUNNING: &str = "A0.runningChats";
+
+/// A value as the window reads it: its JSON, or empty for none.
+fn json_or_empty(value: &Value) -> String {
+    if value.is_null() {
+        String::new()
+    } else {
+        value.to_string()
+    }
+}
+
 /// The status hub's stream of the app's sections (`A0.status`, `changed`, scope `app`).
 const STATUS_APP: &str = "A0.status/changed/app";
+/// Its section of the times of the open threads' work (the contracts' `WORK_THREAD_ETAS_SECTION`).
+const THREAD_ETAS: &str = "thread-etas";
 
 /// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
 /// (each a failure of its own: an older server without one of them still gives the rest).
 async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, folder: &str) {
     let (sessions, paused, continuing, pins, running, marked, queued) = tokio::join!(
-        connection.call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 })),
+        connection.call(SESSION_FILES, "listSessions", chats_asked(connection, folder, None)),
         connection.call(SESSION_FILES, "listPaused", json!({ "folder": folder })),
         connection.call(SESSION_FILES, "listContinuing", json!({ "folder": folder })),
         connection.call(PINS, "list", json!({})),
@@ -9848,6 +9877,8 @@ async fn follow_chat_list(
         match connection.call("A0.status", "read", json!({ "scope": "app" })).await {
             Ok(read) => {
                 status_seq = read["seq"].as_u64().unwrap_or(0);
+                let etas = &read["sections"][THREAD_ETAS];
+                apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(etas))]);
                 if let Some(listed) = read["sections"].get("running") {
                     shared.list.lock().unwrap().read_running(listed);
                     publish_chat_list(&qt, &shared, &generation, mine);
@@ -9891,12 +9922,16 @@ async fn follow_chat_list(
         tokio::select! {
             _ = connection.wait_ended() => break,
             Some(event) = pushed => {
-                if event.seq > status_seq && event.payload["section"] == "running" {
+                if event.seq > status_seq {
                     status_seq = event.seq;
-                    let listed = &event.payload["value"];
-                    shared.list.lock().unwrap().read_running(listed);
-                    publish_chat_list(&qt, &shared, &generation, mine);
-                    take_running(&qt, &shared, &connection, listed);
+                    let value = &event.payload["value"];
+                    if event.payload["section"] == "running" {
+                        shared.list.lock().unwrap().read_running(value);
+                        publish_chat_list(&qt, &shared, &generation, mine);
+                        take_running(&qt, &shared, &connection, value);
+                    } else if event.payload["section"] == THREAD_ETAS {
+                        apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
+                    }
                 }
             }
             Ok(()) = folders.changed() => {
@@ -9969,7 +10004,7 @@ async fn follow_chat_list(
             }
             () = settle => {
                 reread = None;
-                let listed = connection.call(SESSION_FILES, "listSessions", json!({ "folder": folder, "limit": 100 })).await;
+                let listed = connection.call(SESSION_FILES, "listSessions", chats_asked(&connection, &folder, None)).await;
                 if let Ok(listed) = listed {
                     let mut list = shared.list.lock().unwrap();
                     list.read_sessions(&listed);
