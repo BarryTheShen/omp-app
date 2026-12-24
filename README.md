@@ -58,7 +58,15 @@ The screenshots show a made-up project and chat.
 
 ## Install
 
-Releases are published on the [releases page](https://github.com/BarryTheShen/omp-app/releases). On Linux (amd64), two Debian packages of the same version, with one `SHA256SUMS` file:
+Each app has its own list of releases:
+
+| App | Releases |
+| --- | --- |
+| The server with its web app, the window for Linux, macOS and Windows, and the extensions | [omp-app](https://github.com/BarryTheShen/omp-app/releases) |
+| The iPhone and iPad app | [omp-app-iphone](https://github.com/BarryTheShen/omp-app-iphone/releases) |
+| The new desktop app for Linux (Qt), still being tested | [omp-app-desktop](https://github.com/BarryTheShen/omp-app-desktop/releases) |
+
+On Linux (amd64), the first list holds two Debian packages of the same version, with one `SHA256SUMS` file:
 
 ```bash
 gh release download --repo BarryTheShen/omp-app --pattern '*.deb' --pattern SHA256SUMS   # both packages and their checksums
