@@ -56,6 +56,51 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "Counts of each app's own slow moments, and the marks drawn from them.",
   },
   {
+    on: /^Dashboard-a-task-for-a-time$/,
+    what: /word "\d+" .*(?:weight|colour)|icon "chevron-left"|box (?:28×28|212×212)/,
+    why: "The hour offered is an hour from now, so another one each run; the clock's round is a drawing on the web.",
+  },
+  {
+    on: /^Dashboard-Overview-with-a-question$/,
+    what: /word "(?:Show omp's|Speed|The slow moments|Reading omp's|Requests|Cost|Tokens in|\d+ \/ \d+|Read from the cache|A reply takes|fake-model)/,
+    why: "The web was still reading omp's statistics: what is under them stands higher.",
+  },
+  {
+    on: /^(?:A-paused-chat|omp-at-work)$/,
+    what: /word "(?:Steady line 0|Beginning of the chat|stream_steady)|missing  box 124×38/,
+    why: "How far the reply has run by then, and so how far the chat is scrolled.",
+  },
+  {
+    on: /^Two-chats-side-by-side$/,
+    what: /"Choose a model"|icon "(?:chevron|brain)"/,
+    why: "The web named the second chat's model a moment later.",
+  },
+  {
+    on: /^Two-chats-and-a-panel$/,
+    what: /control "|box |word "(?:[\d.]+K?%?|[\d.]+K of|omp reports no|Updated|\d+:\d+ [AP]M|Reading…)/,
+    why: "The side panel keeps its width, so the windows share the rest; what the panel had read by then.",
+  },
+  {
+    on: /Browser-panel$/,
+    what: /missing  box 127×28/,
+    why: "The app's server here has no browser to start, so there is no button for it.",
+  },
+  {
+    on: /Usage-panel$/,
+    what: /box (?:320×1|32×18|16×16|64×32) /,
+    why: "The browser's scroll bar takes 6 px, so two rows' words break and what is under them stands lower.",
+  },
+  {
+    on: /^(?:Reply-ask_user|Reply-math_shapes|Questions-panel-asked|A-chat-s-row-menu|An-empty-workspace|the-chat|The-keys|Dashboard-a-to-do-being-edited)$/,
+    what: /missing  box (?:1\d×1\d|75×26|28×28|6×6) |extra    box (?:251×34|6×6|228×32) /,
+    why: "A sign drawn as an icon in the app, an equation's frame inside its picture, a passing note, a row under the pointer, the ring of the button last pressed.",
+  },
+  {
+    on: /^Dashboard-/,
+    what: /box 586×\d+ /,
+    why: "The statistics card is as long as what was counted by then.",
+  },
+  {
     on: /^A-file-s-window$/,
     what: /control "(?:Close|Send|Edit|Download|Open as tab|Wrap|thread_)|box .*/,
     why: "The side panel keeps its width when a window opens beside a chat, so the windows share the rest.",

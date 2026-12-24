@@ -883,7 +883,7 @@ Item {
                                     placeholderTextColor: Theme.t3
                                     selectionColor: Theme.accentFill
                                     selectedTextColor: "#ffffff"
-                                    font.pixelSize: Theme.px(14)
+                                    font.pixelSize: Theme.body
                                     font.family: Theme.boxFont
                                     background: Rectangle {
                                         radius: Theme.radius(6)
