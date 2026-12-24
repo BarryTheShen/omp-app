@@ -191,9 +191,9 @@ describe("the Settings page's model", () => {
 			expect(said === "").toBe(contract.success);
 			// Where the contract has words of its own, the dialog says the same.
 			const words = contract.success ? "" : (contract.error.issues[0]?.message ?? "");
-			expect(qt.secretProblem(name, value, true)).toBe(words);
 			if (!contract.success && !/^Too (big|small)/.test(words)) expect(said).toBe(words);
 		}
+		expect(qt.secretProblem("K".repeat(65), "abcdefgh")).toBe("A secret's name can have up to 64 characters.");
 		expect(qt.otherSecretsWords({ others: 0, path: "/a/secrets.yml" })).toBe("");
 		expect(qt.otherSecretsWords({ others: 1, path: "/a/secrets.yml" })).toBe(
 			"1 more entry of /a/secrets.yml is not listed: patterns, or secrets written there without a name.",

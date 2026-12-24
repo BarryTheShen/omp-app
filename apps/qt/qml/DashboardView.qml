@@ -1125,7 +1125,7 @@ Item {
                                 }
                                 TaskButton { shape: "trash"; tip: "Remove task"; onClicked: dashboard.removeTask(doneRow.modelData.id) }
                             }
-                            Rectangle { Layout.fillWidth: true; visible: doneRow.modelData.id !== dashboard.doneTasks[dashboard.doneTasks.length - 1].id; implicitHeight: 1; color: Theme.l2 }
+                            Rectangle { Layout.fillWidth: true; visible: doneRow.modelData.id !== dashboard.doneTasks[dashboard.doneTasks.length - 1]?.id; implicitHeight: 1; color: Theme.l2 }
                         }
                     }
                 }

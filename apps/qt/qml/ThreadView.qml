@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
+import "settings.mjs" as S
 import "threads.mjs" as T
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
@@ -687,7 +688,7 @@ FocusScope {
                         Label {
                             Layout.fillWidth: true
                             textFormat: Text.StyledText
-                            text: "<font color=\"" + Theme.t2 + "\">" + entryItem.who + "</font> " + (entryItem.event ? entryItem.event.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") : "")
+                            text: "<font color=\"" + Theme.t2 + "\">" + S.escapeHtml(entryItem.who) + "</font> " + (entryItem.event ? S.escapeHtml(entryItem.event.text) : "")
                             color: Theme.t3
                             font.pixelSize: Theme.px(12)
                             wrapMode: Text.Wrap

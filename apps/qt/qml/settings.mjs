@@ -260,7 +260,7 @@ export function secretProblem(name, value) {
     const trimmed = name.trim();
     if (trimmed === "") return "Give the secret a name.";
     if (trimmed.length > SECRET_NAME_MAX)
-        return `Too big: expected string to have <=${SECRET_NAME_MAX} characters`;
+        return "A secret's name can have up to " + SECRET_NAME_MAX + " characters.";
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(trimmed))
         return "Use letters, digits, '_', '.' and '-', starting with a letter or digit.";
     if (value.length < SECRET_MIN_LENGTH) return "omp hides secrets of " + SECRET_MIN_LENGTH + " characters or more.";
