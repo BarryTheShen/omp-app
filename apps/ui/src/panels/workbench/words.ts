@@ -92,51 +92,78 @@ export function asksIn(
   return asks;
 }
 
-type Ask = WorkThreadEntry & { type: "question" };
+/**
+ * A chat's text that lands this soon after its question went out in one go with it. The question is the shorter work, and
+ * until Dec 24 it often passed the text on the way: of 393 questions 66, of which the chat had sent the text first in 64.
+ */
+const TOGETHER_MS = 5_000;
 
 /**
- * A thread's entries as they are read: an ask stands where it was answered, under everything posted while it waited, and
- * at the end for as long as it waits. Where it was asked, the text it belongs to often came after it: the owner, Dec 24,
- * "it would make sense that paragraph of text is displayed before the question". Answers and their sending show in their
- * ask's card, not as entries of their own.
+ * A thread's entries as they are read: in the order they were posted, what was written last at the end, but a text that
+ * a chat posted together with its question before that question. Answers and their sending show in their ask's card, not
+ * as entries of their own.
  */
 export function readingOrder(entries: readonly WorkThreadEntry[]): WorkThreadEntry[] {
   const read: WorkThreadEntry[] = [];
-  /** The asks still without their place, each with its questions not answered yet. */
-  const waiting = new Map<string, { readonly ask: Ask; readonly open: Set<string> }>();
-  for (const entry of entries) {
-    if (entry.type === "question")
-      waiting.set(entry.id, { ask: entry, open: new Set(entry.questions.map(({ id }) => id)) });
-    else if (entry.type === "sent") {
-      const answered = waiting.get(entry.ask);
-      for (const id of entry.questionIds) answered?.open.delete(id);
-      if (answered?.open.size !== 0) continue;
-      read.push(answered.ask);
-      waiting.delete(entry.ask);
-    } else if (entry.type !== "answer") read.push(entry);
-  }
-  return [...read, ...[...waiting.values()].map(({ ask }) => ask)];
+  for (const entry of entries)
+    if (entry.type === "update") read.splice(beforeItsQuestion(read, entry), 0, entry);
+    else if (entry.type !== "answer" && entry.type !== "sent") read.push(entry);
+  return read;
 }
+
+/** Where a chat's `text` goes in what was `read` before it: ahead of the question it was posted together with, or last. */
+function beforeItsQuestion(read: readonly WorkThreadEntry[], text: WorkThreadEntry): number {
+  let place = read.length;
+  for (let at = read.length - 1; at >= 0; at -= 1) {
+    const before = read[at] as WorkThreadEntry;
+    if (text.at - before.at > TOGETHER_MS || !sameChat(before.by, text.by)) break;
+    if (before.type === "question") place = at;
+  }
+  return place;
+}
+
+const sameChat = (one: WorkThreadAuthor, other: WorkThreadAuthor): boolean =>
+  one.kind === "chat" && other.kind === "chat" && one.threadId === other.threadId;
 
 /** The entries that hold words to read, not one line about what changed. */
 const WORDS = new Set<WorkThreadEntry["type"]>(["created", "update", "message", "question"]);
 
+type Sent = ReadonlyMap<string, { readonly sent: ReadonlySet<string> }>;
+
+/** What a thread still asks the person: the asks with a question not answered yet, in reading order, and how many. */
+export function waitingIn(
+  shown: readonly WorkThreadEntry[],
+  asks: Sent,
+): { readonly asks: readonly WorkThreadEntry["id"][]; readonly questions: number } {
+  const waiting: WorkThreadEntry["id"][] = [];
+  let questions = 0;
+  for (const entry of shown) {
+    if (entry.type !== "question") continue;
+    const open = entry.questions.filter(({ id }) => asks.get(entry.id)?.sent.has(id) !== true);
+    questions += open.length;
+    if (open.length > 0) waiting.push(entry.id);
+  }
+  return { asks: waiting, questions };
+}
+
+export const questionsWait = (count: number): string =>
+  count === 1 ? "1 question waits for you" : `${count} questions wait for you`;
+
 /**
  * Where a thread opens, of its entries in reading order: while it waits on the person, at the first words they have not
- * read (`seenAt`: when they last looked), so they read before they answer, else at what it asks. Null: at its end.
+ * read (`seenAt`: when they last looked), so they read before they answer, else at what it asks, unless they wrote since.
+ * Null: at its end.
  */
 export function opensAt(
   shown: readonly WorkThreadEntry[],
-  asks: ReadonlyMap<string, { readonly sent: ReadonlySet<string> }>,
+  asks: Sent,
   seenAt: number,
 ): WorkThreadEntry | null {
-  const waits = shown.find(
-    (entry) =>
-      entry.type === "question" &&
-      entry.questions.some(({ id }) => asks.get(entry.id)?.sent.has(id) !== true),
-  );
+  const [waits] = waitingIn(shown, asks).asks;
   if (waits === undefined) return null;
-  return firstUnread(shown, seenAt) ?? waits;
+  const at = shown.findIndex((entry) => entry.id === waits);
+  const wrote = shown.findLastIndex((entry) => entry.type === "message");
+  return firstUnread(shown, seenAt) ?? (wrote > at ? null : (shown[at] ?? null));
 }
 
 const firstUnread = (shown: readonly WorkThreadEntry[], seenAt: number) =>
@@ -144,7 +171,7 @@ const firstUnread = (shown: readonly WorkThreadEntry[], seenAt: number) =>
 
 /** Where a thread was left: the first entry in view, and how far under the view's top it began (above it: less than 0). */
 export interface ReadingPlace {
-  readonly entry: string;
+  readonly entry: WorkThreadEntry["id"];
   readonly under: number;
 }
 

@@ -124,6 +124,7 @@ import {
   useWorkThreadList,
   waitsOnYou,
 } from "./threads";
+import { showEntry, WaitingAway } from "./WaitingAway";
 import { WorkbenchBox } from "./WorkbenchBox";
 import { WorkbenchSearch } from "./WorkbenchSearch";
 import {
@@ -139,6 +140,7 @@ import {
   SORTED_KINDS,
   STATE_LABELS,
   titleOf,
+  waitingIn,
 } from "./words";
 
 const failureText = (failure: unknown): string =>
@@ -1161,33 +1163,24 @@ export function ThreadView({
   const timeline = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
   const atEnd = useRef(true);
-  /** You just wrote: your words come into view, over an ask that still waits under them and may fill the view. */
-  const wrote = useRef(false);
   const count = read?.entries.length ?? 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed as entries come, not as one of them changes
   useLayoutEffect(() => {
     const list = timeline.current;
     if (list === null || read === null || count === 0) return;
-    const show = (entry: string, under = 12): void => {
-      const top = list.querySelector(`[data-entry="${entry}"]`)?.getBoundingClientRect().top;
-      if (top !== undefined) list.scrollTop += top - list.getBoundingClientRect().top - under;
-    };
-    const shown = readingOrder(read.entries);
     if (!placed.current) {
       placed.current = true;
+      const shown = readingOrder(read.entries);
       const seenAt = read.summary.seenAt ?? 0;
       const left = PLACES.get(id);
       const from = opensAt(shown, asksIn(read.entries), seenAt);
-      if (opensWhereLeft(shown, seenAt, left)) show(left.entry, left.under);
-      else if (from !== null) show(from.id);
+      if (opensWhereLeft(shown, seenAt, left)) showEntry(list, left.entry, left.under);
+      else if (from !== null) showEntry(list, from.id);
       else list.scrollTop = list.scrollHeight;
       atEnd.current = isAtEnd(list);
       return;
     }
-    const mine = wrote.current ? shown.findLast((entry) => entry.by.kind === "person") : undefined;
-    wrote.current = false;
-    if (mine !== undefined) show(mine.id);
-    else if (atEnd.current) list.scrollTop = list.scrollHeight;
+    if (atEnd.current) list.scrollTop = list.scrollHeight;
   }, [count]);
   // Where it is left, for when it is shown again: a glance at another chat or workspace took a long thread to its end.
   const idNow = useRef(id);
@@ -1249,6 +1242,7 @@ export function ThreadView({
   const { summary, entries } = thread;
   const due = dueOf(summary, etas, now);
   const asks = asksIn(entries);
+  const timed = readingOrder(entries);
   const send = (value: string, going: readonly Attachment[], typed: string): void => {
     const text = value.trim();
     if (text === "" && going.length === 0) return;
@@ -1259,8 +1253,8 @@ export function ThreadView({
     // front of anything typed since.
     setReply(afterSend(latestReply.current, typed));
     setReplyImages((now) => now.filter((each) => !held.includes(each)));
-    // What you wrote shows, wherever you were reading.
-    wrote.current = true;
+    // What you wrote shows: the end comes into view, wherever you were reading.
+    atEnd.current = true;
     setProblem(null);
     setReplying((count) => count + 1);
     outboxOf(client)
@@ -1570,7 +1564,7 @@ export function ThreadView({
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
             {read === null && <li className="text-sm text-t3">Reading the thread…</li>}
-            {readingOrder(entries).map((entry) => (
+            {timed.map((entry) => (
               <TimelineEntry
                 key={entry.id}
                 client={client}
@@ -1585,6 +1579,7 @@ export function ThreadView({
         </OwnerLinks>
       </div>
       <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
+        <WaitingAway timeline={timeline} {...waitingIn(timed, asks)} />
         <WorkbenchBox
           autoFocus={focusReply}
           client={client}

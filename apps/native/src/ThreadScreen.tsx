@@ -41,12 +41,15 @@ import {
   authorName,
   kindLabel,
   opensAt,
+  questionsWait,
   readingOrder,
+  waitingIn,
 } from "../../ui/src/panels/workbench/words";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { timedSend } from "../../ui/src/perf/sends";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { ago } from "./ChatDrawer";
+import { Icon } from "./chrome";
 import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom } from "./keyboard";
@@ -64,6 +67,11 @@ type AnswerEntry = Extract<WorkThreadEntry, { type: "answer" }>;
 
 /** This near its end (points) the thread counts as read at its end. */
 const AT_END_WITHIN = 120;
+/** A question with less than this in view (points) is not there to be read. */
+const SEEN_FROM = 40;
+/** The line that says a question waits, over the box: its height, and with the gap under it the room it takes. */
+const AWAY_HEIGHT = 36;
+const AWAY_ROOM = AWAY_HEIGHT + 6;
 
 export function ThreadScreen({
   client,
@@ -148,7 +156,7 @@ export function ThreadScreen({
   ) => {
     // It shows in the thread from the press on, marked as on its way (`outbox.ts`).
     stays.current = true;
-    standsOn.current = "mine";
+    standsOn.current = "end";
     await outboxOf(client).send({ kind: "message", thread: id, text, images, box: replyBox });
     return undefined;
   };
@@ -159,23 +167,15 @@ export function ThreadScreen({
   // first layout.
   const listRef = useRef<FlashListRef<WorkThreadEntry>>(null);
   const stays = useRef(true);
-  /**
-   * What the thread stands on: an entry, its end, what the person wrote last, or the place it is at. Chosen once the
-   * thread is as the server has it.
-   */
-  const standsOn = useRef<WorkThreadEntry["id"] | "end" | "mine" | "here">("end");
+  /** What the thread stands on: an entry, its end, or the place it is at. Chosen once it is as the server has it. */
+  const standsOn = useRef<WorkThreadEntry["id"] | "end" | "here">("end");
   const chosen = useRef(false);
   if (!chosen.current && readSummary !== null && shown.length > 0) {
     standsOn.current = opensAt(shown, asks, readSummary.seenAt ?? 0)?.id ?? "end";
     chosen.current = current;
   }
-  /** That entry's place in the list; -1: the end. The person's words are the end but for a question that waits under them. */
-  const standingAt = (): number =>
-    standsOn.current !== "mine"
-      ? shown.findIndex((entry) => entry.id === standsOn.current)
-      : shown.at(-1)?.type === "question"
-        ? shown.findLastIndex((entry) => entry.by.kind === "person")
-        : -1;
+  /** That entry's place in the list; -1: the end. */
+  const standingAt = (): number => shown.findIndex((entry) => entry.id === standsOn.current);
   /** From the reader's finger down until their scroll comes to rest. */
   const dragged = useRef(false);
   const stand = () => {
@@ -213,6 +213,30 @@ export function ThreadScreen({
         animated: false,
       });
   };
+  // While none of the questions that wait is in view, a line over the box says so and leads to the nearest.
+  const waiting = waitingIn(shown, asks);
+  const [away, setAway] = useState<{ entry: WorkThreadEntry["id"]; above: boolean } | null>(null);
+  const awayShown = away !== null && waiting.asks.includes(away.entry);
+  const lookForWaiting = () => {
+    const list = listRef.current;
+    if (list === null || (waiting.asks.length === 0 && away === null)) return;
+    const top = list.getAbsoluteLastScrollOffset() - list.getFirstItemOffset();
+    const bottom = top + list.getWindowSize().height;
+    let nearest: typeof away = null;
+    for (const entry of waiting.asks) {
+      const place = list.getLayout(shown.findIndex((one) => one.id === entry));
+      if (place === undefined) continue;
+      if (place.y + place.height < top + SEEN_FROM) nearest = { entry, above: true };
+      else {
+        if (place.y <= bottom - SEEN_FROM) nearest = null;
+        else nearest ??= { entry, above: false };
+        break;
+      }
+    }
+    setAway((was) =>
+      was?.entry === nearest?.entry && was?.above === nearest?.above ? was : nearest,
+    );
+  };
 
   return (
     <LinkPlace
@@ -236,6 +260,7 @@ export function ThreadScreen({
               }}
               // The reader's own scroll decides whether the newest entry stays in view: at the end again, it does.
               onScroll={({ nativeEvent }) => {
+                lookForWaiting();
                 if (!dragged.current) return;
                 const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
                 const below = contentSize.height - contentOffset.y - layoutMeasurement.height;
@@ -248,8 +273,15 @@ export function ThreadScreen({
               onMomentumScrollEnd={() => {
                 dragged.current = false;
               }}
-              onContentSizeChange={stand}
-              onLayout={({ nativeEvent }) => resized(nativeEvent.layout.height)}
+              onContentSizeChange={() => {
+                stand();
+                lookForWaiting();
+              }}
+              onLayout={({ nativeEvent }) => {
+                // That line makes it shorter too, which is not the keyboard's doing.
+                resized(nativeEvent.layout.height + (awayShown ? AWAY_ROOM : 0));
+                lookForWaiting();
+              }}
               keyExtractor={(entry) => entry.id}
               getItemType={(entry) => entry.type}
               // A thread shorter than the screen starts right under its head, as written, with no gap above it
@@ -292,6 +324,24 @@ export function ThreadScreen({
               )}
             />
             <Animated.View style={room.homeStyle}>
+              {!awayShown ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    stays.current = true;
+                    standsOn.current = away.entry;
+                    stand();
+                  }}
+                  style={styles.away}
+                >
+                  <Icon
+                    name={away.above ? "arrow.up" : "arrow.down"}
+                    size={12}
+                    color={colors.warning}
+                  />
+                  <Text style={styles.awayText}>{questionsWait(waiting.questions)}</Text>
+                </Pressable>
+              )}
               <ThreadBox
                 client={client}
                 box="thread"
@@ -741,6 +791,20 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   questionText: { color: colors.text, fontSize: 16, fontWeight: "600" },
+  away: {
+    flexDirection: "row",
+    alignSelf: "center",
+    alignItems: "center",
+    gap: 6,
+    height: AWAY_HEIGHT,
+    marginBottom: AWAY_ROOM - AWAY_HEIGHT,
+    paddingHorizontal: 14,
+    borderRadius: AWAY_HEIGHT / 2,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  awayText: { color: colors.warning, fontSize: 14, fontWeight: "600" },
   answered: { color: colors.accent, fontSize: 15 },
   option: {
     flexDirection: "row",

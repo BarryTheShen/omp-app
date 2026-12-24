@@ -488,7 +488,7 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
-    "a question stands under the text posted after it, its explanation above it; the thread opens at the words you have not read, and what you write shows",
+    "a thread reads in the order it was written: what you write after a question that waits is the last, and a line leads back to the question",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
@@ -500,18 +500,20 @@ realTest.describe("Workbench", () => {
       const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
       await expect(opened).toBeVisible({ timeout: 90_000 });
       const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
-      const long = Array.from({ length: 40 }, (_, at) => `Step ${at + 1} of what to know.`);
+      const posted = transcript(page).getByText(/tool said: Posted e\d+ to thread/);
+      const post = async (first: string, times: number) => {
+        const long = Array.from({ length: 40 }, (_, at) => `Step ${at + 1} of what to know.`);
+        const text = `${first}\n\n${long.join("\n\n")}`;
+        await send(page, `call_tool thread_update ${JSON.stringify({ id, text })}`);
+        await expect(posted).toHaveCount(times, { timeout: 90_000 });
+      };
+      await post("First words.", 1);
       const ask = {
         id,
         questions: [{ id: "opens", question: "Does it open now?", context: "Leave the rest on." }],
       };
       await send(page, `call_tool thread_ask ${JSON.stringify(ask)}`);
       await expect(transcript(page).getByText(/tool said: Asked in thread/)).toBeVisible({
-        timeout: 90_000,
-      });
-      const text = `First words.\n\n${long.join("\n\n")}`;
-      await send(page, `call_tool thread_update ${JSON.stringify({ id, text })}`);
-      await expect(transcript(page).getByText(/tool said: Posted e\d+ to thread/)).toBeVisible({
         timeout: 90_000,
       });
 
@@ -521,34 +523,38 @@ realTest.describe("Workbench", () => {
       const thread = panel.getByRole("region", { name: "Thread: New config" });
       const timeline = thread.getByRole("list", { name: "Timeline" });
       const question = thread.getByRole("region", { name: "Question: Does it open now?" });
-      // The thread's own opening is the first the person has not read: it opens at its top, the question far below.
+      const waits = thread.getByRole("button", { name: "1 question waits for you" });
+      // The thread's own opening is the first the person has not read: it opens at its top, the question far below, and
+      // the line over the box leads there.
       await expect(timeline.getByText("First words.")).toBeInViewport();
       await expect(question).not.toBeInViewport();
-      await expect(timeline.getByRole("listitem").last()).toContainText("Does it open now?");
+      await waits.click();
+      await expect(question).toBeInViewport();
+      await expect(waits).toBeHidden();
       const top = async (words: string) =>
         (await question.getByText(words).boundingBox())?.y ?? Number.NaN;
       expect(await top("Leave the rest on.")).toBeLessThan(await top("Does it open now?"));
 
-      // What you write shows over the question that still waits, and the question stays the last.
+      // What you write goes under the question that still waits, and what the chat posts next under that.
+      const last = timeline.locator("> li").last();
       await thread.getByRole("textbox", { name: "Write in the thread" }).fill("Trying it now");
       await thread.getByRole("button", { name: "Send", exact: true }).click();
-      await expect(timeline.getByText("Trying it now")).toBeInViewport();
-      await expect(timeline.getByRole("listitem").last()).toContainText("Does it open now?");
-
-      // Read by now: opened again, it shows the question. Answered, the question stays and the news goes under it.
-      await thread.getByRole("button", { name: "Threads" }).click();
-      await panel.getByRole("button", { name: /^New config, Open, waiting on you/ }).click();
+      await expect(last).toContainText("Trying it now");
+      await expect(last).toBeInViewport();
+      await post("Then these.", 2);
+      await expect(last).toContainText("Then these.");
+      await expect(question).not.toBeInViewport();
+      await waits.click();
       await expect(question).toBeInViewport();
+      await expect(waits).toBeHidden();
+
+      // Answered, it stays where it was asked, and nothing waits any more.
       await question.getByRole("textbox", { name: "Your answer", exact: true }).fill("Yes");
       await thread.getByRole("button", { name: "Send answers" }).click();
       await expect(thread.getByRole("region", { name: "Answered questions" })).toContainText("Yes");
-      await send(
-        page,
-        `call_tool thread_update ${JSON.stringify({ id, text: "Then it is done." })}`,
-      );
-      await expect(timeline.getByRole("listitem").last()).toContainText("Then it is done.", {
-        timeout: 90_000,
-      });
+      await expect(last).toContainText("Then these.");
+      await timeline.getByText("First words.").scrollIntoViewIfNeeded();
+      await expect(thread.getByRole("button", { name: /waits? for you/ })).toBeHidden();
       expect(realApp.problems).toEqual([]);
     },
   );
