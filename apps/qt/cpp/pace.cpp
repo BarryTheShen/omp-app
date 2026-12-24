@@ -14,6 +14,7 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
+#include <QtGui/QSyntaxHighlighter>
 #include <QtGui/QTextBlock>
 #include <QtGui/QTextCursor>
 #include <QtGui/QTextDocument>
@@ -25,8 +26,11 @@
 #include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickTextDocument>
+#include <QtQuick/QQuickWindow>
 #include <algorithm>
 #include <deque>
+#include <memory>
+#include <vector>
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -162,6 +166,54 @@ void add_face(const QString &file)
     QFontDatabase::addApplicationFont(QStringLiteral(":/qt/qml/app/omp/desktop/qml/fonts/%1.woff2").arg(file));
 }
 
+namespace {
+/** What is typed into a text while it is still being put in: it waits, and comes in its order once all of it is there. */
+class HeldKeys : public QObject
+{
+public:
+    explicit HeldKeys(QObject *box) : QObject(box) { box->installEventFilter(this); }
+
+    static HeldKeys *of(QObject *box)
+    {
+        for (QObject *child : box->children())
+            if (auto *held = dynamic_cast<HeldKeys *>(child))
+                return held;
+        return nullptr;
+    }
+
+    /** All of the text is in, or it was `emptied`: then nobody waits for what was typed. */
+    void release(bool emptied)
+    {
+        const QPointer<QQuickItem> box = qobject_cast<QQuickItem *>(parent());
+        box->removeEventFilter(this);
+        deleteLater();
+        const std::vector<std::unique_ptr<QEvent>> sent = std::move(events);
+        if (emptied)
+            return;
+        for (const std::unique_ptr<QEvent> &event : sent) {
+            if (!box)
+                return;
+            // By the window, for a key the box does not take goes on to what is around it.
+            const bool byWindow = event->type() != QEvent::InputMethod && box->hasActiveFocus() && box->window();
+            QCoreApplication::sendEvent(byWindow ? static_cast<QObject *>(box->window()) : box.data(), event.get());
+        }
+    }
+
+protected:
+    bool eventFilter(QObject *box, QEvent *event) override
+    {
+        if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease && event->type() != QEvent::InputMethod)
+            return QObject::eventFilter(box, event);
+        events.emplace_back(event->clone());
+        event->accept();
+        return true;
+    }
+
+private:
+    std::vector<std::unique_ptr<QEvent>> events;
+};
+}
+
 void add_text(QObject *text, const QString &more, bool all)
 {
     const QQuickTextDocument *quick = qobject_cast<QQuickTextDocument *>(text);
@@ -179,6 +231,35 @@ void add_text(QObject *text, const QString &more, bool all)
         end.insertText(more);
     }
     document->setUndoRedoEnabled(all);
+    HeldKeys *held = HeldKeys::of(quick->parent());
+    if (!all && !held)
+        new HeldKeys(quick->parent());
+    else if (all && held)
+        held->release(document->isEmpty());
+}
+
+void hold_colours(QObject *colours)
+{
+    auto *of = colours ? colours->findChild<QSyntaxHighlighter *>() : nullptr;
+    QTextDocument *document = of ? of->document() : nullptr;
+    if (!document)
+        return;
+    // For each line it colours it asks to colour the next one later on, and holds on to that line. Gone by then, the app
+    // crashed: a file closed, or put in anew, while it was still coming into the editor. What was asked for is dropped as
+    // lines go, and it colours on after them.
+    auto *after = new QObject(of);
+    QObject::connect(document, &QTextDocument::contentsChange, after, [of, after](int at, int removed, int added) {
+        if (removed == 0)
+            return;
+        QCoreApplication::removePostedEvents(of, QEvent::MetaCall);
+        // Its own first round over a text it was just given; nothing if that is over.
+        QMetaObject::invokeMethod(of, "_q_delayedRehighlight", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(after, [of, at, added] {
+            const QTextBlock changed = of->document() ? of->document()->findBlock(at + added) : QTextBlock();
+            if (changed.isValid() && changed.next().isValid())
+                of->rehighlightBlock(changed.next());
+        }, Qt::QueuedConnection);
+    });
 }
 
 QString line_numbers(const QObject *text)

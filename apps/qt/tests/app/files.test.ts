@@ -239,7 +239,7 @@ check(
     app.type("// mine ");
     await saved(`// mine ${before}`);
     // Undo takes back what was typed, never a part of the file.
-    // The cursor is where it was before the save. (What is typed before all of the file is in cannot be undone.)
+    // The cursor is where it was before the save.
     await app.settle();
     app.type("abc");
     await app.one({ ...edit, text: /^\/\/ mine abcconst word0/ });
@@ -266,6 +266,9 @@ check(
     const ms = await app.pause(async () => {
       await app.press(await inPanel(app, { name: "Edit" }));
       await until("the editor", async () => (await app.all(edit))[0]?.focus === true);
+      // Undone at once too, though it was typed before all of the file was in.
+      app.type("abc");
+      for (let turn = 0; turn < 4; turn += 1) app.key("ctrl+z");
       app.type(" ");
       await until(
         "all of it",
@@ -281,3 +284,14 @@ check(
     await until("it saved", () => readFileSync(path, "utf8") === ` ${before}`);
   },
 );
+
+check("a file closed while it is still coming into the editor", async ({ app }) => {
+  // The colours of a line that had gone meanwhile were asked for: the app ended, about once in ten of these.
+  for (let turn = 0; turn < 30; turn += 1) {
+    await app.press(await file(app, "rows.json"));
+    await app.press(await app.still(await inPanel(app, { name: "Edit" })));
+    await Bun.sleep(100 + turn * 40);
+    await app.press(await inPanel(app, { name: "Close the file" }));
+  }
+  expect(app.ended).toBeUndefined();
+});

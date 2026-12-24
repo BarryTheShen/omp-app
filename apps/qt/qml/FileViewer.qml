@@ -164,13 +164,12 @@ Rectangle {
         editor.language = language
         editor.dark = Theme.dark
         editor.numbers = ""
-        editor.typed = false
         editor.whole = text
         editor.put = editor.partEnd(text, 0, least)
         editor.text = text.slice(0, editor.put)
-        Pace.addText(editor.textDocument, "", editor.put === text.length)
         editor.filled = editing
         editor.filling = false
+        Pace.addText(editor.textDocument, "", editor.put === text.length)
     }
     // Another theme: a short text keeps what can be undone; a long one is put in again, where it was.
     Connections {
@@ -725,11 +724,10 @@ Rectangle {
                     /** Its text is being put in, not typed (it is the file's then, its line ends too). */
                     property bool filling: false
                     property bool filled: false
-                    /** What it is filled with, how much of that is in, and whether something was typed before all of it was. */
+                    /** What it is filled with, and how much of that is in. What is typed before all of it is waits (`Pace.addText`). */
                     property string whole: ""
                     property int put: 0
                     readonly property bool comes: put < whole.length
-                    property bool typed: false
                     /** Where the part of `text` that goes in next ends, from `start` on: with a line, after `least` and 300 lines. */
                     function partEnd(text, start, least) {
                         let end = start
@@ -753,24 +751,22 @@ Rectangle {
                             const start = editor.put
                             const end = editor.partEnd(text, start, 0)
                             editor.filling = true
-                            editor.put = end
-                            Pace.addText(editor.textDocument, text.slice(start, end), end === text.length)
+                            Pace.addText(editor.textDocument, text.slice(start, end), false)
                             editor.filling = false
+                            editor.put = end
                             if (editor.comes) return
                             editor.whole = ""
                             editor.put = 0
-                            if (editor.typed) viewer.mine = editor.text
                             Qt.callLater(editor.count)
+                            Pace.addText(editor.textDocument, "", true)
                         }
                     }
                     /** What its colours are for (`fillEditor`). */
                     property string language: ""
                     property bool dark: true
                     onTextChanged: {
-                        if (!filling) {
-                            viewer.mine = comes ? text + whole.slice(put) : text
-                            typed = true
-                        }
+                        // Pasted or dropped with the mouse before all of it was in: the rest belongs to it.
+                        if (!filling) viewer.mine = comes ? text + whole.slice(put) : text
                         // More than a key: as many lines may break at other places.
                         if (Math.abs(length - had) > 1) Qt.callLater(count)
                         had = length
@@ -782,6 +778,8 @@ Rectangle {
                         }
                     }
                     SyntaxHighlighter {
+                        id: colours
+                        Component.onCompleted: Pace.holdColours(colours)
                         textEdit: editor
                         definition: editor.language
                         theme: Repository.defaultTheme(editor.dark ? Repository.DarkTheme : Repository.LightTheme)

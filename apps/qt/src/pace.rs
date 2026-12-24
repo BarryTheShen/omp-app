@@ -23,9 +23,12 @@ pub mod ffi {
         /// Loads a font file of the app's (`qml/fonts`, without its ending), once; no text is told.
         fn add_face(file: &QString);
 
-        /// Puts `more` at the end of `text` (a `TextEdit`'s `textDocument`), as no change that can be undone; what is typed
-        /// can be undone again once `all` of it is in.
+        /// Puts `more` at the end of `text` (a `TextEdit`'s `textDocument`), as no change that can be undone. What is typed
+        /// before `all` of it is in waits, and comes then.
         unsafe fn add_text(text: *mut QObject, more: &QString, all: bool);
+
+        /// Has a `SyntaxHighlighter` let go of the lines that leave its text.
+        unsafe fn hold_colours(colours: *mut QObject);
 
         /// Each line's number in `text` (a `TextEdit`'s `textDocument`), as many lines down as its words take.
         unsafe fn line_numbers(text: *const QObject) -> QString;
@@ -66,11 +69,16 @@ pub mod ffi {
         #[cxx_name = "addFace"]
         fn add_face_of(self: &Pace, file: &QString);
 
-        /// Puts more words at the end of a text (`text`: its `textDocument`), as no change that can be undone; what is typed
-        /// can be undone again once `all` of them are in.
+        /// Puts more words at the end of a text (`text`: its `textDocument`), as no change that can be undone. What is typed
+        /// before `all` of them are in waits, and comes then.
         #[qinvokable]
         #[cxx_name = "addText"]
         unsafe fn add_text_to(self: &Pace, text: *mut QObject, more: &QString, all: bool);
+
+        /// Has a `SyntaxHighlighter` let go of the lines that leave its text, as each one that is made has to.
+        #[qinvokable]
+        #[cxx_name = "holdColours"]
+        unsafe fn hold_colours_of(self: &Pace, colours: *mut QObject);
 
         /// The numbers beside a text's lines (`text`: its `textDocument`), with an empty line for each further one a long line
         /// goes on in. Read from its layout: asked for each line's place, Qt sets every line once more.
@@ -103,6 +111,12 @@ impl ffi::Pace {
     /// As for `build`.
     pub unsafe fn settle(&self, item: *mut cxx_qt::QObject) {
         unsafe { ffi::settle_sizes(item) }
+    }
+
+    /// # Safety
+    /// As for `build`.
+    pub unsafe fn hold_colours_of(&self, colours: *mut cxx_qt::QObject) {
+        unsafe { ffi::hold_colours(colours) }
     }
 
     /// # Safety
