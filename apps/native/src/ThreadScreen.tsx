@@ -222,9 +222,9 @@ export function ThreadScreen({
     });
   };
   /**
-   * The keyboard (or the box's panel in its place) makes the list shorter, and iOS leaves its place: what stood right above the box went under. At its end
-   * the list stays there; standing on an entry it moves up as the keyboard does, and stays where that leaves it: a
-   * question's field one taps into is as a rule at the foot of the screen.
+   * The keyboard (or the box's panel in its place) makes the list shorter, and iOS leaves its place: what stood right
+   * above the box went under. At its end the list stays there; standing on an entry it moves up as the keyboard does,
+   * and stays where that leaves it: a question's field one taps into is as a rule at the foot of the screen.
    */
   const height = useRef(0);
   const resized = (now: number) => {
