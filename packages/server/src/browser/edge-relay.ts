@@ -250,13 +250,14 @@ export class EdgeRelay implements RelayHost {
   async #look(base: string): Promise<EdgeRelayState> {
     const look = (path: string) =>
       fetch(`${base}${path}`, { signal: AbortSignal.timeout(LOOK_MS) });
-    const carried = this.#isCarried();
+    // Read as the look ends: a carrier that left meanwhile is gone in the state too.
+    const carried = () => this.#isCarried();
     try {
       const version = await look("/json/version");
       if (!version.ok) {
         // 503: running, no browser connected yet.
         await version.body?.cancel();
-        return { ...IDLE, running: true, problem: this.#problem, carried };
+        return { ...IDLE, running: true, problem: this.#problem, carried: carried() };
       }
       const info = (await version.json()) as { Browser?: unknown };
       const list = await look("/json/list");
@@ -274,10 +275,10 @@ export class EdgeRelay implements RelayHost {
             active: target.active === "true",
           })),
         problem: null,
-        carried,
+        carried: carried(),
       };
     } catch {
-      return { ...IDLE, problem: this.#problem, carried };
+      return { ...IDLE, problem: this.#problem, carried: carried() };
     }
   }
 
