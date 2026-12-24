@@ -63,7 +63,7 @@ import { linkMath, TEX_LINK, texOfLink } from "./mathLinks";
 import { openMessageMenu } from "./messageMenu";
 import { replyParts } from "./replyParts";
 import { SentFiles } from "./SentFiles";
-import { styleLook } from "./styleLook";
+import { styleLook, webLookOf } from "./styleLook";
 import ToolBody from "./ToolBody";
 import { colors, webLook } from "./theme";
 import { KnownThreadsContext, linkThreadIds } from "./threadIds";
@@ -347,7 +347,8 @@ function CallLine({
   const [height, setHeight] = useRecyclingState<number | null>(null, [id]);
   const toggled = useContext(ReaderToggleContext);
   const agents = useContext(AgentsContext);
-  const look = styleLook(useLookPrefs().style);
+  const { style } = useLookPrefs();
+  const look = styleLook(style);
   // A window brings a step as its closed line shows it (`lightEntry`); an opened card reads the whole of it, once.
   const wholeOf = useContext(WholeStepContext);
   const call = useWhole<unknown>(
@@ -425,7 +426,7 @@ function CallLine({
               args={call.value}
               result={answer.value}
               running={running}
-              look={webLook()}
+              look={webLookOf(style)}
               onHeight={async (next) => setHeight(next)}
               agentIds={agents?.ids ?? []}
               onOpenAgent={async (agentId) => agents?.open(agentId)}
