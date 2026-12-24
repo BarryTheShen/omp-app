@@ -5152,6 +5152,66 @@ const SETTINGS_PAGES_TOUR: Tour = {
   ],
 };
 
+const OPEN_FOLDER_TOUR: Tour = {
+  id: "open-folder",
+  title: "Any folder, by clicking",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: FOLDER,
+      title: "Your folder",
+      text: "Click here: it lists the folders that have chats.",
+      action: { kind: "appears", selector: FOLDER_MENU },
+    },
+    {
+      target: part("open-a-folder"),
+      title: "Open a folder…",
+      text: "This opens any other. Click it.",
+      action: { kind: "appears", selector: part("open-folder") },
+    },
+    {
+      target: part("open-folder"),
+      title: "Go to it",
+      text: "Click a folder to go into it, or type part of its name. A path works too. Open it, or press Esc to stay here.",
+      action: { kind: "disappears", selector: part("open-folder") },
+    },
+  ],
+};
+
+const SETTING_ROWS_TOUR: Tour = {
+  id: "setting-rows",
+  title: "Settings with rows",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("settings"),
+      title: "Settings",
+      text: "{settings} or this gear opens settings. Open them.",
+      action: { kind: "appears", selector: SETTINGS_SHEET },
+    },
+    {
+      target: part("settings-tab-interaction"),
+      title: "Interaction",
+      text: "What a tool may do without asking is under <b>Interaction</b>. Click it.",
+      action: { kind: "click" },
+    },
+    {
+      target: part("setting-rows"),
+      title: "A row for each tool",
+      text: "<b>Add</b> takes a tool's name and whether it is allowed, asks, or is blocked. <b>Save</b> keeps the rows. You typed this as code before.",
+      action: next,
+    },
+    {
+      target: SETTINGS_SHEET,
+      title: "Close settings",
+      text: "The models to go on with when one fails, under <b>Model</b>, are rows too. Esc closes settings.",
+      action: { kind: "disappears", selector: SETTINGS_SHEET },
+    },
+  ],
+};
+
 const SIGN_IN_HERE_TOUR: Tour = {
   id: "sign-in-here",
   title: "Sign in here",
@@ -5325,6 +5385,19 @@ const SHARED_THREADS_TOUR: Tour = {
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-setting-rows",
+    when: "2026-12-25T02:10:00Z",
+    summary:
+      "Settings you had to type as code have rows now: what a tool may do, the models to go on with when one fails, an agent's model.",
+    tours: [SETTING_ROWS_TOUR],
+  },
+  {
+    id: "2026-12-25-open-folder",
+    when: "2026-12-25T02:00:00Z",
+    summary: "Open a folder shows the folders to click through, on the web and on the phone.",
+    tours: [OPEN_FOLDER_TOUR],
+  },
   {
     id: "2026-12-25-sign-in",
     when: "2026-12-25T01:00:00Z",
