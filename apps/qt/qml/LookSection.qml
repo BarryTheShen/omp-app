@@ -128,7 +128,7 @@ ColumnLayout {
                 id: styleCard
                 required property var modelData
                 readonly property bool chosen: modelData.id === lookSection.styleId
-                readonly property string sansFace: modelData.id === "tern" ? Theme.geist.family : modelData.id === "roomy" ? Theme.systemSans : Theme.inter.earlyFamily
+                readonly property string sansFace: modelData.id === "tern" ? "Geist" : modelData.id === "roomy" ? Theme.systemSans : Theme.face("inter", Theme.interFace)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
@@ -153,7 +153,7 @@ ColumnLayout {
                         text: styleCard.modelData.words
                         color: Theme.t3
                         font.pixelSize: Theme.small
-                        font.family: styleCard.modelData.id === "paper" ? Theme.sourceSerif.earlyFamily : styleCard.sansFace
+                        font.family: styleCard.modelData.id === "paper" ? Theme.face("source-serif-4", Theme.serifFace) : styleCard.sansFace
                         wrapMode: Text.Wrap
                     }
                 }

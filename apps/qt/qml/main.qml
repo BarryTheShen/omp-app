@@ -64,7 +64,7 @@ ApplicationWindow {
     }
     Binding {
         target: Theme
-        property: "styleId"
+        property: "styleWanted"
         when: session.look !== ""
         value: Look.styleOf(Look.readLook(session.look), Theme.styles)
     }
@@ -532,6 +532,11 @@ ApplicationWindow {
             root.dashboardAhead = true
             settingsSheet.prepare()
         }
+    }
+    // Out of sight in another style, it is made anew, as after the start: a quarter of the window's texts are its own.
+    Connections {
+        target: Theme
+        function onRestylesChanged() { if (Theme.restyles && root.dashboardView === null) root.dashboardAhead = false }
     }
     /** Ctrl+Shift+D, the rail's gauge, the palette: the dashboard's workspace (a new one named Dashboard if none). */
     function openDashboard(then) {

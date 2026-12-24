@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Desktop, Which } from "./desktop";
+import type { Desktop, Item, Which } from "./desktop";
 import { until } from "./server";
 import { world } from "./world";
 
@@ -77,13 +77,60 @@ check("light and dark change the whole window at once, and stay after a start", 
   await until("dark words", async () => (await words()) === dark, 2_000);
 });
 
-check("a theme pressed at once after a start stays, though the server's look was not read yet", async ({ app }) => {
-  await app.quit();
-  await app.start();
-  const words: Which = { text: "Chats", kind: "Label" };
-  await app.press({ kind: "ToolButton", name: "Light" });
-  await until("light", async () => (await app.all(words))[0]?.color === "#6a6c74", 5_000);
-  await Bun.sleep(2_500);
-  expect((await app.one(words)).color).toBe("#6a6c74");
-  await app.press({ kind: "ToolButton", name: "Dark" });
-});
+check(
+  "a theme pressed at once after a start stays, though the server's look was not read yet",
+  async ({ app }) => {
+    await app.quit();
+    await app.start();
+    const words: Which = { text: "Chats", kind: "Label" };
+    await app.press({ kind: "ToolButton", name: "Light" });
+    await until("light", async () => (await app.all(words))[0]?.color === "#6a6c74", 5_000);
+    await Bun.sleep(2_500);
+    expect((await app.one(words)).color).toBe("#6a6c74");
+    await app.press({ kind: "ToolButton", name: "Dark" });
+  },
+);
+
+check(
+  "another style is there whole, also when others are chosen halfway, and after a start",
+  async ({ app }) => {
+    // It comes in steps (`Theme.step`): where each word of the sheet stands says whether all were taken.
+    const drawn = async (): Promise<string> => {
+      await app.settle();
+      const words = await app.all(await inIt(app, { kind: "Label" }));
+      return words.map((at) => `${at.text} ${at.x},${at.y} ${at.w}x${at.h} ${at.color}`).join("\n");
+    };
+    const choose = async (says: string): Promise<void> =>
+      app.press(await inIt(app, { says, at: 0 }));
+    await app.settle(1_500);
+    app.key("ctrl+comma");
+    await app.one(await inIt(app, { says: "Paper", at: 0 }));
+    const tern = await drawn();
+    await choose("Paper");
+    await Bun.sleep(1_500);
+    const paper = await drawn();
+    expect(paper === tern).toBe(false);
+    const places = new Map<string, Item>();
+    for (const says of ["Tern", "Paper", "Roomy"])
+      places.set(says, await app.one(await inIt(app, { says, at: 0 })));
+    for (const says of ["Tern", "Roomy", "Paper", "Tern"]) {
+      const at = places.get(says);
+      if (at !== undefined) await app.press(at);
+      await Bun.sleep(40);
+    }
+    await Bun.sleep(1_500);
+    expect(await drawn()).toBe(tern);
+    await choose("Paper");
+    await Bun.sleep(1_500);
+    await app.quit();
+    await app.start();
+    app.key("ctrl+comma");
+    await app.one(await inIt(app, { says: "Paper", at: 0 }));
+    await Bun.sleep(1_500);
+    expect(await drawn()).toBe(paper);
+    await choose("Tern");
+    await Bun.sleep(1_500);
+    app.key("Escape");
+    await app.gone(SHEET);
+  },
+);

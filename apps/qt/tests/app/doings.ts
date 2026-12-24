@@ -244,6 +244,21 @@ export const DOINGS: readonly Doing[] = [
     },
   },
   {
+    name: "another style, and back",
+    often: 1,
+    run: async ({ app }) => {
+      app.key("ctrl+comma");
+      const sheet = await app.one({ id: "settings-sheet" });
+      const style = one(["Paper", "Console", "Blocks", "Glass", "Roomy"]) ?? "Paper";
+      for (const says of [style, "Tern"]) {
+        await app.press({ says, in: sheet, at: 0 });
+        await app.settle(3_000);
+      }
+      app.key("Escape");
+      await app.gone({ id: "settings-sheet" });
+    },
+  },
+  {
     name: "words begun, another chat, and back to them",
     often: 5,
     run: async ({ app }) => {

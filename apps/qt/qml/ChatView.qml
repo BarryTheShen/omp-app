@@ -105,7 +105,7 @@ Rectangle {
     // The frame around the windows draws their surface and edge (`main` in the web's App).
     color: "transparent"
 
-    readonly property int column: Theme.style.column
+    readonly property int column: Theme.column
     /** When the chat began (its first entry), once the window reaches its beginning; "" before. */
     property string firstBegan: ""
     /** The open failure's notice put away with ×, until another chat opens. */
@@ -1032,7 +1032,12 @@ Rectangle {
              *  row it joins and nothing moved, so "Loading earlier messages…" stood there for good (Dec 23). Not after
              *  a read that failed: that one is the reader's to try again. */
             function askAbove() { if (nearTop && view.olderProblem === "") view.askOlder() }
-            onWidthChanged: {
+            onWidthChanged: rewrap()
+            Connections {
+                target: Theme
+                function onRestylesChanged() { transcript.rewrap() }
+            }
+            function rewrap() {
                 if (follow || (readAt === null && !rewrapping))
                     return
                 if (!rewrapping)
@@ -1931,8 +1936,8 @@ Rectangle {
                             fontFamily: r.turn === "quote" ? Theme.prose : r.turn === "prompt" ? Theme.mono : Theme.sans
                             italic: r.turn === "quote"
                             weight: r.turn === "rule" ? 550 : Font.Normal
-                            fontSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.style.proseSize
-                            headingSize: Theme.style.proseSize
+                            fontSize: r.turn === "quote" ? 17 : r.turn === "prompt" ? 13 : Theme.proseSize
+                            headingSize: Theme.proseSize
                             onOpenThread: (id) => view.openThread(id)
                             onAnchorAt: (item, y) => view.reveal(item, y)
                             onSaid: (text) => view.say(text)
@@ -2085,9 +2090,9 @@ Rectangle {
                 color: Theme.t1
                 // The agent's prose in the style's face and size (Paper's serif reading column).
                 fontFamily: Theme.prose
-                fontSize: Theme.style.proseSize
+                fontSize: Theme.proseSize
                 headingSize: fontSize
-                leading: Theme.style.proseLeading
+                leading: Theme.proseLeading
                 onOpenThread: (id) => view.openThread(id)
                 onAnchorAt: (item, y) => view.reveal(item, y)
                 onSaid: (text) => view.say(text)

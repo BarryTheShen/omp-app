@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import app.omp.desktop
 
 // The theme the app draws with, by the web app's own token names (`styles/themes.css`, through `ThemeData.qml`, which
 // `tools/themes.ts` writes): the same colours as the web app for each of its themes. `themeId` is the look every device
@@ -61,6 +62,29 @@ QtObject {
     // radii (chip, control, card, panel), the transcript's width, the agent's prose, and the shapes of your turn, the
     // tool cards and the message box. Tern's are this app's own sizes, so Tern draws as before.
     property string styleId: "tern"
+    /** The style wanted. It comes in steps, a frame between them, each of which lays the window's texts out about once: at
+     *  once, they held it for 0.3 to 0.7 s. Meanwhile (`restyles`) what is not in sight lets go of what it has made. */
+    property string styleWanted: "tern"
+    readonly property bool restyles: styleWanted !== styleId
+    readonly property list<string> steps: ["sansOf", "monoOf", "sizesOf", "remOf", "proseOf", "leadingOf", "columnOf", "styleId"]
+    property string sansOf: "tern"
+    property string monoOf: "tern"
+    property string sizesOf: "tern"
+    property string remOf: "tern"
+    property string proseOf: "tern"
+    property string leadingOf: "tern"
+    property string columnOf: "tern"
+    onStyleWantedChanged: step.restart()
+    readonly property Timer step: Timer {
+        interval: 16
+        onTriggered: {
+            // Until all of them are: another may be chosen halfway, the one before it too.
+            const next = root.steps.find((name) => root[name] !== root.styleWanted)
+            if (next === undefined) return
+            root[next] = root.styleWanted
+            start()
+        }
+    }
     readonly property var styles: ({
         tern: { text: 14, chip: 6, ctl: 8, card: 12, panel: 16, column: 720, prose: "sans-serif", proseSize: 14, proseLeading: 1.55,
                 turn: "bubble", tool: "card", box: 12 },
@@ -82,55 +106,45 @@ QtObject {
     // Serif 4 for Paper's prose, JetBrains Mono for Paper's and Blocks' code; Roomy's UI is the system's.
     // One file per weight and slant with every letter in it (`tools/fonts.py` makes them): the web's own files hold one
     // script each, and Qt took the second in the first one's place, so all plain text was in the system's face.
-    component Face: QtObject {
-        id: face
-        required property string file
-        required property string fallback
-        /** Loaded only for a style that shows it: a file takes 6 to 12 ms. */
-        property bool wanted: true
-        /** The files Settings shows its style in, there from the start: with each one that comes later Qt lays out every text
-         *  there is once more. Loaded as Settings opened, all 24 had a long chat behind it laid out 24 times. */
-        property list<string> early: []
-        readonly property string earlyFamily: files[0].status === FontLoader.Ready ? files[0].name : fallback
-        function cut(which) { return wanted || early.includes(which) ? "fonts/" + file + "-" + which + ".woff2" : "" }
-        readonly property list<FontLoader> files: [
-            FontLoader { source: face.cut("400") },
-            FontLoader { source: face.cut("400-italic") },
-            FontLoader { source: face.cut("500") },
-            FontLoader { source: face.cut("500-italic") },
-            FontLoader { source: face.cut("600") },
-            FontLoader { source: face.cut("600-italic") },
-            FontLoader { source: face.cut("700") },
-            FontLoader { source: face.cut("700-italic") }
-        ]
-        /** Its family (the name inside the files) once every weight has loaded, else the system's. */
-        readonly property string family: {
-            for (let i = 0; i < files.length; i++)
-                if (files[i].status !== FontLoader.Ready) return fallback
-            return files[0].name
+    // Loaded when a style shows them, all others one by one after the start (`Pace.addFace`: 3 to 6 ms each).
+    readonly property list<string> cuts: ["400", "400-italic", "500", "500-italic", "600", "600-italic", "700", "700-italic"]
+    function face(file, family) {
+        for (const cut of cuts) Pace.addFace(file + "-" + cut)
+        return family
+    }
+    readonly property string interFace: "Inter"
+    readonly property string serifFace: "Source Serif 4"
+    readonly property Timer others: Timer {
+        property int next: 0
+        interval: 100
+        repeat: true
+        running: next < 3 * root.cuts.length
+        onTriggered: {
+            const file = ["inter", "source-serif-4", "jetbrains-mono"][Math.floor(next / root.cuts.length)]
+            Pace.addFace(file + "-" + root.cuts[next % root.cuts.length])
+            next += 1
         }
     }
-    readonly property Face geist: Face { file: "geist"; fallback: "sans-serif" }
-    readonly property Face geistMono: Face { file: "geist-mono"; fallback: "monospace" }
-    readonly property Face inter: Face { file: "inter"; fallback: "sans-serif"; early: ["400", "500"]; wanted: root.styleId !== "tern" && root.styleId !== "roomy" }
-    readonly property Face jetbrainsMono: Face { file: "jetbrains-mono"; fallback: "monospace"; wanted: root.styleId === "paper" || root.styleId === "blocks" }
-    readonly property Face sourceSerif: Face { file: "source-serif-4"; fallback: "serif"; early: ["400"]; wanted: root.styleId === "paper" }
     // The UI face, code's and the agent's prose, by style.
-    readonly property string sans: styleId === "tern" ? geist.family : styleId === "roomy" ? systemSans : inter.family
-    readonly property string mono: (styleId === "paper" || styleId === "blocks" ? jetbrainsMono : geistMono).family
-    readonly property string prose: styleId === "paper" ? sourceSerif.family : sans
+    readonly property string sans: sansOf === "tern" ? face("geist", "Geist") : sansOf === "roomy" ? systemSans : face("inter", interFace)
+    readonly property string mono: monoOf === "paper" || monoOf === "blocks" ? face("jetbrains-mono", "JetBrains Mono") : face("geist-mono", "Geist Mono")
+    readonly property string prose: sansOf === "paper" ? face("source-serif-4", serifFace) : sans
     /** The system's UI face (Roomy's, and the fallback), as the app started with it. */
     property string systemSans: ""
 
     // The web app's type: its sizes in pixels (`index.css`, scaled by the style's text size).
     // The UI's text is rem-sized as the web's (`index.css`: Tern's UI text, `text-sm`, is 13 px, `text-xs` 12), the same
     // in every style but Roomy, whose root is 17 px instead of 16.
-    readonly property real rem: styleId === "roomy" ? 17 / 16 : 1
+    readonly property real text: styles[sizesOf].text
+    readonly property int column: styles[columnOf].column
+    readonly property real proseSize: styles[proseOf].proseSize
+    readonly property real proseLeading: styles[leadingOf].proseLeading
+    readonly property real rem: remOf === "roomy" ? 17 / 16 : 1
     readonly property int small: Math.round(12 * rem)
     /** The web's small buttons' words (`text-[0.8rem]`); `tight` with it. */
     readonly property real control: 12.8 * rem
     /** `px` of a size with a part of a pixel. */
-    function fine(n) { return n * style.text / 14 }
+    function fine(n) { return n * text / 14 }
     /** The room between letters that makes words of a whole size as long as they are at `n` px, which Qt rounds. */
     function tight(n, mono) { return (n - Math.round(n)) * (mono === true ? 0.6 : 0.5) }
     /** The height of a line of words `n` px large, as the web's text sizes have it (1.4 of the size, but for a few), in
@@ -151,7 +165,7 @@ QtObject {
     readonly property int title: px(15)
     /** A text size this app draws at in Tern, in the style's text size (CSS's `calc(var(--host-text-size) * n / 14)`). */
     function px(n) {
-        return Math.round(n * style.text / 14)
+        return Math.round(n * text / 14)
     }
     /**
      * A corner this app rounds by `r` in Tern, in the style: by the size it is, a chip's (up to 6), a control's (up to

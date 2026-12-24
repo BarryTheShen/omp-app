@@ -600,7 +600,7 @@ Rectangle {
                         Layout.bottomMargin: 4
                         text: ask.current ? ask.current.question : ""
                         color: Theme.t1
-                        font.pixelSize: Theme.style.proseSize
+                        font.pixelSize: Theme.proseSize
                         wrapMode: Text.Wrap
                     }
                     Label {

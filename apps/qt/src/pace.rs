@@ -20,6 +20,9 @@ pub mod ffi {
         /// Has every layout in `item` take its size at once.
         unsafe fn settle_sizes(item: *mut QObject);
 
+        /// Loads a font file of the app's (`qml/fonts`, without its ending), once; no text is told.
+        fn add_face(file: &QString);
+
         /// Puts `more` at the end of `text` (a `TextEdit`'s `textDocument`), as no change that can be undone; what is typed
         /// can be undone again once `all` of it is in.
         unsafe fn add_text(text: *mut QObject, more: &QString, all: bool);
@@ -57,6 +60,12 @@ pub mod ffi {
         #[qinvokable]
         unsafe fn settle(self: &Pace, item: *mut QObject);
 
+        /// Loads a font file of the app's (`qml/fonts`, without its ending), once. A `FontLoader` has every text of the app laid
+        /// out again with each file.
+        #[qinvokable]
+        #[cxx_name = "addFace"]
+        fn add_face_of(self: &Pace, file: &QString);
+
         /// Puts more words at the end of a text (`text`: its `textDocument`), as no change that can be undone; what is typed
         /// can be undone again once `all` of them are in.
         #[qinvokable]
@@ -74,6 +83,10 @@ pub mod ffi {
 pub struct PaceRust;
 
 impl ffi::Pace {
+    pub fn add_face_of(&self, file: &cxx_qt_lib::QString) {
+        ffi::add_face(file)
+    }
+
     /// # Safety
     /// `item` is an object QML holds during the call, or null.
     pub unsafe fn build(&self, item: *mut cxx_qt::QObject, ms: i32) {

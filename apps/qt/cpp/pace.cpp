@@ -7,7 +7,11 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEvent>
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
+#include <QtCore/QSignalBlocker>
 #include <QtCore/QTimer>
+#include <QtGui/QFontDatabase>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
 #include <QtGui/QTextBlock>
@@ -145,6 +149,17 @@ void settle_sizes(QObject *object)
         if (round > 0 && item->height() == before)
             return;
     }
+}
+
+void add_face(const QString &file)
+{
+    static QSet<QString> added;
+    if (added.contains(file))
+        return;
+    added.insert(file);
+    // Unheard: at `fontDatabaseChanged` every text there is lays itself out once more, and none has words in this face yet.
+    const QSignalBlocker unheard(qGuiApp);
+    QFontDatabase::addApplicationFont(QStringLiteral(":/qt/qml/app/omp/desktop/qml/fonts/%1.woff2").arg(file));
 }
 
 void add_text(QObject *text, const QString &more, bool all)
