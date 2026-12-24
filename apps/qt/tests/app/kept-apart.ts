@@ -217,7 +217,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
   },
   {
     on: /./,
-    what: /(?:missing  box 57\d×42 .* no fill line #1affffff|missing  box 57\d×42 #ffffffff line #17162121|extra    box .* (?:no fill line #ff2e2e30|#ffffffff line #ffeaebeb))$/,
+    what: /(?:missing  box 57\d×42 .* no fill line #1affffff|missing  box 57\d×42 .*#ffffffff line #17162121|extra    box .* (?:no fill line #ff2e2e30|#ffffffff line #ffeaebeb))$/,
     why: "Code in a message that goes over two lines: the web tells one frame around both, the app one for each line.",
   },
   {
