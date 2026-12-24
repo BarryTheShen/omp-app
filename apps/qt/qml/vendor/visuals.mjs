@@ -7,7 +7,7 @@ define(String.prototype, "trimEnd", function () { return this.replace(/\s+$/, ""
 define(Array.prototype, "flatMap", function (f) { const out = []; for (let i = 0; i < this.length; i++) { const v = f(this[i], i, this); if (Array.isArray(v)) out.push(...v); else out.push(v); } return out; });
 define(Array.prototype, "at", function (i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return this[i]; });
 if (!Object.hasOwn) Object.hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/ui.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/ui.js
 var UI_COMPONENTS = {
   Card: ["title", "subtitle"],
   Grid: ["columns"],
@@ -79,7 +79,7 @@ function uiTreeSize(tree) {
   return size;
 }
 
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/card.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/card.js
 var CARD_COMPILE = {
   transforms: ["jsx", "typescript"],
   jsxRuntime: "classic",
@@ -214,7 +214,14 @@ globalThis.__call = (handle, args) => {
   Promise.resolve().then(() => post({ kind: "idle" }));
 };
 `;
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/chart.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/chart.js
+var WEB_CHART_COLORS = {
+  series: ["var(--accent)", "var(--ok)", "var(--warn)", "var(--live)"],
+  text: "var(--t1)",
+  muted: "var(--t3)",
+  grid: "var(--l3)",
+  font: "var(--sans)"
+};
 var escapeXml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 function chartValueLabel(value, unit) {
   const abs = Math.abs(value);
@@ -232,7 +239,9 @@ function chartValueLabel(value, unit) {
   return "$€£¥".includes(unit) ? `${unit}${text}` : unit === "%" ? `${text}%` : `${text} ${unit}`;
 }
 function trim(value) {
-  return Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+  if (Number.isInteger(value))
+    return String(value);
+  return String(Math.abs(value) < 1 ? Number(value.toPrecision(2)) : Math.round(value * 100) / 100);
 }
 function niceStep(span) {
   if (span <= 0)
@@ -253,18 +262,17 @@ function legendColumns(chart, width) {
   const widest = Math.max(...chart.series.map((series) => 16 + 8 * series.name.length + 8 + 8 * legendRange(series).length));
   return widest <= half ? 2 : 1;
 }
-function chartSize(chart, options = {}) {
-  var _a, _b;
-  const legend = chart.series.length > 1;
-  const width = (_a = options.width) !== null && _a !== undefined ? _a : 480;
-  const lines = legend ? Math.ceil(chart.series.length / legendColumns(chart, width)) : 0;
-  return { width, height: (_b = options.height) !== null && _b !== undefined ? _b : 220 + 24 * lines };
+function nameLines(name, most) {
+  const cut = (text) => text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text;
+  if (name.length <= most)
+    return [name];
+  const at = name.lastIndexOf(" ", most);
+  return at <= 0 ? [cut(name)] : [name.slice(0, at), cut(name.slice(at + 1))];
 }
-function chartSvg(chart, colors, options = {}) {
+function layout(chart, options) {
   var _a;
   var _b, _c;
-  const { width, height } = chartSize(chart, options);
-  const legend = chart.series.length > 1;
+  const width = (_b = options.width) !== null && _b !== undefined ? _b : 480;
   const values = chart.series.flatMap((s) => s.values.filter((v) => v !== null));
   const unit = chart.series.length === 1 ? (_a = chart.series[0]) === null || _a === undefined ? undefined : _a.unit : undefined;
   const low = Math.min(0, ...values);
@@ -276,14 +284,44 @@ function chartSvg(chart, colors, options = {}) {
   for (let tick = bottom;tick <= top + step / 2; tick += step)
     ticks.push(Math.round(tick * 1e6) / 1e6);
   const tickLabels = ticks.map((tick) => chartValueLabel(tick, unit));
-  const left = 12 + 7.5 * Math.max(...tickLabels.map((label2) => label2.length));
-  const columns = legendColumns(chart, width);
-  const legendHeight = legend ? 24 * Math.ceil(chart.series.length / columns) : 0;
-  const plotTop = 12;
-  const plotBottom = height - 28 - legendHeight;
+  const left = 12 + 7.5 * Math.max(...tickLabels.map((label) => label.length));
   const plotRight = width - 8;
-  const y = (value) => plotBottom - (value - bottom) / (top - bottom) * (plotBottom - plotTop);
   const slot = (plotRight - left) / chart.labels.length;
+  const longest = Math.min(14, Math.max(...chart.labels.map((label) => label.length)));
+  let every = 1;
+  while (every < chart.labels.length && (slot * every - 8) / 8 < Math.min(8, longest))
+    every++;
+  const fits = Math.max(3, Math.floor((slot * every - 8) / 8));
+  const names = chart.labels.map((label, row) => row % every === 0 ? nameLines(label, fits) : []);
+  const secondLine = names.some((lines) => lines.length > 1) ? 15 : 0;
+  const columns = legendColumns(chart, width);
+  const legend = chart.series.length > 1 ? 24 * Math.ceil(chart.series.length / columns) : 0;
+  const height = (_c = options.height) !== null && _c !== undefined ? _c : 220 + secondLine + legend;
+  return {
+    width,
+    height,
+    top,
+    bottom,
+    ticks,
+    tickLabels,
+    left,
+    plotRight,
+    plotBottom: height - 28 - secondLine - legend,
+    slot,
+    names,
+    secondLine,
+    columns
+  };
+}
+function chartSize(chart, options = {}) {
+  const { width, height } = layout(chart, options);
+  return { width, height };
+}
+function chartSvg(chart, colors, options = {}) {
+  var _a, _b;
+  const { width, height, top, bottom, ticks, tickLabels, left, plotRight, plotBottom, slot, names, secondLine, columns } = layout(chart, options);
+  const plotTop = 12;
+  const y = (value) => plotBottom - (value - bottom) / (top - bottom) * (plotBottom - plotTop);
   const x = (index) => left + slot * (index + 0.5);
   const color = (index) => {
     var _a2;
@@ -295,7 +333,7 @@ function chartSvg(chart, colors, options = {}) {
   for (const [index, tick] of ticks.entries()) {
     const at = y(tick).toFixed(1);
     parts.push(`<line x1="${left}" x2="${plotRight}" y1="${at}" y2="${at}" style="stroke:${colors.grid}" stroke-width="1"${tick === 0 ? "" : ' stroke-dasharray="2 3"'}/>`);
-    parts.push(`<text class="vc-axis" style="--d:0;fill:${colors.muted}" x="${left - 6}" y="${at}" dy="0.32em" text-anchor="end">${escapeXml((_b = tickLabels[index]) !== null && _b !== undefined ? _b : "")}</text>`);
+    parts.push(`<text class="vc-axis" style="--d:0;fill:${colors.muted}" x="${left - 6}" y="${at}" dy="0.32em" text-anchor="end">${escapeXml((_a = tickLabels[index]) !== null && _a !== undefined ? _a : "")}</text>`);
   }
   parts.push("</g>");
   delay = 150;
@@ -329,25 +367,18 @@ function chartSvg(chart, colors, options = {}) {
     }
     delay += 400;
   }
-  const longest = Math.min(14, Math.max(...chart.labels.map((label2) => label2.length)));
-  let every = 1;
-  while (every < chart.labels.length && (slot * every - 8) / 8 < Math.min(8, longest))
-    every++;
-  const fits = Math.max(3, Math.floor((slot * every - 8) / 8));
-  for (const [row, label2] of chart.labels.entries()) {
-    if (row % every !== 0)
-      continue;
-    const most = Math.min(14, fits);
-    const short = label2.length > most ? `${label2.slice(0, most - 1).trimEnd()}…` : label2;
-    parts.push(`<text class="vc-axis" style="--d:${Math.round(delay)};fill:${colors.muted}" x="${x(row).toFixed(1)}" y="${plotBottom + 18}" text-anchor="middle">${escapeXml(short)}</text>`);
+  for (const [row, lines] of names.entries()) {
+    for (const [line, words] of lines.entries()) {
+      parts.push(`<text class="vc-axis" style="--d:${Math.round(delay)};fill:${colors.muted}" x="${x(row).toFixed(1)}" y="${plotBottom + 18 + 15 * line}" text-anchor="middle">${escapeXml(words)}</text>`);
+    }
   }
   delay += 150;
-  if (legend) {
+  if (chart.series.length > 1) {
     for (const [index, series] of chart.series.entries()) {
       const column = index % columns;
       const line = Math.floor(index / columns);
       const lx = left + column * ((plotRight - left) / columns);
-      const ly = plotBottom + 40 + line * 24;
+      const ly = plotBottom + 40 + secondLine + line * 24;
       const range = legendRange(series);
       parts.push(`<g class="vc-key" style="--d:${Math.round(delay)}"><rect x="${lx}" y="${ly - 9}" width="10" height="10" rx="2" style="fill:${color(index)}"/><text x="${lx + 16}" y="${ly}" style="fill:${colors.text}">${escapeXml(series.name)}</text></g>`);
       parts.push(`<text class="vc-val" style="--d:${Math.round(delay + 120)};fill:${colors.muted}" x="${lx + 16 + 8 * series.name.length + 8}" y="${ly}">${escapeXml(range)}</text>`);
@@ -355,7 +386,7 @@ function chartSvg(chart, colors, options = {}) {
     }
   }
   const label = `Chart: ${chart.series.map((s) => s.name).join(", ")} by ${chart.labels.length} rows`;
-  const style = options.staged ? `<style>${chartStageCss((_c = options.elapsedMs) !== null && _c !== undefined ? _c : 0)}</style>` : "";
+  const style = options.staged ? `<style>${chartStageCss((_b = options.elapsedMs) !== null && _b !== undefined ? _b : 0)}</style>` : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" class="vc" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escapeXml(label)}" font-family="${escapeXml(colors.font)}" font-size="13">${style}${parts.join("")}</svg>`;
 }
 function chartStageCss(elapsedMs, scope = "") {
@@ -363,7 +394,7 @@ function chartStageCss(elapsedMs, scope = "") {
   const delay = `animation-delay:calc(var(--d) * 1ms - ${Math.max(0, Math.round(elapsedMs))}ms)`;
   return "@keyframes vc-fade{from{opacity:0}to{opacity:1}}" + "@keyframes vc-grow{from{transform:scaleY(0);transform-box:fill-box;transform-origin:bottom}to{transform:none;transform-box:fill-box;transform-origin:bottom}}" + "@keyframes vc-draw{0%{stroke-dasharray:1 1;stroke-dashoffset:1}99.9%{stroke-dasharray:1 1;stroke-dashoffset:0}100%{stroke-dasharray:none;stroke-dashoffset:0}}" + `${at(".vc-grid")}{animation:vc-fade .35s ease-out both}` + `${at(".vc-bar")}{animation:vc-grow .45s cubic-bezier(.2,.8,.2,1) both;${delay}}` + `${at(".vc-line")}{animation:vc-draw .9s ease-in-out both;${delay}}` + `${at(".vc-dot")},${at(".vc-axis")},${at(".vc-key")},${at(".vc-val")}{animation:vc-fade .3s ease-out both;${delay}}` + "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
 }
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/fences.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/fences.js
 var VISUAL_KINDS = ["mermaid", "svg", "ui", "widget"];
 var MAX_VISUAL_INPUT = 512 * 1024;
 var MERMAID_TYPES = [
@@ -573,7 +604,7 @@ function longestTicks(body) {
   }
   return "`".repeat(Math.max(3, longest + 1));
 }
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/figure.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/figure.js
 var FIGURE_MIN_HEIGHT = 200;
 var FIGURE_MAX_HEIGHT = 800;
 var clamp = (value) => Math.round(Math.min(FIGURE_MAX_HEIGHT, Math.max(FIGURE_MIN_HEIGHT, value)));
@@ -752,7 +783,7 @@ function dropAttribute(tag, name) {
     return tag;
   return tag.slice(0, at) + tag.slice(to + 1);
 }
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/segments.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/segments.js
 function splitFigures(text, streaming) {
   var _a;
   var _b;
@@ -797,7 +828,7 @@ function holdBackFenceStart(text) {
   }
   return text;
 }
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/stage.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/stage.js
 var STAGE_MAX_ELEMENTS = 300;
 var SKIPPED = new Set([
   "defs",
@@ -1091,7 +1122,7 @@ function stageDelays(roles) {
 var KEYFRAMES = "@keyframes vs-n{0%{opacity:0;transform:scale(.92);transform-box:fill-box;transform-origin:center}100%{opacity:1;transform:none;transform-box:fill-box;transform-origin:center}}" + "@keyframes vs-f{0%{opacity:0}100%{opacity:1}}" + "@keyframes vs-e{0%{opacity:0;stroke-dasharray:1 1;stroke-dashoffset:1}1%{opacity:1}99.9%{stroke-dasharray:1 1;stroke-dashoffset:0}100%{opacity:1;stroke-dasharray:none;stroke-dashoffset:0}}" + "@keyframes vs-l{0%{opacity:0;stroke-dasharray:var(--vl) var(--vl);stroke-dashoffset:var(--vl)}1%{opacity:1}99.9%{stroke-dasharray:var(--vl) var(--vl);stroke-dashoffset:0}100%{opacity:1;stroke-dasharray:none;stroke-dashoffset:0}}";
 var RULES = "[data-vs=n]{animation:vs-n .45s cubic-bezier(.2,.8,.2,1) both}" + "[data-vs=f],[data-vs=t]{animation:vs-f .4s ease-out both}" + "[data-vs=e],[data-vs=l]{animation:vs-e .5s ease-in-out both}" + "[data-vs=l]{animation-name:vs-l}";
 var REDUCED = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/plain-math.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/plain-math.js
 var SUB = {
   "0": "₀",
   "1": "₁",
@@ -1300,7 +1331,7 @@ function plainMath(text) {
   }
   return out + source.slice(at);
 }
-// ../../../../../../../../../tmp/visuals-qt-EPToOO/out/table.js
+// ../../.data/scratch/next/server/tmp/visuals-qt-LPFj7F/out/table.js
 var CHART_MAX_ROWS = 24;
 var CHART_MAX_SERIES = 4;
 var CURRENCY = "$€£¥";
@@ -1367,6 +1398,10 @@ function stripEmphasis(text) {
   }
   return out;
 }
+function plainWords(cell) {
+  const linked = cell.replace(/!?\[([^\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "$1");
+  return plainMath(stripEmphasis(linked.trim())).replace(/`([^`\n]+)`/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/~~(.+?)~~/g, "$1").replace(/(^|[^\w*])\*(?=\S)([^*\n]+?)\*(?!\w)/g, "$1$2").replace(/<br ?\/?>/gi, " ").trim();
+}
 var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 function overTime(labels) {
   return labels.every((label) => {
@@ -1413,7 +1448,7 @@ function tableChart(header, rows) {
     return null;
   const labels = rows.map((row) => {
     var _a2;
-    return plainMath(stripEmphasis(((_a2 = row[labelColumn]) !== null && _a2 !== undefined ? _a2 : "").trim()));
+    return plainWords((_a2 = row[labelColumn]) !== null && _a2 !== undefined ? _a2 : "");
   });
   const series = numeric.map((column) => {
     var _a2;
@@ -1423,7 +1458,7 @@ function tableChart(header, rows) {
     });
     const units = new Set(read.flatMap((cell) => (cell === null || cell === undefined ? undefined : cell.unit) === undefined ? [] : [cell.unit]));
     const unit = units.size === 1 ? [...units][0] : undefined;
-    return Object.assign({ name: plainMath(stripEmphasis(((_a2 = header[column]) !== null && _a2 !== undefined ? _a2 : "").trim())), values: read.map((cell) => {
+    return Object.assign({ name: plainWords((_a2 = header[column]) !== null && _a2 !== undefined ? _a2 : ""), values: read.map((cell) => {
       var _a3;
       return (_a3 = cell === null || cell === undefined ? undefined : cell.value) !== null && _a3 !== undefined ? _a3 : null;
     }) }, unit === undefined ? {} : { unit });
@@ -1460,6 +1495,7 @@ export {
   chartSize,
   cardProgram,
   cardNames,
+  WEB_CHART_COLORS,
   VISUAL_KINDS,
   UI_COMPONENTS,
   STAGE_MAX_ELEMENTS,
