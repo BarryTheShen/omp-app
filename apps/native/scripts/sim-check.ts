@@ -548,6 +548,52 @@ async function madeThread(): Promise<{ owner: string; entries: SentEntry[] }> {
   return { owner: made.owner, entries: read.entries };
 }
 
+type Waiting = { title: string; ask: string; question: { id: string }; until?: number };
+/** The questions that wait in the threads named `title`, and those put away. */
+async function waitingIn(title: string): Promise<Waiting[]> {
+  const read = (await port("WorkThreadsPort").waiting?.({})) as { questions: Waiting[] };
+  return read.questions.filter((each) => each.title === title);
+}
+
+/** A chat of its own that opens the thread `title` and asks each of `questions` in it, one ask after another. */
+async function threadThatAsks(
+  title: string,
+  questions: readonly Record<string, unknown>[],
+): Promise<string> {
+  const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+  const chat = (await port("ChatSessionPort").open?.({
+    folderPath: info.launchFolder,
+    start: "new",
+  })) as { threadId: string };
+  const say = (tool: string, args: unknown) =>
+    port("ChatSessionPort").request?.({
+      threadId: chat.threadId,
+      method: "prompt",
+      params: { text: `call_tool ${tool} ${JSON.stringify(args)}` },
+    });
+  const until = async <T>(read: () => Promise<T | undefined>): Promise<T> => {
+    const end = Date.now() + 60_000;
+    while (Date.now() < end) {
+      const found = await read();
+      if (found !== undefined) return found;
+      await sleep(500);
+    }
+    throw new Error(`the chat of "${title}" did not get to its questions`);
+  };
+  await say("thread_open", { title, kind: "task", text: "Four things to decide" });
+  const id = await until(async () => {
+    const list = (await port("WorkThreadsPort").list?.({})) as {
+      threads: { id: string; title: string }[];
+    };
+    return list.threads.find((each) => each.title === title)?.id;
+  });
+  for (const [at, question] of questions.entries()) {
+    await say("thread_ask", { id, questions: [question] });
+    await until(async () => ((await waitingIn(title)).length > at ? true : undefined));
+  }
+  return id;
+}
+
 /** Where the app keeps each chat as it was read last (`readingPlaces.ts`), written as it is left; the newest last. */
 function placesRead(): [string, { key: string; into: number }][] {
   const app = ["simctl", "get_app_container", udid as string, "app.ompapp.native", "data"];
@@ -824,6 +870,67 @@ await step(
       await recordElsewhere([await spoken("These words were said on another device.")]);
       return flow("wb-voice");
     }),
+);
+
+await step(
+  "Workbench: every question that waits, one at a time: picked, written, skipped, put away, and the end",
+  async () => {
+    const title = "One at a time";
+    const id = await threadThatAsks(title, [
+      {
+        id: "way",
+        question: "Which way first?",
+        context:
+          "Both ways lead to the same place. **Left** is shorter and has the steps; **right** goes around and is flat.",
+        options: [
+          { label: "Left", description: "Shorter, with steps" },
+          { label: "Right", description: "Longer and flat" },
+        ],
+        multi: false,
+        recommended: 0,
+      },
+      {
+        id: "which",
+        question: "Which of them?",
+        options: [{ label: "One" }, { label: "Two" }, { label: "Three" }],
+        multi: true,
+      },
+      { id: "name", question: "What should it be called?", options: [], multi: false },
+      {
+        id: "ship",
+        question: "Ship it today?",
+        options: [{ label: "Yes" }, { label: "No" }],
+        multi: false,
+      },
+    ]);
+    const hung = flow("wb-round");
+    const read = (await port("WorkThreadsPort").read?.({ id })) as {
+      entries: {
+        type: string;
+        questionId?: string;
+        answer?: { picked: string[]; typed?: string; skipped: boolean };
+      }[];
+    };
+    const got = Object.fromEntries(
+      read.entries.flatMap(({ questionId, answer }) =>
+        questionId === undefined || answer === undefined ? [] : [[questionId, answer]],
+      ),
+    );
+    const wrong = [
+      got.way?.picked.join() === "Right" ? "" : "the choice",
+      got.which?.picked.join() === "One,Three" && got.which.typed === "Four" ? "" : "the picks",
+      got.name?.skipped === true ? "" : "the skip",
+      got.ship === undefined ? "" : "the one put away",
+    ].filter((each) => each !== "");
+    if (wrong.length > 0)
+      throw new Error(
+        `${hung}the thread does not hold ${wrong.join(", ")}: ${JSON.stringify(got)}`,
+      );
+    const [away, ...others] = await waitingIn(title);
+    if (away?.question.id !== "ship" || others.length > 0 || !((away.until ?? 0) > Date.now()))
+      throw new Error(`${hung}waiting: ${JSON.stringify([away, ...others])}`);
+    return `${hung}put away until ${new Date(away.until ?? 0).toISOString()}`;
+  },
 );
 
 // ---- The omp app's features, one by one (screenshots f<n>-*) -----------------------------------------------------
