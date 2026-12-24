@@ -834,8 +834,12 @@ export const Composer = memo(function Composer({
   /**
    * Puts the menu's row into the text. A row of a mention with spaces whose answer is still coming is put in once the
    * answer still has it, and only if the box was not changed meanwhile (#2846). `orSend`: Enter on a command before
-   * omp's commands were there: with no such command, the text is sent as it is.
+   * omp's commands were there: with no such command, the text is sent as it is; Enter again meanwhile sends the command.
    */
+  const commandComing = useRef<{
+    readonly typed: string;
+    sends: "auto" | "followUp" | null;
+  } | null>(null);
   const take = (index: number, orSend: "auto" | "followUp" | null = null): void => {
     const next = menu.pick(index);
     if (next === null) return;
@@ -849,10 +853,14 @@ export const Composer = memo(function Composer({
     };
     if (next instanceof Promise) {
       const typed = textRef.current;
+      const coming = { typed, sends: null as "auto" | "followUp" | null };
+      commandComing.current = coming;
       void next.then((later) => {
+        if (commandComing.current === coming) commandComing.current = null;
         if (textRef.current !== typed) return;
         if (later !== null) taken(later);
-        else if (orSend !== null) setWaitingToSend(orSend);
+        const mode = later === null ? orSend : coming.sends;
+        if (mode !== null) setWaitingToSend(mode);
       });
       return;
     }
@@ -910,10 +918,10 @@ export const Composer = memo(function Composer({
         event.preventDefault();
         const modified = event.ctrlKey || event.metaKey;
         const sends = event.key === "Enter" && (modified || !(phone || onScreenKeyboard()));
-        take(
-          menu.menu.active,
-          menu.menu.reading && sends ? (modified ? "followUp" : "auto") : null,
-        );
+        const mode = menu.menu.reading && sends ? (modified ? "followUp" : "auto") : null;
+        const coming = menu.menu.reading ? commandComing.current : null;
+        if (coming?.typed === textRef.current) coming.sends = mode;
+        else take(menu.menu.active, mode);
         return;
       }
       if (event.key === "Escape") {
