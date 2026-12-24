@@ -39,12 +39,15 @@ Popup {
     /** What is typed, sought once for the keys that came together. */
     function take() { query = field.text }
     // The row runs once the palette has let go of the keys, so it can move them (into the box, a panel).
-    function run(index) {
-        take()
-        const row = shown[index]
+    function run(row) {
         if (row === undefined) return
         close()
         Qt.callLater(row.run)
+    }
+    /** Enter: the first row of what is typed by now, should the last letter not have been sought yet. */
+    function runActive() {
+        take()
+        run(shown[active])
     }
     function move(step) {
         take()
@@ -107,13 +110,13 @@ Popup {
             // Home and End go to the first and the last row, as the web's palette (cmdk) has them, not along the text.
             Keys.onPressed: (event) => {
                 if (event.modifiers !== Qt.NoModifier) return
-                if (event.key === Qt.Key_Home) paletteBox.move(-paletteBox.shown.length)
-                else if (event.key === Qt.Key_End) paletteBox.move(paletteBox.shown.length)
+                if (event.key === Qt.Key_Home) paletteBox.move(-Infinity)
+                else if (event.key === Qt.Key_End) paletteBox.move(Infinity)
                 else return
                 event.accepted = true
             }
-            Keys.onReturnPressed: paletteBox.run(paletteBox.active)
-            Keys.onEnterPressed: paletteBox.run(paletteBox.active)
+            Keys.onReturnPressed: paletteBox.runActive()
+            Keys.onEnterPressed: paletteBox.runActive()
             Keys.onEscapePressed: paletteBox.close()
         }
         // The scopes, as the web's toggle row: 24 px, 12 px medium, the chosen one on a 7 % white fill.
@@ -238,7 +241,7 @@ Popup {
                         }
                     }
                     HoverHandler { onHoveredChanged: if (hovered && line.isRow) paletteBox.active = line.place() }
-                    TapHandler { onTapped: paletteBox.run(line.place()) }
+                    TapHandler { onTapped: paletteBox.run(paletteBox.shown[line.place()]) }
                 }
             }
         }
