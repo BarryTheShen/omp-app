@@ -2635,6 +2635,9 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
                     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.give_pane_chat(&pane, chat));
                 }
                 UNSENT.named(&messages[0].chat, &thread_id);
+                // Kept under its id before anything is sent: the app closed meanwhile sent it into another new chat at its
+                // next start.
+                keep_unsent();
             }
             Err(CallError::Ended(_)) => {
                 for message in &messages {
@@ -2648,7 +2651,7 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
     for message in messages {
         let (id, late) = (shared.next_sending.fetch_add(1, Ordering::SeqCst) + 1, old.saturating_sub(message.at) > unsent::KEPT_FOR_MS);
         // The server had it, only its answer was lost.
-        let there = held.holds_message(&message.text, message.after);
+        let there = held.holds_message(&message.text, message.images.len(), message.after);
         if !there {
             let (text, images) = (message.text.clone(), message.images.clone());
             let shown = on_its_way(id, &message.send_id, &thread_id, &text, &images, message.at as i64, message.after, None, false);
@@ -2819,13 +2822,21 @@ const KEPT_SHAPE: &str = "1";
 /// kept of the chat's commands and files was not found after a start.
 static FOLDERS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
 
-/// The link to ask over: the one there is, or after `lost` the next one the app makes; none once `since` is too long ago.
+/// The link to ask `server` over (empty: whichever comes first): the one there is, or after `lost` the next one the app
+/// makes; none once `since` is too long ago, or the window shows another server. A setting saved as the link dropped went
+/// to the server chosen since.
 async fn next_link(
     shared: &Shared,
+    server: &str,
     lost: Option<&Arc<Connection>>,
     since: std::time::Instant,
 ) -> Option<Arc<Connection>> {
     loop {
+        let shown = shared.server.lock().unwrap().clone();
+        let same = server.is_empty() || shown == server || (local::is_local_origin(&shown) && local::is_local_origin(server));
+        if !same {
+            return None;
+        }
         if let Some(connection) = shared.connection() {
             if connection.ended().is_none() && lost.is_none_or(|gone| !Arc::ptr_eq(gone, &connection)) {
                 return Some(connection);
@@ -2850,11 +2861,12 @@ async fn ask(shared: &Shared, port: &str, method: &str, args: Value) -> Result<V
     let of_chat = (port == "A0.chatSession" && method == "request").then(|| args["method"].as_str()).flatten();
     let again = again::asked_again(port, method, of_chat);
     let started = std::time::Instant::now();
+    let server = shared.server.lock().unwrap().clone();
     let mut lost: Option<Arc<Connection>> = None;
     let mut not_open = 0;
     loop {
         let connection = if again {
-            next_link(shared, lost.as_ref(), started).await
+            next_link(shared, &server, lost.as_ref(), started).await
         } else {
             shared.connection().filter(|connection| connection.ended().is_none())
         };
@@ -4264,9 +4276,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // link lost while it opened is no failure either: it opens over the next one (it said "Could not open this chat:
         // Closed." over the chat's own messages).
         let mut lost: Option<Arc<Connection>> = None;
+        let server = shared.server.lock().unwrap().clone();
         let (connection, opened, early_rest) = loop {
             *link.lock().unwrap() = None;
-            let Some(connection) = next_link(&shared, lost.as_ref(), began).await else {
+            let Some(connection) = next_link(&shared, &server, lost.as_ref(), began).await else {
                 // What was written in it goes once there is a link again.
                 free_messages(&shared, &name);
                 *link.lock().unwrap() = Some(Weak::new());
@@ -4348,6 +4361,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             return;
         }
         UNSENT.named(&name, &thread_id);
+        // As in `send_apart`.
+        keep_unsent();
         WRITTEN_IN.lock().unwrap().remove(&name);
         // The window's rows show as soon as it is read, while the rest of the chat (its dialogs, omp's state, the side
         // panels, the model) is asked for: on a link of half a second each way the rows waited behind five more answers,
@@ -4721,13 +4736,13 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     if event.payload["event"]["type"] == "prompt_result" {
                         let waiting = shared.sending.lock().unwrap().iter()
                             .find(|sending| sending.taken && sending.thread_id == thread_id)
-                            .map(|sending| (sending.id, sending.text.clone(), sending.after));
-                        if let Some((id, text, after)) = waiting {
+                            .map(|sending| (sending.id, sending.text.trim_start().starts_with('/'), sending.is_in(&state)));
+                        if let Some((id, command, held)) = waiting {
                             state.no_turn();
                             let result = &event.payload["event"];
                             // The chat holds the message, so what failed is its reply; a command was carried out. Neither
                             // goes back into the box (one refused at once stood in the chat and in the box, Dec 23).
-                            let there = heard_person || state.holds_message(&text, after) || text.trim_start().starts_with('/');
+                            let there = heard_person || held || command;
                             let why = match result["status"].as_str() {
                                 _ if there => None,
                                 Some("aborted") => Some("it was stopped before omp began".to_owned()),
@@ -6820,7 +6835,7 @@ impl qobject::Session {
             let started = std::time::Instant::now();
             let mut lost: Option<Arc<Connection>> = None;
             // Over each link the app makes while the page is open.
-            while let Some(connection) = next_link(&task_shared, lost.as_ref(), started).await {
+            while let Some(connection) = next_link(&task_shared, &server, lost.as_ref(), started).await {
                 if let Ok(mut events) = connection.subscribe(&changes, None) {
                     read_config(&qt, &followed, &task_shared, &server).await;
                     while let Some(event) = events.recv().await {

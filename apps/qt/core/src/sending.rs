@@ -49,7 +49,7 @@ pub fn copy_after(newest: Option<f64>, live: bool, at: i64) -> f64 {
 impl Sending {
     /// The chat holds omp's copy of it.
     pub fn is_in(&self, state: &ChatState) -> bool {
-        state.holds_message(&self.text, self.after)
+        state.holds_message(&self.text, self.images.len(), self.after)
     }
 
     /// The entry it shows as: an id of the events' kind, so it offers no Edit.
@@ -132,6 +132,26 @@ mod tests {
         assert!(holds(&[hour, hour + 5 * MINUTE, now + 1_000], away));
         assert!(!holds(&[now - 1_000], copy_after(Some((now - 1_000) as f64), false, now)));
         assert!(holds(&[now + 1_000], copy_after(None, false, now)));
+    }
+
+    #[test]
+    fn one_that_only_begins_with_the_same_words_is_another_message() {
+        let picture = json!({ "type": "image", "data": "AA==", "mimeType": "image/png" });
+        let shows = |content: Value, text: &str, images: usize| {
+            let mut state = ChatState::new(|| 0);
+            let said = json!({ "type": "message", "id": "e1", "message": { "role": "user", "content": content, "timestamp": 9 } });
+            state.set_window(vec![said], false, false);
+            Sending { text: text.into(), images: vec![picture.clone(); images], ..message("") }.is_in(&state)
+        };
+        let words = |text: &str| json!([{ "type": "text", "text": text }]);
+        assert!(shows(words("hi"), " hi\n", 0));
+        assert!(!shows(words("hi there"), "hi", 0), "the longer one of another device");
+        assert!(shows(words("hi\n\n<host-context kind=\"page\">…</host-context>"), "hi", 0), "what the app adds");
+        assert!(shows(words("hi [Image #1, 9x9]"), "hi", 1));
+        // A picture without words is known by its pictures.
+        assert!(!shows(words("look at this"), "", 1), "any later message counted as it");
+        assert!(shows(json!([picture.clone()]), "", 1));
+        assert!(!shows(json!([picture.clone(), picture.clone()]), "", 1));
     }
 
     #[test]

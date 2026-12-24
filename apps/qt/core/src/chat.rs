@@ -184,6 +184,11 @@ fn message_text(message: &Value) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// How many pictures a message has.
+fn pictures(message: &Value) -> usize {
+    message["content"].as_array().into_iter().flatten().filter(|block| str_of(block, "type") == Some("image")).count()
+}
+
 /// Whether something was left out of an entry: a window, and an event, bring it as its closed row shows it.
 fn is_cut(entry: &Value) -> bool {
     let message = &entry["message"];
@@ -638,14 +643,22 @@ impl ChatState {
         }
     }
 
-    /// Whether a message of the person's that starts with `text` is shown that came after `after` (ms, a message's time).
-    pub fn holds_message(&self, text: &str, after: f64) -> bool {
+    /// Whether omp's copy of a message of the person's is shown that came after `after` (ms, a message's time): its words,
+    /// with nothing behind them but what the app and omp add (a picture's marker, a tagged block), or its `images`
+    /// pictures when it has no words. One that only begins with the same words is another message: "hi", written while
+    /// the link was down, was taken for the "hi there" another device had sent meanwhile, and never went (2026-12-24).
+    pub fn holds_message(&self, text: &str, images: usize, after: f64) -> bool {
+        let text = text.trim();
         self.entries.iter().rev().take(200).any(|entry| {
             let message = &entry["message"];
             is_message(entry)
                 && (str_of(message, "role") == Some("user") || str_of(message, "attribution") == Some("user"))
                 && message["timestamp"].as_f64().is_some_and(|time| time > after)
-                && message_text(message).trim_start().starts_with(text.trim())
+                && message_text(message).trim_start().strip_prefix(text).is_some_and(|rest| {
+                    let rest = rest.trim_start();
+                    rest.is_empty() || rest.starts_with('<') || rest.starts_with("[Image #")
+                })
+                && (!text.is_empty() || pictures(message) == images)
         })
     }
 
