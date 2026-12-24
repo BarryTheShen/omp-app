@@ -65,59 +65,54 @@ GridLayout {
                     // A keycap per alternative, at the row's right, in the web's order: the line fills left to right
                     // and wraps within 55 % of the column, each line flush right (the web's `flex-wrap justify-end`), so
                     // many or wide ones never run over the words (the Windows group's four-way chords).
-                    ColumnLayout {
+                    // They are placed, not made anew for other lines: at other widths while the list was still being made
+                    // (a style that came then), Qt gave up rows it had half made.
+                    Item {
+                        id: capsBox
                         Layout.alignment: Qt.AlignTop
                         Layout.maximumWidth: keyList.columnWidth * 0.55
                         // Caps on more than one line take all of it, as a wrapping flex box does.
-                        Layout.minimumWidth: lines.length > 1 ? keyList.columnWidth * 0.55 : implicitWidth
-                        spacing: 4
-                        // The caps' indices on each line, from their widths on one line (`natural`).
-                        readonly property var lines: {
+                        Layout.minimumWidth: placed.lines > 1 ? keyList.columnWidth * 0.55 : implicitWidth
+                        implicitWidth: Math.ceil(placed.widest)
+                        implicitHeight: placed.height
+                        /** Each cap's place in its line, how wide that line is, and its top; and what they take together. */
+                        readonly property var placed: {
                             const most = keyList.columnWidth * 0.55
+                            const all = { lines: 0, widest: 0, height: 0, left: [], line: [], top: [] }
                             // Built between frames, the caps come one by one: each is waited for.
-                            if (natural.built < naturalCaps.count) return []
-                            const out = []
-                            let line = []
+                            if (capItems.built < capItems.count) return all
+                            let first = 0
                             let used = 0
-                            for (let i = 0; i < naturalCaps.count; i++) {
-                                const cap = naturalCaps.itemAt(i)
-                                const width = cap.implicitWidth
-                                if (line.length > 0 && used + 4 + width > most) {
-                                    out.push(line)
-                                    line = []
-                                    used = 0
-                                }
-                                used += (line.length > 0 ? 4 : 0) + width
-                                line.push(i)
+                            const end = (next) => {
+                                for (let i = first; i < next; i++) all.line[i] = used
+                                all.lines++
+                                all.widest = Math.max(all.widest, used)
+                                all.height = all.top[first] + capItems.itemAt(first).implicitHeight
+                                first = next
+                                used = 0
                             }
-                            if (line.length > 0) out.push(line)
-                            return out
+                            for (let i = 0; i < capItems.count; i++) {
+                                const width = capItems.itemAt(i).implicitWidth
+                                if (i > first && used + 4 + width > most) end(i)
+                                all.left[i] = used + (i > first ? 4 : 0)
+                                all.top[i] = all.lines === 0 ? 0 : all.height + 4
+                                used = all.left[i] + width
+                            }
+                            if (capItems.count > 0) end(capItems.count)
+                            return all
                         }
                         Repeater {
-                            model: parent.lines
-                            Row {
-                                required property var modelData
-                                Layout.alignment: Qt.AlignRight
-                                spacing: 4
-                                Repeater {
-                                    model: parent.modelData.map((at) => binding.modelData.caps[at])
-                                    KeyCap {}
-                                }
-                            }
-                        }
-                    }
-                    // The caps' widths on one line, for the lines above (a hidden item takes no room in a layout).
-                    Row {
-                        id: natural
-                        visible: false
-                        spacing: 4
-                        property int built: 0
-                        Repeater {
-                            id: naturalCaps
-                            onItemAdded: natural.built += 1
-                            onItemRemoved: natural.built -= 1
+                            id: capItems
+                            property int built: 0
+                            onItemAdded: built += 1
+                            onItemRemoved: built -= 1
                             model: binding.modelData.caps
-                            KeyCap {}
+                            KeyCap {
+                                required property int index
+                                visible: index < capsBox.placed.line.length
+                                x: visible ? Math.ceil(capsBox.width) - Math.ceil(capsBox.placed.line[index]) + capsBox.placed.left[index] : 0
+                                y: visible ? capsBox.placed.top[index] : 0
+                            }
                         }
                     }
                 }
