@@ -128,6 +128,28 @@ describe("the daily briefing", () => {
     expect(written?.text).toContain(`- [Native app](omp-thread:${steps.id}) · omp-app · 1/3 Spike`);
   });
 
+  test("names the threads whose questions were set aside in a line of their own, not under what needs you", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const root = await mkdtemp(join(DATA, "briefing-"));
+    roots.push(root);
+    const store = await WorkThreadStore.open(root, { now: () => at(20, 12) });
+    const asks = async (title: string) => {
+      const thread = await store.open({ title, kind: "task", text: "plan", owner: OWNER }, CHAT);
+      const questions = [{ id: "go", question: "Approve?", options: [], multi: false }];
+      await store.post(thread.id, { type: "question", questions }, CHAT);
+      return thread.id;
+    };
+    const old = await asks("Old plan");
+    const wanted = await asks("New plan");
+    const written = await writeBriefing(store, at(27, 9), titleOf, async () => new Set([old]));
+    const [needs = "", aside = ""] = written?.text.split("**Set aside:**") ?? [];
+    expect(needs).toContain("1 question for you");
+    expect(needs).toContain(`[New plan](omp-thread:${wanted})`);
+    expect(needs).not.toContain("Old plan");
+    expect(aside).toStartWith(" 1 question with nothing new");
+    expect(aside).toContain(`[Old plan](omp-thread:${old})`);
+  });
+
   test("comes at the next 09:00 of the server's own time", () => {
     expect(nextBriefingAt(at(27, 8, 59))).toBe(at(27, 9));
     expect(nextBriefingAt(at(27, 9))).toBe(at(28, 9));

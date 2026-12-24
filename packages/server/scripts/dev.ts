@@ -1096,21 +1096,23 @@ export async function createCompositionServer(
   const tasks = createTasksRuntime({ queue: taskQueue, publish });
   // Workbench's port: what the person writes and answers in a thread reaches its chat at once, also during a turn; a
   // chat that cannot take it now (held, paused, mid-compaction) gets it from the task queue once it is free.
+  const sessionRowOf = async (threadId: ThreadId) => {
+    const known = a0Runtime.sessionFileOf(threadId);
+    if (known !== undefined) return sessionFileStore.readSessionRow(known);
+    return threadId.startsWith("provisional-") ? undefined : sessionFileStore.findSession(threadId);
+  };
   const workThreads = createWorkThreadsRuntime({
     store: workThreadStore,
     publish,
     titleOf: chatTitle,
     // Where each chat's threads' file links start: its session's working folder.
     folderOf: async (threadId) => {
-      const known = a0Runtime.sessionFileOf(threadId);
-      const file =
-        known !== undefined
-          ? await sessionFileStore.readSessionRow(known)
-          : threadId.startsWith("provisional-")
-            ? undefined
-            : await sessionFileStore.findSession(threadId);
-      const folder = FolderPath.safeParse(file?.cwd);
+      const folder = FolderPath.safeParse((await sessionRowOf(threadId))?.cwd);
       return folder.success ? folder.data : null;
+    },
+    lastActiveOf: async (threadId) => {
+      const file = await sessionRowOf(threadId);
+      return file === undefined ? null : Date.parse(file.updatedAt);
     },
     tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
     start: async (folder, text, images) => {
@@ -1127,6 +1129,7 @@ export async function createCompositionServer(
   const stopBriefings = startBriefings({
     store: workThreadStore,
     titleOf: chatTitle,
+    setAside: () => workThreads.setAside(),
     onWritten: () => workThreads.refreshed(),
     onProblem: (problem) => logger.warn("threads.briefing_failed", { problem }),
   });

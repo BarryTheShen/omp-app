@@ -25,6 +25,7 @@ import {
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
 import { stillNeeds } from "../../threads/agent";
+import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 import { REMEMBERED_SENDS } from "./chat-session";
 import type { NoticeExtras } from "./tasks";
@@ -52,6 +53,8 @@ export interface WorkThreadsContext {
   readonly titleOf?: (threadId: ThreadId) => Promise<string | null>;
   /** A chat's folder (its session's working folder), where its threads' file links start; null when not known. */
   readonly folderOf?: (threadId: ThreadId) => Promise<FolderPath | null>;
+  /** When a chat last did something: a thread's questions are set aside once it is long ago (`setAsideNow`). */
+  readonly lastActiveOf?: LastActiveOf;
 }
 
 /** A page's change is the person's. */
@@ -306,6 +309,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
    * posts its words, closes the thread; written as the app. Refuses (with why) a thread or step it does not know.
    */
   readonly hook: (args: unknown) => Promise<WorkThreadSummary>;
+  /** The threads whose questions are set aside now (`setAsideNow`). */
+  readonly setAside: () => Promise<ReadonlySet<WorkThreadId>>;
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
@@ -316,16 +321,42 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
   let changes = 0;
   let briefingAt = 0;
   const changedAt = new Map<WorkThreadId, number>();
-  const stop = store.subscribe((summary, entry) => {
+  let aside: Set<WorkThreadId> = new Set();
+  /**
+   * A thread as the apps get it: one whose questions are set aside has none that waits. Its count says it, as a field of
+   * its own would make every app from before refuse the whole list.
+   */
+  const shown = (summary: WorkThreadSummary): WorkThreadSummary =>
+    aside.has(summary.id) ? { ...summary, unanswered: 0 } : summary;
+  const tell = (summary: WorkThreadSummary, entry?: WorkThreadEntry): void => {
     changes += 1;
     changedAt.set(summary.id, changes);
     context.publish(changed, {
       id: summary.id,
       at: now(),
-      summary,
+      summary: shown(summary),
       ...(entry === undefined ? {} : { entry }),
     });
+  };
+  const unsubscribe = store.subscribe((summary, entry) => {
+    // Something was written there: its questions wait again.
+    if (entry !== undefined) aside.delete(summary.id);
+    tell(summary, entry);
   });
+  /** Which questions are set aside, looked at again; every app hears of a thread that goes aside or comes back. */
+  const lookAside = async (): Promise<void> => {
+    if (context.lastActiveOf === undefined) return;
+    const before = aside;
+    aside = await setAsideNow(store, context.lastActiveOf, now);
+    for (const summary of store.list())
+      if (before.has(summary.id) !== aside.has(summary.id)) tell(summary);
+  };
+  const lookedAside = lookAside();
+  const looking = setInterval(() => void lookAside(), LOOK_EVERY_MS);
+  const stop = (): void => {
+    clearInterval(looking);
+    unsubscribe();
+  };
 
   const found = (id: unknown): WorkThreadSummary => {
     const summary = store.read(WorkThreadId.parse(id))?.summary;
@@ -336,7 +367,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         retryable: false,
       });
     }
-    return summary;
+    return shown(summary);
   };
   /** The chat a thread's notices go to: its owner, else the main chat; null when neither is there. */
   const chatOf = (summary: WorkThreadSummary): ThreadId | null => summary.owner ?? store.mainChat();
@@ -433,7 +464,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
    * start does not show only by id (`closed: "recent"`).
    */
   const makeList = async (owner?: ThreadId, recent = false): Promise<WorkThreadList> => {
-    const all = store.list();
+    await lookedAside;
+    const all = store.list().map(shown);
     const mine = owner === undefined ? all : all.filter((thread) => thread.owner === owner);
     const { threads, left } = recent ? recentOf(mine, now()) : { threads: mine, left: undefined };
     const owners = [
@@ -596,7 +628,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           size += JSON.stringify(entry).length;
         }
         if (cut && entries.length === 0) break;
-        threads.push({ summary: read.summary, entries, ...(tails ? { from } : {}) });
+        threads.push({ summary: shown(read.summary), entries, ...(tails ? { from } : {}) });
       }
       return cut || threads.length < wanted.length ? { threads, more: true } : { threads };
     },
@@ -786,13 +818,13 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     seen: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, at } = args as { id: string; at: number };
-        return store.seen(found(id).id, at);
+        return shown(await store.seen(found(id).id, at));
       }),
     setPinned: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, pinned } = args as { id: string; pinned: boolean };
         // A pin is the person's own order of their list, not the work's: the chat is not told.
-        return store.setPinned(found(id).id, pinned);
+        return shown(await store.setPinned(found(id).id, pinned));
       }),
     setMainChat: async (args: unknown): Promise<null> => {
       await store.setMainChat((args as { threadId: ThreadId | null }).threadId);
@@ -847,5 +879,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       context.publish(changed, { id: null, at: now() });
     },
     hook,
+    setAside: async () => {
+      await lookAside();
+      return aside;
+    },
   };
 }

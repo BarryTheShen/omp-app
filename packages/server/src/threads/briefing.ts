@@ -1,4 +1,4 @@
-import type { ThreadId, WorkBriefing, WorkThreadSummary } from "@omp-app/contracts";
+import type { ThreadId, WorkBriefing, WorkThreadId, WorkThreadSummary } from "@omp-app/contracts";
 import type { WorkThreadStore } from "./store";
 
 /** The hour of the day the briefing is written, in the server's own time. */
@@ -39,6 +39,11 @@ export function threadLink(thread: Pick<WorkThreadSummary, "id" | "title">): str
 
 /** At most this many threads a tier lists; the rest are counted. Threads waiting on the person are all listed. */
 const SHOWN = 5;
+/** And of the threads whose questions are set aside, which are named nowhere else. */
+const SHOWN_ASIDE = 12;
+
+/** The threads whose questions no longer count as waiting (`set-aside.ts`). */
+export type SetAside = () => Promise<ReadonlySet<WorkThreadId>>;
 
 /** The headers of a thread's questions with no answer yet (the question itself when it has none), oldest first. */
 function openQuestions(store: WorkThreadStore, thread: WorkThreadSummary): string[] {
@@ -60,14 +65,15 @@ const more = (count: number): string[] =>
  * Writes the day's briefing over every chat's threads, for the dashboard, in tiers, each thread once in its highest:
  * a focus line with the counts; what needs the person (open threads with questions, each question's header); what is
  * in progress (open and moved in the 24 hours before `now`, with its step bar); what was done since yesterday (closed
- * in those hours, titles only); and how many open threads have been quiet longer. Every title links to its thread
- * (`omp-thread:<id>`). Nothing when the day's is written already (a restart after 09:00), so a day has one. Answers
+ * in those hours, titles only); how many open threads have been quiet longer; and the ones whose questions were set
+ * aside. Every title links to its thread (`omp-thread:<id>`). Nothing when the day's is written already (a restart after 09:00), so a day has one. Answers
  * it, or null when there was nothing to write.
  */
 export async function writeBriefing(
   store: WorkThreadStore,
   now: number,
   titleOf?: ChatTitleOf,
+  setAside?: SetAside,
 ): Promise<WorkBriefing | null> {
   const kept = store.briefing();
   if (kept !== null && kept.at >= lastBriefingAt(now)) return null;
@@ -85,7 +91,9 @@ export async function writeBriefing(
   const chatOf = (thread: WorkThreadSummary): string =>
     thread.owner === null ? "" : ` · ${chats.get(thread.owner) ?? "a chat"}`;
   const recent = (thread: WorkThreadSummary): boolean => thread.updatedAt > now - DAY_MS;
-  const needs = threads.filter(waitsOnYou);
+  const asideIds = await setAside?.();
+  const aside = threads.filter((thread) => asideIds?.has(thread.id) === true);
+  const needs = threads.filter((thread) => waitsOnYou(thread) && !aside.includes(thread));
   const open = threads.filter((thread) => thread.state === "open" && !waitsOnYou(thread));
   const going = open.filter(recent);
   const quiet = open.filter((thread) => !recent(thread));
@@ -145,6 +153,18 @@ export async function writeBriefing(
     parts.push(
       `**Quiet:** ${quiet.length} open thread${quiet.length === 1 ? "" : "s"} with no change for over a day, in Workbench.`,
     );
+  if (aside.length > 0) {
+    const old = aside.reduce((sum, thread) => sum + thread.unanswered, 0);
+    parts.push(
+      [
+        `**Set aside:** ${old} question${old === 1 ? "" : "s"} with nothing new in the thread or its chat for 3 days. They can still be answered, and wait on you again once you write there.`,
+        [
+          ...aside.slice(0, SHOWN_ASIDE).map(threadLink),
+          ...(aside.length > SHOWN_ASIDE ? [`and ${aside.length - SHOWN_ASIDE} more`] : []),
+        ].join(" · "),
+      ].join("\n"),
+    );
+  }
   const text = parts.join("\n\n").slice(0, 20_000);
   const briefing = { at: now, text };
   await store.setBriefing(briefing);
@@ -154,6 +174,7 @@ export async function writeBriefing(
 export interface BriefingSchedule {
   readonly store: WorkThreadStore;
   readonly titleOf?: ChatTitleOf;
+  readonly setAside?: SetAside;
   /** Told after each briefing is written, so every device reads it. */
   readonly onWritten?: (briefing: WorkBriefing) => void;
   readonly now?: () => number;
@@ -169,7 +190,7 @@ export function startBriefings(schedule: BriefingSchedule): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const run = async (): Promise<void> => {
-    const written = await writeBriefing(schedule.store, now(), schedule.titleOf);
+    const written = await writeBriefing(schedule.store, now(), schedule.titleOf, schedule.setAside);
     if (written !== null) schedule.onWritten?.(written);
   };
   const plan = (): void => {

@@ -11,6 +11,7 @@ import {
   type WorkThreadList,
   type WorkThreadSummary,
 } from "@omp-app/contracts";
+import { SET_ASIDE_MS } from "../../threads/set-aside";
 import { WorkThreadStore } from "../../threads/store";
 import { createWorkThreadsRuntime, GLANCE_CLIENT, recentOf } from "./work-threads";
 
@@ -40,6 +41,8 @@ async function setup(
     stops?: boolean;
     titleOf?: (threadId: ThreadId) => Promise<string | null>;
     now?: () => number;
+    /** When a chat last did something. */
+    lastActiveOf?: (threadId: ThreadId) => Promise<number | null>;
     /** The folder of a server before this one. */
     root?: string;
   } = {},
@@ -65,6 +68,7 @@ async function setup(
     publish: (_stream, payload) => events.push(payload),
     ...(options.titleOf === undefined ? {} : { titleOf: options.titleOf }),
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.lastActiveOf === undefined ? {} : { lastActiveOf: options.lastActiveOf }),
     tell: async (threadId, text, { images = [], onFailed }) => {
       if (options.stops === true) throw new Error("the server stops");
       if (options.gone === true) return onFailed?.("Thread chat-owner was not found");
@@ -83,7 +87,8 @@ async function setup(
     Promise.resolve().then(
       () => handlers[method]?.(args, client === undefined ? {} : { client }) as T,
     );
-  return { root, store, sent, events, call, hook: runtime.hook, refreshed: runtime.refreshed };
+  const { hook, refreshed, setAside } = runtime;
+  return { root, store, sent, events, call, hook, refreshed, setAside };
 }
 
 describe("a page's start list (closed: recent)", () => {
@@ -471,6 +476,39 @@ describe("Workbench's list", () => {
     expect(mine.threads.map((thread) => thread.title)).toEqual(["Mine"]);
     expect(mine.chats.map((chat) => chat.threadId)).toEqual([CHAT]);
     expect("briefing" in mine).toBe(false);
+  });
+
+  test("a question set aside waits on nobody, in every answer and for every page; a word in its thread brings it back", async () => {
+    const clock = { now: Date.now() };
+    const { call, store, events, setAside } = await setup({
+      now: () => clock.now,
+      lastActiveOf: async () => 0,
+    });
+    const by = { kind: "chat", threadId: CHAT, title: "a chat" } as const;
+    const { id } = await store.open({ title: "Old", kind: "task", text: "x", owner: CHAT }, by);
+    const questions = [{ id: "go", question: "Approve?", options: [], multi: false }];
+    await store.post(id, { type: "question", questions }, by);
+    const waiting = async (args: unknown): Promise<unknown[]> =>
+      (await call<WorkThreadList>("list", args)).threads.map((thread) => thread.unanswered);
+    expect(await waiting({})).toEqual([1]);
+    const { stamp } = await call<WorkThreadList>("list", { since: "" });
+
+    clock.now += SET_ASIDE_MS + 60_000;
+    events.length = 0;
+    expect([...(await setAside())]).toEqual([id]);
+    await setAside();
+    // Told once, and to a page that asks only for what changed since it was last here.
+    expect(events).toMatchObject([{ id, summary: { unanswered: 0 } }]);
+    expect(await waiting({ since: stamp })).toEqual([0]);
+    expect(await waiting({ closed: "recent" })).toEqual([0]);
+    const read = await call<{ summary: WorkThreadSummary; entries: unknown[] }>("read", { id });
+    expect(read.summary.unanswered).toBe(0);
+    expect(read.entries).toHaveLength(2);
+    expect(await call("seen", { id, at: clock.now })).toMatchObject({ unanswered: 0 });
+    expect(await call("setPinned", { id, pinned: true })).toMatchObject({ unanswered: 0 });
+
+    expect(await call("message", { id, text: "Still wanted." })).toMatchObject({ unanswered: 1 });
+    expect(await waiting({})).toEqual([1]);
   });
 
   test("lists asked for together share one reading; after a minute a list serves the name it has and reads it again behind", async () => {
