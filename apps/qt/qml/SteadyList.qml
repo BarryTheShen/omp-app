@@ -23,6 +23,8 @@ Flickable {
     property real spacing: 12
     /** The room at each side of the rows. */
     property real sides: 0
+    /** The room over the row it is opened on. */
+    property real lead: 0
     /** The view stays at the end as the list grows. */
     property bool atEnd: true
     property bool atStart: false
@@ -86,7 +88,7 @@ Flickable {
         first = !atEnd ? index : count > 6 ? count : 0
         last = first
         anchor = null
-        past = 0
+        past = -lead
         tall = 0
         making = null
         wanted = 0

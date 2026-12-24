@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import app.omp.desktop
 
 // A choice of a group with its words beside it (`RadioMark`), a row 44 px high, so a finger finds it.
 RadioButton {

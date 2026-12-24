@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // An item of an `AppMenu`, as the web's `DropdownMenuItem`: its 16 px icon and words 6 px apart, 6 by 4 inside, 13 px
 // text; the pointed-at one on l1, a destructive one in the bad colour on its tint. A `checkable` one keeps room at its
@@ -10,6 +11,7 @@ MenuItem {
     /** The web's icon (`Icon.qml`), or none. */
     property string shape: ""
     property bool danger: false
+    property real shapeSize: 16
     implicitHeight: 26
     leftPadding: 6
     rightPadding: checkable ? 32 : 6
@@ -26,7 +28,7 @@ MenuItem {
     }
     contentItem: RowLayout {
         spacing: 6
-        Icon { visible: item.shape !== ""; shape: item.shape; size: 16; color: item.danger ? Theme.bad : Theme.t1 }
+        Icon { visible: item.shape !== ""; shape: item.shape; size: item.shapeSize; color: item.danger ? Theme.bad : Theme.t1 }
         Label {
             Layout.fillWidth: true
             text: item.text

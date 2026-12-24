@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import app.omp.desktop
 
 // omp's status line as the web draws a toast (`Toast.tsx`, Tern's times): above the message box, centred, one at a time
 // (a newer one takes its place and its time), a dot in its tone's colour; 2.2 s for a success and 5.2 s for anything

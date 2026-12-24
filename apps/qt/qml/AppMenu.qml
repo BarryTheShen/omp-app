@@ -8,6 +8,8 @@ Menu {
     padding: 4
     /** As wide as its widest item when it opens (a menu that sets its own width turns this off). */
     property bool autoWidth: true
+    /** At least this wide (the web's `min-w-…`). */
+    property real least: 128
     function widest() {
         let most = 0
         for (let i = 0; i < count; i++) {
@@ -16,7 +18,15 @@ Menu {
         }
         return most
     }
-    onAboutToShow: if (autoWidth) width = Math.max(128, widest() + leftPadding + rightPadding)
+    function fit() {
+        if (autoWidth) width = Math.max(least, widest() + leftPadding + rightPadding)
+    }
+    /** Opens it 4 px under its button, from the button's left edge, or up to its right one (`end`). */
+    function under(button, end) {
+        fit()
+        popup(button, end === true ? button.width - width : 0, button.height + 4)
+    }
+    onAboutToShow: fit()
     background: Rectangle {
         implicitWidth: 128
         radius: Theme.radius(8)

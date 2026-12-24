@@ -9,8 +9,8 @@ TextField {
     property var enters: null
     onAccepted: if (enters !== null && enters.enabled) enters.clicked()
     implicitHeight: 32
-    leftPadding: 10
-    rightPadding: 10
+    leftPadding: 11
+    rightPadding: 11
     topPadding: 0
     bottomPadding: 0
     verticalAlignment: TextInput.AlignVCenter

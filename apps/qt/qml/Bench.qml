@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 import "threads.mjs" as T
 
 // What Workbench does wherever it shows: the side panel (`Workbench.qml`, one chat's threads) and the dashboard

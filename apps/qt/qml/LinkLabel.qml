@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import app.omp.desktop
 import "threads.mjs" as T
 
 // A thread's link as a line, as the web app's (`LinkLine`): a page opens in the browser; a chat opens in the window;

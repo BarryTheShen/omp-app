@@ -125,6 +125,20 @@ QtObject {
     // in every style but Roomy, whose root is 17 px instead of 16.
     readonly property real rem: styleId === "roomy" ? 17 / 16 : 1
     readonly property int small: Math.round(12 * rem)
+    /** The web's small buttons' words (`text-[0.8rem]`). Qt takes a size in pixels whole, one in points not (`points`). */
+    readonly property real control: 12.8 * rem
+    readonly property real perPoint: (Application.screens.length > 0 ? Application.screens[0].logicalPixelDensity * 25.4 : 96) / 72
+    /** A text size in pixels as points, for `font.pointSize`: the way to one with a part of a pixel. */
+    function points(n) { return n / perPoint }
+    /** `px` of a size with a part of a pixel, in points. */
+    function finer(n) { return points(n * style.text / 14) }
+    /** The height of a line of words `n` px large, as the web's text sizes have it (1.4 of the size, but for a few), in
+     *  whole pixels: a layout gives each part of one a pixel more. */
+    function leading(n) {
+        const size = Math.round(n / rem)
+        const line = size === 12 ? 16 : size === 16 ? 24 : size === 18 || size === 20 ? 28 : size === 24 ? 32 : size * 1.4
+        return Math.round(line * rem)
+    }
     /** How long the pointer rests on something before its tooltip shows, the web's. */
     readonly property int tipDelay: 500
     readonly property int body: Math.round(13 * rem)

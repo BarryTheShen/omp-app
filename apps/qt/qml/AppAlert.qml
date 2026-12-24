@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import app.omp.desktop
 
 // A question before something that cannot be undone, as the web's `AlertDialog` (`components/ui/alert-dialog.tsx`):
 // 384 px on the popover surface with 12 px corners and its ring; the title (16 px medium) and the words (13 px, t3)
