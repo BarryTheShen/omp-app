@@ -3,5 +3,7 @@
 
 #include "rust/cxx.h"
 #include <cstdint>
+#include <memory>
+#include <string>
 
-rust::Vec<std::uint8_t> webp_of(rust::Slice<const std::uint8_t> picture, std::int32_t longest_side, std::int32_t quality);
+std::unique_ptr<std::string> webp_of(rust::Slice<const std::uint8_t> picture, std::int32_t longest_side, std::int32_t quality);

@@ -15,12 +15,9 @@ const QMimeData *copied() {
     return clipboard == nullptr ? nullptr : clipboard->mimeData();
 }
 
-rust::Vec<std::uint8_t> bytes_of(const QByteArray &bytes) {
-    rust::Vec<std::uint8_t> out;
-    out.reserve(static_cast<std::size_t>(bytes.size()));
-    for (const char byte : bytes)
-        out.push_back(static_cast<std::uint8_t>(byte));
-    return out;
+// Copied whole: a `rust::Vec` takes one byte after the other, a tenth of a second for a big picture.
+std::unique_ptr<std::string> bytes_of(const QByteArray &bytes) {
+    return std::make_unique<std::string>(bytes.constData(), static_cast<std::size_t>(bytes.size()));
 }
 
 rust::String text_of(const QByteArray &utf8) {
@@ -29,10 +26,10 @@ rust::String text_of(const QByteArray &utf8) {
 
 } // namespace
 
-rust::Vec<std::uint8_t> clipboard_picture(rust::String &mime) {
+std::unique_ptr<std::string> clipboard_picture(rust::String &mime) {
     const QMimeData *data = copied();
     if (data == nullptr)
-        return {};
+        return bytes_of({});
     // The picture as it was copied, when it is in a type the models read.
     for (const char *type : {"image/png", "image/jpeg", "image/gif", "image/webp"}) {
         if (!data->hasFormat(QString::fromLatin1(type)))
@@ -44,15 +41,15 @@ rust::Vec<std::uint8_t> clipboard_picture(rust::String &mime) {
         return bytes_of(bytes);
     }
     if (!data->hasImage())
-        return {};
+        return bytes_of({});
     const QImage image = qvariant_cast<QImage>(data->imageData());
     if (image.isNull())
-        return {};
+        return bytes_of({});
     QByteArray png;
     QBuffer buffer(&png);
     buffer.open(QIODevice::WriteOnly);
     if (!image.save(&buffer, "PNG"))
-        return {};
+        return bytes_of({});
     mime = rust::String("image/png");
     return bytes_of(png);
 }

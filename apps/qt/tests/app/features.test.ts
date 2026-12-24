@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
 import { chatFiles, menuOf, saidOnServer } from "./line";
@@ -199,7 +199,7 @@ check(
     app.key("ctrl+a", "BackSpace");
     app.copyText(long.slice(0, 50_001));
     app.key("ctrl+v");
-    await app.one({ text: /^pasted-text\.txt/, in: await app.one({ id: "message-box" }) });
+    await app.one({ text: /^pasted-text\.txt/ });
     expect((await app.box()).text).toBe("");
     app.type("what went wrong here");
     app.key("Return");
@@ -235,15 +235,14 @@ check(
 check(
   "what stands in a chat's box is there after the app was killed: a picture, a file and words, and they go together",
   async ({ app, server }) => {
-    const box = (): Promise<Item> => app.one({ id: "message-box" });
     await chatOf(app, "a chat to come back to");
     await app.press(await app.box());
     app.copyFile(`${server.folder}/README.md`);
     app.key("ctrl+v");
-    await app.one({ text: /^\d+ B$/, in: await box() });
+    await app.one({ text: /^\d+ B$/ });
     await app.copyPicture(server.root);
     app.key("ctrl+v");
-    await app.one({ name: "Remove Image 1", in: await box() }, 20_000);
+    await app.one({ name: "Remove Image 1" }, 20_000);
     app.type("with all three");
     await until("the words", async () => /with all three$/.test((await app.box()).text ?? ""));
     await Bun.sleep(1_000);
@@ -252,25 +251,25 @@ check(
     const big = join(server.root, "big.log");
     spawnSync("truncate", ["-s", "95M", big]);
     await app.start();
-    await app.one({ name: "Remove Image 1", in: await box() });
-    await app.one({ name: "Remove README.md", in: await box() });
+    await app.one({ name: "Remove Image 1" });
+    await app.one({ name: "Remove README.md" });
     await app.press(await app.box());
     app.copyFile(big);
     app.key("ctrl+v");
-    await app.one({ name: "Remove big.log", in: await box() });
+    await app.one({ name: "Remove big.log" });
     await app.quit("SIGKILL");
     await app.start();
-    await app.one({ text: "Not uploaded", in: await box() });
+    await app.one({ text: "Not uploaded" });
     app.picture("box-back");
     await app.press(await app.box());
     app.key("Return");
     await app.one({
       text: /^big\.log is not uploaded: It was not uploaded yet when the app closed/,
     });
-    await app.press({ says: "Try again", in: await box() });
-    await app.gone({ text: "Not uploaded", in: await box() });
-    await app.one({ text: "95.0 MB", in: await box() }, 60_000);
-    await app.press({ name: "Remove big.log", in: await box() });
+    await app.press({ says: "Try again" });
+    await app.gone({ text: "Not uploaded" });
+    await app.one({ text: "95.0 MB" }, 60_000);
+    await app.press({ name: "Remove big.log" });
     await app.press(await app.box());
     app.key("Return");
     await app.gone({ name: "Attachments" });
@@ -292,13 +291,77 @@ check(
   180_000,
 );
 
+/** A second of a tone as a WAV file; one whose app was killed says no length. */
+function sound(whole: boolean): Buffer {
+  const words = Buffer.alloc(32_000);
+  for (let at = 0; at < 16_000; at += 1)
+    words.writeInt16LE(Math.round(8_000 * Math.sin(at / 6)), at * 2);
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(whole ? 32_036 : 0, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(16_000, 24);
+  head.writeUInt32LE(32_000, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(whole ? 32_000 : 0, 40);
+  return Buffer.concat([head, words]);
+}
+
+check(
+  "a recording the app was killed in goes to the server at the next start, the part being recorded too",
+  async ({ app, server }) => {
+    await app.quit();
+    // As a killed app leaves it: one part not sent, and one the microphone was still writing.
+    const voice = join(app.root, "home/.local/state/omp-desktop/voice");
+    mkdirSync(voice, { recursive: true });
+    const [first, second] = ["omp-voice-1-1.wav", "omp-voice-1-2.wav"].map((name) =>
+      join(voice, name),
+    ) as [string, string];
+    writeFileSync(first, sound(true));
+    writeFileSync(second, sound(false));
+    writeFileSync(join(voice, "omp-voice-1-3.wav"), sound(true));
+    const recording = "qt-killed-1";
+    const startedAt = Date.now() - 60_000;
+    const name = server.origin.replace(/[^A-Za-z0-9.]/g, "_");
+    writeFileSync(
+      join(voice, `${name}.json`),
+      JSON.stringify({
+        jobs: [{ recording, startedAt, index: 0, url: `file://${first}` }],
+        now: {
+          recording,
+          startedAt,
+          place: "reply:t1",
+          index: 1,
+          url: `file://${second}`,
+          over: false,
+          cancelled: false,
+          send: false,
+        },
+      }),
+    );
+    await app.start();
+    const kept = join(server.root, "data/voice", recording);
+    await until("the whole recording", () => existsSync(join(kept, "audio.wav")), 30_000);
+    // Both parts, a second each.
+    expect(Bun.file(join(kept, "1.wav")).size).toBe(32_044);
+    expect(readFileSync(join(kept, "1.wav")).readUInt32LE(40)).toBe(32_000);
+    await until("nothing left here", () => readdirSync(voice).length === 0, 10_000);
+  },
+  90_000,
+);
+
 check("a picture over 10 MB goes with the message as its light copy", async ({ app, server }) => {
   await chatOf(app, "a chat for a big picture");
-  await app.copyPicture(server.root, "2800x1800");
+  await app.copyPicture(server.root, "3400x2200");
   expect(Bun.file(join(server.root, "copied.png")).size).toBeGreaterThan(10 * 1024 * 1024);
   await app.press(await app.box());
   app.key("ctrl+v");
-  await app.one({ name: "Remove Image 1", in: await app.one({ id: "message-box" }) }, 20_000);
+  await app.one({ name: "Remove Image 1" }, 20_000);
   await until("its marker", async () => /\[Image #1/.test((await app.box()).text ?? ""));
   app.key("ctrl+End");
   app.type("how does it look");
@@ -423,7 +486,7 @@ check(
     app.copyFile(`${server.folder}/README.md`);
     app.key("ctrl+v");
     await app.one({ name: "Attachments" });
-    await app.one({ text: /README\.md/, in: await app.one({ id: "message-box" }) });
+    await app.one({ name: /^Remove README/ });
     app.type("read_attached_file");
     app.key("Return");
     await app.one(await inChat(app, /README\.md/), 20_000);

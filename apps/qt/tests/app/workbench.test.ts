@@ -426,7 +426,7 @@ check(
     await Bun.sleep(1_000);
     await app.quit("SIGKILL");
     await app.start();
-    await app.one(BOX, 20_000);
+    await list(app);
     await app.press(row("Look at both of these"));
     await app.one({ ...README, in: await panel() });
     await app.press(REPLY);

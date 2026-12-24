@@ -239,9 +239,7 @@ check(
   "ctrl+shift+n opens a second window of the app, with an empty workspace of its own, which the next start does not have",
   async ({ app }) => {
     const roots = async (): Promise<Item[]> =>
-      (await app.see()).filter(
-        (item) => item.kind === "ApplicationWindow" || item.id === "message-box",
-      );
+      app.all({ kind: "RootItem", id: "ApplicationWindow" });
     const chats = async (): Promise<number> => (await app.all({ id: "transcript" })).length;
     await app.settle();
     const [before, open, kept] = [(await roots()).length, await chats(), keptTabs(app)];

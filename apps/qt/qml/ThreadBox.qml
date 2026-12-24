@@ -69,7 +69,7 @@ MessageBox {
     takeCopied: () => took(session.pasteToBox(keptKey, filesTo, pictures.length, pictureBytes()))
     Connections {
         target: threadBox.session
-        function onPictureReady(key, path) { if (key === threadBox.keptKey) threadBox.attached([path]) }
+        function onPictureReady(key, path) { if (key !== "" && key === threadBox.keptKey) threadBox.attached([path]) }
     }
     onPictureOut: (index) => {
         session.dropBoxPicture(pictures[index].data)

@@ -8,7 +8,7 @@
 
 #include <algorithm>
 
-rust::Vec<std::uint8_t> webp_of(rust::Slice<const std::uint8_t> picture, std::int32_t longest_side, std::int32_t quality) {
+std::unique_ptr<std::string> webp_of(rust::Slice<const std::uint8_t> picture, std::int32_t longest_side, std::int32_t quality) {
     QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(picture.data()), static_cast<qsizetype>(picture.size()));
     QBuffer from(&bytes);
     QImageReader reader(&from);
@@ -16,7 +16,7 @@ rust::Vec<std::uint8_t> webp_of(rust::Slice<const std::uint8_t> picture, std::in
     reader.setAutoTransform(true);
     QImage image = reader.read();
     if (image.isNull())
-        return {};
+        return std::make_unique<std::string>();
     if (std::max(image.width(), image.height()) > longest_side)
         image = image.scaled(longest_side, longest_side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     QByteArray webp;
@@ -24,10 +24,6 @@ rust::Vec<std::uint8_t> webp_of(rust::Slice<const std::uint8_t> picture, std::in
     into.open(QIODevice::WriteOnly);
     // Written by Qt's plugin for it; without that one there is no copy.
     if (!image.save(&into, "WEBP", quality))
-        return {};
-    rust::Vec<std::uint8_t> out;
-    out.reserve(static_cast<std::size_t>(webp.size()));
-    for (const char byte : webp)
-        out.push_back(static_cast<std::uint8_t>(byte));
-    return out;
+        return std::make_unique<std::string>();
+    return std::make_unique<std::string>(webp.constData(), static_cast<std::size_t>(webp.size()));
 }

@@ -17,9 +17,10 @@ use omp_core::kept_boxes::{picture_id, KeptBox, KeptBoxes, KeptFile, KeptPicture
 use omp_core::pictures::{self, Picture, MAX_FILE_BYTES, MAX_IMAGE_BYTES, THREAD_PICTURES_MAX};
 use omp_core::upload;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 /// A picture in the box: omp's image block, its cache file for the chip, and what it is kept by (`kept_boxes.rs`).
@@ -689,7 +690,7 @@ impl qobject::Session {
             held.pasted += 1;
             held.pasted
         };
-        match pasted_file(&number.to_string(), &picture_name(&format!("Pasted image {number}"), &mime), &bytes) {
+        match pasted_file(&number.to_string(), &picture_name(&format!("Pasted image {number}"), &mime), bytes.as_bytes()) {
             Ok(path) => QString::from(self.attach(vec![path]).as_str()),
             Err(error) => {
                 self.as_mut().set_chat_problem(QString::from(format!("Could not paste the picture: {error}").as_str()));
@@ -787,7 +788,7 @@ impl qobject::Session {
             return QString::default();
         }
         let number = BOX_FILES.fetch_add(1, Ordering::SeqCst);
-        match pasted_file(&format!("box-{number}"), &picture_name("Pasted image", &mime), &bytes) {
+        match pasted_file(&format!("box-{number}"), &picture_name("Pasted image", &mime), bytes.as_bytes()) {
             Ok(path) => self.take_for_box(&key.to_string(), &chat.to_string(), vec![path], held, held_bytes),
             Err(error) => {
                 let problem = format!("Could not paste the picture: {error}");

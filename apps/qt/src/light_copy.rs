@@ -11,7 +11,7 @@ mod ffi {
 
         /// The picture as a WebP of `quality` (to 100), its longer side at most `longest_side`; empty when it cannot be
         /// read or written so. Any thread may ask.
-        fn webp_of(picture: &[u8], longest_side: i32, quality: i32) -> Vec<u8>;
+        fn webp_of(picture: &[u8], longest_side: i32, quality: i32) -> UniquePtr<CxxString>;
     }
 }
 
@@ -20,5 +20,5 @@ mod ffi {
 pub fn light_copy(data: &str) -> Option<Picture> {
     let bytes = bytes_of(data)?;
     let copy = ffi::webp_of(&bytes, COPY_LONGEST_SIDE, COPY_QUALITY);
-    (!copy.is_empty() && copy.len() < bytes.len() / 2).then(|| Picture::new("image/webp", &copy))
+    (!copy.is_empty() && copy.len() < bytes.len() / 2).then(|| Picture::new("image/webp", copy.as_bytes()))
 }
