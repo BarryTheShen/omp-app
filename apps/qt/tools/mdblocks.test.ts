@@ -1,14 +1,27 @@
 // The transcript's Markdown read into blocks as the web reads it (`qml/mdblocks.mjs`, the web's own parser): the kinds,
 // the nesting and the web's spacing between blocks, and inline text as Qt's rich text.
 import { describe, expect, test } from "bun:test";
-import { blocks, cutAt, inlineHtml, marker, pieces } from "../qml/mdblocks.mjs";
+import { between, blocks, cutAt, inlineHtml, marker, parts, pieces } from "../qml/mdblocks.mjs";
+import { madeFiles } from "../tests/app/made";
 
-const STYLE = { link: "#9dbcff", codeFill: "#161619", codeInk: "#a5d6ff", mono: "Geist Mono", codeSize: 12, serif: "Source Serif 4" };
+const STYLE = {
+  link: "#9dbcff",
+  codeFill: "#161619",
+  codeInk: "#a5d6ff",
+  mono: "Geist Mono",
+  codeSize: 12,
+  serif: "Source Serif 4",
+};
 
 describe("blocks", () => {
   test("paragraphs, a heading and a list keep the web's collapsed margins", () => {
     const out = blocks("One\n\n## Two\n\nThree\n\n- a\n- b\n", null, STYLE);
-    expect(out.map((each) => [each.kind, each.gap])).toEqual([["p", 0], ["h", 14], ["p", 6], ["list", 6]]);
+    expect(out.map((each) => [each.kind, each.gap])).toEqual([
+      ["p", 0],
+      ["h", 14],
+      ["p", 6],
+      ["list", 6],
+    ]);
     expect(out[1]).toMatchObject({ level: 2, slug: "two", text: "Two" });
     expect(out[3].items.map((item) => item.blocks[0].html)).toEqual(["a", "b"]);
   });
@@ -16,15 +29,29 @@ describe("blocks", () => {
   test("a nested list sits inside its item, 6 px under the item's words", () => {
     const out = blocks("- outer\n  - inner\n", null, STYLE);
     const item = out[0].items[0];
-    expect(item.blocks.map((each) => [each.kind, each.gap])).toEqual([["p", 0], ["list", 6]]);
+    expect(item.blocks.map((each) => [each.kind, each.gap])).toEqual([
+      ["p", 0],
+      ["list", 6],
+    ]);
     expect(item.blocks[1].items[0].blocks[0].html).toBe("inner");
   });
 
   test("tasks, tables, quotes, rules, code and equations", () => {
-    const out = blocks("- [x] done\n- [ ] open\n\n| a | b |\n|:-|-:|\n| 1 | 2 |\n\n> said\n\n---\n\n```ts\nlet x\n```\n\n$$\nx^2\n$$\n", null, STYLE);
+    const out = blocks(
+      "- [x] done\n- [ ] open\n\n| a | b |\n|:-|-:|\n| 1 | 2 |\n\n> said\n\n---\n\n```ts\nlet x\n```\n\n$$\nx^2\n$$\n",
+      null,
+      STYLE,
+    );
     expect(out.map((each) => each.kind)).toEqual(["list", "table", "quote", "hr", "code", "math"]);
-    expect(out[0].items.map((item) => [item.task, item.checked])).toEqual([[true, true], [true, false]]);
-    expect(out[1]).toMatchObject({ align: ["left", "right"], head: ["a", "b"], rows: [["1", "2"]] });
+    expect(out[0].items.map((item) => [item.task, item.checked])).toEqual([
+      [true, true],
+      [true, false],
+    ]);
+    expect(out[1]).toMatchObject({
+      align: ["left", "right"],
+      head: ["a", "b"],
+      rows: [["1", "2"]],
+    });
     expect(out[4]).toMatchObject({ code: "let x", language: "ts" });
     expect(out[5].tex.trim()).toBe("x^2");
   });
@@ -41,15 +68,22 @@ describe("blocks", () => {
 
   test("code and equations in a heading or a table take its size, as the web's em sizes do", () => {
     const asked: number[] = [];
-    const style = { ...STYLE, equation: (_tex: string, _display: boolean, scale = 1) => {
-      asked.push(scale);
-      return { url: "data:,", width: 10, height: 10 };
-    } };
-    const out = blocks("# `a` $x$\n\nSee `b` $y$\n\n| `c` | $z$ |\n|-|-|\n| 1 | 2 |\n", null, style);
+    const style = {
+      ...STYLE,
+      equation: (_tex: string, _display: boolean, scale = 1) => {
+        asked.push(scale);
+        return { url: "data:,", width: 10, height: 10 };
+      },
+    };
+    const out = blocks(
+      "# `a` $x$\n\nSee `b` $y$\n\n| `c` | $z$ |\n|-|-|\n| 1 | 2 |\n",
+      null,
+      style,
+    );
     expect(asked).toEqual([17 / 14, 1, 12.5 / 14]);
-    expect(out[0].html).toContain(`font-size:${Math.round(12 * 17 / 14 * 10) / 10}px`);
+    expect(out[0].html).toContain(`font-size:${Math.round(((12 * 17) / 14) * 10) / 10}px`);
     expect(out[1].html).toContain("font-size:12px");
-    expect(out[2].head[0]).toContain(`font-size:${Math.round(12 * 12.5 / 14 * 10) / 10}px`);
+    expect(out[2].head[0]).toContain(`font-size:${Math.round(((12 * 12.5) / 14) * 10) / 10}px`);
   });
 });
 
@@ -60,7 +94,9 @@ describe("inline text", () => {
     expect(p.html).toContain("<i>i</i>");
     expect(p.html).toContain("<s>s</s>");
     expect(p.html).toContain("c&nbsp;&lt;x&gt;");
-    expect(p.html).toContain('<a href="https://e.com" style="color:#9dbcff; text-decoration:none;">l</a>');
+    expect(p.html).toContain(
+      '<a href="https://e.com" style="color:#9dbcff; text-decoration:none;">l</a>',
+    );
     expect(p.html).toContain("1 &lt; 2");
   });
 
@@ -73,8 +109,19 @@ describe("inline text", () => {
   });
 
   test("no link inside a link's words", () => {
-    expect(inlineHtml([{ type: "link", href: "https://a", tokens: [{ type: "link", href: "https://b", tokens: [{ type: "text", text: "x" }] }] }], STYLE, false))
-      .toBe('<a href="https://a" style="color:#9dbcff; text-decoration:none;">x</a>');
+    expect(
+      inlineHtml(
+        [
+          {
+            type: "link",
+            href: "https://a",
+            tokens: [{ type: "link", href: "https://b", tokens: [{ type: "text", text: "x" }] }],
+          },
+        ],
+        STYLE,
+        false,
+      ),
+    ).toBe('<a href="https://a" style="color:#9dbcff; text-decoration:none;">x</a>');
   });
 });
 
@@ -84,14 +131,27 @@ test("markers", () => {
 });
 
 test("an equation is typeset where the style can, its source kept where it cannot", () => {
-  const typeset = { ...STYLE, equation: (tex: string, display: boolean) => (tex === "bad" ? null : { url: `data:${tex}:${display}`, width: 30.2, height: 18.1 }) };
-  expect(blocks("so $x^2$ here", null, typeset)[0].html).toContain('<img src="data:x^2:false" width="31" height="19" style="vertical-align: middle"/>');
+  const typeset = {
+    ...STYLE,
+    equation: (tex: string, display: boolean) =>
+      tex === "bad" ? null : { url: `data:${tex}:${display}`, width: 30.2, height: 18.1 },
+  };
+  expect(blocks("so $x^2$ here", null, typeset)[0].html).toContain(
+    '<img src="data:x^2:false" width="31" height="19" style="vertical-align: middle"/>',
+  );
   // A click on an inline formula shows its LaTeX (MdBlocks.qml): it is a link carrying its source.
-  expect(blocks("so $x^2$ here", null, typeset)[0].html).toContain('<a href="omp-tex:x%5E2" style="text-decoration:none;"><img src="data:x^2:false"');
+  expect(blocks("so $x^2$ here", null, typeset)[0].html).toContain(
+    '<a href="omp-tex:x%5E2" style="text-decoration:none;"><img src="data:x^2:false"',
+  );
   // One that does not parse: its source in KaTeX's error red, as the web's `throwOnError: false`; untypeset, as typed.
-  expect(blocks("so $bad$ here", null, typeset)[0].html).toContain('<span style="color:#cc0000;">bad</span>');
+  expect(blocks("so $bad$ here", null, typeset)[0].html).toContain(
+    '<span style="color:#cc0000;">bad</span>',
+  );
   expect(blocks("so $bad$ here", null, STYLE)[0].html).toContain("$bad$");
-  expect(blocks("$$\nx\n$$\n", null, typeset)[0]).toMatchObject({ kind: "math", drawn: { url: "data:x:true" } });
+  expect(blocks("$$\nx\n$$\n", null, typeset)[0]).toMatchObject({
+    kind: "math",
+    drawn: { url: "data:x:true" },
+  });
 });
 
 describe("a reply's figures, as the web draws them", () => {
@@ -132,27 +192,42 @@ describe("a reply's figures, as the web draws them", () => {
     ].join("\n");
     const kinds = blocks(text, null, style).map((block: { kind: string }) => block.kind);
     expect(kinds).toEqual(["p", "figure", "figure", "card", "widget"]);
-    expect(seen).toEqual(["diagram:flowchart TD\nA-->B", 'svg:<svg viewBox="0 0 300 120" width="300" h']);
+    expect(seen).toEqual([
+      "diagram:flowchart TD\nA-->B",
+      'svg:<svg viewBox="0 0 300 120" width="300" h',
+    ]);
   });
 
   test("a fence still being written holds its room, nothing of its source drawn", () => {
     seen.length = 0;
-    const [, figure] = blocks("Look:\n\n```mermaid\ngraph TD\nA-->", null, { ...style, streaming: true });
+    const [, figure] = blocks("Look:\n\n```mermaid\ngraph TD\nA-->", null, {
+      ...style,
+      streaming: true,
+    });
     expect(figure).toMatchObject({ kind: "figure", closed: false, drawn: null });
     expect(figure.height).toBeGreaterThan(0);
     expect(seen).toEqual([]);
-    expect(blocks("Look:\n\n```mer", null, { ...style, streaming: true }).map((b: { kind: string }) => b.kind)).toEqual(["p"]);
+    expect(
+      blocks("Look:\n\n```mer", null, { ...style, streaming: true }).map(
+        (b: { kind: string }) => b.kind,
+      ),
+    ).toEqual(["p"]);
   });
 
   test("a table with numbers gets its chart, except while it may still be getting rows", () => {
     const table = "| Model | Speed |\n|---|---|\n| A | 12 ms |\n| B | 30 ms |";
-    expect(blocks(table, null, style).map((b: { kind: string }) => b.kind)).toEqual(["table", "chart"]);
-    expect(blocks(table, null, { ...style, streaming: true }).map((b: { kind: string }) => b.kind)).toEqual(["table"]);
-    expect(blocks(`${table}\n\nAfter`, null, { ...style, streaming: true }).map((b: { kind: string }) => b.kind)).toEqual([
+    expect(blocks(table, null, style).map((b: { kind: string }) => b.kind)).toEqual([
       "table",
       "chart",
-      "p",
     ]);
+    expect(
+      blocks(table, null, { ...style, streaming: true }).map((b: { kind: string }) => b.kind),
+    ).toEqual(["table"]);
+    expect(
+      blocks(`${table}\n\nAfter`, null, { ...style, streaming: true }).map(
+        (b: { kind: string }) => b.kind,
+      ),
+    ).toEqual(["table", "chart", "p"]);
   });
 });
 
@@ -171,5 +246,116 @@ describe("a long text", () => {
     const solid = "x".repeat(50_000);
     expect(pieces(solid, 20_000).map((part) => part.length)).toEqual([20_000, 20_000, 10_000]);
     expect(pieces("", 20_000)).toEqual([]);
+  });
+});
+
+describe("a long text in parts", () => {
+  type Block = { kind: string; gap: number; foot?: number };
+  /** The blocks of each part put together, as `MarkdownText` stands them under one another. */
+  const together = (text: string, least: number): Block[] => {
+    const cut = parts(text, least);
+    const drawn = cut.parts.map((part: string, at: number) =>
+      blocks(part, null, STYLE, {
+        first: at === 0,
+        last: at === cut.parts.length - 1,
+        defined: cut.defined,
+      }),
+    );
+    return drawn.flatMap((some: Block[], at: number) =>
+      some.map((block, index) =>
+        at > 0 && index === 0 ? { ...block, gap: between(drawn[at - 1], some) } : block,
+      ),
+    );
+  };
+  const long = (seed: number) => madeFiles(seed)["plan.md"] ?? "";
+
+  test("a short one is one part", () => {
+    expect(parts("One\n\nTwo", 2_000)).toMatchObject({
+      starts: [0],
+      parts: ["One\n\nTwo"],
+      defined: "",
+    });
+    expect(parts("", 2_000).parts).toEqual([""]);
+  });
+
+  test("its parts lose nothing, are small, and their blocks and spaces are those of the whole", () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const text = long(seed);
+      const cut = parts(text, 2_000);
+      expect(cut.parts.join("")).toBe(text);
+      expect(cut.parts.length).toBeGreaterThan(20);
+      expect(Math.max(...cut.parts.map((part: string) => part.length))).toBeLessThan(8_000);
+      expect(together(text, 2_000)).toEqual(blocks(text, null, STYLE));
+    }
+  });
+
+  test("a reply's parts stay as they are while it grows, whatever comes at once", () => {
+    const text = long(5).slice(0, 12_000);
+    const whole = parts(text, 600);
+    let was: ReturnType<typeof parts> | undefined;
+    for (let end = 1; end <= text.length; end += 1 + ((end * 7) % 23)) {
+      const now = parts(text.slice(0, end), 600, was);
+      expect(now.starts).toEqual(whole.starts.slice(0, now.starts.length));
+      if (was !== undefined)
+        expect(now.parts.slice(0, was.parts.length - 1)).toEqual(was.parts.slice(0, -1));
+      was = now;
+    }
+    expect(parts(text, 600, was)).toEqual(whole);
+    // Another text is read from its start.
+    expect(parts(`Another. ${text}`, 600, was)).toEqual(parts(`Another. ${text}`, 600));
+  });
+
+  test("no part ends in a fence, a list with empty lines, a table or an equation", () => {
+    const fence = `\`\`\`js\n${"const a = 1;\n\n# no heading\n\n".repeat(200)}\`\`\``;
+    const list = Array.from(
+      { length: 60 },
+      (_, at) => `${at + 1}. item ${at}\n\n   more of it`,
+    ).join("\n\n");
+    const nested = `- one\n\n  \`\`\`\n${"  x\n\n".repeat(120)}  \`\`\`\n\n- two`;
+    const table = `| a | b |\n| --- | --- |\n${"| some words | and more |\n".repeat(120)}`;
+    const equation = `$$\na\n\n${"b + c\n\n".repeat(100)}$$`;
+    const text = [
+      fence,
+      "Then words.",
+      list,
+      "Words again.",
+      nested,
+      "More.",
+      table,
+      "After it.",
+      equation,
+      "The very end of it.",
+    ].join("\n\n");
+    expect(parts(text, 500).parts.map((part: string) => part.trim().split("\n").at(-1))).toEqual([
+      "```",
+      "   more of it",
+      "- two",
+      "| some words | and more |",
+      "$$",
+      "The very end of it.",
+    ]);
+    expect(together(text, 500)).toEqual(blocks(text, null, STYLE));
+  });
+
+  test("a link defined at its end is known in every part", () => {
+    const text = `${"See [the plan][p].\n\n".repeat(30)}[p]: https://example.com/plan`;
+    const shown = JSON.stringify(together(text, 100));
+    expect(shown.match(/https:\/\/example\.com\/plan/g)?.length).toBe(30);
+  });
+
+  test("a paragraph without an end is cut where it is four times as long, between words", () => {
+    const words = "some words of it ".repeat(6_000);
+    const cut = parts(words, 2_000);
+    expect(cut.parts.join("")).toBe(words);
+    expect(cut.parts.every((part: string) => part.length <= 8_001 && !/^\S*\w$/.test(part))).toBe(
+      true,
+    );
+    expect(parts("x".repeat(20_000), 2_000).parts.map((part: string) => part.length)).toEqual([
+      8_000, 8_000, 4_000,
+    ]);
+    const log = Array.from({ length: 3_000 }, (_, at) => `line ${at} of a log`).join("\n");
+    expect(Math.max(...parts(log, 2_000).parts.map((part: string) => part.length))).toBeLessThan(
+      8_100,
+    );
   });
 });

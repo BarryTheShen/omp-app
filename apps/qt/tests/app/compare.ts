@@ -32,9 +32,11 @@ interface Web extends Seen {
   readonly line?: string;
   readonly sides?: string;
   readonly kind?: string;
+  readonly radius?: number | string;
 }
 interface Thing extends Seen {
   readonly says: string;
+  readonly kind?: string | undefined;
   readonly of?: number | undefined;
 }
 

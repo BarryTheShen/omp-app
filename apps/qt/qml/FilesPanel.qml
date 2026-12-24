@@ -59,13 +59,7 @@ Item {
     property real typedAt: 0
 
     readonly property var tree: F.treeOf(listings, expanded, matches)
-    readonly property var viewed: {
-        try {
-            return session.viewedFile === "" ? null : JSON.parse(session.viewedFile)
-        } catch (error) {
-            return null
-        }
-    }
+    readonly property var viewed: F.viewedFile(session.viewedFile)
     /** The file open in the preview: one of this folder's. */
     readonly property string open: viewed !== null && viewed.folder === folder ? viewed.path : ""
 

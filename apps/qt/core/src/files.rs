@@ -210,12 +210,33 @@ pub fn runs_json(runs: &[(Option<crate::highlight::Syn>, String)]) -> Value {
     Value::Array(runs.iter().map(|(syn, text)| json!([syn.map_or("", |syn| syn.name()), text])).collect())
 }
 
+/// A source's colours as the viewer takes them, or None for a text without any: where each run starts (in the window's
+/// UTF-16 units) and which of `names` it has, "" for the text's own colour. Its words are the viewer's already: with them
+/// in it, a file of 4,000 lines had 40,000 pieces of text to read in the window.
+pub fn colouring(text: &str, path: &str) -> Option<Value> {
+    let runs = crate::highlight::highlight(text, &language_of(path))?;
+    let mut names = vec![""];
+    let (mut at, mut of) = (Vec::with_capacity(runs.len()), Vec::with_capacity(runs.len()));
+    let mut start = 0;
+    for (syn, words) in &runs {
+        let name = syn.map_or("", |syn| syn.name());
+        let index = names.iter().position(|known| *known == name).unwrap_or_else(|| {
+            names.push(name);
+            names.len() - 1
+        });
+        at.push(start);
+        of.push(index);
+        start += words.encode_utf16().count();
+    }
+    Some(json!({ "names": names, "at": at, "of": of }))
+}
+
 /// The port the files are read through.
 pub const WORKSPACE_FILES: &str = "A1.workspaceFiles";
 
 /// What the viewer shows of a file of `folder` at `path`, read with `call(method, args)` (the files port): the fields
-/// of `viewedFile` past its place (`viewer`, `size`, `hash`, and `text`, `runs`, `from`, `cut`, `editable` or
-/// `image`). Long text is read to its first 2 MiB unless `all` (Load all). A picture is kept under `cache` for the
+/// of `viewedFile` past its place (`viewer`, `size`, `hash`, and `text`, `from`, `cut`, `editable` or `image`); a source's
+/// colours come by themselves (`colouring`). Long text is read to its first 2 MiB unless `all` (Load all). A picture is kept under `cache` for the
 /// window to draw.
 pub async fn view<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, all: bool, call: C) -> Result<Value, String>
 where
@@ -246,9 +267,8 @@ where
                 json!({ "viewer": "markdown", "size": size, "hash": hash, "text": text, "from": from, "cut": cut,
                     "editable": editable })
             } else {
-                let runs = crate::highlight::highlight(&text, &language_of(path)).map(|runs| runs_json(&runs));
                 let viewer = if choice.viewer == Viewer::Html { "html" } else { "text" };
-                json!({ "viewer": viewer, "size": size, "hash": hash, "text": text, "runs": runs, "cut": cut,
+                json!({ "viewer": viewer, "size": size, "hash": hash, "text": text, "cut": cut,
                     "editable": editable })
             }
         }

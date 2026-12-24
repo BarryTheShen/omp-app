@@ -86,10 +86,14 @@ check(
 );
 
 check("a long file opens at once and scrolls to its end", async ({ app }) => {
-  await app.press(await file(app, "long.txt"));
-  await app.one(await inPanel(app, { text: /line 1\b/ }), 3_000);
+  const row = await file(app, "long.txt");
   await app.settle();
   await app.stood();
+  await app.press(row);
+  await app.one(await inPanel(app, { text: /line 1\b/ }), 3_000);
+  await app.settle();
+  // Its lines were read one by one from a property once, each reading a string anew: a second and more of standing still.
+  expect(await app.stood()).toBeLessThan(250);
   const place = await app.one(await inPanel(app, { text: /line 1\b/ }));
   for (let turn = 0; turn < 10; turn += 1) app.wheel(place.seen ?? place, 10);
   await app.settle();

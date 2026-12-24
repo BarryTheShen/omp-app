@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Desktop, Item, Which } from "./desktop";
+import { type Desktop, type Item, inside, type Which } from "./desktop";
 import { railButton } from "./line";
 import { filled, type Own } from "./own";
 import { until } from "./server";
@@ -170,6 +170,41 @@ export const DOINGS: readonly Doing[] = [
       await shows(app, PANEL, name);
       await app.settle(1_500);
       if (chance() < 0.8) await closePanel(app);
+    },
+  },
+  {
+    name: "a file",
+    often: 4,
+    run: async ({ app }) => {
+      if ((await app.all({ name: "Close Files" })).length === 0)
+        await app.press(railButton("Files"));
+      await app.one({ name: "Close Files" });
+      const panel = await shows(app, PANEL, "Files");
+      const name = one(["README.md", "plan.md", "long.ts", "short.ts", "output.log", "rows.json"]);
+      await app.press(await app.still({ name: name ?? "", kind: "Rectangle", in: panel, at: 0 }));
+      // Its words are under its buttons.
+      const { y } = await app.one({ name: "Close the file", in: panel });
+      const under = { x: panel.x, y: y + 34, w: panel.w, h: panel.y + panel.h - y - 40 };
+      await until(
+        `words of ${name}`,
+        async () => {
+          const items = await app.see();
+          return items.some((item) => inside(under, item) && (item.text ?? "").trim() !== "");
+        },
+        15_000,
+        40,
+      );
+      app.wheel(under, upTo(30) + 1);
+      await app.settle(1_500);
+      if (chance() < 0.3 && name !== undefined && !name.endsWith(".md")) {
+        await app.press({ name: "Edit", in: panel });
+        app.type("typed ");
+        await app.settle(1_500);
+        app.key("ctrl+z");
+        await app.settle(1_500);
+      }
+      await app.press({ name: "Close the file", in: panel });
+      if (chance() < 0.6) await closePanel(app);
     },
   },
   {

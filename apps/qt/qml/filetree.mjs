@@ -180,3 +180,18 @@ export function namesIn(listings, directory) {
 export function localName(path) {
   return path.slice(path.lastIndexOf("/") + 1);
 }
+
+let said = "";
+let viewed = null;
+/** The file in the viewer (the session's `viewedFile`), or null: read once for all who ask, a long text is in it. */
+export function viewedFile(text) {
+    if (text !== said) {
+        said = text;
+        try {
+            viewed = text === "" ? null : JSON.parse(text);
+        } catch (error) {
+            viewed = null;
+        }
+    }
+    return viewed;
+}

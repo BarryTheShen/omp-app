@@ -8,6 +8,7 @@ import "segments.mjs" as Seg
 import "attach.mjs" as Attach
 import "tools.mjs" as Tools
 import "merge.mjs" as Merge
+import "filetree.mjs" as Files
 
 // The open file (#8, #10), as the web's viewer (`panels/files/FileViewer.tsx`): its name and place, then a Markdown file
 // rendered or as source, text in the theme's code colours, a picture fitted or at 100%, or for any other file the words
@@ -30,13 +31,7 @@ Rectangle {
     signal closeTab()
     color: "transparent"
 
-    readonly property var file: {
-        try {
-            return session.viewedFile === "" ? null : JSON.parse(session.viewedFile)
-        } catch (error) {
-            return null
-        }
-    }
+    readonly property var file: session === null ? null : Files.viewedFile(session.viewedFile)
     readonly property bool ready: file !== null && file.state === "shown"
     readonly property string kind: ready ? file.viewer : ""
     readonly property bool textual: kind === "text" || kind === "markdown" || kind === "html"
@@ -80,44 +75,33 @@ Rectangle {
     property string keptText: ""
     property bool keptAny: false
     readonly property bool dirty: ready && textual && mine !== baseText
+    /** `mine` as the scripts keep it, for what reads it line by line: each reading of a string property is a string anew,
+     *  and as each counts its whole length, a file of 4,000 lines had the garbage collected 40 times as it opened, the
+     *  window standing still for a second and more. */
+    readonly property var source: mine
     readonly property var sourceLineStarts: {
+        const text = source
         const starts = [0]
-        for (let at = mine.indexOf("\n"); at !== -1; at = mine.indexOf("\n", at + 1)) starts.push(at + 1)
+        for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) starts.push(at + 1)
         return starts
     }
     /** The numbers' right edge beside a source: 3 px of a column at least 20 px wide (the web's editor). */
     readonly property real numbered: Math.max(20, 8 + String(sourceLineCount).length * sourceTextMetrics.advanceWidth) - 3
     readonly property int sourceLineCount: sourceLineStarts.length
-    readonly property var sourceRuns: {
-        if (file === null) return null
-        const runs = file.runs ?? null
-        if (typeof runs !== "string") return runs
-        try {
-            return runs === "" ? null : JSON.parse(runs)
-        } catch (error) {
-            return null
-        }
-    }
-    readonly property var sourceRunStarts: {
-        if (!Array.isArray(sourceRuns)) return []
-        const starts = []
-        let offset = 0
-        for (const run of sourceRuns) {
-            starts.push(offset)
-            offset += run[1].length
-        }
-        return starts
-    }
+    /** The source's colours (`omp_core::files::colouring`), null until they are there: a long one's come after its words. */
+    readonly property var colouring: session === null || session.viewedColours === "" ? null : JSON.parse(session.viewedColours)
     readonly property real sourceUnwrappedWidth: {
         if (wrap) return 0
+        const text = source
+        const starts = sourceLineStarts
         let longest = 0
-        for (let index = 0; index < sourceLineCount; index++) {
-            const start = sourceLineStarts[index]
-            let end = index + 1 < sourceLineCount ? sourceLineStarts[index + 1] - 1 : mine.length
-            if (end > start && mine.charAt(end - 1) === "\r") end--
+        for (let index = 0; index < starts.length; index++) {
+            const start = starts[index]
+            let end = index + 1 < starts.length ? starts[index + 1] - 1 : text.length
+            if (end > start && text.charAt(end - 1) === "\r") end--
             longest = Math.max(longest, end - start)
         }
-        return (longest + String(sourceLineCount).length) * sourceTextMetrics.advanceWidth + 26
+        return (longest + String(starts.length).length) * sourceTextMetrics.advanceWidth + 26
     }
 
     TextMetrics {
@@ -129,42 +113,49 @@ Rectangle {
 
     function sourceLineAt(index) {
         const start = sourceLineStarts[index]
-        let end = index + 1 < sourceLineCount ? sourceLineStarts[index + 1] - 1 : mine.length
-        if (end > start && mine.charAt(end - 1) === "\r") end--
-        return mine.slice(start, end)
+        let end = index + 1 < sourceLineCount ? sourceLineStarts[index + 1] - 1 : source.length
+        if (end > start && source.charAt(end - 1) === "\r") end--
+        return source.slice(start, end)
     }
     function sourceLineHtml(index) {
+        const text = sourceLineAt(index)
+        if (colouring === null) return Seg.codeHtml(null, text, colours)
+        const { names, at, of } = colouring
         const start = sourceLineStarts[index]
-        const end = start + sourceLineAt(index).length
-        const text = mine.slice(start, end)
-        if (!Array.isArray(sourceRuns)) return Seg.codeHtml(null, text, colours)
+        // The first run that starts in the line: the one before it goes on into the line.
         let low = 0
-        let high = sourceRuns.length
+        let high = at.length
         while (low < high) {
-            const middle = Math.floor((low + high) / 2)
-            if (sourceRunStarts[middle] + sourceRuns[middle][1].length <= start) low = middle + 1
+            const middle = (low + high) >> 1
+            if (at[middle] <= start) low = middle + 1
             else high = middle
         }
         const parts = []
-        for (let at = low; at < sourceRuns.length && sourceRunStarts[at] < end; at++) {
-            const offset = sourceRunStarts[at]
-            const run = sourceRuns[at]
-            const from = Math.max(0, start - offset)
-            const to = Math.min(run[1].length, end - offset)
-            if (to > from) parts.push([run[0], run[1].slice(from, to)])
+        for (let run = Math.max(0, low - 1); run < at.length && at[run] < start + text.length; run++) {
+            const from = Math.max(0, at[run] - start)
+            const to = run + 1 < at.length ? Math.min(text.length, at[run + 1] - start) : text.length
+            if (to > from) parts.push([names[of[run]], text.slice(from, to)])
         }
         return Seg.codeHtml(parts, text, colours)
     }
+    /** The editor's own numbers, where no line is broken. */
     readonly property string sourceLineNumbers: {
-        let rows = ""
-        for (let number = 1; number <= sourceLineCount; number++)
-            rows += (number === 1 ? "" : "\n") + number
-        return rows
+        if (!editing || wrap) return ""
+        const rows = []
+        for (let number = 1; number <= sourceLineCount; number++) rows.push(number)
+        return rows.join("\n")
     }
 
     function setMine(text) {
-        editor.text = text
         mine = text
+        if (editing) fillEditor(text)
+    }
+    /** The editor holds the text only while it is edited: it lays out every line of it, seen or not. */
+    onEditingChanged: fillEditor(editing ? mine : "")
+    function fillEditor(text) {
+        editor.filling = true
+        editor.text = text
+        editor.filling = false
     }
 
     // A file read: a new one starts fresh; unsaved edits kept from last time come back over it. Read from `file` itself:
@@ -644,7 +635,7 @@ Rectangle {
                 Text {
                     Layout.alignment: Qt.AlignTop
                     topPadding: 4
-                    text: viewer.wrap ? editor.numbers : viewer.sourceLineNumbers
+                    text: !viewer.editing ? "" : viewer.wrap ? editor.numbers : viewer.sourceLineNumbers
                     color: Theme.t3
                     font.family: Theme.mono
                     font.pixelSize: Theme.px(13)
@@ -703,8 +694,10 @@ Rectangle {
                         Rectangle { x: -6; y: editor.cursorRectangle.y; width: parent.width + 6; height: editor.cursorRectangle.height; color: Theme.l1 }
                     }
                     Accessible.name: "Edit " + (viewer.file ? viewer.file.name : "")
+                    /** Its text is being put in, not typed (it is the file's then, its line ends too). */
+                    property bool filling: false
                     onTextChanged: {
-                        viewer.mine = text
+                        if (!filling) viewer.mine = text
                         // More than a key: as many lines may break at other places.
                         if (Math.abs(length - had) > 1) Qt.callLater(count)
                         had = length
@@ -793,6 +786,8 @@ Rectangle {
         id: markdownFile
         MarkdownText {
             markdown: viewer.mine
+            formats: 400000
+            gradual: true
             knownIds: viewer.knownIds
             folder: viewer.file.folder
             from: viewer.file.from ?? ""

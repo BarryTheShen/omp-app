@@ -471,8 +471,12 @@ function sized(style, scale) {
     });
 }
 
-/** The blocks of `markdown`, with the thread ids in `ids` (or null) as links, in `style` (see `codeChip`). */
-export function blocks(markdown, ids, style) {
+/**
+ * The blocks of `markdown`, with the thread ids in `ids` (or null) as links, in `style` (see `codeChip`). `part` is for a
+ * part of a longer text (`parts`): whether it is the `first` and the `last` of it, and the links the text has `defined`.
+ */
+export function blocks(markdown, ids, style, part) {
+    const { first, last, defined } = part ?? WHOLE;
     known = ids;
     try {
         // A reply's figures, their fences repaired first (a diagram type on the fence line, an indented or unclosed
@@ -481,13 +485,13 @@ export function blocks(markdown, ids, style) {
         figures = V.findVisualFences(text);
         figuresTaken = 0;
         const source = figures.length > 0 ? V.repairVisualFences(text) : text;
-        const tokens = parser.lexer(source);
+        const tokens = parser.lexer(defined === "" ? source : defined + "\n\n" + source);
         lastToken = tokens.length > 0 ? tokens[tokens.length - 1] : null;
         const out = blocksOf(tokens, style, false);
         // A code block keeps its own space at a text's beginning and end too (`.tr-md .tr-code` comes after the rule that
         // takes it from the others).
-        if (out.length > 0 && out[0].kind === "code") out[0].gap = MARGINS.code[0];
-        if (out.length > 0 && out[out.length - 1].kind === "code") out[out.length - 1].foot = MARGINS.code[1];
+        if (first && out.length > 0 && out[0].kind === "code") out[0].gap = MARGINS.code[0];
+        if (last && out.length > 0 && out[out.length - 1].kind === "code") out[out.length - 1].foot = MARGINS.code[1];
         return out;
     } catch (error) {
         return [{ kind: "p", html: escapeHtml(markdown).replace(/\n/g, "<br/>"), gap: 0 }];
@@ -496,6 +500,91 @@ export function blocks(markdown, ids, style) {
         figures = null;
         lastToken = null;
     }
+}
+
+const WHOLE = { first: true, last: true, defined: "" };
+
+/** The space between two parts of a text, by the blocks they end and begin with (`blocksOf`'s, for those in one part). */
+export function between(above, below) {
+    if (above.length === 0 || below.length === 0) return 0;
+    const over = above[above.length - 1];
+    return Math.max((over.margins ?? MARGINS[over.kind])[1], (below[0].margins ?? MARGINS[below[0].kind])[0]);
+}
+
+/** A line that opens a code fence, in a list item or a quote too; one that closes one; one of a list; a link's definition. */
+const OPENS = /^(?:\s|>|[-*+]\s|\d{1,9}[.)]\s)*(`{3,}(?=[^`]*$)|~{3,})/;
+const CLOSES = /^[\s>]*(`{3,}|~{3,})\s*$/;
+const LISTED = /^(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+const DEFINES = /^ {0,3}\[[^\]]+\]:\s*\S/;
+/** A line's first so many characters tell what it is (a list's number has at most nine figures). */
+const TELLS = 12;
+
+/**
+ * A long Markdown in parts of `least` characters or a little more, each read and drawn by itself, and all of them as the
+ * whole would be: a part ends where a block ends, not in a fence, a list or an equation, unless it is four times as long
+ * by then (a paragraph's reading takes the square of its length). The text before it alone says where one ends, so the
+ * parts of a reply stay as they are while it grows: with what this gave for the text before it as `was`, only the last is
+ * gone over again. `{ text, starts, parts, links, defined }`: where each part starts, the parts, and the text's link
+ * definitions, which any part may use.
+ */
+export function parts(text, least, was) {
+    const goesOn = was !== undefined && was.text.length <= text.length && text.startsWith(was.text);
+    const starts = goesOn ? was.starts.slice() : [0];
+    let from = starts[starts.length - 1];
+    const links = goesOn ? was.links.filter(function (link) { return link.at < from; }) : [];
+    const most = 4 * least;
+    let fence = "";
+    let equation = false;
+    let listed = false;
+    let blank = true;
+    const cut = function (at) {
+        starts.push(at);
+        from = at;
+        equation = false;
+        listed = false;
+    };
+    for (let at = from; at < text.length && (text.length > least || goesOn);) {
+        const next = text.indexOf("\n", at);
+        const end = next === -1 ? text.length : next;
+        const line = text.slice(at, end);
+        if (fence !== "") {
+            const closes = CLOSES.exec(line);
+            if (closes !== null && closes[1].charAt(0) === fence.charAt(0) && closes[1].length >= fence.length) fence = "";
+            blank = false;
+        } else if (line.trim() === "") {
+            blank = true;
+        } else {
+            const item = LISTED.test(line);
+            const edge = !/^\s/.test(line);
+            // It ends what was before it: a heading always does, another line after an empty one, if it goes on no list.
+            const begins = /^#{1,6}(?:\s|$)/.test(line) || (blank && edge && !(item && listed));
+            const size = at - from;
+            // A table's rows and a quote's lines stay together four times longer still.
+            const row = line.charAt(0) === ">" || line.slice(0, most).indexOf("|") !== -1;
+            if (begins && !equation && size >= least && (next !== -1 || line.length >= TELLS)) cut(at);
+            else if (next !== -1 || line.length > most)
+                if ((size >= most && edge && (blank || !row)) || size >= 4 * most) cut(at);
+            if (begins) listed = item;
+            else if (item) listed = true;
+            for (let start = at; end - start > most; start = from) {
+                const space = text.lastIndexOf(" ", start + most);
+                cut(space > start + least ? space + 1 : start + most);
+            }
+            if (DEFINES.test(line)) links.push({ at: at, line: line });
+            if (line.split("$$").length % 2 === 0) equation = !equation;
+            const opens = OPENS.exec(line);
+            if (opens !== null) fence = opens[1];
+            blank = false;
+        }
+        at = end + 1;
+    }
+    return {
+        text: text,
+        starts: starts,
+        parts: starts.map(function (start, index) { return index === starts.length - 1 ? text.slice(start) : text.slice(start, starts[index + 1]); }),
+        links: links,
+        defined: starts.length === 1 ? "" : links.map(function (link) { return link.line; }).join("\n"),
+    };
 }
 
 /** A streaming text without a last line that starts a figure's fence (` ```mer `): it waits until its language is known. */

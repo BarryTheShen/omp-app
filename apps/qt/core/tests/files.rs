@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use omp_core::files::{choose, decode_text, keep, language_of, read_length, read_start, Chunk, Choice, Viewer};
+use omp_core::files::{colouring, choose, decode_text, keep, language_of, read_length, read_start, Chunk, Choice, Viewer};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -136,7 +136,7 @@ async fn a_linked_file_is_shown_as_its_kind() {
     assert_eq!(guide["text"], "# Guide\n[next](next.md)");
     let code = view("/work", "src/app.ts", None, false, &call).await.unwrap();
     assert_eq!(code["viewer"], "text");
-    assert_eq!(code["runs"][0], serde_json::json!(["keyword", "const"]));
+    assert!(code.get("runs").is_none());
     assert_eq!(view("/work", "blob.bin", None, false, &call).await.unwrap()["viewer"], "other");
     assert_eq!(view("/work", "paper.pdf", None, false, &call).await, Err("this computer has no folder to keep it in".to_owned()));
     let dir = std::env::temp_dir().join(format!("omp-view-test-{}", std::process::id()));
@@ -151,4 +151,27 @@ async fn a_linked_file_is_shown_as_its_kind() {
     assert!(saved.ends_with("/paper.pdf"));
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(view("/work", "gone.md", None, false, &call).await, Err("not found".to_owned()));
+}
+
+#[test]
+fn a_source_has_its_colours_by_where_each_starts() {
+    // `é` is one of the window's units, the bin two.
+    let text = "const é = 1; // 🗑\nlet b = 2;\n";
+    let colours = colouring(text, "src/app.ts").unwrap();
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let at: Vec<usize> = colours["at"].as_array().unwrap().iter().map(|start| start.as_u64().unwrap() as usize).collect();
+    let runs: Vec<(String, String)> = at
+        .iter()
+        .enumerate()
+        .map(|(run, start)| {
+            let end = at.get(run + 1).copied().unwrap_or(units.len());
+            let name = &colours["names"][colours["of"][run].as_u64().unwrap() as usize];
+            (name.as_str().unwrap().to_owned(), String::from_utf16(&units[*start..end]).unwrap())
+        })
+        .collect();
+    assert_eq!(runs[0], ("keyword".to_owned(), "const".to_owned()));
+    assert!(runs.iter().any(|(name, words)| name == "comment" && words.starts_with("// 🗑")), "{runs:?}");
+    assert!(runs.iter().any(|(name, words)| name == "keyword" && words == "let"), "{runs:?}");
+    assert_eq!(runs.iter().map(|(_, words)| words.as_str()).collect::<String>(), text);
+    assert_eq!(colouring("words", "notes.nothing"), None);
 }

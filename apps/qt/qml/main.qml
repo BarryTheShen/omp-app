@@ -14,6 +14,7 @@ import "triggers.mjs" as Triggers
 import "zoom.mjs" as Zoom
 import "dashboard.mjs" as Dash
 import "panedrop.mjs" as PaneDrop
+import "filetree.mjs" as Files
 
 // omp app's desktop window: pairing while this computer has no server, else the chat list (the web app's sidebar:
 // `sidebar/Sidebar.tsx`, its sizes and colours) beside the chat. Colours are the web app's theme tokens (`Theme`).
@@ -893,14 +894,7 @@ ApplicationWindow {
     // The panel a file's viewer took the place of (the front chat's `viewedFile`).
     property string panelBeforeFile: ""
     // The open file's name, for the panel's header (`viewedFile` is JSON: its last "/" fell inside the text).
-    readonly property string viewedName: {
-        try {
-            const viewed = root.chatSession.viewedFile
-            return viewed === "" ? "" : (JSON.parse(viewed).name ?? "")
-        } catch (error) {
-            return ""
-        }
-    }
+    readonly property string viewedName: Files.viewedFile(root.chatSession.viewedFile)?.name ?? ""
     // The panel shown last, which Ctrl+Alt+B brings back (Workbench before any was shown); a file's viewer is not one.
     property string panelLast: "workbench"
     onPanelChanged: {

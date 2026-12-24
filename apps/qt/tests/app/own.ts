@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Desktop, type Item, inside, keep } from "./desktop";
 import { chatFiles } from "./line";
-import { make } from "./made";
+import { madeFiles, make } from "./made";
 import { Server, until } from "./server";
 
 /**
@@ -33,7 +33,7 @@ export interface Own {
 
 /** The app in a window as large as theirs, with that data, the long chat in front. */
 export async function openOwn(): Promise<Own> {
-  const server = await Server.start();
+  const server = await Server.start({ files: madeFiles() });
   // A first chat, for the folder the server keeps its chats in.
   const app = await Desktop.open(server, { size: OWN_SIZE });
   await app.newChat();

@@ -45,10 +45,12 @@ ColumnLayout {
         link: String(Theme.accentInk), codeFill: String(Theme.card), codeInk: String(Theme.synString), mono: Theme.mono,
         codeSize: Math.round(fontSize * 0.86 * 10) / 10, equation: md.session === null ? null : md.typeset,
         diagram: md.session === null ? null : md.drawDiagram, svgImage: md.session === null ? null : md.drawSvg,
-        streaming: md.streaming,
+        streaming: false,
         chartColors: { series: [hex(Theme.accentInk), hex(Theme.ok), hex(Theme.warn), hex(Theme.live)], text: hex(Theme.t1),
                        muted: hex(Theme.t3), grid: hex(Theme.t4), font: Theme.sans }
     })
+    /** The same for the text's last part, which a reply is still writing. */
+    readonly property var endStyle: streaming ? Object.assign({}, inlineStyle, { streaming: true }) : inlineStyle
     /** A colour as `#rrggbb`: Qt's SVG reads no `#aarrggbb` and no `rgba(…)`. */
     function hex(color) {
         const text = String(color)
@@ -78,22 +80,35 @@ ColumnLayout {
         const said = md.session.equation(tex, display, hex(md.color), md.fontSize * by, textMetrics.xHeight * by)
         return said === "" ? null : JSON.parse(said)
     }
-    /**
-     * Only this much of a text is formatted; what follows in a longer one stands plain under it, a piece at a time.
-     * The parser's time grows with the square of a paragraph's length: a pasted file of 500,000 characters held the
-     * window for 16 s each time its chat opened (Dec 22).
-     */
-    readonly property int cutAt: Md.cutAt(markdown, 40000)
+    /** Only this much of a text is formatted; what follows in a longer one (a pasted log) stands plain under it. */
+    property int formats: 40000
+    readonly property int cutAt: Md.cutAt(markdown, formats)
     readonly property var plain: cutAt < markdown.length ? Md.pieces(markdown.slice(cutAt), 5000) : []
-    property int plainShown: 0
-    onPlainChanged: plainShown = Math.min(plainShown, plain.length)
+    /**
+     * What is formatted, in parts that are read and drawn one by one (`Md.parts`): a reply of 40,000 characters was read and
+     * laid out anew as a whole with each word that came, and a plan of 90,000 opened after a second of standing still.
+     */
+    readonly property var parts: was.parts = Md.parts(cutAt < markdown.length ? markdown.slice(0, cutAt) : markdown, 2000, was.parts)
+    readonly property var was: ({ parts: undefined })
+    /** The first part's blocks: all of a text that is not long. */
+    readonly property alias blocks: beginning.blocks
+    /** For a text by itself (a file): its first parts show at once, the others follow one after another. */
+    property bool gradual: false
+    /** How many of the parts under the first are there, and of the plain pieces under those. */
+    property int partsMade: 1
+    property int plainMade: 0
+    readonly property int partsShown: gradual ? Math.min(partsMade, parts.starts.length - 1) : parts.starts.length - 1
+    onPlainChanged: plainMade = Math.min(plainMade, plain.length)
     Timer {
-        interval: 30
+        interval: 16
         repeat: true
-        running: md.plainShown < md.plain.length
-        onTriggered: md.plainShown += 1
+        running: md.partsShown < md.parts.starts.length - 1 || md.plainMade < md.plain.length
+        onTriggered: {
+            if (md.partsShown < md.parts.starts.length - 1) md.partsMade = md.partsShown + 1
+            else md.plainMade += 1
+            if (md.wanted !== "") md.reveal(md.wanted)
+        }
     }
-    readonly property var blocks: Md.blocks(cutAt < markdown.length ? markdown.slice(0, cutAt) : markdown, knownIds, inlineStyle)
 
     function follow(href) {
         const link = Links.linkKind(href)
@@ -120,34 +135,69 @@ ColumnLayout {
         return out
     }
 
-    // The heading a `#fragment` names, GitHub's way across the whole text: a repeated heading's `-1` is the second.
+    // The heading a `#fragment` names, GitHub's way across the whole text: a repeated heading's `-1` is the second. One in a
+    // part that is still to come is shown once it is there.
+    property string wanted: ""
     function reveal(fragment) {
         const found = headings(md, [])
         const index = Links.headingIndex(found.map((each) => each.slug), fragment)
+        wanted = index === -1 && partsShown < parts.starts.length - 1 ? fragment : ""
         if (index !== -1) md.anchorAt(found[index], 0)
     }
 
     MdBlocks {
+        id: beginning
         Layout.fillWidth: true
-        blocks: md.blocks
+        readonly property string words: md.parts.parts[0]
+        readonly property bool alone: md.parts.starts.length === 1
+        blocks: Md.blocks(words, md.knownIds, alone ? md.endStyle : md.inlineStyle, { first: true, last: alone, defined: md.parts.defined })
         owner: md
     }
-    Repeater {
-        model: md.plainShown
-        delegate: TextEdit {
-            required property int index
-            Layout.fillWidth: true
-            text: '<p style="margin:0; line-height:' + md.fontSize * md.leading + 'px;">' + Md.plainHtml(md.plain[index] ?? "") + "</p>"
-            textFormat: TextEdit.RichText
-            wrapMode: TextEdit.Wrap
-            readOnly: true
-            selectByMouse: true
-            selectionColor: Theme.accentFill
-            color: md.color
-            font.family: md.fontFamily
-            font.pixelSize: md.fontSize
-            font.italic: md.italic
-            font.weight: md.weight
+    // The rest of a long text.
+    Loader {
+        Layout.fillWidth: true
+        active: md.partsShown > 0 || md.plainMade > 0
+        visible: active
+        sourceComponent: ColumnLayout {
+            spacing: 0
+            SteadyRepeater {
+                id: rest
+                places: md.partsShown
+                // Each stands under the one before it as if they were read together.
+                onItemAdded: (index, item) => {
+                    item.above = index === 0 ? beginning : itemAt(index - 1)
+                    const under = itemAt(index + 1)
+                    if (under !== null) under.above = item
+                }
+                delegate: MdBlocks {
+                    required property int index
+                    property MdBlocks above: null
+                    readonly property string words: md.parts.parts[index + 1] ?? ""
+                    readonly property bool last: index + 2 === md.parts.starts.length
+                    Layout.fillWidth: true
+                    Layout.topMargin: above === null ? 0 : Md.between(above.blocks, blocks)
+                    blocks: Md.blocks(words, md.knownIds, last ? md.endStyle : md.inlineStyle, { first: false, last: last, defined: md.parts.defined })
+                    owner: md
+                }
+            }
+            Repeater {
+                model: md.plainMade
+                delegate: TextEdit {
+                    required property int index
+                    Layout.fillWidth: true
+                    text: '<p style="margin:0; line-height:' + md.fontSize * md.leading + 'px;">' + Md.plainHtml(md.plain[index] ?? "") + "</p>"
+                    textFormat: TextEdit.RichText
+                    wrapMode: TextEdit.Wrap
+                    readOnly: true
+                    selectByMouse: true
+                    selectionColor: Theme.accentFill
+                    color: md.color
+                    font.family: md.fontFamily
+                    font.pixelSize: md.fontSize
+                    font.italic: md.italic
+                    font.weight: md.weight
+                }
+            }
         }
     }
 }

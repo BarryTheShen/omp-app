@@ -486,6 +486,20 @@ function chatLines(
   return lines;
 }
 
+/** What the chats' folder holds: short and long, plain, code and Markdown. */
+export function madeFiles(seed = 1): Record<string, string> {
+  const made = new Made(seed);
+  const rows = Array.from({ length: 6_000 }, (_, id) => ({ id, name: made.title() }));
+  return {
+    "README.md": `# Read me\n\n${made.markdown(1_500)}\n`,
+    "plan.md": `# The plan\n\n${made.markdown(90_000)}\n`,
+    "long.ts": `${made.code(4_000)}\n`,
+    "short.ts": `${made.code(60)}\n`,
+    "output.log": `${made.output(400_000)}\n`,
+    "rows.json": `${JSON.stringify(rows, null, 2)}\n`,
+  };
+}
+
 /** Writes it all into `folder`. */
 export function make(folder: string, seed = 1): void {
   const made = new Made(seed);

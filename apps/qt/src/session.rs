@@ -35,9 +35,12 @@ pub mod qobject {
         /// The chat list's folded sections, by name (JSON list), kept on this computer.
         #[qproperty(QString, folded_sections, cxx_name = "foldedSections")]
         /// The file a link opened in the viewer (`omp_core::files`), as JSON: `{state: "reading"|"shown"|"failed",
-        /// folder, path, name, viewer: "text"|"markdown"|"image"|"other", size, text?, runs?, from?, image?, cut?,
-        /// error?}`; empty when none is open.
+        /// folder, path, name, viewer: "text"|"markdown"|"image"|"other", size, text?, from?, image?, cut?, error?}`; empty
+        /// when none is open.
         #[qproperty(QString, viewed_file, cxx_name = "viewedFile")]
+        /// The colours of the source it shows (`omp_core::files::colouring`), as JSON; empty for none, and until they are
+        /// there: a long source's come after its words.
+        #[qproperty(QString, viewed_colours, cxx_name = "viewedColours")]
         /// What the line above the message box shows, and the toast (`omp_core::chat::Status`), as JSON:
         /// `{activity: {label, since} | null, pausedAt, continuing, toast: {id, text, tone} | null, continuesAt,
         /// usagePause: {percent, hold} | null}`.
@@ -1788,6 +1791,8 @@ impl OpenChat {
 /// The most windows read to close the gap between a kept copy and the newest messages: more than that is days of a busy
 /// chat, which the reader scrolls up to.
 const GAP_WINDOWS: u32 = 4;
+/// How long an opened source waits for its colours before it shows without them.
+const COLOURS_AWAITED: Duration = Duration::from_millis(60);
 
 /// A read of the open chat's file that went beside the chat, as it came back.
 enum FileRead {
@@ -3085,6 +3090,7 @@ pub struct SessionRust {
     found_files: QString,
     queue: QString,
     viewed_file: QString,
+    viewed_colours: QString,
     chat_status: QString,
     chat_details: QString,
     goal_problem: QString,
@@ -6318,6 +6324,7 @@ impl qobject::Session {
         };
         if !quiet {
             self.as_mut().set_viewed_file(shown(place.clone(), json!({ "state": "reading" })));
+            self.as_mut().set_viewed_colours(QString::default());
             self.follow_wanted(|watch| watch.viewed = Some((folder.clone(), path.clone())));
         }
         let Some(connection) = self.rust().shared.connection() else {
@@ -6363,23 +6370,50 @@ impl qobject::Session {
                 Ok(_) => json!({ "state": "failed", "error": "the answer was not a file" }),
                 Err(why) => json!({ "state": "failed", "error": why }),
             };
-            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+            // A source's colours: with its words when they are soon there (or the file is read again, in its colours), else
+            // after them. A file of 160 KB, whose colours take most of a second, showed nothing until then.
+            let source = matches!(fields["viewer"].as_str(), Some("text" | "html")).then(|| fields["text"].as_str().unwrap_or_default().to_owned());
+            let mut colouring = source.map(|text| {
+                let path = path.clone();
+                tokio::task::spawn_blocking(move || files::colouring(&text, &path).map(|colours| colours.to_string()).unwrap_or_default())
+            });
+            let colours = match colouring.as_mut() {
+                None => Some(String::new()),
+                Some(work) if quiet => Some(work.await.unwrap_or_default()),
+                Some(work) => tokio::time::timeout(COLOURS_AWAITED, work).await.ok().map(Result::unwrap_or_default),
+            };
+            let late = if colours.is_none() { colouring } else { None };
+            let (later, still) = (qt.clone(), Arc::clone(&opened));
+            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
                 if opened.load(Ordering::SeqCst) != mine {
                     return;
                 }
                 if quiet && fields["state"] == "failed" {
                     unread(session, &folder, &path, fields["error"].as_str().unwrap_or_default());
                 } else {
+                    session.as_mut().set_viewed_colours(QString::from(colours.unwrap_or_default().as_str()));
                     session.set_viewed_file(shown(place, fields));
+                }
+            });
+            let Some(Ok(colours)) = (match late {
+                Some(work) => Some(work.await),
+                None => None,
+            }) else {
+                return;
+            };
+            let _ = later.on_window(move |session: Pin<&mut qobject::Session>| {
+                if still.load(Ordering::SeqCst) == mine {
+                    session.set_viewed_colours(QString::from(colours.as_str()));
                 }
             });
         });
     }
 
-    pub fn close_file(self: Pin<&mut Self>) {
+    pub fn close_file(mut self: Pin<&mut Self>) {
         self.rust().file_generation.fetch_add(1, Ordering::SeqCst);
         self.follow_wanted(|watch| watch.viewed = None);
-        self.set_viewed_file(QString::default());
+        self.as_mut().set_viewed_file(QString::default());
+        self.set_viewed_colours(QString::default());
     }
 
     pub fn open_file_with_system(self: Pin<&mut Self>) {
