@@ -45,7 +45,7 @@ export function ReminderSheet({
             Ask me again
           </Text>
           {/* At the largest text size the rows are taller than a small phone. */}
-          <ScrollView style={styles.rows} bounces={false}>
+          <ScrollView style={styles.rows} bounces={false} keyboardShouldPersistTaps="handled">
             {reminders(now).map(({ label, when, until }) => (
               <Pressable
                 key={label}
@@ -63,6 +63,7 @@ export function ReminderSheet({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             style={styles.daysArea}
             contentContainerStyle={styles.days}
           >

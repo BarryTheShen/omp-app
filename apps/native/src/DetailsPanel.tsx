@@ -130,6 +130,7 @@ export const DetailsPanel = memo(function DetailsPanel({
       ref={(view) => {
         bodies.set(id, view);
       }}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.body}
     >
       {content}

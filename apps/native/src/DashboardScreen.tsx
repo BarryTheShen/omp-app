@@ -65,6 +65,7 @@ export function DashboardScreen({
         automaticallyAdjustsScrollIndicatorInsets={false}
         horizontal
         showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         style={styles.barArea}
         contentContainerStyle={styles.bar}
         accessibilityRole="tablist"

@@ -94,7 +94,13 @@ export function ThreadHeadSheet({
             <Text style={styles.done}>Done</Text>
           </Pressable>
         </View>
-        <ScrollView automaticallyAdjustsScrollIndicatorInsets={false}>{children}</ScrollView>
+        {/* A choice made while the keyboard is up counts at the first tap, also in what opens over it (`ThreadChats`). */}
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {children}
+        </ScrollView>
       </View>
     </Modal>
   );
