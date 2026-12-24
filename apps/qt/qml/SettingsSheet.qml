@@ -490,9 +490,9 @@ Popup {
                             Component {
                                 id: keysLine
                                 ColumnLayout {
-                                    spacing: 10
+                                    spacing: 12
                                     Label {
-                                        Layout.topMargin: 16
+                                        Layout.topMargin: 24
                                         text: "Keys"
                                         color: Theme.t3
                                         font.pixelSize: Theme.small

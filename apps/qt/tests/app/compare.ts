@@ -349,8 +349,9 @@ for (const name of readdirSync(webFolder)
   // A link inside a text is told with that text.
   const linked = (one: Thing): boolean =>
     /^my[a-z0-9]{12}$/.test(one.says) ||
-    wanted.words.some((word) => same(word.says) === same(one.says)) &&
-    shown.words.some((word) => same(word.says).includes(same(one.says)) && middle(one) > word.y - 8 && middle(one) < word.y + word.h + 8);
+    shown.words.some(
+      (word) => word.says !== one.says && same(word.says).includes(same(one.says)) && middle(one) > word.y - 8 && middle(one) < word.y + word.h + 8,
+    );
   for (const one of wanted.controls)
     if (counted(one) && one.out !== true && !shown.controls.some((other) => reaches(one, other) || held(one, other)) && !linked(one))
       out.push(`  missing  control ${JSON.stringify(one.says.slice(0, 80))} at ${at(one)}`);

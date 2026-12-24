@@ -205,13 +205,17 @@ export async function going(files: Readonly<Record<string, string>>): Promise<Go
     },
     say: (words) => app.say(words),
     rest: (ms) => Bun.sleep(ms),
+    down: async () => {
+      app.wheel({ x: 600, y: 500, w: 20, h: 20 }, 3);
+      await Bun.sleep(600);
+    },
     async tell(name) {
       if (!/pointed at/.test(name)) app.move(800, 2);
       await Bun.sleep(900);
       await until(
         "nothing waits",
-        async () => !(await app.see()).some((item) => WAITING.test(item.text ?? "")),
-        10_000,
+        async () => !(await app.see("whole")).some((item) => /^Counting…/.test(item.text ?? "") || WAITING.test(item.text ?? "")),
+        25_000,
       ).catch(() => undefined);
       await app.settle(2_000);
       const file = name.replaceAll(/[^\w]+/g, "-");

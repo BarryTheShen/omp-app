@@ -26,6 +26,8 @@ export interface Hand {
   /** Writes in the chat in front and sends it. */
   say(words: string): Promise<void>;
   rest(ms: number): Promise<void>;
+  /** Scrolls the page in the middle of the window down by some 300 px. */
+  down(): Promise<void>;
   /** Keeps what the window shows as the screen `name`. */
   tell(name: string): Promise<void>;
   missed(name: string, why: string): void;
@@ -406,18 +408,22 @@ export async function lists(hand: Hand): Promise<void> {
       await closeWindow(hand);
     },
   );
+  await screen(hand, "Dashboard, a task for a time", async () => {
+    await openDashboard(hand);
+    await dashboardTab("Tasks")(hand);
+    await hand.press("New task", { in: "main", at: 0 });
+    // The form has room for more of it once its part of the page is at the top.
+    await dashboardTab("Tasks")(hand);
+    await hand.press("Message", { in: "main", at: 0 });
+    await hand.type("Tidy the desk");
+    await hand.press("At a time", { in: "main" });
+    await hand.rest(300);
+  });
   await screen(
     hand,
     "Dashboard, a task that waits",
     async () => {
-      await openDashboard(hand);
-      await dashboardTab("Tasks")(hand);
-      await hand.press("New task", { in: "main", at: 0 });
-      // The form has room for all of it once its part of the page is at the top.
-      await dashboardTab("Tasks")(hand);
-      await hand.press("Message", { in: "main", at: 0 });
-      await hand.type("Tidy the desk");
-      await hand.press("At a time", { in: "main" });
+      await hand.down();
       await hand.press("Queue it");
       await hand.sees("Send now");
       await hand.rest(500);
@@ -468,6 +474,7 @@ export async function chats(hand: Hand): Promise<void> {
   await screen(hand, "A long chat", async () => {
     await hand.press("Run the long job", { in: "list", at: -1 });
     await hand.sees(/steps are done/, { within: 40_000 });
+    await hand.sees("Fake Model", { within: 20_000 });
     await hand.rest(1_000);
   });
   for (const reply of [

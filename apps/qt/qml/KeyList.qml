@@ -74,12 +74,14 @@ GridLayout {
                         // The caps' indices on each line, from their widths on one line (`natural`).
                         readonly property var lines: {
                             const most = keyList.columnWidth * 0.55
+                            // Built between frames, the caps come one by one: each is waited for.
+                            if (natural.built < naturalCaps.count) return []
                             const out = []
                             let line = []
                             let used = 0
                             for (let i = 0; i < naturalCaps.count; i++) {
                                 const cap = naturalCaps.itemAt(i)
-                                const width = cap === null ? 0 : cap.implicitWidth
+                                const width = cap.implicitWidth
                                 if (line.length > 0 && used + 4 + width > most) {
                                     out.push(line)
                                     line = []
@@ -109,8 +111,11 @@ GridLayout {
                         id: natural
                         visible: false
                         spacing: 4
+                        property int built: 0
                         Repeater {
                             id: naturalCaps
+                            onItemAdded: natural.built += 1
+                            onItemRemoved: natural.built -= 1
                             model: binding.modelData.caps
                             KeyCap {}
                         }

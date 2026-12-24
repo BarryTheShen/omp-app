@@ -293,7 +293,7 @@ function finds([source, flags, exact, part, height]: [string, string, boolean, s
     .map(({ x, y }) => ({ x, y }));
 }
 
-const WAITING = /^(?:Reading|Loading|Connecting|Waiting|Looking|Fetching|Checking)\b.*…$/;
+const WAITING = /^(?:Reading|Loading|Connecting|Waiting|Looking|Fetching|Checking|Counting)\b[^.]*…/;
 const KEYS: Readonly<Record<string, string>> = {
   ctrl: "Control",
   shift: "Shift",
@@ -391,6 +391,11 @@ function handOn(page: Page): Hand & { readonly all: string[] } {
       await expect(box()).toHaveValue("", { timeout: 20_000 });
     },
     rest: (ms) => page.waitForTimeout(ms),
+    down: async () => {
+      await page.mouse.move(600, 500);
+      await page.mouse.wheel(0, 300);
+      await page.waitForTimeout(600);
+    },
     async tell(name) {
       if (!/pointed at/.test(name)) await page.mouse.move(800, 2);
       await page.waitForTimeout(900);
@@ -400,7 +405,7 @@ function handOn(page: Page): Hand & { readonly all: string[] } {
           (await page.evaluate(() => document.body.innerText)).split("\n").some((line) => WAITING.test(line.trim()))
             ? undefined
             : true,
-        10_000,
+        25_000,
       ).catch(() => undefined);
       const text = gzipSync(JSON.stringify(await page.evaluate(look))).toString("base64");
       const file = name.replaceAll(/[^\w]+/g, "-");
