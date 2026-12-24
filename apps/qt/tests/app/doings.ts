@@ -294,6 +294,8 @@ export const DOINGS: readonly Doing[] = [
         await app.settle(400);
       }
       await shows(app, { id: "chat-list" }, "the list");
+      // Early in the night that can be all of them: what comes next wants a chat in front.
+      if ((await app.all({ id: "blank-window" })).length > 0) await longChat(app);
     },
   },
   {
