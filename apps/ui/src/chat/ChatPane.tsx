@@ -171,6 +171,8 @@ export function ChatPane({
       continuesAt: snapshot.continuesAt,
       onDontContinue: () => controller.cancelContinue(),
       onSwitchModel: () => setModelPickerOpen(true),
+      onSignIn: (name) => controller.signBackIn(name),
+      isSignInMissing: (what) => controller.isSignInMissing(what),
       onStopShell: () => controller.stopShell(),
       onWholeShellOutput: (entryId) => controller.wholeShellOutput(entryId),
       onDismissNotice: (id) => controller.closeNotice(id),

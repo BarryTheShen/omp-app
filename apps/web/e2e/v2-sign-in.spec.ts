@@ -122,7 +122,8 @@ realTest.describe("new UI: signing in to a provider", () => {
       });
       await page.keyboard.press("Escape");
       await expect(sheet(page)).toBeHidden();
-      const question = page.getByRole("dialog", { name: /Paste its address here/ });
+      const question = page.getByRole("dialog", { name: "Sign in to Test Callback" });
+      await expect(question.getByText(/Paste its address here/)).toBeVisible();
       await expect(question.getByRole("link", { name: "Open the sign-in page" })).toHaveAttribute(
         "href",
         PAGE,

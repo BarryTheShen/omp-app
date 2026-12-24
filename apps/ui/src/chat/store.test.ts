@@ -1,5 +1,6 @@
 import type { AssistantMessage, SessionEntry } from "@oh-my-pi/pi-wire";
 import type { ChatSessionEvent } from "@omp-app/contracts";
+import { signedOutWords } from "@omp-app/contracts/chat-host";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { buildRows, toolResults } from "./rows";
 import { applyDelta, ChatStore } from "./store";
@@ -974,6 +975,19 @@ describe("ChatStore", () => {
     store.apply(event({ type: "ui_notify", message: "Reloaded" }));
     expect(store.getSnapshot().toast).toMatchObject({ text: "Reloaded", tone: "info" });
     expect(store.getSnapshot().notices).toHaveLength(3);
+  });
+
+  test("a provider that is signed out stays in the chat until it is closed, whoever says it", () => {
+    const store = new ChatStore();
+    const omp =
+      "Anthropic (Claude Pro/Max) account me@example.com was signed out automatically. Run /login to sign in again.";
+    store.apply(event({ type: "notice", level: "warning", message: omp, source: "auth" }));
+    store.apply(event({ type: "ui_notify", message: signedOutWords("Claude") }));
+    expect(store.getSnapshot().toast).toBeNull();
+    expect(store.getSnapshot().notices.map(({ text }) => text)).toEqual([
+      omp,
+      signedOutWords("Claude"),
+    ]);
   });
 
   test("one toast at a time: a newer one takes its place, and only its own time ends it", () => {

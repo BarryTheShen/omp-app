@@ -1,8 +1,10 @@
-import type {
-  ApproveDialog,
-  HostDialogAnswer,
-  HostDialogRequest,
-  OmpQuestionRequest,
+import type { AppClient } from "@omp-app/client";
+import {
+  type ApproveDialog,
+  type HostDialogAnswer,
+  type HostDialogRequest,
+  type OmpQuestionRequest,
+  signInWord,
 } from "@omp-app/contracts/chat-host";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,7 @@ export function HostRequests({
           key={request.id}
           request={request}
           waiting={requests.length - 1}
+          client={controller.client}
           chat={controller.threadId}
           answerWith={(value) => controller.answer(request.id, value)}
         />
@@ -52,22 +55,28 @@ export function HostRequests({
  */
 export function OmpQuestionCard({
   request,
+  client,
   answerWith,
 }: {
   readonly request: OmpQuestionRequest;
+  readonly client: AppClient;
   readonly answerWith: (answer: HostDialogAnswer) => Promise<unknown>;
 }): ReactNode {
-  return <RequestCard request={request} waiting={0} answerWith={answerWith} inPanel />;
+  return (
+    <RequestCard request={request} client={client} waiting={0} answerWith={answerWith} inPanel />
+  );
 }
 
 function RequestCard({
   request,
+  client,
   waiting,
   answerWith,
   chat = null,
   inPanel = false,
 }: {
   readonly request: HostDialogRequest;
+  readonly client: AppClient;
   /** The chat whose half-given answers are kept: the chat's own card (`keptAnswers`). */
   readonly chat?: string | null;
   readonly waiting: number;
@@ -161,22 +170,37 @@ function RequestCard({
         </>
       );
       break;
-    case "ui.input":
-      title = request.params.title;
+    case "ui.input": {
+      const { signIn, placeholder } = request.params;
+      const box = (
+        <TextAnswer
+          initial=""
+          placeholder={placeholder}
+          multiline={false}
+          busy={busy}
+          onAnswer={answer}
+        />
+      );
+      if (signIn === undefined) {
+        title = request.params.title;
+        body = box;
+        break;
+      }
+      // A sign-in's question (#2784): its page, and what omp asks for only on the way that needs it.
+      title = `Sign in to ${signInWord(signIn.name)}`;
       body = (
-        <>
-          {/* A sign-in's question (#2784): its page to open or copy; Cancel stops the sign-in. */}
-          {request.params.signIn !== undefined && <SignInPage link={request.params.signIn} />}
-          <TextAnswer
-            initial=""
-            placeholder={request.params.placeholder}
-            multiline={false}
-            busy={busy}
-            onAnswer={answer}
-          />
-        </>
+        <SignInPage
+          key={signIn.url}
+          link={signIn}
+          client={client}
+          onCancel={busy ? undefined : () => answer({ cancelled: true })}
+        >
+          <p className="text-sm text-t1">{request.params.title}</p>
+          {box}
+        </SignInPage>
       );
       break;
+    }
     case "ui.editor":
       title = request.params.title;
       body = (

@@ -627,6 +627,7 @@ function ChatStops({ controller }: { readonly controller: ChatController }): Rea
         <OmpQuestionCard
           key={request.id}
           request={request}
+          client={controller.client}
           answerWith={(answer) => controller.answer(request.id, answer)}
         />
       ))}

@@ -696,7 +696,7 @@ function AddressBar({
  * The shown page, live: its frames drawn into the panel, and the viewer's input sent back in the page's own pixels. A
  * touch tap is a click and a swipe scrolls; the field under the page types into it from a phone.
  */
-function LiveView({
+export function LiveView({
   client,
   id,
   title,
@@ -771,6 +771,10 @@ function LiveView({
       x: ((event.clientX - rect.left) / rect.width) * frame.width,
       y: ((event.clientY - rect.top) / rect.height) * frame.height,
     };
+  };
+  const type = (): void => {
+    if (typing !== "") send({ kind: "text", text: typing });
+    setTyping("");
   };
   const touch = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const button = (event: PointerEvent) =>
@@ -900,7 +904,7 @@ function LiveView({
         className="flex items-center gap-1 border-t border-l2 px-2 py-1"
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          if (typing !== "") send({ kind: "text", text: typing });
+          type();
           send({
             kind: "key",
             type: "keyDown",
@@ -918,7 +922,6 @@ function LiveView({
             keyCode: 13,
             modifiers: 0,
           });
-          setTyping("");
         }}
       >
         <input
@@ -929,6 +932,12 @@ function LiveView({
           className="min-w-0 flex-1 rounded border border-l2 bg-transparent px-2 py-1 text-xs text-t1"
           onChange={(event) => setTyping(event.target.value)}
         />
+        {/* Into the page without Enter: a name and a password on one page, each in its field. */}
+        {typing !== "" && (
+          <Button type="button" size="xs" variant="secondary" onClick={type}>
+            Type
+          </Button>
+        )}
       </form>
     </div>
   );

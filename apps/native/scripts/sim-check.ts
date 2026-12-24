@@ -21,6 +21,9 @@ const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
 const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.ts");
 const APP_UPDATES = join(ROOT, "packages/server/src/ports/A0/app-updates.ts");
 const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
+const STAND_IN = join(ROOT, "packages/server/test/fake-provider/stand-in-sign-in.ts");
+/** The build Mac's Chrome, for the app's own browser: only the sign-in's check starts it. */
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [udid, outArg] = process.argv.slice(2);
 if (udid === undefined || outArg === undefined) {
   console.error("usage: sim-check.ts <simulator udid> <output folder>");
@@ -258,7 +261,12 @@ const server = await createCompositionServer({
   homeDir: ${JSON.stringify(dirs.home)},
   agentDir: ${JSON.stringify(dirs.agent)},
   appDataDir: ${JSON.stringify(dirs.data)},
-  ompArgs: ["--model", "fake/fake-model"],
+  ompArgs: [
+    "--model",
+    "fake/fake-model",
+    // The provider of the sign-in's check, once that wrote it.
+    ...(process.env.SIM_EXTENSION === undefined ? [] : ["--extension", process.env.SIM_EXTENSION]),
+  ],
   // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them
   // filled the runner's memory (load over 300, a chat taking 51 s to open, taps hanging). A flow comes back to a chat
   // within a minute; one left longer starts again from its file.
@@ -1255,6 +1263,52 @@ await step("Every menu: Settings' pages Files, Shell, Tools, Tasks and Providers
 await step(
   "Every menu: a chat's ＋ panel, This chat, its model's menu, its name's menu and a goal",
   async () => flow("chat-menus"),
+);
+
+// A chat that stopped as its provider was signed out: it says so, and the sign-in's page opens live in the app, from the
+// browser on the server's computer (screenshots sign-in-*). The last of its block: the server runs its Chrome from here.
+await step(
+  "Signed out: the chat says so, Sign in here shows the page live, and the turn goes on",
+  () =>
+    recorded("sign-in", async () => {
+      const { SIGNED_OUT_TURN, STAND_IN_EXTENSION, withStandIn } = (await import(STAND_IN)) as {
+        SIGNED_OUT_TURN: { model: string; error: string };
+        STAND_IN_EXTENSION: string;
+        withStandIn: (models: string) => string;
+      };
+      const models = join(dirs.agent, "models.yml");
+      await writeFile(models, withStandIn(await readFile(models, "utf8")));
+      env.SIM_EXTENSION = join(root, "stand-in.ts");
+      await writeFile(env.SIM_EXTENSION, STAND_IN_EXTENSION);
+      env.OMP_APP_CHROME = CHROME;
+      env.OMP_APP_BROWSER_PORT = "0";
+      await seed("Signed out", 0, [
+        { role: "user", content: "Say hello" },
+        {
+          ...reply([]),
+          stopReason: "error",
+          errorMessage: SIGNED_OUT_TURN.error,
+          api: "openai-completions",
+          provider: "stand-in",
+          model: "fake-model",
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+        },
+      ]);
+      await restartServer();
+      try {
+        return flow("sign-in-here");
+      } finally {
+        delete env.SIM_EXTENSION;
+        delete env.OMP_APP_CHROME;
+      }
+    }),
 );
 
 await step("the server restarts mid-reply: the app reconnects by itself and sends again", () =>

@@ -394,6 +394,8 @@ export const ChatScreen = memo(function ChatScreen({
       retry: () => chat.retry(),
       dontContinue: () => chat.cancelContinue(),
       switchModel: () => setSheetAsked((asked) => asked + 1),
+      signIn: (name) => chat.signBackIn(name),
+      isSignInMissing: (what) => chat.isSignInMissing(what),
     }),
     [chat, continuesAt],
   );
@@ -1376,6 +1378,7 @@ export const ChatScreen = memo(function ChatScreen({
                                       />
                                     ) : snapshot.requests[0] === undefined ? null : (
                                       <QuestionCard
+                                        client={client}
                                         chat={chat.threadId ?? ""}
                                         onAnswer={(id, answer) => chat.answer(id, answer)}
                                         request={snapshot.requests[0]}

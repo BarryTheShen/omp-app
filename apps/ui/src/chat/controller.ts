@@ -57,6 +57,7 @@ import {
   type SearchEngine,
   type SearchEngines,
   type SearchTest,
+  type SignedOut,
   type SubagentSnapshot,
   ThinkingLevelParams,
   type ToolCallAnswer,
@@ -93,6 +94,7 @@ import {
 import { MessageSender, OpensAgain, stopReply } from "./sender";
 import { askOnce } from "./sendOnce";
 import { ShownSaid } from "./shownReport";
+import { signBackIn, stillSignedOut } from "./signBackIn";
 import {
   type ChatModel,
   type ChatSnapshot,
@@ -1469,6 +1471,16 @@ export class ChatController {
     } finally {
       this.store.clearSignIn();
     }
+  }
+
+  /** Signs in again to a provider a row says is signed out, by its name there (`signBackIn`). */
+  signBackIn(name: string): Promise<boolean> {
+    return signBackIn(this, name);
+  }
+
+  /** Whether the sign-in a row says is missing still is (`stillSignedOut`). */
+  isSignInMissing(what: SignedOut): Promise<boolean> {
+    return stillSignedOut(this, what);
   }
 
   /** Stops the sign-in running in this chat, a provider's or an MCP server's (#2784); answers whether one ran. */

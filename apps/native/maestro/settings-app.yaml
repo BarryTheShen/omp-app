@@ -27,6 +27,20 @@ appId: app.ompapp.native
 - assertVisible: "Share debug log"
 - tapOn: "Settings"
 - tapOn: "App"
+# What's new first: it stands above the themes, whose cards are a long way back up once they are open.
+- scrollUntilVisible:
+    element: "What's new"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "What's new"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: look-whats-new
+- launchApp:
+    stopApp: true
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "App"
 - scrollUntilVisible:
     element: "Dark themes.*"
     direction: DOWN
@@ -37,11 +51,3 @@ appId: app.ompapp.native
     direction: DOWN
     timeout: 20000
 - takeScreenshot: look-app-themes
-- scrollUntilVisible:
-    element: "What's new"
-    direction: UP
-    timeout: 30000
-- tapOn: "What's new"
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: look-whats-new

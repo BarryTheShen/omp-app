@@ -14,13 +14,15 @@ The first sentence is the app's reason. It is one of "omp was not found.", "omp 
 
 In a new chat with no model at all, the chat opens; a message you send is answered with "No model is set up yet. Sign in to a provider under Settings → Providers → Sign-in (or set an API key there), choose a model in the message box, then send the message again."
 
+A chat whose provider is signed out opens too, on its own model, and says "Claude is signed out" with **Sign in** and **Switch model**. A message you send meanwhile is answered with the same.
+
 In a chat that cannot open, the page says "Could not open this chat:" and one of these:
 
 - "its model is not set up. Sign in to a provider under Settings → Providers → Sign-in, choose a model in the message box, then start a new chat."
 - "omp cannot sign in to its model. Sign in again under Settings → Providers → Sign-in, then start a new chat."
 - "omp stopped as it started. Open a terminal and run “omp-app tui” to see why, then start a new chat."
 
-**Why.** Every chat runs on the omp the package holds, started without its terminal. A chat with no model opens, so that you can sign in from the app (omp signs in inside a chat); a chat whose chosen model is missing, or whose provider refuses the sign-in, stops. Any other reason, such as a damaged install or a computer that is too busy to start omp in time, appears in the app's log.
+**Why.** Every chat runs on the omp the package holds, started without its terminal. A chat with no model opens, so that you can sign in from the app (omp signs in inside a chat); a chat whose model omp does not know any more, or whose provider refuses the sign-in, stops. Any other reason, such as a damaged install or a computer that is too busy to start omp in time, appears in the app's log.
 
 **What to do.**
 

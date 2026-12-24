@@ -8,6 +8,7 @@ import {
   liveRows,
   noticePlaces,
   type RowSource,
+  saidOnce,
   type TranscriptRow,
   workingInGroup,
 } from "./rows";
@@ -204,7 +205,7 @@ export class TranscriptRows {
     if (this.#latest?.key !== failure.key || this.#latest.error !== failure.error)
       this.#latest = { ...failure, latest: true };
     rows[at] = this.#latest;
-    return rows;
+    return saidOnce(rows, at, failure);
   }
 }
 

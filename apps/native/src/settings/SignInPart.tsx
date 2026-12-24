@@ -5,23 +5,22 @@
  * through the chat on screen.
  */
 
-import type {
-  HostDialogRequest,
-  InputDialog,
-  LoginProvider,
-  ProviderAccount,
-  ProviderAccounts,
-  ProviderAuthSource,
+import {
+  type HostDialogRequest,
+  type InputDialog,
+  type LoginProvider,
+  type ProviderAccount,
+  type ProviderAccounts,
+  type ProviderAuthSource,
+  signInWord,
 } from "@omp-app/contracts/chat-host";
-import * as Clipboard from "expo-clipboard";
-import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, Linking, StyleSheet, Text, View } from "react-native";
-import { signInHref } from "../../../ui/src/chat/signInHref";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { showSheet } from "../actionSheet";
 import type { NativeChat } from "../chat";
 import { Button, kit } from "../dashboard/kit";
 import { useFocusedChat } from "../focusedChat";
-import { SignInWords } from "../SignInWords";
+import { SignInPage } from "../SignInPage";
 import { colors } from "../theme";
 import { Section } from "../UsageTab";
 import { Field, failureWords } from "./app/kit";
@@ -243,72 +242,47 @@ export function SignInProgress({ chat, name }: { chat: NativeChat; name: string 
   const { signIn, requests } = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
   const question = requests.find(isSignInQuestion);
   const [cancelling, setCancelling] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const href = signIn === null ? null : signInHref(signIn.url);
-  const cancel = (
-    <Button
-      label="Cancel sign-in"
-      disabled={cancelling}
-      onPress={() => {
-        setCancelling(true);
-        setProblem(null);
-        chat
-          .cancelSignIn()
-          .catch((failure: unknown) => setProblem(`Not cancelled: ${failureWords(failure)}`))
-          .finally(() => setCancelling(false));
-      }}
-    />
-  );
   return (
     <View style={kit.card}>
       {signIn === null ? (
         <Text style={kit.muted}>Starting the sign-in to {name}…</Text>
       ) : (
         <>
-          <Text style={styles.name}>Sign in to {name}</Text>
-          <SignInWords url={signIn.url} instructions={signIn.instructions} />
-          {href === null ? (
-            <Text selectable style={kit.muted}>
-              {name}'s sign-in address is not a web page the app opens: {signIn.url}
-            </Text>
-          ) : null}
-          <View style={styles.buttons}>
-            {href === null ? null : (
-              <Button
-                label="Open the sign-in page"
-                primary
-                onPress={() => void Linking.openURL(href)}
-              />
+          <Text style={styles.name}>Sign in to {signInWord(name)}</Text>
+          <SignInPage
+            key={signIn.url}
+            client={chat.client}
+            link={{ url: signIn.url, name }}
+            instructions={signIn.instructions}
+            Press={Button}
+          >
+            {question === undefined ? null : (
+              <SignInAnswer key={question.id} chat={chat} question={question} />
             )}
-            <Button
-              label={copied ? "Copied" : "Copy link"}
-              onPress={() => {
-                void Clipboard.setStringAsync(signIn.url).then(() => setCopied(true));
-              }}
-            />
-          </View>
+          </SignInPage>
         </>
       )}
-      {question === undefined ? (
-        <View style={styles.buttons}>{cancel}</View>
-      ) : (
-        <SignInAnswer key={question.id} chat={chat} question={question} cancel={cancel} />
-      )}
+      <View style={styles.buttons}>
+        <Button
+          label="Cancel sign-in"
+          disabled={cancelling}
+          onPress={() => {
+            setCancelling(true);
+            setProblem(null);
+            chat
+              .cancelSignIn()
+              .catch((failure: unknown) => setProblem(`Not cancelled: ${failureWords(failure)}`))
+              .finally(() => setCancelling(false));
+          }}
+        />
+      </View>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
     </View>
   );
 }
 
-function SignInAnswer({
-  chat,
-  question,
-  cancel,
-}: {
-  chat: NativeChat;
-  question: SignInQuestion;
-  cancel: ReactNode;
-}) {
+function SignInAnswer({ chat, question }: { chat: NativeChat; question: SignInQuestion }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -334,7 +308,6 @@ function SignInAnswer({
               .finally(() => setSending(false));
           }}
         />
-        {cancel}
       </View>
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
     </View>

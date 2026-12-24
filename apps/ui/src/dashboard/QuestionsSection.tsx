@@ -71,6 +71,7 @@ export function QuestionsSection({
                 <OmpQuestionCard
                   key={request.id}
                   request={request}
+                  client={client}
                   answerWith={(answer) =>
                     session.answer({ threadId: chat.threadId, id: request.id, answer })
                   }

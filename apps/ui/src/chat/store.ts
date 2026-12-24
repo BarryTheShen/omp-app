@@ -6,18 +6,19 @@ import type {
   UiStateEvent,
   UsagePauseHold,
 } from "@omp-app/contracts";
-import type {
-  ChatEvent,
-  ChatHostImage,
-  ChatHostState,
-  GoalAnswer,
-  HostDialogRequest,
-  PlanModeStatus,
-  QueuedImages,
-  RoleModel,
-  SubagentSnapshot,
-  UiOpenUrlEvent,
-  UiWidgetEvent,
+import {
+  type ChatEvent,
+  type ChatHostImage,
+  type ChatHostState,
+  type GoalAnswer,
+  type HostDialogRequest,
+  type PlanModeStatus,
+  type QueuedImages,
+  type RoleModel,
+  type SubagentSnapshot,
+  signedOutOf,
+  type UiOpenUrlEvent,
+  type UiWidgetEvent,
 } from "@omp-app/contracts/chat-host";
 import { agentsInOrder, byStart } from "../agents/agentOrder";
 import { SAID_AFTER_MS } from "../late";
@@ -1300,6 +1301,13 @@ export class ChatStore {
     this.#publish();
   }
 
+  /** A missing sign-in stays as a row, which offers it (`SignedOutRow`); answers whether the text says one is missing. */
+  #keptSignedOut(text: string, seq?: number): boolean {
+    if (signedOutOf(text) === null) return false;
+    this.#notify(text, "warning", { seq });
+    return true;
+  }
+
   #showToast(text: string, tone: ChatToast["tone"], seq?: number): void {
     if (text.length > TOAST_MAX_CHARACTERS || text.includes("\n")) {
       // Too long for a toast: a status line stays a dim line in the chat, as in omp's terminal (a list of mounted
@@ -1543,9 +1551,11 @@ export class ChatStore {
         return false;
       case "ui_notify":
         // An extension's or omp's notification: a status line in omp's TUI, a toast here (a long one stays as a row).
-        this.#showToast(event.message, event.notifyType ?? "info", seq);
+        if (!this.#keptSignedOut(event.message, seq))
+          this.#showToast(event.message, event.notifyType ?? "info", seq);
         return false;
       case "notice": {
+        if (this.#keptSignedOut(event.message, seq)) return false;
         // omp's out-of-band notices, as its TUI shows them: an error (the session or a side answer could not be saved)
         // stays in the transcript until dismissed; anything else passes as a toast, unless it is too long for one.
         const text = event.source ? `${event.source}: ${event.message}` : event.message;

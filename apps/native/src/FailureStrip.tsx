@@ -4,11 +4,13 @@
  * app continues the chat by itself after a usage limit, the strip says when, Retry becomes Continue now, and Don't
  * continue leaves the chat stopped.
  */
+import { type SignedOut, signedOutOf } from "@omp-app/contracts/chat-host";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { continueTime } from "../../ui/src/chat/continueTime";
+import { useStillSignedOut } from "../../ui/src/chat/useStillSignedOut";
 import { Icon, type IconName } from "./chrome";
 import { colors } from "./theme";
 
@@ -19,6 +21,10 @@ export interface FailureActions {
   readonly retry: () => Promise<void>;
   readonly dontContinue: () => Promise<void>;
   readonly switchModel: () => void;
+  /** Signs in again to a provider the chat says is signed out, by its name; answers whether it is signed in now. */
+  readonly signIn: (name: string) => Promise<boolean>;
+  /** Whether a sign-in the chat says is missing still is. */
+  readonly isSignInMissing: (what: SignedOut) => Promise<boolean>;
 }
 
 export const FailureContext = createContext<FailureActions | null>(null);
@@ -28,6 +34,95 @@ const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
 export function FailureStrip({ error, latest }: { error: string; latest: boolean }) {
+  const signedOut = signedOutOf(error);
+  return signedOut === null ? (
+    <Failure error={error} latest={latest} />
+  ) : (
+    <SignedOutStrip what={signedOut} latest={latest} failed />
+  );
+}
+
+/**
+ * A chat nobody is signed in for (the web app's `SignedOutRow`): what is missing, and Sign in, which signs in through
+ * this chat (its page comes as the chat's question). `failed`: a turn ended for it, which then goes on by itself. Signed
+ * in from anywhere else, such a turn has Go on instead, and a notice goes. An older one, or a subagent's, is one dim line.
+ */
+export function SignedOutStrip({
+  what,
+  latest = true,
+  failed = false,
+  onDismiss,
+}: {
+  what: SignedOut;
+  latest?: boolean;
+  failed?: boolean;
+  onDismiss?: (() => void) | undefined;
+}) {
+  const actions = useContext(FailureContext);
+  const [signingIn, setSigningIn] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const missing = useStillSignedOut(latest ? actions?.isSignInMissing : undefined, what);
+  const over = missing === false && !failed;
+  useEffect(() => {
+    if (over) onDismiss?.();
+  }, [over, onDismiss]);
+  if (actions === null || !latest)
+    return <Text style={styles.note}>The chat stopped here: {what.title}.</Text>;
+  // A notice says nothing until it is known to hold: one from before a sign-in comes again as the chat opens.
+  if (!failed && missing !== true) return null;
+  const back = missing === false && !signingIn;
+  const retry = (): Promise<void> =>
+    actions.retry().catch((failure: unknown) => setProblem(`Could not retry: ${say(failure)}`));
+  const signIn = (): void => {
+    setSigningIn(true);
+    setProblem(null);
+    actions
+      .signIn(what.name)
+      .then((signedIn) => (signedIn && failed ? retry() : undefined))
+      .catch((failure: unknown) => setProblem(`Not signed in: ${say(failure)}`))
+      .finally(() => setSigningIn(false));
+  };
+  return (
+    <View style={[styles.strip, styles.warns]} accessibilityRole="alert">
+      <View style={styles.headRow}>
+        <Text style={styles.missing}>
+          {back ? `This chat stopped while ${what.name} was signed out` : what.title}
+        </Text>
+        {onDismiss === undefined ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss"
+            onPress={onDismiss}
+            hitSlop={12}
+          >
+            <Icon name="xmark" size={12} color={colors.muted} />
+          </Pressable>
+        )}
+      </View>
+      {back ? null : <Text style={styles.what}>{what.text}</Text>}
+      <View style={styles.buttons}>
+        {back ? (
+          <Button icon="play.fill" label="Go on" primary onPress={() => void retry()} />
+        ) : (
+          <Button
+            icon="person.badge.key"
+            label={signingIn ? "Signing in…" : "Sign in"}
+            primary
+            disabled={signingIn}
+            onPress={signIn}
+          />
+        )}
+        {failed && !back ? (
+          <Button icon="arrow.counterclockwise" label="Retry" onPress={() => void retry()} />
+        ) : null}
+        <Button icon="arrow.triangle.swap" label="Switch model" onPress={actions.switchModel} />
+      </View>
+      {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
+    </View>
+  );
+}
+
+function Failure({ error, latest }: { error: string; latest: boolean }) {
   const actions = useContext(FailureContext);
   const [whole, setWhole] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -96,22 +191,35 @@ function Button({
   icon,
   label,
   strong = false,
+  primary = false,
+  disabled = false,
   onPress,
 }: {
   icon?: IconName;
   label: string;
   strong?: boolean;
+  /** The one to press: in the app's own colour. */
+  primary?: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }) {
+  const ink = primary ? colors.onAccent : colors.text;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, strong && styles.strong, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.button,
+        strong && styles.strong,
+        primary && styles.primary,
+        (pressed || disabled) && styles.pressed,
+      ]}
     >
-      {icon === undefined ? null : <Icon name={icon} size={13} color={colors.text} />}
-      <Text style={styles.buttonText}>{label}</Text>
+      {icon === undefined ? null : <Icon name={icon} size={13} color={ink} />}
+      <Text style={[styles.buttonText, { color: ink }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -125,6 +233,13 @@ const styles = StyleSheet.create({
     borderColor: "rgba(229,118,107,0.45)",
     backgroundColor: "rgba(229,118,107,0.07)",
   },
+  warns: {
+    borderColor: "rgba(214,162,74,0.45)",
+    backgroundColor: "rgba(214,162,74,0.07)",
+  },
+  headRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  missing: { flex: 1, color: colors.text, fontSize: 15, fontWeight: "600" },
+  what: { color: colors.muted, fontSize: 15, lineHeight: 21 },
   head: { color: colors.danger, fontSize: 13, fontWeight: "600" },
   error: { color: colors.text, fontSize: 15, lineHeight: 21 },
   link: { color: colors.accent, fontSize: 14 },
@@ -141,6 +256,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   strong: { backgroundColor: colors.border },
+  primary: { backgroundColor: colors.accent },
   pressed: { opacity: 0.7 },
   buttonText: { color: colors.text, fontSize: 14, fontWeight: "500" },
   problem: { color: colors.danger, fontSize: 13 },
