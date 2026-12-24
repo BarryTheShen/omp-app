@@ -3,7 +3,7 @@
 //! is attached, then named in a paragraph after the text. The rules for the text (markers, the paragraph, a paste of
 //! copied files) are QML's `attach.mjs`, held to the web's; this keeps what the box holds and moves the bytes.
 
-use super::{apply_chat, qobject, ChatChange, OnWindow, Qt, Shared};
+use super::{apply_chat, ask, qobject, ChatChange, OnWindow, Qt, Shared};
 use crate::clipboard::ffi as clipboard;
 use crate::runtime::runtime;
 use core::pin::Pin;
@@ -15,7 +15,7 @@ use omp_core::pictures::{self, Picture, MAX_FILE_BYTES, MAX_IMAGE_BYTES};
 use omp_core::upload;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -208,10 +208,75 @@ async fn upload_file(qt: Qt, shared: Arc<Shared>, chats: Arc<std::sync::atomic::
     }
 }
 
-/// Where a pasted picture is written before it is attached: the session's runtime folder, else the system's.
-fn pasted_dir() -> PathBuf {
+/// Writes a pasted picture to a file of its own, `name` with its type's ending, under the session's runtime folder (else
+/// the system's): one past a message's limit goes up as any file does. `number` keeps it apart from the others.
+fn pasted_file(number: &str, name: &str, mime: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let base = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("omp-desktop").join("pasted").join(std::process::id().to_string())
+    let dir = base.join("omp-desktop").join("pasted").join(std::process::id().to_string()).join(number);
+    let extension = match mime {
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => "png",
+    };
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{name}.{extension}"));
+    std::fs::write(&path, bytes)?;
+    Ok(path)
+}
+
+/// A file of a Workbench box on its way up (`attach_to_box`): the folder and the name it goes under once those are known,
+/// and whether it was taken out again.
+#[derive(Default)]
+pub(super) struct GoingUp {
+    place: Option<(String, String)>,
+    cancelled: Arc<AtomicBool>,
+}
+
+/// The next such file's number, one count for every window: a box shows in more than one.
+static BOX_FILES: AtomicI32 = AtomicI32::new(1);
+
+/// The folder of a chat that need not be open here, omp's `local://`, made when it is missing (`host.chat-folder`).
+pub(super) async fn chat_folder(shared: &Shared, chat: &str) -> Result<String, String> {
+    let answer = ask(shared, "A1.pasteFileStore", "folder", json!({ "threadId": chat })).await.map_err(|error| error.to_string())?;
+    answer["folder"].as_str().map(str::to_owned).ok_or_else(|| "The server named no folder for the chat.".to_owned())
+}
+
+/// Sends one file of a Workbench box up into the folder of the chat that gets its message, under its name or `name (n)`
+/// beside a taken one, and tells its box how far it is (`boxFile`).
+async fn send_up(qt: Qt, shared: Arc<Shared>, id: i32, chat: String, wanted: String, path: PathBuf, cancelled: Arc<AtomicBool>) {
+    let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0).max(1);
+    let tell = |change: Value| {
+        let change = QString::from(change.to_string().as_str());
+        let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.box_file(id, change));
+    };
+    let sent = async {
+        let folder = chat_folder(&shared, &chat).await?;
+        let connection = shared.connection().ok_or_else(|| "Not connected to the server.".to_owned())?;
+        let mut taken = upload::names(&connection, &folder).await?;
+        let name = {
+            let mut going = shared.going_up.lock().unwrap();
+            taken.extend(going.values().filter_map(|file| file.place.as_ref()).filter(|(into, _)| *into == folder).map(|(_, name)| name.clone()));
+            let name = upload::free_name(&wanted, &taken);
+            going.entry(id).or_default().place = Some((folder.clone(), name.clone()));
+            name
+        };
+        tell(json!({ "name": name, "progress": 0 }));
+        let progress = |sent: u64| tell(json!({ "progress": sent as f64 / size as f64 }));
+        upload::upload(&connection, &folder, &name, &path, progress, || cancelled.load(Ordering::SeqCst)).await?;
+        Ok::<_, String>((connection, folder, name))
+    }
+    .await;
+    shared.going_up.lock().unwrap().remove(&id);
+    match sent {
+        // Taken out of the box while its last chunk went: it leaves the folder too.
+        Ok((connection, folder, name)) if cancelled.load(Ordering::SeqCst) => {
+            let _ = upload::trash(&connection, &folder, &name).await;
+        }
+        Ok((_, folder, _)) => tell(json!({ "progress": null, "folder": folder })),
+        Err(_) if cancelled.load(Ordering::SeqCst) => {}
+        Err(why) => tell(json!({ "problem": why })),
+    }
 }
 
 impl qobject::Session {
@@ -366,20 +431,13 @@ impl qobject::Session {
             held.pasted += 1;
             held.pasted
         };
-        let extension = match mime.as_str() {
-            "image/jpeg" => "jpg",
-            "image/gif" => "gif",
-            "image/webp" => "webp",
-            _ => "png",
-        };
-        // Written to a file first, so a picture past the message's limit uploads as any file does.
-        let dir = pasted_dir().join(number.to_string());
-        let path = dir.join(format!("Pasted image {number}.{extension}"));
-        if let Err(error) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &bytes)) {
-            self.as_mut().set_chat_problem(QString::from(format!("Could not paste the picture: {error}").as_str()));
-            return QString::default();
+        match pasted_file(&number.to_string(), &format!("Pasted image {number}"), &mime, &bytes) {
+            Ok(path) => QString::from(self.attach(vec![path]).as_str()),
+            Err(error) => {
+                self.as_mut().set_chat_problem(QString::from(format!("Could not paste the picture: {error}").as_str()));
+                QString::default()
+            }
         }
-        QString::from(self.attach(vec![path]).as_str())
     }
 
     pub fn clipboard_files(&self) -> QString {
@@ -394,67 +452,88 @@ impl qobject::Session {
         QString::from(saved.unwrap_or(url).as_str())
     }
 
-    /// Pictures for a Workbench box (a thread's message carries them as `images`): each file at `paths` (JSON) read as
-    /// one, after the `held` pictures of `held_bytes` the box has. JSON `{added, problem}`; each added picture is
-    /// `{name, mimeType, data, bytes, width, height, thumb}`.
-    pub fn read_pictures(&self, paths: &QString, held: i32, held_bytes: f64) -> QString {
+    /// Files for a Workbench box, after the `held` pictures of `held_bytes` it has: the pictures its message takes go with
+    /// it, any other file goes up into the folder of `chat`, which gets the message (none does with no chat). JSON `{added,
+    /// files, tooLarge, problem}`: a picture is `{name, mimeType, data, bytes, width, height, thumb}`, a file `{id, name,
+    /// size}`, whose way up `boxFile` tells.
+    pub fn attach_to_box(self: Pin<&mut Self>, chat: &QString, paths: &QString, held: i32, held_bytes: f64) -> QString {
         let paths: Vec<String> = serde_json::from_str(&paths.to_string()).unwrap_or_default();
+        self.take_for_box(&chat.to_string(), paths.into_iter().map(PathBuf::from).collect(), held, held_bytes)
+    }
+
+    fn take_for_box(self: Pin<&mut Self>, chat: &str, paths: Vec<PathBuf>, held: i32, held_bytes: f64) -> QString {
+        let shared = Arc::clone(&self.rust().shared);
         let mut count = usize::try_from(held).unwrap_or(0);
         let mut bytes = held_bytes.max(0.0) as u64;
-        let mut added = Vec::new();
+        let (mut added, mut files, mut too_large) = (Vec::new(), Vec::new(), Vec::new());
         let mut problem = String::new();
-        for path in paths.into_iter().map(PathBuf::from) {
+        for path in paths {
             let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             let size = match std::fs::metadata(&path) {
                 Ok(meta) if meta.is_file() => meta.len(),
                 Ok(_) => {
-                    problem = format!("{name} is not added: only pictures are, not folders.");
+                    problem = format!("{name} is not attached: only files are, not folders.");
                     continue;
                 }
                 Err(error) => {
-                    problem = format!("Could not add {name}: {error}");
+                    problem = format!("Could not attach {name}: {error}");
                     continue;
                 }
             };
-            let mime = match pictures::thread_picture(&name, size, count, bytes) {
-                Ok(mime) => mime,
-                Err(why) => {
-                    problem = why;
-                    continue;
+            match pictures::thread_picture(&name, size, count, bytes) {
+                Ok(mime) => match std::fs::read(&path) {
+                    Ok(read) => {
+                        added.push(box_picture(name, Picture::new(mime, &read)));
+                        count += 1;
+                        bytes += size;
+                    }
+                    Err(error) => problem = format!("Could not attach {name}: {error}"),
+                },
+                Err(why) if chat.is_empty() => problem = why,
+                Err(_) if size > MAX_FILE_BYTES => too_large.push(json!({ "name": name, "size": size })),
+                Err(_) => {
+                    let id = BOX_FILES.fetch_add(1, Ordering::SeqCst);
+                    let going = GoingUp::default();
+                    let cancelled = Arc::clone(&going.cancelled);
+                    shared.going_up.lock().unwrap().insert(id, going);
+                    files.push(json!({ "id": id, "name": name, "size": upload::size_text(size) }));
+                    runtime().spawn(send_up(self.qt_thread(), Arc::clone(&shared), id, chat.to_owned(), name, path, cancelled));
                 }
-            };
-            match std::fs::read(&path) {
-                Ok(read) => {
-                    added.push(box_picture(name, Picture::new(mime, &read)));
-                    count += 1;
-                    bytes += size;
-                }
-                Err(error) => problem = format!("Could not add {name}: {error}"),
             }
         }
-        QString::from(json!({ "added": added, "problem": problem }).to_string().as_str())
+        let answer = json!({ "added": added, "files": files, "tooLarge": too_large, "problem": problem });
+        QString::from(answer.to_string().as_str())
     }
 
-    /// The picture copied to the clipboard, for a Workbench box (as `readPictures` answers one, with `problem`); empty
-    /// when no picture was copied.
-    pub fn clipboard_picture(&self, held: i32, held_bytes: f64) -> QString {
+    /// The picture copied to the clipboard, for a Workbench box (as `attachToBox` answers); empty when none was copied.
+    pub fn paste_to_box(self: Pin<&mut Self>, chat: &QString, held: i32, held_bytes: f64) -> QString {
         let mut mime = String::new();
-        let read = clipboard::clipboard_picture(&mut mime);
-        if read.is_empty() {
+        let bytes = clipboard::clipboard_picture(&mut mime);
+        if bytes.is_empty() {
             return QString::default();
         }
-        let extension = match mime.as_str() {
-            "image/jpeg" => "jpg",
-            "image/gif" => "gif",
-            "image/webp" => "webp",
-            _ => "png",
-        };
-        let name = format!("Pasted image.{extension}");
-        let answer = match pictures::thread_picture(&name, read.len() as u64, usize::try_from(held).unwrap_or(0), held_bytes.max(0.0) as u64) {
-            Ok(mime) => json!({ "added": [box_picture(name, Picture::new(mime, &read))], "problem": "" }),
-            Err(why) => json!({ "added": [], "problem": why }),
-        };
-        QString::from(answer.to_string().as_str())
+        let number = BOX_FILES.fetch_add(1, Ordering::SeqCst);
+        match pasted_file(&format!("box-{number}"), "Pasted image", &mime, &bytes) {
+            Ok(path) => self.take_for_box(&chat.to_string(), vec![path], held, held_bytes),
+            Err(error) => {
+                let problem = format!("Could not paste the picture: {error}");
+                QString::from(json!({ "added": [], "files": [], "tooLarge": [], "problem": problem }).to_string().as_str())
+            }
+        }
+    }
+
+    /// A file taken out of a Workbench box before it was sent: its way up stops, and one that is up leaves the folder.
+    pub fn drop_box_file(&self, id: i32, folder: &QString, name: &QString) {
+        let shared = &self.rust().shared;
+        if let Some(going) = shared.going_up.lock().unwrap().get(&id) {
+            going.cancelled.store(true, Ordering::SeqCst);
+            return;
+        }
+        let (folder, name) = (folder.to_string(), name.to_string());
+        let Some(connection) = shared.connection().filter(|_| !folder.is_empty()) else { return };
+        runtime().spawn(async move {
+            let _ = upload::trash(&connection, &folder, &name).await;
+        });
     }
 
     pub fn remove_attachment(self: Pin<&mut Self>, id: i32) {

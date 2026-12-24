@@ -1,7 +1,8 @@
 import { expect } from "bun:test";
+import { spawnSync } from "node:child_process";
 import type { Desktop, Item, Which } from "./desktop";
 import { saidOnServer, writtenOnServer } from "./line";
-import { until } from "./server";
+import { serverHas, until } from "./server";
 import { world } from "./world";
 
 /** The Workbench as the owner uses it all day: what the web's `v2-workbench.spec.ts` checks, in the desktop app. */
@@ -274,4 +275,73 @@ check(
     await app.gone(area);
   },
   90_000,
+);
+
+/** The chips over a box's text: its pictures and files. */
+const HELD: Which = { name: "Attachments" };
+/** A file's chip in the box; the chat's folder numbers a name it has already ("README (1).md"). */
+const README: Which = { name: /^Remove README/ };
+
+check(
+  "a file and a picture go with a message from Workbench's box, and stand in its thread and in the chat's folder",
+  async ({ app, server }) => {
+    if (!serverHas("host.chat-folder")) return;
+    await list(app);
+    await app.press(BOX);
+    app.copyFile(`${server.folder}/README.md`);
+    app.key("ctrl+v");
+    const panel = async (): Promise<Item> => app.one(PANEL);
+    await app.one({ ...README, in: await panel() });
+    await app.copyPicture(server.root);
+    app.key("ctrl+v");
+    await app.one({ name: /^Remove Image 1/, in: await panel() }, 20_000);
+    app.type("Look at both of these");
+    app.key("Return");
+    // The thread it opens is on the screen, with both in it.
+    await app.one(REPLY);
+    await app.gone(HELD);
+    await app.one({ name: "Download README.md", in: await panel() });
+    await app.one({ name: "Open image 1 of 1 full size", in: await panel() }, 20_000);
+    const kept = spawnSync("find", [server.root, "-path", "*local*", "-name", "README*.md"], {
+      encoding: "utf8",
+    }).stdout;
+    expect(kept.trim().split("\n")).toHaveLength(1);
+    // The thread's own box: a file alone, taken out once and put in again.
+    await app.press(REPLY);
+    app.copyFile(`${server.folder}/README.md`);
+    app.key("ctrl+v");
+    await app.press({ ...README, in: await panel() });
+    await app.gone(HELD);
+    await app.press(REPLY);
+    app.key("ctrl+v");
+    await app.one({ ...README, in: await panel() });
+    app.key("Return");
+    await app.gone(HELD);
+    await until(
+      "the reply's file",
+      async () => (await app.all({ name: /^Download README/, in: await panel() })).length === 2,
+    );
+    app.picture("thread-files");
+    await app.press(BACK);
+    await app.one(row("Look at both of these"));
+    await app.one({ kind: "Label", text: /^README/, in: await panel() });
+  },
+  90_000,
+);
+
+check(
+  "a file alone opens a thread named after it",
+  async ({ app, server }) => {
+    if (!serverHas("host.chat-folder")) return;
+    await list(app);
+    await app.press(BOX);
+    app.copyFile(`${server.folder}/README.md`);
+    app.key("ctrl+v");
+    await app.one({ ...README, in: await app.one(PANEL) });
+    app.key("Return");
+    await app.one(REPLY);
+    await app.press(BACK);
+    await app.one({ kind: "ThreadRow", name: /^README/ });
+  },
+  60_000,
 );

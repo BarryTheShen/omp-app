@@ -90,7 +90,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
   "A1.memoryStore": ["list", "get"],
   "A1.modelPreferenceStore": ["read", "set"],
   "A1.ompCommandGateway": ["tools", "backgroundJobStops"],
-  "A1.pasteFileStore": ["save", "saveFile"],
+  "A1.pasteFileStore": ["save", "saveFile", "folder"],
   "A1.planDocumentStore": ["load"],
   "A1.providerAccountStore": ["listProviders", "listAccounts", "pin"],
   "A1.providerError": ["parse"],

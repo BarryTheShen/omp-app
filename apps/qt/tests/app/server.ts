@@ -48,6 +48,11 @@ const need = (name: string): string => {
   return value;
 };
 
+/** Whether the server under test knows a capability (it names each): what an older one lacks is tested as the lack. */
+export const serverHas = (capability: string): boolean =>
+  spawnSync("grep", ["-qaF", capability, join(need("OMP_TEST_SERVER"), "usr/lib/omp-app/omp-app")])
+    .status === 0;
+
 export class Server {
   readonly folder: string;
   readonly port: number;
@@ -69,11 +74,7 @@ export class Server {
 
   static async start(options: ServerOptions = {}): Promise<Server> {
     const root = await mkdtemp(join(tmpdir(), "desk-server-"));
-    const server = new Server(
-      root,
-      20_000 + Math.floor(Math.random() * 20_000),
-      options.env ?? {},
-    );
+    const server = new Server(root, 20_000 + Math.floor(Math.random() * 20_000), options.env ?? {});
     for (const name of ["workspace", "home", "agent", "data", "state"])
       await mkdir(join(root, name));
     if (options.data !== undefined) await cp(options.data, join(root, "data"), { recursive: true });

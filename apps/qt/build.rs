@@ -89,7 +89,9 @@ fn main() {
         QmlFile::from("qml/DebugLogSection.qml"),
         QmlFile::from("qml/Workbench.qml"),
         QmlFile::from("qml/ThreadView.qml"),
-        QmlFile::from("qml/BoxPictures.qml"),
+        QmlFile::from("qml/MessageBox.qml"),
+        QmlFile::from("qml/SentFiles.qml"),
+        QmlFile::from("qml/FileSaver.qml"),
         QmlFile::from("qml/RemoveButton.qml"),
         QmlFile::from("qml/ThreadRow.qml"),
         QmlFile::from("qml/KindMenu.qml"),
@@ -333,7 +335,6 @@ fn main() {
         "qml/icons/target.svg",
         "qml/icons/upload.svg",
         "qml/icons/send.svg",
-        "qml/icons/send-horizontal.svg",
         "qml/icons/settings.svg",
         "qml/icons/sparkles.svg",
         "qml/icons/square.svg",
@@ -349,7 +350,6 @@ fn main() {
         "qml/icons/trash.svg",
         "qml/icons/pin-filled.svg",
         "qml/icons/grip-vertical.svg",
-        "qml/icons/image-plus.svg",
         // three.js for widgets that ask for it (`libs="three"`, `tools/widget-qt.ts`): loaded by the widget's page.
         "qml/widgetlibs/three.js",
     ])

@@ -3,7 +3,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
 import app.omp.desktop
-import "keys.mjs" as KeyTable
 import "voice.mjs" as Voice
 
 // Microphone recording in the composer. Qt records a 16 kHz mono PCM WAV, the exact format accepted by A1.speechToText.
@@ -11,10 +10,9 @@ Item {
     id: voice
     objectName: "voice-input"
     visible: ready || phase !== "idle"
-    // Nothing above the box while idle: the mic sits beside Send (`ChatView`), as the web's; the recorder's own strip
-    // shows while it records or reviews. Kept visible (its Alt+V shortcut works) at no height.
+    // Nothing in the box while idle: the mic sits beside Send (`MessageBox`), as the web's; the recorder's own strip shows
+    // while it records or reviews.
     implicitHeight: phase !== "idle" ? 112 : notice !== "" ? noticeRow.implicitHeight : 0
-    focus: phase !== "idle"
     Keys.onPressed: (event) => {
         if (event.key === Qt.Key_Escape) {
             voice.stop(false, true)
@@ -29,8 +27,10 @@ Item {
         } else event.accepted = false
     }
     required property var session
-    required property var chatView
     required property var box
+    /** A recording's audio may go along with the text (Attach audio): it is in the file at `path`. */
+    property bool takesAudio: true
+    signal attached(string path)
     /** Sends a recording's words at once (Send now): into the chat, unless the box is a thread's. */
     property var sendText: (text) => session.send(text, false)
     /** Which box this is now: a recording's text goes only into the box it was started in. */
@@ -93,6 +93,8 @@ Item {
         startedIn = place
         moved = false
         phase = "starting"
+        // Enter, Esc and P are the recording's.
+        voice.forceActiveFocus()
         startedAt = Date.now()
         elapsedMs = 0
         recordedMs = 0
@@ -127,9 +129,11 @@ Item {
         recorder.stop()
     }
     function leave() {
+        const hadKeys = activeFocus
         phase = "idle"
         sendAfter = false
         cancelAfter = false
+        if (hadKeys) box.forceActiveFocus()
     }
     function pauseResume() {
         if (phase === "recording") {
@@ -285,7 +289,7 @@ Item {
             attachingAudio = false
             if (attach) {
                 const fileUrl = playbackUrl
-                chatView.attachPaths([fileUrl.slice(7)])
+                attached(fileUrl.slice(7))
                 const pending = pendingAudioFiles.slice()
                 pending.push(fileUrl)
                 pendingAudioFiles = pending
@@ -411,12 +415,6 @@ Item {
         repeat: false
         onTriggered: voice.pollTranscription()
     }
-    Shortcut {
-        sequences: KeyTable.qtSequences(KeyTable.binding("voice").hotkey)
-        enabled: voice.ready && (box.activeFocus || voice.phase !== "idle")
-        onActivated: voice.start()
-    }
-
     function openRecent() {
         readRecent()
         recentDialog.open()
@@ -583,6 +581,7 @@ Item {
                             onClicked: voice.session.copyText(recentRecording.modelData.text)
                         }
                         SettingRow.Plain {
+                            visible: voice.takesAudio
                             text: voice.audioLoading && voice.attachingAudio ? "Attaching…" : "Attach audio"
                             enabled: !voice.audioLoading && voice.audioReady(recentRecording.modelData)
                             ToolTip.visible: hovered

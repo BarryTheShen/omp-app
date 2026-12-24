@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
+import "attach.mjs" as Attach
 import "threads.mjs" as T
 import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
@@ -138,13 +139,13 @@ FocusScope {
     /** The thread just sent from the box, by the id it shows under: it opens by itself only when the server had it soon. */
     property string justSent: ""
     function openFromBox(text, images, typed) {
-        // Pictures alone: the thread is named after them.
-        const message = T.threadFromMessage(text)
-            ?? (images.length === 0 ? null : { title: images.length === 1 ? "An image" : images.length + " images", text: "" })
-        if (message === null || here === "") return
+        const sent = Attach.splitAttached(text)
+        if (here === "" || (sent.text.trim() === "" && sent.files.length === 0 && images.length === 0)) return
         messageProblem = ""
+        const opens = T.threadOpened(sent.text, sent.files, images.length)
         // Not always a question: the chat that takes it sorts it, and names it (its title is the start of the message).
-        const args = { title: message.title, text: message.text, kind: "new", fromMessage: true, to: { kind: "chat", threadId: here } }
+        const args = { title: opens.title, text: Attach.withAttached(opens.text, sent.files), kind: "new", fromMessage: true,
+            to: { kind: "chat", threadId: here } }
         if (images.length > 0) args.images = images
         justSent = session.post("open", JSON.stringify(args))
         // It is in the list from here on, as "Sending…"; the box is free for the next one.
@@ -344,12 +345,13 @@ FocusScope {
                     Layout.margins: 8
                     session: wb.session
                     keptKey: wb.here === "" ? "" : "compose:" + wb.here
-                    mentions: wb.chat
+                    to: wb.here
+                    menuOf: wb.chat
                     label: "Message the Workbench"
                     placeholder: "Tell this chat what you want…"
                     hint: "Opens a thread"
                     sendLabel: "Open a thread for it"
-                    problem: wb.messageProblem
+                    notSent: wb.messageProblem
                     onWholeChanged: if (wb.here !== "") Boxes.keep("compose:" + wb.here, whole)
                     onGoing: (text, images, typed) => wb.openFromBox(text, images, typed)
                 }

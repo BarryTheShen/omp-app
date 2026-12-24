@@ -13,17 +13,47 @@ Item {
     /** The one that keeps what they hold. It was the last window's for good: with that one closed, nothing was kept. */
     readonly property var session: sessions.length > 0 ? sessions[sessions.length - 1] : null
     function windowMade(own) { sessions = sessions.concat([own]) }
-    function windowGone(own) { sessions = sessions.filter((each) => each !== own) }
-    property var texts: ({})
-    /** Each box's pictures (`BoxPictures.pictures`), until the app ends or shows another server (`picturesFor`). */
-    property var pictures: ({})
-    property string picturesFor: ""
-    function picturesOf(key) { return pictures[key] ?? [] }
-    function keepPictures(key, list) {
-        if (key === "") return
-        if (list.length > 0) pictures[key] = list
-        else delete pictures[key]
+    function windowGone(own) {
+        sessions = sessions.filter((each) => each !== own)
+        // What it was sending up stops with it.
+        for (const key of Object.keys(attached))
+            attach(key, { files: attached[key].files.filter((file) => file.progress === null || file.by !== own) })
     }
+    property var texts: ({})
+    /**
+     * What goes with each box's text (`{pictures, files}`), until it is sent, the app ends or shows another server
+     * (`attachedFor`). A picture is `{name, mimeType, data, bytes, width, height, thumb}`, named in the text by its place;
+     * a file `{id, name, size, progress, folder, by}`: in `folder` of the server once `progress` is null, and until then on
+     * its way there from the window `by`.
+     */
+    property var attached: ({})
+    property string attachedFor: ""
+    readonly property var nothing: ({ pictures: [], files: [] })
+    function attachedTo(key) { return attached[key] ?? nothing }
+    function attach(key, change) {
+        if (key === "") return
+        const next = Object.assign({}, attached)
+        const holds = Object.assign({}, attachedTo(key), change)
+        if (holds.pictures.length > 0 || holds.files.length > 0) next[key] = holds
+        else delete next[key]
+        attached = next
+    }
+    /** A file did not go up: it is out of its box, with why. */
+    signal notUp(string key, string words)
+    /** How far a file is (`session.boxFile`). */
+    function fileMoved(id, change) {
+        const key = Object.keys(attached).find((each) => attached[each].files.some((file) => file.id === id))
+        if (key === undefined) return
+        const files = attached[key].files
+        if (change.problem === undefined) {
+            attach(key, { files: files.map((file) => file.id === id ? Object.assign({}, file, change) : file) })
+            return
+        }
+        attach(key, { files: files.filter((file) => file.id !== id) })
+        notUp(key, "Could not upload " + files.find((file) => file.id === id).name + ": " + change.problem)
+    }
+    /** A file that came back with a message that did not go: it is in the chat's folder already. */
+    function heldFile(file) { return { id: 0, name: file.name, size: file.size, progress: null, folder: "", by: null } }
     /** How many places show each box (the side panel and the dashboard both may). */
     property var places: ({})
     /** The box `from` holds `text` again: a message that did not go is in front of what it held. */
@@ -67,9 +97,9 @@ Item {
     function again() {
         if (!session) return
         texts = ({})
-        if (session.server !== "" && session.server !== picturesFor) {
-            pictures = ({})
-            picturesFor = session.server
+        if (session.server !== "" && session.server !== attachedFor) {
+            attached = ({})
+            attachedFor = session.server
         }
         for (const key of Object.keys(places)) {
             session.leaveBox(key)
@@ -98,14 +128,21 @@ Item {
             target: modelData
             /** A thread that was open under its stand-in goes on as the server's: what is written in it moves along. */
             function onPosted(id, thread, ms) {
-                boxes.keepPictures("reply:" + thread, boxes.picturesOf("reply:" + id))
-                boxes.keepPictures("reply:" + id, [])
+                const holds = boxes.attached["reply:" + id]
+                if (holds !== undefined) {
+                    boxes.attach("reply:" + thread, holds)
+                    boxes.attach("reply:" + id, boxes.nothing)
+                }
                 const written = boxes.text("reply:" + id)
                 if (written === "") return
                 boxes.keep("reply:" + thread, written)
                 boxes.keep("reply:" + id, "")
             }
-            function onPostFailed(from, words, why, pictures) {
+            function onBoxFile(id, change) { boxes.fileMoved(id, JSON.parse(change)) }
+            function onPostFailed(from, message, why, pictures) {
+                // Its files are named in its text (`withAttached`).
+                const part = Attach.splitAttached(message)
+                const words = part.text
                 // Its window may show another server than the boxes do.
                 const own = posts.modelData
                 const here = boxes.session !== null && boxes.session.server === own.server
@@ -113,9 +150,14 @@ Item {
                 // Its pictures come first, as its words do.
                 const back = JSON.parse(pictures)
                 const after = back.length > 0 ? Attach.renumberImageMarkers(held, (n) => n + back.length) : held
-                const text = held.trim() === "" ? words : words + "\n\n" + after
-                if (!here) return own.boxChanged(from, text)
-                boxes.keepPictures(from, back.concat(boxes.picturesOf(from)))
+                const text = [words, after].filter((each) => each.trim() !== "").join("\n\n")
+                // The box of a server not shown here keeps its text alone, with the files named at its end.
+                if (!here) return own.boxChanged(from, Attach.withAttached(text, part.files))
+                const holds = boxes.attachedTo(from)
+                boxes.attach(from, {
+                    pictures: back.concat(holds.pictures),
+                    files: part.files.map(boxes.heldFile).concat(holds.files)
+                })
                 boxes.keep(from, text)
                 boxes.cameBack(from, text, "Not sent: " + why.replace(/\.$/, "") + ". Your words are back in the box.")
             }

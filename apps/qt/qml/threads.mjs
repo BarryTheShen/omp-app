@@ -227,6 +227,25 @@ export function threadFromMessage(message) {
   return { title: title, text: title === whole ? "" : whole };
 }
 
+/**
+ * The thread a message opens, by its words, its files (`{name, size}`) and how many pictures it has: its first words are
+ * the title, or what came with it when there are none.
+ */
+export function threadOpened(words, files, images) {
+  const made = threadFromMessage(words);
+  if (made !== null) return made;
+  const named =
+    files.length === 0
+      ? images === 1
+        ? "An image"
+        : `${images} images`
+      : files.length === 1
+        ? // Cut as first words are.
+          (threadFromMessage(files[0].name)?.title ?? "A file")
+        : `${files.length} files`;
+  return { title: named, text: words.trim() };
+}
+
 // The search (#146): words, and filters typed among them, `kind:bug`, `tag:ios`, `is:waiting`.
 
 const FILTER = /^(kind|tag|is):(\S+)$/i;

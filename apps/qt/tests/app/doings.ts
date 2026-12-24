@@ -83,7 +83,9 @@ async function pressBelow(app: Desktop, below: number): Promise<void> {
     const list = items.find((item) => item.id === "chat-list");
     if (from === undefined || list === undefined) break;
     const row = rows.find((each) => Math.abs(each.y - from.y - below) < 2);
-    if (row !== undefined && row.seen === undefined) return app.press(row);
+    // Its middle in the list: under a row cut off at the list's end stands the What's new card.
+    if (row?.seen === undefined && row !== undefined && row.y + row.h / 2 < list.y + list.h - 2)
+      return app.press(row);
     app.wheel(list, from.y + below > list.y + list.h / 2 ? 2 : -2);
   }
   throw new Error("the chat's row is nowhere in the list");

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
+import "attach.mjs" as Attach
 import "settings.mjs" as S
 import "threads.mjs" as T
 import "keys.mjs" as KeyTable
@@ -54,6 +55,11 @@ FocusScope {
         bench.call("image", { id: threadId, name: name },
                    (read) => shown(read === null ? null : "data:" + read.mimeType + ";base64," + read.data),
                    () => shown(null))
+    }
+    FileSaver {
+        id: saver
+        session: view.bench.session
+        onSaid: (text) => view.bench.said(text)
     }
     // Another thread in its place: it is placed afresh, its steps folded.
     onThreadIdChanged: {
@@ -712,6 +718,7 @@ FocusScope {
                     readonly property var event: T.eventText(entry)
                     readonly property string who: T.authorName(entry.by, view.summary ? view.summary.owner : null)
                     readonly property bool mine: entry.by.kind === "person"
+                    readonly property var sent: Attach.splitAttached(entry.text ?? "")
                     implicitHeight: (event !== null ? eventRow.implicitHeight : wordsColumn.implicitHeight)
                     // An event: one muted line after who did it.
                     RowLayout {
@@ -777,8 +784,8 @@ FocusScope {
                                 // The text as Markdown, its links as a reply's (a thread's id opens that thread here).
                                 MarkdownText {
                                     Layout.fillWidth: true
-                                    visible: (entryItem.entry.text ?? "") !== ""
-                                    markdown: entryItem.entry.text ?? ""
+                                    visible: entryItem.sent.text !== ""
+                                    markdown: entryItem.sent.text
                                     knownIds: view.bench.knownIds
                                     folder: view.bench.folder
                                     session: view.bench.session
@@ -787,6 +794,12 @@ FocusScope {
                                     onOpenThread: (id) => view.bench.openThread(id)
                                     onAnchorAt: (item, y) => timeline.go(item.mapToItem(timeline.contentItem, 0, y).y - 8)
                                     onSaid: (text) => view.bench.said(text)
+                                }
+                                SentFiles {
+                                    Layout.fillWidth: true
+                                    files: entryItem.sent.files
+                                    // They went into the folder of the chat that got the message.
+                                    onWanted: (name) => saver.save(view.summary.owner ?? view.bench.mainChat, name)
                                 }
                                 // The entry's pictures, drawn as the web draws them (at most 160 px high).
                                 Flow {
@@ -875,10 +888,11 @@ FocusScope {
             Layout.margins: 8
             session: view.bench.session
             keptKey: view.replyKey
-            mentions: view.summary !== null && view.summary.owner !== null && view.summary.owner === view.bench.here ? view.bench.chat : null
+            to: view.summary === null ? "" : view.summary.owner ?? view.bench.mainChat
+            menuOf: to !== "" && to === view.bench.here ? view.bench.chat : null
             label: "Write in the thread"
             placeholder: "Reply in the thread…"
-            problem: view.bench.threadProblem
+            notSent: view.bench.threadProblem
             onWholeChanged: if (view.replyKey !== "") Boxes.keep(view.replyKey, whole)
             onGoing: (text, images, typed) => view.bench.reply(view.threadId, text.trim(), typed, images)
         }

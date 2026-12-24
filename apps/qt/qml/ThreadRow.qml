@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
+import "attach.mjs" as Attach
+import "sent.mjs" as Sent
 import "threads.mjs" as T
 
 // A thread in Workbench's list, as the web app's (`ThreadRow` of `WorkbenchPanel.tsx`): its kind's mark, lit amber while
@@ -188,7 +190,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: 20
             visible: row.thread.last !== null
-            text: row.thread.last ? row.thread.last.text.replace(/\s+/g, " ") : ""
+            text: row.thread.last ? Sent.sentSummary(row.thread.last.text, Attach.splitAttached).replace(/\s+/g, " ") : ""
             color: Theme.t3
             font.pixelSize: Theme.px(12)
             elide: Text.ElideRight

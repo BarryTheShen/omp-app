@@ -296,14 +296,7 @@ check(
   async ({ app, server }) => {
     await app.newChat();
     await app.press(await app.box());
-    spawnSync(
-      "bash",
-      [
-        "-c",
-        `printf 'file://%s\\n' ${server.folder}/README.md | xclip -i -selection clipboard -t text/uri-list`,
-      ],
-      { timeout: 5_000 },
-    );
+    app.copyFile(`${server.folder}/README.md`);
     app.key("ctrl+v");
     await app.one({ name: "Attachments" });
     await app.one({ text: /README\.md/, in: await app.one({ id: "message-box" }) });

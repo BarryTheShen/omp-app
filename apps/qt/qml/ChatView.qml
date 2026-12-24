@@ -83,63 +83,24 @@ Rectangle {
     // What a link that cannot open says, at the foot of the transcript for five seconds (the web's notice).
     property string linkSaid: ""
     /** The palette's Add a secret…: the dialog, its placeholder going into the box. */
-    function openSecret() {
-        addSecret.insertHere = true
-        addSecret.open()
-    }
+    function openSecret() { messageBox.addSecret() }
     function say(text) {
         linkSaid = text
         linkSaidFor.restart()
     }
 
-    // A sent message's file saved to this computer (its chip, as the web's downloads it): it is in the chat's own
-    // folder (`local://`), which `downloadSent` asks the chat for. Clicking a chip did nothing (live test, round 6).
-    property string sentFileName: ""
-    property bool sentFileSaving: false
-    function downloadSent(name) {
-        sentFileName = name
-        sentFileDialog.selectedFile = session.homeFolder() + "/" + encodeURIComponent(name)
-        sentFileDialog.open()
-    }
-    FileDialog {
-        id: sentFileDialog
-        title: "Download"
-        fileMode: FileDialog.SaveFile
-        currentFolder: view.session.homeFolder()
-        onAccepted: {
-            const local = Attach.copiedPaths(String(selectedFile), "")[0]
-            if (local === undefined) return
-            view.sentFileSaving = true
-            view.session.downloadSent(view.sentFileName, local)
-        }
-    }
-    Connections {
-        target: view.session
-        function onFilesActed(action, folder, path, detail, code, message) {
-            if (action !== "download" || !view.sentFileSaving || path !== view.sentFileName) return
-            view.sentFileSaving = false
-            view.say(code === "" && message === "" ? "Saved " + path + "." : "Could not save " + path + ": " + message)
-        }
+    // A sent message's file (its chip) is in the chat's own folder, which its omp names.
+    FileSaver {
+        id: saver
+        session: view.session
+        onSaid: (text) => view.say(text)
     }
     Timer { id: linkSaidFor; interval: 5000; onTriggered: view.linkSaid = "" }
-    // Text put into the box at its caret, over what is selected, the caret after it (Files' Mention in chat).
-    function insertText(text) {
-        const start = Math.min(box.selectionStart, box.selectionEnd)
-        box.remove(start, Math.max(box.selectionStart, box.selectionEnd))
-        box.insert(start, text)
-        box.cursorPosition = start + text.length
-        box.forceActiveFocus()
-    }
-
-    AddSecretDialog {
-        id: addSecret
-        intro: "Its placeholder goes into your message where the cursor is."
-        property bool insertHere: false
-        onSavingStarted: insertHere = true
-        onSaved: (secret) => {
-            if (insertHere && secret.placeholder !== null) view.insertText(secret.placeholder)
-        }
-    }
+    // Text put into the box at its caret (Files' Mention in chat).
+    function insertText(text) { messageBox.insert(text) }
+    /** The message box's text field, and the references it keeps whole. */
+    readonly property alias box: messageBox.area
+    readonly property alias pointers: messageBox.pointers
 
     // The frame around the windows draws their surface and edge (`main` in the web's App).
     color: "transparent"
@@ -348,16 +309,6 @@ Rectangle {
         return true
     }
 
-    // The `/` and `@` menu: omp's commands in an open chat, the folder's files and omp's extensions' rows.
-    BoxMenu {
-        id: boxMenu
-        session: view.session
-        box: box
-        pointers: pointers
-        name: "chat"
-        commands: view.session.chatId !== ""
-    }
-
     // Takes files by path (picked, dropped or copied): pictures go in at the caret as their markers, others upload.
     function attachPaths(paths) {
         if (paths.length > 0) took(session.attachPaths(JSON.stringify(paths)))
@@ -367,31 +318,52 @@ Rectangle {
         if (answer === "") return false
         const result = JSON.parse(answer)
         view.boxProblem = result.tooLarge.length > 0 ? Attach.tooLargeText(result.tooLarge[0].name, result.tooLarge[0].size) : ""
-        if (result.added.length > 0) {
-            const at = box.cursorPosition
-            const markers = result.added.map((picture) => Attach.imageMarker(picture.n, picture.size))
-            const words = Attach.markersAt(box.text.slice(0, at), markers)
-            box.insert(at, words)
-            box.cursorPosition = at + words.length
-        }
-        box.forceActiveFocus()
+        messageBox.nameAdded(result.added)
         return true
     }
-    // A paste: the files a file manager copied, else text as text, else a copied picture (QML pastes only text).
-    function pasteAttachments() {
-        const copied = JSON.parse(session.clipboardFiles())
-        if (Attach.pastesCopiedFiles(copied.uriList, copied.text)) {
-            attachPaths(Attach.copiedPaths(copied.uriList, copied.text))
-            return true
+    /** Something was written in the box, or put into it. */
+    function boxWritten() {
+        if (!settingDraft) {
+            // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
+            session.draftChanged(pointers.expanded(box.text))
+            // Written in, the workspace stays: the next chat opened takes no preview's place.
+            session.keepWorkspace()
         }
-        if (copied.text !== "") return false
-        return took(session.pastePicture())
+        if (!settingDraft && !givingBack && problem !== "") {
+            boxProblem = ""
+            session.chatProblem = ""
+        }
+        // Typing leaves the history where it is.
+        if (!browsingSets) browsing = null
     }
-    // Takes the `place`th picture out of the box and its marker out of the text: the later ones move down by one.
-    function removePicture(place, id) {
-        const gone = place + 1
-        box.text = Attach.renumberImageMarkers(box.text, (n) => (n === gone ? null : n > gone ? n - 1 : n))
-        session.removeAttachment(id)
+    /**
+     * The chat's own keys in its box: a paused chat goes on with Enter, Esc or Space in the empty box, as in omp; Ctrl+K the
+     * palette (`keys.mjs` "palette"); Ctrl+Enter and Esc answer the tool omp asks about (once, or no; Esc never stops omp's
+     * reply: a stray Esc stopped chats); Shift+Tab the next thinking level; Alt+R omp's /retry of a failed turn; Alt+Up the
+     * last of the person's own waiting messages back into the box; Up and Down on the first and last row what was sent.
+     */
+    function boxKey(event, press) {
+        const bare = !press.ctrl && !press.alt && !press.shift
+        const key = event.key
+        if (paused && !messageBox.filled && (press.enter || (box.text === "" && bare && (key === Qt.Key_Escape || key === Qt.Key_Space)))) {
+            session.resumeChat()
+        } else if (key === Qt.Key_K && press.ctrl && !press.alt && !press.shift) {
+            paletteWanted()
+        } else if (press.enter && press.ctrl && approval !== null) {
+            askCard.answered("once")
+        } else if (key === Qt.Key_Escape && approval !== null) {
+            askCard.answered("deny")
+        } else if (key === Qt.Key_Backtab && !press.ctrl && !press.alt) {
+            session.cycleThinking()
+        } else if (key === Qt.Key_R && press.alt && !press.ctrl && !press.shift && !session.working && session.chatId !== "") {
+            session.send("/retry", false)
+        } else if (key === Qt.Key_Up && press.alt && !press.ctrl && !press.shift && queuedRows.length > 0) {
+            const mine = queuedRows.filter((row) => row.notice === null)
+            if (mine.length > 0) takeQueued(mine[mine.length - 1])
+        } else if ((key === Qt.Key_Up || key === Qt.Key_Down) && bare) {
+            return browse(key === Qt.Key_Up ? -1 : 1)
+        } else return false
+        return true
     }
     // omp's `!` (bash) or `$` (Python) run while the box starts with one: the badge says which (`triggers.mjs`).
     readonly property var shell: Triggers.shellRun(box.text)
@@ -448,18 +420,6 @@ Rectangle {
         box.text = ""
         justSentFor.restart()
         transcript.follow = true
-    }
-
-    FileDialog {
-        id: picker
-        title: "Attach files"
-        fileMode: FileDialog.OpenFiles
-        currentFolder: view.session.homeFolder()
-        onAccepted: {
-            const addresses = []
-            for (const address of selectedFiles) addresses.push(String(address))
-            view.attachPaths(Attach.copiedPaths(addresses.join("\n"), ""))
-        }
     }
 
     // The clipboard, through a text field of its own (Qt Quick has no clipboard type).
@@ -915,8 +875,7 @@ Rectangle {
         // The box is a chat's own: it empties when another chat opens, then takes that chat's kept text, unless something
         // was typed first; a text another window saved, sent or cleared comes in while the box still shows the old one.
         function onChatSwitched() {
-            addSecret.insertHere = false
-            addSecret.close()
+            messageBox.moveOn()
             view.setBox("")
             pointers.links = ({})
             // What was asked in the chat left is not awaited here.
@@ -1571,609 +1530,210 @@ Rectangle {
                 details: view.chatDetails
                 onAgentsWanted: view.panelWanted("agents")
             }
-            // What went wrong has a line of its own, as wide as the box and wrapping (the web's): one cut off beside the
-            // box's tools could not be read.
-            Label {
-                objectName: "chat-problem"
-                Layout.fillWidth: true
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
-                Layout.bottomMargin: 2
-                visible: view.problem !== ""
-                text: view.problem
-                textFormat: Text.PlainText
-                color: Theme.bad
-                font.pixelSize: Theme.px(12)
-                wrapMode: Text.Wrap
-            }
             ExtensionWidgets {
                 Layout.fillWidth: true
                 widgets: view.extensionWidgets
                 placement: "aboveEditor"
             }
 
-            // The message box as the web app's on a computer: the text, and under it a row with the chat's model and
-            // thinking level, what a message waits for, and Send at its end.
-            Rectangle {
-                // The tours' "message-box": the whole box, as the web's form carries `data-tour="message-box"`.
-                objectName: "message-box"
+            MessageBox {
+                id: messageBox
                 Layout.fillWidth: true
-                implicitHeight: boxColumn.implicitHeight + 2
-                radius: Theme.boxRadius
-                color: Theme.boxFill
-                // The border's line, brighter while the text has focus (`composer-box`: border-l2, focus-within:border-l4).
-                border.color: dropArea.containsDrag ? Theme.accent : box.activeFocus ? Theme.l4 : Theme.l2
+                session: view.session
+                tour: true
+                keepsRecorder: true
+                listens: true
+                commands: view.session.chatId !== ""
+                place: view.session.chatId
+                // The box takes words while the chat opens, so it does not say otherwise (the owner, Dec 22).
+                placeholder: view.session.chatState === "failed" ? "This chat could not be opened" : "Message omp"
+                problem: view.problem
+                waiting: view.waitingToSend ? view.waitingWords : ""
+                pictures: view.held.pictures
+                files: view.held.files
+                onAttached: (paths) => view.attachPaths(paths)
+                takeCopied: () => view.took(view.session.pastePicture())
+                onPictureOut: (index) => view.session.removeAttachment(view.held.pictures[index].id)
+                onFileOut: (index) => view.session.removeAttachment(view.held.files[index].id)
+                onSpoken: (text) => view.session.send(text, false)
+                onTextChanged: view.boxWritten()
+                ownKey: (event, press) => view.boxKey(event, press)
+                // Ctrl+Enter queues the message behind omp's reply (sent at once when omp is idle). In the empty box Enter does
+                // nothing: Stop is the button's own.
+                onSend: (followUp) => { if (followUp ? filled : sendButton.enabled && !sendButton.stops) view.sendMessage(followUp) }
 
-                // The `/` and `@` menu, over the box.
-                ComposerMenu {
-                    visible: voiceRecorder.phase === "idle" && boxMenu.open
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.top
-                    anchors.bottomMargin: 6
-                    z: 20
-                    rows: boxMenu.rows
-                    active: boxMenu.active
-                    label: boxMenu.words.label
-                    empty: boxMenu.words.empty
-                    onPicked: (index) => boxMenu.take(index)
+                // The chat's settings: short of room the model's name shortens, and below 22rem the thinking level and Plan
+                // show only their icons.
+                /** How wide those besides the model's chip are, which takes the room they leave. */
+                readonly property real others: [thinkingChip, planChip, goalChip, shellBadge]
+                    .filter((item) => item.visible).reduce((sum, item) => sum + item.width + 4, 0)
+                toolsWanted: others + modelChip.naturalWidth
+                ModelChip {
+                    id: modelChip
+                    anchors.verticalCenter: parent.verticalCenter
+                    maxWidth: messageBox.narrow ? Math.max(Math.round(48 * Theme.rem), messageBox.toolsRoom - messageBox.others) : Number.POSITIVE_INFINITY
+                    session: view.session
+                    onHubWanted: (role) => view.hubWanted(role)
+                }
+                ThinkingChip { id: thinkingChip; anchors.verticalCenter: parent.verticalCenter; compact: messageBox.narrow; session: view.session }
+                PlanChip { id: planChip; anchors.verticalCenter: parent.verticalCenter; compact: messageBox.narrow; session: view.session }
+                GoalChip {
+                    id: goalChip
+                    anchors.verticalCenter: parent.verticalCenter
+                    session: view.session
+                    goal: view.chatDetails?.goal ?? null
+                }
+                // The `!`/`$` mode the text is in, as the web box's badge.
+                Rectangle {
+                    id: shellBadge
+                    anchors.verticalCenter: parent.verticalCenter
+                    objectName: "shell-mode"
+                    visible: view.shell !== null
+                    implicitWidth: shellLabel.implicitWidth + 16
+                    width: implicitWidth
+                    implicitHeight: 22
+                    height: implicitHeight
+                    radius: Theme.radius(6)
+                    color: Theme.l2
+                    Label {
+                        id: shellLabel
+                        anchors.centerIn: parent
+                        text: view.shell === null ? "" : view.shell.method + (view.shell.excludeFromContext ? " · not in context" : "")
+                        color: Theme.t1
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(12)
+                    }
                 }
 
-                // Files dropped on the box are attached, as the web box takes them.
-                DropArea {
-                    id: dropArea
-                    enabled: voiceRecorder.phase === "idle"
-                    anchors.fill: parent
-                    onEntered: (drag) => { drag.accepted = drag.hasUrls }
-                    onDropped: (drop) => {
-                        if (!drop.hasUrls) return
-                        const addresses = []
-                        for (const address of drop.urls) addresses.push(String(address))
-                        view.attachPaths(Attach.copiedPaths(addresses.join("\n"), ""))
-                        drop.accept(Qt.CopyAction)
-                    }
-                }
-
-                ColumnLayout {
-                    id: boxColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: 1
-                    spacing: 0
-
-                    // What goes with the message: each picture as "Image N" (its marker's number), each file with its
-                    // size, or how much of it is up; × takes one out.
-                    Flow {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 6
-                        Layout.rightMargin: 6
-                        Layout.topMargin: 4
-                        Layout.bottomMargin: 2
-                        visible: view.holding && voiceRecorder.phase === "idle"
-                        spacing: 8
-                        Accessible.name: "Attachments"
-                        Repeater {
-                            model: view.held.pictures
-                            delegate: Rectangle {
-                                id: pictureChip
-                                required property var modelData
-                                required property int index
-                                width: pictureRow.implicitWidth + 10
-                                height: 36
-                                radius: Theme.radius(6)
-                                color: Theme.raise
-                                border.color: Theme.l2
-                                ToolTip.visible: pictureHover.hovered
-                                ToolTip.delay: Theme.tipDelay
-                                ToolTip.text: modelData.name
-                                HoverHandler { id: pictureHover }
-                                RowLayout {
-                                    id: pictureRow
-                                    x: 4
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 6
-                                    Image {
-                                        Layout.preferredWidth: 28
-                                        Layout.preferredHeight: 28
-                                        source: pictureChip.modelData.thumb
-                                        sourceSize: Qt.size(56, 56)
-                                        fillMode: Image.PreserveAspectCrop
-                                        asynchronous: true
-                                    }
-                                    Label { text: "Image " + (pictureChip.index + 1); color: Theme.t2; font.pixelSize: Theme.px(12) }
-                                    RemoveButton {
-                                        label: "Remove Image " + (pictureChip.index + 1)
-                                        onClicked: view.removePicture(pictureChip.index, pictureChip.modelData.id)
-                                    }
-                                }
-                            }
+                keys: [
+                    // Queue for later, as the web box's clock beside the mic (`QueueLater.tsx`, #14): once words
+                    // alone are typed in a chat that is open, the message becomes a task for this chat, sent as
+                    // soon as it is free, after its window resets, or at a time; it waits on the dashboard's Tasks.
+                    Button {
+                        id: laterButton
+                        objectName: "queue-later"
+                        visible: box.text.trim() !== "" && !view.holding && view.session.chatId !== ""
+                        enabled: view.session.state === "connected"
+                        implicitWidth: 28
+                        implicitHeight: 28
+                        Accessible.name: "Queue for later"
+                        ToolTip.visible: hovered && !laterPopup.visible
+                        ToolTip.delay: Theme.tipDelay
+                        ToolTip.text: "Queue for later"
+                        onClicked: laterPopup.visible ? laterPopup.close() : laterPopup.open()
+                        contentItem: Item {
+                            Icon { anchors.centerIn: parent; shape: "clock"; size: 16; color: Theme.t1 }
                         }
-                        Repeater {
-                            model: view.held.files
-                            delegate: Rectangle {
-                                id: fileChip
-                                required property var modelData
-                                width: fileRow.implicitWidth + 10
-                                height: 36
-                                radius: Theme.radius(6)
-                                color: Theme.raise
-                                border.color: Theme.l2
-                                RowLayout {
-                                    id: fileRow
-                                    x: 4
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 6
-                                    Rectangle {
-                                        Layout.preferredWidth: 28
-                                        Layout.preferredHeight: 28
-                                        radius: Theme.radius(4)
-                                        color: Theme.l2
-                                        Icon { anchors.centerIn: parent; shape: "file-text"; size: 16; color: Theme.t2 }
-                                    }
-                                    Label {
-                                        Layout.maximumWidth: 160
-                                        text: fileChip.modelData.name
-                                        elide: Text.ElideRight
-                                        color: Theme.t2
-                                        font.pixelSize: Theme.px(12)
-                                    }
-                                    Label {
-                                        text: fileChip.modelData.progress === null ? fileChip.modelData.size
-                                                                                   : Math.floor(fileChip.modelData.progress * 100) + "%"
-                                        color: Theme.t3
-                                        font.pixelSize: Theme.px(12)
-                                        font.features: ({ "tnum": 1 })
-                                    }
-                                    RemoveButton {
-                                        label: "Remove " + fileChip.modelData.name
-                                        onClicked: view.session.removeAttachment(fileChip.modelData.id)
-                                    }
-                                }
-                            }
+                        background: Rectangle {
+                            radius: Theme.radius(6)
+                            color: laterButton.hovered || laterPopup.visible ? Theme.l1 : "transparent"
                         }
-                    }
-
-                    VoiceRecorder {
-                        id: voiceRecorder
-                        Layout.fillWidth: true
-                        session: view.session
-                        chatView: view
-                        box: box
-                    }
-                    ScrollView {
-                        visible: voiceRecorder.phase === "idle"
-                        Layout.fillWidth: true
-                        // The web's textarea: two lines' room at least (42 px), 12 14 4 around the text.
-                        Layout.preferredHeight: Math.min(200, Math.max(42, box.implicitHeight))
-                        TextArea {
-                            id: box
-                            // The box takes words while the chat opens, so it does not say otherwise (the owner, Dec 22).
-                            placeholderText: view.session.chatState === "failed" ? "This chat could not be opened" : "Message omp"
-                            // Kept as typed, per chat (`draftChanged`), so nothing typed is lost or goes to another chat.
-                            onTextChanged: {
-                                if (!view.settingDraft) {
-                                    view.session.draftChanged(pointers.expanded(text))
-                                    // Written in, the workspace stays: the next chat opened takes no preview's place.
-                                    view.session.keepWorkspace()
-                                }
-                                if (!view.settingDraft && !view.givingBack && view.problem !== "") {
-                                    view.boxProblem = ""
-                                    view.session.chatProblem = ""
-                                }
-                                // Typing leaves the history where it is.
-                                if (!view.browsingSets) view.browsing = null
+                        Popup {
+                            id: laterPopup
+                            focus: true
+                            property string when: "free"
+                            property string at: ""
+                            property string problem: ""
+                            property bool saving: false
+                            width: 300
+                            x: laterButton.width - width
+                            y: -height - 6
+                            padding: 12
+                            onOpened: {
+                                problem = ""
+                                at = D.localInput(D.inAnHour(Date.now()))
                             }
-                            persistentSelection: addSecret.visible
-                            Accessible.name: "Message"
-                            wrapMode: TextEdit.Wrap
-                            color: Theme.t1
-                            placeholderTextColor: Theme.t3
-                            selectionColor: Theme.accentFill
-                            selectedTextColor: "#ffffff"
-                            font.pixelSize: Theme.px(14)
-                            font.family: Theme.boxFont
-                            background: null
-                            topPadding: 12
-                            leftPadding: 14
-                            rightPadding: 14
-                            bottomPadding: 4
-                            // A picture's marker, a secret's placeholder and a file from the `@` menu are one block each.
-                            WholePointers {
-                                id: pointers
-                                box: box
+                            function queue() {
+                                const text = box.text.trim()
+                                if (text === "" || saving) return
+                                let goes = { kind: when }
+                                if (when === "at") {
+                                    const ms = D.fromLocalInput(at)
+                                    if (ms === null) {
+                                        problem = "Pick the time it goes."
+                                        return
+                                    }
+                                    goes = { kind: "at", at: ms }
+                                }
+                                saving = true
+                                problem = ""
+                                const sent = box.text
+                                laterCalls.call("A0.tasks", "add", { text: pointers.expanded(text), target: { kind: "chat", threadId: view.session.chatId }, when: goes }, () => {
+                                    saving = false
+                                    // What was typed since stays in the box, as the web's `queueLater`.
+                                    const now = box.text
+                                    box.text = now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).replace(/^\s+/, "") : now
+                                    laterPopup.close()
+                                }, (words) => {
+                                    saving = false
+                                    problem = words
+                                })
                             }
-                            // A paste takes copied files or a copied picture as attachments; text goes in as text.
-                            // While the menu is open, Up and Down move its highlight and Tab takes the row. Shift+Tab:
-                            // the next thinking level; Alt+R: omp's /retry of a failed turn; Up and Down on the first
-                            // and last row: what was sent (the web box's keys).
-                            Keys.onPressed: (event) => {
-                                pointers.key(event)
-                                const modified = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
-                                const alt = (event.modifiers & Qt.AltModifier) !== 0
-                                const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-                                // A paused chat goes on with Esc or Space in the empty box, as in omp (Enter: below).
-                                if (view.paused && box.text === "" && !view.holding && !modified && !alt && !shift
-                                        && (event.key === Qt.Key_Escape || event.key === Qt.Key_Space)) {
-                                    view.session.resumeChat()
-                                    event.accepted = true
-                                    return
-                                }
-                                // The palette's key (`keys.mjs` "palette": Ctrl+K).
-                                if (event.key === Qt.Key_K && modified && !alt && !shift) {
-                                    view.paletteWanted()
-                                    event.accepted = true
-                                    return
-                                }
-                                if (boxMenu.open && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                                    boxMenu.move(event.key === Qt.Key_Down ? 1 : -1)
-                                    event.accepted = true
-                                } else if (boxMenu.open && event.key === Qt.Key_Tab && boxMenu.rows.length > 0) {
-                                    boxMenu.take(boxMenu.active)
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_Tab && !modified && !alt && !shift) {
-                                    // Tab goes to the next control, as the web's box does; it typed a tab character,
-                                    // and the keyboard could not leave the box (live test, round 7).
-                                    const next = box.nextItemInFocusChain(true)
-                                    if (next) next.forceActiveFocus(Qt.TabFocusReason)
-                                    event.accepted = true
-                                } else if (event.matches(StandardKey.Paste)) {
-                                    event.accepted = view.pasteAttachments()
-                                } else if (event.key === Qt.Key_Backtab && !modified && !alt) {
-                                    view.session.cycleThinking()
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_R && alt && !modified && !shift && !view.session.working
-                                           && view.session.chatId !== "") {
-                                    view.session.send("/retry", false)
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_Up && alt && !modified && !shift && view.queuedRows.length > 0) {
-                                    // Alt+Up: the last of the person's own waiting messages back into the box.
-                                    const mine = view.queuedRows.filter((row) => row.notice === null)
-                                    if (mine.length > 0) view.takeQueued(mine[mine.length - 1])
-                                    event.accepted = true
-                                } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !modified && !alt && !shift) {
-                                    event.accepted = view.browse(event.key === Qt.Key_Up ? -1 : 1)
-                                } else {
-                                    event.accepted = false
-                                }
-                            }
-                            Keys.onReturnPressed: (event) => entered(event)
-                            Keys.onEnterPressed: (event) => entered(event)
-                            function entered(event) {
-                                // Enter in the empty box of a paused chat goes on, as in omp.
-                                if (view.paused && box.text.trim() === "" && !view.holding && !boxMenu.open) {
-                                    view.session.resumeChat()
-                                    return
-                                }
-                                // Enter takes the menu's row while it is open.
-                                if (boxMenu.open && boxMenu.rows.length > 0 && !(event.modifiers & Qt.ShiftModifier)) {
-                                    boxMenu.take(boxMenu.active)
-                                    return
-                                }
-                                // Ctrl+Enter approves the tool omp asks about (once), as the web app's box does; else
-                                // it queues the message behind omp's reply as a follow-up (sent at once when omp is idle).
-                                if ((event.modifiers & Qt.ControlModifier) && view.approval !== null) {
-                                    askCard.answered("once")
-                                    return
-                                }
-                                if (event.modifiers & Qt.ControlModifier) {
-                                    if (box.text.trim() !== "" || view.holding) view.sendMessage(true)
-                                    return
-                                }
-                                if (event.modifiers & Qt.ShiftModifier) {
-                                    event.accepted = false
-                                    return
-                                }
-                                // Alt+Enter is a new line too, as the web box's (`newline`).
-                                if (event.modifiers & Qt.AltModifier) {
-                                    box.remove(box.selectionStart, box.selectionEnd)
-                                    box.insert(box.cursorPosition, "\n")
-                                    return
-                                }
-                                // In the empty box it does nothing: Stop is the button's own.
-                                if (!sendButton.stops) sendButton.clicked()
-                            }
-                            // Esc puts the menu away, else it denies the tool omp asks about. It never stops omp's
-                            // reply: a stray Esc stopped chats; the Stop button does that.
-                            Keys.onEscapePressed: (event) => {
-                                if (boxMenu.open) boxMenu.dismiss()
-                                else if (view.approval !== null) askCard.answered("deny")
-                                else event.accepted = false
-                            }
-                        }
-                    }
-
-                    // The box's tools (`px-2 pb-2`, 4 apart).
-                    // One row at any width, Send at its end, as the web's (#2845's narrow panels): short of room, the
-                    // model's name shortens, and below 22rem the thinking level and Plan show only their icons;
-                    // narrower still (three windows side by side) the controls scroll sideways and Send keeps its
-                    // place. It was cut off at the window's edge (live test, round 7).
-                    RowLayout {
-                        id: boxTools
-                        readonly property bool narrow: width < Math.round(352 * Theme.rem)
-                        visible: voiceRecorder.phase === "idle"
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 8
-                        Layout.rightMargin: 8
-                        Layout.bottomMargin: 8
-                        spacing: 4
-                        Flickable {
-                            id: boxToolsScroll
-                            // The strip's controls besides the model's chip, which takes the room they leave (its whole
-                            // name when there is room): counted from them, not the row, so the sizes make no loop.
-                            readonly property real others: [attachTool, secretTool, thinkingChip, planChip, goalChip, shellBadge]
-                                .filter((item) => item.visible).reduce((sum, item) => sum + item.width + boxToolsRow.spacing, 0)
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            Layout.preferredWidth: others + modelChip.naturalWidth
-                            Layout.maximumWidth: others + modelChip.naturalWidth
-                            implicitHeight: boxToolsRow.implicitHeight
-                            contentWidth: boxToolsRow.implicitWidth
-                            contentHeight: height
-                            clip: contentWidth > width
-                            flickableDirection: Flickable.HorizontalFlick
-                            boundsBehavior: Flickable.StopAtBounds
-                            Row {
-                                id: boxToolsRow
-                                height: boxToolsScroll.height
+                            background: PopSurface { radius: Theme.radius(8) }
+                            contentItem: ColumnLayout {
                                 spacing: 4
-                                BoxButton {
-                                    id: attachTool
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    objectName: "attach-files"
-                                    shape: "paperclip"
-                                    label: "Attach files"
-                                    tip: "Attach files, or drop them on the box"
-                                    onClicked: picker.open()
+                                Accessible.role: Accessible.Dialog
+                                Accessible.name: "Queue for later"
+                                Keys.onReturnPressed: (event) => {
+                                    if (event.modifiers & Qt.ShiftModifier) return
+                                    laterPopup.queue()
                                 }
-                                BoxButton {
-                                    id: secretTool
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    objectName: "add-secret"
-                                    shape: "key-round"
-                                    label: "Add a secret"
-                                    tip: "Add a secret: the AI sees only its placeholder"
-                                    focusPolicy: Qt.TabFocus
-                                    onClicked: addSecret.open()
+                                Keys.onEnterPressed: laterPopup.queue()
+                                Label { text: "Queue this message for later"; color: Theme.t1; font.pixelSize: Theme.px(13); font.weight: Font.Medium }
+                                ButtonGroup { id: laterGroup }
+                                AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "When this chat is free"; checked: laterPopup.when === "free"; onClicked: laterPopup.when = "free" }
+                                AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "After its window resets"; checked: laterPopup.when === "reset"; onClicked: laterPopup.when = "reset" }
+                                AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "At a time"; checked: laterPopup.when === "at"; onClicked: laterPopup.when = "at" }
+                                WhenPicker {
+                                    visible: laterPopup.when === "at"
+                                    Layout.fillWidth: true
+                                    value: laterPopup.at
+                                    onPicked: (value) => laterPopup.at = value
                                 }
-                                ModelChip {
-                                    id: modelChip
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    maxWidth: boxTools.narrow ? Math.max(Math.round(48 * Theme.rem), boxToolsScroll.width - boxToolsScroll.others) : Number.POSITIVE_INFINITY
-                                    session: view.session
-                                    onHubWanted: (role) => view.hubWanted(role)
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: "It waits on the dashboard's Tasks and goes only while this chat is free: no turn running, not paused."
+                                    color: Theme.t3
+                                    font.pixelSize: Theme.px(12)
+                                    wrapMode: Text.Wrap
                                 }
-                                ThinkingChip { id: thinkingChip; anchors.verticalCenter: parent.verticalCenter; compact: boxTools.narrow; session: view.session }
-                                PlanChip { id: planChip; anchors.verticalCenter: parent.verticalCenter; compact: boxTools.narrow; session: view.session }
-                                GoalChip {
-                                    id: goalChip
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    session: view.session
-                                    goal: view.chatDetails?.goal ?? null
+                                Label {
+                                    visible: laterPopup.problem !== ""
+                                    Layout.fillWidth: true
+                                    text: laterPopup.problem
+                                    color: Theme.bad
+                                    font.pixelSize: Theme.px(12)
+                                    wrapMode: Text.Wrap
                                 }
-                                // The `!`/`$` mode the text is in, as the web box's badge.
-                                Rectangle {
-                                    id: shellBadge
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    objectName: "shell-mode"
-                                    visible: view.shell !== null
-                                    implicitWidth: shellLabel.implicitWidth + 16
-                                    width: implicitWidth
-                                    implicitHeight: 22
-                                    height: implicitHeight
-                                    radius: Theme.radius(6)
-                                    color: Theme.l2
-                                    Label {
-                                        id: shellLabel
-                                        anchors.centerIn: parent
-                                        text: view.shell === null ? "" : view.shell.method + (view.shell.excludeFromContext ? " · not in context" : "")
-                                        color: Theme.t1
-                                        font.family: Theme.mono
-                                        font.pixelSize: Theme.px(12)
-                                    }
+                                SettingRow.Plain {
+                                    filled: true
+                                    text: "Queue it"
+                                    enabled: !laterPopup.saving
+                                    onClicked: laterPopup.queue()
                                 }
                             }
                         }
-                        Label {
-                            Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignRight
-                            text: view.waitingToSend ? view.waitingWords : ""
-                            color: Theme.t3
-                            font.pixelSize: Theme.px(12)
-                            elide: Text.ElideRight
-                        }
-
-                        // Queue for later, as the web box's clock beside the mic (`QueueLater.tsx`, #14): once words
-                        // alone are typed in a chat that is open, the message becomes a task for this chat, sent as
-                        // soon as it is free, after its window resets, or at a time; it waits on the dashboard's Tasks.
-                        Button {
-                            id: laterButton
-                            objectName: "queue-later"
-                            visible: box.text.trim() !== "" && !view.holding && view.session.chatId !== ""
-                            enabled: view.session.state === "connected"
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            Accessible.name: "Queue for later"
-                            ToolTip.visible: hovered && !laterPopup.visible
-                            ToolTip.delay: Theme.tipDelay
-                            ToolTip.text: "Queue for later"
-                            onClicked: laterPopup.visible ? laterPopup.close() : laterPopup.open()
-                            contentItem: Item {
-                                Icon { anchors.centerIn: parent; shape: "clock"; size: 16; color: Theme.t1 }
-                            }
-                            background: Rectangle {
-                                radius: Theme.radius(6)
-                                color: laterButton.hovered || laterPopup.visible ? Theme.l1 : "transparent"
-                            }
-                            Popup {
-                                id: laterPopup
-                                focus: true
-                                property string when: "free"
-                                property string at: ""
-                                property string problem: ""
-                                property bool saving: false
-                                width: 300
-                                x: laterButton.width - width
-                                y: -height - 6
-                                padding: 12
-                                onOpened: {
-                                    problem = ""
-                                    at = D.localInput(D.inAnHour(Date.now()))
-                                }
-                                function queue() {
-                                    const text = box.text.trim()
-                                    if (text === "" || saving) return
-                                    let goes = { kind: when }
-                                    if (when === "at") {
-                                        const ms = D.fromLocalInput(at)
-                                        if (ms === null) {
-                                            problem = "Pick the time it goes."
-                                            return
-                                        }
-                                        goes = { kind: "at", at: ms }
-                                    }
-                                    saving = true
-                                    problem = ""
-                                    const sent = box.text
-                                    laterCalls.call("A0.tasks", "add", { text: pointers.expanded(text), target: { kind: "chat", threadId: view.session.chatId }, when: goes }, () => {
-                                        saving = false
-                                        // What was typed since stays in the box, as the web's `queueLater`.
-                                        const now = box.text
-                                        box.text = now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).replace(/^\s+/, "") : now
-                                        laterPopup.close()
-                                    }, (words) => {
-                                        saving = false
-                                        problem = words
-                                    })
-                                }
-                                background: PopSurface { radius: Theme.radius(8) }
-                                contentItem: ColumnLayout {
-                                    spacing: 4
-                                    Accessible.role: Accessible.Dialog
-                                    Accessible.name: "Queue for later"
-                                    Keys.onReturnPressed: (event) => {
-                                        if (event.modifiers & Qt.ShiftModifier) return
-                                        laterPopup.queue()
-                                    }
-                                    Keys.onEnterPressed: laterPopup.queue()
-                                    Label { text: "Queue this message for later"; color: Theme.t1; font.pixelSize: Theme.px(13); font.weight: Font.Medium }
-                                    ButtonGroup { id: laterGroup }
-                                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "When this chat is free"; checked: laterPopup.when === "free"; onClicked: laterPopup.when = "free" }
-                                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "After its window resets"; checked: laterPopup.when === "reset"; onClicked: laterPopup.when = "reset" }
-                                    AppRadio { Layout.fillWidth: true; ButtonGroup.group: laterGroup; text: "At a time"; checked: laterPopup.when === "at"; onClicked: laterPopup.when = "at" }
-                                    WhenPicker {
-                                        visible: laterPopup.when === "at"
-                                        Layout.fillWidth: true
-                                        value: laterPopup.at
-                                        onPicked: (value) => laterPopup.at = value
-                                    }
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: "It waits on the dashboard's Tasks and goes only while this chat is free: no turn running, not paused."
-                                        color: Theme.t3
-                                        font.pixelSize: Theme.px(12)
-                                        wrapMode: Text.Wrap
-                                    }
-                                    Label {
-                                        visible: laterPopup.problem !== ""
-                                        Layout.fillWidth: true
-                                        text: laterPopup.problem
-                                        color: Theme.bad
-                                        font.pixelSize: Theme.px(12)
-                                        wrapMode: Text.Wrap
-                                    }
-                                    SettingRow.Plain {
-                                        filled: true
-                                        text: "Queue it"
-                                        enabled: !laterPopup.saving
-                                        onClicked: laterPopup.queue()
-                                    }
-                                }
-                            }
-                            PortCalls { id: laterCalls }
-                        }
-                        // Voice input, as the web box's mic beside Send: click records, right-click lists recent
-                        // recordings. Shown while voice input is on and a server is named (followed live).
-                        Button {
-                            id: micButton
-                            objectName: "voice-button"
-                            visible: voiceRecorder.ready && voiceRecorder.phase === "idle"
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            Accessible.name: "Voice input"
-                            ToolTip.visible: hovered
-                            ToolTip.delay: Theme.tipDelay
-                            ToolTip.text: "Voice input (Alt+V) · right-click: recent recordings"
-                            onClicked: voiceRecorder.start()
-                            TapHandler {
-                                acceptedDevices: Theme.pointers
-                                acceptedButtons: Qt.RightButton
-                                onTapped: voiceRecorder.openRecent()
-                            }
-                            contentItem: Item {
-                                Icon { anchors.centerIn: parent; shape: "mic"; size: 16; color: micButton.hovered ? Theme.t1 : Theme.t2 }
-                            }
-                            background: Rectangle {
-                                radius: Theme.radius(6)
-                                color: micButton.hovered ? Theme.l1 : "transparent"
-                            }
-                        }
-                        // Send; while omp works it steers the reply, and with nothing typed or attached it is Stop.
-                        Button {
-                            id: sendButton
-                            objectName: "send-button"
-                            readonly property bool stops: view.session.working && box.text.trim() === "" && !view.holding && !view.justSent
-                            // The web's 28 px icon button (`icon-sm`): Send filled in the accent, half faded while there
-                            // is nothing to send; Stop a secondary button with a filled square; Queue (omp works, words
-                            // typed) an outline button with the accent's arrow.
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            opacity: enabled || stops ? 1 : 0.5
-                            // Without a link too: a message waits on this computer for the next one (`once`).
-                            enabled: !view.waitingToSend && (stops || box.text.trim() !== "" || view.holding)
-                            readonly property bool stopping: stops && view.status !== null && view.status.stopping === true
-                            Accessible.name: stops ? "Stop" : view.session.working ? "Steer" : "Send"
-                            ToolTip.visible: hovered || view.waitingToSend
-                            ToolTip.delay: Theme.tipDelay
-                            ToolTip.text: view.waitingToSend ? view.waitingWords
-                                          : stopping ? "Stopping…" : stops ? "Stop" : view.session.working ? "Steer the reply  Enter · Follow-up  Ctrl+Enter" : "Send  Enter"
-                            onClicked: {
-                                if (!enabled) return
-                                if (stops) {
-                                    if (!stopping) view.session.stop()
-                                    return
-                                }
-                                view.sendMessage()
-                            }
-                            // The web's arrow-up to send; a filled square to stop (lucide's square, filled).
-                            contentItem: Item {
-                                Icon {
-                                    anchors.centerIn: parent
-                                    visible: !sendButton.stops
-                                    shape: "arrow-up"
-                                    color: view.session.working ? Theme.accentInk : "#ffffff"
-                                }
-                                BusyIndicator {
-                                    anchors.centerIn: parent
-                                    visible: sendButton.stopping
-                                    running: visible
-                                    width: 16
-                                    height: 16
-                                }
-                                Icon {
-                                    anchors.centerIn: parent
-                                    visible: sendButton.stops && !sendButton.stopping
-                                    shape: "square-filled"
-                                }
-                            }
-                            background: Rectangle {
-                                radius: Theme.radius(6)
-                                color: sendButton.stops ? (sendButton.hovered ? Theme.l2 : Theme.raise)
-                                    : view.session.working ? (sendButton.hovered ? Theme.l1 : "transparent")
-                                    : sendButton.hovered && sendButton.enabled ? Qt.darker(Theme.accentFill, 1.2) : Theme.accentFill
-                                border.color: view.session.working && !sendButton.stops ? Theme.l2 : "transparent"
-                            }
-                        }
+                        PortCalls { id: laterCalls }
+                    }
+                ]
+                // Send; while omp works it steers the reply, and with nothing typed or attached it is Stop.
+                sendKey: BoxSend {
+                    id: sendButton
+                    objectName: "send-button"
+                    readonly property bool stopping: stops && view.status !== null && view.status.stopping === true
+                    stops: view.session.working && !messageBox.filled && !view.justSent
+                    outlined: view.session.working
+                    turning: stopping
+                    // Without a link too: a message waits on this computer for the next one (`once`).
+                    enabled: !view.waitingToSend && (stops || messageBox.filled)
+                    label: stops ? "Stop" : view.session.working ? "Steer" : "Send"
+                    tip: view.waitingToSend ? view.waitingWords
+                        : stopping ? "Stopping…" : stops ? "Stop" : view.session.working ? "Steer the reply  Enter · Follow-up  Ctrl+Enter" : "Send  Enter"
+                    ToolTip.visible: hovered || view.waitingToSend
+                    onClicked: {
+                        if (!enabled) return
+                        if (!stops) view.sendMessage(false)
+                        else if (!stopping) view.session.stop()
                     }
                 }
             }
@@ -2181,7 +1741,7 @@ Rectangle {
                 Layout.fillWidth: true
                 widgets: view.extensionWidgets
                 placement: "belowEditor"
-                hidden: voiceRecorder.phase !== "idle"
+                hidden: messageBox.recording
             }
         }
     }
@@ -2390,47 +1950,10 @@ Rectangle {
                             HoverHandler { id: showAllHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: view.session.showWhole(r.row.key) }
                         }
-                        Flow {
+                        SentFiles {
                             Layout.fillWidth: true
-                            visible: r.sent.files.length > 0
-                            spacing: 6
-                            Accessible.name: "Attached files"
-                            Repeater {
-                                model: r.sent.files
-                                delegate: Rectangle {
-                                    id: sentFile
-                                    required property var modelData
-                                    width: Math.min(bubbleColumn.width, sentFileRow.implicitWidth + 20)
-                                    height: 28
-                                    radius: Theme.radius(6)
-                                    color: sentFileHover.hovered ? Theme.l1 : "transparent"
-                                    border.color: Theme.l3
-                                    // Saves the file to this computer, as the web's chip downloads it.
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: "Download " + modelData.name
-                                    ToolTip.visible: sentFileHover.hovered
-                                    ToolTip.delay: Theme.tipDelay
-                                    ToolTip.text: "Download"
-                                    HoverHandler { id: sentFileHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: view.downloadSent(sentFile.modelData.name) }
-                                    RowLayout {
-                                        id: sentFileRow
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 10
-                                        spacing: 6
-                                        Icon { shape: "file-text"; size: 14; color: Theme.t3 }
-                                        Label {
-                                            Layout.fillWidth: true
-                                            text: sentFile.modelData.name
-                                            elide: Text.ElideRight
-                                            color: Theme.t1
-                                            font.pixelSize: Theme.px(12)
-                                        }
-                                        Label { text: sentFile.modelData.size; color: Theme.t3; font.pixelSize: Theme.px(12) }
-                                    }
-                                }
-                            }
+                            files: r.sent.files
+                            onWanted: (name) => saver.save("", name)
                         }
                     }
                 }
@@ -3210,21 +2733,5 @@ Rectangle {
             Icon { anchors.centerIn: parent; shape: action.shape; size: 12; color: action.hovered ? Theme.t1 : Theme.t3 }
         }
         background: Rectangle { radius: Theme.radius(6); color: action.hovered ? Theme.l1 : "transparent" }
-    }
-    component BoxButton: ToolButton {
-        id: button
-        required property string shape
-        required property string label
-        required property string tip
-        implicitWidth: 28
-        implicitHeight: 28
-        Accessible.name: label
-        ToolTip.visible: hovered
-        ToolTip.delay: Theme.tipDelay
-        ToolTip.text: tip
-        contentItem: Item {
-            Icon { anchors.centerIn: parent; shape: button.shape; color: button.hovered ? Theme.t1 : Theme.t3 }
-        }
-        background: Rectangle { radius: Theme.radius(6); color: button.hovered ? Theme.l1 : "transparent" }
     }
 }

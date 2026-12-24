@@ -323,7 +323,7 @@ const answered = async (app: Desktop, text: string): Promise<boolean> => {
   const at = rows.lastIndexOf(text);
   return at !== -1 && rows.slice(at + 1).includes("pong");
 };
-const STOP: Which = { name: "Stop", kind: "Button" };
+const STOP: Which = { name: "Stop", id: "send-button" };
 
 export const SENT: readonly Sent[] = [
   {

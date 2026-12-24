@@ -234,8 +234,17 @@ export class Desktop {
     if (this.ended !== undefined)
       throw new Error(`the app ended (${this.ended}): ${this.log().slice(-600)}`);
     if (line === undefined) {
-      const where = spawnSync("gdb", ["-q", "-batch", "-p", String(this.#app?.pid), "-ex", "bt 40"], { encoding: "utf8", timeout: 60_000 });
-      console.log(`STANDS STILL\n${where.stdout.split("\n").filter((each) => each.startsWith("#")).join("\n")}`);
+      const where = spawnSync(
+        "gdb",
+        ["-q", "-batch", "-p", String(this.#app?.pid), "-ex", "bt 40"],
+        { encoding: "utf8", timeout: 60_000 },
+      );
+      console.log(
+        `STANDS STILL\n${where.stdout
+          .split("\n")
+          .filter((each) => each.startsWith("#"))
+          .join("\n")}`,
+      );
       throw new Error("the app stands still: no answer for 30 s");
     }
     return JSON.parse(line) as T;
@@ -397,13 +406,22 @@ export class Desktop {
     await Bun.sleep(300);
   }
 
+  /** Copies a file, as a file manager does. */
+  copyFile(path: string): void {
+    // xclip goes on by itself, to hand it out when it is asked for.
+    spawnSync(
+      "bash",
+      ["-c", `printf 'file://%s\\n' "$0" | xclip -i -selection clipboard -t text/uri-list`, path],
+      { timeout: 5_000 },
+    );
+  }
+
   /** The windows in the frame: those with a header, and the empty ones, which have none. */
   async windows(): Promise<Item[]> {
     const all = await this.see();
     const panel = all.find((item) => item.id === "side-panel");
     return all.filter(
-      (item) =>
-        (item.kind === "PaneHeader" && item.x !== panel?.x) || item.id === "blank-window",
+      (item) => (item.kind === "PaneHeader" && item.x !== panel?.x) || item.id === "blank-window",
     );
   }
 

@@ -130,6 +130,7 @@ const AGAIN: &[&str] = &[
     "A1.ompCommandGateway.backgroundJobStops",
     "A1.pasteFileStore.save",
     "A1.pasteFileStore.saveFile",
+    "A1.pasteFileStore.folder",
     "A1.planDocumentStore.load",
     "A1.providerAccountStore.listProviders",
     "A1.providerAccountStore.listAccounts",

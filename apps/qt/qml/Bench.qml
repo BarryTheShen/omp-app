@@ -50,6 +50,8 @@ Item {
         function onThreadsChanged() { bench.readList() }
     }
     readonly property var all: list ? list.threads : []
+    /** The chat that gets what is written in a thread no chat owns; "" for none. */
+    readonly property string mainChat: list && list.mainChat ? list.mainChat : ""
     /** How many sub-threads each thread has (`T.allSubs`). */
     readonly property var subs: T.allSubs(all)
     /** Every thread's id, for linking ids written in texts (`T.linkThreadIds`). */

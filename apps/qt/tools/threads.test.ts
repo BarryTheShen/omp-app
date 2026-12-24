@@ -197,6 +197,23 @@ describe("Workbench's list as the web app's", () => {
   });
 });
 
+describe("the thread a message opens", () => {
+  test("is named by its first words, else by what came with it", () => {
+    const file = (name: string) => ({ name, size: "2 KB" });
+    expect(qt.threadOpened("Look here\nplease", [file("a.pdf")], 1)).toEqual({
+      title: "Look here",
+      text: "Look here\nplease",
+    });
+    expect(qt.threadOpened("", [file("a.pdf")], 2)).toEqual({ title: "a.pdf", text: "" });
+    expect(qt.threadOpened(" ", [file("a.pdf"), file("b.pdf")], 0).title).toBe("2 files");
+    expect(qt.threadOpened("[Image #1]", [], 1)).toEqual({ title: "An image", text: "[Image #1]" });
+    expect(qt.threadOpened("[Image #1] [Image #2]", [], 2).title).toBe("2 images");
+    const long = qt.threadOpened("", [file(`${"word ".repeat(30)}.pdf`)], 0).title;
+    expect(long.length).toBeLessThanOrEqual(qt.MESSAGE_TITLE_MAX);
+    expect(long).toEndWith("…");
+  });
+});
+
 describe("Workbench's search as the web app's", () => {
   test("the query's words and filters, and the threads it finds", () => {
     for (const text of QUERIES) {

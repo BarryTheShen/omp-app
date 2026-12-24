@@ -76,6 +76,8 @@ pub mod qobject {
         /// Voice input's settings (`A1.speechToText` `settings`), followed from connect time as the web's
         /// `useVoiceSettings`, as JSON (the port's answer); empty before the first read or on a server without voice.
         #[qproperty(QString, speech_settings, cxx_name = "speechSettings")]
+        /// The server gives the folder of any chat, so a Workbench box takes files (`attachToBox`).
+        #[qproperty(bool, chat_folders, cxx_name = "chatFolders")]
         /// The chat's part of its provider's 5-hour window and its budget (`readUsageParts`), as JSON: `{shares,
         /// budget}` (`budget` a percent or null) or `{problem}`; empty before a read.
         #[qproperty(QString, usage_parts, cxx_name = "usageParts")]
@@ -1039,11 +1041,12 @@ pub mod qobject {
         #[cxx_name = "downloadFile"]
         fn download_file(self: Pin<&mut Session>, folder: &QString, path: &QString, dest: &QString) -> i32;
 
-        /// Saves a file a sent message names (its chip) to `dest`: it is in the chat's own folder (`local://`), which
-        /// the chat's omp names; then as `downloadFile`, ending with `filesActed("download")` for `name`.
+        /// Saves a file a sent message names (its chip) to `dest`: it is in the own folder (`local://`) of `chat`, which
+        /// need not be open here, or ("") of the chat open here, whose omp names it; then as `downloadFile`, ending with
+        /// `filesActed("download")` for `name`.
         #[qinvokable]
         #[cxx_name = "downloadSent"]
-        fn download_sent(self: Pin<&mut Session>, name: &QString, dest: &QString);
+        fn download_sent(self: Pin<&mut Session>, chat: &QString, name: &QString, dest: &QString);
 
         /// A search of the chat list starts (`on`: the chats past its first page are read, page by page, and the ones
         /// whose title matches show) or ends (they are let go).
@@ -1310,7 +1313,7 @@ pub mod qobject {
         fn posted(self: Pin<&mut Session>, id: QString, thread: QString, ms: i32);
 
         /// A post that did not go: the kept text it came from (`compose:<chat>`, `reply:<thread>`), its words, why, and its
-        /// pictures (JSON, each as `readPictures` adds one).
+        /// pictures (JSON, each as `attachToBox` adds one).
         #[qsignal]
         #[cxx_name = "postFailed"]
         fn post_failed(self: Pin<&mut Session>, from: QString, words: QString, why: QString, pictures: QString);
@@ -1562,16 +1565,28 @@ pub mod qobject {
         #[cxx_name = "savedPicture"]
         fn saved_picture(self: &Session, url: &QString) -> QString;
 
-        /// Pictures for a Workbench box: the files at `paths` (JSON) read as pictures after the `held` pictures of
-        /// `held_bytes` the box has (JSON `{added, problem}`).
+        /// Files for a Workbench box: those at `paths` (JSON), after the `held` pictures of `held_bytes` it has. The
+        /// pictures its message takes go with it, any other file goes up into the folder of `chat`, which gets the message
+        /// ("" for none: pictures only). JSON `{added, files, tooLarge, problem}`.
         #[qinvokable]
-        #[cxx_name = "readPictures"]
-        fn read_pictures(self: &Session, paths: &QString, held: i32, held_bytes: f64) -> QString;
+        #[cxx_name = "attachToBox"]
+        fn attach_to_box(self: Pin<&mut Session>, chat: &QString, paths: &QString, held: i32, held_bytes: f64) -> QString;
 
-        /// The picture copied to the clipboard for a Workbench box, as `readPictures` answers; empty without one.
+        /// The picture copied to the clipboard for a Workbench box, as `attachToBox` answers; empty without one.
         #[qinvokable]
-        #[cxx_name = "clipboardPicture"]
-        fn clipboard_picture(self: &Session, held: i32, held_bytes: f64) -> QString;
+        #[cxx_name = "pasteToBox"]
+        fn paste_to_box(self: Pin<&mut Session>, chat: &QString, held: i32, held_bytes: f64) -> QString;
+
+        /// How far a file of a Workbench box is (JSON): `{name, progress}` on its way up, `{progress: null, folder}` once
+        /// it is there, `{problem}` when it did not go.
+        #[qsignal]
+        #[cxx_name = "boxFile"]
+        fn box_file(self: Pin<&mut Session>, id: i32, change: QString);
+
+        /// A file taken out of a Workbench box: its way up stops, or it leaves the folder it is in.
+        #[qinvokable]
+        #[cxx_name = "dropBoxFile"]
+        fn drop_box_file(self: &Session, id: i32, folder: &QString, name: &QString);
 
         /// Takes an attachment out of the box: its upload stops, and a file this box uploaded leaves the chat's folder.
         #[qinvokable]
@@ -1945,6 +1960,8 @@ struct Shared {
     next_transfer: std::sync::atomic::AtomicI32,
     /// The message box's attachments.
     held: Mutex<attachments::Held>,
+    /// The files of Workbench's boxes on their way up, by their numbers.
+    going_up: Mutex<HashMap<i32, attachments::GoingUp>>,
     /// What the box held for the chats left, by the key their text is kept under (`Session::box_key`).
     held_for: Mutex<Vec<(String, attachments::Held)>>,
     /// The messages on their way into a chat, shown in it from the press on (`Session::show_rows`).
@@ -3102,6 +3119,7 @@ pub struct SessionRust {
     usage_limits: QString,
     secrets: QString,
     speech_settings: QString,
+    chat_folders: bool,
     usage_parts: QString,
     usage_said: QString,
     side_questions: QString,
@@ -3335,6 +3353,7 @@ enum Change {
     Secrets(String),
     /// Voice input's settings (JSON, `speechSettings`).
     SpeechSettings(String),
+    ChatFolders(bool),
 }
 
 /// One change to the open chat's properties.
@@ -3441,6 +3460,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::UsageLimits(json) => session.as_mut().set_usage_limits(QString::from(json.as_str())),
                 Change::Secrets(json) => session.as_mut().set_secrets(QString::from(json.as_str())),
                 Change::SpeechSettings(json) => session.as_mut().set_speech_settings(QString::from(json.as_str())),
+                Change::ChatFolders(given) => session.as_mut().set_chat_folders(given),
             }
         }
     });
@@ -3861,7 +3881,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             connection.close();
             return;
         }
-        let mut changes = vec![Change::Problem(String::new())];
+        let mut changes = vec![Change::Problem(String::new()), Change::ChatFolders(connection.has_capability("host.chat-folder"))];
         match next {
             Ok((folder, home, notice)) => {
                 // One chosen meanwhile stands.
@@ -7284,12 +7304,14 @@ impl qobject::Session {
         id
     }
 
-    pub fn download_sent(self: Pin<&mut Self>, name: &QString, dest: &QString) {
+    pub fn download_sent(self: Pin<&mut Self>, chat: &QString, name: &QString, dest: &QString) {
         let link = self.chat_link();
-        let (name, dest) = (name.to_string(), dest.to_string());
+        let shared = Arc::clone(&self.rust().shared);
+        let (chat, name, dest) = (chat.to_string(), name.to_string(), dest.to_string());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let folder = match link {
+                _ if !chat.is_empty() => attachments::chat_folder(&shared, &chat).await,
                 Some((thread_id, connection)) => upload::local_folder(&connection, &thread_id).await,
                 None => Err(NO_LINK.to_owned()),
             };
