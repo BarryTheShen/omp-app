@@ -92,6 +92,21 @@ export function subsOf(threads, id) {
 }
 
 /**
+ * The same for every thread that has some, by its id, read once for a whole list: each row walked all threads for itself.
+ */
+export function allSubs(threads) {
+  const subs = {};
+  for (const thread of threads) {
+    if (thread.parent == null) continue;
+    const of = subs[thread.parent] ?? { total: 0, closed: 0 };
+    of.total += 1;
+    if (!isOpen(thread)) of.closed += 1;
+    subs[thread.parent] = of;
+  }
+  return subs;
+}
+
+/**
  * A tab's name with its count: "Open 5", "Closed 3". `leftOut`: the closed threads the start list names only by id
  * (`leftOf`), counted on the Closed tab.
  */

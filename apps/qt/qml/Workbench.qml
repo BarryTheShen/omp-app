@@ -68,8 +68,9 @@ FocusScope {
     property string searchText: ""
     readonly property var query: T.parseQuery(searchText)
     readonly property bool searching: !T.emptyQuery(query)
-    // The rows, made while the panel shows: behind another panel, or shut, they stay as they were until it shows again.
-    readonly property var tabThreads: visible ? own.filter((thread) => T.matchesQuery(thread, query, shared.foundIn(query.words))) : null
+    // The rows, made while the list shows: behind a thread or another panel, or shut, they stay as they were until it shows
+    // again.
+    readonly property var tabThreads: visible && view.kind === "list" ? own.filter((thread) => T.matchesQuery(thread, query, shared.foundIn(query.words))) : null
     readonly property var nextThreads: tabThreads === null ? null : T.nested(T.filtered(tabThreads, filter))
     property var shownThreads: []
     onNextThreadsChanged: if (nextThreads !== null) shownThreads = nextThreads
@@ -320,7 +321,7 @@ FocusScope {
                         keyed: ListView.isCurrentItem && threadList.activeFocus
                         thread: modelData.thread
                         under: modelData.under
-                        subs: T.subsOf(wb.all, modelData.thread.id)
+                        subs: shared.subs[modelData.thread.id] ?? null
                         partOf: T.titleOf(wb.all, modelData.thread.parent) ?? ""
                         onOpened: wb.openThread(modelData.thread.id)
                     }
