@@ -26,13 +26,16 @@ export interface ServerOptions {
   readonly line?: boolean;
 }
 
+/** A bad line for all of a file (`OMP_TEST_LINE`, `line.ts`) is given this many times the time. */
+export const PATIENCE = /weak|evening|drops out/.test(process.env.OMP_TEST_LINE ?? "") ? 4 : 1;
+
 export const until = async <T>(
   what: string,
   look: () => T | undefined | false | null | Promise<T | undefined | false | null>,
   withinMs = 15_000,
   everyMs = 50,
 ): Promise<T> => {
-  const end = Date.now() + withinMs;
+  const end = Date.now() + withinMs * PATIENCE;
   for (;;) {
     const found = await look();
     if (found) return found;

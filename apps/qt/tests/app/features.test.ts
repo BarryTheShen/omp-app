@@ -264,7 +264,9 @@ check(
     app.picture("box-back");
     await app.press(await app.box());
     app.key("Return");
-    await app.one({ text: /^big\.log is not uploaded: It was not uploaded yet when the app closed/ });
+    await app.one({
+      text: /^big\.log is not uploaded: It was not uploaded yet when the app closed/,
+    });
     await app.press({ says: "Try again", in: await box() });
     await app.gone({ text: "Not uploaded", in: await box() });
     await app.one({ text: "95.0 MB", in: await box() }, 60_000);
@@ -283,7 +285,9 @@ check(
     await app.start();
     await app.one(SEND, 20_000);
     expect(await app.all({ name: "Attachments" })).toEqual([]);
-    expect(existsSync(join(app.root, "home/.local/state/omp-desktop/boxes/boxes.json"))).toBe(false);
+    expect(existsSync(join(app.root, "home/.local/state/omp-desktop/boxes/boxes.json"))).toBe(
+      false,
+    );
   },
   180_000,
 );

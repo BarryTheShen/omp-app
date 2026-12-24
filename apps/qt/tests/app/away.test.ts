@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { type Desktop, type Item, keep, type Which } from "./desktop";
 import { boxOf, first } from "./features";
 import { NAME_AT } from "./front";
-import { chatFiles, chatRow, close, type OverLine, overLine, saidOnServer } from "./line";
-import { type Server, until } from "./server";
+import { chatFiles, chatRow, close, type OverLine, overLine, saidOnServer, USUAL } from "./line";
+import { PATIENCE, type Server, until } from "./server";
 
 /**
  * What is pressed and written while the line is away, or in the middle of something else, is neither lost nor done to
@@ -36,14 +36,13 @@ const check = (name: string, run: (world: OverLine) => Promise<void>, withinMs =
         throw failure;
       } finally {
         line.recover();
-        line.become(CLEAR);
+        line.become(USUAL);
       }
     },
-    withinMs,
+    withinMs * PATIENCE,
   );
 };
 
-const CLEAR = { delayMs: 0, bytesPerSecond: 1e9 };
 const OFF = { name: /Connection: (?:Reconnecting|Disconnected)/ };
 const CONNECTED = { name: /Connection: Connected/ };
 const BOXES = { name: "Message", kind: "TextArea" };
@@ -261,7 +260,7 @@ check(
       },
       40_000,
     );
-    line.become(CLEAR);
+    line.become(USUAL);
     await emptyBox(app);
   },
 );

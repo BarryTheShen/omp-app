@@ -235,22 +235,23 @@ const keptTabs = (app: Desktop): string[] => {
   return kept.tabs.map((tab) => tab.id);
 };
 
-check("ctrl+shift+n opens a second window of the app, with an empty workspace of its own, which the next start does not have", async ({
-  app,
-}) => {
-  const roots = async (): Promise<Item[]> =>
-    (await app.see()).filter(
-      (item) => item.kind === "ApplicationWindow" || item.id === "message-box",
-    );
-  const chats = async (): Promise<number> => (await app.all({ id: "transcript" })).length;
-  await app.settle();
-  const [before, open, kept] = [(await roots()).length, await chats(), keptTabs(app)];
-  app.key("ctrl+shift+n");
-  await until("another window", async () => (await roots()).length > before, 20_000);
-  await app.settle();
-  expect(await chats()).toBe(open);
-  app.key("ctrl+t");
-  await app.settle();
-  await Bun.sleep(1_000);
-  expect(keptTabs(app)).toEqual(kept);
-});
+check(
+  "ctrl+shift+n opens a second window of the app, with an empty workspace of its own, which the next start does not have",
+  async ({ app }) => {
+    const roots = async (): Promise<Item[]> =>
+      (await app.see()).filter(
+        (item) => item.kind === "ApplicationWindow" || item.id === "message-box",
+      );
+    const chats = async (): Promise<number> => (await app.all({ id: "transcript" })).length;
+    await app.settle();
+    const [before, open, kept] = [(await roots()).length, await chats(), keptTabs(app)];
+    app.key("ctrl+shift+n");
+    await until("another window", async () => (await roots()).length > before, 20_000);
+    await app.settle();
+    expect(await chats()).toBe(open);
+    app.key("ctrl+t");
+    await app.settle();
+    await Bun.sleep(1_000);
+    expect(keptTabs(app)).toEqual(kept);
+  },
+);

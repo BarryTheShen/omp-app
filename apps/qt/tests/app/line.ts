@@ -20,6 +20,19 @@ export { LINES };
 
 /** No line at all: what is made ready before the measuring goes at full speed. */
 const CLEAR: Weather = { delayMs: 0, bytesPerSecond: 1e9 };
+/** The line a file is run on that has none of its own: `OMP_TEST_LINE`, else none at all. */
+export const USUAL: Weather = LINES[process.env.OMP_TEST_LINE as LineName] ?? CLEAR;
+
+/** The line between a test's app and its server (`ServerOptions.line`), at full speed until it is made another. */
+export const lineTo = (server: Server): Promise<Line> =>
+  BadLine.start({
+    listen: { host: NAME_AT, port: server.door },
+    to: { host: "127.0.0.1", port: server.door },
+    weather: CLEAR,
+    // The same packets are lost in every run, so two versions compare; another number is another evening.
+    seed: Number(process.env.BAD_LINES_SEED ?? 1),
+  });
+
 /** The name of the chat everything is done in. */
 export const FIRST = "The first chat";
 export const THREAD = "A thread to read";
@@ -181,20 +194,12 @@ export async function overLine(
     line: true,
     files: { "README.md": "# Read me\n\nWords to read.\n", "src/main.ts": "export {};\n" },
   });
-  const line = await BadLine.start({
-    listen: { host: NAME_AT, port: server.door },
-    to: { host: "127.0.0.1", port: server.door },
-    weather: CLEAR,
-    // The same packets are lost in every run, so two versions compare; another number is another evening.
-    seed: Number(process.env.BAD_LINES_SEED ?? 1),
-  });
+  const line = await lineTo(server);
   const app = await Desktop.open(server, { size });
   try {
     await furnish(app, server);
-    if (name !== "none") {
-      await pourOut(app);
-      line.become(LINES[name]);
-    }
+    if (name !== "none") await pourOut(app);
+    line.become(name === "none" ? USUAL : LINES[name]);
   } catch (failure) {
     await keep(app, `opening ${name}`);
     throw failure;

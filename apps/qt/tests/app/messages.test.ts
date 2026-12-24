@@ -2,7 +2,15 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { type Desktop, keep } from "./desktop";
 import { attach, boxOf, STOP } from "./features";
-import { chatFiles, chatRow, close, type OverLine, overLine, saidOnServer } from "./line";
+import {
+  chatFiles,
+  chatRow,
+  close,
+  type LineName,
+  type OverLine,
+  overLine,
+  saidOnServer,
+} from "./line";
 import { until } from "./server";
 
 /**
@@ -11,7 +19,7 @@ import { until } from "./server";
  */
 let world: OverLine | undefined;
 beforeAll(async () => {
-  world = await overLine("evening");
+  world = await overLine((process.env.OMP_TEST_LINE as LineName | undefined) ?? "evening");
 }, 240_000);
 afterAll(async () => {
   if (world !== undefined) await close(world);

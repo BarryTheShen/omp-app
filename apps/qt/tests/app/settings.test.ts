@@ -26,10 +26,10 @@ check(
   async ({ app, server }) => {
     app.key("ctrl+comma");
     await section(app, "Interaction");
-    // Once the page stands: a row just built is at the page's top until the next frame puts it in its place.
-    const first = await app.still(await inIt(app, { kind: "AppSwitch", at: 0 }), 20_000);
-    const name = first.name ?? "";
+    // By its name: a row just built is at the page's top until the next frame puts it in its place.
+    const name = "Vim Editing Mode";
     const one: Which = { kind: "AppSwitch", name };
+    const first = await app.still(await inIt(app, one), 20_000);
     const was = first.checked === true;
     const before = written(server.root);
     await app.press(first);
