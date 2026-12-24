@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFile, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, SessionFilePath, ThreadId } from "@omp-app/contracts";
@@ -13,8 +13,6 @@ const dirs: string[] = [];
 const indexes: { stop(): void }[] = [];
 afterEach(async () => {
   for (const index of indexes.splice(0)) index.stop();
-  await Bun.sleep(5);
-  // Windows refuses to remove the index's database while it is still open (EBUSY): removeTree waits for its close.
   await Promise.all(dirs.splice(0).map((dir) => removeTree(dir)));
 });
 
@@ -124,7 +122,8 @@ async function setup() {
   const stand = standIn();
   const open = () => {
     const index = createChatIndex({
-      path: join(dir, "chat-index.sqlite"),
+      path: join(dir, "chat-index.dat"),
+      before: join(dir, "chat-index.sqlite"),
       chats: async () => chats,
       config: async () => config,
       changed: () => {},
@@ -239,7 +238,6 @@ describe("the index", () => {
     const first = open();
     await first.runOnce();
     first.stop();
-    await Bun.sleep(5);
     const again = open();
     expect(String((await again.search(CONFIG, "rotate keys", 5))[0]?.threadId)).toBe("keys");
     chats.splice(0, 1);
@@ -254,29 +252,57 @@ describe("the index", () => {
     expect(stand.calls.at(-1)).toEqual(["Garden", "water the tomatoes"]);
   });
 
-  test("a chat the server stopped in the middle of forgetting is found once, by what it says now", async () => {
+  test("the database of an earlier release is taken over, with no chat embedded again, and removed", async () => {
+    const { dir, add, open, stand } = await setup();
+    const file = await add("keys", "Secrets", line("user", "rotate the keys"));
+    const path = join(dir, "chat-index.sqlite");
+    const db = new Database(path, { create: true });
+    db.exec(`PRAGMA journal_mode = WAL;
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE files (file TEXT PRIMARY KEY, thread TEXT NOT NULL, title TEXT NOT NULL,
+        folder TEXT NOT NULL, done_to INTEGER NOT NULL, tail TEXT NOT NULL);
+      CREATE TABLE chunks (id INTEGER PRIMARY KEY, file TEXT NOT NULL, kind TEXT NOT NULL,
+        text TEXT NOT NULL, vector BLOB NOT NULL);`);
+    db.query("INSERT INTO meta VALUES ('service', ?)").run(`${CONFIG.address}\n${CONFIG.model}`);
+    db.query("INSERT INTO files VALUES (?, 'keys', 'Secrets', '/work', ?, 'rotate the keys')").run(
+      file,
+      (await stat(file)).size,
+    );
+    const words = { title: "Secrets", tail: "rotate the keys" };
+    const row = db.query("INSERT INTO chunks (file, kind, text, vector) VALUES (?, ?, ?, ?)");
+    for (const [kind, text] of Object.entries(words)) {
+      const [vector] = await stand.embed(null, [text]);
+      row.run(file, kind, text, new Uint8Array((vector as Float32Array).buffer));
+    }
+    // Of a chat it was forgetting as it stopped.
+    row.run("gone.jsonl", "tail", "rotate the keys", new Uint8Array(new Float32Array(10).buffer));
+    db.close(true);
+    stand.calls.length = 0;
+    const index = open();
+    await index.runOnce();
+    expect(stand.calls).toEqual([]);
+    const found = async (from: ReturnType<typeof open>) =>
+      (await from.search(CONFIG, "rotate keys", 5)).map(({ passage }) => passage);
+    expect(await found(index)).toEqual(["rotate the keys"]);
+    expect((await readdir(dir)).filter((name) => name.startsWith("chat-index"))).toEqual([
+      "chat-index.dat",
+    ]);
+    index.stop();
+    expect(await found(open())).toEqual(["rotate the keys"]);
+  });
+
+  test("stopped while it reads its file, it keeps what the file holds", async () => {
     const { dir, add, open } = await setup();
     await add("keys", "Secrets", line("user", "rotate the keys"));
     const first = open();
     await first.runOnce();
     first.stop();
-    await Bun.sleep(20);
-    const path = join(dir, "chat-index.sqlite");
-    const file = new Database(path);
-    file.exec("DELETE FROM files; UPDATE chunks SET text = 'the old words' WHERE kind = 'tail'");
-    file.close();
-    const again = open();
-    await again.runOnce();
-    const found = await again.search(CONFIG, "rotate keys", 5);
-    expect(found.map(({ passage }) => passage)).toEqual(["rotate the keys"]);
-    again.stop();
-    await Bun.sleep(20);
-    const kept = new Database(path);
-    expect(kept.query("SELECT kind, text FROM chunks ORDER BY id").all()).toEqual([
-      { kind: "title", text: "Secrets" },
-      { kind: "tail", text: "rotate the keys" },
-    ]);
-    kept.close();
+    const before = await readFile(join(dir, "chat-index.dat"));
+    const second = open();
+    const run = second.runOnce();
+    second.stop();
+    await run;
+    expect(await readFile(join(dir, "chat-index.dat"))).toEqual(before);
   });
 
   test("off, nothing is read; a failing service is shown as the index's problem", async () => {
@@ -287,7 +313,7 @@ describe("the index", () => {
     await index.runOnce();
     expect(stand.calls).toEqual([]);
     const failing = createChatIndex({
-      path: join(dirs[0] as string, "other.sqlite"),
+      path: join(dirs[0] as string, "other.dat"),
       chats: async () => [],
       config: async () => CONFIG,
       changed: () => {},
@@ -299,7 +325,7 @@ describe("the index", () => {
     await failing.runOnce();
     expect(failing.status().problem).toBeNull();
     const broken = createChatIndex({
-      path: join(dirs[0] as string, "broken.sqlite"),
+      path: join(dirs[0] as string, "broken.dat"),
       chats: async () => {
         throw new Error("the embedding service answered 503");
       },

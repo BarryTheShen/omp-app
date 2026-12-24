@@ -1398,11 +1398,24 @@ let line: Line | undefined;
 /** What the app waited for as each place was opened the first time, and once more. */
 const waited: [Wait[], Wait[]] = [[], []];
 
+/**
+ * What the server itself takes, the line has no part in: omp's start for each chat (17 s on a busy build Mac) and omp's
+ * answer about the accounts (8 s). Both are had before the app asks; the chats stay open here, so their omp stays.
+ */
+async function hadBefore(): Promise<void> {
+  const listed = (await port("SessionFileStore").listSessions?.({})) as {
+    sessions: { id: string }[];
+  };
+  for (const { id } of listed.sessions) await port("ChatSessionPort").open?.({ threadId: id });
+  await port("UsageLimitStore").read?.({});
+}
+
 await step("Line: pairs, and all the phone asks and hears goes over the line", async () => {
   const address = new URL(ready.url);
   line = await startLine(Number(address.port));
   await threadThatAsks("A thread to read", []);
   await writeNotes();
+  await hadBefore();
   const made = (await own("/pair/new-code", {})) as { code: string };
   const hung = flow("pair", { SERVER: `http://localhost:${address.port}`, CODE: made.code });
   const came = await line.become(lineName);

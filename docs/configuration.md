@@ -166,7 +166,7 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `updates/`, `update-hold.json` | Releases downloaded by Update server, checked before they install; what an omp update holds back meanwhile. |
 | `omp-update.json`, `omp-update-settings.json`, `omp-update-request.json` | The state, settings and requests of omp's own update job, where one runs. |
 | `usage-shares.json`, `usage-pause-extras.json` | Each chat's estimated part of its provider's usage window, and the chats' budgets and the usage rules' scopes. |
-| `chat-index.sqlite`, `search-settings.json`, `search-key` | Search by meaning: the index of the chats' text, its settings, and the embedding service's key (readable by your account only). |
+| `chat-index.dat`, `search-settings.json`, `search-key` | Search by meaning: the index of the chats' text, its settings, and the embedding service's key (readable by your account only). |
 | `tui-settings.yml` | The omp settings `omp-app tui` adds to omp's own, so omp in the terminal never updates itself apart from the app. |
 | `device-access/` | Agent access: the linked computers and what ran on each. Its `ssh_config` and proxy socket live in `$XDG_RUNTIME_DIR/omp-app-access` (here, under `run/`, only when that variable is unset). |
 | `speech-to-text.json` | Voice input's settings: the transcription servers with their keys (readable by your account only; keys are never sent to a page), the language, the words to recognise and how long recordings are kept. |

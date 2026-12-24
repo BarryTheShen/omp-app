@@ -111,6 +111,7 @@ async function callBoth(
   }
   await done;
   dispatcher.close(session);
+  await logger.flush();
   return { frames: socket.frames };
 }
 async function callSlow(dir: string): Promise<void> {
@@ -161,6 +162,7 @@ async function callSlow(dir: string): Promise<void> {
   );
   await done;
   dispatcher.close(session);
+  await logger.flush();
 }
 
 describe("the dispatcher's fallback for an unexpected error", () => {
@@ -255,6 +257,7 @@ describe("the dispatcher's fallback for an unexpected error", () => {
 describe("a connection whose socket closed without the server hearing of it", () => {
   test("a sweep ends it once, its ports let go of what it held, and the log names the client", async () => {
     const dir = await tempDir();
+    const logger = createLogger({ dir });
     const released: string[] = [];
     const registry = createPortRegistry([
       {
@@ -280,7 +283,7 @@ describe("a connection whose socket closed without the server hearing of it", ()
         omp: null,
         capabilities: CapabilityMap.parse({}),
       }),
-      logger: createLogger({ dir }),
+      logger,
     });
     let open = true;
     const socket = (id: string, isOpen: () => boolean): DispatcherSocket => ({
@@ -304,6 +307,7 @@ describe("a connection whose socket closed without the server hearing of it", ()
     await Promise.resolve();
     expect(released).toEqual(["gone0000-0000-0000-0000-000000000000"]);
 
+    await logger.flush();
     const text = readLogTail(dir, 20);
     expect(text).toContain("connection.open id=gone0000 total=1 client=");
     expect(text).toContain("TestBrowser/1.0 (phone)");

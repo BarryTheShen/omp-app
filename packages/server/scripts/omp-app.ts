@@ -67,6 +67,7 @@ import { createConfigStore } from "../src/modules/A1/config";
 import { hideSecretsThrough, SecretStoreService } from "../src/modules/A1/secrets";
 import { ompCommand } from "../src/omp-host/chat-command";
 import { appDataFolder, handBackHosts, hostsFolder } from "../src/process";
+import { keepProgramInMemory } from "../src/process/program-pages";
 import { parseRemoteOrigin, REMOTE_ORIGIN_ENV } from "../src/remote-origin";
 import { type CompositionServer, createCompositionServer } from "./dev";
 
@@ -545,6 +546,8 @@ if (server.health.status !== "ok") {
   );
 }
 if (args.open) openBrowser(address);
+// The file this process runs from, also once an update has put another in its place.
+if (COMPILED && process.platform === "linux") keepProgramInMemory("/proc/self/exe");
 
 let stopping = false;
 async function stop(): Promise<void> {

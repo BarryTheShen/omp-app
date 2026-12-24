@@ -15,6 +15,15 @@ appId: app.ompapp.native
 - takeScreenshot: line-list-${ROUND}
 - tapOn: "Long chat, .*"
 - extendedWaitUntil:
+    visible: "(?s)(Question 1:|Answer 100\\.).*"
+    timeout: 90000
+# Opened once more it stands where it was left, at its first question.
+- runFlow:
+    when:
+      visible: "(?s)Question 1:.*"
+    commands:
+      - tapOn: "Jump to latest"
+- extendedWaitUntil:
     visible: "(?s)Answer 100\\..*"
     timeout: 90000
 - scrollUntilVisible:

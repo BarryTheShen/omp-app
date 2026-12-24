@@ -363,7 +363,12 @@ describe("atomic file locks", () => {
     const script = [
       `import { writeFileAtomic } from ${JSON.stringify(moduleUrl)};`,
       `await writeFileAtomic(${JSON.stringify(path)}, "held", {`,
-      `  beforeRename: () => { console.log("held"); return Promise.withResolvers().promise; },`,
+      `  beforeRename: () => {`,
+      // Bun ends a program that waits for nothing but a promise.
+      `    setInterval(() => {}, 1_000);`,
+      `    console.log("held");`,
+      `    return Promise.withResolvers().promise;`,
+      `  },`,
       "});",
     ].join("\n");
     const holder = Bun.spawn(["bun", "-e", script], { stderr: "pipe", stdout: "pipe" });
