@@ -4515,6 +4515,9 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         let mut keys = HashMap::new();
         let busy = state.snapshot().working;
         holds(&state);
+        // Among the events that came during the open may be omp's copy of a message on its way and all of its turn: with
+        // nothing to come after them, the message stood there twice until something else happened in the chat.
+        settle_sending(&shared, &thread_id, &state);
         working.store(busy, Ordering::SeqCst);
         let older_left = older.take();
         apply_chat(
