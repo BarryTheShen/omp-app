@@ -43,6 +43,8 @@ ColumnLayout {
     Connections {
         target: tool.cut && tool.holder ? tool.holder.session : null
         function onStepUnread(id) { if (id === tool.call.id) tool.unread = true }
+        // The link was lost and the read with it: it said "Reading…" for good.
+        function onChatOpened() { tool.readWholeIfCut() }
     }
     // Opened, or cut again: the chat's end was read again meanwhile, and brings what was read whole as its line shows it.
     onCutChanged: readWholeIfCut()

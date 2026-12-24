@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Desktop, type Item, keep, type Which } from "./desktop";
 import { boxOf, first } from "./features";
@@ -89,6 +89,29 @@ function links(server: Server): number {
     .map((line) => line.trim().split(/\s+/))
     .filter((parts) => parts[2] === far && parts[3] === "01").length;
 }
+
+check("a step opened as the line goes shows its text once it is back", async (world) => {
+  const { app, server, line } = world;
+  const agents = join(server.root, "workspace/.omp/agents");
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(
+    join(agents, "fgprobe.md"),
+    "---\nname: fgprobe\ndescription: Runs one step.\nblocking: true\n---\nDo the assignment.\n",
+  );
+  await first(app);
+  await app.newChat();
+  await send(app, "spawn_foreground_intent 1");
+  await app.one({ text: /tool said: intent-child-done/ }, 60_000);
+  await app.settle();
+  // The app has not noticed yet: it asks for the step over a line that takes it nowhere.
+  line.die();
+  await app.press({ kind: "Head", name: /^task / });
+  await app.one({ text: "Reading…" });
+  line.cut();
+  await app.one(OFF, 40_000);
+  await back(world);
+  await app.one({ name: /^Open the agent IntentProbe/ }, 20_000);
+});
 
 check("a command typed while the line is away runs once it is back", async (world) => {
   const { app } = world;

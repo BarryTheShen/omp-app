@@ -355,6 +355,10 @@ pub mod qobject {
 
         /// What was asked for whole (a call's id, an entry's) could not be read.
         #[qsignal]
+        #[cxx_name = "chatOpened"]
+        fn chat_opened(self: Pin<&mut Session>);
+
+        #[qsignal]
         #[cxx_name = "stepUnread"]
         fn step_unread(self: Pin<&mut Session>, id: QString);
 
@@ -3775,6 +3779,8 @@ enum Change {
 
 /// One change to the open chat's properties.
 enum ChatChange {
+    /// The chat is open, at first or over its next link: what was asked of its file over the lost one is asked again.
+    Opened,
     Id(String),
     Folder(String),
     State(&'static str),
@@ -3892,6 +3898,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
         }
         for change in changes {
             match change {
+                ChatChange::Opened => session.as_mut().chat_opened(),
                 ChatChange::Id(id) => {
                     recorder::place(&id);
                     // The messages sent into it before it had an id.
@@ -4942,6 +4949,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             vec![
                 ChatChange::Id(thread_id.clone()),
                 ChatChange::State("open"),
+                ChatChange::Opened,
                 ChatChange::LoadingOlder(older_left),
                 ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
                 ChatChange::Working(busy),

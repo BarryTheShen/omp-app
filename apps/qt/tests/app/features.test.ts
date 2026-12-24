@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
-import { chatFiles, menuOf, saidOnServer } from "./line";
+import { chatFiles, menuOf, saidOnServer, USUAL } from "./line";
 import { until } from "./server";
 import { world } from "./world";
 
@@ -130,6 +130,8 @@ check(
     await until("the message on the clipboard", () => clipboard() === "the right words", 5_000);
     await app.newChat();
     await app.say("stream_code");
+    // Written whole: the last piece of a reply makes its block, and the button on it, anew.
+    await app.one({ text: /sum\(\[1, 2, 3\]\)/ }, 40_000);
     await app.one(SEND, 40_000);
     await app.settle();
     const block = await app.still({ kind: "CodeBlock", in: await app.transcript(), at: 0 });
@@ -282,7 +284,9 @@ check(
     await app.quit("SIGKILL");
     // Another file while the app is away: this one was not up when it is killed again.
     const big = join(server.root, "big.log");
-    spawnSync("truncate", ["-s", "95M", big]);
+    // On a slow line a smaller one is not up either, and goes up within the test.
+    const size = USUAL.bytesPerSecond < 1e7 ? 2 : 95;
+    spawnSync("truncate", ["-s", `${size}M`, big]);
     await app.start();
     await app.one({ name: "Remove Image 1" });
     await app.one({ name: "Remove README.md" });
@@ -301,7 +305,7 @@ check(
     });
     await app.press({ says: "Try again" });
     await app.gone({ text: "Not uploaded" });
-    await app.one({ text: "95.0 MB" }, 60_000);
+    await app.one({ text: `${size}.0 MB` }, 60_000);
     await app.press({ name: "Remove big.log" });
     await app.press(await app.box());
     app.key("Return");
@@ -488,7 +492,9 @@ check(
     await app.one(SEND, 90_000);
     await app.settle();
     const agent = { name: /^Open the agent IntentProbe/ };
-    if ((await app.all(agent)).length === 0) await app.press({ kind: "Head", name: /^task / });
+    // The provider gives each call the same id, so the step may be open from the check before, its text on the way.
+    const open = [...(await app.all(agent)), ...(await app.all({ text: "Reading…" }))];
+    if (open.length === 0) await app.press({ kind: "Head", name: /^task / });
     await app.press(agent);
     const panel = await app.one({ id: "side-panel" });
     await app.one({ text: /intent-child-done/, in: panel }, 30_000);
