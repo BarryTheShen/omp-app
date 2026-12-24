@@ -13,6 +13,29 @@ export interface Draft {
   readonly skipped: boolean;
 }
 
+/**
+ * A choice that is only "Other" ("Other…", "Other...", "Other"): the card's own Other… row is that choice, so the
+ * asker's copy is not drawn a second time.
+ */
+export const isOtherLabel = (label: string): boolean => /^other[\s.…:]*$/i.test(label.trim());
+
+/** A choice pressed: the one answer, Other… going off; where several may be picked, on or off. */
+export function withChoice(draft: Draft, label: string, multi: boolean): Draft {
+  if (!multi) return { ...draft, picked: [label], typed: undefined };
+  const { picked } = draft;
+  return {
+    ...draft,
+    picked: picked.includes(label) ? picked.filter((one) => one !== label) : [...picked, label],
+  };
+}
+
+/** Other… on, with what is written in it, or off (undefined): on, it is the one answer; where several may be picked, one more. */
+export const withOther = (draft: Draft, typed: string | undefined, multi: boolean): Draft => ({
+  ...draft,
+  picked: typed === undefined || multi ? draft.picked : [],
+  typed,
+});
+
 /** A question card's answers you changed, by question id, as they are kept until sent. */
 export type KeptDrafts = Readonly<Record<string, Draft>>;
 export const NO_DRAFTS: KeptDrafts = {};

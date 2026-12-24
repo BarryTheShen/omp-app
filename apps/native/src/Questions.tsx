@@ -842,7 +842,8 @@ function TextAnswer({
   );
 }
 
-function Choice({
+/** One answer to pick, in a chat's question and in a Workbench thread's alike. */
+export function Choice({
   label,
   description,
   recommended = false,

@@ -25,9 +25,12 @@ import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
 import { changeKept, useKeptValue } from "../../ui/src/panels/workbench/kept";
 import {
   type Draft,
+  isOtherLabel,
   type KeptDrafts,
   keptDrafts,
   NO_DRAFTS,
+  withChoice,
+  withOther,
 } from "../../ui/src/panels/workbench/keptForms";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
@@ -54,6 +57,7 @@ import { EntryImages } from "./EntryImages";
 import { useFocusedChat } from "./focusedChat";
 import { useKeyboardRoom } from "./keyboard";
 import { LinkPlace, ThreadLinks } from "./links";
+import { Choice } from "./Questions";
 import { Md } from "./Rows";
 import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
@@ -632,23 +636,31 @@ function QuestionView({
   /** The answer is with the server. */
   onSent: () => void;
 }) {
+  const choices = question.options.length > 0;
   const recommended =
     question.recommended === undefined ? undefined : question.options[question.recommended];
-  const picked = draft?.picked ?? (recommended === undefined ? [] : [recommended.label]);
-  const typed = draft?.typed ?? "";
-  const note = draft?.note?.trim() ?? "";
-  const change = (next: Partial<Pick<Draft, "picked" | "typed">>) =>
-    onDraft({
-      picked,
-      typed: draft?.typed,
-      // Written in the web's card, which has a field for it.
-      note: draft?.note,
-      skipped: false,
-      ...next,
-    });
+  const now: Draft = draft ?? {
+    picked: recommended === undefined ? [] : [recommended.label],
+    typed: undefined,
+    note: undefined,
+    skipped: false,
+  };
+  const { multi } = question;
+  const { typed } = now;
+  // With one answer to give, Other… is it: this app kept, and sent, the choice above it too until 2026-12-25.
+  const picked = choices && !multi && typed !== undefined ? [] : now.picked;
+  const written = typed?.trim() ?? "";
+  const undecided = picked.length === 0 && written === "";
+  // Written in the web's card, which has a field for it.
+  const note = now.note?.trim() ?? "";
+  const change = (next: Draft) => onDraft({ ...next, skipped: false });
   // FlashList reuses this view for another question while scrolling: the state starts again for each question.
   const [problem, setProblem] = useRecyclingState<string | null>(null, [ask.id, question.id]);
   const [sending, setSending] = useRecyclingState(false, [ask.id, question.id]);
+  /** Other… was just pressed: its field takes the keyboard, which one that scrolls into view does not. */
+  const [writing, setWriting] = useRecyclingState(false, [ask.id, question.id]);
+  /** What Other… held when a choice took its place: pressed by mistake, the words are back with Other…. */
+  const [words, setWords] = useRecyclingState("", [ask.id, question.id]);
 
   const send = async (answer: WorkThreadAnswer) => {
     setSending(true);
@@ -688,47 +700,49 @@ function QuestionView({
       {question.header === undefined ? null : <Text style={styles.meta}>{question.header}</Text>}
       {question.context === undefined ? null : <Md text={question.context} selectable />}
       <Text style={styles.questionText}>{question.question}</Text>
-      {question.options.map((option) => {
-        const on = picked.includes(option.label);
-        return (
-          <Pressable
+      {question.options.map((option, at) =>
+        isOtherLabel(option.label) ? null : (
+          <Choice
             key={option.label}
-            accessibilityRole={question.multi ? "checkbox" : "radio"}
-            accessibilityLabel={option.label}
-            accessibilityState={{ checked: on }}
-            onPress={() =>
-              change({
-                picked: !question.multi
-                  ? [option.label]
-                  : on
-                    ? picked.filter((label) => label !== option.label)
-                    : [...picked, option.label],
-              })
-            }
-            style={[styles.option, on && styles.optionOn]}
-          >
-            <Text style={styles.mark}>{question.multi ? (on ? "☑" : "☐") : on ? "●" : "○"}</Text>
-            <View style={styles.optionWords}>
-              <Text style={styles.optionText}>{option.label}</Text>
-              {option.description === undefined ? null : (
-                <Text style={styles.meta}>{option.description}</Text>
-              )}
-            </View>
-          </Pressable>
-        );
-      })}
-      <TextInput
-        style={styles.input}
-        value={typed}
-        // (Emptied, a question with choices has no written answer: the web's Other… is off.)
-        onChangeText={(words) =>
-          change({ typed: words === "" && question.options.length > 0 ? undefined : words })
-        }
-        placeholder={question.options.length === 0 ? "Your answer" : "Other…"}
-        placeholderTextColor={colors.muted}
-        multiline
-        accessibilityLabel={question.options.length === 0 ? "Your answer" : "Other…"}
-      />
+            label={option.label}
+            description={option.description}
+            recommended={question.recommended === at}
+            multi={multi}
+            picked={picked.includes(option.label)}
+            onPress={() => {
+              if (typed !== undefined) setWords(typed);
+              change(withChoice({ ...now, picked }, option.label, multi));
+            }}
+          />
+        ),
+      )}
+      {choices ? (
+        <Choice
+          label="Other…"
+          description="Write your own answer"
+          multi={multi}
+          picked={typed !== undefined}
+          onPress={() => {
+            if (typed === undefined) setWriting(true);
+            // The one answer to give stays on when it is pressed again, as the others do.
+            else if (!multi) return;
+            else setWords(typed);
+            change(withOther(now, typed === undefined ? words : undefined, multi));
+          }}
+        />
+      ) : null}
+      {choices && typed === undefined ? null : (
+        <TextInput
+          style={styles.input}
+          value={typed ?? ""}
+          onChangeText={(text) => change(withOther(now, text, multi))}
+          placeholder={choices ? "Write your own answer" : "Your answer"}
+          placeholderTextColor={colors.muted}
+          multiline
+          autoFocus={writing}
+          accessibilityLabel={choices ? "Your own answer" : "Your answer"}
+        />
+      )}
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       <View style={styles.buttons}>
         <Pressable
@@ -743,11 +757,11 @@ function QuestionView({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Answer"
-          disabled={sending || (picked.length === 0 && typed.trim() === "")}
+          disabled={sending || undecided}
           onPress={() =>
             void send({
               picked: [...picked],
-              ...(typed.trim() === "" ? {} : { typed: typed.trim() }),
+              ...(written === "" ? {} : { typed: written }),
               ...(note === "" ? {} : { note }),
               skipped: false,
             })
@@ -755,7 +769,7 @@ function QuestionView({
           style={({ pressed }) => [
             styles.button,
             styles.primary,
-            (pressed || sending || (picked.length === 0 && typed.trim() === "")) && styles.dim,
+            (pressed || sending || undecided) && styles.dim,
           ]}
         >
           <Text style={styles.primaryLabel}>Answer</Text>
@@ -806,21 +820,6 @@ const styles = StyleSheet.create({
   },
   awayText: { color: colors.warning, fontSize: 14, fontWeight: "600" },
   answered: { color: colors.accent, fontSize: 15 },
-  option: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  optionOn: { borderColor: colors.accent },
-  mark: { color: colors.accent, fontSize: 17, width: 20, textAlign: "center" },
-  optionWords: { flex: 1, paddingVertical: 8, gap: 2 },
-  optionText: { color: colors.text, fontSize: 16 },
   input: {
     color: colors.text,
     backgroundColor: colors.background,
