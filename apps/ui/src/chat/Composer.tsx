@@ -793,7 +793,7 @@ export const Composer = memo(function Composer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: sends once, when the chat is ready and the files are up
   useEffect(() => {
     if (!starting && !uploading && waitingToSend !== null) send(waitingToSend);
-  }, [starting, uploading]);
+  }, [starting, uploading, waitingToSend]);
 
   // Only the Stop button stops a reply: Esc no longer does, as a stray Esc (in a side panel's box, say) stopped chats.
   const stop = (): void => {
@@ -833,9 +833,10 @@ export const Composer = memo(function Composer({
 
   /**
    * Puts the menu's row into the text. A row of a mention with spaces whose answer is still coming is put in once the
-   * answer still has it, and only if the box was not changed meanwhile (#2846).
+   * answer still has it, and only if the box was not changed meanwhile (#2846). `orSend`: Enter on a command before
+   * omp's commands were there: with no such command, the text is sent as it is.
    */
-  const take = (index: number): void => {
+  const take = (index: number, orSend: "auto" | "followUp" | null = null): void => {
     const next = menu.pick(index);
     if (next === null) return;
     const taken = (row: {
@@ -849,7 +850,9 @@ export const Composer = memo(function Composer({
     if (next instanceof Promise) {
       const typed = textRef.current;
       void next.then((later) => {
-        if (later !== null && textRef.current === typed) taken(later);
+        if (textRef.current !== typed) return;
+        if (later !== null) taken(later);
+        else if (orSend !== null) setWaitingToSend(orSend);
       });
       return;
     }
@@ -903,9 +906,14 @@ export const Composer = memo(function Composer({
         return;
       }
       const takes = (event.key === "Enter" || event.key === "Tab") && !event.shiftKey;
-      if (takes && menu.menu.items.length > 0) {
+      if (takes && (menu.menu.items.length > 0 || menu.menu.reading)) {
         event.preventDefault();
-        take(menu.menu.active);
+        const modified = event.ctrlKey || event.metaKey;
+        const sends = event.key === "Enter" && (modified || !(phone || onScreenKeyboard()));
+        take(
+          menu.menu.active,
+          menu.menu.reading && sends ? (modified ? "followUp" : "auto") : null,
+        );
         return;
       }
       if (event.key === "Escape") {
@@ -1356,7 +1364,7 @@ export const Composer = memo(function Composer({
                 items={menu.menu.items}
                 active={menu.menu.active}
                 empty={menu.menu.empty}
-                onPick={take}
+                onPick={(index) => take(index)}
               />
             )}
             {(attachments.length > 0 || files.length > 0) && (

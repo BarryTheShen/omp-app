@@ -23,6 +23,34 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
     return page;
   }
 
+  realTest(
+    "Enter on a command typed before omp's commands came waits for them and picks its row",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      const box = page.getByRole("textbox", { name: "Message" });
+      await box.fill("/ret");
+      await box.press("Enter");
+      await expect(box).toHaveValue("/retry ");
+      await expect(page.getByRole("listbox", { name: "omp's commands" })).toHaveCount(0);
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a command omp does not have, entered before its commands came, is sent as it is",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      const box = page.getByRole("textbox", { name: "Message" });
+      await box.fill("/nosuchcommand");
+      await box.press("Enter");
+      await expect(page.getByRole("region", { name: "Transcript" })).toContainText("pong", {
+        timeout: 60_000,
+      });
+      await expect(box).toHaveValue("");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
   realTest("`/` lists omp's commands and `@` lists the folder's files", async ({ realApp }) => {
     const page = await newChat(realApp);
     const box = page.getByRole("textbox", { name: "Message" });
