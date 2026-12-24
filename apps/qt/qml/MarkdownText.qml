@@ -50,7 +50,7 @@ ColumnLayout {
         const text = String(color)
         return text.length === 9 ? "#" + text.slice(3) : text
     }
-    /** A reply's Mermaid diagram drawn by the session in the theme's colours (`diagram`), or null. */
+    /** A reply's Mermaid diagram drawn by the session in the theme's colours (`diagram`), `{drawing}` until it is, or null. */
     function drawDiagram(source) {
         const said = md.session.diagram(source, JSON.stringify({
             dark: Theme.dark, background: hex(Theme.card), surface: hex(Theme.raise), text: hex(Theme.t1),

@@ -431,6 +431,11 @@ pub mod qobject {
         #[cxx_name = "cardReplied"]
         fn card_replied(self: Pin<&mut Session>, id: QString, replies: QString);
 
+        /// The diagram of `source`, asked for by this session (`diagram`), is drawn, or could not be.
+        #[qsignal]
+        #[cxx_name = "diagramDrawn"]
+        fn diagram_drawn(self: Pin<&mut Session>, source: QString);
+
         /// A directory of `folder` listed (`A1.workspaceFiles.list`): `result` its listing as JSON, or empty with the
         /// failure's `code` and `message`; `path` empty for the folder itself, `matching` the name found by, if any.
         #[qsignal]
@@ -1082,8 +1087,8 @@ pub mod qobject {
         fn equation(self: &Session, tex: &QString, display: bool, color: &QString, px: f64, x_height: f64) -> QString;
 
         /// A Mermaid diagram of a reply drawn in the theme's colours (`omp_core::diagram`): JSON `{url, width, height}`
-        /// (an SVG `data:` address, pixels), or "" when it does not parse. `colors` is JSON `{dark, background, surface,
-        /// text, muted, border, font}`.
+        /// (an SVG `data:` address, pixels), or "" when it does not parse, or `{"drawing":true}` until it is drawn, off the
+        /// window's thread (`diagramDrawn`). `colors` is JSON `{dark, background, surface, text, muted, border, font}`.
         #[qinvokable]
         #[cxx_name = "diagram"]
         fn diagram(self: &Session, source: &QString, colors: &QString) -> QString;
@@ -7350,10 +7355,17 @@ impl qobject::Session {
             border: text("border", "#55555c"),
             font: text("font", "sans-serif"),
         };
-        let Some(drawn) = omp_core::diagram::diagram(&source.to_string(), &colors) else {
-            return QString::default();
+        let (source, qt) = (source.to_string(), self.qt_thread());
+        let asked = source.clone();
+        let told = move || {
+            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.diagram_drawn(QString::from(asked.as_str())));
         };
-        QString::from(json!({ "url": drawn.url, "width": drawn.width, "height": drawn.height }).to_string().as_str())
+        let view = match omp_core::diagram::ask(&source, &colors, told) {
+            omp_core::diagram::Asked::Drawing => json!({ "drawing": true }),
+            omp_core::diagram::Asked::Drawn(None) => return QString::default(),
+            omp_core::diagram::Asked::Drawn(Some(drawn)) => json!({ "url": drawn.url, "width": drawn.width, "height": drawn.height }),
+        };
+        QString::from(view.to_string().as_str())
     }
 
     pub fn card_start(self: Pin<&mut Self>, program: &QString, names: &QString) -> QString {
