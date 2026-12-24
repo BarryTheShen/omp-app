@@ -86,7 +86,7 @@ realTest.describe("new UI settings", () => {
       await expect(app.getByRole("region", { name: "Message box" })).toBeVisible();
       await tab(page, "Appearance").click();
       await expect(sheet(page)).toContainText(
-        "Theme, composer, status line and how the transcript renders.",
+        "What replies may show and how pictures reach the model. The app's own look is on the App page.",
       );
       await page.keyboard.press("Escape");
       await expect(sheet(page)).toHaveCount(0);
@@ -327,6 +327,19 @@ realTest.describe("new UI settings", () => {
         .poll(written)
         .toMatch(
           /patterns:\n\s+- match: git push\*\n\s+approval: prompt\n\s+- match: git \*\n\s+approval: allow\n/,
+        );
+
+      // A long list of known entries shows the ones in use; the rest come when asked for, and a new one goes last.
+      await tab(page, "Model").click();
+      const places = sheet(page).getByRole("list", { name: "Image URL Backends" });
+      await expect(places.getByRole("listitem")).toHaveCount(4);
+      await sheet(page).getByRole("button", { name: "Show 46 more" }).click();
+      await expect(places.getByRole("listitem")).toHaveCount(50);
+      await places.getByRole("checkbox", { name: "Dropbox" }).click();
+      await expect
+        .poll(written)
+        .toMatch(
+          /backends:\n(?:\s+- (?:provider-files|tailscale|cloudflared|litterbox)\n){4}\s+- dropbox\n/,
         );
       expect(realApp.problems).toEqual([]);
     },

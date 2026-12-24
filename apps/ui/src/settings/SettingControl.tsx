@@ -325,8 +325,12 @@ const moved = (list: readonly string[], index: number, by: -1 | 1): string[] => 
   return next;
 };
 
+/** More entries than this that are not chosen wait behind a button: fifty places for a picture filled a page. */
+const REST_SHOWN = 12;
+
 /** A list of known entries: each one on or off; where the order matters, the chosen ones come first and move. */
 function MemberControl({ def, value, disabled, write }: ControlProps): ReactNode {
+  const [all, setAll] = useState(false);
   const choices = choicesOf(def);
   const members = Array.isArray(value) ? value.map(String) : [];
   const set = (next: string[]): void => void write({ secret: false, value: next });
@@ -340,9 +344,11 @@ function MemberControl({ def, value, disabled, write }: ControlProps): ReactNode
         ...choices.filter((choice) => !members.includes(choice.value)),
       ]
     : choices;
-  return (
+  const rest = rows.length - members.length;
+  const folded = ordered && !all && rest > REST_SHOWN;
+  const list = (
     <ul aria-label={def.label} className="grid gap-1 sm:grid-cols-2">
-      {rows.map((choice) => {
+      {(folded ? rows.slice(0, members.length) : rows).map((choice) => {
         const at = members.indexOf(choice.value);
         const on = at >= 0;
         return (
@@ -386,6 +392,15 @@ function MemberControl({ def, value, disabled, write }: ControlProps): ReactNode
         );
       })}
     </ul>
+  );
+  if (!folded) return list;
+  return (
+    <div className="grid justify-items-start gap-2">
+      <div className="w-full">{list}</div>
+      <Button size="sm" variant="outline" onClick={() => setAll(true)}>
+        {`Show ${rest} more`}
+      </Button>
+    </div>
   );
 }
 
