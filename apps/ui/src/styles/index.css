@@ -193,6 +193,15 @@
     * {
       overscroll-behavior: contain;
     }
+    /*
+     * What stands in a chat, a thread or another box that scrolls does hand on, to that box. One that scrolls sideways
+     * counts as one that scrolls both ways: a drag up or down over a code block or a wide table moved nothing.
+     */
+    :is([aria-label="Transcript"], [aria-label="Timeline"]) *,
+    pre,
+    .overflow-x-auto {
+      overscroll-behavior: auto;
+    }
   }
 
   body {
