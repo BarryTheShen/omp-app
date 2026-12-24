@@ -62,9 +62,12 @@ resources=$(
   } | jq -s -c 'add'
 )
 config=$(jq -c -n --arg v "$version" --argjson r "$resources" '{version: $v, bundle: {resources: $r}}')
+target=${CARGO_TARGET_DIR:-$crate/target}
+# CI keeps the target folder between builds: another version's bundle in it was taken for this one (0.3.2503 went out
+# without its Windows installer).
+rm -rf "${target:?}/release/bundle"
 (cd "$desktop" && bun run tauri build --bundles "$bundle" --config "$config")
 
-target=${CARGO_TARGET_DIR:-$crate/target}
 built=$(find "$target/release/bundle/$bundle" -maxdepth 1 -type f -name "$built_name" | head -1)
 [[ -n $built ]] || {
   echo "Tauri wrote no $built_name in $target/release/bundle/$bundle" >&2
