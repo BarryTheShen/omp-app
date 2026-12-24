@@ -8,6 +8,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useAgentLog } from "../../ui/src/agents/agentLog";
+import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
@@ -23,9 +24,6 @@ const say = (failure: unknown): string =>
 
 export const agentName = (agent: SubagentSnapshot): string => agent.description ?? agent.id;
 
-export const isRunning = (agent: SubagentSnapshot): boolean =>
-  agent.status === "running" || agent.status === "pending";
-
 export function AgentView({
   chat,
   agent,
@@ -35,7 +33,7 @@ export function AgentView({
   agent: SubagentSnapshot;
   onBack: () => void;
 }) {
-  const running = isRunning(agent);
+  const running = agentRuns(agent);
   const log = useAgentLog(chat.client, agent.sessionFile, running);
   const { entries, error, hasOlder, olderLoad } = log;
   const [transcript] = useState(() => new TranscriptRows());

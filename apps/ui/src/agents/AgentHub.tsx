@@ -13,6 +13,7 @@ import { AgentsPanel } from "../vendor/collab-web/components/agents/AgentsPanel"
 import { fmtCost, fmtDuration, fmtTokens } from "../vendor/collab-web/lib/format";
 import { WholeEntryContext, WholeStepContext } from "../vendor/collab-web/lib/whole";
 import { useAgentLog } from "./agentLog";
+import { agentRuns } from "./agentOrder";
 import { useAgentOpenTrace } from "./openTrace";
 import { markRunTime, type RunTimeMark, runTimeAt } from "./runTime";
 
@@ -38,9 +39,6 @@ const PANEL_STATUS = {
   failed: "aborted",
   aborted: "aborted",
 } as const satisfies Record<SubagentSnapshot["status"], AgentSnapshot["status"]>;
-
-const isRunning = (agent: SubagentSnapshot): boolean =>
-  agent.status === "running" || agent.status === "pending";
 
 const nameOf = (agent: SubagentSnapshot): string => agent.description ?? agent.id;
 
@@ -156,7 +154,7 @@ function AgentLog({
   readonly controller: ChatController;
   readonly agent: SubagentSnapshot;
 }): ReactNode {
-  const running = isRunning(agent);
+  const running = agentRuns(agent);
   const log = useAgentLog(controller.client, agent.sessionFile, running);
   useAgentOpenTrace(controller, log.loaded ? log.entries.length : null, running);
   const { entries, error } = log;

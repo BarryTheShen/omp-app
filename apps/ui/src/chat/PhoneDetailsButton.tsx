@@ -1,6 +1,7 @@
 import { Info, ListChecks } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
+import { agentRuns } from "../agents/agentOrder";
 import { agentsSaid } from "../agents/agentsSaid";
 import { litColor, litOf } from "../panels/workbench/threads";
 import { currentTask, finished } from "../todos/progress";
@@ -37,9 +38,7 @@ export function PhoneDetailsButton({
   const phases = snapshot?.todos ?? [];
   const tasks = phases.flatMap((phase) => phase.tasks);
   const agents = snapshot?.agents ?? [];
-  const running = agents.filter(
-    (agent) => agent.status === "running" || agent.status === "pending",
-  ).length;
+  const running = agents.filter(agentRuns).length;
   // Something waits on you: the button lights up amber and carries its count, as the side panel's Workbench button does,
   // and opens there; a thread with news only, it lights up in the accent.
   const lit = litOf(waiting > 0, fresh > 0);

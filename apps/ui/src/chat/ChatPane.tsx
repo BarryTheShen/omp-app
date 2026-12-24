@@ -12,6 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AgentHub } from "../agents/AgentHub";
+import { agentRuns } from "../agents/agentOrder";
 import { KEYS } from "../keys/table";
 import { LiteEdits } from "../lite/LiteEdits";
 import { LiteQuestions } from "../lite/LiteQuestions";
@@ -149,9 +150,7 @@ export function ChatPane({
       },
     };
   }, [agentIds, controller]);
-  const agentsRunning = snapshot.agents.filter(
-    (agent) => agent.status === "running" || agent.status === "pending",
-  ).length;
+  const agentsRunning = snapshot.agents.filter(agentRuns).length;
   // What you sent, oldest first: the message box's Up and Down go through it, as omp's history does. A message's files,
   // and what was open in the app that embeds the panel, stay where they are: only what was typed comes back.
   const history = useMemo(

@@ -859,7 +859,7 @@ describe("ChatStore", () => {
     });
     store.setAgents([
       {
-        id: "Second",
+        id: "Before",
         index: 1,
         agent: "task",
         agentSource: "bundled",
@@ -896,7 +896,7 @@ describe("ChatStore", () => {
     vi.advanceTimersToNextFrame();
     expect(store.getSnapshot().agents.map((agent) => `${agent.id} ${agent.status}`)).toEqual([
       "First running",
-      "Second running",
+      "Before running",
     ]);
     expect(store.getSnapshot().agents[0]?.progress?.tokens).toBe(15);
 
@@ -913,8 +913,9 @@ describe("ChatStore", () => {
       }),
     );
     vi.advanceTimersToNextFrame();
-    const [first] = store.getSnapshot().agents;
-    // The end keeps what the run reported last, and the file it wrote.
+    // Ended, it goes under the one that still runs, and keeps what it reported last, and the file it wrote.
+    const [before, first] = store.getSnapshot().agents;
+    expect(before?.id).toBe("Before");
     expect(first).toMatchObject({ status: "aborted", sessionFile: "/s/First.jsonl" });
     expect(first?.progress?.tokens).toBe(15);
   });
