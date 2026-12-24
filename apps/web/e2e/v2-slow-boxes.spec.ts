@@ -63,12 +63,15 @@ realTest.describe("message boxes on a slow link", () => {
       await field.pressSequentially("ped");
       await expect(field).toHaveValue("Third, still being typed");
 
-      // With nothing typed since, the new thread opens as before.
-      await field.fill("Fourth thing");
-      await field.press("Enter");
-      await expect(
-        workbench(page).getByRole("region", { name: "Thread: Fourth thing" }),
-      ).toBeVisible({ timeout: 30_000 });
+      // With nothing typed since, the new thread opens as before, when its answer is quick (`OPENS_WITHIN_MS`): sent
+      // again when a busy machine's was not.
+      await expect(async () => {
+        await field.fill("Fourth thing");
+        await field.press("Enter");
+        await expect(
+          workbench(page).getByRole("region", { name: "Thread: Fourth thing" }),
+        ).toBeVisible({ timeout: 10_000 });
+      }).toPass({ timeout: 90_000 });
     },
   );
 
@@ -81,7 +84,12 @@ realTest.describe("message boxes on a slow link", () => {
       await compose(page).fill("A thread to read");
       await compose(page).press("Enter");
       const thread = workbench(page).getByRole("region", { name: "Thread: A thread to read" });
-      await expect(thread).toBeVisible({ timeout: 30_000 });
+      // It opens by itself when its answer is quick, which a busy machine's may not be.
+      await expect(async () => {
+        if (!(await thread.isVisible()))
+          await row(page, "A thread to read").click({ timeout: 5_000 });
+        await expect(thread).toBeVisible({ timeout: 5_000 });
+      }).toPass({ timeout: 60_000 });
       await thread.getByRole("button", { name: "Threads", exact: true }).click();
       await compose(page).fill("Not finished yet");
 

@@ -1580,7 +1580,13 @@ realTest.describe("new UI on a phone", () => {
       await expect
         .poll(
           async () => {
-            await copy.scrollIntoViewIfNeeded();
+            // Scrolled as a person does: a view that follows the reply takes a script's scroll back.
+            const top = (await copy.boundingBox())?.y ?? 0;
+            if (top < 150 || top > 600) {
+              await page.mouse.move(195, 400);
+              await page.mouse.wheel(0, Math.max(-600, Math.min(600, top - 350)));
+              return null;
+            }
             return copy.evaluate((button) => {
               const r = button.getBoundingClientRect();
               const x = r.left + r.width / 2;
@@ -1593,7 +1599,7 @@ realTest.describe("new UI on a phone", () => {
               };
             });
           },
-          { timeout: 15_000 },
+          { timeout: 30_000 },
         )
         .toEqual({ small: true, above: true, below: true });
       expect(realApp.problems).toEqual([]);
