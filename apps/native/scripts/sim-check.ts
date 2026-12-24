@@ -1403,9 +1403,11 @@ const waited: [Wait[], Wait[]] = [[], []];
  * answer about the accounts (8 s). Both are had before the app asks; the chats stay open here, so their omp stays.
  */
 async function hadBefore(): Promise<void> {
-  const listed = (await port("SessionFileStore").listSessions?.({})) as {
-    sessions: { id: string }[];
-  };
+  const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+  const listed = (await port("SessionFileStore").listSessions?.({
+    folder: info.launchFolder,
+    limit: 50,
+  })) as { sessions: { id: string }[] };
   for (const { id } of listed.sessions) await port("ChatSessionPort").open?.({ threadId: id });
   await port("UsageLimitStore").read?.({});
 }

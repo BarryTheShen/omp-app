@@ -250,7 +250,10 @@ function TaskForm({
   // A notice is edited as its text; saving puts it back in its block, so it still reaches the chat as a notice.
   const notice = task === undefined ? null : taskWords(task.text);
   const [text, setText] = useState(notice?.text ?? "");
-  const [picked, setPicked] = useState(choices[0]?.value ?? "");
+  const [picked, setPicked] = useState("");
+  // The first one to begin with, also where the form is open before the chats are read.
+  const first = choices[0]?.value;
+  if (picked === "" && first !== undefined) setPicked(first);
   const [goes, setGoes] = useState<Goes>(
     task === undefined
       ? { kind: "free" }
