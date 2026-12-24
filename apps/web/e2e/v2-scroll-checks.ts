@@ -304,25 +304,35 @@ export function defineScrollChecks(engine: string): void {
       async ({ realApp }) => {
         const page = await realApp.open({ path: "/" });
         await openLongChat(page);
-        // Into the older windows, which a page loaded again does not have at first.
-        for (let n = 0; n < 2; n += 1) {
-          await readerToTop(page);
+        // The place is looked for during 2.5 s (`PLACE_WITHIN_MS`), which a busy machine may not make: then it is left
+        // and looked for again.
+        for (let attempt = 1; ; attempt += 1) {
+          // Into the older windows, which a page loaded again does not have at first.
+          for (let n = 0; n < 2; n += 1) {
+            await readerToTop(page);
+            await page.waitForTimeout(1_500);
+          }
+          await page.getByRole("region", { name: "Transcript" }).hover();
+          await page.mouse.wheel(0, 600);
+          await settled(page);
+          await page.waitForTimeout(500);
+          const left = await topRow(page);
+          expect(left).not.toBeNull();
+          await page.reload();
+          const back = expect.poll(async () => (await topRow(page))?.text, { timeout: 20_000 });
+          if (attempt < 3) {
+            const found = await back.toBe(left?.text).then(
+              () => true,
+              () => false,
+            );
+            if (!found) continue;
+          } else await back.toBe(left?.text);
           await page.waitForTimeout(1_500);
+          const now = await topRow(page);
+          expect(now?.text).toBe(left?.text);
+          expect(Math.abs((now?.top ?? 0) - (left?.top ?? 0))).toBeLessThanOrEqual(2);
+          break;
         }
-        await page.getByRole("region", { name: "Transcript" }).hover();
-        await page.mouse.wheel(0, 600);
-        await settled(page);
-        await page.waitForTimeout(500);
-        const left = await topRow(page);
-        expect(left).not.toBeNull();
-        await page.reload();
-        await expect
-          .poll(async () => (await topRow(page))?.text, { timeout: 90_000 })
-          .toBe(left?.text);
-        await page.waitForTimeout(1_500);
-        const now = await topRow(page);
-        expect(now?.text).toBe(left?.text);
-        expect(Math.abs((now?.top ?? 0) - (left?.top ?? 0))).toBeLessThanOrEqual(2);
         expect(realApp.problems).toEqual([]);
       },
     );

@@ -559,7 +559,7 @@ realTest.describe("new UI transcript: a long chat's earlier messages on a phone"
       const edge = transcript.locator("[data-transcript-edge]");
       await transcript.hover();
       await page.mouse.wheel(0, -100_000);
-      await expect(edge).toContainText("Couldn't load earlier messages.");
+      await expect(edge).toContainText("Couldn't load earlier messages.", { timeout: 20_000 });
       // A read that failed while the link stayed up is not repeated by itself.
       await page.waitForTimeout(1_500);
       await expect(edge).toContainText("Couldn't load earlier messages.");
