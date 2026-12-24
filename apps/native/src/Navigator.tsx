@@ -517,7 +517,11 @@ export function Navigator({
       return;
     }
     nav.dispatch(DrawerActions.closeDrawer());
-    (nav.navigate as (route: string, params: object) => void)("Main", { screen: "Chat" });
+    // Back to it: a second one over the questions (`QuestionRound`) came as their sheet, with the chat list under it.
+    (nav.navigate as (route: string, params: object) => void)("Main", {
+      screen: "Chat",
+      pop: true,
+    });
   }
   // A notification through Bark opens `ompapp-native://chat/<id>`, the widget `ompapp-native://thread/<id>?chat=<id>`:
   // at launch, or while the app runs. A thread opens over its chat.
@@ -529,6 +533,8 @@ export function Navigator({
     if (thread === null) return;
     if (thread.chat !== null) showChat(thread.chat);
     if (!nav.isReady()) return;
+    // A page over the questions would have no way back.
+    if (chatsRoute.current?.getState().routes.some(({ name }) => name === "Questions")) toChats();
     nav.dispatch(DrawerActions.closeDrawer());
     (nav.navigate as (route: string, params: object) => void)("Main", {
       screen: "Thread",

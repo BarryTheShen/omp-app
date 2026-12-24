@@ -40,6 +40,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { baseName } from "../../ui/src/panels/files/names";
 import {
   answerOf,
+  endWords,
   heldWords,
   type OmpItem,
   placeIn,
@@ -293,9 +294,7 @@ function RoundScreen({
           }}
         />
       )}
-      {round !== null && ended && round.done.some(({ given }) => given?.kind !== "away") ? (
-        <Confetti key={round.endedAt} />
-      ) : null}
+      {round !== null && ended && endWords(round).cheer ? <Confetti key={round.endedAt} /> : null}
     </View>
   );
 }
