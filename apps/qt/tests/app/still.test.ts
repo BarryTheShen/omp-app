@@ -156,6 +156,25 @@ const STEPS: readonly Step[] = [
       }
     },
   },
+  {
+    name: "a long chat, read up and back",
+    ready: longChat,
+    run: async (app) => {
+      const chat = await app.one({ id: "transcript" });
+      for (let turn = 0; turn < 50; turn += 1) {
+        app.wheel(chat, turn < 25 ? -8 : 8);
+        await Bun.sleep(120);
+      }
+    },
+  },
+  ...["stream_figures", "stream_math", "table_probe"].map((words) => ({
+    name: `a reply with ${words}`,
+    ready: (app: Desktop) => app.newChat(),
+    run: async (app: Desktop) => {
+      await app.say(words);
+      await app.settle(3_000);
+    },
+  })),
   ...DOINGS.filter(({ name }) => !/nothing|line away/.test(name)).map((doing) => ({
     name: `robot: ${doing.name}`,
     run: (_app: Desktop, _time: number, own: Own) => doing.run(own),

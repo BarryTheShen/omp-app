@@ -66,7 +66,7 @@ export async function openWorkbench(app: Desktop): Promise<Item | undefined> {
       await app.settle(300);
     }
     if ((await app.all({ kind: "ThreadRow", in: panel })).length > 0) return { panel };
-    const none = { text: /^(?:No (?:open )?threads|Open a chat to see)/, in: panel };
+    const none = { text: /^(?:No (?:(?:open|closed) )?threads|Open a chat to see)/, in: panel };
     return (await app.all(none)).length > 0 ? { panel: undefined } : undefined;
   }).then(({ panel }) => panel);
 }
