@@ -130,7 +130,7 @@ realTest(
 );
 
 realTest(
-  "a file a file manager copied pastes into the box as a file, not as its path; text with a picture of it stays text (#2833)",
+  "a file a file manager copied pastes into the box as a file, not as its path; text with a picture of it stays text (#2833), and goes as a file when it is as long as one",
   async ({ realApp }, testInfo) => {
     testInfo.setTimeout(240_000);
     const page = await openApp(realApp, { uploads: false });
@@ -171,6 +171,18 @@ realTest(
     });
     await page.waitForTimeout(1000);
     await expect(attached.getByRole("listitem")).toHaveCount(1);
+
+    // As long as a whole file: it goes as one, and the box stays free for what to do with it.
+    await paste({
+      file: { name: "image.png", type: "image/png", text: "not a picture" },
+      uriList: "",
+      text: "a line of a long log\n".repeat(3_000),
+    });
+    await expect(
+      attached.getByRole("listitem").filter({ hasText: "pasted-text.txt" }),
+    ).toContainText("61.5 KB", { timeout: 30_000 });
+    await expect(attached.getByRole("listitem")).toHaveCount(2);
+    await expect(box(page)).toHaveValue("");
     expect(realApp.problems).toEqual([]);
   },
 );

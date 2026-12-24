@@ -10,6 +10,12 @@ import { keepWhole, snapSelection, tokensIn } from "./boxTokens";
 import { tooLargeText } from "./useBoxFiles";
 import type { MessageBoxState } from "./useMessageBox";
 
+/**
+ * Text longer than this goes in as a file: in the message it is read again with everything written later, and the box
+ * itself slows down under it. A page of text is about 3,000 characters.
+ */
+const LONG_PASTE = 50_000;
+
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -102,6 +108,11 @@ export function BoxField({
     if (given.length > 0 && (pasted === "" || copied)) {
       event.preventDefault();
       files.add(given);
+      return;
+    }
+    if (!copied && box.takesFiles && pasted.length > LONG_PASTE) {
+      event.preventDefault();
+      files.add([new File([pasted], "pasted-text.txt", { type: "text/plain" })]);
       return;
     }
     if (desktopBridge() === null || (pasted !== "" && !copied)) return;
