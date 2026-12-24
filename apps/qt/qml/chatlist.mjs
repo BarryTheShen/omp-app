@@ -26,6 +26,21 @@ export function listItems(sections, query, folded) {
   return items;
 }
 
+/**
+ * The workspaces over the chats, each by its name, else its first chat's title (`names`: as the list has it, until the
+ * workspace keeps it). A search shows those whose name has its words: all of them kept the chats found out of sight.
+ */
+export function workspaceItems(tabs, names, query, folded) {
+  const needle = query.trim().toLowerCase();
+  const items = tabs
+    .map((tab) => ({ kind: "workspace", tab, label: tab.title || tab.firstTitle || names[tab.firstThreadId] || "New workspace" }))
+    .filter((item) => item.label.toLowerCase().includes(needle));
+  if (items.length === 0) return [];
+  const shut = needle === "" && folded.indexOf("Workspaces") !== -1;
+  const header = { kind: "header", label: "Workspaces", foldable: true, folded: shut };
+  return shut ? [header] : [header, ...items];
+}
+
 /** Whether the items hold any chat (the list then says nothing of being empty). */
 export function hasRows(items) {
   return items.some((item) => item.kind === "row");

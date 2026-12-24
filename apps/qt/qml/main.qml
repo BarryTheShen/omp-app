@@ -969,17 +969,7 @@ ApplicationWindow {
     readonly property var workspaceItems: {
         let tabs = []
         try { tabs = JSON.parse(session.workspaces || "[]") } catch (error) { tabs = [] }
-        if (tabs.length === 0) return []
-        const folded = root.foldedSections.indexOf("Workspaces") !== -1
-        const items = [{ kind: "header", label: "Workspaces", foldable: true, folded: folded }]
-        if (folded) return items
-        // Its name, else its first chat's title (the web's `labels`; the chat's title as the list has it until the
-        // workspace keeps it).
-        for (const tab of tabs) {
-            const title = tab.firstThreadId ? root.chatNames[tab.firstThreadId] : undefined
-            items.push({ kind: "workspace", tab: tab, label: tab.title || tab.firstTitle || title || "New workspace" })
-        }
-        return items
+        return ChatList.workspaceItems(tabs, root.chatNames, search.text, root.foldedSections)
     }
     // Ctrl+1…8: that workspace; Ctrl+9: the last one (an app window's own keys).
     Repeater {

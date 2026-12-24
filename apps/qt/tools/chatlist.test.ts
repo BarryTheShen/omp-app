@@ -1,7 +1,15 @@
 // The chat list's items, search, folds and row menu, as the web app's sidebar has them (`Sidebar.tsx` 213-216,
 // 461-480, 1014-1080).
 import { expect, test } from "bun:test";
-import { hasRows, listItems, menuOf, shownIds, spoken, toggled } from "../qml/chatlist.mjs";
+import {
+	hasRows,
+	listItems,
+	menuOf,
+	shownIds,
+	spoken,
+	toggled,
+	workspaceItems,
+} from "../qml/chatlist.mjs";
 
 const row = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
 	id,
@@ -77,4 +85,20 @@ test("a row is spoken as the web's: title, folder, state", () => {
 	expect(spoken(row("w", "Answer me", { mark: "waiting" }))).toBe("Answer me, waiting for you");
 	expect(spoken(row("c", "Later", { mark: "continuing" }))).toBe("Later, continues after its usage limit");
 	expect(spoken(row("a", "Plain"))).toBe("Plain");
+});
+
+test("the workspaces stand over the chats by name; a search keeps those it names, and none folded away", () => {
+	const tabs = [
+		{ id: "a", title: "Notes" },
+		{ id: "b", firstThreadId: "t1" },
+		{ id: "c" },
+	];
+	const shown = (query: string, folded: string[] = []) =>
+		workspaceItems(tabs, { t1: "Plan the trip" }, query, folded).map((item) => item.label);
+	expect(shown("")).toEqual(["Workspaces", "Notes", "Plan the trip", "New workspace"]);
+	expect(shown("", ["Workspaces"])).toEqual(["Workspaces"]);
+	expect(shown(" plan ", ["Workspaces"])).toEqual(["Workspaces", "Plan the trip"]);
+	// The chats found begin the list.
+	expect(shown("long chat")).toEqual([]);
+	expect(workspaceItems([], {}, "", [])).toEqual([]);
 });
