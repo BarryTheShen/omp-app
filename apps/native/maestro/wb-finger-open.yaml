@@ -15,7 +15,8 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "${THREAD}.*"
 - extendedWaitUntil:
-    visible: "Reply in the thread…"
+    visible:
+      id: "thread-reply"
     timeout: 20000
 - swipe:
     start: "50%,60%"

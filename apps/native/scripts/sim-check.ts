@@ -615,19 +615,23 @@ function placesRead(): [string, { key: string; into: number }][] {
   return JSON.parse(readFileSync(join(data, "Documents/reading-places.json"), "utf8"));
 }
 
-/** What moved under someone who did not touch it, as the app told it itself, for whoever reads the report. */
-function movedByItself(): string[] {
+/** What the app told by itself of things that moved. */
+function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
   const folder = join(dirs.logs, "moments");
   const days = existsSync(folder) ? readdirSync(folder) : [];
   return days.flatMap((day) =>
     readFileSync(join(folder, day), "utf8")
       .split("\n")
       .filter((line) => line.includes('"type":"jump"'))
-      .map((line) => JSON.parse(line) as { t: string; name: string; px: number; why?: string })
-      .filter(({ px }) => px >= 100)
-      .map(({ t, name, px, why }) => `- ${t.slice(11, 19)} ${name}: ${px} points (${why ?? ""})`),
+      .map((line) => JSON.parse(line)),
   );
 }
+
+/** What moved under someone who did not touch it, for whoever reads the report. */
+const movedByItself = (): string[] =>
+  jumpsTold()
+    .filter(({ px }) => px >= 100)
+    .map(({ t, name, px, why }) => `- ${t.slice(11, 19)} ${name}: ${px} points (${why ?? ""})`);
 
 /** A build Mac (3 cores) busier than this misses touches and takes a minute to start a chat. */
 const SWAMPED_LOAD = 100;
@@ -1118,6 +1122,14 @@ await step(
         await sleep(1_500);
         hung += flow("wb-finger");
       }
+      // Another app in front: ours tells at once what it saw.
+      spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
+      await sleep(5_000);
+      const flung = jumpsTold().filter(({ name }) => name.includes("back and forth"));
+      if (flung.length > 0)
+        throw new Error(
+          `${hung}the text went back and forth under the finger: ${flung.map(({ px }) => `${px} points`).join(", ")}`,
+        );
       return `${hung}pulled with nine messages under the question`;
     }),
 );
