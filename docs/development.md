@@ -140,6 +140,7 @@ A method of the protocol between the server and each chat ([the chat host protoc
 
 The omp release the app runs is pinned in `packages/server/package.json`, with the same version in the `@oh-my-pi/*` entries of `packages/contracts/package.json` and `apps/ui/package.json`. Moving to another release means updating all of them together, then:
 
+- the app's own changes to omp (`patches/@oh-my-pi%2Fpi-coding-agent@<version>.patch`: a long chat is read with only its newest part in memory), with `bun packages/server/scripts/move-omp-patch.ts <old version> <new version>`, which installs the packages too. bun applies a patch to the one version it names and says nothing for another; `packages/server/src/chat-host/long-session.test.ts` fails without it. When the changes no longer fit, the script names the places to port;
 - `OMP_FLOOR_VERSION` in `packages/contracts/src/core/omp.ts`, which `packages/server/src/omp-host/omp-version.test.ts` keeps equal to the pin;
 - `CHAT_HOST_BUN_VERSION` in `packages/server/scripts/chat-host-bun.ts`, if the Bun inside omp's release changed, and the Bun versions `release.yml` and `desktop.yml` download for the chat host;
 - `apps/ui/src/settings/omp-settings.json`, with `bun packages/server/scripts/omp-settings-ui.ts`; `packages/server/scripts/omp-settings-ui.test.ts` fails while it is stale.
