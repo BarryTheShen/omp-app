@@ -777,11 +777,14 @@ export const realTest = test.extend<{
           if (message.type() === "error") problems.push(`console error: ${message.text()}`);
         });
         // With where it was thrown: the words alone ("reading 'filter'") name no place in the page's code.
-        page.on("pageerror", (error) =>
+        page.on("pageerror", (error) => {
+          // WebKit's words for a request that a reload cut short, though the page catches it: the link's ping is under
+          // way at any moment.
+          if (/\/ping due to access control checks\.$/.test(error.message)) return;
           problems.push(
             `page error: ${error.message}${(error.stack ?? "").split("\n").slice(1, 5).join("")}`,
-          ),
-        );
+          );
+        });
         await options.beforeLoad?.(page);
         const address = new URL(url);
         address.pathname = options.path ?? "/";
