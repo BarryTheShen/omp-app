@@ -17,7 +17,14 @@ import type {
 import { useFocusEffect } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -414,12 +421,19 @@ function OmpQuestion({
   );
 }
 
+/** The second tap of a double one was meant for the question before: it does nothing to the next. */
+const DOUBLE_TAP_MS = 400;
+
 function Key({ label, onPress }: { label: string; onPress: () => void }) {
+  const pressedAt = useRef(0);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={() => {
+        const now = Date.now();
+        if (now - pressedAt.current < DOUBLE_TAP_MS) return;
+        pressedAt.current = now;
         void Haptics.selectionAsync();
         onPress();
       }}
