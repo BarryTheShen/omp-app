@@ -22,6 +22,7 @@
 #include <QQmlEngine>
 #include <QQmlProperty>
 #include <QQuickItem>
+#include <QQuickTextDocument>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScreen>
@@ -55,11 +56,18 @@ QString readName(QQuickItem *item)
 /** The words an item draws, as a person reads them. */
 QString wordsOf(QQuickItem *item)
 {
+    const QVariant format = item->property("textFormat");
+    // A rich text's words are in its document. Its `text` is written out as HTML at each reading and read back below: that
+    // held the window for longer than what the robot was measuring.
+    if (format.isValid() && format.toInt() == Qt::RichText) {
+        const auto *quick = item->property("textDocument").value<QQuickTextDocument *>();
+        if (quick && quick->textDocument())
+            return quick->textDocument()->toPlainText();
+    }
     const QVariant text = item->property("text");
     if (!text.isValid())
         return {};
     const QString words = text.toString();
-    const QVariant format = item->property("textFormat");
     // Plain (0) as it is; styled (4) and rich (1) text always marked up, automatic (2) where a tag says so.
     const int kind = format.isValid() ? format.toInt() : Qt::PlainText;
     const bool rich = kind == Qt::AutoText ? Qt::mightBeRichText(words)
