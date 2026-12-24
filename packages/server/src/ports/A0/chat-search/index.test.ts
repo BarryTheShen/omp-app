@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFile, mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -251,6 +252,31 @@ describe("the index", () => {
     setConfig({ ...CONFIG, model: "m2" });
     await again.runOnce();
     expect(stand.calls.at(-1)).toEqual(["Garden", "water the tomatoes"]);
+  });
+
+  test("a chat the server stopped in the middle of forgetting is found once, by what it says now", async () => {
+    const { dir, add, open } = await setup();
+    await add("keys", "Secrets", line("user", "rotate the keys"));
+    const first = open();
+    await first.runOnce();
+    first.stop();
+    await Bun.sleep(20);
+    const path = join(dir, "chat-index.sqlite");
+    const file = new Database(path);
+    file.exec("DELETE FROM files; UPDATE chunks SET text = 'the old words' WHERE kind = 'tail'");
+    file.close();
+    const again = open();
+    await again.runOnce();
+    const found = await again.search(CONFIG, "rotate keys", 5);
+    expect(found.map(({ passage }) => passage)).toEqual(["rotate the keys"]);
+    again.stop();
+    await Bun.sleep(20);
+    const kept = new Database(path);
+    expect(kept.query("SELECT kind, text FROM chunks ORDER BY id").all()).toEqual([
+      { kind: "title", text: "Secrets" },
+      { kind: "tail", text: "rotate the keys" },
+    ]);
+    kept.close();
   });
 
   test("off, nothing is read; a failing service is shown as the index's problem", async () => {
