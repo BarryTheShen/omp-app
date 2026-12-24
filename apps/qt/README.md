@@ -51,7 +51,11 @@ The version given is the package's; the app compares it with a newer release's t
   omp's shell or Python prefix (`!!`, `$$` keep it out of the model's context), marked with a badge.
 
 - **Files:** any other file goes up into the chat's folder, and the message names it. Text of more than 50,000 characters
-  pasted into a box that takes files goes as one, `pasted-text.txt`.
+  pasted into a box that takes files goes as one, `pasted-text.txt`. One that did not get there stays in the box, **Not
+  uploaded**, with **Try again** while this computer has it.
+- **Boxes after a quit:** what stands beside a box's text, its pictures and files, is kept on this computer as the text is
+  (`core/src/kept_boxes.rs`), until it is sent or taken out: at most 64 MB of pictures, the box touched longest ago gives
+  up its own first. What of a recording the server had not got is kept too (`core/src/voice.rs`), and goes at the next start.
 - **Pictures:** one starts its way to the server the moment it is in a box, the chat's or Workbench's, so Send does not wait
   for all of it on a slow line (`core/src/pictures_ahead.rs`, by the rules of the web's `packages/client/src/pictures.ts`;
   shown by the server's `host.pictures-ahead`). A PNG or JPEG over 300 KB goes as a WebP that looks the same, at most 2,560

@@ -407,6 +407,8 @@ Rectangle {
         } else if (!view.holding) {
             view.session.send(pointers.expanded(box.text), behind)
         } else {
+            view.boxProblem = Attach.notUploaded(view.held.files)
+            if (view.boxProblem !== "") return
             if (view.uploading) {
                 view.waitingToSend = true
                 view.waitingFollowUp = behind
@@ -1555,6 +1557,7 @@ Rectangle {
                 onAttached: (paths) => view.attachPaths(paths)
                 takeCopied: () => view.took(view.session.pastePicture())
                 onPictureOut: (index) => view.session.removeAttachment(view.held.pictures[index].id)
+                onFileAgain: (index) => view.session.sendAttachmentAgain(view.held.files[index].id)
                 onFileOut: (index) => view.session.removeAttachment(view.held.files[index].id)
                 onSpoken: (text) => view.session.send(text, false)
                 onTextChanged: view.boxWritten()

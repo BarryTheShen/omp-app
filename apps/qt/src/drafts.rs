@@ -467,6 +467,7 @@ impl qobject::Session {
     /// The new chat has its id now: its text is kept under it too.
     pub(super) fn keep_draft_for(&self, thread_id: &str) {
         self.keep_new_chat_text(thread_id, None);
+        self.keep_attachments_for_new_chat();
         if let Some(draft) = self.rust().shared.draft.lock().unwrap().as_mut() {
             let _ = draft.commands.send(DraftCommand::KeepFor(thread_id.to_owned()));
             thread_id.clone_into(&mut draft.place.1);
@@ -484,6 +485,7 @@ impl qobject::Session {
         if kept.text.is_empty() {
             local.remove(&key);
             *new_chat = None;
+            self.forget_new_chat_attachments(&key);
         } else {
             local.set(&key, kept.clone());
         }

@@ -86,6 +86,12 @@ export function splitAttached(message) {
     return { text: at === 0 ? "" : message.slice(0, at - 2), files: files }
 }
 
+/** Why a message does not go with these files: the first that is not up; "" when all are (`useMessageBox.ts`). */
+export function notUploaded(files) {
+    const missing = files.find((file) => (file.failed ?? "") !== "")
+    return missing === undefined ? "" : `${missing.name} is not uploaded: ${missing.failed}`
+}
+
 const MARKER_SOURCE = "\\[Image #([1-9]\\d*)(?:,[^\\]\\n]*)?\\]"
 
 /** The marker for the `n`th picture: with its size (`{width, height}`) when known, as omp writes it. */

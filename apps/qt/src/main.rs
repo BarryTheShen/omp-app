@@ -59,6 +59,13 @@ fn main() {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         pace::ffi::prepare_engine(engine.as_mut());
+        // Before a box takes a picture.
+        if let Some(boxes) = omp_core::kept_boxes::KeptBoxes::here() {
+            boxes.tidy();
+        }
+        if let Some(dir) = omp_core::voice::dir() {
+            omp_core::voice::tidy(&dir);
+        }
         engine.load(&QUrl::from("qrc:/qt/qml/app/omp/desktop/qml/main.qml"));
     }
     if let Some(app) = app.as_mut() {

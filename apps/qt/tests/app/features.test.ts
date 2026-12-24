@@ -1,9 +1,9 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
-import { menuOf, saidOnServer } from "./line";
+import { chatFiles, menuOf, saidOnServer } from "./line";
 import { until } from "./server";
 import { world } from "./world";
 
@@ -230,6 +230,62 @@ check(
     expect((await app.all(await inChat(app, /a wide one/))).length).toBe(1);
   },
   90_000,
+);
+
+check(
+  "what stands in a chat's box is there after the app was killed: a picture, a file and words, and they go together",
+  async ({ app, server }) => {
+    const box = (): Promise<Item> => app.one({ id: "message-box" });
+    await chatOf(app, "a chat to come back to");
+    await app.press(await app.box());
+    app.copyFile(`${server.folder}/README.md`);
+    app.key("ctrl+v");
+    await app.one({ text: /^\d+ B$/, in: await box() });
+    await app.copyPicture(server.root);
+    app.key("ctrl+v");
+    await app.one({ name: "Remove Image 1", in: await box() }, 20_000);
+    app.type("with all three");
+    await until("the words", async () => /with all three$/.test((await app.box()).text ?? ""));
+    await Bun.sleep(1_000);
+    await app.quit("SIGKILL");
+    // Another file while the app is away: this one was not up when it is killed again.
+    const big = join(server.root, "big.log");
+    spawnSync("truncate", ["-s", "95M", big]);
+    await app.start();
+    await app.one({ name: "Remove Image 1", in: await box() });
+    await app.one({ name: "Remove README.md", in: await box() });
+    await app.press(await app.box());
+    app.copyFile(big);
+    app.key("ctrl+v");
+    await app.one({ name: "Remove big.log", in: await box() });
+    await app.quit("SIGKILL");
+    await app.start();
+    await app.one({ text: "Not uploaded", in: await box() });
+    app.picture("box-back");
+    await app.press(await app.box());
+    app.key("Return");
+    await app.one({ text: /^big\.log is not uploaded: It was not uploaded yet when the app closed/ });
+    await app.press({ says: "Try again", in: await box() });
+    await app.gone({ text: "Not uploaded", in: await box() });
+    await app.one({ text: "95.0 MB", in: await box() }, 60_000);
+    await app.press({ name: "Remove big.log", in: await box() });
+    await app.press(await app.box());
+    app.key("Return");
+    await app.gone({ name: "Attachments" });
+    await until("it to arrive", () => saidOnServer(server, "with all three") === 1, 40_000);
+    const said = chatFiles(server)
+      .flatMap(({ text }) => text.split("\n"))
+      .find((line) => line.includes("with all three") && line.includes('"role":"user"'));
+    expect(said).toContain('"type":"image"');
+    expect(said).toContain("local://README.md");
+    // Sent, nothing of it is kept.
+    await app.quit();
+    await app.start();
+    await app.one(SEND, 20_000);
+    expect(await app.all({ name: "Attachments" })).toEqual([]);
+    expect(existsSync(join(app.root, "home/.local/state/omp-desktop/boxes/boxes.json"))).toBe(false);
+  },
+  180_000,
 );
 
 check("/pause holds a chat: what is sent waits, and Resume lets it go", async ({ app, server }) => {

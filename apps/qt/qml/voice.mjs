@@ -24,6 +24,30 @@ export function byteLength(base64) {
   return (base64.length / 4) * 3 - padding;
 }
 
+/** How long a recording's WAV file is, in ms: 16,000 samples of two bytes a second, after its 44 bytes of head. */
+export function wavLength(base64) {
+  return Math.max(0, byteLength(base64) - 44) / 32;
+}
+
+/**
+ * What a start does with what the app kept as it ended (`{ jobs, now }`, `Recording.qml`): the parts to send, those
+ * whose file is still here (`sound`: its base64), the one being recorded among them, and the recording whose text goes
+ * into its box, if it is one for the recorder. One of a chat that was not begun has no box: it is in Recent recordings.
+ */
+export function takenUp(kept, sound) {
+  const jobs = kept.jobs.filter((job) => job.url === undefined || sound(job.url) !== "");
+  const now = kept.now;
+  if (now === null) return { jobs, recording: null };
+  let index = now.index;
+  if (now.url !== "" && wavLength(sound(now.url)) >= 300) {
+    jobs.push({ recording: now.recording, startedAt: now.startedAt, index, url: now.url });
+    index += 1;
+  }
+  if (index === 0) return { jobs, recording: null };
+  if (!now.over) jobs.push({ recording: now.recording, count: index });
+  return { jobs, recording: now.cancelled || now.place === "" ? null : Object.assign({}, now, { index }) };
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**

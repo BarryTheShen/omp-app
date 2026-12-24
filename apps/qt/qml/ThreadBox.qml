@@ -78,20 +78,25 @@ MessageBox {
         const by = file.progress === null ? session : file.by
         by.dropBoxFile(file.id, file.folder, file.name)
     }
-    Connections {
-        target: Boxes
-        function onNotUp(key, words) { if (key === threadBox.keptKey) threadBox.said = words }
+    onFileAgain: (index) => {
+        const file = files[index]
+        session.sendBoxFileAgain(file.id, filesTo, file.path)
+        Boxes.fileMoved(file.id, { progress: 0, failed: "", again: false, by: session })
     }
 
     onSend: go()
     function go() {
         if (!filled) return
+        said = Attach.notUploaded(files)
+        if (said !== "") {
+            waits = false
+            return
+        }
         if (uploading) {
             waits = true
             return
         }
         waits = false
-        said = ""
         const typed = text
         const kept = Attach.compactImageMarkers(typed, pictures.length)
         // One whose marker was deleted does not go.

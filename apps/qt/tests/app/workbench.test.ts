@@ -421,7 +421,15 @@ check(
     await app.gone(HELD);
     await app.press(REPLY);
     app.key("ctrl+v");
+    await app.one({ text: /^\d+ B$/, in: await app.one(HELD) });
+    // The app killed, the file is in the thread's box all the same.
+    await Bun.sleep(1_000);
+    await app.quit("SIGKILL");
+    await app.start();
+    await app.one(BOX, 20_000);
+    await app.press(row("Look at both of these"));
     await app.one({ ...README, in: await panel() });
+    await app.press(REPLY);
     app.key("Return");
     await app.gone(HELD);
     await until(

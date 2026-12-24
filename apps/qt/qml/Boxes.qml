@@ -16,41 +16,69 @@ Item {
     function windowGone(own) {
         sessions = sessions.filter((each) => each !== own)
         // What it was sending up stops with it.
+        const stopped = (file) => Object.assign({}, file, { progress: null, failed: "The window that sent it was closed.", again: true, by: null })
         for (const key of Object.keys(attached))
-            attach(key, { files: attached[key].files.filter((file) => file.progress === null || file.by !== own) })
+            attach(key, { files: attached[key].files.map((file) => (file.progress === null || file.by !== own ? file : stopped(file))) })
     }
     property var texts: ({})
     /**
-     * What goes with each box's text (`{pictures, files}`), until it is sent, the app ends or shows another server
-     * (`attachedFor`). A picture is `{name, mimeType, data, bytes, width, height, thumb}`, named in the text by its place;
-     * a file `{id, name, size, progress, folder, by}`: in `folder` of the server once `progress` is null, and until then on
-     * its way there from the window `by`.
+     * What goes with each box's text (`{pictures, files}`), until it is sent or the app shows another server
+     * (`attachedFor`); this computer keeps it as it keeps the text (`keepBoxAttachments`). A picture is `{kept, name,
+     * mimeType, data, bytes, width, height, thumb}`, named in the text by its place; a file `{id, name, size, path,
+     * progress, folder, by, failed, again}`: on its way from the window `by` while it has `progress`, else in `folder` of
+     * the server, or `failed` says why not.
      */
     property var attached: ({})
     property string attachedFor: ""
+    /** What is kept of each box looked at since the app began. */
+    property var keptAs: ({})
     readonly property var nothing: ({ pictures: [], files: [] })
     function attachedTo(key) { return attached[key] ?? nothing }
     function attach(key, change) {
         if (key === "") return
+        look(key)
         const next = Object.assign({}, attached)
         const holds = Object.assign({}, attachedTo(key), change)
         if (holds.pictures.length > 0 || holds.files.length > 0) next[key] = holds
         else delete next[key]
         attached = next
+        keepAttached(key)
     }
-    /** A file did not go up: it is out of its box, with why. */
-    signal notUp(string key, string words)
+    /** What a box held when the app ended is in it again. */
+    function look(key) {
+        if (session === null || session.server === "" || keptAs[key] !== undefined) return
+        keptAs[key] = ""
+        const back = session.keptBoxAttachments(key)
+        if (back === "") return
+        const next = Object.assign({}, attached)
+        next[key] = JSON.parse(back)
+        for (const file of next[key].files) file.again = (file.failed ?? "") !== "" && file.path !== null
+        keptAs[key] = worth(next[key])
+        attached = next
+    }
+    /** What of it is worth keeping: how far a file on its way is, is not. */
+    function worth(holds) {
+        if (holds.pictures.length === 0 && holds.files.length === 0) return ""
+        return JSON.stringify({
+            pictures: holds.pictures.map((picture) => ({ kept: picture.kept, name: picture.name, mimeType: picture.mimeType, bytes: picture.bytes })),
+            files: holds.files.map((file) => ({
+                name: file.name, size: file.size, path: file.path ?? "", folder: file.folder,
+                waits: file.progress !== null || (file.failed ?? "") !== ""
+            }))
+        })
+    }
+    function keepAttached(key) {
+        const now = worth(attachedTo(key))
+        if (session === null || keptAs[key] === now) return
+        keptAs[key] = now
+        session.keepBoxAttachments(key, now === "" ? "{}" : now)
+    }
     /** How far a file is (`session.boxFile`). */
     function fileMoved(id, change) {
         const key = Object.keys(attached).find((each) => attached[each].files.some((file) => file.id === id))
         if (key === undefined) return
-        const files = attached[key].files
-        if (change.problem === undefined) {
-            attach(key, { files: files.map((file) => file.id === id ? Object.assign({}, file, change) : file) })
-            return
-        }
-        attach(key, { files: files.filter((file) => file.id !== id) })
-        notUp(key, "Could not upload " + files.find((file) => file.id === id).name + ": " + change.problem)
+        const now = change.problem === undefined ? change : { progress: null, failed: change.problem, again: true }
+        attach(key, { files: attached[key].files.map((file) => file.id === id ? Object.assign({}, file, now) : file) })
     }
     /** A file that came back with a message that did not go: it is in the chat's folder already. */
     function heldFile(file) { return { id: 0, name: file.name, size: file.size, progress: null, folder: "", by: null } }
@@ -90,6 +118,7 @@ Item {
         if (session) session.leaveBox(key)
     }
     function follow(key) {
+        look(key)
         hold(key, session.keptBox(key))
         session.followBox(key)
     }
@@ -99,6 +128,7 @@ Item {
         texts = ({})
         if (session.server !== "" && session.server !== attachedFor) {
             attached = ({})
+            keptAs = ({})
             attachedFor = session.server
         }
         for (const key of Object.keys(places)) {

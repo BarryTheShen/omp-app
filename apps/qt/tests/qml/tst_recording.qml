@@ -11,6 +11,26 @@ Item {
     Box { id: twin; place: "reply:t1" }
     Box { id: chat; place: "" }
 
+    // A window whose app ended while a second part was recorded.
+    QtObject {
+        id: started
+        property string server: "https://here.test"
+        property string state: "connecting"
+        property string kept: JSON.stringify({
+            jobs: [{ recording: "r", startedAt: 1, index: 0, url: "first" }],
+            now: { recording: "r", startedAt: 1, place: "reply:t1", index: 1, url: "second", over: false, cancelled: false, send: false }
+        })
+        property var keptNow: null
+        property var asked: []
+        signal portAnswered(string tag, bool failed, string answer)
+        function keptVoice() { return kept }
+        function keepVoice(unsent) { keptNow = JSON.parse(unsent) }
+        function voiceFileBase64(url) { return url === "" ? "" : "A".repeat(20000) }
+        function removeVoiceFile(url) {}
+        function keptAnswer() { return "" }
+        function portCall(tag, port, method, args) { asked = asked.concat([method]) }
+    }
+
     TestCase {
         name: "Recording"
 
@@ -59,6 +79,21 @@ Item {
             Recording.look()
             settled("recording", chat)
             compare(Recording.voice.place, "c1")
+        }
+        function test_goesOnAfterAStartAndFindsItsBox() {
+            Boxes.session = started
+            compare(Recording.voice.phase, "sending")
+            compare(Recording.voice.tookUp.index, 2)
+            compare(Recording.parts.jobs.map((job) => job.url ?? "count " + job.count), ["first", "second", "count 2"])
+            compare(started.asked, ["putPiece"])
+            wait(0)
+            compare(started.keptNow.jobs.length, 3)
+            compare(Recording.voice.home, null)
+            Recording.came(reply)
+            settled("sending", reply)
+            Boxes.session = null
+            Recording.parts.jobs = []
+            Recording.parts.sending = false
         }
         function test_aNewChatLeftForAnotherLosesIt() {
             Recording.came(chat)

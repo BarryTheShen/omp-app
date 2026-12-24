@@ -7,6 +7,7 @@ import {
   recordedAt,
   recordingLength,
   status,
+  takenUp,
 } from "../qml/voice.mjs";
 
 test("voice chunks count decoded WAV bytes and recording lengths match the web", () => {
@@ -52,4 +53,41 @@ test("a recording's start reads as the web's list shows it, in local time", () =
   expect(recordedAt(new Date(2026, 11, 6, 1, 14).getTime())).toBe("Dec 6, 1:14 AM");
   expect(recordedAt(new Date(2026, 0, 31, 12, 5).getTime())).toBe("Jan 31, 12:05 PM");
   expect(recordedAt(new Date(2026, 6, 4, 0, 0).getTime())).toBe("Jul 4, 12:00 AM");
+});
+
+test("a start sends the parts it still has, the one being recorded among them, and the text finds its box again", () => {
+  const now = {
+    recording: "r",
+    startedAt: 5,
+    place: "chat-1",
+    index: 1,
+    url: "second",
+    over: false,
+    cancelled: false,
+    send: true,
+  };
+  const first = { recording: "r", startedAt: 5, index: 0, url: "first" };
+  const long = "A".repeat(20_000);
+  const all = (url: string): string => (url === "" ? "" : long);
+  expect(takenUp({ jobs: [first], now }, all)).toEqual({
+    jobs: [
+      first,
+      { recording: "r", startedAt: 5, index: 1, url: "second" },
+      { recording: "r", count: 2 },
+    ],
+    recording: { ...now, index: 2 },
+  });
+  // A click's length of the second part, and the first one's file is gone.
+  const click = (url: string): string => (url === "second" ? "A".repeat(200) : "");
+  expect(takenUp({ jobs: [first], now }, click).jobs).toEqual([{ recording: "r", count: 1 }]);
+  // Nothing was said, it was put away, its chat was never begun, or it was over: its box gets nothing (again).
+  expect(takenUp({ jobs: [], now: { ...now, index: 0 } }, click)).toEqual({
+    jobs: [],
+    recording: null,
+  });
+  expect(takenUp({ jobs: [], now: { ...now, cancelled: true } }, all).recording).toBe(null);
+  expect(takenUp({ jobs: [], now: { ...now, place: "" } }, all).recording).toBe(null);
+  const over = { recording: "r", count: 1 };
+  expect(takenUp({ jobs: [over], now: { ...now, url: "", over: true } }, all).jobs).toEqual([over]);
+  expect(takenUp({ jobs: [over], now: null }, all)).toEqual({ jobs: [over], recording: null });
 });

@@ -61,6 +61,13 @@ Item {
     property bool cancelAfter: false
     /** The parts recorded so far; the next one's index. */
     property int pieceIndex: 0
+    /** The server is told how many parts it has, or will be. */
+    property bool over: false
+    /** What a start goes on with, had the app ended now (`Voice.takenUp`); null for nothing. */
+    readonly property var unfinished: phase === "starting" || phase === "recording" || phase === "paused" || phase === "sending" ? ({
+        recording: recordingId, startedAt: startedAt, place: place, index: pieceIndex, url: outputUrl, over: over,
+        cancelled: cancelAfter, send: sendAfter
+    }) : null
     /** The recorder ends one part to begin the next: the microphone is off for that moment only. */
     property bool cutting: false
     readonly property PortCalls calls: PortCalls {}
@@ -80,12 +87,32 @@ Item {
         partMs = 0
         pieceIndex = 0
         cutting = false
+        over = false
         sendAfter = false
         cancelAfter = false
         recordingId = "qt-" + startedAt.toString(36) + "-" + Math.floor(Math.random() * 0xFFFFFF).toString(36)
         outputUrl = session.voiceFileUrl()
         captureMade = true
         recorder.record()
+    }
+    /** A recording the app ended in: its parts are on their way, and its text goes into its box once that is here. */
+    function takeUp(kept) {
+        if (phase !== "idle") return
+        errorText = ""
+        transcript = ""
+        place = kept.place
+        moved = false
+        startedAt = kept.startedAt
+        elapsedMs = 0
+        recordedMs = 0
+        partMs = 0
+        pieceIndex = kept.index
+        over = true
+        sendAfter = kept.send
+        cancelAfter = false
+        recordingId = kept.recording
+        phase = "sending"
+        pollTimer.start()
     }
     function stop(send, cancel) {
         // Nothing records any more (it may still be on its way): the box is free at once, and what was said stays in
@@ -159,6 +186,7 @@ Item {
         cutting = false
     }
     function finishParts() {
+        over = true
         if (pieceIndex > 0) parts.finish(recordingId, pieceIndex)
         if (cancelAfter || recordedMs < 300) leave()
         else if (pieceIndex === 0) {

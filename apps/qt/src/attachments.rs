@@ -3,7 +3,7 @@
 //! is attached, then named in a paragraph after the text. The rules for the text (markers, the paragraph, a paste of
 //! copied files) are QML's `attach.mjs`, held to the web's; this keeps what the box holds and moves the bytes.
 
-use super::{apply_chat, ask, pictures_ahead, qobject, start_picture, ChatChange, OnWindow, Qt, Shared};
+use super::{ask, pictures_ahead, qobject, start_picture, OnWindow, Qt, Shared};
 use crate::clipboard::ffi as clipboard;
 use crate::runtime::runtime;
 use core::pin::Pin;
@@ -11,23 +11,26 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use omp_core::asks;
 use omp_core::client::Connection;
+use omp_core::drafts::NEW_CHAT_KEY;
+use omp_core::kept_boxes::{KeptBox, KeptBoxes, KeptFile, KeptPicture};
 use omp_core::pictures::{self, Picture, MAX_FILE_BYTES, MAX_IMAGE_BYTES};
 use omp_core::upload;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// A picture in the box: omp's image block, and its cache file for the chip.
+/// A picture in the box: omp's image block, its cache file for the chip, and what it is kept by (`kept_boxes.rs`).
 struct HeldPicture {
     id: u32,
+    kept: String,
     name: String,
     picture: Picture,
     thumb: String,
 }
 
-/// A file in the box: in the chat's folder (`progress` None) or on its way there.
+/// A file in the box: in the chat's folder, on its way there (`progress`), or not up, with why (`failed`).
 struct HeldFile {
     id: u32,
     name: String,
@@ -37,8 +40,16 @@ struct HeldFile {
     own: bool,
     /// The chat's folder it went to, once uploaded.
     folder: Option<String>,
+    /// Where it is on this computer.
+    path: Option<PathBuf>,
+    failed: Option<String>,
     cancelled: Arc<AtomicBool>,
 }
+
+/// Why a file that comes back with its box after a start is not up.
+const APP_CLOSED: &str = "It was not uploaded yet when the app closed.";
+/// An uploaded file is in the folder of its chat, and a new chat's box comes back in another new chat.
+const OTHER_CHAT: &str = "It went to a chat that was not begun.";
 
 /// What the box holds.
 #[derive(Default)]
@@ -66,7 +77,13 @@ impl Held {
         let files: Vec<Value> = self
             .files
             .iter()
-            .map(|held| json!({ "id": held.id, "name": held.name, "size": held.size, "progress": held.progress, "own": held.own }))
+            .map(|held| {
+                let again = held.failed.is_some() && held.path.as_deref().is_some_and(Path::exists);
+                json!({
+                    "id": held.id, "name": held.name, "size": held.size, "progress": held.progress, "own": held.own,
+                    "failed": held.failed, "again": again,
+                })
+            })
             .collect();
         json!({ "pictures": pictures, "files": files }).to_string()
     }
@@ -76,8 +93,28 @@ impl Held {
         let thumb = pictures::saved_url(&picture.mime, &picture.data).unwrap_or_default();
         let size = picture.size.map(|(width, height)| json!({ "width": width, "height": height }));
         let id = self.new_id();
-        self.pictures.push(HeldPicture { id, name, picture, thumb });
+        let kept = KeptBoxes::here().map(|boxes| boxes.put(&picture.data)).unwrap_or_default();
+        self.pictures.push(HeldPicture { id, kept, name, picture, thumb });
         json!({ "n": self.pictures.len(), "size": size })
+    }
+
+    /// What of it is worth keeping: how far a file on its way is, is not.
+    fn worth_keeping(&self) -> KeptBox {
+        let picture = |held: &HeldPicture| KeptPicture {
+            id: held.kept.clone(),
+            name: held.name.clone(),
+            mime: held.picture.mime.clone(),
+            bytes: held.picture.bytes,
+        };
+        let file = |held: &HeldFile| KeptFile {
+            name: held.name.clone(),
+            size: held.size.clone(),
+            folder: held.folder.clone(),
+            own: held.own,
+            path: held.path.as_ref().map(|path| path.to_string_lossy().into_owned()),
+            waits: held.progress.is_some() || held.failed.is_some(),
+        };
+        KeptBox { pictures: self.pictures.iter().map(picture).collect(), files: self.files.iter().map(file).collect() }
     }
 
     fn file_mut(&mut self, id: u32) -> Option<&mut HeldFile> {
@@ -88,11 +125,39 @@ impl Held {
 /// The most chats whose attachments are kept while another one is in the window: the one left first goes first.
 const CHATS_HELD: usize = 12;
 
-/// A picture for a Workbench box: its bytes as the thread call takes them, its size for its marker, a thumbnail file.
+/// The file `id` of the box, or of one of the chats left since, which goes on its way all the same.
+fn with_file<T>(shared: &Shared, id: u32, act: impl FnOnce(&mut HeldFile) -> T) -> Option<T> {
+    if let Some(file) = shared.held.lock().unwrap().file_mut(id) {
+        return Some(act(file));
+    }
+    let mut left = shared.held_for.lock().unwrap();
+    left.iter_mut().find_map(|(_, held)| held.file_mut(id)).map(act)
+}
+
+/// What a box holds by one of its names is kept on this computer until it is sent or taken out.
+fn keep(server: &str, names: &[String], holds: &KeptBox) {
+    if let Some(boxes) = KeptBoxes::here() {
+        boxes.keep(super::one_name(server), names, holds, super::now().max(0) as u64);
+    }
+}
+
+/// Why a file kept with the box `name` is not in the folder of that box's chat; none when it is.
+fn not_up(name: &str, file: &KeptFile) -> Option<&'static str> {
+    if file.waits {
+        Some(APP_CLOSED)
+    } else {
+        // A new chat's names; a chat's id and Workbench's boxes have none of them.
+        name.starts_with(NEW_CHAT_KEY).then_some(OTHER_CHAT)
+    }
+}
+
+/// A picture for a Workbench box: its bytes as the thread call takes them, its size for its marker, a thumbnail file, and
+/// what it is kept by.
 fn box_picture(name: String, picture: Picture) -> Value {
     let thumb = pictures::saved_url(&picture.mime, &picture.data).unwrap_or_default();
     let (width, height) = picture.size.map_or((Value::Null, Value::Null), |(width, height)| (json!(width), json!(height)));
     json!({
+        "kept": KeptBoxes::here().map(|boxes| boxes.put(&picture.data)),
         "name": name,
         "mimeType": picture.mime,
         "data": picture.data,
@@ -117,15 +182,38 @@ fn show(qt: &Qt) {
     let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.show_attachments());
 }
 
-/// The open chat's link and id once omp has started in it (a new chat names its thread a moment after it opens).
-async fn chat_ready(shared: &Shared, cancelled: &AtomicBool) -> Result<(Arc<Connection>, String), String> {
+/// What a file goes to: a chat by its id, or by its name until it has one.
+#[derive(Clone)]
+enum Into {
+    Chat(String),
+    New(String),
+}
+
+impl Into {
+    /// The chat in the window.
+    fn open(shared: &Shared) -> Into {
+        let chat = shared.chat.lock().unwrap();
+        match chat.as_ref() {
+            Some(chat) if !chat.thread_id.is_empty() => Into::Chat(chat.thread_id.clone()),
+            chat => Into::New(chat.map(|chat| chat.name.clone()).unwrap_or_default()),
+        }
+    }
+}
+
+/// The link and the chat's id once omp has started in it (a new chat names its thread a moment after it opens).
+async fn chat_ready(shared: &Shared, into: &Into, cancelled: &AtomicBool) -> Result<(Arc<Connection>, String), String> {
     for _ in 0..600 {
         if cancelled.load(Ordering::SeqCst) {
             return Err(String::new());
         }
-        let thread_id = shared.chat.lock().unwrap().as_ref().map(|chat| chat.thread_id.clone());
+        let thread_id = match into {
+            Into::Chat(id) => Some(id.clone()),
+            Into::New(name) => {
+                shared.chat.lock().unwrap().as_ref().filter(|chat| chat.name == *name).map(|chat| chat.thread_id.clone())
+            }
+        };
         match thread_id {
-            None => return Err("no chat is open.".into()),
+            None => return Err(OTHER_CHAT.into()),
             Some(id) if !id.is_empty() => {
                 if let Some(connection) = shared.connection() {
                     return Ok((connection, id));
@@ -139,21 +227,21 @@ async fn chat_ready(shared: &Shared, cancelled: &AtomicBool) -> Result<(Arc<Conn
 }
 
 /// Uploads one file of the box into the chat's folder, under its name or `name (n).ext` beside a taken one (the folder's
-/// names and the box's other files), showing its progress; a failure takes it out of the box and says why.
-async fn upload_file(qt: Qt, shared: Arc<Shared>, chats: Arc<std::sync::atomic::AtomicU64>, id: u32, wanted: String, path: PathBuf, cancelled: Arc<AtomicBool>) {
+/// names and the box's other files), showing its progress. One that does not get there stays in the box, with why.
+async fn upload_file(qt: Qt, shared: Arc<Shared>, into: Into, id: u32, wanted: String, path: PathBuf, cancelled: Arc<AtomicBool>) {
     let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0).max(1);
     let result: Result<(Arc<Connection>, String, String), String> = async {
-        let (connection, thread_id) = chat_ready(&shared, &cancelled).await?;
-        let folder = upload::local_folder(&connection, &thread_id).await?;
-        let mut taken = upload::names(&connection, &folder).await?;
-        let name = {
-            let mut held = shared.held.lock().unwrap();
-            taken.extend(held.files.iter().filter(|file| file.id != id).map(|file| file.name.clone()));
-            let name = upload::free_name(&wanted, &taken);
-            let Some(file) = held.file_mut(id) else { return Err(String::new()) };
-            file.name = name.clone();
-            name
+        let (connection, thread_id) = chat_ready(&shared, &into, &cancelled).await?;
+        // The chat may be left by now: a server that names the folder of any chat is asked that.
+        let folder = if connection.has_capability("host.chat-folder") {
+            chat_folder(&shared, &thread_id).await?
+        } else {
+            upload::local_folder(&connection, &thread_id).await?
         };
+        let mut taken = upload::names(&connection, &folder).await?;
+        taken.extend(shared.held.lock().unwrap().files.iter().filter(|file| file.id != id).map(|file| file.name.clone()));
+        let name = upload::free_name(&wanted, &taken);
+        with_file(&shared, id, |file| file.name.clone_from(&name)).ok_or_else(String::new)?;
         show(&qt);
         let (progress_qt, progress_shared) = (qt.clone(), Arc::clone(&shared));
         upload::upload(
@@ -162,9 +250,7 @@ async fn upload_file(qt: Qt, shared: Arc<Shared>, chats: Arc<std::sync::atomic::
             &name,
             &path,
             move |sent| {
-                if let Some(file) = progress_shared.held.lock().unwrap().file_mut(id) {
-                    file.progress = Some(sent as f64 / size as f64);
-                }
+                with_file(&progress_shared, id, |file| file.progress = Some(sent as f64 / size as f64));
                 show(&progress_qt);
             },
             || cancelled.load(Ordering::SeqCst),
@@ -175,37 +261,27 @@ async fn upload_file(qt: Qt, shared: Arc<Shared>, chats: Arc<std::sync::atomic::
     .await;
     match result {
         Ok((connection, folder, name)) => {
-            let kept = {
-                let mut held = shared.held.lock().unwrap();
-                match held.file_mut(id) {
-                    Some(file) => {
-                        file.progress = None;
-                        file.folder = Some(folder.clone());
-                        true
-                    }
-                    None => false,
-                }
-            };
+            let there = with_file(&shared, id, |file| {
+                file.progress = None;
+                file.folder = Some(folder.clone());
+            });
             // Taken out of the box while its last chunk went: it leaves the folder too.
-            if !kept {
+            if there.is_none() {
                 let _ = upload::trash(&connection, &folder, &name).await;
             }
-            show(&qt);
         }
+        Err(_) if cancelled.load(Ordering::SeqCst) => {}
         Err(why) => {
-            let shown = {
-                let mut held = shared.held.lock().unwrap();
-                let shown = held.file_mut(id).map(|file| file.name.clone());
-                held.files.retain(|file| file.id != id);
-                shown
-            };
-            show(&qt);
-            if let (Some(name), false) = (shown, why.is_empty() || cancelled.load(Ordering::SeqCst)) {
-                let mine = chats.load(Ordering::SeqCst);
-                apply_chat(&qt, &chats, mine, vec![ChatChange::Problem(format!("Could not upload {name}: {why}"))]);
-            }
+            with_file(&shared, id, |file| {
+                file.progress = None;
+                file.failed = Some(why);
+            });
         }
     }
+    let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
+        session.as_mut().show_attachments();
+        session.keep_box_of(id);
+    });
 }
 
 /// The name of a pasted picture's file: `name` with its type's ending.
@@ -291,19 +367,48 @@ impl qobject::Session {
         self.set_attachments(QString::from(view.as_str()));
     }
 
+    /// Keeps what the box holds on this computer (`kept_boxes.rs`), after each change to it.
+    fn keep_attachments(&self) {
+        let holds = self.rust().shared.held.lock().unwrap().worth_keeping();
+        let mut names = vec![self.box_key()];
+        // As its text is: a new chat nothing was sent in is a new chat again after a start.
+        names.extend(self.rust().shared.new_chat_draft.lock().unwrap().clone().filter(|name| *name != names[0]));
+        keep(&self.server().to_string(), &names, &holds);
+    }
+
+    /// As `keep_attachments`, for the box the file `id` is in: the window's, or one of a chat left since.
+    fn keep_box_of(&self, id: u32) {
+        let shared = &self.rust().shared;
+        if shared.held.lock().unwrap().file_mut(id).is_some() {
+            return self.keep_attachments();
+        }
+        let mut left = shared.held_for.lock().unwrap();
+        if let Some((key, held)) = left.iter_mut().find(|(_, held)| held.files.iter().any(|file| file.id == id)) {
+            keep(&self.server().to_string(), &[key.clone()], &held.worth_keeping());
+        }
+    }
+
+    /// The new chat has its id, and what its box holds is kept under that too.
+    pub(super) fn keep_attachments_for_new_chat(&self) {
+        if !self.rust().shared.held.lock().unwrap().worth_keeping().is_empty() {
+            self.keep_attachments();
+        }
+    }
+
+    /// Nothing is kept under a new chat's name any more: what is in the box belongs to the chat it began.
+    pub(super) fn forget_new_chat_attachments(&self, name: &str) {
+        keep(&self.server().to_string(), &[name.to_owned()], &KeptBox::default());
+    }
+
     /// What the box holds is kept for the chat it was for (`key`), which is left: it is in the box again as that chat is
-    /// (`take_attachments`). The text stayed with its "[Image #1]" and the pictures were gone (Dec 23). An upload still
-    /// under way stops.
+    /// (`take_attachments`). The text stayed with its "[Image #1]" and the pictures were gone (Dec 23). A file on its way
+    /// goes on.
     pub(super) fn leave_attachments(self: Pin<&mut Self>, key: String) {
         {
             let shared = &self.rust().shared;
             let mut held = shared.held.lock().unwrap();
-            for file in &held.files {
-                file.cancelled.store(true, Ordering::SeqCst);
-            }
             let last_id = held.last_id;
-            let mut left = std::mem::replace(&mut *held, Held { last_id, ..Held::default() });
-            left.files.retain(|file| file.progress.is_none());
+            let left = std::mem::replace(&mut *held, Held { last_id, ..Held::default() });
             let mut kept = shared.held_for.lock().unwrap();
             kept.retain(|(chat, _)| *chat != key);
             if !left.pictures.is_empty() || !left.files.is_empty() {
@@ -315,12 +420,15 @@ impl qobject::Session {
         self.show_attachments();
     }
 
-    /// The box is this chat's now: what it held for it is in it again.
+    /// The box is this chat's now: what it held for it is in it again, also after a start.
     pub(super) fn take_attachments(self: Pin<&mut Self>, key: &str) {
         {
             let shared = &self.rust().shared;
             let mut kept = shared.held_for.lock().unwrap();
-            let Some(at) = kept.iter().position(|(chat, _)| chat == key) else { return };
+            let Some(at) = kept.iter().position(|(chat, _)| chat == key) else {
+                drop(kept);
+                return self.take_kept(key);
+            };
             let (_, back) = kept.remove(at);
             let mut held = shared.held.lock().unwrap();
             let last_id = held.last_id.max(back.last_id);
@@ -328,6 +436,53 @@ impl qobject::Session {
             held.files.extend(back.files);
             held.last_id = last_id;
         }
+        self.show_attachments();
+    }
+
+    fn take_kept(self: Pin<&mut Self>, key: &str) {
+        let boxes = KeptBoxes::here();
+        let Some((back, data)) = boxes.and_then(|boxes| boxes.load(super::one_name(&self.server().to_string()), key)) else { return };
+        {
+            let shared = &self.rust().shared;
+            let mut held = shared.held.lock().unwrap();
+            for (picture, data) in back.pictures.into_iter().zip(data) {
+                start_picture(shared, &picture.mime, &data);
+                held.add_picture(picture.name, Picture::from_base64(&picture.mime, &data));
+            }
+            for file in back.files {
+                let failed = not_up(key, &file).map(str::to_owned);
+                let id = held.new_id();
+                held.files.push(HeldFile {
+                    id,
+                    name: file.name,
+                    size: file.size,
+                    progress: None,
+                    own: file.own,
+                    folder: file.folder.filter(|_| failed.is_none()),
+                    path: file.path.map(PathBuf::from),
+                    failed,
+                    cancelled: Arc::default(),
+                });
+            }
+        }
+        self.show_attachments();
+    }
+
+    /// Sends a file of the box that did not get up once more.
+    pub fn send_attachment_again(self: Pin<&mut Self>, id: i32) {
+        let id = id as u32;
+        let shared = Arc::clone(&self.rust().shared);
+        let going = with_file(&shared, id, |file| {
+            let path = file.path.clone().filter(|_| file.failed.is_some())?;
+            file.failed = None;
+            file.progress = Some(0.0);
+            file.cancelled = Arc::default();
+            Some((path, Arc::clone(&file.cancelled)))
+        });
+        let Some((path, cancelled)) = going.flatten() else { return };
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let into = Into::open(&shared);
+        runtime().spawn(upload_file(self.qt_thread(), shared, into, id, name, path, cancelled));
         self.show_attachments();
     }
 
@@ -345,6 +500,7 @@ impl qobject::Session {
             }
             held.files.retain(|file| !ids.contains(&file.id));
         }
+        self.keep_attachments();
         self.show_attachments();
     }
 
@@ -416,6 +572,8 @@ impl qobject::Session {
                             progress: Some(0.0),
                             own: true,
                             folder: None,
+                            path: Some(path.clone()),
+                            failed: None,
                             cancelled: Arc::clone(&cancelled),
                         });
                         uploads.push((id, name, path, cancelled));
@@ -424,10 +582,11 @@ impl qobject::Session {
             }
         }
         let qt = self.qt_thread();
-        let chats = Arc::clone(&self.rust().chat_generation);
+        let into = Into::open(&shared);
         for (id, name, path, cancelled) in uploads {
-            runtime().spawn(upload_file(qt.clone(), Arc::clone(&shared), Arc::clone(&chats), id, name, path, cancelled));
+            runtime().spawn(upload_file(qt.clone(), Arc::clone(&shared), into.clone(), id, name, path, cancelled));
         }
+        self.keep_attachments();
         self.as_mut().set_chat_problem(QString::from(problem.as_str()));
         self.show_attachments();
         json!({ "added": added, "tooLarge": too_large }).to_string()
@@ -517,7 +676,7 @@ impl qobject::Session {
                     let going = GoingUp::default();
                     let cancelled = Arc::clone(&going.cancelled);
                     shared.going_up.lock().unwrap().insert(id, going);
-                    files.push(json!({ "id": id, "name": name, "size": upload::size_text(size) }));
+                    files.push(json!({ "id": id, "name": name, "size": upload::size_text(size), "path": path }));
                     runtime().spawn(send_up(self.qt_thread(), Arc::clone(&shared), id, chat.to_owned(), name, path, cancelled));
                 }
             }
@@ -557,6 +716,61 @@ impl qobject::Session {
         });
     }
 
+    pub fn send_box_file_again(self: Pin<&mut Self>, id: i32, chat: &QString, path: &QString) {
+        let shared = Arc::clone(&self.rust().shared);
+        let path = PathBuf::from(path.to_string());
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let going = GoingUp::default();
+        let cancelled = Arc::clone(&going.cancelled);
+        shared.going_up.lock().unwrap().insert(id, going);
+        runtime().spawn(send_up(self.qt_thread(), shared, id, chat.to_string(), name, path, cancelled));
+    }
+
+    /// Keeps what a Workbench box holds, its pictures by what they are kept by already (`box_picture`).
+    pub fn keep_box_attachments(&self, key: &QString, holds: &QString) {
+        let holds: Value = serde_json::from_str(&holds.to_string()).unwrap_or_default();
+        let text = |one: &Value, key: &str| one[key].as_str().filter(|text| !text.is_empty()).map(str::to_owned);
+        let all = |key: &str| holds[key].as_array().into_iter().flatten();
+        let pictures = all("pictures").filter_map(|one| {
+            Some(KeptPicture { id: text(one, "kept")?, name: text(one, "name")?, mime: text(one, "mimeType")?, bytes: one["bytes"].as_u64()? })
+        });
+        let files = all("files").filter_map(|one| {
+            let folder = text(one, "folder");
+            Some(KeptFile {
+                name: text(one, "name")?,
+                size: text(one, "size").unwrap_or_default(),
+                own: folder.is_some(),
+                folder,
+                path: text(one, "path"),
+                waits: one["waits"] == true,
+            })
+        });
+        let holds = KeptBox { pictures: pictures.collect(), files: files.collect() };
+        keep(&self.server().to_string(), &[format!("work:{key}")], &holds);
+    }
+
+    /// What was kept of a Workbench box, as `Boxes.qml` holds it (JSON `{pictures, files}`); empty for nothing.
+    pub fn kept_box_attachments(&self, key: &QString) -> QString {
+        let name = format!("work:{key}");
+        let boxes = KeptBoxes::here();
+        let Some((back, data)) = boxes.and_then(|boxes| boxes.load(super::one_name(&self.server().to_string()), &name)) else {
+            return QString::default();
+        };
+        let pictures = back.pictures.into_iter().zip(data).map(|(picture, data)| {
+            start_picture(&self.rust().shared, &picture.mime, &data);
+            box_picture(picture.name, Picture::from_base64(&picture.mime, &data))
+        });
+        let files = back.files.iter().map(|file| {
+            let path = file.path.as_deref().filter(|path| Path::new(path).exists());
+            json!({
+                "id": BOX_FILES.fetch_add(1, Ordering::SeqCst), "name": file.name, "size": file.size, "progress": null,
+                "folder": file.folder.as_deref().unwrap_or_default(), "path": path, "failed": not_up(&name, file), "by": null,
+            })
+        });
+        let back = json!({ "pictures": pictures.collect::<Vec<_>>(), "files": files.collect::<Vec<_>>() });
+        QString::from(back.to_string().as_str())
+    }
+
     pub fn drop_box_picture(&self, data: &QString) {
         let server = self.rust().shared.server.lock().unwrap().clone();
         pictures_ahead(&server).take_out(&data.to_string());
@@ -583,6 +797,7 @@ impl qobject::Session {
                 }
             }
         }
+        self.keep_attachments();
         self.show_attachments();
     }
 
@@ -617,6 +832,7 @@ impl qobject::Session {
                 })
                 .collect()
         };
+        self.keep_attachments();
         self.show_attachments();
         QString::from(json!(places).to_string().as_str())
     }
@@ -639,10 +855,13 @@ impl qobject::Session {
                     progress: None,
                     own: false,
                     folder: None,
-                    cancelled: Arc::new(AtomicBool::new(false)),
+                    path: None,
+                    failed: None,
+                    cancelled: Arc::default(),
                 });
             }
         }
+        self.keep_attachments();
         self.show_attachments();
     }
 

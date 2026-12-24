@@ -38,7 +38,8 @@ ColumnLayout {
     // —— What goes with the text: the owner's, by these ——
     /** `{name, thumb}` each: the Nth is "[Image #N]" in the text. */
     property var pictures: []
-    /** `{name, size, progress}` each: `progress` is null once it is there. */
+    /** `{name, size, progress}` each: `progress` is null once it is there, or `failed` says why it is not; `again`: this
+     *  computer still has it. */
     property var files: []
     /** Files go along too, not pictures alone. */
     property bool takesFiles: true
@@ -47,6 +48,8 @@ ColumnLayout {
     /** A picture or a file taken out again (`×`); the picture's marker is out of the text already. */
     signal pictureOut(int index)
     signal fileOut(int index)
+    /** Try again on a file that did not get up. */
+    signal fileAgain(int index)
     /** Takes the picture copied to the clipboard; whether there was one. */
     property var takeCopied: () => false
 
@@ -343,7 +346,10 @@ ColumnLayout {
                         required property int index
                         readonly property var file: shell.files[index] ?? null
                         words: file === null ? "" : file.name
+                        failed: file?.failed ?? ""
+                        again: failed !== "" && file.again === true
                         detail: file === null ? "" : file.progress === null ? file.size : Math.floor(file.progress * 100) + "%"
+                        onAgainAsked: shell.fileAgain(index)
                         onTakenOut: shell.fileOut(index)
                     }
                 }
@@ -496,7 +502,11 @@ ColumnLayout {
         property string tip: ""
         /** The picture's own, small; a file has its icon. */
         property string thumb: ""
+        /** Why it is not there, and whether it can go again. */
+        property string failed: ""
+        property bool again: false
         signal takenOut()
+        signal againAsked()
         width: chipRow.implicitWidth + 10
         height: 36
         radius: Theme.radius(6)
@@ -534,7 +544,27 @@ ColumnLayout {
                 font.pixelSize: Theme.px(12)
             }
             Label {
-                visible: chip.detail !== ""
+                id: notUp
+                visible: chip.failed !== ""
+                text: "Not uploaded"
+                color: Theme.bad
+                font.pixelSize: Theme.px(12)
+                Accessible.description: chip.failed
+                HoverHandler { id: overNotUp }
+                ToolTip.visible: overNotUp.hovered
+                ToolTip.delay: Theme.tipDelay
+                ToolTip.text: chip.failed
+            }
+            AppButton {
+                visible: chip.again
+                size: "xs"
+                variant: "ghost"
+                text: "Try again"
+                Accessible.name: "Try again: " + chip.words
+                onClicked: chip.againAsked()
+            }
+            Label {
+                visible: chip.detail !== "" && chip.failed === ""
                 text: chip.detail
                 color: Theme.t3
                 font.pixelSize: Theme.px(12)

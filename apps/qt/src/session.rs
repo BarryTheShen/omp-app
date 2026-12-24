@@ -968,6 +968,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "writeVoiceFileBase64"]
         fn write_voice_file_base64(self: &Session, path: &QString, data: &QString, append: bool) -> bool;
+
+        /// Keeps what of the recordings the server has not got yet (JSON; `null` for nothing), for the next start.
+        #[qinvokable]
+        #[cxx_name = "keepVoice"]
+        fn keep_voice(self: &Session, unsent: &QString);
+
+        /// What was kept so for this server; empty for nothing.
+        #[qinvokable]
+        #[cxx_name = "keptVoice"]
+        fn kept_voice(self: &Session) -> QString;
         #[qinvokable]
         #[cxx_name = "copyText"]
         fn copy_text(self: &Session, text: &QString);
@@ -1627,6 +1637,26 @@ pub mod qobject {
         #[cxx_name = "removeAttachment"]
         fn remove_attachment(self: Pin<&mut Session>, id: i32);
 
+        /// Sends a file of the box that did not get up once more.
+        #[qinvokable]
+        #[cxx_name = "sendAttachmentAgain"]
+        fn send_attachment_again(self: Pin<&mut Session>, id: i32);
+
+        /// Sends a file of a Workbench box that did not get up once more, into the folder of `chat`; `boxFile` tells of it.
+        #[qinvokable]
+        #[cxx_name = "sendBoxFileAgain"]
+        fn send_box_file_again(self: Pin<&mut Session>, id: i32, chat: &QString, path: &QString);
+
+        /// Keeps what a Workbench box holds beside its text (JSON `{pictures, files}`, a picture by its `kept`).
+        #[qinvokable]
+        #[cxx_name = "keepBoxAttachments"]
+        fn keep_box_attachments(self: &Session, key: &QString, holds: &QString);
+
+        /// What this computer kept of it, whole; empty for nothing.
+        #[qinvokable]
+        #[cxx_name = "keptBoxAttachments"]
+        fn kept_box_attachments(self: &Session, key: &QString) -> QString;
+
         /// Sends `text` (markers renumbered, files paragraph written) with the box's pictures at `keep` (JSON places),
         /// as a follow-up with `follow_up`.
         #[qinvokable]
@@ -1733,6 +1763,7 @@ use omp_core::recorder;
 use omp_core::rows::transcript;
 use omp_core::open_failure::{open_failure_action, open_failure_text};
 use omp_core::view::{call_results, cut_long, view_row};
+use omp_core::voice;
 use omp_core::threads;
 use omp_core::update;
 use serde_json::{json, Value};
@@ -3019,6 +3050,13 @@ fn note_send(shared: &Arc<Shared>, kind: &str, started: std::time::Instant, lost
             }
         }
     });
+}
+
+/// The file of a part recorded by voice, by the address QML has; none for any other place.
+fn voice_part(address: &QString) -> Option<PathBuf> {
+    let address = address.to_string();
+    let path = PathBuf::from(address.strip_prefix("file://").unwrap_or(&address));
+    voice::dir().filter(|dir| voice::is_part(dir, &path)).map(|_| path)
 }
 
 /// The pictures of the message boxes on their way to each server, whichever window's box they are in.
@@ -7437,41 +7475,28 @@ impl qobject::Session {
         }
     }
 
-    /// Voice input bridge for QtMultimedia's WAV output; the server receives the WAV as base64.
+    /// Voice input bridge for QtMultimedia's WAV output (`omp_core::voice`); the server receives the WAV as base64.
     pub fn voice_file_url(&self) -> QString {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
-        let path = std::env::temp_dir().join(format!("omp-voice-{}-{nonce}.wav", std::process::id()));
-        QString::from(format!("file://{}", path.to_string_lossy()))
+        let Some(dir) = voice::dir() else { return QString::default() };
+        let _ = std::fs::create_dir_all(&dir);
+        QString::from(format!("file://{}", voice::part(&dir, nonce).to_string_lossy()))
     }
 
     pub fn voice_file_base64(&self, path: &QString) -> QString {
-        let value = path.to_string();
-        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
-        if path.parent() != Some(std::env::temp_dir().as_path())
-            || !path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
-        {
-            return QString::default();
-        }
-        std::fs::read(path).map_or_else(|_| QString::default(), |bytes| QString::from(BASE64.encode(bytes)))
+        let Some(mut bytes) = voice_part(path).and_then(|path| std::fs::read(path).ok()) else { return QString::default() };
+        voice::mend_wav(&mut bytes);
+        QString::from(BASE64.encode(bytes))
     }
 
     pub fn remove_voice_file(&self, path: &QString) {
-        let value = path.to_string();
-        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
-        if path.parent() == Some(std::env::temp_dir().as_path())
-            && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
-        {
+        if let Some(path) = voice_part(path) {
             let _ = std::fs::remove_file(path);
         }
     }
+
     pub fn write_voice_file_base64(&self, path: &QString, data: &QString, append: bool) -> bool {
-        let value = path.to_string();
-        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
-        if path.parent() != Some(std::env::temp_dir().as_path())
-            || !path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
-        {
-            return false;
-        }
+        let Some(path) = voice_part(path) else { return false };
         let Ok(bytes) = BASE64.decode(data.to_string().as_bytes()) else { return false };
         if append {
             let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return false };
@@ -7479,6 +7504,18 @@ impl qobject::Session {
         } else {
             std::fs::write(path, bytes).is_ok()
         }
+    }
+
+    pub fn keep_voice(&self, unsent: &QString) {
+        if let Some(dir) = voice::dir() {
+            let unsent = serde_json::from_str(&unsent.to_string()).unwrap_or(Value::Null);
+            voice::keep(&voice::unsent_file(&dir, one_name(&self.server().to_string())), &unsent);
+        }
+    }
+
+    pub fn kept_voice(&self) -> QString {
+        let kept = voice::dir().map(|dir| kept::read(&voice::unsent_file(&dir, one_name(&self.server().to_string()))));
+        kept.filter(|kept| !kept.is_null()).map(|kept| QString::from(kept.to_string().as_str())).unwrap_or_default()
     }
 
     pub fn copy_text(&self, text: &QString) {

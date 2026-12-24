@@ -87,7 +87,7 @@ fn put_on_disk(path: &Path, text: Option<&str>) {
 }
 
 /// The text kept in `path`: what it is about to hold, else what is on the disk.
-fn text_of(path: &Path) -> Option<String> {
+pub fn text(path: &Path) -> Option<String> {
     // The disk is read with the lock let go: the window's thread takes it to give a file to be written.
     let coming = WRITER.next.lock().unwrap().files.get(path).map(|(_, text)| text.clone());
     coming.unwrap_or_else(|| std::fs::read_to_string(path).ok())
@@ -95,7 +95,7 @@ fn text_of(path: &Path) -> Option<String> {
 
 /// The JSON kept in `path`; null when it is missing or not JSON.
 pub fn read(path: &Path) -> Value {
-    text_of(path).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+    text(path).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
 }
 
 /// Keeps `value` in `path`.

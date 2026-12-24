@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "voice.mjs" as Voice
 
 // The app's one recording and the box it belongs to (the web's `VoiceSession`): a chat's, a Workbench thread's or the one
 // at the foot of a chat's Workbench. When that box leaves the screen the recording pauses, as nothing there would show
@@ -17,6 +18,38 @@ Item {
 
     VoiceParts { id: held; session: Boxes.session }
     VoiceRecorder { id: recorder; parts: held; visible: home !== null }
+
+    // What the server has not got yet is kept on this computer, by its server, and a start goes on with it.
+    readonly property string unsent: held.jobs.length === 0 && recorder.unfinished === null ? "null"
+        : JSON.stringify({ jobs: held.jobs, now: recorder.unfinished })
+    onUnsentChanged: Qt.callLater(keep)
+    /** The server whose kept recordings were taken up. */
+    property string takenUpFor: ""
+    function keep() {
+        if (Boxes.session !== null && takenUpFor !== "" && takenUpFor === Boxes.session.server) Boxes.session.keepVoice(unsent)
+    }
+    function takeUp() {
+        const session = Boxes.session
+        if (session === null || session.server === "" || session.server === takenUpFor) return
+        takenUpFor = session.server
+        const kept = session.keptVoice()
+        if (kept === "") return
+        const back = Voice.takenUp(JSON.parse(kept), (url) => session.voiceFileBase64(url))
+        held.jobs = back.jobs.concat(held.jobs)
+        if (back.recording !== null) recorder.takeUp(back.recording)
+        keep()
+        held.next()
+        look()
+    }
+    Component.onCompleted: takeUp()
+    Connections {
+        target: Boxes
+        function onSessionChanged() { recording.takeUp() }
+    }
+    Connections {
+        target: Boxes.session
+        function onServerChanged() { recording.takeUp() }
+    }
 
     function begin(box) {
         if (recorder.phase === "error") recorder.leave()
