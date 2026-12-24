@@ -1125,7 +1125,8 @@ await step(
       // Another app in front: ours tells at once what it saw.
       spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
       await sleep(5_000);
-      const flung = jumpsTold().filter(({ name }) => name.includes("back and forth"));
+      // Of the thread's list: the chat's own is told of in the report, by "Moved by itself".
+      const flung = jumpsTold().filter(({ name }) => name.startsWith("thread: the text went back"));
       if (flung.length > 0)
         throw new Error(
           `${hung}the text went back and forth under the finger: ${flung.map(({ px }) => `${px} points`).join(", ")}`,
