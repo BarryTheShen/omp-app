@@ -713,12 +713,12 @@ export function leaveOutUnread(entry: Record<string, unknown>): Record<string, u
 }
 
 /**
- * A tool's `details` as a window carries them; undefined when nothing changes. Its unread fields are left out; an eval
+ * A tool's `details` as a window or a running job's update carries them; undefined when nothing changes. Its unread fields are left out; an eval
  * cell's `statusEvents` too (each browser step with its whole script: 488 KB a step, 3 MB in one result, Nov 28); and a
  * bash run's command cards (`toolCommands`) are kept with any text in them over the output cut shortened as output is
  * (a card's nested result held 531 KB, Dec 17).
  */
-function withoutUnreadDetails(
+export function withoutUnreadDetails(
   toolName: string,
   details: unknown,
 ): Record<string, unknown> | undefined {

@@ -1,4 +1,5 @@
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { withoutUnreadDetails } from "../modules/A1/sessions/window";
 
 /** The most of a running call's output that goes out: its cards show the last 2,048 characters (`ToolView`). */
 const RUNNING_CHARS = 2_100;
@@ -23,7 +24,8 @@ const ARGUMENT_CHARS = 256;
  * - `message_start`: only a reply's start is read (it streams from there); any other message comes whole with its end.
  * - `tool_execution_end`: a plan the call proposed (`propose`, also run by `bash` or `write`) and the to-do list are
  *   read of the result; its output comes with its message.
- * - `tool_execution_update`: the end of the output so far, and a background job's details.
+ * - `tool_execution_update`: the end of the output so far, and a background job's details without the fields no card
+ *   draws: a command's trace grew to 1 MB while it ran, sent anew at each of its updates (2026-12-23).
  *
  * Any other event is as it was.
  */
@@ -53,7 +55,7 @@ export function lightEvent(event: ChatEvent): ChatEvent {
       return {
         ...event,
         args: heads(event.args),
-        partialResult: runningResult(event.partialResult),
+        partialResult: runningResult(event.toolName, event.partialResult),
       } as ChatEvent;
     default:
       return event;
@@ -81,7 +83,7 @@ function readOfResult(toolName: string, result: unknown): unknown {
 }
 
 /** A running call's result so far: the end of its output, and its details only while a job runs in the background. */
-function runningResult(partial: unknown): unknown {
+function runningResult(toolName: string, partial: unknown): unknown {
   if (typeof partial === "string") return tail(partial, RUNNING_CHARS);
   if (!isRecord(partial)) return partial;
   const { details, content, ...rest } = partial;
@@ -95,7 +97,7 @@ function runningResult(partial: unknown): unknown {
             : block,
         )
       : content,
-    ...(job ? { details: tails(details) } : {}),
+    ...(job ? { details: tails(withoutUnreadDetails(toolName, details) ?? details) } : {}),
   };
 }
 
