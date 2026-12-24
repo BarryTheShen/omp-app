@@ -296,8 +296,11 @@ check(
     };
     // The fake model gives every chat the same title: each gets the name it is known by here.
     const begin = async (name: string): Promise<void> => {
+      const rows = async (): Promise<number> => (await app.all({ kind: "ChatListRow" })).length;
+      const before = await rows();
       await app.newChat();
       await app.say(name);
+      await until("its row", async () => (await rows()) > before, 30_000);
       await menuOf(app, {
         kind: "ChatListRow",
         name: new RegExp(`^(?:${name}|Fake chat title marker)`),
@@ -350,10 +353,11 @@ check(
     await app.one({ text: ours, in: await panel(), at: 0 });
 
     // One its agent shares itself comes to the first chat, and what is taken off there goes.
-    const first = chatFiles(server).find(
-      ({ text }) => text.includes(ours) && !text.includes(theirs),
-    );
-    const known = /"id":"([^"]+)"/.exec(first?.text.split("\n")[0] ?? "")?.[1];
+    const line = (text: string, has: string): string =>
+      text.split("\n").find((one) => one.includes(has)) ?? "";
+    const first = chatFiles(server).find(({ text }) => line(text, '"role":"user"').includes(ours));
+    const known = /"id":"([^"]+)"/.exec(line(first?.text ?? "", '"type":"session"'))?.[1];
+    expect(known).toBeDefined();
     await tool(app, "thread_open", {
       title: "Speed notes",
       kind: "task",
