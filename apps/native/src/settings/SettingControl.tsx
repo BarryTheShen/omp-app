@@ -2,8 +2,8 @@
  * The control for one of omp's settings, by omp's type for it, as the web app's (`apps/ui/src/settings/
  * SettingControl.tsx`): a switch; a choice (a few short ones as a segmented switch, as the web shows them, more in a
  * sheet); a text or a number, saved when the field is left (empty takes it out of the file); a list of lines; a list
- * picked from omp's entries (in order when the order matters); JSON; and a secret, set or replaced without ever being
- * shown.
+ * picked from omp's entries (in order when the order matters); a table; JSON for a value none of them can show; and a
+ * secret, set or replaced without ever being shown.
  */
 
 import type { ConfigEntry, ConfigWriteValue, JsonValue } from "@omp-app/contracts";
@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { SettingDef } from "../../../ui/src/settings/data";
 import {
+  allText,
   choiceNow,
   choicesOf,
   choiceValue,
@@ -18,10 +19,12 @@ import {
   roomy,
   segmented,
 } from "../../../ui/src/settings/model";
+import { rowsOf, tableOf } from "../../../ui/src/settings/tables";
 import { AppSwitch } from "../AppSwitch";
 import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
 import { Picker } from "./app/kit";
+import { TableControl } from "./TableControl";
 
 type Write = (value: ConfigWriteValue | "unset") => void;
 
@@ -64,6 +67,17 @@ export function SettingControl({
     );
   }
   const props = { def, value, disabled, write };
+  const table = tableOf(def.key);
+  if (table !== undefined && rowsOf(table, value) !== null)
+    return (
+      <TableControl
+        label={def.label}
+        table={table}
+        value={value}
+        disabled={disabled}
+        write={write}
+      />
+    );
   switch (def.type) {
     case "boolean":
       return (
@@ -95,8 +109,8 @@ export function SettingControl({
         <TextControl {...props} numeric={def.type === "number"} />
       );
     case "array":
-      if (def.json === true) return <JsonControl {...props} />;
-      return choicesOf(def).length > 0 ? <MemberControl {...props} /> : <LinesControl {...props} />;
+      if (choicesOf(def).length > 0) return <MemberControl {...props} />;
+      return allText(value) ? <LinesControl {...props} /> : <JsonControl {...props} />;
     default:
       return <JsonControl {...props} />;
   }

@@ -130,6 +130,11 @@ export function onOff(def: SettingDef): boolean {
   return values.length === 2 && values.includes("on") && values.includes("off");
 }
 
+/** A list a line can stand for each entry of; one that holds anything but texts is JSON. */
+export const allText = (value: unknown): boolean =>
+  !Array.isArray(value) ||
+  value.every((each) => typeof each === "string" || typeof each === "number");
+
 /** A text typed in a field of its own, rather than a number, a choice or a switch. */
 export function typed(def: SettingDef): boolean {
   return def.type === "string" && def.secret !== true && choicesOf(def).length === 0;

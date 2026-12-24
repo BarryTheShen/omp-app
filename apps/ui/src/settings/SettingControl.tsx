@@ -1,6 +1,6 @@
 import type { ConfigEntry, ConfigWriteValue, JsonValue } from "@omp-app/contracts";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isImeEnter } from "../keys/ime";
 import type { SettingDef } from "./data";
-import { type Choice, choiceNow, choicesOf, choiceValue, onOff, segmented } from "./model";
+import { allText, type Choice, choiceNow, choicesOf, choiceValue, onOff, segmented } from "./model";
+import { revertOnEscape } from "./revertOnEscape";
+import { TableControl } from "./TableControl";
+import { rowsOf, tableOf } from "./tables";
 
 /**
  * Saves a value, or `"unset"` takes the setting out of the file (omp's default again). Answers whether it is saved; the
@@ -40,14 +43,6 @@ function useDraft(inForce: string, write: Write) {
         if (saved) setTyped((now) => (now === text ? null : now));
       }),
   };
-}
-
-/** Esc in a field puts back the value in force, and keeps the settings open while it does. */
-function revertOnEscape(event: KeyboardEvent, changed: boolean, revert: () => void): void {
-  if (event.key !== "Escape" || !changed) return;
-  event.preventDefault();
-  event.stopPropagation();
-  revert();
 }
 
 /** The control for one setting, by omp's type for it. `value` is the value in force. */
@@ -75,6 +70,17 @@ export function SettingControl({
     );
   }
   const props = { def, value, disabled, write };
+  const table = tableOf(def.key);
+  if (table !== undefined && rowsOf(table, value) !== null)
+    return (
+      <TableControl
+        label={def.label}
+        table={table}
+        value={value}
+        disabled={disabled}
+        write={write}
+      />
+    );
   switch (def.type) {
     case "boolean":
       return (
@@ -104,8 +110,8 @@ export function SettingControl({
         <TextControl {...props} numeric={def.type === "number"} />
       );
     case "array":
-      if (def.json === true) return <JsonControl {...props} />;
-      return choicesOf(def).length > 0 ? <MemberControl {...props} /> : <LinesControl {...props} />;
+      if (choicesOf(def).length > 0) return <MemberControl {...props} />;
+      return allText(value) ? <LinesControl {...props} /> : <JsonControl {...props} />;
     default:
       return <JsonControl {...props} />;
   }
