@@ -310,6 +310,14 @@ const CWD_CACHE_LIMIT = 2_000;
 /** Files stat-ed or read at the same moment, so a folder with many sessions can't exhaust file handles. */
 const FILE_BATCH = 24;
 
+/** A session file as its folder names it, and where it really is. */
+interface FoundFile {
+  readonly file: string;
+  readonly real: string;
+}
+
+const isSessionName = (name: string): boolean => name.endsWith(".jsonl") && !name.includes(".bak");
+
 async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   for (let start = 0; start < items.length; start += FILE_BATCH) {
@@ -328,6 +336,8 @@ export class SessionFileStore {
   /** omp's blob store, where the pictures it saves beside a session are kept. */
   readonly blobsDir: string;
   readonly #options: SessionFileStoreOptions;
+  /** The names of all session files being read now (`#namedAfter`). */
+  #filesRead: Promise<FoundFile[]> | undefined;
   readonly #cwds = new Map<string, { size: number; mtimeMs: number; cwd: string | undefined }>();
   /** The facts each chat file's listing read. They are kept in the app data folder between starts when it is set. */
   readonly #cache: SummaryCache;
@@ -599,21 +609,16 @@ export class SessionFileStore {
 
   /**
    * The session with this id, or undefined. omp names a file after its session id, so the files
-   * whose names contain the id are looked at first; if none is the one, every file's first lines
+   * whose names contain the id are looked at first, and only they; if none is the one, every file's first lines
    * are compared. Nothing is summarized except the match (opening a chat used to list, and read,
    * every session on the machine).
    */
   async findSession(sessionId: string): Promise<SessionFile | undefined> {
-    const candidates = await this.#candidatesFor(sessionId, true);
-    const named = candidates.filter((candidate) =>
-      path.basename(candidate.file).includes(sessionId),
-    );
-    for (const candidate of named) {
+    for (const candidate of await this.#namedAfter(sessionId, true)) {
       const outcome = await this.#listingEntry(candidate);
       if (outcome.file?.id === sessionId) return outcome.file;
     }
-    const others = candidates.filter((candidate) => !named.includes(candidate));
-    const headers = await inBatches(others, async (candidate) => {
+    const headers = await inBatches(await this.#candidates(undefined, []), async (candidate) => {
       try {
         return (await readSessionHeader(candidate.file))?.id === sessionId ? candidate : undefined;
       } catch (error) {
@@ -632,10 +637,6 @@ export class SessionFileStore {
   async resolveThread(
     sessionId: string,
   ): Promise<{ readonly cwd: string; readonly sessionFile: string } | undefined> {
-    const candidates = await this.#candidatesFor(sessionId, false);
-    const named = candidates.filter((candidate) =>
-      path.basename(candidate.file).includes(sessionId),
-    );
     let unreadable: unknown;
     const readHeader = async (
       candidate: SessionCandidate,
@@ -651,12 +652,11 @@ export class SessionFileStore {
         return undefined;
       }
     };
-    for (const candidate of named) {
+    for (const candidate of await this.#namedAfter(sessionId, false)) {
       const match = await readHeader(candidate);
       if (match !== undefined) return match;
     }
-    const others = candidates.filter((candidate) => !named.includes(candidate));
-    const headers = await inBatches(others, readHeader);
+    const headers = await inBatches(await this.#candidates(undefined, [], false), readHeader);
     const found = headers.find((candidate) => candidate !== undefined);
     if (found === undefined && unreadable !== undefined) {
       throw appFailure(
@@ -902,12 +902,29 @@ export class SessionFileStore {
 
   async #listedSessionFile(value: string): Promise<string> {
     const sessionFile = normalizeSessionFile(value);
-    const candidates = await this.#candidates(undefined, []);
-    const listed = [...this.#listedFiles.values()].includes(sessionFile);
-    if (!listed && !candidates.some((candidate) => candidate.file === sessionFile)) {
+    if (
+      ![...this.#listedFiles.values()].includes(sessionFile) &&
+      !(await this.#isListed(sessionFile))
+    ) {
       throw appFailure("not_found", "Session file is not listed", false);
     }
     return sessionFile;
+  }
+
+  /**
+   * Whether the listing of all folders shows this file, by the file alone. A look at every session file there is (584 on
+   * 2026-12-24) took five times as long as the window that was asked for, and an app's start reads many.
+   */
+  async #isListed(sessionFile: string): Promise<boolean> {
+    const sessionDir = path.dirname(sessionFile);
+    if (path.dirname(sessionDir) !== this.sessionsRoot) return false;
+    if (!isSessionName(path.basename(sessionFile))) return false;
+    try {
+      const [dir, file] = await Promise.all([fs.lstat(sessionDir), fs.lstat(sessionFile)]);
+      return dir.isDirectory() && file.isFile();
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -1065,17 +1082,9 @@ export class SessionFileStore {
       .map((entry) => path.join(this.sessionsRoot, entry.name));
   }
 
-  /**
-   * Every session file a listing may show: found by its name and size, and ordered by its update time (see `#updatedAt`),
-   * then by base name and tag.
-   */
-  async #candidates(
-    folder: string | undefined,
-    warnings: ParseWarning[],
-    withActivity = true,
-  ): Promise<SessionCandidate[]> {
-    await this.#cache.ready();
-    const names: { readonly file: string; readonly real: string }[] = [];
+  /** The session files of a listing, by name alone. */
+  async #files(folder: string | undefined, warnings: ParseWarning[]): Promise<FoundFile[]> {
+    const names: FoundFile[] = [];
     for (const sessionDir of await this.#sessionDirectories(folder, warnings)) {
       let entries: Dirent[];
       let realDir: string;
@@ -1088,7 +1097,7 @@ export class SessionFileStore {
         continue;
       }
       for (const entry of entries) {
-        if (entry.isFile() && entry.name.endsWith(".jsonl") && !entry.name.includes(".bak")) {
+        if (entry.isFile() && isSessionName(entry.name)) {
           names.push({
             file: path.join(sessionDir, entry.name),
             real: path.join(realDir, entry.name),
@@ -1096,8 +1105,29 @@ export class SessionFileStore {
         }
       }
     }
+    return names;
+  }
+
+  /**
+   * Every session file a listing may show: found by its name and size, and ordered by its update time (see `#updatedAt`),
+   * then by base name and tag.
+   */
+  async #candidates(
+    folder: string | undefined,
+    warnings: ParseWarning[],
+    withActivity = true,
+  ): Promise<SessionCandidate[]> {
+    return this.#candidatesOf(await this.#files(folder, warnings), warnings, withActivity);
+  }
+
+  async #candidatesOf(
+    files: readonly FoundFile[],
+    warnings: ParseWarning[],
+    withActivity: boolean,
+  ): Promise<SessionCandidate[]> {
+    await this.#cache.ready();
     const found = await inBatches(
-      names,
+      files,
       async ({ file, real }): Promise<SessionCandidate | undefined> => {
         try {
           return await this.#candidateOf(file, real, await fs.stat(file), withActivity);
@@ -1117,12 +1147,20 @@ export class SessionFileStore {
   }
 
   /**
-   * The global candidates, with the file a folder listing found for this id put first when the global scan does not list
-   * it. The global scan skips a bucket that is a symlink, as omp's all-folders scans do, so a chat that only its folder
-   * shows is opened from the file that listing found. The entry is dropped when that file is gone.
+   * The global candidates named after this id, with the file a folder listing found for it put first when they lack it.
+   * The global scan skips a bucket that is a symlink, as omp's all-folders scans do, so a chat that only its folder
+   * shows is opened from the file that listing found. The entry is dropped when that file is gone. Only these files are
+   * looked at, and look-ups begun together share the names: a list of threads looks up each chat that has one, and with
+   * every session file looked at for each, 63 chats took up to a second of the server's one thread, each minute.
    */
-  async #candidatesFor(sessionId: string, withActivity: boolean): Promise<SessionCandidate[]> {
-    const candidates = await this.#candidates(undefined, [], withActivity);
+  async #namedAfter(sessionId: string, withActivity: boolean): Promise<SessionCandidate[]> {
+    this.#filesRead ??= this.#files(undefined, []).finally(() => {
+      this.#filesRead = undefined;
+    });
+    const files = (await this.#filesRead).filter(({ file }) =>
+      path.basename(file).includes(sessionId),
+    );
+    const candidates = await this.#candidatesOf(files, [], withActivity);
     const listed = this.#listedFiles.get(sessionId);
     if (listed === undefined || candidates.some((candidate) => candidate.file === listed)) {
       return candidates;
