@@ -9302,6 +9302,10 @@ async fn send_look(qt: Qt, shared: Arc<Shared>) {
     let _one = shared.look_sending.lock().await;
     let (Some(look), Some(connection)) = (shared.unsent_look.lock().unwrap().clone(), shared.connection()) else { return };
     let revision = shared.server_look.lock().unwrap().1.clone();
+    // Not read yet, just after the start: `follow_look` sends it once it has the server's.
+    if revision.is_null() {
+        return;
+    }
     let mut written = connection.call(LOOK_PORT, "set", json!({ "look": look, "expectedRevision": revision })).await;
     // Another device changed the look since it was read: read it again and write once more, as the web does.
     if matches!(&written, Err(CallError::App(error)) if error.code == "conflict") {
