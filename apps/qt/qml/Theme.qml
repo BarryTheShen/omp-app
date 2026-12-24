@@ -87,16 +87,16 @@ QtObject {
         property bool wanted: true
         /** How many of its files Settings has asked for, to show each style in its own (`moreFaces`). */
         property int more: 0
-        function at(place, which) { return wanted || place < more ? "fonts/" + file + "-" + which + ".woff2" : "" }
+        function cut(place, which) { return wanted || place < more ? "fonts/" + file + "-" + which + ".woff2" : "" }
         readonly property list<FontLoader> files: [
-            FontLoader { source: face.at(0, "400") },
-            FontLoader { source: face.at(1, "400-italic") },
-            FontLoader { source: face.at(2, "500") },
-            FontLoader { source: face.at(3, "500-italic") },
-            FontLoader { source: face.at(4, "600") },
-            FontLoader { source: face.at(5, "600-italic") },
-            FontLoader { source: face.at(6, "700") },
-            FontLoader { source: face.at(7, "700-italic") }
+            FontLoader { source: face.cut(0, "400") },
+            FontLoader { source: face.cut(1, "400-italic") },
+            FontLoader { source: face.cut(2, "500") },
+            FontLoader { source: face.cut(3, "500-italic") },
+            FontLoader { source: face.cut(4, "600") },
+            FontLoader { source: face.cut(5, "600-italic") },
+            FontLoader { source: face.cut(6, "700") },
+            FontLoader { source: face.cut(7, "700-italic") }
         ]
         /** Its family (the name inside the files) once every weight has loaded, else the system's. */
         readonly property string family: {

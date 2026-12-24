@@ -33,7 +33,7 @@ Item {
                 required property int index
                 readonly property real natural: block.implicitWidth
                 width: list.width
-                height: block.y + block.height
+                height: block.y + block.height + (block.modelData.foot ?? 0)
                 Loader {
                     id: block
                     readonly property var modelData: list.blocks[place.index] ?? Md.NOTHING

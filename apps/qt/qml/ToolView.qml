@@ -744,6 +744,7 @@ ColumnLayout {
                 color: Theme.t2
                 font.family: Theme.mono
                 font.pixelSize: Theme.px(11)
+                font.letterSpacing: 0.22
                 font.weight: Font.DemiBold
             }
             Item {

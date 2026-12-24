@@ -483,7 +483,12 @@ export function blocks(markdown, ids, style) {
         const source = figures.length > 0 ? V.repairVisualFences(text) : text;
         const tokens = parser.lexer(source);
         lastToken = tokens.length > 0 ? tokens[tokens.length - 1] : null;
-        return blocksOf(tokens, style, false);
+        const out = blocksOf(tokens, style, false);
+        // A code block keeps its own space at a text's beginning and end too (`.tr-md .tr-code` comes after the rule that
+        // takes it from the others).
+        if (out.length > 0 && out[0].kind === "code") out[0].gap = MARGINS.code[0];
+        if (out.length > 0 && out[out.length - 1].kind === "code") out[out.length - 1].foot = MARGINS.code[1];
+        return out;
     } catch (error) {
         return [{ kind: "p", html: escapeHtml(markdown).replace(/\n/g, "<br/>"), gap: 0 }];
     } finally {

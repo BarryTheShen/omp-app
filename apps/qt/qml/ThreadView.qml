@@ -801,6 +801,8 @@ FocusScope {
                         Loader {
                             Layout.fillWidth: true
                             active: entryItem.entry.type === "question"
+                            // It would still take the column's space.
+                            visible: active
                             sourceComponent: ThreadAsk {
                                 bench: view.bench
                                 threadId: view.threadId
