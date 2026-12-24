@@ -430,6 +430,17 @@ Popup {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: hubDialog.roleRows
+                // The picked role is brought to the middle when it is out of sight, as the web's `focus()` does.
+                readonly property string pickedName: hubDialog.pickedRole === undefined ? "" : hubDialog.pickedRole.role
+                onPickedNameChanged: Qt.callLater(showPicked)
+                onModelChanged: Qt.callLater(showPicked)
+                function showPicked() {
+                    const at = hubDialog.roleRows.findIndex((row) => row.kind === "role" && row.role.role === pickedName)
+                    const row = itemAtIndex(at)
+                    if (at < 0 || height <= 0 || (row !== null && row.y >= contentY && row.y + row.height <= contentY + height)) return
+                    positionViewAtIndex(at, ListView.Center)
+                    if (atYEnd) contentY = originY + contentHeight + bottomMargin - height
+                }
                 activeFocusOnTab: true
                 Accessible.role: Accessible.List
                 Accessible.name: "Roles"
@@ -505,6 +516,8 @@ Popup {
                                     color: Theme.t1
                                     font.family: Theme.mono
                                     font.pixelSize: Theme.px(11)
+                                    // The web's `tracking-wide`.
+                                    font.letterSpacing: 0.025 * font.pixelSize
                                 }
                                 Label {
                                     visible: roleRow.modelData.kind === "role" && roleRow.modelData.role.tag !== null
@@ -588,7 +601,7 @@ Popup {
                     readonly property bool levelsUnder: levelled && assignWords.implicitWidth + 16 + levels.wanted > width
                     readonly property real used: assignWords.implicitWidth + 16 + (levelled ? levels.wanted + 8 : 0) + clearRole.implicitWidth
                     readonly property bool clearUnder: clearRole.visible && (levelsUnder || used > width)
-                    readonly property real line: clearRole.visible && !clearUnder ? 28 : 24
+                    readonly property real line: clearRole.visible && !clearUnder ? 28 : levelled && !levelsUnder ? 24 : 18
                     readonly property real levelsEnd: levelsUnder ? levels.y + levels.height : line
                     implicitHeight: clearUnder ? levelsEnd + 8 + 28 : levelsEnd
                     Label {
@@ -929,7 +942,7 @@ Popup {
                             anchors.leftMargin: 10
                             anchors.rightMargin: 10
                             spacing: 8
-                            Icon { shape: "check"; size: 14; color: Theme.accent; opacity: modelRow.assigned ? 1 : 0 }
+                            Icon { shape: "check"; size: 14; color: Theme.accentInk; opacity: modelRow.assigned ? 1 : 0 }
                             Label { text: modelRow.modelData.name; color: Theme.t1; font.pixelSize: Theme.px(13); elide: Text.ElideRight; Layout.maximumWidth: 280 }
                             Label { Layout.fillWidth: true; text: modelRow.key; color: Theme.t3; font.family: Theme.mono; font.pixelSize: Theme.px(11); elide: Text.ElideRight }
                             Label { visible: modelRow.inUse; text: "in use"; color: Theme.accentInk; font.pixelSize: Theme.small }

@@ -24,6 +24,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QTextDocument>
 #include <QTextDocumentFragment>
 #include <QTimer>
 
@@ -59,7 +60,8 @@ QString wordsOf(QQuickItem *item)
     const QVariant format = item->property("textFormat");
     // Plain (0) as it is; styled (4) and rich (1) text always marked up, automatic (2) where a tag says so.
     const int kind = format.isValid() ? format.toInt() : Qt::PlainText;
-    const bool rich = kind != Qt::PlainText && (words.contains(QLatin1Char('<')) || (kind != Qt::AutoText && words.contains(QLatin1Char('&'))));
+    const bool rich = kind == Qt::AutoText ? Qt::mightBeRichText(words)
+        : kind != Qt::PlainText && (words.contains(QLatin1Char('<')) || words.contains(QLatin1Char('&')));
     return rich ? QTextDocumentFragment::fromHtml(words).toPlainText() : words;
 }
 

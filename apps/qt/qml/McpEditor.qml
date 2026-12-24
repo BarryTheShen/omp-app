@@ -108,6 +108,7 @@ Popup {
             // Form or JSON, as the web's toggle.
             AppChoices {
                 tall: 28
+                aside: 10
                 choices: [{ id: "form", label: "Form" }, { id: "json", label: "JSON" }]
                 current: editor.view
                 onPicked: (id) => editor.view = id

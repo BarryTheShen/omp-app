@@ -413,6 +413,8 @@ export async function lists(hand: Hand): Promise<void> {
       await openDashboard(hand);
       await dashboardTab("Tasks")(hand);
       await hand.press("New task", { in: "main", at: 0 });
+      // The form has room for all of it once its part of the page is at the top.
+      await dashboardTab("Tasks")(hand);
       await hand.press("Message", { in: "main", at: 0 });
       await hand.type("Tidy the desk");
       await hand.press("At a time", { in: "main" });

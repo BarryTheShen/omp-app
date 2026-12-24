@@ -10,10 +10,12 @@ Rectangle {
     property string current: ""
     /** How high one is. */
     property int tall: 24
+    /** The room at each side of its words. */
+    property int aside: 8
     signal picked(string id)
     implicitWidth: row.implicitWidth + 6
     implicitHeight: tall + 6
-    radius: Theme.radius(8)
+    radius: Theme.radius(aside > 8 ? 6 : 8)
     color: "transparent"
     border.color: Theme.l2
     Accessible.role: Accessible.Grouping
@@ -28,6 +30,7 @@ Rectangle {
                 tiny: true
                 choice: true
                 implicitHeight: group.tall
+                leftPadding: group.aside
                 pressedLook: group.current === modelData.id
                 text: modelData.label
                 onClicked: group.picked(modelData.id)

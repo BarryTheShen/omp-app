@@ -153,7 +153,7 @@ ColumnLayout {
         objectName: "search-order"
         visible: page.listed !== null
         Layout.fillWidth: true
-        implicitHeight: orderColumn.implicitHeight + 16
+        implicitHeight: orderColumn.implicitHeight + 18
         radius: Theme.radius(6)
         color: "transparent"
         border.color: Theme.l2
@@ -162,9 +162,9 @@ ColumnLayout {
         ColumnLayout {
             id: orderColumn
             x: 10
-            y: 8
+            y: 9
             width: parent.width - 20
-            spacing: 2
+            spacing: 4
             Label {
                 Layout.fillWidth: true
                 text: page.order.length === 0 ? "omp has no engine to search with."
@@ -198,7 +198,7 @@ ColumnLayout {
                             readonly property bool editable: index > 0 && page.base.includes(modelData)
                             readonly property int at: page.base.indexOf(modelData)
                             Layout.fillWidth: true
-                            Layout.minimumHeight: 28
+                            Layout.minimumHeight: 32
                             spacing: 8
                             Label { Layout.preferredWidth: 16; horizontalAlignment: Text.AlignRight; text: orderRow.index + 1; color: Theme.t3; font.pixelSize: Theme.small }
                             EngineDot { standing: orderRow.engine === undefined ? "" : Search.standingOf(orderRow.engine) }

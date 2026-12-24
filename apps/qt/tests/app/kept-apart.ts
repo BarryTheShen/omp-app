@@ -86,6 +86,16 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "The browser's scroll bar takes 6 px, so these words break into two lines.",
   },
   {
+    on: /^Dialog-models$/,
+    what: /^ *extra .*"(?:No presets yet|Add a fallback…)"/,
+    why: "The web's are the browser's own selects, whose words it does not tell.",
+  },
+  {
+    on: /^Dialog-an-MCP-server$/,
+    what: /modelcontextprotocol.*: y/,
+    why: "Both lines of the hint are told as one, each app with its own height for it.",
+  },
+  {
     on: /^Questions-panel-asked$/,
     what: /"\/btw answer ready/,
     why: "A passing note of a few seconds: one app's is told, the other's has gone.",
