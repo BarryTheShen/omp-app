@@ -34,8 +34,13 @@ jobs:
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
+      # The build's version is the number of commits (without them it is 0.3.1, and the app offers an update over the
+      # page): all of them, and only the files of this one.
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: tree:0
 
       - name: Install Node 24
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -61,6 +66,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Chrome is on the machine; the specs that name WebKit or Firefox take Playwright's own.
+      - name: Install WebKit and Firefox
+        working-directory: apps/web
+        run: bunx playwright install --with-deps webkit firefox
+
       # The program chats run on is compiled once for each version of what it is built from (`e2e/global-setup.ts`).
       - name: Keep the compiled chat host
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -77,6 +87,8 @@ jobs:
         working-directory: apps/web
         env:
           OMP_APP_REAL_OMP: "1"
+          # The machine's own metadata service makes omp list Amazon's models, before the test's own.
+          AWS_EC2_METADATA_DISABLED: "true"
           ONLY: ${{ inputs.only }}
         run: |
           set -euo pipefail

@@ -1,6 +1,6 @@
 import { type ReactNode, Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { loadable } from "./loadable";
 
 function Greeting({ name }: { readonly name: string }) {
@@ -33,5 +33,22 @@ describe("loadable", () => {
     await Promise.all([page.preload(), page.preload()]);
     expect(draw(page.Component)).toBe("<p>Hello, omp</p>");
     expect(loads).toBe(1);
+  });
+
+  test("the draw after its code failed to load throws that and asks for nothing; a later one asks again", async () => {
+    let loads = 0;
+    const page = loadable<{ readonly name: string }>(async () => {
+      loads += 1;
+      throw new Error("no line");
+    });
+    expect(draw(page.Component)).toBe("<i>loading</i>");
+    await expect(page.preload()).rejects.toThrow("no line");
+    expect(() => page.Component({ name: "omp" })).toThrow("no line");
+    expect(loads).toBe(1);
+    const later = performance.now() + 2_000;
+    const now = vi.spyOn(performance, "now").mockReturnValue(later);
+    expect(draw(page.Component)).toBe("<i>loading</i>");
+    expect(loads).toBe(2);
+    now.mockRestore();
   });
 });
