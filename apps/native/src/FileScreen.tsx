@@ -43,6 +43,7 @@ import { CodeView } from "./CodeView";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
 import { dropEdit, type FileEdit, keepEdit, keptEdit, markUnsaved } from "./fileEdits";
 import { failureText, readFile, writeBytes } from "./fileTransfer";
+import { keepFile, keptFile } from "./keptFiles";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
 import { pageOffer, sharePage, stopShare, useShares } from "./pageShares";
@@ -232,7 +233,7 @@ export function FileContent({
         } else takeUp(kept, stat.hash);
       };
       // As the phone last had it, until its folder says whether it still is that.
-      const before = first ? opened.kept(folder, path) : null;
+      const before = first ? (opened.kept(folder, path) ?? keptFile(folder, path)) : null;
       try {
         if (before !== null) {
           await show(before);
@@ -242,9 +243,12 @@ export function FileContent({
             return;
           }
         }
-        await show(await opened.open(folder, path));
+        const file = await opened.open(folder, path);
+        keepFile(folder, path, file);
+        await show(file);
       } catch (failure) {
         const missing = failure instanceof AppFailure && failure.appError.code === "not_found";
+        if (missing) keepFile(folder, path, null);
         // What is shown stays: the line went before its folder could say whether it changed, or it is gone from there.
         if (before !== null) {
           if (missing) setDeleted(true);

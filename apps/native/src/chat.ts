@@ -63,7 +63,7 @@ import {
   ThinkingLevelParams,
 } from "@omp-app/contracts/chat-host";
 import { endedAgent } from "../../ui/src/agents/endedAgent";
-import { type BtwRecord, BtwStore, withBtwCommand } from "../../ui/src/btw/btw";
+import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../../ui/src/btw/btw";
 import { ChatDraft } from "../../ui/src/chat/drafts";
 import { lostWithTheLink } from "../../ui/src/chat/openFailure";
 import { pauseAllChats } from "../../ui/src/chat/pauseAll";
@@ -751,12 +751,15 @@ export class NativeChat {
 
   /** Reads the chat's side questions, as omp keeps them (omp's terminal may have asked some). */
   async loadBtw(): Promise<void> {
+    const last = this.#threadId === null ? undefined : keptBtw(this.#threadId).get();
+    if (last !== undefined && this.btw.getSnapshot().records === null) this.btw.setRecords(last);
     await this.#whenOpen();
     if (this.#threadId === null) {
       this.btw.setRecords([]);
       return;
     }
     const { records } = await this.#request("get_btw_history", {});
+    keptBtw(this.#threadId).set(records);
     if (!this.#disposed) this.btw.setRecords(records);
   }
 
