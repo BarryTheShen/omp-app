@@ -8,6 +8,7 @@ mod access_hub;
 mod applog;
 mod clipboard;
 mod formulas;
+mod light_copy;
 mod pace;
 mod palette;
 mod robot;

@@ -12,7 +12,7 @@ starts that server and pairs with it by itself.
 | `core/` | `omp-core`, the Rust library with no Qt in it: the connection, pairing, the ports' calls and the chat's rows. |
 | `src/` | The Qt side: `session.rs` exposes the core to QML; drafts, attachments, the clipboard and agent access. |
 | `qml/` | The window. The `.mjs` files hold the logic the QML calls, kept apart so it can be tested without Qt. |
-| `cpp/` | The clipboard, in C++. |
+| `cpp/` | What only Qt's C++ does: the clipboard, a picture's light copy, formulas, the log and the tests' eyes. |
 | `packaging/` | `build-deb.sh` and the desktop entry. |
 
 ## Building
@@ -50,6 +50,10 @@ The version given is the package's; the app compares it with a newer release's t
   was sent, Shift+Tab steps the thinking level, Alt+R runs omp's `/retry`, and a message starting `!` or `$` runs as
   omp's shell or Python prefix (`!!`, `$$` keep it out of the model's context), marked with a badge.
 
+- **Pictures:** one starts its way to the server the moment it is in a box, the chat's or Workbench's, so Send does not wait
+  for all of it on a slow line (`core/src/pictures_ahead.rs`, by the rules of the web's `packages/client/src/pictures.ts`;
+  shown by the server's `host.pictures-ahead`). A PNG or JPEG over 300 KB goes as a WebP that looks the same, at most 2,560
+  points on its longer side, written by Qt (`src/light_copy.rs`).
 - **Voice input:** the mic in the message box or **Alt+V** starts recording; **Pause** and **Resume** keep the same
   recording. Every 30 seconds a 16 kHz mono PCM WAV part goes to the server's speech-to-text port, and the words come
   back into the box as they are transcribed. **Done** puts the words in the box, **Send now** sends them, and **Cancel**

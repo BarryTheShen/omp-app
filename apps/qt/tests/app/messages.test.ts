@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Desktop, keep } from "./desktop";
-import { boxOf } from "./features";
+import { attach, boxOf, STOP } from "./features";
 import { chatRow, close, type OverLine, overLine, saidOnServer } from "./line";
 import { until } from "./server";
 
@@ -101,3 +101,28 @@ arrives(
     await server.run();
   },
 );
+
+test("a Stop right after a message whose picture is still on its way stops the reply to it", async () => {
+  if (world === undefined) throw new Error("the app did not open");
+  const { app, server } = world;
+  try {
+    await newChat(app);
+    await send(app, "a chat to stop in");
+    await app.one({ kind: "Rich", text: "pong" }, 60_000);
+    // 300 KB, 10 s on this line.
+    await attach(world, "416x240");
+    app.key("ctrl+End");
+    app.type("stream_steady");
+    app.key("Return");
+    await app.press(STOP, { withinMs: 5_000 });
+    expect(saidOnServer(server, "stream_steady")).toBe(0);
+    await until("it to arrive", () => saidOnServer(server, "stream_steady") > 0, 90_000);
+    await app.gone(STOP, 30_000);
+    await Bun.sleep(4_000);
+    expect(await app.all(STOP)).toEqual([]);
+    expect(saidOnServer(server, "stream_steady")).toBe(1);
+  } catch (failure) {
+    await keep(app, "stop behind a picture");
+    throw failure;
+  }
+}, 240_000);

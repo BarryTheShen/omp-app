@@ -67,7 +67,10 @@ MessageBox {
     readonly property string filesTo: takesFiles ? to : ""
     onAttached: (paths) => { if (paths.length > 0) took(session.attachToBox(filesTo, JSON.stringify(paths), pictures.length, pictureBytes())) }
     takeCopied: () => took(session.pasteToBox(filesTo, pictures.length, pictureBytes()))
-    onPictureOut: (index) => Boxes.attach(keptKey, { pictures: pictures.filter((_, at) => at !== index) })
+    onPictureOut: (index) => {
+        session.dropBoxPicture(pictures[index].data)
+        Boxes.attach(keptKey, { pictures: pictures.filter((_, at) => at !== index) })
+    }
     onFileOut: (index) => {
         const file = files[index]
         Boxes.attach(keptKey, { files: files.filter((_, at) => at !== index) })
@@ -91,6 +94,8 @@ MessageBox {
         said = ""
         const typed = text
         const kept = Attach.compactImageMarkers(typed, pictures.length)
+        // One whose marker was deleted does not go.
+        pictures.forEach((picture, at) => { if (!kept.keep.includes(at)) session.dropBoxPicture(picture.data) })
         const images = kept.keep.map((place) => ({ data: pictures[place].data, mimeType: pictures[place].mimeType }))
         const named = files.map((file) => ({ name: file.name, size: file.size }))
         going(Attach.withAttached(pointers.expanded(kept.text).trim(), named), images, typed)

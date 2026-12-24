@@ -393,10 +393,10 @@ export class Desktop {
   }
 
   /** Puts a picture on the clipboard, as copying one in another app does. */
-  async copyPicture(folder: string): Promise<void> {
+  async copyPicture(folder: string, size = "240x140"): Promise<void> {
     const file = join(folder, "copied.png");
-    // 8 bits a colour, as a screenshot has: about 100 KB.
-    run("convert", "-size", "240x140", "plasma:fractal", "-seed", "7", "-depth", "8", file);
+    // 8 bits a colour, as a screenshot has: about 100 KB at this size.
+    run("convert", "-size", size, "plasma:fractal", "-seed", "7", "-depth", "8", file);
     // xclip stays, to hand the picture out when it is asked for.
     const holder = spawn("xclip", ["-selection", "clipboard", "-t", "image/png", "-i", file], {
       stdio: "ignore",

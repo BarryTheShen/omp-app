@@ -45,6 +45,7 @@ pub mod owed;
 pub mod pairing;
 pub mod panes;
 pub mod pictures;
+pub mod pictures_ahead;
 pub mod pings;
 pub mod probe;
 pub mod protocol;

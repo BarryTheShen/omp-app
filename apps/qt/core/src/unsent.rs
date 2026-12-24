@@ -168,6 +168,14 @@ impl Messages {
         }
     }
 
+    /// What it goes with in the end: the chat's copy of it is known by that.
+    pub fn goes_with(&self, send_id: &str, text: &str, images: &[Value]) {
+        if let Some((one, _)) = self.state.lock().unwrap().messages.iter_mut().find(|(one, _)| one.send_id == send_id) {
+            text.clone_into(&mut one.text);
+            images.clone_into(&mut one.images);
+        }
+    }
+
     /// The server has it, or it is back in its box.
     pub fn done(&self, send_id: &str) {
         self.state.lock().unwrap().messages.retain(|(one, _)| one.send_id != send_id);

@@ -186,6 +186,27 @@ check(
   },
 );
 
+check(
+  "a heavy photo goes as a light copy, and its marker says the copy's size",
+  async ({ app, server }) => {
+    await app.newChat();
+    const photo = join(server.root, "wide.jpg");
+    spawnSync("convert", ["-size", "3200x1800", "plasma:fractal", "-quality", "97", photo]);
+    app.copyFile(photo);
+    await app.press(await app.box());
+    app.key("ctrl+v");
+    await app.one({ name: /^Remove Image 1/ }, 20_000);
+    app.key("ctrl+End");
+    app.type("a wide one");
+    app.key("Return");
+    await app.one(await inChat(app, "pong"), 40_000);
+    await until("omp's copy", () => saidOnServer(server, "[Image #1, 2560x1440] a wide one") === 1);
+    // It is there once: the message on its way gave its place to omp's.
+    expect((await app.all(await inChat(app, /a wide one/))).length).toBe(1);
+  },
+  90_000,
+);
+
 check("/pause holds a chat: what is sent waits, and Resume lets it go", async ({ app, server }) => {
   await chatOf(app, "before the pause");
   await app.say("/pause ");

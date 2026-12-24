@@ -3,7 +3,7 @@
 //! is attached, then named in a paragraph after the text. The rules for the text (markers, the paragraph, a paste of
 //! copied files) are QML's `attach.mjs`, held to the web's; this keeps what the box holds and moves the bytes.
 
-use super::{apply_chat, ask, qobject, ChatChange, OnWindow, Qt, Shared};
+use super::{apply_chat, ask, pictures_ahead, qobject, start_picture, ChatChange, OnWindow, Qt, Shared};
 use crate::clipboard::ffi as clipboard;
 use crate::runtime::runtime;
 use core::pin::Pin;
@@ -332,8 +332,12 @@ impl qobject::Session {
             return;
         }
         {
-            let mut held = self.rust().shared.held.lock().unwrap();
-            held.pictures.retain(|picture| !ids.contains(&picture.id));
+            let shared = &self.rust().shared;
+            let mut held = shared.held.lock().unwrap();
+            for out in held.pictures.extract_if(.., |picture| ids.contains(&picture.id)) {
+                // One whose marker was deleted did not go with the message.
+                pictures_ahead(&shared.server.lock().unwrap()).take_out(&out.picture.data);
+            }
             held.files.retain(|file| !ids.contains(&file.id));
         }
         self.show_attachments();
@@ -390,7 +394,11 @@ impl qobject::Session {
             for (path, name, size, picture) in sorted {
                 match picture {
                     Some(mime) => match std::fs::read(&path) {
-                        Ok(bytes) => added.push(held.add_picture(name, Picture::new(mime, &bytes))),
+                        Ok(bytes) => {
+                            let picture = Picture::new(mime, &bytes);
+                            start_picture(&shared, mime, &picture.data);
+                            added.push(held.add_picture(name, picture));
+                        }
                         Err(error) => problem = format!("Could not attach {name}: {error}"),
                     },
                     None => {
@@ -483,7 +491,9 @@ impl qobject::Session {
             match pictures::thread_picture(&name, size, count, bytes) {
                 Ok(mime) => match std::fs::read(&path) {
                     Ok(read) => {
-                        added.push(box_picture(name, Picture::new(mime, &read)));
+                        let picture = Picture::new(mime, &read);
+                        start_picture(&shared, mime, &picture.data);
+                        added.push(box_picture(name, picture));
                         count += 1;
                         bytes += size;
                     }
@@ -536,12 +546,19 @@ impl qobject::Session {
         });
     }
 
+    pub fn drop_box_picture(&self, data: &QString) {
+        let server = self.rust().shared.server.lock().unwrap().clone();
+        pictures_ahead(&server).take_out(&data.to_string());
+    }
+
     pub fn remove_attachment(self: Pin<&mut Self>, id: i32) {
         let id = id as u32;
         let shared = Arc::clone(&self.rust().shared);
         let gone = {
             let mut held = shared.held.lock().unwrap();
-            held.pictures.retain(|picture| picture.id != id);
+            for out in held.pictures.extract_if(.., |picture| picture.id == id) {
+                pictures_ahead(&shared.server.lock().unwrap()).take_out(&out.picture.data);
+            }
             let at = held.files.iter().position(|file| file.id == id);
             at.map(|at| held.files.remove(at))
         };
@@ -583,6 +600,7 @@ impl qobject::Session {
                     }
                     let mime = image["mimeType"].as_str().unwrap_or("image/png");
                     let name = format!("image {}", held.pictures.len() + 1);
+                    start_picture(&self.rust().shared, mime, data);
                     held.add_picture(name, Picture::from_base64(mime, data));
                     held.pictures.len()
                 })

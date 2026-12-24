@@ -71,6 +71,11 @@ impl Picture {
     }
 }
 
+/// The bytes of a picture's base64.
+pub fn bytes_of(data: &str) -> Option<Vec<u8>> {
+    STANDARD.decode(data).ok()
+}
+
 /// The most pictures one Workbench message carries, and their bytes together (`A0.workThreads`
 /// `WORK_THREAD_IMAGES_MAX`, `WORK_THREAD_IMAGE_BYTES_MAX`).
 pub const THREAD_PICTURES_MAX: usize = 8;

@@ -1611,6 +1611,11 @@ pub mod qobject {
         #[cxx_name = "dropBoxFile"]
         fn drop_box_file(self: &Session, id: i32, folder: &QString, name: &QString);
 
+        /// A picture (its base64) taken out of a Workbench box: what is not up of it yet stays here.
+        #[qinvokable]
+        #[cxx_name = "dropBoxPicture"]
+        fn drop_box_picture(self: &Session, data: &QString);
+
         /// Takes an attachment out of the box: its upload stops, and a file this box uploaded leaves the chat's folder.
         #[qinvokable]
         #[cxx_name = "removeAttachment"]
@@ -1674,6 +1679,7 @@ pub mod qobject {
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use crate::light_copy::light_copy;
 use crate::runtime::runtime;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
@@ -1714,6 +1720,7 @@ use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, 
 use omp_core::keystore::{self, SavedServer};
 use omp_core::local::{self, LocalServer};
 use omp_core::origin::server_origin;
+use omp_core::pictures_ahead::{self, PicturesAhead};
 use omp_core::pairing::{Claimed, CodeEntered, Pairing, PairingError};
 use omp_core::protocol::ClientInfo;
 use omp_core::recorder;
@@ -2580,11 +2587,15 @@ static LAST_SENDS: LazyLock<Mutex<HashMap<(String, String), tokio::task::JoinHan
 /// Workbench's posts among them.
 const POSTS: &str = "posts";
 
+/// This computer's own server has another address each time it starts: it goes by one name.
+fn one_name(server: &str) -> &str {
+    if local::is_local_origin(server) { "local" } else { server }
+}
+
 /// Runs `send` once the one that began before it in the same chat (`into`) has been answered or given up. Each looked for
 /// a link by itself: of two messages written while there was none, the second often went first (Dec 23).
 fn in_order(server: &str, into: &str, send: impl std::future::Future<Output = ()> + Send + 'static) {
-    // This computer's own server has another address each time it starts.
-    let server = if local::is_local_origin(server) { "local" } else { server };
+    let server = one_name(server);
     let mut last = LAST_SENDS.lock().unwrap();
     last.retain(|_, sending| !sending.is_finished());
     let place = (server.to_owned(), into.to_owned());
@@ -3004,7 +3015,45 @@ fn note_send(shared: &Arc<Shared>, kind: &str, started: std::time::Instant, lost
     });
 }
 
-/// Sends a message to a chat, once (`once`); `id` is its `Sending`'s.
+/// The pictures of the message boxes on their way to each server, whichever window's box they are in.
+static PICTURES_AHEAD: LazyLock<Mutex<HashMap<String, Arc<PicturesAhead>>>> = LazyLock::new(Mutex::default);
+
+fn pictures_ahead(server: &str) -> Arc<PicturesAhead> {
+    Arc::clone(PICTURES_AHEAD.lock().unwrap().entry(one_name(server).to_owned()).or_default())
+}
+
+/// A picture is in a message box: it goes up from now on, a heavy one as its light copy (`pictures_ahead.rs`).
+fn start_picture(shared: &Arc<Shared>, mime: &str, data: &str) {
+    let server = shared.server.lock().unwrap().clone();
+    let light = pictures_ahead::heavy(mime, data).then(|| {
+        let data = data.to_owned();
+        async move { tokio::task::spawn_blocking(move || light_copy(&data)).await.ok().flatten() }
+    });
+    let takes = shared.connection().is_some_and(|connection| connection.has_capability(pictures_ahead::CAPABILITY));
+    let part = takes.then(|| {
+        let (shared, server) = (Arc::clone(shared), server.clone());
+        move |args: Value| {
+            let (shared, server) = (Arc::clone(&shared), server.clone());
+            async move {
+                if left_server(&shared, &server) {
+                    return None;
+                }
+                let answer = ask(&shared, pictures_ahead::PORT, "part", args).await.ok()?;
+                answer["whole"].as_bool()
+            }
+        }
+    });
+    if let Some(way) = pictures_ahead(&server).start(data, light, part) {
+        runtime().spawn(way);
+    }
+}
+
+/// Whether the server has let go of a picture a message names (it was replaced meanwhile).
+fn picture_gone(answer: &Result<Value, CallError>) -> bool {
+    matches!(answer, Err(CallError::App(error)) if error.details.get("notFoundReason").is_some_and(|why| why == "picture_gone"))
+}
+
+/// Sends a message to a chat, once (`once`); `id` is its `Sending`'s. Its pictures go by name when they went ahead.
 async fn send_once(
     shared: &Arc<Shared>,
     server: &str,
@@ -3016,6 +3065,21 @@ async fn send_once(
     images: &[Value],
     delivery: follow::Delivery,
 ) -> Result<Value, String> {
+    let ahead = pictures_ahead(server);
+    let ready = ahead.ready(thread_id, images).await;
+    let sized = ready.as_ref().map(|ready| pictures_ahead::with_sizes(text, &ready.sizes));
+    if let (Some(ready), Some(text)) = (ready.as_ref().filter(|ready| ready.lighter()), &sized) {
+        // The chat's copy of it is known by what went.
+        if let Some(sending) = shared.sending.lock().unwrap().iter_mut().find(|sending| sending.id == id) {
+            sending.text.clone_from(text);
+            sending.images.clone_from(&ready.inside);
+        }
+        UNSENT.goes_with(send_id, text, &ready.inside);
+        keep_unsent();
+    }
+    let text = sized.as_deref().unwrap_or(text);
+    let (named, inside) = ready.as_ref().map_or((images, images), |ready| (&ready.named[..], &ready.inside[..]));
+    let gone = &AtomicBool::new(false);
     let ended = &AtomicBool::new(false);
     let shows = || shared.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.thread_id == thread_id);
     // Opened for the message alone, over this link: it is let go again behind it.
@@ -3026,7 +3090,12 @@ async fn send_once(
         if ended.load(Ordering::SeqCst) && !shared.sending.lock().unwrap().iter().any(|sending| sending.id == id) {
             return Ok(Value::Null);
         }
-        match follow::send(&connection, thread_id, text, images, delivery, send_id.as_deref()).await {
+        let goes = if gone.load(Ordering::SeqCst) { inside } else { named };
+        let mut answer = follow::send(&connection, thread_id, text, goes, delivery, send_id.as_deref()).await;
+        if picture_gone(&answer) && !gone.swap(true, Ordering::SeqCst) {
+            answer = follow::send(&connection, thread_id, text, inside, delivery, send_id.as_deref()).await;
+        }
+        match answer {
             // The chat's omp ended before it answered (the server started again, an update, a crash): as the web's, the
             // chat opens again, which starts its omp, and the message goes then.
             Err(CallError::App(mut error)) if error.code == "omp_exited" => {
@@ -3054,14 +3123,19 @@ async fn send_once(
     if let Some(connection) = opened.filter(|_| !shows()) {
         follow::close(&connection, thread_id).await;
     }
+    if sent.is_ok() {
+        ahead.forget(images);
+    }
     sent.map(|(answer, _)| answer)
 }
 
 /// A Workbench post (a thread opened, a message or an answer in one), once (`once`): the answer and the link it came by.
+/// `inside`: the same with its pictures in it, when `args` names some that went ahead.
 async fn post_once(
     shared: &Arc<Shared>,
     method: &str,
     args: Value,
+    inside: Option<Value>,
     known_id: Option<&str>,
 ) -> Result<(Value, Arc<Connection>), String> {
     let kind = match method {
@@ -3069,15 +3143,25 @@ async fn post_once(
         "answer" => "workbench answer",
         _ => "workbench reply",
     };
-    let args = &args;
+    let (args, inside) = (&args, inside.as_ref());
+    let gone = &AtomicBool::new(false);
     let server = shared.server.lock().unwrap().clone();
     once(shared, &server, kind, "host.threads-send-once", known_id, |connection, send_id| async move {
-        let mut args = args.clone();
         // An answer names its question; only a thread and a message take an id.
-        if let Some(id) = send_id.filter(|_| method != "answer") {
-            args["sendId"] = json!(id);
+        let send_id = send_id.filter(|_| method != "answer");
+        let with_id = |args: &Value| {
+            let mut args = args.clone();
+            if let Some(id) = &send_id {
+                args["sendId"] = json!(id);
+            }
+            args
+        };
+        let goes = inside.filter(|_| gone.load(Ordering::SeqCst)).unwrap_or(args);
+        let answer = connection.call(threads::PORT, method, with_id(goes)).await;
+        match inside.filter(|_| picture_gone(&answer) && !gone.swap(true, Ordering::SeqCst)) {
+            Some(inside) => connection.call(threads::PORT, method, with_id(inside)).await,
+            None => answer,
         }
-        connection.call(threads::PORT, method, args).await
     })
     .await
 }
@@ -6155,7 +6239,9 @@ impl qobject::Session {
         };
         let thread_id = open.as_ref().map(|(thread_id, ..)| thread_id.clone()).unwrap_or_default();
         let message = self.as_mut().shows(&thread_id, chat, text, images, delivery);
-        // The box is free for the next one from here on; a message that does not go comes back into it.
+        // Its pictures go on though they leave the box, which is free for the next one from here on; a message that does
+        // not go comes back into it.
+        pictures_ahead(&shared.server.lock().unwrap()).claim(&message.images);
         self.as_mut().let_go_of(&sent);
         match open {
             Some((_, working, commands, file)) if !thread_id.is_empty() => {
@@ -6320,7 +6406,8 @@ impl qobject::Session {
             }
         };
         let server = shared.server.lock().unwrap().clone();
-        runtime().spawn(async move {
+        let (to, chat) = (server.clone(), thread_id.clone());
+        let stop = async move {
             let id = thread_id.as_str();
             let sent = once(&shared, &server, "stop", "host.send-once", None, |connection, send_id| async move {
                 follow::stop(&connection, id, send_id.as_deref()).await
@@ -6343,9 +6430,17 @@ impl qobject::Session {
                 }
             }
             // The reply's end takes it off (`status_json`); one that goes on all the same says so again.
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            over();
-        });
+            runtime().spawn(async move {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                over();
+            });
+        };
+        // A message that waits for its picture was sent before this: it does not begin after it.
+        if pictures_ahead(&to).waits(&chat) {
+            in_order(&to, &chat, stop);
+        } else {
+            runtime().spawn(stop);
+        }
     }
 
     pub fn show_whole(self: Pin<&mut Self>, key: &QString) {
@@ -7442,7 +7537,7 @@ impl qobject::Session {
         runtime().spawn(async move {
             // A Workbench post (the Dashboard's reply box) is sent once even on a bad link, as `threadsCall` sends it.
             if port == threads::PORT && (method == "open" || method == "message") {
-                match post_once(&shared, &method, args, None).await {
+                match post_once(&shared, &method, args, None, None).await {
                     Ok((result, _)) => said(false, result.to_string()),
                     Err(failure) => said(true, failure),
                 }
@@ -9211,6 +9306,7 @@ impl qobject::Session {
         let mine = generation.load(Ordering::SeqCst);
         let (server, send_id, at) = (self.server().to_string(), follow::new_send_id(), now().max(0) as u64);
         let post = shared.outbox.lock().unwrap().add(&server, &method.to_string(), args, send_id, at);
+        pictures_ahead(&server).claim(post.images());
         let id = QString::from(post.id.as_str());
         show_posts(&qt, &shared, &generation, mine);
         in_order(&server, POSTS, send_post(qt, Arc::clone(&shared), generation, mine, post));
@@ -9240,7 +9336,7 @@ impl qobject::Session {
             // A post (a thread opened, a message or an answer in one) goes until the server has it, and is timed; the rest
             // wait for a link and go again when that is lost, as far as they may (`ask`).
             let answered = if matches!(method.as_str(), "open" | "message" | "answer") {
-                post_once(&shared, &method, args, None).await
+                post_once(&shared, &method, args, None, None).await
             } else {
                 match ask(&shared, threads::PORT, &method, args).await {
                     Ok(result) => shared.connection().map(|connection| (result, connection)).ok_or_else(|| "Not connected to the server.".to_owned()),
@@ -10719,7 +10815,7 @@ fn post_back(qt: &Qt, post: &Outgoing, why: &str) {
 }
 
 /// Sends one post on its own (`Session::post`) until the server has it, and says what came of it.
-async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, post: Outgoing) {
+async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, mut post: Outgoing) {
     let started = std::time::Instant::now();
     let mut args = post.args.clone();
     let mut failure = None;
@@ -10746,7 +10842,28 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
     }
     let sent = match failure {
         Some(why) => Err(why),
-        None => post_once(&shared, &post.method, args, Some(&post.send_id)).await,
+        None => {
+            let ahead = pictures_ahead(&shared.server.lock().unwrap());
+            let images = post.images().to_vec();
+            let inside = ahead.ready(POSTS, &images).await.map(|ready| {
+                args["images"] = json!(ready.named);
+                if ready.lighter() {
+                    let text = json!(pictures_ahead::with_sizes(post.words(), &ready.sizes));
+                    args["text"] = text.clone();
+                    post.args["text"] = text;
+                    post.args["images"] = json!(ready.inside);
+                    shared.outbox.lock().unwrap().goes_with(&post.id, &post.args);
+                }
+                let mut inside = args.clone();
+                inside["images"] = json!(ready.inside);
+                inside
+            });
+            let sent = post_once(&shared, &post.method, args, inside, Some(&post.send_id)).await;
+            if sent.is_ok() {
+                ahead.forget(&images);
+            }
+            sent
+        }
     };
     let summary = match sent {
         Ok((summary, _)) => summary,
@@ -10755,6 +10872,9 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
         Err(why) => {
             shared.outbox.lock().unwrap().done(&post.id, None);
             show_posts(&qt, &shared, &generation, mine);
+            for image in post.images() {
+                start_picture(&shared, image["mimeType"].as_str().unwrap_or_default(), image["data"].as_str().unwrap_or_default());
+            }
             return post_back(&qt, &post, &why);
         }
     };

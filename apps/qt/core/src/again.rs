@@ -77,6 +77,7 @@ const AGAIN: &[&str] = &[
     "A0.tasks.update",
     "A0.tasks.move",
     "A0.tasks.remove",
+    "A0.pictures.part",
     "A0.threads.list",
     "A0.threads.read",
     "A0.threads.glance",
