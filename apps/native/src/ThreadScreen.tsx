@@ -36,6 +36,7 @@ import {
 } from "../../ui/src/panels/workbench/keptForms";
 import { chatFolder, sentIn, threadChat } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, SENDING } from "../../ui/src/panels/workbench/outbox";
+import { hereOf } from "../../ui/src/panels/workbench/shares";
 import { outboxOf, useRealThreadId } from "../../ui/src/panels/workbench/threads";
 import {
   asksIn,
@@ -61,6 +62,7 @@ import { Md } from "./Rows";
 import { SentFiles } from "./SentFiles";
 import { ThreadBar, ThreadHeadSheet, ThreadTitleButton } from "./ThreadBar";
 import { ThreadBox } from "./ThreadBox";
+import { useSharedWith } from "./ThreadChats";
 import { LinkLine, ThreadHead } from "./ThreadHead";
 import { colors } from "./theme";
 import { KnownThreadsContext, linkPieces } from "./threadIds";
@@ -147,9 +149,17 @@ export function ThreadScreen({
   const asks = asksIn(entries);
   const shown = readingOrder(entries);
   const owner = summary?.owner ?? null;
+  const shared = useSharedWith(client, id);
+  const isHere = (chat: ThreadId | null): boolean =>
+    chat !== null && (chat === owner || shared.includes(chat));
+  // A shared thread is read in another chat than its owner's too: its links start in the owner's folder all the same.
+  const ownerFolder = useThreads(
+    client,
+    ({ list }) => list?.chats?.find((chat) => chat.threadId === owner)?.folder,
+  );
   // A thread of the chat under it: `@` in its reply box offers that chat's files and extensions' rows.
   const focused = useFocusedChat();
-  const mentionChat = owner !== null && focused?.threadId === owner ? focused : null;
+  const mentionChat = isHere(focused?.threadId ?? null) ? focused : null;
   // The files sent here are in the folder of the chat the thread's messages go to.
   const files = threadChat(owner, mainChat);
   const canFile = client.hasCapability("host.chat-folder");
@@ -259,7 +269,7 @@ export function ThreadScreen({
   return (
     <LinkPlace
       client={client}
-      folder={chatId === null || owner === chatId ? folder : null}
+      folder={chatId === null || owner === chatId ? folder : (ownerFolder ?? null)}
       onOpenFile={onOpenFile}
     >
       <ThreadLinks onOpenThread={openLinkedThread}>
@@ -332,7 +342,7 @@ export function ThreadScreen({
                 <EntryView
                   client={client}
                   threadId={id}
-                  owner={owner}
+                  here={hereOf(owner, shared, chatId)}
                   entry={item}
                   answers={answers}
                   sent={asks.get(item.id)?.sent ?? null}
@@ -414,7 +424,7 @@ const written = ({
 function EntryView({
   client,
   threadId,
-  owner,
+  here,
   entry,
   answers,
   sent,
@@ -424,7 +434,8 @@ function EntryView({
 }: {
   client: AppClient;
   threadId: WorkThreadSummary["id"];
-  owner: ThreadId | null;
+  /** The chat it calls "This chat". */
+  here: ThreadId | null;
   entry: WorkThreadEntry;
   answers: ReadonlyMap<string, AnswerEntry>;
   /** For an ask: the questions already sent to the chat. */
@@ -436,14 +447,14 @@ function EntryView({
 }) {
   const head = (
     <Text style={styles.by}>
-      {authorName(entry.by, owner)} ·{" "}
+      {authorName(entry.by, here)} ·{" "}
       {isStandIn(entry.id) ? SENDING : ago(new Date(entry.at).toISOString())}
     </Text>
   );
   /** An event: who did it and what, in one muted line, as a repository's issue shows a close or a label. */
   const event = (words: string) => (
     <Text style={styles.line}>
-      {authorName(entry.by, owner)} {words}
+      {authorName(entry.by, here)} {words}
     </Text>
   );
   switch (entry.type) {
@@ -530,7 +541,7 @@ function EntryView({
     case "link":
       return (
         <View style={styles.linkLine}>
-          <Text style={styles.lineText}>{authorName(entry.by, owner)} linked </Text>
+          <Text style={styles.lineText}>{authorName(entry.by, here)} linked </Text>
           <LinkLine link={entry.link} onOpenChat={onOpenChat} onOpenThread={onOpenThread} />
         </View>
       );

@@ -1,8 +1,8 @@
 /**
  * A Workbench thread's head, as the omp app's: its title (a tap renames it), state and kind (a tap changes the kind),
- * who opened it and when, its tags (a tap takes one off, + Tag adds one), its steps, its links (a page opens in Safari,
- * a chat in the app), the thread it is part of and its sub-threads, Close thread or Reopen, and Open its chat when
- * another chat has it.
+ * who opened it and when, its tags (a tap takes one off, + Tag adds one), the chats it is shared with, its steps, its
+ * links (a page opens in Safari, a chat in the app), the thread it is part of and its sub-threads, Close thread or
+ * Reopen, and Open its chat when another chat has it.
  */
 import type { AppClient } from "@omp-app/client";
 import {
@@ -18,6 +18,7 @@ import {
 import { useState } from "react";
 import { ActionSheetIOS, Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Due } from "../../ui/src/panels/workbench/etas";
+import { chatName, hereOf } from "../../ui/src/panels/workbench/shares";
 import { isOpen, subsOf, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import {
   authorName,
@@ -29,6 +30,7 @@ import {
 } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
 import { useThreads } from "./inView";
+import { ThreadChats, useSharedWith } from "./ThreadChats";
 import { colors } from "./theme";
 import type { ThreadToOpen } from "./threadLinks";
 import { DueText, KindMark, ProgressLine } from "./threadMarks";
@@ -64,6 +66,9 @@ export function ThreadHead({
 }) {
   // Workbench's whole list: the parent's title, the sub-threads, the tags in use.
   const threads = useThreads(client, ({ list }) => list?.threads ?? NO_THREADS);
+  const shared = useSharedWith(client, summary.id);
+  const steps = useThreads(client, ({ shares }) => shares[summary.id]?.steps);
+  const chats = useThreads(client, ({ list }) => list);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = (work: () => Promise<unknown>) => {
@@ -176,7 +181,8 @@ export function ThreadHead({
       </View>
       {created === undefined ? null : (
         <Text style={styles.meta}>
-          opened {WHEN.format(created.at)} by {authorName(created.by, summary.owner)}
+          opened {WHEN.format(created.at)} by{" "}
+          {authorName(created.by, hereOf(summary.owner, shared, chatId))}
         </Text>
       )}
       {briefing ? null : (
@@ -205,7 +211,25 @@ export function ThreadHead({
           )}
         </View>
       )}
-      {summary.progress === null ? null : <Steps progress={summary.progress} />}
+      {briefing || !client.hasCapability("host.threads-shared") ? null : (
+        <ThreadChats
+          client={client}
+          summary={summary}
+          chatId={chatId}
+          busy={busy}
+          run={run}
+          onOpenChat={onOpenChat}
+        />
+      )}
+      {summary.progress === null ? null : (
+        <Steps
+          progress={summary.progress}
+          whose={(step) => {
+            const of = steps?.[step];
+            return of === undefined ? null : of === chatId ? "This chat" : chatName(chats, of);
+          }}
+        />
+      )}
       <DueText due={due} />
       {(summary.links ?? []).length === 0 ? null : (
         <View style={styles.links} accessibilityLabel="Links">
@@ -257,7 +281,9 @@ export function ThreadHead({
             run(() => port.setState({ id, state: isOpen(summary) ? "closed" : "open" }))
           }
         />
-        {summary.owner !== null && summary.owner !== chatId ? (
+        {summary.owner !== null &&
+        summary.owner !== chatId &&
+        !shared.some((chat) => chat === chatId) ? (
           <Button
             label="Open its chat"
             disabled={false}
@@ -271,7 +297,14 @@ export function ThreadHead({
 }
 
 /** A thread's steps: "Step 3 of 5: Proxy" with its bar; a tap shows the whole plan, done ones ticked. */
-function Steps({ progress }: { progress: WorkThreadProgress }) {
+function Steps({
+  progress,
+  whose,
+}: {
+  progress: WorkThreadProgress;
+  /** Whose a step is, by name, in a thread chats share. */
+  whose: (step: string) => string | null;
+}) {
   const [open, setOpen] = useState(false);
   const steps = progress.steps ?? [];
   const all = progress.done >= progress.total;
@@ -305,7 +338,10 @@ function Steps({ progress }: { progress: WorkThreadProgress }) {
                 size={13}
                 color={index === progress.done ? colors.accent : colors.muted}
               />
-              <Text style={[styles.step, index < progress.done && styles.done]}>{step}</Text>
+              <Text style={[styles.step, index < progress.done && styles.done]}>
+                {step}
+                {whose(step) === null ? null : <Text style={styles.whose}> · {whose(step)}</Text>}
+              </Text>
             </View>
           ))}
         </View>
@@ -417,6 +453,7 @@ const styles = StyleSheet.create({
   checklist: { gap: 4, paddingLeft: 14 },
   step: { color: colors.text, fontSize: 14, flexShrink: 1 },
   done: { color: colors.muted, textDecorationLine: "line-through" },
+  whose: { color: colors.muted },
   links: { gap: 4 },
   link: { color: colors.accent, fontSize: 14 },
   subs: { gap: 4 },

@@ -38,6 +38,7 @@ import {
   toggleFilter,
   useThreadSearch,
 } from "../../ui/src/panels/workbench/search";
+import { chatName, isOf, sharedWith, withWords } from "../../ui/src/panels/workbench/shares";
 import {
   FILTERS,
   type Filter,
@@ -103,7 +104,7 @@ export function WorkbenchScreen({
   /** Open chat, beside a chat's name on the dashboard. */
   onOpenChat?: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
-  const { list, missing } = useThreads(client, whole);
+  const { list, missing, shares } = useThreads(client, whole);
   const etas = useThreadEtas(client);
   useDrawn("Workbench");
   useWaitProbe(client, "workbench: list", list === null && !missing, "workbench");
@@ -134,12 +135,12 @@ export function WorkbenchScreen({
   // The app starts with open threads and recent closed ones: the Closed tab, a search or every chat's Workbench (the
   // dashboard's) reads every thread.
   useEveryThread(client, every || tab === "Closed" || !emptyQuery(query));
+  /** The chat whose threads show, those shared with it too; undefined: every chat's. */
+  const shown = every ? only : chatId;
   const own = useMemo(
     () =>
-      (list?.threads ?? []).filter((thread) =>
-        every ? only === undefined || thread.owner === only : thread.owner === chatId,
-      ),
-    [list, chatId, every, only],
+      (list?.threads ?? []).filter((thread) => shown === undefined || isOf(thread, shown, shares)),
+    [list, shares, shown],
   );
   const matched = emptyQuery(query)
     ? own
@@ -149,6 +150,10 @@ export function WorkbenchScreen({
     owner === null
       ? "No chat"
       : (list?.chats?.find((each) => each.threadId === owner)?.title ?? "A chat");
+  const sharedNames = (thread: WorkThreadSummary): string | null => {
+    const chats = sharedWith(thread, shares, shown === undefined ? thread.owner : shown);
+    return chats.length === 0 ? null : withWords(chats.map((chat) => chatName(list, chat)));
+  };
   const folderOf = (owner: ThreadId): FolderPath | null =>
     list?.chats?.find((each) => each.threadId === owner)?.folder ?? null;
   // On the dashboard each chat's threads go under its name, the chats in the order their first thread comes.
@@ -156,8 +161,10 @@ export function WorkbenchScreen({
   if (every) {
     const groups = new Map<ThreadId | null, Item[]>();
     for (const row of rows) {
-      const group = groups.get(row.thread.owner) ?? [];
-      if (group.length === 0) groups.set(row.thread.owner, group);
+      // One chat's threads all stand under its name, those shared with it too.
+      const under = shown === undefined ? row.thread.owner : shown;
+      const group = groups.get(under) ?? [];
+      if (group.length === 0) groups.set(under, group);
       group.push({ type: "thread", thread: row.thread, under: row.under });
     }
     for (const [owner, group] of groups) items.push({ type: "head", owner }, ...group);
@@ -475,6 +482,7 @@ export function WorkbenchScreen({
                 subs={subs.total}
                 closedSubs={subs.closed}
                 parent={under ? null : (titleOf(own, thread.parent) ?? null)}
+                shared={sharedNames(thread)}
                 onOpen={openRow}
                 onMenu={rowMenuNow}
                 onPin={pinRow}
@@ -527,6 +535,7 @@ const ThreadRow = memo(function ThreadRow({
   subs,
   closedSubs,
   parent,
+  shared,
   onOpen,
   onMenu,
   onPin,
@@ -543,6 +552,8 @@ const ThreadRow = memo(function ThreadRow({
   closedSubs: number;
   /** The thread it is a part of, when that one is not right above it. */
   parent: string | null;
+  /** "with Research": the other chats that work in it. */
+  shared: string | null;
   onOpen: (thread: WorkThreadSummary) => void;
   onMenu: (thread: WorkThreadSummary) => void;
   onPin: (thread: WorkThreadSummary) => void;
@@ -555,7 +566,7 @@ const ThreadRow = memo(function ThreadRow({
     <ThreadSwipe thread={thread} onPin={() => onPin(thread)} onState={() => onState(thread)}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${due === null ? "" : `, ${due.text}`}${under ? ", sub-thread" : ""}`}
+        accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${due === null ? "" : `, ${due.text}`}${under ? ", sub-thread" : ""}${shared === null ? "" : `, shared ${shared}`}`}
         accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
         onPress={() => onOpen(thread)}
         onLongPress={() => onMenu(thread)}
@@ -600,6 +611,14 @@ const ThreadRow = memo(function ThreadRow({
           </Text>
         ) : null}
         {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
+        {shared === null ? null : (
+          <View style={styles.line}>
+            <Icon name="bubble.left.and.bubble.right" size={11} color={colors.muted} />
+            <Text style={styles.shared} numberOfLines={1}>
+              {shared}
+            </Text>
+          </View>
+        )}
         {thread.last === null ? null : (
           <Text style={styles.last} numberOfLines={1}>
             {thread.last.text}
@@ -764,6 +783,7 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 22 },
   waits: { color: colors.warning, fontSize: 13, fontWeight: "600" },
   meta: { color: colors.muted, fontSize: 13, paddingLeft: 22 },
+  shared: { flex: 1, color: colors.muted, fontSize: 13 },
   last: { color: colors.muted, fontSize: 14, paddingLeft: 22 },
   group: {
     flexDirection: "row",

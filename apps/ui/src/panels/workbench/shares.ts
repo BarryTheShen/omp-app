@@ -1,9 +1,15 @@
-import type {
-  ThreadId,
-  WorkThreadList,
-  WorkThreadShares,
-  WorkThreadSummary,
+import type { AppClient } from "@omp-app/client";
+import {
+  FolderPath,
+  SessionFileStore,
+  type ThreadId,
+  type WorkThreadList,
+  type WorkThreadShares,
+  type WorkThreadSummary,
 } from "@omp-app/contracts";
+import { useEffect, useState } from "react";
+import { listArgs } from "../../sidebar/listArgs";
+import { titleOf } from "../../sidebar/title";
 
 type Of = Pick<WorkThreadSummary, "id" | "owner">;
 
@@ -28,6 +34,16 @@ export function sharedWith(
     (one) => one !== here,
   );
 }
+
+/**
+ * The chat a thread's entries call "This chat": the one that owns it, or in a shared thread (`shared`: the chats beside
+ * its owner) the one whose Workbench it is open in.
+ */
+export const hereOf = (
+  owner: ThreadId | null,
+  shared: readonly ThreadId[],
+  chat: ThreadId | null,
+): ThreadId | null => (shared.length === 0 ? owner : chat);
 
 /** A chat's name as Workbench's list has it. */
 export const chatName = (list: Pick<WorkThreadList, "chats"> | null, chat: string): string =>
@@ -57,4 +73,45 @@ export function chatsToShare(
     .map((chat) => ({ id: chat.threadId, name: chat.title as string }))
     .sort((left, right) => left.name.localeCompare(right.name));
   return [...first, ...others];
+}
+
+/** How many of the folder's newest chats are offered, beside every chat with threads. */
+const NEWEST = 50;
+
+/**
+ * The chats a thread can be shared with, read as the choice opens (the list of chats is long, and most threads are never
+ * shared): the newest of its owner's folder, then every other chat with threads.
+ */
+export function useChatsToShare(
+  client: AppClient,
+  list: WorkThreadList | null,
+  owner: ThreadId | null,
+  shared: readonly ThreadId[],
+  open: boolean,
+): { readonly chats: readonly ChatToShare[]; readonly reading: boolean } {
+  const [newest, setNewest] = useState<readonly ChatToShare[] | null>(null);
+  const folder = list?.chats?.find((chat) => chat.threadId === owner)?.folder ?? null;
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const got = (chats: readonly ChatToShare[]): void => {
+      if (live) setNewest(chats);
+    };
+    const read = FolderPath.safeParse(folder);
+    if (read.success)
+      client
+        .port(SessionFileStore)
+        .listSessions({ folder: read.data, limit: NEWEST, ...listArgs(client) })
+        .then(
+          ({ sessions }) => got(sessions.map((one) => ({ id: one.id, name: titleOf(one) }))),
+          // No list: the chats with threads are offered alone.
+          () => got([]),
+        );
+    else got([]);
+    return () => {
+      live = false;
+    };
+  }, [client, folder, open]);
+  const without = owner === null ? shared : [...shared, owner];
+  return { chats: chatsToShare(newest ?? [], list, without), reading: newest === null };
 }

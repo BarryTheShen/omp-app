@@ -1,15 +1,13 @@
 import type { AppClient } from "@omp-app/client";
 import {
-  FolderPath,
-  SessionFileStore,
   type ThreadId,
   WORK_THREAD_SHARES_MAX,
   type WorkThreadId,
   type WorkThreadList,
   WorkThreadsPort,
 } from "@omp-app/contracts";
-import { Users, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { MessagesSquare, X } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import {
   Command,
   CommandEmpty,
@@ -19,12 +17,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { listArgs } from "../../sidebar/listArgs";
-import { titleOf } from "../../sidebar/title";
-import { type ChatToShare, chatName, chatsToShare } from "./shares";
-
-/** How many of the folder's newest chats the choice offers, beside every chat with threads. */
-const NEWEST = 50;
+import { chatName, useChatsToShare } from "./shares";
 
 /**
  * The other chats that work in a thread, by name: a click opens the chat, ✕ takes it off the thread (never the one that
@@ -70,7 +63,7 @@ export function ThreadChats({
             key={chat}
             className={`inline-flex max-w-56 min-w-0 items-center gap-1 rounded-full bg-l2 py-0.5 pl-2 text-t2 ${chat === owner ? "pr-2" : "pr-0.5"}`}
           >
-            <Users aria-hidden className="size-3 shrink-0" />
+            <MessagesSquare aria-hidden className="size-3 shrink-0" />
             <button
               type="button"
               title={itself ? "Shared with this chat" : `Open ${name}`}
@@ -101,7 +94,7 @@ export function ThreadChats({
             client={client}
             list={list}
             owner={owner}
-            without={shared}
+            shared={shared}
             busy={busy}
             onPick={(chat) => share(chat, true)}
           />
@@ -111,49 +104,24 @@ export function ThreadChats({
   );
 }
 
-/** The chats one more can be picked from: the newest of the owner's folder, then every other chat with threads. */
+/** The chats one more can be picked from. */
 function ChatChoice({
   client,
   list,
   owner,
-  without,
+  shared,
   busy,
   onPick,
 }: {
   readonly client: AppClient;
   readonly list: WorkThreadList | null;
   readonly owner: ThreadId | null;
-  readonly without: readonly ThreadId[];
+  readonly shared: readonly ThreadId[];
   readonly busy: boolean;
   readonly onPick: (chat: ThreadId) => void;
 }): ReactNode {
   const [open, setOpen] = useState(false);
-  const [newest, setNewest] = useState<readonly ChatToShare[] | null>(null);
-  const folder = list?.chats?.find((chat) => chat.threadId === owner)?.folder ?? null;
-  // Read as it opens: the list of chats is long, and most threads are never shared.
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    const read = folder === null ? null : FolderPath.safeParse(folder);
-    if (read?.success !== true) {
-      setNewest([]);
-      return;
-    }
-    client
-      .port(SessionFileStore)
-      .listSessions({ folder: read.data, limit: NEWEST, ...listArgs(client) })
-      .then(({ sessions }) => {
-        if (live) setNewest(sessions.map((one) => ({ id: one.id, name: titleOf(one) })));
-      })
-      // No list: the chats with threads are offered alone.
-      .catch(() => {
-        if (live) setNewest([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [client, folder, open]);
-  const chats = chatsToShare(newest ?? [], list, [...without, ...(owner === null ? [] : [owner])]);
+  const { chats, reading } = useChatsToShare(client, list, owner, shared, open);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -162,16 +130,14 @@ function ChatChoice({
         title="Share with a chat: both work in this thread"
         className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-t2 hover:bg-l2 hover:text-t1"
       >
-        <Users className="size-3" />
+        <MessagesSquare className="size-3" />
         Share
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 max-w-[calc(100vw-1rem)] p-0">
         <Command>
           <CommandInput aria-label="Chat" placeholder="Share with a chat" />
           <CommandList>
-            <CommandEmpty>
-              {newest === null ? "Reading the chats…" : "No chat matches."}
-            </CommandEmpty>
+            <CommandEmpty>{reading ? "Reading the chats…" : "No chat matches."}</CommandEmpty>
             {chats.length > 0 && (
               <CommandGroup>
                 {chats.map((chat) => (

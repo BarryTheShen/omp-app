@@ -1070,6 +1070,21 @@ await step(
 );
 
 await step(
+  "Workbench: a thread is shared with another chat from its details, and stands in that chat's Workbench too",
+  async () => {
+    const title = "Shared from the phone";
+    const id = await threadThatAsks(title, []);
+    const hung = flow("wb-share", { THREAD: title });
+    const read = (await port("StatusPort").read?.({ scope: "threads" })) as {
+      sections: Record<string, Record<string, { with: string[] }>>;
+    };
+    const shared = read.sections["thread-shares"]?.[id]?.with ?? [];
+    if (shared.length !== 1) throw new Error(`${hung}shared with ${shared.length} chats`);
+    return `${hung}shared with ${shared[0]}`;
+  },
+);
+
+await step(
   "F13: the dashboard from the drawer's gauge: Overview with Statistics, every chat's questions, the running chats",
   async () => flow("f13-dashboard"),
 );

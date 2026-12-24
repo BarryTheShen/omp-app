@@ -36,6 +36,7 @@ import {
   ListChecks,
   type LucideIcon,
   MessageCircleQuestionMark,
+  MessagesSquare,
   Newspaper,
   Pencil,
   Pin,
@@ -43,7 +44,6 @@ import {
   Plus,
   Sparkles,
   Tag,
-  Users,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -108,7 +108,7 @@ import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture } from "./pictures";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
-import { chatName, isOf, sharedWith, withWords } from "./shares";
+import { chatName, hereOf, isOf, sharedWith, withWords } from "./shares";
 import { ThreadChats } from "./ThreadChats";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
@@ -807,7 +807,7 @@ export function ThreadRow({
           )}
           {names.length > 0 && (
             <span className="flex min-w-0 items-center gap-1 pl-5 text-xs text-t2">
-              <Users aria-hidden className="size-3 shrink-0" />
+              <MessagesSquare aria-hidden className="size-3 shrink-0" />
               <span className="truncate">{withWords(names)}</span>
             </span>
           )}
@@ -1226,8 +1226,7 @@ export function ThreadView({
   const timed = readingOrder(entries);
   const chatId = threadChat(summary.owner, list?.mainChat);
   const others = shares[id]?.with ?? [];
-  /** The chat its entries call "This chat": the one that owns it, or in a shared thread the one whose Workbench this is. */
-  const here = others.length === 0 ? summary.owner : (chat?.threadId ?? null);
+  const here = hereOf(summary.owner, others, chat?.threadId ?? null);
   const stepOf = (step: string): string | null => {
     const of = shares[id]?.steps?.[step];
     return of === undefined ? null : of === here ? "This chat" : chatName(list, of);
