@@ -91,6 +91,17 @@ describe("a message box that jumps", () => {
     expect(boxJumps([...behind, ...standing(resting(328))])).toEqual([294]);
   });
 
+  test("a frame in which its place is no number is none, nor are those after it", () => {
+    const rest = standing(resting(328));
+    const none: [number, number][] = [
+      [Number.NaN, 328],
+      [SCREEN - 328, Number.NaN],
+    ];
+    expect(boxJumps([...none, ...rest, ...none, ...rest])).toEqual([]);
+    const higher = rest.map(([bottom, under]): [number, number] => [bottom - 34, under]);
+    expect(boxJumps([...none, ...rest, ...higher])).toEqual([-34]);
+  });
+
   test("gliding a little each frame is none", () => {
     const glide = Array.from({ length: 30 }, (_, at): [number, number] => [800 - at * 4, HOME]);
     expect(boxJumps([...glide, ...glide.slice(-1), ...glide.slice(-1)])).toEqual([]);

@@ -1439,24 +1439,27 @@ export function ThreadView({
               run={run}
             />
           )}
-          {summary.kind !== "briefing" && client.hasCapability("host.threads-shared") && (
-            <ThreadChats
-              client={client}
-              id={id}
-              owner={summary.owner}
-              here={chat?.threadId ?? null}
-              shared={others}
-              list={list}
-              busy={busy}
-              run={run}
-              {...(openChat === undefined
-                ? {}
-                : {
-                    onOpen: (threadId) =>
-                      openChat({ kind: "existing", threadId, sessionFile: null }),
-                  })}
-            />
-          )}
+          {/* Folded on a phone there is one line of room: Details brings these. */}
+          {!folded &&
+            summary.kind !== "briefing" &&
+            client.hasCapability("host.threads-shared") && (
+              <ThreadChats
+                client={client}
+                id={id}
+                owner={summary.owner}
+                here={chat?.threadId ?? null}
+                shared={others}
+                list={list}
+                busy={busy}
+                run={run}
+                {...(openChat === undefined
+                  ? {}
+                  : {
+                      onOpen: (threadId) =>
+                        openChat({ kind: "existing", threadId, sessionFile: null }),
+                    })}
+              />
+            )}
           {folded && summary.progress !== null && (
             <span className="shrink-0 tabular-nums sm:hidden">
               {summary.progress.done}/{summary.progress.total}
