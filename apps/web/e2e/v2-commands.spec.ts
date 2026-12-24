@@ -264,13 +264,14 @@ realTest.describe("new UI commands, mentions and shell runs", () => {
         await note.click();
         await expect(message).toHaveValue("see @src/parser.ts and @Lab report ");
 
-        // Sent: a thread opens and its chat gets the words.
+        // Sent: a thread opens and its chat gets the words. The thread shows by itself when the server answers at once,
+        // else its row is opened.
         await message.press("Enter");
-        await expect(
-          panel.getByRole("region", { name: /^Thread: see @src\/parser\.ts/ }),
-        ).toBeVisible({
-          timeout: 30_000,
-        });
+        const thread = panel.getByRole("region", { name: /^Thread: see @src\/parser\.ts/ });
+        const row = panel.getByRole("button", { name: /^see @src\/parser\.ts/ }).first();
+        await expect(thread.or(row).first()).toBeVisible({ timeout: 30_000 });
+        if (!(await thread.isVisible())) await row.click();
+        await expect(thread).toBeVisible({ timeout: 30_000 });
         await expectInNotices(transcript, "see @src/parser.ts and @");
 
         expect(realApp.problems).toEqual([]);
