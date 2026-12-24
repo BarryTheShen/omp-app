@@ -214,9 +214,9 @@ export const WorkThreadSortedKind = WorkThreadKind.exclude(["new", "briefing"]);
 export type WorkThreadSortedKind = z.infer<typeof WorkThreadSortedKind>;
 
 /**
- * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --kind … --title … --close`): the step
- * it finished (by its name, or its number from 1), words to post, the kind it is, its name, whether the thread is done.
- * At least one of them.
+ * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --kind … --title … --eta … --close`): the
+ * step it finished (by its name, or its number from 1), words to post, the kind it is, its name, when its work is there,
+ * whether the thread is done. At least one of them.
  */
 export const WorkThreadHook = z
   .strictObject({
@@ -227,6 +227,8 @@ export const WorkThreadHook = z
     text: z.string().trim().min(1).max(WORK_THREAD_TEXT_MAX).optional(),
     kind: WorkThreadSortedKind.optional(),
     title: Title.optional(),
+    /** As a chat writes it: `+90m`, an ISO time with its zone, `none` (`readEta`). */
+    eta: z.string().trim().min(1).max(60).optional(),
     close: z.boolean().optional(),
   })
   .refine(
@@ -235,8 +237,9 @@ export const WorkThreadHook = z
       hook.text !== undefined ||
       hook.kind !== undefined ||
       hook.title !== undefined ||
+      hook.eta !== undefined ||
       hook.close === true,
-    "Say what happened: a step, words, a kind, a title, or close.",
+    "Say what happened: a step, words, a kind, a title, an eta, or close.",
   );
 export type WorkThreadHook = z.infer<typeof WorkThreadHook>;
 
@@ -468,6 +471,17 @@ export const WorkThreadGlance = z.strictObject({
   reads: z.record(WorkThreadId, z.strictObject({ entries: z.array(WorkThreadEntry) })),
 });
 export type WorkThreadGlance = z.infer<typeof WorkThreadGlance>;
+
+/**
+ * When the person will have each open thread's work, by thread id: a section of the status hub's app scope, as a field
+ * of its own on a thread would make every app from before refuse it. `was`: the time first promised, once it moved.
+ */
+export const WORK_THREAD_ETAS_SECTION = "thread-etas";
+export const WorkThreadEtas = z.record(
+  z.string(),
+  z.object({ at: z.number(), was: z.number().optional() }),
+);
+export type WorkThreadEtas = z.infer<typeof WorkThreadEtas>;
 
 /**
  * How long a closed thread stays in a `closed: "recent"` list after its last activity: a page's start reads open threads

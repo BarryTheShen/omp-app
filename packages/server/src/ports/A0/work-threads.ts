@@ -25,6 +25,7 @@ import {
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
 import { stillNeeds } from "../../threads/agent";
+import { readEta, type ThreadEtas } from "../../threads/etas";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 import { REMEMBERED_SENDS } from "./chat-session";
@@ -55,6 +56,8 @@ export interface WorkThreadsContext {
   readonly folderOf?: (threadId: ThreadId) => Promise<FolderPath | null>;
   /** When a chat last did something: a thread's questions are set aside once it is long ago (`setAsideNow`). */
   readonly lastActiveOf?: LastActiveOf;
+  /** The times the threads' chats gave (`eta`). */
+  readonly etas?: ThreadEtas;
 }
 
 /** A page's change is the person's. */
@@ -837,8 +840,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       const parsed = WorkThreadHook.safeParse(args);
       if (!parsed.success)
         throw new WorkThreadRefused(parsed.error.issues[0]?.message ?? "bad hook");
-      const { id, step, text, kind, title, close } = parsed.data;
+      const { id, step, text, kind, title, eta, close } = parsed.data;
       let summary = found(id);
+      if (eta !== undefined) await context.etas?.set(summary.id, readEta(eta, now()));
       if (step !== undefined) {
         const progress = summary.progress;
         if (progress === null) throw new WorkThreadRefused(`thread ${id} has no steps to tick`);

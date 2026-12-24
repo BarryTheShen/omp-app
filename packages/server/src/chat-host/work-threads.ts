@@ -34,6 +34,11 @@ const PROGRESS = {
   },
   required: ["done", "total"],
 } as const;
+const ETA = {
+  type: "string",
+  description:
+    'When the user will have the result: "+90m", "+2h", "+3d", or an ISO time with its zone; "none" takes it off. Give one to every bug, feature and task that does not wait on the user, and a new one as soon as it moves: the app shows it on the thread in their own time zone, so they need not ask, and tells you when it passed',
+} as const;
 
 interface ThreadToolSpec {
   readonly name: WorkThreadTool;
@@ -78,6 +83,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "The thread this one is a sub-thread of (a piece of a bundled request); thread_split opens several at once",
         },
+        eta: ETA,
         tags: TAGS,
         chat: {
           type: "string",
@@ -124,6 +130,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "The thread's name: a few words for what it is about, as the user would say it (a name the user gave stays)",
         },
+        eta: ETA,
         tags: TAGS,
       },
       required: ["id"],

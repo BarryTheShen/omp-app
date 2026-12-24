@@ -12,6 +12,7 @@ import {
   SessionFilePath,
   streamKey,
   ThreadId,
+  WORK_THREAD_ETAS_SECTION,
   withAppNotice,
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
@@ -155,6 +156,7 @@ import { OpenLinks } from "../src/shown-check";
 import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
+import { startLateThreads, ThreadEtas } from "../src/threads/etas";
 import { startIdleQuestionCloser } from "../src/threads/idle";
 import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall } from "../src/todos/agent";
@@ -540,6 +542,7 @@ export async function createCompositionServer(
   });
   // Workbench's threads (one per piece of work), kept in the app's data folder.
   const workThreadStore = await WorkThreadStore.open(appDataDir);
+  const threadEtas = await ThreadEtas.open(workThreadStore);
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
     runningChatTitle(threadId, {
@@ -628,6 +631,7 @@ export async function createCompositionServer(
           call,
           threadRelay,
           id,
+          threadEtas,
         ),
     },
     leaseProbe,
@@ -1024,6 +1028,12 @@ export async function createCompositionServer(
         watch: (_threadId, changed) => todoStore.subscribe(() => changed()),
       },
       {
+        name: WORK_THREAD_ETAS_SECTION,
+        scope: "app",
+        read: async () => threadEtas.all(),
+        watch: (_threadId, changed) => threadEtas.subscribe(changed),
+      },
+      {
         name: "jobs",
         scope: "chat",
         read: async (threadId) =>
@@ -1103,6 +1113,7 @@ export async function createCompositionServer(
   };
   const workThreads = createWorkThreadsRuntime({
     store: workThreadStore,
+    etas: threadEtas,
     publish,
     titleOf: chatTitle,
     // Where each chat's threads' file links start: its session's working folder.
@@ -1137,6 +1148,12 @@ export async function createCompositionServer(
   const stopIdleCloser = startIdleQuestionCloser({
     store: workThreadStore,
     onProblem: (problem) => logger.warn("threads.idle_close_failed", { problem }),
+  });
+  // A thread past the time its chat gave: the chat says where it stands before you have to ask.
+  const stopLateThreads = startLateThreads({
+    etas: threadEtas,
+    tell: (threadId, text) => taskQueue.tell(threadId, text),
+    onProblem: (problem) => logger.warn("threads.late_notice_failed", { problem }),
   });
   // omp's questions that stop a chat until you answer, in every chat, for the dashboard and Workbench, and `changed`
   // to every device.
@@ -1422,6 +1439,8 @@ export async function createCompositionServer(
           status.stop();
           stopBriefings();
           stopIdleCloser();
+          stopLateThreads();
+          threadEtas.close();
           workThreads.stop();
           await workThreadStore.settled();
           siyuanCopy.stop();

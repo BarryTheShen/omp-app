@@ -18,6 +18,7 @@ import {
 } from "@omp-app/contracts";
 import { type ToolCallAnswer, WorkThreadToolRequest } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
+import { etaWords, readEta, type ThreadEtas } from "./etas";
 import { WorkThreadRefused, type WorkThreadStore } from "./store";
 
 /** The chat whose agent called: its id, its folder and its name now. */
@@ -56,6 +57,8 @@ const OpenParams = z.object({
   text: z.string().trim().min(1),
   parent: WorkThreadId.optional(),
   tags: WorkThreadTags.optional(),
+  /** When the person will have it, as `readEta` takes it. */
+  eta: z.string().max(60).optional(),
   /** Another chat the thread is for: it owns the thread and is told at once; the opener hears of its updates. */
   chat: ThreadId.optional(),
 });
@@ -86,7 +89,7 @@ const cut = (text: string): string =>
 const SplitParams = z.object({
   id: WorkThreadId,
   pieces: z
-    .array(OpenParams.omit({ parent: true, tags: true }))
+    .array(OpenParams.omit({ parent: true, tags: true, eta: true }))
     .min(2)
     .max(8),
 });
@@ -100,6 +103,7 @@ const UpdateParams = z.object({
   kind: WorkThreadKind.exclude(["new", "briefing"]).optional(),
   tags: WorkThreadTags.optional(),
   title: AgentTitle.pipe(z.string().trim().min(1).max(WORK_THREAD_TITLE_MAX)).optional(),
+  eta: z.string().max(60).optional(),
 });
 const StateParams = z.object({ id: WorkThreadId, state: WorkThreadStateWritten });
 const ResolveParams = z.object({
@@ -165,6 +169,18 @@ export function stillNeeds(summary: WorkThreadSummary): string | null {
     (part) => part !== null,
   );
   return `Thread ${summary.id} still has ${has}: give it ${give.join(" and ")} now, with thread_update (${fields.join(", ")}). If your thread_update has no ${fields.join(" or ")}, run in your shell: omp-app thread ${summary.id} ${flags.join(" ")}`;
+}
+
+/**
+ * What a chat is told with each update of a thread of real work that has no time: the person has to ask when they will
+ * have it. Null once it has one, and while the thread waits on them.
+ */
+function needsEta(summary: WorkThreadSummary, etas: ThreadEtas | undefined): string | null {
+  const work = summary.kind === "bug" || summary.kind === "feature" || summary.kind === "task";
+  if (etas === undefined || !work || summary.state === "closed" || summary.unanswered > 0)
+    return null;
+  if (etas.get(summary.id) !== null) return null;
+  return `Thread ${summary.id} has no time yet: say with eta when the user will have it ("+90m", "+2h", an ISO time with its zone). If your thread_update has no eta, run in your shell: omp-app thread ${summary.id} --eta +90m`;
 }
 
 /** One row of the list as the agent reads it. */
@@ -273,6 +289,7 @@ export async function answerThreadCall(
   raw: unknown,
   relay?: ThreadRelay,
   call?: string,
+  etas?: ThreadEtas,
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -300,7 +317,24 @@ export async function answerThreadCall(
   };
   /** A reply's words, then what the thread still needs before anything else (`stillNeeds`). */
   const withNeeds = (text: string, id: WorkThreadId): ToolCallAnswer =>
-    said([text, stillNeeds(thread(id))].filter((line) => line !== null).join("\n"));
+    said(
+      [text, stillNeeds(thread(id)) ?? needsEta(thread(id), etas)]
+        .filter((line) => line !== null)
+        .join("\n"),
+    );
+  /** A time the call gives a thread, read before anything is posted; undefined when it gives none. */
+  const etaIn = (written: string | undefined): number | null | undefined => {
+    if (written === undefined) return undefined;
+    if (etas === undefined) throw new WorkThreadRefused("eta: this server keeps no times");
+    return readEta(written, Date.now());
+  };
+  /** Gives a thread its time; what it is now, in words. */
+  const setEta = async (id: WorkThreadId, at: number | null): Promise<string> => {
+    await etas?.set(id, at);
+    return at === null
+      ? `Thread ${id} has no time now.`
+      : `Thread ${id} is due ${etaWords(at, Date.now())}.`;
+  };
   /**
    * In a thread one chat opened for another, what one of them posted reaches the other: the owner's updates, asks and
    * state go to the chat that opened it, the opener's updates to the owner. Never the person's words (the port sends those).
@@ -331,7 +365,8 @@ export async function answerThreadCall(
       case "thread_open": {
         const parsed = OpenParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        const { tags, chat: forChat, ...opening } = parsed.data;
+        const { tags, chat: forChat, eta, ...opening } = parsed.data;
+        const at = etaIn(eta);
         const other = forChat !== undefined && forChat !== chat.threadId ? forChat : null;
         if (forChat !== undefined && other === null)
           return refused("Leave `chat` out to open a thread for this chat.");
@@ -351,9 +386,16 @@ export async function answerThreadCall(
           });
         if (tags !== undefined && tags.length > 0)
           await post(summary.id, { type: "tags", tags: [...new Set(tags)] });
+        const due = at === undefined ? null : await setEta(summary.id, at);
         if (other === null || relay === undefined)
-          return said(
-            `Opened thread ${summary.id} "${summary.title}". Post to it with its id: ${summary.id}.`,
+          return withNeeds(
+            [
+              `Opened thread ${summary.id} "${summary.title}". Post to it with its id: ${summary.id}.`,
+              due,
+            ]
+              .filter((line) => line !== null)
+              .join(" "),
+            summary.id,
           );
         const notice = withAppNotice(
           CHAT_THREAD_NOTICE_SOURCE,
@@ -430,8 +472,9 @@ export async function answerThreadCall(
       case "thread_update": {
         const parsed = UpdateParams.safeParse(params);
         if (!parsed.success) return refused(issues(parsed.error));
-        const { id, kind, tags, title } = parsed.data;
+        const { id, kind, tags, title, eta } = parsed.data;
         const { text, progress } = params as { text?: unknown; progress?: unknown };
+        const at = etaIn(eta);
         // A thread the person opened has no kind yet (`new`): the chat gives it one, alone or with an update.
         if (kind !== undefined && kind !== thread(id).kind) await post(id, { type: "kind", kind });
         const next = tags === undefined ? undefined : [...new Set(tags)];
@@ -454,6 +497,7 @@ export async function answerThreadCall(
             : next.length === 0
               ? `Thread ${id} has no tags now.`
               : `Thread ${id} is tagged ${next.join(", ")}.`,
+          at === undefined ? null : await setEta(thread(id).id, at),
         ].filter((line) => line !== null);
         if (lines.length > 0 && text === undefined && progress === undefined)
           return withNeeds(lines.join(" "), id);
