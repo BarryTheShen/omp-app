@@ -6,6 +6,7 @@ import {
   WORK_THREAD_WITHDRAWN,
   type WorkThreadAnswer,
   type WorkThreadEntry,
+  type WorkThreadEtas,
   type WorkThreadId,
   type WorkThreadImage,
   type WorkThreadImageUpload,
@@ -82,6 +83,7 @@ import {
 import { OpenImageContext, openImage } from "../../vendor/collab-web/tool-render/parts";
 import { TabButton } from "../btw/BtwPanel";
 import { decided, draftOf, QuestionFields } from "../btw/QuestionCard";
+import { type Due, dueOf, useThreadEtas } from "./etas";
 import { formBack, useKeptPictures, useKeptText, useKeptValue } from "./kept";
 import {
   type Draft,
@@ -285,6 +287,7 @@ export function WorkbenchPanel({
   readonly openChat?: (target: ChatTarget) => void;
 }): ReactNode {
   const { list, missing } = useWorkThreadList(client);
+  const etas = useThreadEtas(client);
   /** The chat you are in, once omp gave it its id: the Workbench is its. */
   const here = chat?.threadId ?? null;
   const [view, setShownView] = useState<View>(() => viewOf(here));
@@ -513,6 +516,7 @@ export function WorkbenchPanel({
                   under={under}
                   subs={subsOf(list.threads, thread.id)}
                   partOf={titleOf(list.threads, thread.parent)}
+                  etas={etas}
                   onOpen={() => setView({ kind: "thread", id: thread.id })}
                   edits={isStandIn(thread.id) ? undefined : edits}
                 />
@@ -708,6 +712,15 @@ export function threadEdits(client: AppClient, onProblem: (words: string) => voi
   };
 }
 
+/** When a thread's work is there, or was due: beside its progress, in a row and in its head. */
+function DueMark({ due }: { readonly due: Due }): ReactNode {
+  return (
+    <span className={`shrink-0 tabular-nums ${due.late ? "text-warn-ink" : "text-t3"}`}>
+      {due.text}
+    </span>
+  );
+}
+
 /** A row's small action button: its mark in t3, a fill on hover (the chat list's row buttons). */
 const ROW_ACTION =
   "grid size-6 shrink-0 place-items-center rounded-sm text-t3 outline-none hover:bg-l2 hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring";
@@ -726,6 +739,7 @@ export function ThreadRow({
   under = false,
   subs,
   partOf = null,
+  etas,
   edits,
 }: {
   readonly thread: WorkThreadSummary;
@@ -736,6 +750,8 @@ export function ThreadRow({
   readonly subs?: { readonly total: number; readonly closed: number };
   /** Its parent's title, when it is a sub-thread. */
   readonly partOf?: string | null;
+  /** When the open threads' work is there (`useThreadEtas`). */
+  readonly etas: WorkThreadEtas;
   /** The row's own actions; none: the row only opens its thread. */
   readonly edits?: ThreadEdits;
 }): ReactNode {
@@ -747,6 +763,7 @@ export function ThreadRow({
   const pinned = thread.pinnedAt !== undefined;
   const questions = `${thread.unanswered} question${thread.unanswered === 1 ? "" : "s"}`;
   const waits = waiting ? `, waiting on you: ${questions}` : "";
+  const due = dueOf(thread, etas, now);
   const parentSaid = partOf === null ? "" : `, sub-thread of ${partOf}`;
   const editable = edits !== undefined && thread.kind !== "briefing";
   return (
@@ -764,7 +781,7 @@ export function ThreadRow({
       ) : (
         <button
           type="button"
-          aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${pinned ? ", pinned" : ""}${waits}${fresh ? ", new since you read it" : ""}${parentSaid}`}
+          aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${pinned ? ", pinned" : ""}${waits}${due === null ? "" : `, ${due.text}`}${fresh ? ", new since you read it" : ""}${parentSaid}`}
           title={thread.title}
           data-wb-open={thread.id}
           onClick={onOpen}
@@ -792,7 +809,7 @@ export function ThreadRow({
               {isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
             </time>
           </span>
-          {(waiting || thread.progress !== null) && (
+          {(waiting || thread.progress !== null || due !== null) && (
             <span className="flex min-w-0 items-center gap-2 pl-5 text-xs">
               {waiting && (
                 <span className="shrink-0 rounded-full bg-warn/15 px-1.5 font-medium text-warn-ink">
@@ -807,6 +824,7 @@ export function ThreadRow({
                   <ProgressBar thread={thread} />
                 </span>
               )}
+              {due !== null && <DueMark due={due} />}
             </span>
           )}
           {subs !== undefined && subs.total > 0 && (
@@ -1106,6 +1124,8 @@ export function ThreadView({
   useWaitProbe(client, "workbench: a thread", read === null, "workbench");
   // Its parent and its sub-threads, from the list every part of the page shares.
   const all = useWorkThreadList(client).list?.threads ?? [];
+  const etas = useThreadEtas(client);
+  const now = useMinute();
   // Until it is read, its head shows as the list has it.
   const listed = read === null ? all.find((thread) => thread.id === id) : undefined;
   const thread = read ?? (listed === undefined ? null : { summary: listed, entries: [] });
@@ -1227,6 +1247,7 @@ export function ThreadView({
       </div>
     );
   const { summary, entries } = thread;
+  const due = dueOf(summary, etas, now);
   const asks = asksIn(entries);
   const send = (value: string, going: readonly Attachment[], typed: string): void => {
     const text = value.trim();
@@ -1458,6 +1479,7 @@ export function ThreadView({
               <span className="sr-only"> steps done</span>
             </span>
           )}
+          {due !== null && <DueMark due={due} />}
           {phone && (folded || held) && (
             <button
               type="button"
@@ -1539,7 +1561,7 @@ export function ThreadView({
                 .filter((one) => one.parent === id)
                 .map((one) => (
                   <li key={one.id}>
-                    <ThreadRow thread={one} onOpen={() => onOpenThread(one.id)} />
+                    <ThreadRow thread={one} etas={etas} onOpen={() => onOpenThread(one.id)} />
                   </li>
                 ))}
             </ul>

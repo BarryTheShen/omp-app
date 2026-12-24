@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/select";
 import type { ChatTarget } from "../../chat/controller";
 import { TabButton } from "../btw/BtwPanel";
+import { useThreadEtas } from "./etas";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
 import {
   FILTERS,
@@ -62,6 +63,7 @@ export function DashboardWorkbench({
   readonly open?: { readonly id: string; readonly at: number } | null;
 }): ReactNode {
   const { list, missing } = useWorkThreadList(client);
+  const etas = useThreadEtas(client);
   // Every chat's threads, closed ones too: the page's start list holds only open and recent closed ones.
   useEveryThread(client, true);
   const [filter, setFilter] = useState<Filter>("Open");
@@ -223,6 +225,7 @@ export function DashboardWorkbench({
                         list.threads.find((one) => one.id === (thread.parent ?? null))?.title ??
                         null
                       }
+                      etas={etas}
                       onOpen={() => setPicked(thread.id)}
                       edits={edits}
                     />
