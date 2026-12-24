@@ -3,7 +3,9 @@
 #include "applog.h"
 
 #include <QtCore/QAbstractEventDispatcher>
+#include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QEvent>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtGui/QImageReader>
@@ -13,6 +15,7 @@
 #include <QtQml/qqml.h>
 #include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickItem>
+#include <deque>
 
 namespace {
 /**
@@ -144,8 +147,67 @@ public:
 };
 }
 
+namespace {
+/**
+ * What the window no longer shows, taken down in parts. Qt deletes all that was given up in one go, as soon as it comes
+ * by: 0.15 s for the rows of the chat another one took the place of, in the turn that built the new one's.
+ */
+class TakeDown : public QObject
+{
+public:
+    explicit TakeDown(QObject *parent) : QObject(parent)
+    {
+        more.setInterval(1);
+        connect(&more, &QTimer::timeout, this, [this] {
+            spent = 0;
+            while (!waiting.empty() && spent < MOST) {
+                const QPointer<QObject> next = waiting.front();
+                waiting.pop_front();
+                if (next)
+                    take(next);
+            }
+            if (waiting.empty())
+                more.stop();
+        });
+        qApp->installEventFilter(this);
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType())
+            return false;
+        // The timer ends the turn's count too.
+        if (!more.isActive()) {
+            spent = 0;
+            more.start();
+        }
+        if (waiting.empty() && spent < MOST)
+            take(object);
+        else
+            waiting.push_back(object);
+        return true;
+    }
+
+private:
+    static constexpr qint64 MOST = 12'000'000;
+
+    void take(QObject *object)
+    {
+        QElapsedTimer clock;
+        clock.start();
+        delete object;
+        spent += clock.nsecsElapsed();
+    }
+
+    std::deque<QPointer<QObject>> waiting;
+    QTimer more;
+    qint64 spent = 0;
+};
+}
+
 void prepare_engine(QQmlApplicationEngine &engine)
 {
+    new TakeDown(&engine);
     // It looked on the disk for another version of every icon and every text's base, for this system: 6 % of the time in
     // the app's halts (Dec 23). The app has none.
     delete engine.findChild<QQmlFileSelector *>(QString(), Qt::FindDirectChildrenOnly);
