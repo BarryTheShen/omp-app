@@ -1094,6 +1094,35 @@ await step(
 );
 
 await step(
+  "Workbench: a slow finger near a thread's end: the text goes with it, whatever comes and goes over the box",
+  () =>
+    recorded("finger", async () => {
+      const title = "Read with a slow finger";
+      const id = await threadThatAsks(title, [
+        {
+          id: "when",
+          question: "When should it go out?",
+          context:
+            "Both parts are ready. The second one still waits for its test over a slow line.",
+          options: [{ label: "Tonight" }, { label: "Tomorrow" }, { label: "On Monday" }],
+        },
+      ]);
+      let hung = flow("wb-finger-open", { THREAD: title });
+      // Each message moves the question further up: past the place where a pull brings it back into view, and the line
+      // over the box that leads to it goes.
+      for (let more = 1; more <= 9; more += 1) {
+        await port("WorkThreadsPort").message?.({
+          id,
+          text: `Message ${more}, which takes two lines on a phone so that the question goes further up.`,
+        });
+        await sleep(1_500);
+        hung += flow("wb-finger");
+      }
+      return `${hung}pulled with nine messages under the question`;
+    }),
+);
+
+await step(
   "F13: the dashboard from the drawer's gauge: Overview with Statistics, every chat's questions, the running chats",
   async () => flow("f13-dashboard"),
 );

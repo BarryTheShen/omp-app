@@ -117,6 +117,7 @@ import {
 import { useScrollFrames } from "./scrollFrames";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
 import { Sight } from "./sight";
+import { useSwingWatch } from "./swing";
 import { ToastLine } from "./ToastLine";
 import { colors } from "./theme";
 import { KnownThreadsContext } from "./threadIds";
@@ -1107,9 +1108,11 @@ export const ChatScreen = memo(function ChatScreen({
       pinEnd();
     fillList();
   });
+  const watchSwing = useSwingWatch(client, "chat");
   const scrolled = useLatest(({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
     placeThumb(nativeEvent);
+    watchSwing(contentOffset.y);
     metrics.current = {
       offset: contentOffset.y,
       content: contentSize.height,
