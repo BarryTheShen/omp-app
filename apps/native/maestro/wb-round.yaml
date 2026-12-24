@@ -1,0 +1,90 @@
+# One question at a time: the dashboard's button opens every question that waits, over the whole screen (four asks, made
+# by sim-check.ts). A tap answers and the next one comes; it is taken back and answered again; one waits until the end,
+# one is skipped, one put away until tomorrow morning; the last, with several to pick, takes words too. Then the end.
+# (A step on the line that goes after five seconds may come too late on a busy Mac: those are optional.)
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Dashboard.*"
+    timeout: 20000
+- tapOn: "Dashboard.*"
+- extendedWaitUntil:
+    visible: "Answer 4 questions"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: round-dashboard
+- tapOn: "Answer 4 questions"
+- extendedWaitUntil:
+    visible: "Which way first\\?"
+    timeout: 20000
+- assertVisible: "1 of 4"
+- waitForAnimationToEnd
+- takeScreenshot: round-first
+- tapOn:
+    text: "Right"
+    waitToSettleTimeoutMs: 400
+- takeScreenshot: round-taken
+- tapOn:
+    text: "Take back"
+    optional: true
+    waitToSettleTimeoutMs: 400
+- tapOn:
+    text: "Right"
+    optional: true
+- extendedWaitUntil:
+    visible: "Which of them\\?"
+    timeout: 10000
+- assertVisible: "2 of 4"
+- tapOn: "At the end"
+- extendedWaitUntil:
+    visible: "What should it be called\\?"
+    timeout: 10000
+- assertVisible:
+    id: "round-answer"
+- tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "Ship it today\\?"
+    timeout: 10000
+- assertVisible: "3 of 4"
+- tapOn: "Remind me"
+- extendedWaitUntil:
+    visible: "In a day"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: round-later
+- tapOn: "Tomorrow morning"
+- extendedWaitUntil:
+    visible: "Which of them\\?"
+    timeout: 10000
+- assertVisible: "4 of 4"
+- assertNotVisible: "At the end"
+- tapOn: "One"
+- tapOn: "Three"
+- assertVisible: "Answer"
+- tapOn: "Other…"
+- inputText: "Four"
+- waitForAnimationToEnd
+- takeScreenshot: round-other
+- tapOn:
+    text: "Send answer"
+    waitToSettleTimeoutMs: 400
+- extendedWaitUntil:
+    visible: "All done"
+    timeout: 10000
+- takeScreenshot: round-done
+- assertVisible: "3 questions from 1 chat, in .*"
+- assertVisible: "1 comes back tomorrow at 09:00"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Spent in 24 hours.*"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: "Answer [0-9]+ questions?"
+    timeout: 20000
+- takeScreenshot: round-over
