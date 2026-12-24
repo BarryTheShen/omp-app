@@ -44,10 +44,20 @@ export class ShownSaid {
     if (this.#chat.drawn()) this.#shown = now.arrived;
   }
 
-  /** Says it from now on, whenever its person can see the chat (`visible`); returns the stop. */
+  /**
+   * Says it from now on, whenever its person can see the chat (`visible`); returns the stop. Not in the turn after one
+   * that was away or late: a phone taken out again runs this before what came meanwhile is drawn, and said a chat was
+   * 95 s behind that showed everything half a second later (Dec 24).
+   */
   start(visible: () => boolean): () => void {
+    let last = Date.now();
+    let seen = visible();
     const timer = setInterval(() => {
-      if (visible()) void this.say();
+      const now = Date.now();
+      const stayed = seen && now - last < 2 * SAY_EVERY_MS;
+      last = now;
+      seen = visible();
+      if (seen && stayed) void this.say();
     }, SAY_EVERY_MS);
     return () => clearInterval(timer);
   }

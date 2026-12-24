@@ -62,3 +62,31 @@ test("a chat the server finds behind is put right, once a minute at most, but no
   await slow.shown.say();
   expect(slow.catchUp).not.toHaveBeenCalled();
 });
+
+test("a device taken out again says nothing before it had the time to draw what came meanwhile", () => {
+  vi.useFakeTimers();
+  try {
+    const { shown, said } = setUp();
+    let visible = true;
+    const stop = shown.start(() => visible);
+    vi.advanceTimersByTime(15_000);
+    expect(said).toHaveLength(1);
+    // Suspended with the app in front: the clock goes on, the timer does not.
+    vi.setSystemTime(Date.now() + 95_000);
+    vi.advanceTimersByTime(15_000);
+    expect(said).toHaveLength(1);
+    vi.advanceTimersByTime(15_000);
+    expect(said).toHaveLength(2);
+    // Out of sight for one turn: the next one is too early as well.
+    visible = false;
+    vi.advanceTimersByTime(15_000);
+    visible = true;
+    vi.advanceTimersByTime(15_000);
+    expect(said).toHaveLength(2);
+    vi.advanceTimersByTime(15_000);
+    expect(said).toHaveLength(3);
+    stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
