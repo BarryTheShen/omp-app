@@ -1612,7 +1612,7 @@ ApplicationWindow {
                             topPadding: 4
                             bottomPadding: 2
                             text: search.text.trim() !== "" ? (session.readingOlder ? "Looking through older chats…" : "No chat's title has \"" + search.text.trim() + "\".")
-                                                            : session.state === "connected" ? "No chats here yet." : ""
+                                                            : session.state === "connected" && session.chats !== "" ? "No chats here yet." : ""
                             wrapMode: Text.Wrap
                             color: Theme.t3
                             font.pixelSize: Theme.px(12)

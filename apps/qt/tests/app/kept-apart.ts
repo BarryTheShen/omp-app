@@ -382,5 +382,7 @@ export const OWN: readonly { readonly on: RegExp; readonly below: RegExp; readon
 
 /** A page scrolled to a part of it stands where the parts under that let it: it is held from this title. */
 export const HELD: readonly { readonly on: RegExp; readonly from: RegExp; readonly why: string }[] = [
+  { on: /^Dashboard-tab-Statistics$/, from: /^omp's own statistics, as/, why: "In a large window the page ends before the part is at the top, and how long it is differs with each run." },
+  { on: /^Dashboard-a-to-do$/, from: /^For you and your chats' agents/, why: "The same: the page's end holds it." },
   { on: /^Dashboard-tab-Speed$/, from: /^The slow moments you could notice/, why: "How long the list of slow moments is differs with each run." },
 ];

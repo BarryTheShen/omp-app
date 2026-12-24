@@ -76,7 +76,7 @@ Popup {
     parent: Overlay.overlay
     anchors.centerIn: Overlay.overlay
     width: Math.min(512, Overlay.overlay.width - 32)
-    height: Math.min(content.implicitHeight + 32, Math.round(Overlay.overlay.height * 0.9))
+    height: Math.min(content.implicitHeight + 32, Math.round(Overlay.overlay.height * 0.9), 832)
     padding: 0
     background: PopSurface {}
     Overlay.modal: Scrim {}
