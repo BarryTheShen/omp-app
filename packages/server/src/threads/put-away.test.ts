@@ -51,7 +51,17 @@ async function setUp() {
     const summary = store.read(id)?.summary;
     return summary === undefined ? null : away.waitingIn(summary);
   };
-  return { store, clock, asks, start, waiting };
+  /** Until the file holds that many: the next start reads it. */
+  const kept = async (count: number) => {
+    for (const end = Date.now() + 10_000; Date.now() < end; await moment()) {
+      const away = await Bun.file(join(store.folder, "away.json"))
+        .json()
+        .catch(() => null);
+      if (Array.isArray(away) && away.length === count) return;
+    }
+    throw new Error(`the file does not hold ${count}`);
+  };
+  return { store, clock, asks, start, waiting, kept };
 }
 const moment = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -109,7 +119,7 @@ describe("a question put away", () => {
   });
 
   test("answered, or its thread closed, is not told and leaves nothing behind", async () => {
-    const { store, clock, asks, start } = await setUp();
+    const { store, clock, asks, start, kept } = await setUp();
     const [answered, closed] = [await asks("Answered"), await asks("Closed")];
     const { away } = await start();
     await away.set(answered, "e2", "one", NOW + DAY);
@@ -120,7 +130,7 @@ describe("a question put away", () => {
       PERSON,
     );
     await store.post(closed, { type: "state", state: "closed" }, BY);
-    await moment();
+    await kept(0);
     clock.now = NOW + 2 * DAY;
     const next = await start();
     next.listen();

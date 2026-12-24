@@ -803,6 +803,8 @@ export class WorkThreadStore {
     await writeFileAtomic(
       join(this.folder, SEEN),
       `${JSON.stringify(Object.fromEntries(this.#seen))}\n`,
+      // A message waits behind it.
+      { unflushed: true },
     );
   }
 

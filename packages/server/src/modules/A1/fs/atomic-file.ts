@@ -75,6 +75,12 @@ export interface AtomicWriteOptions {
   /** The file's rights; without it the app's own files' (0600), a person's own file among them until Dec 23 2026: a
    *  script saved in the Files panel could no longer be run. */
   readonly mode?: number;
+  /**
+   * Not waited for on the disk. While another program wrote a lot, that wait held such a write for seconds, and all that
+   * stood behind it (a draft 5.7 s, a mark that a thread was read 10.6 s, 2026-12-24). When the computer loses its power
+   * the last seconds of it may be gone: only for what is no loss, a mark or a draft its app keeps too.
+   */
+  readonly unflushed?: true;
   /** Fault-injection seam used by crash-recovery tests, called after fsync and before rename. */
   readonly beforeRename?: () => void | Promise<void>;
 }
@@ -355,6 +361,7 @@ async function writeTempFile(
   directory: string,
   content: AtomicFileContent,
   mode = 0o600,
+  unflushed = false,
 ): Promise<TemporaryFile> {
   let handle: FileHandle;
   let path: string;
@@ -373,7 +380,7 @@ async function writeTempFile(
   try {
     await handle.writeFile(content);
     await handle.chmod(mode);
-    await handle.sync();
+    if (!unflushed) await handle.sync();
     return { path, handle };
   } catch (error) {
     try {
@@ -432,7 +439,8 @@ export async function writeFileAtomic(
         }
       }
 
-      const temporary = await writeTempFile(directory, content, options.mode);
+      const { mode, unflushed } = options;
+      const temporary = await writeTempFile(directory, content, mode, unflushed);
       let closed = false;
       try {
         await temporary.handle.close();
@@ -442,7 +450,7 @@ export async function writeFileAtomic(
         }
         await fs.rename(temporary.path, path);
         rememberSelfWrite(path, hash);
-        await syncDirectory(directory);
+        if (unflushed !== true) await syncDirectory(directory);
         return { path, hash };
       } catch (error) {
         if (!closed) {
