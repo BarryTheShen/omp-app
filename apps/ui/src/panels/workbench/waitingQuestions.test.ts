@@ -63,6 +63,13 @@ test("a chat not known here is read again, as is a count that is not the server'
   expect(withWaitingChange(away, change("one", 1), NOW)).toEqual({ questions: away, sure: true });
 });
 
+test("one put away waits again once its time came, which the server says without an entry", () => {
+  const away = [asked("one", "a", { until: NOW }), ...held.slice(1)];
+  expect(withWaitingChange(away, change("one", 2), NOW)).toEqual({ questions: held, sure: true });
+  // This device's clock is behind the server's: the count says so.
+  expect(withWaitingChange(away, change("one", 2), NOW - 1).sure).toBe(false);
+});
+
 test("a closed thread takes its own along; a new title is shown", () => {
   const closed = withWaitingChange(held, change("one", 2, undefined, { state: "closed" }), NOW);
   expect([ids(closed.questions), closed.sure]).toEqual([["c"], true]);
