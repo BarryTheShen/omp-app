@@ -5119,11 +5119,140 @@ const IPHONE_OVER_THE_AIR_TOUR: Tour = {
   ],
 };
 
+const THREAD_BOX_TOUR: Tour = {
+  id: "thread-box",
+  title: "Files, photos and voice in threads",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Files, photos and voice in threads",
+      text: "Paste or drop a file or a picture into the box of a thread, speak with the mic, or add a secret, as in a chat. A file goes to the chat that gets the message.",
+      action: next,
+    },
+  ],
+};
+
+const THREAD_TIMES_TOUR: Tour = {
+  id: "thread-times",
+  title: "A thread says when its work is there",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "A thread says when its work is there",
+      text: "When a chat gives a time for its work, the thread shows it in its row and at its head, with the time first promised beside one that moved. The chat is asked where it stands once the time has passed.",
+      action: next,
+    },
+  ],
+};
+
+const LEFT_QUESTIONS_TOUR: Tour = {
+  id: "left-questions",
+  title: "Old questions no longer count",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Old questions no longer count",
+      text: "A question stops counting as waiting on you once nothing happened in its thread and its chat for three days. It stays in its thread, can still be answered, and counts again as soon as the work goes on.",
+      action: next,
+    },
+  ],
+};
+
+const RUNNING_AGENTS_TOUR: Tour = {
+  id: "running-agents",
+  title: "The agents that run stand first",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "The agents that run stand first",
+      text: "In a chat's list of agents, those that run are at the top, the one started last first. The ones that ended follow under them.",
+      action: next,
+    },
+  ],
+};
+
+const DEVICE_VERSIONS_TOUR: Tour = {
+  id: "device-versions",
+  title: "Which omp app each device runs",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "Which omp app each device runs",
+      text: "Settings → App → <b>Devices</b> says which version each of your devices runs, and what brings the newest one there: a reload, a restart of the app or its update.",
+      action: next,
+    },
+  ],
+};
+
+const IPHONE_MORE_TOUR: Tour = {
+  id: "iphone-more",
+  title: "More in the iPhone and iPad app",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "More in the iPhone and iPad app",
+      text: "Share an HTML file as a page, open omp's statistics, play a recording made on any of your devices, and find the app's own places from the chat list's search. On an iPad a file opens beside your chats.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-thread-box",
+    when: "2026-12-25T06:06:00Z",
+    summary:
+      "The message box in a thread, and at the foot of Workbench, works like a chat's: files, pictures, secrets and your voice.",
+    tours: [THREAD_BOX_TOUR],
+  },
+  {
+    id: "2026-12-25-thread-times",
+    when: "2026-12-25T06:05:00Z",
+    summary: "Workbench threads show when their work will be there, as their chat said.",
+    tours: [THREAD_TIMES_TOUR],
+  },
+  {
+    id: "2026-12-25-left-questions",
+    when: "2026-12-25T06:04:00Z",
+    summary:
+      "A question left for three days no longer counts as waiting on you; you can still answer it.",
+    tours: [LEFT_QUESTIONS_TOUR],
+  },
+  {
+    id: "2026-12-25-running-agents",
+    when: "2026-12-25T06:03:00Z",
+    summary: "The agents list shows the running ones on top.",
+    tours: [RUNNING_AGENTS_TOUR],
+  },
+  {
+    id: "2026-12-25-device-versions",
+    when: "2026-12-25T06:02:00Z",
+    summary: "The list of your devices says which version of the app each one runs.",
+    tours: [DEVICE_VERSIONS_TOUR],
+  },
+  {
+    id: "2026-12-25-iphone-more",
+    when: "2026-12-25T06:01:00Z",
+    summary:
+      "The iPhone app shares pages, opens omp's statistics and plays your recordings; on an iPad files open beside the chats.",
+    tours: [IPHONE_MORE_TOUR],
+  },
   {
     id: "2026-12-23-shares-stay",
     when: "2026-12-23T14:54:33Z",
