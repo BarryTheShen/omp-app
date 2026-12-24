@@ -48,7 +48,7 @@ const AGAIN: Readonly<Record<string, readonly string[]>> = {
     "firstPrompts",
   ],
   "A0.deviceAccess": ["list", "history", "off"],
-  "A0.devices": ["list", "rename", "allow", "deny"],
+  "A0.devices": ["list", "versions", "rename", "allow", "deny"],
   "A0.moments": ["summary", "recent"],
   "A0.push": ["key", "devices", "subscribe", "unsubscribe", "bark", "setBark", "removeBark"],
   "A0.questions": ["list"],

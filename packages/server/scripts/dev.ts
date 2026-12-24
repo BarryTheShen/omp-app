@@ -37,7 +37,12 @@ import {
   unhealthyAfterFailedChecks,
 } from "../src/capabilities/omp-version";
 import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-host/access-note";
-import { createMachineNames, openDevicePairing, tailscaleWhois } from "../src/devices";
+import {
+  createMachineNames,
+  DeviceVersions,
+  openDevicePairing,
+  tailscaleWhois,
+} from "../src/devices";
 import { chatScopeOf } from "../src/devices/access/paths";
 import { openDeviceAccess } from "../src/devices/access/routes";
 import { readTailnetPaths } from "../src/devices/tailnet-paths";
@@ -600,6 +605,7 @@ export async function createCompositionServer(
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),
+    appHeard: (connectionId, app) => deviceVersions.heard(connectionId, app),
     resting,
     links,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
@@ -908,6 +914,15 @@ export async function createCompositionServer(
   };
   // Device pairing: each device has a key of its own; the address a new device opens is known once the server listens.
   const devices = await openDevicePairing({ appDataDir, logger });
+  const uiRoot = options.uiRoot ?? resolve(import.meta.dir, "../../..", "apps/ui/dist");
+  const appUpdatesDir = join(appDataDir, "app-updates");
+  const deviceVersions = new DeviceVersions({
+    file: join(appDataDir, "device-versions.json"),
+    release: serverVersion,
+    uiRoot,
+    updatesDir: appUpdatesDir,
+    deviceOf: (connectionId) => devices.connections.deviceOf(connectionId),
+  });
   // Agent access to enrolled machines (#20): off unless `OMP_APP_DEVICE_ACCESS=1` and the app has its https address,
   // which machines enroll with and sign into their answers. What a chat waits for there (its access, a folder) reaches it
   // as a notice through the queue of messages for chats, set up below.
@@ -1309,6 +1324,7 @@ export async function createCompositionServer(
     ...a0Runtime.registrations,
     createDevicesPortRegistration({
       pairing: devices,
+      versions: deviceVersions,
       publish,
       address: () => appAddress,
       logger,
@@ -1338,7 +1354,6 @@ export async function createCompositionServer(
     chatSearch,
     ...createA1PortRegistrations(a1Context),
   ]);
-  const uiRoot = options.uiRoot ?? resolve(import.meta.dir, "../../..", "apps/ui/dist");
   const launchHistory = openLaunchHistory(appDataDir, logger);
   const server = createAppServer({
     ...(options.token === undefined ? {} : { token: options.token }),
@@ -1357,11 +1372,12 @@ export async function createCompositionServer(
     links,
     answersAfter: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
+    greeted: (connectionId, client) => deviceVersions.heard(connectionId, client.version),
     earlierLaunchTokens: launchHistory.earlier,
     ...(remote === undefined ? {} : { remote }),
     ...(frameAncestors.length === 0 ? {} : { frameAncestors }),
     devices,
-    appUpdates: { dir: join(appDataDir, "app-updates") },
+    appUpdates: { dir: appUpdatesDir },
     downloads: workspaceFiles.downloads,
     ...(deviceAccess === undefined ? {} : { deviceAccess }),
     // `omp-app thread`: a job ends and ticks its thread's step, posts to it or closes it.

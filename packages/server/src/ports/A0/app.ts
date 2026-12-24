@@ -196,6 +196,7 @@ export function createAppPortRegistration(context: A0PortContext): PortRegistrat
       reportEvents: (args: unknown, call: PortHandlerContext): null => {
         const report = args as EventsReport;
         context.netLog?.waits(report.device, report.events);
+        if (report.app !== undefined) context.appHeard?.(call.connectionId, report.app);
         // An app that keeps no recording says neither its version nor its use: its events are told as they were.
         if (context.moments === undefined || report.useMs === undefined) {
           context.alerts?.events(report.device, report.events);

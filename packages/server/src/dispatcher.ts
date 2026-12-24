@@ -42,6 +42,8 @@ export interface DispatcherOptions {
    * slow-load alarm.
    */
   readonly timed?: (kind: string, ms: number) => void;
+  /** A connection's client said hello, with its name and version. */
+  readonly greeted?: (connectionId: string, client: { name: string; version: string }) => void;
   /** Which answers keep their place behind a chat's events over a full link; without it every answer may go first. */
   readonly answersAfter?: AnswersAfter;
 }
@@ -142,6 +144,7 @@ export class DispatcherSession {
   readonly #onClose: (() => void) | undefined;
   readonly #logger: Logger | undefined;
   readonly #timed: DispatcherOptions["timed"];
+  readonly #greets: DispatcherOptions["greeted"];
   readonly #pending = new Map<RequestId, PendingCall>();
   readonly #subscriptions = new Map<StreamKey, () => void>();
   readonly #answersAfter: AnswersAfter | undefined;
@@ -160,6 +163,7 @@ export class DispatcherSession {
     this.#onClose = onClose;
     this.#logger = options.logger;
     this.#timed = options.timed;
+    this.#greets = options.greeted;
     this.#answersAfter = options.answersAfter;
   }
 
@@ -189,6 +193,7 @@ export class DispatcherSession {
       }
       this.#greeted = true;
       this.#client = frame.client.name;
+      this.#greets?.(this.#socket.id, frame.client);
       this.#wants = new Set(frame.wants);
       this.#send({
         type: "welcome",

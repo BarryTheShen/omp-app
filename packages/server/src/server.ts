@@ -109,6 +109,8 @@ export interface AppServerOptions {
   readonly resting?: RestingLinks;
   /** Each call's handling time by kind, for the slow-load alarm (`DispatcherOptions.timed`). */
   readonly timed?: (kind: string, ms: number) => void;
+  /** An app connected, with its name and version (`DispatcherOptions.greeted`). */
+  readonly greeted?: (connectionId: string, client: { name: string; version: string }) => void;
   /** Digests (`launchTokenDigest`) of the launch tokens earlier starts printed: a link with one of them reads as expired, not as never printed. */
   readonly earlierLaunchTokens?: ReadonlySet<string>;
   /** Device pairing: a paired device signs in with its key's cookie, and `/pair/*` pairs new ones. */
@@ -447,6 +449,7 @@ export function createAppServer(options: AppServerOptions = {}): AppServer {
     welcome,
     ...(options.logger === undefined ? {} : { logger: options.logger }),
     ...(options.timed === undefined ? {} : { timed: options.timed }),
+    ...(options.greeted === undefined ? {} : { greeted: options.greeted }),
     ...(options.answersAfter === undefined ? {} : { answersAfter: options.answersAfter }),
   });
   const uiRoot = options.uiRoot ?? `${process.cwd()}/apps/ui/dist`;

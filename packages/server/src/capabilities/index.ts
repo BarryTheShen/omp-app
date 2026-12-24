@@ -81,6 +81,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.threads-since",
   /** `A0.threads.read` and `readOpen` send only the entries after those a page holds (`have`), in pieces of its size. */
   "host.thread-tails",
+  /** `A0.devices.versions`: which omp-app each paired device runs, and whether a newer one is there for it. */
+  "host.device-versions",
   "host.metadata",
   /** A chat's requests may go beside its open: they wait for it (`ChatSessionPortRuntime.open`). */
   "host.open-early",

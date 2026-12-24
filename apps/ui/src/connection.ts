@@ -4,6 +4,9 @@ import { clientTags } from "./perf/frames";
 import { watchSmoothness } from "./perf/smoothness";
 import { keepServerCan, keptServerCan } from "./serverCan";
 
+/** The build this page runs: its entry script's name, which the server knows the release of. */
+const RUNNING = import.meta.url.split("/").pop()?.split("?")[0] ?? "";
+
 /** Where the tab keeps the launch token. */
 const TOKEN_KEY = "omp-app.websocket-token";
 
@@ -50,10 +53,11 @@ export function connect(token: string | null, device: string | null = null): App
     clientName: "@omp-app/ui",
     knownCapabilities: keptServerCan(),
     wants: LIGHT_WANTS,
+    clientVersion: RUNNING,
     // What the person waits for and notices, for the server's report, named by kind of page (`browser-gecko`,
     // `desktop-webkit`) and by the build that runs: a page kept open is older than its server.
     timesDevice: clientTags().join("-"),
-    timesApp: import.meta.url.split("/").pop()?.split("?")[0] ?? "",
+    timesApp: RUNNING,
     ping: (signal) => fetch(PING_PATH, { cache: "no-store", signal }),
   });
   keepServerCan(client);

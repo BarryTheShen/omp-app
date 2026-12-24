@@ -94,6 +94,8 @@ export interface A0PortContext {
   readonly netLog?: NetLog;
   /** What the person could notice in their apps (`moments.ts`), which a device's `reportEvents` goes to. */
   readonly moments?: Moments;
+  /** An app said what it is with its use (`DeviceVersions.heard`): one whose hello does not. */
+  readonly appHeard?: (connectionId: string, app: string) => void;
   /** The open links, which say where a chat's events are when an app is behind (`reportShown`). */
   readonly links?: OpenLinks;
   /** The links of apps that go on behind others, which `restLink` says. */
