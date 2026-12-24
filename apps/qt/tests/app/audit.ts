@@ -39,7 +39,8 @@ export function faults(items: readonly Item[], size: readonly [number, number]):
     for (const { item, at } of shown) {
       const drawn = item.drawn as Rect;
       if (at.w < 1 || at.h < 1) continue;
-      if (drawn.x < -1 || right(drawn) > size[0] + 1)
+      // Of a long line of code only what its block shows: the rest is there by scrolling it sideways.
+      if (at.x < -1 || right(at) > size[0] + 1)
         out.push(`past the window's edge: ${named(item)}`);
       if (
         item.seen === undefined &&

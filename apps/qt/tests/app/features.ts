@@ -317,9 +317,10 @@ const write = async (app: Desktop, text: string): Promise<void> => {
 const said = async (app: Desktop, text: string): Promise<boolean> =>
   (await boxOf(app)).text === "" && (await there(app, { kind: "Rich", text }));
 const answered = async (app: Desktop, text: string): Promise<boolean> => {
-  const rows = (await app.all({ kind: "Rich", in: await front(app) })).map(
-    (item) => item.text ?? "",
-  );
+  // As they stand on the screen: a row made anew comes last among the window's items, wherever it stands.
+  const rows = (await app.all({ kind: "Rich", in: await front(app) }))
+    .sort((one, other) => one.y - other.y)
+    .map((item) => item.text ?? "");
   const at = rows.lastIndexOf(text);
   return at !== -1 && rows.slice(at + 1).includes("pong");
 };
