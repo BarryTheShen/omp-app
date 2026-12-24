@@ -19,6 +19,7 @@ import type {
   UiOpenUrlEvent,
   UiWidgetEvent,
 } from "@omp-app/contracts/chat-host";
+import { agentsInOrder, byStart } from "../agents/agentOrder";
 import { SAID_AFTER_MS } from "../late";
 import type { ActiveTool, ConnectionPhase } from "../vendor/collab-web/lib/types";
 import { stripAnsi } from "../vendor/collab-web/tool-render/util";
@@ -219,7 +220,7 @@ export interface ChatSnapshot {
   readonly notices: readonly ChatNotice[];
   /** omp's latest status line while it shows; null otherwise. */
   readonly toast: ChatToast | null;
-  /** The chat's subagents as omp's roster keeps them, in the order they were started. */
+  /** The chat's subagents as its lists show them (`agentsInOrder`): those that run first, the latest on top. */
   readonly agents: readonly SubagentSnapshot[];
   /** omp's todo list, phase by phase; empty while the chat has none. */
   readonly todos: ChatHostState["todoPhases"];
@@ -1173,7 +1174,7 @@ export class ChatStore {
 
   /** omp's roster as `get_subagents` read it; the lifecycle and progress events keep it current from then on. */
   setAgents(agents: readonly SubagentSnapshot[]): void {
-    this.#agents = new Map(agents.map((agent) => [agent.id, agent]));
+    this.#agents = new Map(byStart(agents).map((agent) => [agent.id, agent]));
     this.#listAgents();
     this.#publish();
   }
@@ -1184,7 +1185,7 @@ export class ChatStore {
   }
 
   #listAgents(): void {
-    this.#agentList = [...this.#agents.values()].sort((a, b) => a.index - b.index);
+    this.#agentList = agentsInOrder([...this.#agents.values()]);
   }
 
   /**

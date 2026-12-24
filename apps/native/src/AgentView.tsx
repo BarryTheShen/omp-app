@@ -11,6 +11,7 @@ import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentBoxes, useAgentBox } from "../../ui/src/agents/agentBox";
 import { useAgentLog } from "../../ui/src/agents/agentLog";
+import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { type TranscriptRow, toolResults } from "../../ui/src/chat/rows";
 import { transcriptOnly } from "../../ui/src/chat/store";
 import { TranscriptRows } from "../../ui/src/chat/transcriptRows";
@@ -29,9 +30,6 @@ const say = (failure: unknown): string =>
 
 export const agentName = (agent: SubagentSnapshot): string => agent.description ?? agent.id;
 
-export const isRunning = (agent: SubagentSnapshot): boolean =>
-  agent.status === "running" || agent.status === "pending";
-
 export function AgentView({
   chat,
   agent,
@@ -41,7 +39,7 @@ export function AgentView({
   agent: SubagentSnapshot;
   onBack: () => void;
 }) {
-  const running = isRunning(agent);
+  const running = agentRuns(agent);
   // Not looked at, it is not read on; shown again, it is read at once.
   const watched = useWatched();
   const log = useAgentLog(chat.client, agent.sessionFile, running && watched);

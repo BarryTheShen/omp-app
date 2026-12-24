@@ -23,11 +23,12 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
 import { parentOf } from "../../ui/src/panels/files/names";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
 import { AccessTab } from "./AccessTab";
-import { AgentView, agentName, isRunning } from "./AgentView";
+import { AgentView, agentName } from "./AgentView";
 import { BrowserTab } from "./BrowserTab";
 import type { NativeChat } from "./chat";
 import { Icon, type IconName } from "./chrome";
@@ -407,11 +408,11 @@ function Agents({
       </Section>
     );
   return (
-    <Section title="Agents" aside={agentsSaid(agents.filter(isRunning).length, agents.length)}>
+    <Section title="Agents" aside={agentsSaid(agents.filter(agentRuns).length, agents.length)}>
       {agents.map((agent) => {
         const status = AGENT[agent.status];
         // What it does now, as omp reports it: its current tool's intent, else its last intent.
-        const now = isRunning(agent)
+        const now = agentRuns(agent)
           ? (agent.progress?.currentToolIntent ?? agent.progress?.lastIntent)
           : undefined;
         const name = agentName(agent);

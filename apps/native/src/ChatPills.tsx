@@ -1,8 +1,8 @@
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
-import { isRunning } from "./AgentView";
 import { Glass, Icon } from "./chrome";
 import { colors } from "./theme";
 
@@ -26,7 +26,7 @@ export function ChatPills({
   if (tasks.length === 0 && agents.length === 0) return null;
   const done = tasks.filter(finished).length;
   const now = currentTask(phases);
-  const running = agents.filter(isRunning).length;
+  const running = agents.filter(agentRuns).length;
   return (
     <View style={styles.row}>
       {tasks.length === 0 ? null : (
