@@ -9327,9 +9327,10 @@ async fn send_look(qt: Qt, shared: Arc<Shared>) {
         return;
     }
     let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
-        if !problem.is_empty() && session.look_scope().to_string() != "device" {
+        // The server's own after a refusal; and what was saved, over an older look that was still on its way here.
+        if session.look_scope().to_string() != "device" {
             let kept = session.rust().shared.server_look.lock().unwrap().0.clone();
-            if kept.is_object() {
+            if kept.is_object() && serde_json::from_str(&session.look().to_string()).ok().as_ref() != Some(&kept) {
                 session.as_mut().show_look_here(&kept);
             }
         }
