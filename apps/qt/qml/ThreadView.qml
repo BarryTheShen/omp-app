@@ -9,7 +9,8 @@ import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
 
 // One Workbench thread, as the web app's (`ThreadView` of `WorkbenchPanel.tsx`): Back and Close thread (or Reopen) on one
-// row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags;
+// row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags, the
+// chats that share it;
 // its steps folded to one line; its links; the thread it is part of. Then the timeline: what stops the chat when it is
 // this chat's, its sub-threads, each entry (words under their author, yours on a card; events as one muted line) and
 // its asks to answer, in the order they were written; while no question that waits is in view, a line under it leads to
@@ -32,6 +33,17 @@ FocusScope {
     readonly property var asks: read ? T.asksIn(read.entries) : new Map()
     readonly property var all: bench.all
     readonly property bool busy: bench.threadBusy || sending
+    /** It stands in the Workbench it is open in: its chat's own, or shared with it. */
+    readonly property bool ofHere: summary !== null && bench.here !== "" && T.isOf(summary, bench.here, bench.shares)
+    /** The chat its entries call "This chat". */
+    readonly property var here: summary === null ? null : T.hereOf(summary.owner, bench.chatsWith(threadId), bench.here === "" ? null : bench.here)
+    /** The folder its file links open in: that of the chat that has it, another's than the one it is read in too. */
+    readonly property string folder: summary !== null && bench.folderOf(summary.owner ?? bench.mainChat) || bench.folder
+    /** The chat that does a step, when it is said; "" for none. */
+    function whose(step) {
+        const chat = bench.shares[threadId]?.steps?.[step]
+        return chat === undefined ? "" : chat === here ? "This chat" : bench.nameOf(chat)
+    }
     /** Where its reply is kept; none while no thread is open. */
     readonly property string replyKey: threadId === "" ? "" : "reply:" + threadId
     property bool stepsOpen: false
@@ -232,34 +244,12 @@ FocusScope {
     component Fact: Item {
         default property alias held: factRow.data
         implicitWidth: factRow.implicitWidth + 4
-        // As high as the line's highest: a tag with its × is 24 px, the rest 20.
-        implicitHeight: Theme.px(tags.held.length > 0 ? 24 : 20)
+        // As high as the line's highest: a tag or a chat with its × is 24 px, the rest 20.
+        implicitHeight: Theme.px(tags.held.length > 0 || sharing.shown.length > 0 ? 24 : 20)
         Row {
             id: factRow
             anchors.verticalCenter: parent.verticalCenter
         }
-    }
-    // A word one can click there: 4 px around it, a tint under the pointer.
-    component FactButton: AbstractButton {
-        id: factButton
-        property string shape: ""
-        property string trailing: ""
-        property string tip: ""
-        padding: 2
-        leftPadding: 4
-        rightPadding: 4
-        Accessible.name: tip !== "" ? tip : text
-        ToolTip.visible: hovered && tip !== ""
-        ToolTip.delay: Theme.tipDelay
-        ToolTip.text: tip
-        contentItem: Row {
-            spacing: factButton.shape === "plus" ? 2 : 4
-            readonly property color ink: factButton.hovered && factButton.enabled ? Theme.t1 : Theme.t2
-            Icon { anchors.verticalCenter: parent.verticalCenter; visible: factButton.shape !== ""; shape: factButton.shape; size: factButton.shape === "plus" ? 12 : 14; color: parent.ink }
-            Label { anchors.verticalCenter: parent.verticalCenter; text: factButton.text; color: parent.ink; font.pixelSize: Theme.px(12) }
-            Icon { anchors.verticalCenter: parent.verticalCenter; visible: factButton.trailing !== ""; shape: factButton.trailing; size: 12; color: parent.ink }
-        }
-        background: Rectangle { radius: Theme.radius(6); color: factButton.hovered && factButton.enabled ? Theme.l2 : "transparent" }
     }
 
     ColumnLayout {
@@ -280,7 +270,7 @@ FocusScope {
                 PanelButton { Layout.leftMargin: -4; visible: !view.listBeside; shape: "arrow-left"; text: "Threads"; tip: "Threads"; onClicked: view.bench.back() }
                 Item { Layout.fillWidth: true }
                 PanelButton {
-                    visible: view.summary !== null && view.summary.owner !== null && view.summary.owner !== view.bench.here
+                    visible: view.summary !== null && view.summary.owner !== null && !view.ofHere
                     words: Theme.t2
                     text: "Open its chat"
                     onClicked: view.Window.window.openChat(view.summary.owner, "")
@@ -427,7 +417,7 @@ FocusScope {
                 }
                 Fact {
                     Label {
-                        text: view.summary ? "opened " + T.whenText(view.summary.createdAt) + " by " + T.authorName(view.summary.createdBy, view.summary.owner, view.bench.here) : ""
+                        text: view.summary ? "opened " + T.whenText(view.summary.createdAt) + " by " + T.authorName(view.summary.createdBy, view.here) : ""
                         color: Theme.t3
                         font.pixelSize: Theme.px(12)
                     }
@@ -479,6 +469,8 @@ FocusScope {
                         id: addTag
                         enabled: !view.busy
                         shape: "plus"
+                        shapeSize: 12
+                        gap: 2
                         text: "Tag"
                         tip: "Add a tag"
                         onClicked: tagPopup.open()
@@ -543,15 +535,24 @@ FocusScope {
                         }
                     }
                 }
-            }
-            // When its work is there, or was due.
-            Label {
-                readonly property var due: view.summary ? T.dueOf(view.summary, view.bench.etas, view.bench.now) : null
-                Layout.leftMargin: 4
-                visible: due !== null
-                text: due ? due.text : ""
-                color: due && due.late ? Theme.warn : Theme.t2
-                font.pixelSize: Theme.px(12)
+                ThreadChats {
+                    id: sharing
+                    visible: view.summary !== null && view.summary.kind !== "briefing" && view.bench.sharing
+                    bench: view.bench
+                    summary: view.summary
+                    busy: view.busy
+                    room: facts.width
+                }
+                // When its work is there, or was due.
+                Fact {
+                    readonly property var due: view.summary ? T.dueOf(view.summary, view.bench.etas, view.bench.now) : null
+                    visible: due !== null
+                    Label {
+                        text: parent.parent.due ? parent.parent.due.text : ""
+                        color: parent.parent.due && parent.parent.due.late ? Theme.warn : Theme.t3
+                        font.pixelSize: Theme.px(12)
+                    }
+                }
             }
             // Its steps folded to one line ("Step 3 of 5: Proxy"); open, the whole plan as a checklist.
             ColumnLayout {
@@ -623,7 +624,9 @@ FocusScope {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: modelData
+                            readonly property string who: view.whose(modelData)
+                            text: who === "" ? modelData : S.escapeHtml(modelData) + '<span style="font-weight:400;color:' + Theme.t3 + '"> · ' + S.escapeHtml(who) + "</span>"
+                            textFormat: who === "" ? Text.PlainText : Text.RichText
                             color: index < done ? Theme.t3 : index === done ? Theme.t1 : Theme.t2
                             font.pixelSize: Theme.px(12)
                             font.weight: index === done ? Font.Medium : Font.Normal
@@ -672,12 +675,12 @@ FocusScope {
             header: ColumnLayout {
                 spacing: 6
                 // This chat's own has the room over what stops it (the web's `pt-2`), stopped or not.
-                Item { implicitHeight: view.summary !== null && view.bench.here !== "" && view.summary.owner === view.bench.here ? 20 : 12 }
+                Item { implicitHeight: view.ofHere ? 20 : 12 }
                 Loader {
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
-                    active: view.summary !== null && view.summary.owner === view.bench.here && view.bench.stops > 0
+                    active: view.ofHere && view.bench.stops > 0
                     visible: active
                     sourceComponent: view.bench.stopsComponent
                 }
@@ -716,7 +719,7 @@ FocusScope {
                     id: entryItem
                     readonly property var entry: JSON.parse(row.json)
                     readonly property var event: T.eventText(entry)
-                    readonly property string who: T.authorName(entry.by, view.summary ? view.summary.owner : null)
+                    readonly property string who: T.authorName(entry.by, view.here)
                     readonly property bool mine: entry.by.kind === "person"
                     readonly property var sent: Attach.splitAttached(entry.text ?? "")
                     implicitHeight: (event !== null ? eventRow.implicitHeight : wordsColumn.implicitHeight)
@@ -787,7 +790,7 @@ FocusScope {
                                     visible: entryItem.sent.text !== ""
                                     markdown: entryItem.sent.text
                                     knownIds: view.bench.knownIds
-                                    folder: view.bench.folder
+                                    folder: view.folder
                                     session: view.bench.session
                                     color: Theme.t1
                                     fontSize: Theme.px(13)
@@ -861,6 +864,7 @@ FocusScope {
                             sourceComponent: ThreadAsk {
                                 bench: view.bench
                                 threadId: view.threadId
+                                folder: view.folder
                                 entry: entryItem.entry
                                 ask: view.asks.get(entryItem.entry.id)
                             }

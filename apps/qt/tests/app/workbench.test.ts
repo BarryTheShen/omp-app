@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import type { Desktop, Item, Which } from "./desktop";
-import { saidOnServer, writtenOnServer } from "./line";
+import { chatFiles, saidOnServer, writtenOnServer } from "./line";
 import { serverHas, until } from "./server";
 import { world } from "./world";
 
@@ -275,6 +275,87 @@ check(
     await app.gone(area);
   },
   90_000,
+);
+
+check(
+  "a thread two chats share stands in both Workbenches with the other's name, and is one chat's again when it is taken off",
+  async ({ app, server }) => {
+    if (!serverHas("host.threads-shared")) return;
+    const [ours, theirs] = ["Ship the release", "Measure the speed"];
+    const chat = async (name: string): Promise<void> => {
+      await app.press({ kind: "ChatListRow", name: new RegExp(`^${name}`) });
+      await until(name, async () => ((await app.words({ id: "transcript" })) ?? "").includes(name));
+      await list(app);
+    };
+    await app.newChat();
+    await app.say(ours);
+    const opened = await tool(app, "thread_open", {
+      title: "Release day",
+      kind: "task",
+      text: "Numbers and notes",
+    });
+    const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+    await app.newChat();
+    await app.say(theirs);
+    await app.one({ kind: "ChatListRow", name: new RegExp(`^${theirs}`) }, 30_000);
+    await list(app);
+    await app.gone(row("Release day"));
+
+    // Shared from the thread's head, with a chat found by a word of its name.
+    await chat(ours);
+    await app.press(row("Release day"));
+    const panel = (): Promise<Item> => app.one(PANEL);
+    await app.press({ name: "Share with a chat", in: await panel() });
+    await app.one({ name: "Chat", kind: "AppField" });
+    app.type("measure");
+    await app.gone({ text: "Reading the chats…" });
+    app.key("Return");
+    await app.one({ name: `Stop sharing with ${theirs}`, in: await panel() });
+    await app.one({ text: /Shared with the chat/, in: await panel() });
+    app.picture("shared-thread");
+
+    // The other chat has it, by both names, and posts in it.
+    await chat(theirs);
+    await app.one({
+      kind: "ThreadRow",
+      name: new RegExp(`^Release day, Open.*shared with ${ours}`),
+    });
+    app.picture("shared-list");
+    await app.press(row("Release day"));
+    await app.one({ name: "Stop sharing with this chat", in: await panel() });
+    await tool(app, "thread_update", { id, text: "It opens in 0.8 s now" });
+    await app.one({ text: /It opens in 0.8 s now/, in: await panel() });
+    expect((await app.all({ text: "This chat", in: await panel() })).length).toBeGreaterThan(1);
+    await app.one({ text: ours, in: await panel(), at: 0 });
+
+    // One its agent shares itself comes to the first chat, and what is taken off there goes.
+    const first = chatFiles(server).find(
+      ({ text }) => text.includes(ours) && !text.includes(theirs),
+    );
+    const known = /"id":"([^"]+)"/.exec(first?.text.split("\n")[0] ?? "")?.[1];
+    await tool(app, "thread_open", {
+      title: "Speed notes",
+      kind: "task",
+      text: "What was measured",
+      share_with: known,
+    });
+    await chat(ours);
+    await app.press({
+      kind: "ThreadRow",
+      name: new RegExp(`^Speed notes, .*shared with ${theirs}`),
+    });
+    await app.press({ name: "Stop sharing with this chat", in: await panel() });
+    await app.press(BACK);
+    await app.gone(row("Speed notes"));
+    await app.press(row("Release day"));
+    await app.press({ name: `Stop sharing with ${theirs}`, in: await panel() });
+    await app.one({ text: /No longer shared with the chat/, in: await panel() });
+    await chat(theirs);
+    if (await there(app, REPLY)) await app.press(BACK);
+    await app.gone(row("Release day"));
+    await app.one(row("Speed notes"));
+  },
+  150_000,
 );
 
 /** The chips over a box's text: its pictures and files. */

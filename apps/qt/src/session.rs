@@ -154,6 +154,9 @@ pub mod qobject {
         /// When each open thread's work is there, as its chat said (`thread-etas` of the status hub, JSON: `{id: {at,
         /// was?}}`); empty on a server that keeps none.
         #[qproperty(QString, thread_etas, cxx_name = "threadEtas")]
+        /// The threads chats share (`thread-shares` of the status hub, JSON: `{id: {with: [chat], steps?: {name: chat}}}`);
+        /// empty on a server that shares none (`host.threads-shared`).
+        #[qproperty(QString, thread_shares, cxx_name = "threadShares")]
         /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown: the side
         /// panel's, and the dashboard's, which shows one of its own beside it.
         #[qproperty(QString, thread)]
@@ -2023,6 +2026,8 @@ const PLACES: [Place; 2] = [Place::Panel, Place::Dashboard];
 #[derive(Default)]
 struct WorkbenchData {
     list: Option<Value>,
+    /// The threads chats share, as the status hub has them (`threads::is_of`); null for none.
+    shares: Value,
     open: [OpenThread; PLACES.len()],
     /// Every thread is read, not the start list (`needAllThreads`).
     all: bool,
@@ -2057,9 +2062,16 @@ impl WorkbenchData {
         })
     }
 
-    /// One chat's open threads among those kept.
+    /// One chat's open threads among those kept, the ones shared with it too.
     fn owned<'a>(&'a self, owner: &'a str) -> impl Iterator<Item = (&'a String, &'a Value)> + 'a {
-        self.kept.iter().filter(move |(_, read)| read["summary"]["owner"] == owner && read["summary"]["state"] != "closed")
+        self.kept.iter().filter(move |(_, read)| {
+            threads::is_of(&read["summary"], owner, &self.shares) && read["summary"]["state"] != "closed"
+        })
+    }
+
+    /// The chats that have the thread and whose open threads are all here.
+    fn preloaded_of(&self, summary: &Value) -> Vec<String> {
+        self.preloaded.iter().filter(|chat| threads::is_of(summary, chat, &self.shares)).cloned().collect()
     }
 
     /// Keeps one chat's open threads on this computer, for the next launch (`threads/<chat>.json`, the latest 12 chats).
@@ -2146,11 +2158,10 @@ async fn preload_threads(shared: Arc<Shared>, connection: Arc<Connection>, owner
 /// current, and is read when it opens. A new thread of a preloaded chat is kept whole from its first entry.
 fn keep_change(shared: &Shared, connection: &Connection, change: &Value) {
     let Some(id) = change["id"].as_str() else { return };
-    let owner = change["summary"]["owner"].as_str().unwrap_or_default().to_owned();
     let mut workbench = shared.workbench.lock().unwrap();
     workbench.on_connection(connection);
-    let preloaded = workbench.preloaded.contains(&owner);
-    if !preloaded && !workbench.kept.contains_key(id) {
+    let preloaded = workbench.preloaded_of(&change["summary"]);
+    if preloaded.is_empty() && !workbench.kept.contains_key(id) {
         return;
     }
     let was = workbench.kept.get(id);
@@ -2172,8 +2183,27 @@ fn keep_change(shared: &Shared, connection: &Connection, change: &Value) {
         }
     }
     // Only a chat whose threads are all here: its file holds them all.
-    if preloaded {
-        workbench.save(&owner);
+    for chat in preloaded {
+        workbench.save(&chat);
+    }
+}
+
+/// Takes the shares as the server has them now: Workbench shows them, and a chat's kept threads are the ones it has. A chat
+/// the list does not name comes with the list, read again.
+async fn take_shares(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, shares: Value) {
+    let named = {
+        let mut workbench = shared.workbench.lock().unwrap();
+        workbench.shares = shares.clone();
+        workbench.on_connection(connection);
+        for chat in &workbench.preloaded {
+            workbench.save(chat);
+        }
+        workbench.list.as_ref().is_some_and(|list| threads::names_all(list, &shares))
+    };
+    shared.last_shown().keep(SHARES_SHOWN, &shares);
+    apply(qt, generation, mine, vec![Change::ThreadShares(shares.to_string())]);
+    if !named {
+        read_list(qt, shared, generation, mine, connection).await;
     }
 }
 
@@ -3078,6 +3108,7 @@ pub struct SessionRust {
     threads: QString,
     thread_ids: QString,
     thread_etas: QString,
+    thread_shares: QString,
     threads_waiting: i32,
     thread: QString,
     dashboard_thread: QString,
@@ -3319,6 +3350,7 @@ enum Change {
     /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
     Threads(ListShown),
     ThreadEtas(String),
+    ThreadShares(String),
     Thread(Place, String),
     ThreadsProblem(String),
     /// A Workbench call's result or refusal, with its tag.
@@ -3419,6 +3451,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 }
                 Change::Threads(list) => session.as_mut().show_threads(&list),
                 Change::ThreadEtas(etas) => session.as_mut().set_thread_etas(QString::from(etas.as_str())),
+                Change::ThreadShares(shares) => session.as_mut().set_thread_shares(QString::from(shares.as_str())),
                 Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
@@ -7850,6 +7883,10 @@ impl qobject::Session {
         if let Some(list) = last.value(THREADS_SHOWN).filter(|_| unread) {
             shared.workbench.lock().unwrap().list = Some(list);
         }
+        if let Some(shares) = last.value(SHARES_SHOWN).filter(|_| self.thread_shares().is_empty()) {
+            self.as_mut().set_thread_shares(QString::from(shares.to_string().as_str()));
+            shared.workbench.lock().unwrap().shares = shares;
+        }
         if shared.pane_only.load(Ordering::SeqCst) {
             return;
         }
@@ -9084,6 +9121,7 @@ const SECRETS_SHOWN: &str = "secrets";
 const SPEECH_SHOWN: &str = "speech";
 const MACHINES_SHOWN: &str = "computers";
 const THREADS_SHOWN: &str = "threads";
+const SHARES_SHOWN: &str = "thread shares";
 /// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
 fn chats_of(folder: &str) -> String {
@@ -9772,6 +9810,10 @@ fn json_or_empty(value: &Value) -> String {
 const STATUS_APP: &str = "A0.status/changed/app";
 /// Its section of the times of the open threads' work (the contracts' `WORK_THREAD_ETAS_SECTION`).
 const THREAD_ETAS: &str = "thread-etas";
+/// The hub's stream of Workbench's own sections, on a server whose chats share threads (`host.threads-shared`): the times
+/// above, and who shares what (the contracts' `WORK_THREAD_SHARES_SECTION`).
+const STATUS_THREADS: &str = "A0.status/changed/threads";
+const THREAD_SHARES: &str = "thread-shares";
 
 /// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
 /// (each a failure of its own: an older server without one of them still gives the rest).
@@ -9942,12 +9984,15 @@ async fn follow_chat_list(
         None
     };
     let mut status_seq = 0;
+    // `follow_threads` has them from Workbench's own sections there.
+    let etas_here = !connection.has_capability("host.threads-shared");
     if status.is_some() {
         match connection.call("A0.status", "read", json!({ "scope": "app" })).await {
             Ok(read) => {
                 status_seq = read["seq"].as_u64().unwrap_or(0);
-                let etas = &read["sections"][THREAD_ETAS];
-                apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(etas))]);
+                if etas_here {
+                    apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(&read["sections"][THREAD_ETAS]))]);
+                }
                 if let Some(listed) = read["sections"].get("running") {
                     shared.list.lock().unwrap().read_running(listed);
                     publish_chat_list(&qt, &shared, &generation, mine);
@@ -9998,7 +10043,7 @@ async fn follow_chat_list(
                         shared.list.lock().unwrap().read_running(value);
                         publish_chat_list(&qt, &shared, &generation, mine);
                         take_running(&qt, &shared, &connection, value);
-                    } else if event.payload["section"] == THREAD_ETAS {
+                    } else if etas_here && event.payload["section"] == THREAD_ETAS {
                         apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
                     }
                 }
@@ -10282,17 +10327,69 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
             post_back(&qt, &post, "it waited for a day");
         }
     }
-    read_list(&qt, &shared, &generation, mine, &connection).await;
+    // Workbench's own sections, followed from the stream's start and read once; the events up to the read's seq are in it.
+    let mut status = if connection.has_capability("host.threads-shared") {
+        connection.subscribe(STATUS_THREADS, Some(0)).ok()
+    } else {
+        // An older server shares nothing, whatever was kept of a newer one.
+        shared.workbench.lock().unwrap().shares = Value::Null;
+        apply(&qt, &generation, mine, vec![Change::ThreadShares(String::new())]);
+        None
+    };
+    let mut status_seq = 0;
+    let follows = status.is_some();
+    let said = async {
+        if !follows {
+            return None;
+        }
+        connection.call("A0.status", "read", json!({ "scope": "threads" })).await.ok()
+    };
+    let ((), said) = tokio::join!(read_list(&qt, &shared, &generation, mine, &connection), said);
+    if let Some(read) = said {
+        status_seq = read["seq"].as_u64().unwrap_or(0);
+        apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(&read["sections"][THREAD_ETAS]))]);
+        let shares = read["sections"].get(THREAD_SHARES).cloned().unwrap_or_else(|| json!({}));
+        take_shares(&qt, &shared, &generation, mine, &connection, shares).await;
+    }
     for place in PLACES {
         read_shown(&qt, &shared, &generation, mine, &connection, place).await;
     }
-    while let Some(event) = events.recv().await {
-        if generation.load(Ordering::SeqCst) != mine {
-            break;
+    loop {
+        let pushed = async {
+            match status.as_mut() {
+                Some(events) => events.recv().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            changed = events.recv() => {
+                let Some(event) = changed else { break };
+                if generation.load(Ordering::SeqCst) != mine {
+                    break;
+                }
+                take_change(&qt, &shared, &generation, mine, &connection, &event.payload).await;
+            }
+            Some(event) = pushed => {
+                if generation.load(Ordering::SeqCst) != mine {
+                    break;
+                }
+                if event.seq <= status_seq {
+                    continue;
+                }
+                status_seq = event.seq;
+                let value = &event.payload["value"];
+                if event.payload["section"] == THREAD_SHARES {
+                    take_shares(&qt, &shared, &generation, mine, &connection, value.clone()).await;
+                } else if event.payload["section"] == THREAD_ETAS {
+                    apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
+                }
+            }
         }
-        take_change(&qt, &shared, &generation, mine, &connection, &event.payload).await;
     }
     connection.unsubscribe(threads::CHANGED);
+    if follows {
+        connection.unsubscribe(STATUS_THREADS);
+    }
 }
 
 /// Workbench's list as the window gets it: whole, its ids, and how many of its threads wait on the person.

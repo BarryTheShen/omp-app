@@ -117,6 +117,24 @@ pub async fn read_open(connection: &Connection, owner: &str, have: &serde_json::
     connection.call(PORT, "readOpen", serde_json::json!({ "owner": owner, "have": have })).await
 }
 
+/// Whether a thread stands in a chat's Workbench: its own, or one shared with it (`thread-shares`; `threads.mjs` `isOf`).
+pub fn is_of(summary: &Value, chat: &str, shares: &Value) -> bool {
+    summary["owner"] == chat || shared_chats(summary, shares).any(|with| with == chat)
+}
+
+/// The chats a thread is shared with, beside the one that owns it.
+pub fn shared_chats<'a>(summary: &Value, shares: &'a Value) -> impl Iterator<Item = &'a str> {
+    let shared = summary["id"].as_str().and_then(|id| shares.get(id));
+    shared.and_then(|shared| shared["with"].as_array()).into_iter().flatten().filter_map(Value::as_str)
+}
+
+/// Whether the list names every chat that shares a thread; one it does not name is read with the list.
+pub fn names_all(list: &Value, shares: &Value) -> bool {
+    let named = |chat: &Value| list["chats"].as_array().is_none_or(|chats| chats.iter().any(|one| one["threadId"] == *chat));
+    let each = shares.as_object().into_iter().flat_map(|shares| shares.values());
+    each.filter_map(|shared| shared["with"].as_array()).flatten().all(named)
+}
+
 /// Every thread's id in the list, for the ids named in texts (`threads.mjs` `knownIds`): sorted, so the string stays the same
 /// while only the threads themselves change. Threads closed long ago, named by id alone in the start list, count too.
 pub fn ids(list: &Value) -> String {
@@ -138,6 +156,21 @@ pub fn waiting(list: &Value) -> i32 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_shared_thread_is_of_each_of_its_chats() {
+        let shares = json!({ "t1": { "with": ["b", "c"] } });
+        let shared = json!({ "id": "t1", "owner": "a" });
+        assert!(["a", "b", "c"].iter().all(|chat| is_of(&shared, chat, &shares)));
+        assert!(!is_of(&shared, "d", &shares));
+        assert!(!is_of(&json!({ "id": "t2", "owner": "a" }), "b", &shares));
+        // An older server shares nothing.
+        assert!(!is_of(&shared, "b", &Value::Null));
+        let list = json!({ "chats": [{ "threadId": "a" }, { "threadId": "b" }] });
+        assert!(!names_all(&list, &shares));
+        assert!(names_all(&list, &json!({ "t1": { "with": ["b"] } })));
+        assert!(names_all(&list, &Value::Null));
+    }
 
     #[test]
     fn a_change_from_a_chat_the_list_does_not_name_reads_the_list_again() {

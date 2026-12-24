@@ -14,6 +14,8 @@ Rectangle {
     id: card
     required property var bench
     required property string threadId
+    /** The folder its texts' file links open in. */
+    property string folder: bench.folder
     required property var entry
     property var ask: undefined
 
@@ -262,7 +264,7 @@ Rectangle {
     component Words: MarkdownText {
         Layout.fillWidth: true
         knownIds: card.bench.knownIds
-        folder: card.bench.folder
+        folder: card.folder
         session: card.bench.session
         onOpenThread: (id) => card.bench.openThread(id)
         onSaid: (text) => card.bench.said(text)

@@ -63,6 +63,17 @@ Item {
             verify(row.Accessible.name.includes("due 2:00 PM"))
         }
 
+        function test_whoSharesIt() {
+            compare(shown("with Research and Mail"), null)
+            row.sharedWith = ["Research", "Mail"]
+            const line = shown("with Research and Mail")
+            verify(line !== null)
+            tryVerify(() => row.implicitHeight >= line.mapToItem(row, 0, line.height).y)
+            verify(row.Accessible.name.endsWith(", shared with Research and Mail"))
+            row.sharedWith = []
+            tryVerify(() => shown("with Research and Mail") === null)
+        }
+
         function test_notWhileItWaitsOnYou() {
             bench.etas = { one: { at: noon + 3600000 } }
             window.thread = Object.assign({}, window.thread, { unanswered: 1 })

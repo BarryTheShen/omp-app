@@ -9,7 +9,7 @@ import "threads.mjs" as T
 // A thread in Workbench's list, as the web app's (`ThreadRow` of `WorkbenchPanel.tsx`): its kind's mark, lit amber while
 // it waits on you and in the accent while its chat added something since you read it; its title and how long ago it
 // moved (a pin before it when pinned); under them the questions for you or how far it is, how many of its sub-threads
-// are closed, and its latest words. A sub-thread sits indented under its parent (`under`). Hovering it shows its actions
+// are closed, the other chats that work in it, and its latest words. A sub-thread sits indented under its parent (`under`). Hovering it shows its actions
 // in place of the time: pin, rename (the title becomes a field), its kind and close or reopen.
 Rectangle {
     id: row
@@ -18,6 +18,8 @@ Rectangle {
     property bool under: false
     property var subs: null
     property string partOf: ""
+    /** The names of the other chats that work in it; none for a thread of one chat. */
+    property var sharedWith: []
     property bool editable: true
     signal opened()
 
@@ -48,6 +50,7 @@ Rectangle {
                      + (waiting ? ", waiting on you: " + questions : "") + (due !== null ? ", " + due.text : "")
                      + (fresh ? ", new since you read it" : "")
                      + (partOf !== "" ? ", sub-thread of " + partOf : "")
+                     + (sharedWith.length > 0 ? ", shared " + T.withWords(sharedWith) : "")
 
     // What waits on you, as a bar on the row's left edge; the thread being read has one in the accent (the web's
     // waiting bar is drawn over it).
@@ -185,6 +188,21 @@ Rectangle {
             color: Theme.t3
             font.pixelSize: Theme.px(12)
             elide: Text.ElideRight
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            visible: row.sharedWith.length > 0
+            spacing: 4
+            Icon { shape: "messages-square"; size: 12; color: Theme.t2 }
+            Label {
+                Layout.fillWidth: true
+                text: T.withWords(row.sharedWith)
+                textFormat: Text.PlainText
+                color: Theme.t2
+                font.pixelSize: Theme.px(12)
+                elide: Text.ElideRight
+            }
         }
         Label {
             Layout.fillWidth: true

@@ -57,11 +57,11 @@ FocusScope {
     readonly property var list: shared.list
     readonly property var all: shared.all
     readonly property var knownIds: shared.knownIds
-    readonly property var own: all.filter((thread) => thread.owner === here)
+    readonly property var own: all.filter((thread) => T.isOf(thread, here, shared.shares))
     readonly property var chatAsks: shared.chatAsks
     /** What of this chat waits on you (Workbench's button counts it), and its threads with news. */
-    readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, shared.stops, all)
-    readonly property int newCount: T.newIn(here === "" ? null : here, all)
+    readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, shared.stops, all, shared.shares)
+    readonly property int newCount: T.newIn(here === "" ? null : here, all, shared.shares)
 
     // Where you are in each chat's Workbench, kept while the app runs.
     property var places: ({})
@@ -334,6 +334,7 @@ FocusScope {
                             under: place.modelData.under
                             subs: shared.subs[thread.id] ?? null
                             partOf: T.titleOf(wb.all, thread.parent) ?? ""
+                            sharedWith: T.sharedWith(thread, shared.shares, wb.here).map(shared.nameOf)
                             onOpened: wb.openThread(thread.id)
                         }
                     }

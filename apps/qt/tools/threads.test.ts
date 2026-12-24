@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { WORK_THREAD_SHARES_MAX } from "../../../packages/contracts/src/ports/A0/work-threads";
 import * as box from "../../ui/src/chat/restored";
 import * as card from "../../ui/src/panels/btw/QuestionCard";
 import * as kept from "../../ui/src/panels/workbench/keptForms";
 import * as search from "../../ui/src/panels/workbench/search";
+import * as shared from "../../ui/src/panels/workbench/shares";
 import * as web from "../../ui/src/panels/workbench/threads";
 import * as words from "../../ui/src/panels/workbench/words";
 import * as qt from "../qml/threads.mjs";
@@ -85,9 +87,9 @@ const QUERIES = [
   "  menu   qt  ",
 ];
 
-/** What the web's page knows of Workbench, with these threads and none shared. */
-const state = (threads: unknown) =>
-  ({ list: threads === null ? null : { threads }, missing: false, shares: {} }) as never;
+/** What the web's page knows of Workbench, with these threads and who shares them. */
+const state = (threads: unknown, shares: unknown = {}) =>
+  ({ list: threads === null ? null : { threads }, missing: false, shares }) as never;
 
 describe("Workbench's list as the web app's", () => {
   test("each tab's order, its rows under their parents, the tab's name and the sub-thread counts", () => {
@@ -112,9 +114,9 @@ describe("Workbench's list as the web app's", () => {
         expect(qt.isOpen(thread)).toBe(web.isOpen(thread));
       }
       for (const here of ["chat-a", "chat-b", null])
-        expect(qt.newIn(here, threads)).toBe(web.newIn(here, state(threads)));
+        expect(qt.newIn(here, threads, {})).toBe(web.newIn(here, state(threads)));
     }
-    expect(qt.newIn("chat-a", null)).toBe(web.newIn("chat-a", state(null)));
+    expect(qt.newIn("chat-a", null, {})).toBe(web.newIn("chat-a", state(null)));
     for (const waiting of [true, false])
       for (const fresh of [true, false])
         expect(qt.litOf(waiting, fresh)).toBe(web.litOf(waiting, fresh));
@@ -199,6 +201,64 @@ describe("Workbench's list as the web app's", () => {
       ["", "hello"],
     ] as const)
       expect(qt.afterSend(now, sent)).toBe(box.afterSend(now, sent));
+  });
+});
+
+describe("a thread chats share, as the web app's", () => {
+  /** Every third thread of a list is shared with one chat more, every ninth with two. */
+  const sharesOf = (threads: readonly { id: string }[]) =>
+    Object.fromEntries(
+      threads
+        .filter((_, at) => at % 3 === 0)
+        .map(({ id }, at) => [id, { with: at % 3 === 0 ? ["chat-b", "chat-c"] : ["chat-c"] }]),
+    );
+
+  test("stands in the Workbench of each of its chats, counts there, and names the others", () => {
+    for (const threads of LISTS) {
+      const shares = sharesOf(threads);
+      for (const here of ["chat-a", "chat-b", "chat-c", null]) {
+        for (const thread of threads) {
+          expect(qt.isOf(thread, here, shares)).toBe(shared.isOf(thread, here, shares as never));
+          expect(qt.sharedWith(thread, shares, here)).toEqual(
+            shared.sharedWith(thread, shares as never, here) as string[],
+          );
+        }
+        expect(qt.newIn(here, threads, shares)).toBe(web.newIn(here, state(threads, shares)));
+        expect(qt.workbenchWaiting(here, 0, threads, shares)).toBe(
+          web.waitsIn(here, state(threads, shares)),
+        );
+      }
+    }
+    expect(qt.SHARES_MAX).toBe(WORK_THREAD_SHARES_MAX);
+  });
+
+  test("the names, who is This chat, and the chats to pick from", () => {
+    const list = {
+      chats: [
+        { threadId: "chat-b", title: "Research" },
+        { threadId: "chat-a", title: "omp app" },
+        { threadId: "chat-c", title: "Mail" },
+        { threadId: "chat-d", title: null },
+      ],
+    };
+    for (const chat of ["chat-a", "chat-d", "gone"])
+      for (const known of [list, {}, null])
+        expect(qt.chatName(known, chat)).toBe(shared.chatName(known as never, chat));
+    for (const names of [["Research"], ["omp app", "Research"], ["omp app", "Research", "Mail"]])
+      expect(qt.withWords(names)).toBe(shared.withWords(names));
+    for (const others of [[], ["chat-b"]])
+      expect(qt.hereOf("chat-a", others, "chat-b")).toBe(
+        shared.hereOf("chat-a" as never, others as never, "chat-b" as never) as string,
+      );
+    const newest = [
+      { id: "chat-n", name: "Plan the trip" },
+      { id: "chat-a", name: "omp app" },
+    ];
+    for (const without of [[], ["chat-a"], ["chat-b", "chat-n"]])
+      expect(qt.chatsToShare(newest, list, without)).toEqual(
+        shared.chatsToShare(newest as never, list as never, without as never) as never,
+      );
+    expect(qt.chatsToShare([], null, [])).toEqual([]);
   });
 });
 
