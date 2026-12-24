@@ -56,19 +56,28 @@ export async function openWorkbench(app: Desktop): Promise<Item | undefined> {
   const shut = { name: "Close Workbench" };
   if ((await app.all(shut)).length === 0) await app.press(railButton("Workbench"));
   await app.one(shut);
+  // Twice in 9,915 turns the thread it was left on stood there and was not left: what the looks saw tells why, next time.
+  let looks = 0;
+  let pressed = 0;
   // The panel's place anew at each look: the first is of one that is still opening.
   return until("the Workbench's list", async () => {
+    looks += 1;
     const panel = await app.one(PANEL);
     // It opens on the thread it was left on, once that is read.
     const [back] = await app.all({ kind: "PanelButton", name: "Threads", in: panel });
     if (back !== undefined) {
+      pressed += 1;
       await app.press(back);
       await app.settle(300);
     }
     if ((await app.all({ kind: "ThreadRow", in: panel })).length > 0) return { panel };
     const none = { text: /^(?:No (?:(?:open|closed) )?threads|Open a chat to see)/, in: panel };
     return (await app.all(none)).length > 0 ? { panel: undefined } : undefined;
-  }).then(({ panel }) => panel);
+  })
+    .then(({ panel }) => panel)
+    .catch((failure) => {
+      throw new Error(`${failure.message} (${looks} looks, "Threads" pressed ${pressed} times)`);
+    });
 }
 
 /**
