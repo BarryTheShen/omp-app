@@ -201,6 +201,8 @@ export interface ChatSnapshot {
   readonly usagePause: ChatUsagePause | null;
   readonly phase: ConnectionPhase;
   readonly process: ProcessStatus | null;
+  /** How many messages the file held beyond those shown as the chat was opened; null until its newest ones are read. */
+  readonly landed: number | null;
   /** Whether the session file holds entries older than the first one shown. */
   readonly hasOlder: boolean;
   /** The read of the next older window: under way, or failed (the transcript offers Try again). */
@@ -301,6 +303,7 @@ const EMPTY: ChatSnapshot = {
   usagePause: null,
   phase: "connecting",
   process: null,
+  landed: null,
   hasOlder: false,
   olderLoad: "idle",
   model: null,
@@ -335,6 +338,12 @@ export function transcriptOnly(
   older: { readonly hasOlder: boolean; readonly olderLoad: OlderLoad },
 ): ChatSnapshot {
   return { ...EMPTY, entries, working, phase: "live", ...older };
+}
+
+/** How many messages of a window were not shown yet. */
+function newMessages(shown: readonly SessionEntry[], window: readonly SessionEntry[]): number {
+  const ids = new Set(shown.map((entry) => entry.id));
+  return window.filter((entry) => entry.type === "message" && !ids.has(entry.id)).length;
 }
 
 /** omp's job frame: a backgrounded command's report on the call that started it, with the job's state (`details.async`). */
@@ -610,6 +619,7 @@ export class ChatStore {
     pause: 0,
   };
   #phase: ConnectionPhase = "connecting";
+  #landed: number | null = null;
   #process: ProcessStatus | null = null;
   #model: ChatModel | null = null;
   #thinkingLevel: string | null = null;
@@ -779,6 +789,7 @@ export class ChatStore {
         notice.after === FIRST ? { ...notice, after: this.#newest() } : notice,
       );
     this.#hasOlder = kept.length > 0 ? this.#hasOlder : hasOlder;
+    if (keepLive) this.#landed ??= newMessages(before, entries);
     // A window read again came over a working link: an older window that failed may be read again.
     if (this.#olderLoad === "failed") this.#olderLoad = "idle";
     this.#beyondWindow = live.length > 0;
@@ -1855,6 +1866,7 @@ export class ChatStore {
       usagePause: this.#usagePause,
       phase: this.#phase,
       process: this.#process,
+      landed: this.#landed,
       hasOlder: this.#hasOlder,
       olderLoad: this.#olderLoad,
       model: this.#model,

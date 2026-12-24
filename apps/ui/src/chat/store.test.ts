@@ -205,6 +205,24 @@ describe("ChatStore", () => {
     expect(heard).toHaveLength(1);
   });
 
+  test("the chat's opening says how many messages came since the copy shown, once", () => {
+    const store = new ChatStore();
+    const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T };
+    const landed = () => store.getSnapshot().landed;
+    // The copy the device kept.
+    store.setWindow([fileEntry("u1", user)], false);
+    expect(landed()).toBeNull();
+    const again = new ChatStore();
+    again.setWindow([fileEntry("u1", user)], false);
+    again.extendWindow("u1", []);
+    expect(again.getSnapshot().landed).toBe(0);
+    store.extendWindow("u1", [fileEntry("a2", { ...assistant([], T + 1) }), fileEntry("u3", user)]);
+    expect(landed()).toBe(2);
+    // A turn's end read later is no opening.
+    store.extendWindow("u3", []);
+    expect(landed()).toBe(2);
+  });
+
   test("a message the file already holds is not added again when the live stream ends it", () => {
     const store = new ChatStore();
     const user = { role: "user", content: [{ type: "text", text: "hi" }], timestamp: T };
