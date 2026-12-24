@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import * as todos from "../../ui/src/dashboard/todos";
 import {
   asNotice,
   axisDollars,
+  changedFields,
   chartSpan,
   chartWindows,
   chatName,
@@ -47,6 +49,7 @@ import {
   usageWhenWords,
   usedAt,
   whenWords,
+  withEdited,
 } from "../qml/dashboard.mjs";
 
 test("task choices match the web: running chats followed by unique new-chat folders", () => {
@@ -268,6 +271,28 @@ test("a to-do's small words follow the web's row, an overdue day in the bad ink"
     "Added by Lab report",
   ]);
   expect(words({ createdBy: { kind: "chat", title: null } })).toEqual(["Added by a chat"]);
+});
+
+test("an item's editor sends what was changed in it alone, and stays while its item goes", () => {
+  const opened = { title: "Buy", notes: "", list: "To do", due: null, state: "open" };
+  for (const typed of [
+    opened,
+    { ...opened, title: "Buy two" },
+    { ...opened, due: "2026-12-24", state: "done" },
+  ])
+    expect(changedFields(opened, typed)).toEqual(
+      todos.changedFields(opened as never, typed as never),
+    );
+  const items = [
+    { id: "a", list: "To do", state: "done" },
+    { id: "b", list: "School", state: "open" },
+  ];
+  for (const edited of [null, { id: "a", list: "Old" }, { id: "gone", list: "Its own" }])
+    expect(withEdited(items, edited)).toEqual(todos.withEdited(items as never, edited as never));
+  // The list it was opened in still shows, also when the board has it no more.
+  expect(todosByList(withEdited(items, { id: "gone", list: "Its own" }), ["To do"])).toHaveLength(
+    3,
+  );
 });
 
 test("to-dos stand list by list, and move among the ones their list shows", () => {

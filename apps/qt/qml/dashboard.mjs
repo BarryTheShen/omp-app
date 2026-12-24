@@ -144,9 +144,33 @@ export function todoParts(item, today = new Date()) {
 /** A due day as the editor takes it: none, or YYYY-MM-DD. */
 export const dueOk = (due) => due.trim() === "" || /^\d{4}-\d{2}-\d{2}$/.test(due.trim());
 
+/**
+ * What was changed in an item's editor, against the item it opened with: all its fields were sent, and put back what a
+ * chat had changed meanwhile (an item ticked off was open again).
+ */
+export function changedFields(opened, typed) {
+  const fields = {};
+  for (const field of ["title", "notes", "list", "due", "state"])
+    if (typed[field] !== opened[field]) fields[field] = typed[field];
+  return fields;
+}
+
+/**
+ * The items with the one being edited always among them, in the list it was opened in: one that a chat moved or removed
+ * meanwhile took its editor along, and what was typed.
+ */
+export function withEdited(items, opened) {
+  if (opened === null) return items;
+  return items.some((item) => item.id === opened.id)
+    ? items.map((item) =>
+        item.id === opened.id ? Object.assign({}, item, { list: opened.list }) : item,
+      )
+    : items.concat([opened]);
+}
+
 /** The items shown, list by list in the board's order, as the web's list has them; a list with none to show is left out. */
 export function todosByList(items, lists) {
-  return lists
+  return Array.from(new Set(lists.concat(items.map((item) => item.list))))
     .map((name) => ({ name, items: items.filter((item) => item.list === name) }))
     .filter((list) => list.items.length > 0);
 }

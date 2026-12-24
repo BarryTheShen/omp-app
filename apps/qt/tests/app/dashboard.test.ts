@@ -51,6 +51,32 @@ check(
 );
 
 check(
+  "a to-do removed while its editor is open keeps the editor, and can be added again as written",
+  async ({ app }) => {
+    await tab(app, "To do");
+    // The filter was left at Done.
+    await app.press(await inIt(app, { text: "To do", kind: "Label", at: -1 }));
+    await app.press(await inIt(app, { name: "New to-do" }));
+    app.type("Call the shop");
+    app.key("Return");
+    const item = await app.still(await inIt(app, { text: "Call the shop", kind: "Label" }));
+    app.move(item.x + 20, item.y + item.h / 2);
+    await app.press(await inIt(app, { name: "Edit Call the shop" }));
+    const title: Which = { name: "Title", kind: /Field|TextInput/ };
+    await until("its title's field", async () => (await app.all(title)).length > 0);
+    await app.press(title);
+    app.key("ctrl+a");
+    app.type("Call the shop at nine");
+    await app.press(await inIt(app, { name: "Remove Call the shop" }));
+    await app.one(await inIt(app, { text: "This item was removed meanwhile." }));
+    await app.press(await inIt(app, { says: "Add it again" }));
+    await app.gone(await inIt(app, { says: "Add it again" }));
+    await app.one(await inIt(app, { text: "Call the shop at nine", kind: "Label" }));
+  },
+  60_000,
+);
+
+check(
   "a task waits for its time, and Send now sends it",
   async ({ app, server }) => {
     await tab(app, "Tasks");

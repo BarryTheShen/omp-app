@@ -36,7 +36,14 @@ Item {
     // The first chat to begin with, also where the form is open before the chats are read.
     readonly property string firstTarget: D.taskChoices(running)[0]?.value ?? ""
     onFirstTargetChanged: if (taskForm && taskTarget === "") taskTarget = firstTarget
-    property string editingTask: ""
+    /** The task whose form is open, as it was then; null for a new one. */
+    property var editedTask: null
+    /** Why it does not wait any more: what is written in its form, which stays, can only go as a new one. */
+    readonly property string taskLeft: editedTask === null || tasks === null || waitingTasks.some((task) => task.id === editedTask.id) ? ""
+        : doneTasks.some((task) => task.id === editedTask.id) ? "This task was sent meanwhile, as it was before."
+        : "This task was removed meanwhile."
+    /** It goes to a new chat, which has no window to wait for. */
+    readonly property bool taskToNew: editedTask !== null ? editedTask.target.kind === "new" : taskTarget.startsWith("new:")
     /** Where the notice being edited came from; "" for the person's own message. */
     property string taskNotice: ""
     readonly property var doneTasks: tasks === null ? [] : tasks.tasks.filter((task) => task.state !== "waiting")
@@ -51,9 +58,41 @@ Item {
     property string taskProblem: ""
     property bool taskSaving: false
     property string todoDraft: ""
-    property string editingTodo: ""
+    /** The item whose editor is open, as it was then; null for none. */
+    property var editingTodo: null
     /** What its editor holds. */
     property var todoDraftOf: null
+    property bool todoSaving: false
+    property string todoSaveProblem: ""
+    function editTodo(item, draft) {
+        if (draft === null || editingTodo === null || editingTodo.id !== item.id) {
+            editingTodo = draft === null ? null : item
+            todoSaving = false
+            todoSaveProblem = ""
+        }
+        todoDraftOf = draft
+    }
+    function todoGone(id) { return board !== null && !board.items.some((item) => item.id === id) }
+    /** Saves what its editor holds; the editor stays as it is until the server has it. */
+    function saveTodo(item, typed) {
+        const opened = editingTodo
+        if (todoSaving || opened === null) return
+        const fields = D.changedFields(opened, typed)
+        const saved = () => {
+            if (editingTodo === opened) editTodo(item, null)
+            done()
+        }
+        if (!todoGone(item.id) && Object.keys(fields).length === 0) return saved()
+        todoSaving = true
+        todoSaveProblem = ""
+        const failed = (words) => {
+            if (editingTodo !== opened) return
+            todoSaving = false
+            todoSaveProblem = "Could not save it: " + words
+        }
+        if (todoGone(item.id)) calls.call("A0.todos", "add", Object.assign({}, typed, { chat: opened.chat }), saved, failed)
+        else calls.call("A0.todos", "update", Object.assign({ id: item.id }, fields), saved, failed)
+    }
     readonly property var todoLists: D.todosByList(shownTodos(), board === null ? [] : board.lists)
     property string todoShow: "open"
     property string todoSearch: ""
@@ -66,11 +105,12 @@ Item {
     function shownTodos() {
         if (board === null) return []
         const needle = todoSearch.trim().toLowerCase()
-        return board.items.filter((item) => D.showsTodo(todoShow, item.state)
-            && (needle === ""
-                || item.title.toLowerCase().indexOf(needle) !== -1
-                || item.notes.toLowerCase().indexOf(needle) !== -1
-                || item.list.toLowerCase().indexOf(needle) !== -1))
+        return D.withEdited(board.items, editingTodo).filter((item) => (editingTodo !== null && item.id === editingTodo.id)
+            || (D.showsTodo(todoShow, item.state)
+                && (needle === ""
+                    || item.title.toLowerCase().indexOf(needle) !== -1
+                    || item.notes.toLowerCase().indexOf(needle) !== -1
+                    || item.list.toLowerCase().indexOf(needle) !== -1)))
     }
     function undoTodo(change) {
         calls.call("A0.todos", "undo", { change: change.id }, () => dashboard.done(), (words) => dashboard.problem = "Could not take it back: " + words)
@@ -299,9 +339,9 @@ Item {
             taskProblem = "Write the message first."
             return
         }
-        const text = editingTask !== "" && taskNotice !== "" ? D.asNotice(taskNotice, taskDraft) : taskDraft.trim()
+        const text = editedTask !== null && taskNotice !== "" ? D.asNotice(taskNotice, taskDraft) : taskDraft.trim()
         const choice = D.taskChoices(running).find((each) => each.value === taskTarget)
-        if (editingTask === "" && choice === undefined) {
+        if (editedTask === null && choice === undefined) {
             taskProblem = "Open a chat first: a task goes to a running chat, or a new chat in its folder."
             return
         }
@@ -314,13 +354,13 @@ Item {
             }
             when = { kind: "at", at: at }
         } else {
-            when = { kind: taskWhen === "reset" && taskTarget.startsWith("new:") ? "free" : taskWhen }
+            when = { kind: taskWhen === "reset" && taskToNew ? "free" : taskWhen }
         }
         taskSaving = true
         taskProblem = ""
         const done = () => {
             taskDraft = ""
-            editingTask = ""
+            editedTask = null
             taskForm = false
             taskSaving = false
             read()
@@ -329,8 +369,12 @@ Item {
             taskSaving = false
             taskProblem = words
         }
-        if (editingTask !== "") {
-            calls.call("A0.tasks", "update", { id: editingTask, text: text, when: when }, done, failed)
+        if (editedTask !== null && taskLeft === "") {
+            calls.call("A0.tasks", "update", { id: editedTask.id, text: text, when: when }, done, failed)
+        } else if (editedTask !== null) {
+            const again = { text: text, target: editedTask.target, when: when }
+            if ((editedTask.label ?? null) !== null) again.label = editedTask.label
+            calls.call("A0.tasks", "add", again, done, failed)
         } else {
             const target = taskTarget.startsWith("new:")
                 ? { kind: "new", folder: taskTarget.slice(4) }
@@ -870,7 +914,8 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 4
                                 Label {
-                                    text: "Message"
+                                    readonly property var heading: dashboard.editedTask === null ? null : D.taskWords(dashboard.editedTask).heading
+                                    text: heading === null ? "Message" : "Message · " + heading
                                     color: Theme.t3
                                     font.pixelSize: Theme.small
                                     TapHandler { onTapped: taskMessage.forceActiveFocus() }
@@ -897,7 +942,7 @@ Item {
                                 }
                             }
                             RowLayout {
-                                visible: dashboard.editingTask === ""
+                                visible: dashboard.editedTask === null
                                 Layout.fillWidth: true
                                 Layout.minimumHeight: 44
                                 spacing: 8
@@ -933,7 +978,7 @@ Item {
                                         leftPadding: 24
                                         text: "As soon as the chat is free"
                                         font.pixelSize: Theme.body
-                                        checked: dashboard.taskWhen === "free" || (dashboard.taskTarget.startsWith("new:") && dashboard.taskWhen === "reset")
+                                        checked: dashboard.taskWhen === "free" || (dashboard.taskToNew && dashboard.taskWhen === "reset")
                                         onClicked: dashboard.taskWhen = "free"
                                         contentItem: Label {
                                             text: taskFree.text
@@ -945,7 +990,7 @@ Item {
                                     }
                                     RadioButton {
                                         id: taskReset
-                                        visible: !dashboard.taskTarget.startsWith("new:")
+                                        visible: !dashboard.taskToNew
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: 44
                                         leftPadding: 24
@@ -995,6 +1040,14 @@ Item {
                                 }
                             }
                             Label {
+                                visible: dashboard.taskLeft !== ""
+                                Layout.fillWidth: true
+                                text: dashboard.taskLeft
+                                color: Theme.warn
+                                font.pixelSize: Theme.small
+                                wrapMode: Text.Wrap
+                            }
+                            Label {
                                 visible: dashboard.taskProblem !== ""
                                 Layout.fillWidth: true
                                 text: dashboard.taskProblem
@@ -1005,7 +1058,7 @@ Item {
                             RowLayout {
                                 spacing: 8
                                 AppButton {
-                                    text: dashboard.editingTask === "" ? "Queue it" : "Save task"
+                                    text: dashboard.taskLeft !== "" ? "Queue it as a new task" : dashboard.editedTask === null ? "Queue it" : "Save task"
                                     enabled: !dashboard.taskSaving
                                     onClicked: dashboard.saveTask()
                                 }
@@ -1014,7 +1067,7 @@ Item {
                                     text: "Cancel"
                                     onClicked: {
                                         dashboard.taskDraft = ""
-                                        dashboard.editingTask = ""
+                                        dashboard.editedTask = null
                                         dashboard.taskProblem = ""
                                         dashboard.taskForm = false
                                     }
@@ -1030,7 +1083,7 @@ Item {
                             readonly property var modelData: JSON.parse(json)
                             readonly property var words: D.taskWords(modelData)
                             readonly property int at: dashboard.waitingTasks.findIndex((task) => task.id === modelData.id)
-                            visible: dashboard.editingTask !== modelData.id
+                            visible: dashboard.editedTask === null || dashboard.editedTask.id !== modelData.id
                             Layout.fillWidth: true
                             Layout.topMargin: at > 0 || dashboard.taskForm ? 4 : 0
                             implicitHeight: taskColumn.implicitHeight + 18
@@ -1069,7 +1122,8 @@ Item {
                                         tip: "Edit task"
                                         onClicked: {
                                             const task = taskCard.modelData
-                                            dashboard.editingTask = task.id
+                                            dashboard.taskProblem = ""
+                                            dashboard.editedTask = task
                                             // A notice is edited as its words, and is a notice again as it is saved.
                                             dashboard.taskNotice = taskCard.words.source ?? ""
                                             dashboard.taskDraft = taskCard.words.text
@@ -1247,7 +1301,11 @@ Item {
                                     item: oneList.held.items[index] ?? null
                                     first: index === 0
                                     last: index === oneList.held.items.length - 1
-                                    draft: item !== null && dashboard.editingTodo === item.id ? dashboard.todoDraftOf : null
+                                    draft: item !== null && dashboard.editingTodo !== null && dashboard.editingTodo.id === item.id ? dashboard.todoDraftOf : null
+                                    gone: item !== null && dashboard.todoGone(item.id)
+                                    saving: draft !== null && dashboard.todoSaving
+                                    problem: draft !== null ? dashboard.todoSaveProblem : ""
+                                    onSaved: (fields) => dashboard.saveTodo(item, fields)
                                     onChange: (fields) => dashboard.calls.call("A0.todos", "update", Object.assign({ id: item.id }, fields),
                                         () => dashboard.done(), (words) => dashboard.problem = "Could not change it: " + words)
                                     onMove: (step) => {
@@ -1257,10 +1315,7 @@ Item {
                                     }
                                     onRemove: dashboard.calls.call("A0.todos", "remove", { id: item.id },
                                         () => dashboard.done(), (words) => dashboard.problem = "Could not remove it: " + words)
-                                    onEdit: (draft) => {
-                                        dashboard.todoDraftOf = draft
-                                        dashboard.editingTodo = draft === null ? "" : item.id
-                                    }
+                                    onEdit: (draft) => dashboard.editTodo(item, draft)
                                     onOpenChat: (threadId) => dashboard.Window.window.openChat(threadId, "")
                                 }
                             }
@@ -2136,7 +2191,7 @@ Item {
         onClicked: {
             dashboard.taskProblem = ""
             dashboard.taskDraft = ""
-            dashboard.editingTask = ""
+            dashboard.editedTask = null
             dashboard.taskWhen = "free"
             dashboard.taskAt = D.localInput(D.inAnHour(Date.now()))
             dashboard.taskTarget = dashboard.firstTarget
