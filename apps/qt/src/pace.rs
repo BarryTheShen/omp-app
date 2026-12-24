@@ -20,6 +20,10 @@ pub mod ffi {
         /// Has every layout in `item` take its size at once.
         unsafe fn settle_sizes(item: *mut QObject);
 
+        /// Puts `more` at the end of `text` (a `TextEdit`'s `textDocument`), as no change that can be undone; what is typed
+        /// can be undone again once `all` of it is in.
+        unsafe fn add_text(text: *mut QObject, more: &QString, all: bool);
+
         /// Each line's number in `text` (a `TextEdit`'s `textDocument`), as many lines down as its words take.
         unsafe fn line_numbers(text: *const QObject) -> QString;
 
@@ -53,6 +57,12 @@ pub mod ffi {
         #[qinvokable]
         unsafe fn settle(self: &Pace, item: *mut QObject);
 
+        /// Puts more words at the end of a text (`text`: its `textDocument`), as no change that can be undone; what is typed
+        /// can be undone again once `all` of them are in.
+        #[qinvokable]
+        #[cxx_name = "addText"]
+        unsafe fn add_text_to(self: &Pace, text: *mut QObject, more: &QString, all: bool);
+
         /// The numbers beside a text's lines (`text`: its `textDocument`), with an empty line for each further one a long line
         /// goes on in. Read from its layout: asked for each line's place, Qt sets every line once more.
         #[qinvokable]
@@ -80,6 +90,12 @@ impl ffi::Pace {
     /// As for `build`.
     pub unsafe fn settle(&self, item: *mut cxx_qt::QObject) {
         unsafe { ffi::settle_sizes(item) }
+    }
+
+    /// # Safety
+    /// As for `build`.
+    pub unsafe fn add_text_to(&self, text: *mut cxx_qt::QObject, more: &cxx_qt_lib::QString, all: bool) {
+        unsafe { ffi::add_text(text, more, all) }
     }
 
     /// # Safety

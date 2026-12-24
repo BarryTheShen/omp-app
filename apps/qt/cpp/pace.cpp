@@ -11,6 +11,7 @@
 #include <QtGui/QImageReader>
 #include <QtGui/QPainter>
 #include <QtGui/QTextBlock>
+#include <QtGui/QTextCursor>
 #include <QtGui/QTextDocument>
 #include <QtGui/QTextLayout>
 #include <QtQml/QQmlContext>
@@ -144,6 +145,21 @@ void settle_sizes(QObject *object)
         if (round > 0 && item->height() == before)
             return;
     }
+}
+
+void add_text(QObject *text, const QString &more, bool all)
+{
+    const QQuickTextDocument *quick = qobject_cast<QQuickTextDocument *>(text);
+    QTextDocument *document = quick ? quick->textDocument() : nullptr;
+    if (!document)
+        return;
+    if (!more.isEmpty()) {
+        document->setUndoRedoEnabled(false);
+        QTextCursor end(document);
+        end.movePosition(QTextCursor::End);
+        end.insertText(more);
+    }
+    document->setUndoRedoEnabled(all);
 }
 
 QString line_numbers(const QObject *text)

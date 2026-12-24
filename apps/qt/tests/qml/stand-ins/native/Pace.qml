@@ -7,5 +7,6 @@ QtObject {
     function build(item, ms) {}
     function room(item, ms) { return ms }
     function settle(item) {}
+    function addText(text, more, all) {}
     function numbers(text) { return "" }
 }
