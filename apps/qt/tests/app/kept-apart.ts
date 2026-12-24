@@ -126,6 +126,11 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "Keys of the app's own windows and its size: a browser has its own for these.",
   },
   {
+    on: /^Dashboard-a-task-for-a-time$/,
+    what: /extra .*(?:icon "chevron"|control "The day (?:before|after)")/,
+    why: "The day's ‹ and › stand where a browser draws its own calendar button.",
+  },
+  {
     on: /^(?:Thinking-menu|Model-menu)/,
     what: /missing .*word "Message omp"/,
     why: "The menu lies over the box's hint; the app takes all of it as covered.",

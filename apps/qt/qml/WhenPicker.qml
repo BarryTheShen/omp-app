@@ -5,8 +5,8 @@ import app.omp.desktop
 import "dashboard.mjs" as D
 
 // A day and a time for a task, as the web's `WhenPicker.tsx`: the quick times (in an hour, tonight at 11 p.m.,
-// tomorrow at 9), the day with ‹ and › (never before today), the hour from a list, the minutes in quarters, and when it
-// goes in words. The value is local time as the web's picker keeps it ("2026-12-12T09:30", `D.localInput`); each
+// tomorrow at 9), the day as a date with ‹ and › (or Up and Down; never before today), the hour on a clock, the minutes in
+// quarters, and when it goes in words. The value is local time as the web's picker keeps it ("2026-12-12T09:30", `D.localInput`); each
 // change goes out by `picked`.
 ColumnLayout {
     id: picker
@@ -32,60 +32,78 @@ ColumnLayout {
             }
         }
     }
-    RowLayout {
-        spacing: 4
-        SettingRow.Plain {
-            shape: "chevron-left"
-            Accessible.name: "The day before"
-            enabled: !picker.day.today
-            onClicked: picker.picked(D.pickerSet(picker.value, { days: -1 }))
+    SettingRow.Field {
+        id: day
+        Layout.fillWidth: true
+        rightPadding: 62
+        Accessible.name: "Day"
+        text: picker.day.date
+        // Half a date is not a day yet: the picker keeps the last one.
+        onTextEdited: {
+            const value = D.pickerDate(picker.value, text)
+            if (value !== null) picker.picked(value)
         }
-        Label {
-            Layout.minimumWidth: 104
-            horizontalAlignment: Text.AlignHCenter
-            text: picker.day.words
-            color: Theme.t1
-            font.pixelSize: Theme.body
-            Accessible.name: "Day: " + text
-        }
-        SettingRow.Plain {
-            shape: "chevron-right"
-            Accessible.name: "The day after"
-            onClicked: picker.picked(D.pickerSet(picker.value, { days: 1 }))
+        onEditingFinished: text = Qt.binding(() => picker.day.date)
+        Keys.onUpPressed: picker.step(1)
+        Keys.onDownPressed: picker.step(-1)
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            StepButton {
+                shape: "chevron-left"
+                Accessible.name: "The day before"
+                enabled: !picker.day.today
+                onClicked: picker.step(-1)
+            }
+            StepButton {
+                shape: "chevron-right"
+                Accessible.name: "The day after"
+                onClicked: picker.step(1)
+            }
         }
     }
-    RowLayout {
+    HourFace {
+        Layout.fillWidth: true
+        label: "Hour"
         spacing: 8
-        AppSelect {
-            Layout.preferredWidth: 104
-            implicitWidth: 104
-            model: D.HOUR_CHOICES
-            textRole: "label"
-            valueRole: "value"
-            currentValue: picker.day.hour
-            Accessible.name: "Hour"
-            onActivated: picker.picked(D.pickerSet(picker.value, { hour: currentValue }))
-        }
-        Row {
-            spacing: 2
-            Accessible.role: Accessible.Grouping
-            Accessible.name: "Minutes"
-            Repeater {
-                model: [...new Set([0, 15, 30, 45, picker.day.minute])].sort((a, b) => a - b)
-                delegate: AppButton {
-                    required property int modelData
-                    size: "xs"
-                    variant: modelData === picker.day.minute ? "secondary" : "ghost"
-                    text: ":" + String(modelData).padStart(2, "0")
-                    onClicked: picker.picked(D.pickerSet(picker.value, { minute: modelData }))
-                }
+        value: picker.day.hour
+        onChosen: (hour) => picker.picked(D.pickerSet(picker.value, { hour }))
+    }
+    Row {
+        Layout.alignment: Qt.AlignHCenter
+        spacing: 2
+        Accessible.role: Accessible.Grouping
+        Accessible.name: "Minutes"
+        Repeater {
+            model: [...new Set([0, 15, 30, 45, picker.day.minute])].sort((a, b) => a - b)
+            delegate: AppButton {
+                required property int modelData
+                size: "sm"
+                variant: modelData === picker.day.minute ? "secondary" : "ghost"
+                text: ":" + String(modelData).padStart(2, "0")
+                onClicked: picker.picked(D.pickerSet(picker.value, { minute: modelData }))
             }
         }
     }
     Label {
         Layout.fillWidth: true
+        horizontalAlignment: Text.AlignHCenter
         text: Number.isFinite(picker.at) ? "Goes " + D.timeWords(picker.at) : "Pick a day."
         color: Theme.t2
         font.pixelSize: Theme.small
+    }
+
+    function step(days) {
+        if (days < 0 && picker.day.today) return
+        picker.picked(D.pickerSet(picker.value, { days }))
+    }
+
+    component StepButton: AppButton {
+        size: "xs"
+        variant: "ghost"
+        implicitWidth: 26
+        leftPadding: 0
+        rightPadding: 0
     }
 }

@@ -979,7 +979,7 @@ Item {
                                 WhenPicker {
                                     visible: dashboard.taskWhen === "at"
                                     Layout.fillWidth: true
-                                    Layout.leftMargin: 24
+                                    Layout.maximumWidth: 288
                                     value: dashboard.taskAt
                                     onPicked: (value) => dashboard.taskAt = value
                                 }

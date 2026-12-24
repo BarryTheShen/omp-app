@@ -287,110 +287,21 @@ ColumnLayout {
     component HourDial: Popup {
         id: hourDial
         property int value: 3
-        property int focusHour: value
         signal chosen(int hour)
         onOpened: {
-            focusHour = value
+            face.focusHour = value
             face.forceActiveFocus()
         }
         padding: 12
         background: PopSurface { radius: Theme.radius(8) }
-        contentItem: ColumnLayout {
-            spacing: 6
-            Item {
-                id: face
-                implicitWidth: Omp.DIAL.size
-                implicitHeight: Omp.DIAL.size
-                focus: true
-                Accessible.role: Accessible.Grouping
-                Accessible.name: "Install from"
-                Keys.onPressed: (event) => {
-                    const step = event.key === Qt.Key_Right || event.key === Qt.Key_Down ? 1
-                               : event.key === Qt.Key_Left || event.key === Qt.Key_Up ? -1 : 0
-                    if (step !== 0) {
-                        hourDial.focusHour = Math.min(Omp.HOURS.most, Math.max(Omp.HOURS.least, hourDial.focusHour + step))
-                        event.accepted = true
-                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                        hourDial.chosen(hourDial.focusHour)
-                        event.accepted = true
-                    }
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: 2
-                    radius: width / 2
-                    color: Theme.l1
-                }
-                // The window: two hours from the one in focus, each an arc on its ring.
-                Canvas {
-                    id: arcs
-                    anchors.fill: parent
-                    readonly property int from: hourDial.focusHour
-                    onFromChanged: requestPaint()
-                    onPaint: {
-                        const context = getContext("2d")
-                        context.reset()
-                        context.lineWidth = Omp.DIAL.button
-                        context.lineCap = "round"
-                        context.strokeStyle = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5)
-                        for (let k = 0; k < 2; k += 1) {
-                            const hour = (from + k) % 24
-                            const radius = hour < 12 ? Omp.DIAL.outer : Omp.DIAL.inner
-                            const start = ((hour % 12) / 12) * 2 * Math.PI - Math.PI / 2
-                            context.beginPath()
-                            context.arc(Omp.DIAL.size / 2, Omp.DIAL.size / 2, radius, start, start + (2 * Math.PI) / 12, false)
-                            context.stroke()
-                        }
-                    }
-                }
-                Repeater {
-                    model: 24
-                    delegate: Rectangle {
-                        id: hourButton
-                        required property int index
-                        readonly property var at: Omp.dialPoint(index)
-                        readonly property bool allowed: index >= Omp.HOURS.least && index <= Omp.HOURS.most
-                        readonly property bool lit: index === hourDial.focusHour
-                        x: at.x - width / 2
-                        y: at.y - height / 2
-                        width: Omp.DIAL.button
-                        height: Omp.DIAL.button
-                        radius: width / 2
-                        color: lit ? Theme.accentFill : hourHover.hovered && allowed ? Theme.l2 : "transparent"
-                        Accessible.role: Accessible.Button
-                        Accessible.name: Omp.dialHourWords(index)
-                        Accessible.checked: index === hourDial.value
-                        HoverHandler { id: hourHover }
-                        TapHandler {
-                            enabled: hourButton.allowed
-                            onTapped: {
-                                hourDial.focusHour = hourButton.index
-                                hourDial.chosen(hourButton.index)
-                            }
-                        }
-                        Label {
-                            anchors.centerIn: parent
-                            text: hourButton.index % 12 === 0 ? 12 : hourButton.index % 12
-                            color: hourButton.lit ? "#ffffff" : !hourButton.allowed ? Qt.rgba(Theme.t3.r, Theme.t3.g, Theme.t3.b, 0.4)
-                                   : hourButton.index < 12 ? Theme.t1 : Theme.t2
-                            font.pixelSize: hourButton.index < 12 ? Theme.px(13) : Theme.small
-                            font.weight: hourButton.lit ? Font.Medium : Font.Normal
-                        }
-                    }
-                }
-            }
-            Label {
-                Layout.alignment: Qt.AlignHCenter
-                text: "From " + Omp.dialHourWords(hourDial.focusHour) + " to " + Omp.dialHourWords((hourDial.focusHour + 2) % 24)
-                color: Theme.t2
-                font.pixelSize: Theme.small
-            }
-            Label {
-                Layout.alignment: Qt.AlignHCenter
-                text: "a.m. on the outer ring, p.m. on the inner"
-                color: Theme.t3
-                font.pixelSize: Theme.px(11)
-            }
+        contentItem: HourFace {
+            id: face
+            label: "Install from"
+            value: hourDial.value
+            least: Omp.HOURS.least
+            most: Omp.HOURS.most
+            length: 2
+            onChosen: (hour) => hourDial.chosen(hour)
         }
     }
 }

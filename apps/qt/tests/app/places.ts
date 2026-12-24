@@ -166,6 +166,8 @@ export async function going(files: Readonly<Record<string, string>>): Promise<Go
   const hand: Hand = {
     async press(name, where = {}) {
       await app.press(await one(name, where));
+      // The rail's hint would lie over the panel it opens.
+      if (where.in === "rail") app.move(800, 2);
       await Bun.sleep(250);
     },
     async hover(name, where = {}) {
@@ -221,7 +223,8 @@ export async function going(files: Readonly<Record<string, string>>): Promise<Go
       const file = name.replaceAll(/[^\w]+/g, "-");
       // A long page is built between frames: it is told once it has stopped growing.
       let whole = await app.see("whole");
-      for (let same = 0, looks = 0; same < 4 && looks < 60; looks++) {
+      const calm = name.startsWith("Settings") ? 12 : 4;
+      for (let same = 0, looks = 0; same < calm && looks < 60; looks++) {
         await Bun.sleep(250);
         const now = await app.see("whole");
         same = now.length === whole.length ? same + 1 : 0;

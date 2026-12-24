@@ -137,6 +137,7 @@ fn main() {
         QmlFile::from("qml/RailCount.qml"),
         QmlFile::from("qml/AppRadio.qml"),
         QmlFile::from("qml/FieldFace.qml"),
+        QmlFile::from("qml/HourFace.qml"),
         QmlFile::from("qml/AppCheck.qml"),
         QmlFile::from("qml/ServerMenu.qml"),
         QmlFile::from("qml/FolderMenu.qml"),
