@@ -14,6 +14,7 @@ import {
   useAnimatedKeyboard,
   useAnimatedReaction,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
 } from "react-native-reanimated";
 import { useKeyboardHeight } from "./KeyboardArea";
@@ -61,7 +62,8 @@ function keep(height: number): void {
  * was last all the way up (the ⚡ panel takes as much); `height` is where it is now. A view that does not reach the
  * window's bottom (a panel) gives `below`, the room between its bottom and the window's (`useRoomBelow`): only the part
  * of the keyboard over the view counts, and the home indicator is not under it. In a window with several parts side by
- * side the keyboard counts only in the one being typed in (`KeyboardArea`).
+ * side the keyboard counts only in the one being typed in (`KeyboardArea`). `under` is all of that room as it is now, for
+ * the box's jump detector.
  */
 export function useKeyboardRoom(bottomInset: number, gap: number, below?: SharedValue<number>) {
   const keyboard = useAnimatedKeyboard();
@@ -81,7 +83,11 @@ export function useKeyboardRoom(bottomInset: number, gap: number, below?: Shared
   const homeStyle = useAnimatedStyle(() => ({
     paddingBottom: Math.max(bottomInset - (below?.value ?? 0) - height.value, 0) + gap,
   }));
-  return { height, state: keyboard.state, full, screenStyle, homeStyle };
+  const under = useDerivedValue(() => {
+    const over = below?.value ?? 0;
+    return Math.max(height.value - over, 0) + Math.max(bottomInset - over - height.value, 0);
+  });
+  return { height, state: keyboard.state, full, screenStyle, homeStyle, under };
 }
 
 /**

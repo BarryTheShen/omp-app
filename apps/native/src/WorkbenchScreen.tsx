@@ -533,6 +533,7 @@ export function WorkbenchScreen({
             <ThreadBox
               client={client}
               box="workbench"
+              under={keyboardRoom.under}
               place="Workbench"
               label="Message the Workbench"
               placeholder="Tell this chat what you want…"

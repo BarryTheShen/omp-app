@@ -22,7 +22,7 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
-import Animated from "react-native-reanimated";
+import Animated, { type SharedValue } from "react-native-reanimated";
 import { compactImageMarkers, renumberImageMarkers } from "../../ui/src/chat/imageMarkers";
 import { expandMentions, shortenMentions } from "../../ui/src/chat/mentionLabels";
 import { changeKept, useKeptPictures, useKeptText } from "../../ui/src/panels/workbench/kept";
@@ -60,6 +60,7 @@ const bytesOf = (data: string): number => Math.floor((data.length * 3) / 4);
 export function ThreadBox({
   client,
   box,
+  under,
   place,
   label,
   placeholder,
@@ -73,6 +74,8 @@ export function ThreadBox({
   client: AppClient;
   /** Which box it is, in those reports. */
   box: "workbench" | "thread";
+  /** The room taken under it (`useKeyboardRoom`), for the same. */
+  under: SharedValue<number>;
   /** What it writes to, for other boxes while this one records: the thread's title, or Workbench. */
   place: string;
   label: string;
@@ -124,7 +127,7 @@ export function ThreadBox({
   const empty = text.trim() === "" && pictures.length === 0;
   const menu = useBoxMenu(chat, text, caret, taken, true);
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
-  const jumps = useBoxJumps(client, box);
+  const jumps = useBoxJumps(client, box, under);
   const menuOpen = menu.trigger !== null;
   useEffect(() => {
     if (menuOpen) jumps.tag("menu");

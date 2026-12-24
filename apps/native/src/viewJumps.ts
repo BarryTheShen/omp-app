@@ -8,7 +8,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import { useIsFocused } from "@react-navigation/native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { View } from "react-native";
 import {
   type MeasuredDimensions,
@@ -19,11 +19,13 @@ import {
   useSharedValue,
 } from "react-native-reanimated";
 import { useBoxJumpsOn } from "./boxJumpsSwitch";
-import { laidOutLately } from "./laidOut";
+import { unlessLaidOut } from "./laidOut";
 import { STILL, watchMove } from "./slides";
 
 /** A move or a change of size this much in one frame is a jump. */
 const JUMP_PT = 12;
+/** A part that shows something else now (another chat's model) takes its size within this long: no jump of its own. */
+const OTHER_MS = 400;
 /** At most this many reports a minute, over every part. */
 const MOST_PER_MINUTE = 20;
 const reported: number[] = [];
@@ -47,30 +49,41 @@ export interface ViewJumps {
 /**
  * `scrolling`: whether the list the part sits in is being scrolled now (its moves are then the reader's). `describe`:
  * what the part showed when it moved, as words for the report (sizes alone did not tell which of a chip's lines it was).
+ * `of`: what it is the part of (the chat's id): with another, it is another part in the same place.
  */
 export function useViewJumps(
   client: AppClient | null,
   part: "model-chip" | "model-menu" | "chat-top" | "chat-list-first",
   scrolling?: () => boolean,
   describe?: () => readonly string[],
+  of?: string | null,
 ): ViewJumps {
   const ref = useAnimatedRef<View>();
   const last = useSharedValue({ x: 0, y: 0, width: -1, height: -1 });
   const watch = useSharedValue(STILL);
+  const otherAt = useRef(Number.NEGATIVE_INFINITY);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: said at each other thing it shows
+  useLayoutEffect(() => {
+    otherAt.current = performance.now();
+  }, [of]);
 
   const report = useCallback(
     (dx: number, dy: number, dw: number, dh: number) => {
       // A move while its list scrolls is the reader's own, and so is one of a window whose columns just changed.
-      if (client === null || scrolling?.() === true || laidOutLately()) return;
-      const now = Date.now();
-      while (reported.length > 0 && now - (reported[0] ?? 0) >= 60_000) reported.shift();
-      if (reported.length >= MOST_PER_MINUTE) return;
-      reported.push(now);
+      if (client === null || scrolling?.() === true) return;
+      if (performance.now() - otherAt.current < OTHER_MS) return;
       const shown = describe?.() ?? [];
-      client.noteEvent({
-        type: "jump",
-        name: `${part.replace(/-/g, " ")}${shown.length === 0 ? "" : ` (${shown.join(", ")})`}`,
-        px: Math.round(Math.max(...[dx, dy, dw, dh].map(Math.abs))),
+      unlessLaidOut((from) => {
+        const now = Date.now();
+        while (reported.length > 0 && now - (reported[0] ?? 0) >= 60_000) reported.shift();
+        if (reported.length >= MOST_PER_MINUTE) return;
+        reported.push(now);
+        const event = {
+          type: "jump",
+          name: `${part.replace(/-/g, " ")}${shown.length === 0 ? "" : ` (${shown.join(", ")})`}`,
+          px: Math.round(Math.max(...[dx, dy, dw, dh].map(Math.abs))),
+        } as const;
+        client.noteEvent(event, from);
       });
     },
     [client, part, scrolling, describe],

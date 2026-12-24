@@ -1,3 +1,54 @@
+/** A box this far from its place for a frame is seen there, also when it comes back at once. */
+const FLASH_PT = 60;
+/** A box's layout comes this many frames after the keyboard's, at most. */
+const LATE_FRAMES = 3;
+
+/** What `watchBox` knows of the frames before. */
+export interface BoxWatch {
+  /** Where the box stands: its bottom edge plus the room taken under it, the same at every height of the keyboard. */
+  readonly rest: number | null;
+  /** The room under it in the last frames. */
+  readonly under: readonly number[];
+  /** The frames it has been elsewhere with nothing moving under it. */
+  readonly still: number;
+  /** The farthest it was from there since it left, beyond what coming late explains. */
+  readonly worst: number;
+}
+export const UNSEEN: BoxWatch = { rest: null, under: [], still: 0, worst: 0 };
+
+/**
+ * Tells a message box that jumps from one that follows the keyboard, from its bottom edge and the room taken `under` it
+ * in this frame. A box behind the keyboard by a frame or three is off by as much as the keyboard moved in them, and then
+ * right again: no jump, however fast the keyboard goes. One that stays off once the keyboard rests has moved by itself,
+ * and one off by more than `FLASH_PT` beyond that was seen elsewhere. A slow glide of its own is none. `most`: a move up
+ * to this much is none.
+ */
+export function watchBox(
+  watch: BoxWatch,
+  bottom: number,
+  under: number,
+  most: number,
+): { readonly watch: BoxWatch; readonly jump: number | null } {
+  "worklet";
+  const place = bottom + under;
+  const lately = [...watch.under.slice(-LATE_FRAMES), under];
+  if (watch.rest === null)
+    return { watch: { rest: place, under: lately, still: 0, worst: 0 }, jump: null };
+  const moved = Math.max(...lately) - Math.min(...lately);
+  const off = place - watch.rest;
+  if (Math.abs(off) <= most) {
+    return {
+      watch: { rest: moved > 0 ? watch.rest : place, under: lately, still: 0, worst: 0 },
+      jump: Math.abs(watch.worst) > FLASH_PT ? watch.worst : null,
+    };
+  }
+  const worst = Math.abs(off) > Math.max(Math.abs(watch.worst), moved + most) ? off : watch.worst;
+  const still = moved > 0 ? 0 : watch.still + 1;
+  if (still < STILL_FRAMES)
+    return { watch: { rest: watch.rest, under: lately, still, worst }, jump: null };
+  return { watch: { rest: place, under: lately, still: 0, worst: 0 }, jump: worst };
+}
+
 /** How a watched part moved from one frame to the next, in points. */
 export interface FrameMove {
   readonly dx: number;

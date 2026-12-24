@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type FrameMove, STILL, watchMove } from "../src/slides";
+import { type FrameMove, STILL, UNSEEN, watchBox, watchMove } from "../src/slides";
 
 const still: FrameMove = { dx: 0, dy: 0, dw: 0, dh: 0 };
 const REST = Array.from({ length: 20 }, () => still);
@@ -43,5 +43,56 @@ describe("a part that jumps, and its screen sliding under it", () => {
     const grows = { ...still, dx: 16, dw: 42 };
     expect(jumps([...sideways(3, 14), grows, ...sideways(12), ...REST])).toEqual([grows]);
     expect(jumps([{ ...still, dh: 5 }])).toEqual([]);
+  });
+});
+
+/** What is told of a box over these frames, `[where its bottom edge is, the room under it]` each. */
+function boxJumps(frames: readonly (readonly [bottom: number, under: number])[]): number[] {
+  let watch = UNSEEN;
+  const told: number[] = [];
+  for (const [bottom, under] of frames) {
+    const seen = watchBox(watch, bottom, under, 12);
+    watch = seen.watch;
+    if (seen.jump !== null) told.push(seen.jump);
+  }
+  return told;
+}
+
+const SCREEN = 852;
+const HOME = 34;
+/** The keyboard's height frame by frame as it comes up on an iPhone. */
+const RISING = [0, 15, 27, 34, 46, 60, 78, 98, 130, 171, 208, 240, 268, 290, 306, 318, 326, 328];
+const resting = (at: number, frames = 20): number[] => Array.from({ length: frames }, () => at);
+/** A box on what is under it, the home indicator or the keyboard, `late` frames behind it. */
+const standing = (keyboard: readonly number[], late = 0): [number, number][] =>
+  keyboard.map((height, at) => [
+    SCREEN - Math.max(HOME, keyboard[Math.max(0, at - late)] ?? 0),
+    Math.max(HOME, height),
+  ]);
+
+describe("a message box that jumps", () => {
+  test("standing on the keyboard as it comes and goes is none, a few frames behind it neither", () => {
+    const falling = RISING.toReversed();
+    const all = [...resting(0), ...RISING, ...resting(328), ...falling, ...resting(0)];
+    for (const late of [0, 1, 2, 3]) expect(boxJumps(standing(all, late))).toEqual([]);
+  });
+
+  test("moving by itself while the keyboard rests is told once, with how far", () => {
+    const rest = standing(resting(328));
+    const higher = rest.map(([bottom, under]): [number, number] => [bottom - 34, under]);
+    expect(boxJumps([...rest, ...higher, ...higher])).toEqual([-34]);
+  });
+
+  test("left behind by the whole keyboard, then put right in one frame, is told", () => {
+    const behind = [...resting(0), ...RISING].map((height, at): [number, number] => [
+      SCREEN - HOME,
+      Math.max(HOME, at < 20 ? 0 : height),
+    ]);
+    expect(boxJumps([...behind, ...standing(resting(328))])).toEqual([294]);
+  });
+
+  test("gliding a little each frame is none", () => {
+    const glide = Array.from({ length: 30 }, (_, at): [number, number] => [800 - at * 4, HOME]);
+    expect(boxJumps([...glide, ...glide.slice(-1), ...glide.slice(-1)])).toEqual([]);
   });
 });

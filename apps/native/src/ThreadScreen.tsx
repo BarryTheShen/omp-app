@@ -295,6 +295,7 @@ export function ThreadScreen({
               <ThreadBox
                 client={client}
                 box="thread"
+                under={room.under}
                 place={title ?? "the thread"}
                 label="Write in the thread"
                 placeholder="Reply in the thread…"

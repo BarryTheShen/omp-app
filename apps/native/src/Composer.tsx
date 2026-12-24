@@ -298,7 +298,11 @@ export const Composer = memo(function Composer({
   // Where the box moves by itself, reported to the server (`boxJumps.ts`), with what was done on it just before.
   // The ⚡ panel's height now (set below): what it adds under the box is a move the detector expects, as the keyboard's.
   const panelHeight = useSharedValue(0);
-  const jumps = useBoxJumps(client, "chat", panelHeight);
+  const insets = useSafeAreaInsets();
+  // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
+  // plus 8 pt, with no step when the keyboard is announced (`keyboard.ts`).
+  const room = useKeyboardRoom(insets.bottom, 8);
+  const jumps = useBoxJumps(client, "chat", room.under, panelHeight);
   const menuOpen = menu.trigger !== null;
   useEffect(() => {
     if (menuOpen) jumps.tag("menu");
@@ -374,10 +378,6 @@ export const Composer = memo(function Composer({
       was === "" || /\s$/.test(was) ? `${was}${mention.text}` : `${was} ${mention.text}`,
     );
   }, [mention]);
-  const insets = useSafeAreaInsets();
-  // The room under the box follows the keyboard frame by frame: the larger of the keyboard and the home indicator,
-  // plus 8 pt, with no step when the keyboard is announced (`keyboard.ts`).
-  const room = useKeyboardRoom(insets.bottom, 8);
   /**
    * How far the ⚡ panel is open: it opens when no keyboard leaves room for it, and closes after, over the keyboard's
    * own time and curve (iOS's keyboard takes about 250 ms, easing out), so the box glides as it does with the keyboard:
