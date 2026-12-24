@@ -12,7 +12,10 @@ const NONE: WorkThreadEtas = {};
 
 /** When each open thread's work is there, as its chat said (`thread-etas`); empty on a server from before. */
 export function useThreadEtas(client: AppClient): WorkThreadEtas {
-  const { value } = useStatusSection<unknown>(client, "app", WORK_THREAD_ETAS_SECTION);
+  const own = useStatusSection<unknown>(client, "threads", WORK_THREAD_ETAS_SECTION);
+  // A server from before the threads' own scope has them beside the running chats and the to-dos.
+  const older = useStatusSection<unknown>(client, own.hub ? null : "app", WORK_THREAD_ETAS_SECTION);
+  const { value } = own.hub ? own : older;
   return useMemo(() => {
     const read = WorkThreadEtas.safeParse(value);
     return read.success ? read.data : NONE;

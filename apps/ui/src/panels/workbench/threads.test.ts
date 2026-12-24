@@ -107,6 +107,7 @@ describe("a page's Workbench list", () => {
         }),
       onOutage: () => () => undefined,
       hasCapability: () => false,
+      onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     return { client, answers, fire: () => changed({ id: null }), settle };
@@ -146,6 +147,7 @@ describe("a page's Workbench list", () => {
         }),
       onOutage: () => () => undefined,
       hasCapability: () => false,
+      onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const shared = sharedListOf(client);
@@ -183,6 +185,7 @@ describe("a page's Workbench list", () => {
         }),
       onOutage: () => () => undefined,
       hasCapability: () => false,
+      onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const shared = sharedListOf(client);
@@ -230,6 +233,7 @@ describe("the list this device keeps", () => {
         outage = listener;
         return () => undefined;
       },
+      onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     return { client, asked, answers, linkBack: () => outage() };
   }
@@ -613,6 +617,8 @@ describe("one chat's Workbench list (the lite view's questions)", () => {
           unsubscribe: () => Promise.resolve(),
         }),
       onOutage: () => () => undefined,
+      onConnectionState: () => () => undefined,
+      hasCapability: () => false,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const shared = sharedListOf(client, "chat-a" as never);

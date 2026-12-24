@@ -132,7 +132,7 @@ const feeds = new WeakMap<AppClient, Map<StatusScope, { feed: StatusFeed; holder
 
 /**
  * The scope's feed for `client`, started on first use and stopped when the last panel lets it go (the function this
- * returns); null when the server has no status hub (an older one: the panel reads as it did).
+ * returns); null when the server has no status hub, or not this scope (an older one: the panel reads as it did).
  */
 export function holdStatus(
   client: AppClient,
@@ -140,6 +140,7 @@ export function holdStatus(
   keep?: StatusKeep,
 ): { readonly feed: StatusFeed; readonly release: () => void } | null {
   if (!client.hasCapability("host.status")) return null;
+  if (scope === "threads" && !client.hasCapability("host.threads-shared")) return null;
   let byScope = feeds.get(client);
   if (byScope === undefined) {
     byScope = new Map();

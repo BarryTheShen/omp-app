@@ -474,7 +474,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       const answers =
         chat === lead
           ? "This chat leads it: answer, unless the words are meant for another."
-          : `${rest[0]} leads it and answers: answer only what is meant for this chat, or is the part it took.`;
+          : `The one that leads it, ${rest[0]}, answers: add only what is meant for this chat, or is the part it took.`;
       await tellOne(
         summary,
         chat,

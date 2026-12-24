@@ -43,6 +43,7 @@ import {
   Plus,
   Sparkles,
   Tag,
+  Users,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -107,6 +108,8 @@ import { chatFolder, sentIn, threadChat, threadOpened } from "./messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "./outbox";
 import { type PictureEntry, readPicture } from "./pictures";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
+import { chatName, isOf, sharedWith, withWords } from "./shares";
+import { ThreadChats } from "./ThreadChats";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
 import {
@@ -289,7 +292,7 @@ export function WorkbenchPanel({
   readonly chat: ChatController | null;
   readonly openChat?: (target: ChatTarget) => void;
 }): ReactNode {
-  const { list, missing } = useWorkThreadList(client);
+  const { list, missing, shares } = useWorkThreadList(client);
   const etas = useThreadEtas(client);
   /** The chat you are in, once omp gave it its id: the Workbench is its. */
   const here = chat?.threadId ?? null;
@@ -442,7 +445,7 @@ export function WorkbenchPanel({
         onCancel={() => setView({ kind: "list" })}
       />
     );
-  const own = list.threads.filter((thread) => thread.owner === here);
+  const own = list.threads.filter((thread) => isOf(thread, here, shares));
   const searching = !emptyQuery(query);
   const threads = own.filter((thread) => matchesQuery(thread, query, found));
   const shown = filtered(threads, filter);
@@ -519,6 +522,7 @@ export function WorkbenchPanel({
                   under={under}
                   subs={subsOf(list.threads, thread.id)}
                   partOf={titleOf(list.threads, thread.parent)}
+                  sharedWith={sharedWith(thread, shares, here).map((one) => chatName(list, one))}
                   etas={etas}
                   onOpen={() => setView({ kind: "thread", id: thread.id })}
                   edits={isStandIn(thread.id) ? undefined : edits}
@@ -689,7 +693,8 @@ const ROW_ACTION =
 /**
  * A thread in the list: its kind's mark, lit amber while it waits on you and in the accent while its chat added something
  * since you read it (`litOf`), its title and how long ago it moved (a pin before it when pinned); under them what waits
- * on you (its unanswered questions) or how far it is, how many of its sub-threads are closed, and its latest words. A
+ * on you (its unanswered questions) or how far it is, how many of its sub-threads are closed, which other chats work in
+ * it, and its latest words. A
  * sub-thread sits indented under its parent (`under`); one listed apart from it names it ("Part of …"). With `edits`,
  * hovering or focusing the row shows its actions in place of the time: pin, rename (the title becomes a field), its
  * kind and close or reopen, without opening the thread.
@@ -700,6 +705,7 @@ export function ThreadRow({
   under = false,
   subs,
   partOf = null,
+  sharedWith: names = [],
   etas,
   edits,
 }: {
@@ -711,6 +717,8 @@ export function ThreadRow({
   readonly subs?: { readonly total: number; readonly closed: number };
   /** Its parent's title, when it is a sub-thread. */
   readonly partOf?: string | null;
+  /** The names of the other chats that work in it. */
+  readonly sharedWith?: readonly string[];
   /** When the open threads' work is there (`useThreadEtas`). */
   readonly etas: WorkThreadEtas;
   /** The row's own actions; none: the row only opens its thread. */
@@ -726,6 +734,7 @@ export function ThreadRow({
   const waits = waiting ? `, waiting on you: ${questions}` : "";
   const due = dueOf(thread, etas, now);
   const parentSaid = partOf === null ? "" : `, sub-thread of ${partOf}`;
+  const sharedSaid = names.length === 0 ? "" : `, shared ${withWords(names)}`;
   const editable = edits !== undefined && thread.kind !== "briefing";
   return (
     <div
@@ -742,7 +751,7 @@ export function ThreadRow({
       ) : (
         <button
           type="button"
-          aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${pinned ? ", pinned" : ""}${waits}${due === null ? "" : `, ${due.text}`}${fresh ? ", new since you read it" : ""}${parentSaid}`}
+          aria-label={`${thread.title}, ${STATE_LABELS[thread.state]}${pinned ? ", pinned" : ""}${waits}${due === null ? "" : `, ${due.text}`}${fresh ? ", new since you read it" : ""}${parentSaid}${sharedSaid}`}
           title={thread.title}
           data-wb-open={thread.id}
           onClick={onOpen}
@@ -795,6 +804,12 @@ export function ThreadRow({
           )}
           {partOf !== null && !under && (
             <span className="line-clamp-1 pl-5 text-xs text-t3">Part of {partOf}</span>
+          )}
+          {names.length > 0 && (
+            <span className="flex min-w-0 items-center gap-1 pl-5 text-xs text-t2">
+              <Users aria-hidden className="size-3 shrink-0" />
+              <span className="truncate">{withWords(names)}</span>
+            </span>
           )}
           {thread.last !== null && (
             <span className="line-clamp-1 pl-5 text-xs text-t3">{thread.last.text}</span>
@@ -923,7 +938,14 @@ function RowRename({
  * A thread's steps folded to one line, "Step 3 of 5: Proxy" with its bar; open, the whole plan as a checklist (done
  * ticked, the next one marked). Without names, the bar and the count.
  */
-function Steps({ progress }: { readonly progress: WorkThreadProgress }): ReactNode {
+function Steps({
+  progress,
+  whose,
+}: {
+  readonly progress: WorkThreadProgress;
+  /** Whose a step is, by name, in a thread chats share. */
+  readonly whose: (step: string) => string | null;
+}): ReactNode {
   const { done, total, steps } = progress;
   const next = steps?.[done];
   const line = (
@@ -982,7 +1004,12 @@ function Steps({ progress }: { readonly progress: WorkThreadProgress }): ReactNo
                   className={`mt-[3px] size-2.5 shrink-0 rounded-full border ${at === done ? "border-accent-ink bg-accent-ink/30" : "border-l4"}`}
                 />
               )}
-              <span className="min-w-0 break-words">{step}</span>
+              <span className="min-w-0 break-words">
+                {step}
+                {whose(step) !== null && (
+                  <span className="font-normal text-t3"> · {whose(step)}</span>
+                )}
+              </span>
             </li>
           ))}
         </ol>
@@ -1084,7 +1111,7 @@ export function ThreadView({
   const read = useWorkThread(client, id);
   useWaitProbe(client, "workbench: a thread", read === null, "workbench");
   // Its parent and its sub-threads, from the list every part of the page shares.
-  const { list } = useWorkThreadList(client);
+  const { list, shares } = useWorkThreadList(client);
   const all = list?.threads ?? [];
   const etas = useThreadEtas(client);
   const now = useMinute();
@@ -1198,6 +1225,13 @@ export function ThreadView({
   const asks = asksIn(entries);
   const timed = readingOrder(entries);
   const chatId = threadChat(summary.owner, list?.mainChat);
+  const others = shares[id]?.with ?? [];
+  /** The chat its entries call "This chat": the one that owns it, or in a shared thread the one whose Workbench this is. */
+  const here = others.length === 0 ? summary.owner : (chat?.threadId ?? null);
+  const stepOf = (step: string): string | null => {
+    const of = shares[id]?.steps?.[step];
+    return of === undefined ? null : of === here ? "This chat" : chatName(list, of);
+  };
   const send = (out: Outgoing): Promise<unknown> => {
     // What you wrote shows: the end comes into view, wherever you were reading.
     atEnd.current = true;
@@ -1252,23 +1286,26 @@ export function ThreadView({
             />
           </h2>
           <span className="flex-1 max-sm:hidden" />
-          {/* Its chat opens from elsewhere (the dashboard, another chat's link), not from inside that chat. */}
-          {summary.owner !== null && openChat !== undefined && summary.owner !== chat?.threadId && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-t2 max-sm:hidden"
-              onClick={() =>
-                openChat({
-                  kind: "existing",
-                  threadId: summary.owner as ThreadId,
-                  sessionFile: null,
-                })
-              }
-            >
-              Open its chat
-            </Button>
-          )}
+          {/* Its chat opens from elsewhere (the dashboard, another chat's link), not from inside that chat; in a chat the
+              thread is shared with, by its name below. */}
+          {summary.owner !== null &&
+            openChat !== undefined &&
+            !isOf(summary, chat?.threadId ?? null, shares) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-t2 max-sm:hidden"
+                onClick={() =>
+                  openChat({
+                    kind: "existing",
+                    threadId: summary.owner as ThreadId,
+                    sessionFile: null,
+                  })
+                }
+              >
+                Open its chat
+              </Button>
+            )}
           <Button
             size="sm"
             variant="outline"
@@ -1390,8 +1427,7 @@ export function ThreadView({
             </DropdownMenu>
           )}
           <span className="max-sm:hidden">
-            opened {WHEN.format(summary.createdAt)} by{" "}
-            {authorName(summary.createdBy, summary.owner)}
+            opened {WHEN.format(summary.createdAt)} by {authorName(summary.createdBy, here)}
           </span>
           {/* Tags sit in the same line: on a phone a row of their own was one more line above the thread. */}
           {summary.kind !== "briefing" && (
@@ -1402,6 +1438,24 @@ export function ThreadView({
               all={all}
               busy={busy}
               run={run}
+            />
+          )}
+          {summary.kind !== "briefing" && client.hasCapability("host.threads-shared") && (
+            <ThreadChats
+              client={client}
+              id={id}
+              owner={summary.owner}
+              here={chat?.threadId ?? null}
+              shared={others}
+              list={list}
+              busy={busy}
+              run={run}
+              {...(openChat === undefined
+                ? {}
+                : {
+                    onOpen: (threadId) =>
+                      openChat({ kind: "existing", threadId, sessionFile: null }),
+                  })}
             />
           )}
           {folded && summary.progress !== null && (
@@ -1427,7 +1481,7 @@ export function ThreadView({
         </div>
         {summary.progress !== null && (
           <div className={folded ? "max-sm:hidden" : ""}>
-            <Steps progress={summary.progress} />
+            <Steps progress={summary.progress} whose={stepOf} />
           </div>
         )}
         {/* The links are entries of the timeline too: on a phone the head leaves them out. */}
@@ -1477,7 +1531,7 @@ export function ThreadView({
         }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        {chat !== null && summary.owner === chat.threadId && (
+        {chat !== null && isOf(summary, chat.threadId, shares) && (
           <div className="shrink-0 pt-2">
             <ChatStops controller={chat} />
           </div>
@@ -1509,7 +1563,7 @@ export function ThreadView({
                 entry={entry}
                 ask={entry.type === "question" ? asks.get(entry.id) : undefined}
                 openChat={openChat}
-                owner={summary.owner}
+                here={here}
                 filesIn={chatId}
               />
             ))}
@@ -1620,7 +1674,7 @@ function TimelineEntry({
   entry,
   ask,
   openChat,
-  owner,
+  here,
   filesIn,
 }: {
   readonly client: AppClient;
@@ -1628,12 +1682,12 @@ function TimelineEntry({
   readonly entry: WorkThreadEntry;
   readonly ask: AskState | undefined;
   readonly openChat: ((target: ChatTarget) => void) | undefined;
-  /** The chat the thread belongs to: its own entries say "This chat". */
-  readonly owner: ThreadId | null;
+  /** The chat whose entries say "This chat"; the others go by their names. */
+  readonly here: ThreadId | null;
   /** The chat whose folder holds the files its messages name. */
   readonly filesIn: ThreadId | null;
 }): ReactNode {
-  const who = authorName(entry.by, owner);
+  const who = authorName(entry.by, here);
   const event = eventText(entry, openChat);
   if (event !== null) {
     const Icon = event.icon;

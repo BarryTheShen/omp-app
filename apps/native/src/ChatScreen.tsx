@@ -55,7 +55,7 @@ import {
   loadKeptThreads,
   newIn,
   preloadOpenThreads,
-  waitsOnYou,
+  waitsIn,
 } from "../../ui/src/panels/workbench/threads";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
@@ -1006,15 +1006,8 @@ export const ChatScreen = memo(function ChatScreen({
   // as the web's Workbench button shows them.
   // Only the two numbers are followed: the list is new with each thing any agent writes in any thread.
   const here = chat.threadId;
-  const workWaiting = useThreads(
-    client,
-    ({ list }) =>
-      (list?.threads ?? []).filter(
-        (thread) => here !== null && thread.owner === here && waitsOnYou(thread),
-      ).length,
-    sight,
-  );
-  const workNew = useThreads(client, ({ list }) => newIn(here, list?.threads ?? null) > 0, sight);
+  const workWaiting = useThreads(client, (threads) => waitsIn(here, threads), sight);
+  const workNew = useThreads(client, (threads) => newIn(here, threads) > 0, sight);
   const workLit = litOf(workWaiting > 0, workNew);
   // A thread's id in a reply opens that thread (`linkThreadIds`, `ThreadLinks`).
   const openThread = useCallback(

@@ -536,7 +536,7 @@ function Shell({
   /** Every chat's open questions and the to-dos due, counted on the dashboard's buttons (D7). */
   const dashboardWaiting = useDashboardWaiting(client);
   /** Workbench's threads, for the rail: its button counts the focused chat's that wait on you. */
-  const workThreads = useWorkThreadList(client).list?.threads ?? null;
+  const workThreads = useWorkThreadList(client);
   /** A chat's row menu: an item named after the chat, linked to it, in the dashboard's to-do list. */
   const addChatTodo = useCallback(
     async (chat: TodoChat): Promise<void> => {

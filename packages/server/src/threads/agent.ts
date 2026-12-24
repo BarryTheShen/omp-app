@@ -88,7 +88,7 @@ export const namedChat = (threadId: ThreadId, title: string | null): string =>
 
 /** How the chats of a shared thread work in it, as each is told once it shares one; `lead`: the chat that owns it. */
 export function sharedRules(lead: string): string {
-  return `It stands in the Workbench of each of its chats. Each of you posts in it (thread_update), asks the user there (thread_ask), ticks its steps, names and closes it; what one of you or the user writes there reaches the others as a notice. Say in it which part you take before you begin one, so that nothing is done twice, and end a step's name with " @me" or " @<chat id>" to show whose it is. ${lead} leads it: what the user writes is that chat's to answer, unless it is meant for another of you.`;
+  return `It stands in the Workbench of each of its chats. Each of you posts in it (thread_update), asks the user there (thread_ask), ticks its steps, names and closes it; what one of you or the user writes there reaches the others as a notice. Say in it which part you take before you begin one, so that nothing is done twice, and end a step's name with " @me" or " @<chat id>" to show whose it is. What the user writes there is for ${lead} to answer, as it leads the thread, unless it is meant for another of you.`;
 }
 const cut = (text: string): string =>
   text.length <= RELAYED_TEXT

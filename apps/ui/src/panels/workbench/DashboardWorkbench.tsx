@@ -13,6 +13,7 @@ import type { ChatTarget } from "../../chat/controller";
 import { TabButton } from "../btw/BtwPanel";
 import { useThreadEtas } from "./etas";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
+import { chatName, isOf, sharedWith } from "./shares";
 import {
   FILTERS,
   type Filter,
@@ -62,7 +63,7 @@ export function DashboardWorkbench({
   /** A thread to show, asked from elsewhere on the page (a briefing's link): picked once per ask. */
   readonly open?: { readonly id: string; readonly at: number } | null;
 }): ReactNode {
-  const { list, missing } = useWorkThreadList(client);
+  const { list, missing, shares } = useWorkThreadList(client);
   const etas = useThreadEtas(client);
   // Every chat's threads, closed ones too: the page's start list holds only open and recent closed ones.
   useEveryThread(client, true);
@@ -88,10 +89,9 @@ export function DashboardWorkbench({
     return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
   if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;
 
-  const names = new Map((list.chats ?? []).map((one) => [one.threadId as string, one.title]));
   const nameOf = (owner: ThreadId | null): string =>
-    owner === null ? "No chat" : (names.get(owner) ?? "A chat");
-  const ofChat = list.threads.filter((thread) => chat === ALL || thread.owner === chat);
+    owner === null ? "No chat" : chatName(list, owner);
+  const ofChat = list.threads.filter((thread) => chat === ALL || isOf(thread, chat, shares));
   const searching = !emptyQuery(query);
   const mine = ofChat.filter((thread) => matchesQuery(thread, query, found));
   const groups: ChatGroup[] = [];
@@ -225,6 +225,9 @@ export function DashboardWorkbench({
                         list.threads.find((one) => one.id === (thread.parent ?? null))?.title ??
                         null
                       }
+                      sharedWith={sharedWith(thread, shares, group.threadId).map((one) =>
+                        chatName(list, one),
+                      )}
                       etas={etas}
                       onOpen={() => setPicked(thread.id)}
                       edits={edits}

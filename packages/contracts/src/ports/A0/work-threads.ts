@@ -502,8 +502,9 @@ export const WaitingQuestions = z.strictObject({ questions: z.array(WaitingQuest
 export type WaitingQuestions = z.infer<typeof WaitingQuestions>;
 
 /**
- * When the person will have each open thread's work, by thread id: a section of the status hub's app scope, as a field
- * of its own on a thread would make every app from before refuse it. `was`: the time first promised, once it moved.
+ * When the person will have each open thread's work, by thread id: a section of the status hub's scopes `threads` and
+ * `app` (for the apps from before the other), as a field of its own on a thread would make every app from before refuse
+ * it. `was`: the time first promised, once it moved.
  */
 export const WORK_THREAD_ETAS_SECTION = "thread-etas";
 export const WorkThreadEtas = z.record(
@@ -516,8 +517,8 @@ export type WorkThreadEtas = z.infer<typeof WorkThreadEtas>;
 export const WORK_THREAD_SHARES_MAX = 3;
 /**
  * The chats each shared thread is shared with (`with`, the one that owns it aside), and whose a step is, by its name: a
- * section of the status hub's app scope, as `WORK_THREAD_ETAS_SECTION`. A shared thread stands in the Workbench of each
- * of its chats, each may post, ask and close there, and what one of them or the person writes reaches the others.
+ * section of the status hub's scope `threads`, as `WORK_THREAD_ETAS_SECTION`. A shared thread stands in the Workbench of
+ * each of its chats, each may post, ask and close there, and what one of them or the person writes reaches the others.
  */
 export const WORK_THREAD_SHARES_SECTION = "thread-shares";
 export const WorkThreadShares = z.record(

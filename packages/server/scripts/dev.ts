@@ -1049,15 +1049,15 @@ export async function createCompositionServer(
         read: async () => todoStore.board(),
         watch: (_threadId, changed) => todoStore.subscribe(() => changed()),
       },
-      {
+      ...(["app", "threads"] as const).map((scope) => ({
         name: WORK_THREAD_ETAS_SECTION,
-        scope: "app",
+        scope,
         read: async () => threadEtas.all(),
-        watch: (_threadId, changed) => threadEtas.subscribe(changed),
-      },
+        watch: (_threadId: string | null, changed: () => void) => threadEtas.subscribe(changed),
+      })),
       {
         name: WORK_THREAD_SHARES_SECTION,
-        scope: "app",
+        scope: "threads",
         read: async () => sharedThreads.all(),
         watch: (_threadId, changed) => sharedThreads.subscribe(changed),
       },

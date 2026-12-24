@@ -1,4 +1,3 @@
-import type { WorkThreadSummary } from "@omp-app/contracts";
 import { Gauge } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +7,7 @@ import { dashboardLabel } from "../dashboard/waiting";
 import { KEYS, keycap } from "../keys/table";
 import { hidePanel, showPanel, usePanelState } from "./panel-state";
 import { PANELS } from "./registry";
-import { litColor, litOf, newIn, useWorkbenchWaiting } from "./workbench/threads";
+import { type ListState, litColor, litOf, newIn, useWorkbenchWaiting } from "./workbench/threads";
 
 /**
  * The side panel's opener, along the window's right edge where the panel opens: one button per panel. A click shows the
@@ -26,8 +25,8 @@ export function PanelRail({
   readonly onDashboard: () => void;
   /** Every chat's open questions and the to-dos due, for the dashboard button's count. */
   readonly dashboardWaiting: number;
-  /** Every chat's Workbench threads (null until read): the focused chat's that wait on you are counted. */
-  readonly workThreads: readonly WorkThreadSummary[] | null;
+  /** Every chat's Workbench threads: the focused chat's that wait on you are counted. */
+  readonly workThreads: ListState;
 }): ReactNode {
   const { open, panel } = usePanelState();
   // What stops the chat (omp's questions, a plan) and its threads that wait on you: counted on Workbench's button.

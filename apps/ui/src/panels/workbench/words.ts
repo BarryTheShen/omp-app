@@ -40,11 +40,12 @@ export const titleOf = (
 ): string | null => (id == null ? null : (threads.find((one) => one.id === id)?.title ?? null));
 
 /** Who wrote something, as the person reads it. */
-export function authorName(author: WorkThreadAuthor, owner: ThreadId | null): string {
+export function authorName(author: WorkThreadAuthor, here: ThreadId | null): string {
   if (author.kind === "person") return "You";
   if (author.kind === "app") return "The app";
-  // The thread's own chat is "This chat", not its name (a chat named "hello" read as a person); another chat by name.
-  if (author.threadId === owner) return "This chat";
+  // The thread's own chat is "This chat", not its name (a chat named "hello" read as a person); another chat by name. In
+  // a shared thread `here` is the chat whose Workbench shows it: each of its chats is one of two.
+  if (author.threadId === here) return "This chat";
   return author.title ?? "A chat";
 }
 

@@ -111,7 +111,7 @@ describe("a thread two chats share", () => {
     expect(two).toHaveLength(1);
     expect(two[0]).toContain('is shared with this chat by chat "One" (chat-one)');
     expect(two[0]).toContain("It loses edits");
-    expect(two[0]).toContain('chat "One" (chat-one) leads it');
+    expect(two[0]).toContain('is for chat "One" (chat-one) to answer, as it leads the thread');
     expect(texts()).toEqual(["Shared with the chat “Two”."]);
     expect(shared.all()).toEqual({ thread1: { with: [TWO.threadId] } });
     for (const { threadId } of [ONE, TWO]) {
@@ -157,7 +157,9 @@ describe("a thread two chats share", () => {
       'The thread is shared: chat "Two" (chat-two) got this too. This chat leads it: answer',
     );
     expect(wrote["chat-two"]?.[0]).toContain("How far?");
-    expect(wrote["chat-two"]?.[0]).toContain('chat "One" (chat-one) leads it and answers');
+    expect(wrote["chat-two"]?.[0]).toContain(
+      'The one that leads it, chat "One" (chat-one), answers: add only what is meant for this chat',
+    );
 
     const answer = { picked: [], typed: "The left one", skipped: false };
     await port("answer", { id: T1, ask: "e3", questionId: "q", answer });

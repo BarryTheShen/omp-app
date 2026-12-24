@@ -347,6 +347,85 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
+    "two chats share a thread: it stands in both Workbenches, both post in it, and what you write there reaches both",
+    async ({ realApp }) => {
+      const begin = async (words: string): Promise<Page> => {
+        const page = await realApp.open({ path: "/" });
+        await startNewChat(page);
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await send(page, words);
+        await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
+        return page;
+      };
+      const first = await begin("Ship the release");
+      await send(
+        first,
+        'call_tool thread_open {"title":"Release day","kind":"task","text":"Numbers and notes"}',
+      );
+      const opened = transcript(first).getByText(/tool said: Opened thread [a-z0-9]+/);
+      await expect(opened).toBeVisible({ timeout: 90_000 });
+      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1];
+      const second = await begin("Measure the speed");
+      await rail(second)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      await expect(workbench(second)).toContainText("No open threads.");
+
+      // Shared from the thread's head, with a chat picked by name.
+      await rail(first)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      await workbench(first)
+        .getByRole("button", { name: /^Release day, Open/ })
+        .click();
+      const thread = workbench(first).getByRole("region", { name: "Thread: Release day" });
+      await thread.getByRole("button", { name: "Share with a chat" }).click();
+      await first.getByRole("option", { name: "Measure the speed" }).click();
+      const timeline = thread.getByRole("list", { name: "Timeline" });
+      await expect(timeline).toContainText("Shared with the chat “Measure the speed”.");
+      await expect(
+        thread.getByRole("button", { name: "Stop sharing with Measure the speed" }),
+      ).toBeVisible();
+
+      // The other chat has it now, knows how the two work in it, and may post there.
+      const row = workbench(second).getByRole("button", {
+        name: /^Release day, Open.*shared with Ship the release/,
+      });
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      mkdirSync(screenshots, { recursive: true });
+      await second.screenshot({ path: join(screenshots, "workbench-shared-list-dark.png") });
+      await row.click();
+      const there = workbench(second).getByRole("region", { name: "Thread: Release day" });
+      await expect(there.getByRole("list", { name: "Shared with" })).toContainText(
+        /Ship the release.*This chat/,
+      );
+      await expectInNotices(transcript(second), "Release day");
+      await send(
+        second,
+        `call_tool thread_update ${JSON.stringify({ id, text: "It opens in 0.8 s now" })}`,
+      );
+      await expect(timeline).toContainText("Measure the speed", { timeout: 90_000 });
+      await expect(timeline).toContainText("It opens in 0.8 s now");
+      await expect(there.getByRole("list", { name: "Timeline" })).toContainText("This chat");
+      await second.screenshot({ path: join(screenshots, "workbench-shared-dark.png") });
+
+      await thread
+        .getByRole("textbox", { name: "Write in the thread" })
+        .fill("Put it in the notes");
+      await thread.getByRole("button", { name: "Send" }).click();
+      for (const page of [first, second])
+        await expectInNotices(transcript(page), "Put it in the notes");
+
+      // Taken off again, the thread is the first chat's alone.
+      await thread.getByRole("button", { name: "Stop sharing with Measure the speed" }).click();
+      await expect(timeline).toContainText("No longer shared with the chat “Measure the speed”.");
+      await there.getByRole("button", { name: "Threads" }).click();
+      await expect(workbench(second).getByRole("tab", { name: "Open 0" })).toBeVisible();
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "the Workbench's message box opens a thread with no kind yet, which its chat sorts, and keeps what you typed until it is sent",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
