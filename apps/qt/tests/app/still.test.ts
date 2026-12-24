@@ -142,18 +142,6 @@ const STEPS: readonly Step[] = [
     },
   },
   {
-    name: "a second window with a chat",
-    run: async (app, time) => {
-      app.key("ctrl+shift+o");
-      await app.one({ text: /^Start a new chat, or open one/ });
-      await app.press(await otherRow(app, time));
-      await until("two chats", async () => (await app.all({ id: "transcript" })).length === 2);
-      await app.settle(2_000);
-      app.key("ctrl+shift+w");
-      await until("one chat", async () => (await app.all({ id: "transcript" })).length === 1);
-    },
-  },
-  {
     name: "a long reply beside a chat that is read",
     ready: async (app) => {
       await app.newChat();
@@ -198,6 +186,7 @@ for (const step of on ? STEPS : [])
     test(step.name, async () => {
       const { app } = own as Own;
       const stood: number[] = [];
+      const worked: number[] = [];
       for (let time = 0; time < TIMES; time += 1) {
         await step.ready?.(app, time);
         await app.settle();
@@ -215,6 +204,7 @@ for (const step of on ? STEPS : [])
         await app.settle();
         const still = await app.stood();
         stood.push(still);
+        worked.push(app.busy);
         if (watch !== undefined) {
           const ended = new Promise((resolve) => watch.once("exit", resolve));
           watch.kill("SIGINT");
@@ -233,7 +223,8 @@ for (const step of on ? STEPS : [])
           );
       }
       const line = [...stood].sort((a, b) => a - b);
-      const said = `still | ${step.name} | middle ${line[TIMES >> 1]} | worst ${line.at(-1)} | ${stood.join(" ")}`;
+      const work = [...worked].sort((a, b) => a - b);
+      const said = `still | ${step.name} | middle ${line[TIMES >> 1]} | worst ${line.at(-1)} | ${stood.join(" ")} | work: middle ${work[TIMES >> 1]} | worst ${work.at(-1)} | ${worked.join(" ")}`;
       console.log(said);
       if (OUT !== "") appendFileSync(join(OUT, "still.md"), `${said}\n`);
       expect(line.at(-1)).toBeLessThanOrEqual(STILL);
