@@ -288,6 +288,24 @@ check(
   180_000,
 );
 
+check("a picture over 10 MB goes with the message as its light copy", async ({ app, server }) => {
+  await chatOf(app, "a chat for a big picture");
+  await app.copyPicture(server.root, "2800x1800");
+  expect(Bun.file(join(server.root, "copied.png")).size).toBeGreaterThan(10 * 1024 * 1024);
+  await app.press(await app.box());
+  app.key("ctrl+v");
+  await app.one({ name: "Remove Image 1", in: await app.one({ id: "message-box" }) }, 20_000);
+  await until("its marker", async () => /\[Image #1/.test((await app.box()).text ?? ""));
+  app.key("ctrl+End");
+  app.type("how does it look");
+  app.key("Return");
+  await until("it to arrive", () => saidOnServer(server, "how does it look") === 1, 40_000);
+  const said = chatFiles(server)
+    .flatMap(({ text }) => text.split("\n"))
+    .find((line) => line.includes("how does it look") && line.includes('"role":"user"'));
+  expect(said).toContain('"mimeType":"image/webp"');
+});
+
 check("/pause holds a chat: what is sent waits, and Resume lets it go", async ({ app, server }) => {
   await chatOf(app, "before the pause");
   await app.say("/pause ");

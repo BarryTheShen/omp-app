@@ -36,7 +36,12 @@ pub const COPY_QUALITY: i32 = 90;
 
 /// Whether a picture gets a light copy: a GIF may move, a WebP is light already.
 pub fn heavy(mime: &str, data: &str) -> bool {
-    data.len() > HEAVY && (mime == "image/png" || mime == "image/jpeg")
+    data.len() > HEAVY && copied(mime)
+}
+
+/// Whether a picture of this type gets one when it is heavy.
+pub fn copied(mime: &str) -> bool {
+    mime == "image/png" || mime == "image/jpeg"
 }
 
 /// A picture on its way.

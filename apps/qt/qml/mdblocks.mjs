@@ -167,8 +167,10 @@ function unescapeHtml(raw) {
  * does not parse).
  */
 function codeChip(text, style) {
+    // Qt draws several spaces as one, and code breaks at a space, not at its ends.
+    const spaced = escapeHtml(text).replace(/^ +| +$| +(?= )/g, (run) => "&nbsp;".repeat(run.length));
     return '<span style="font-family:\'' + style.mono + '\'; font-size:' + style.codeSize + 'px; color:' + style.codeInk
-        + ';">' + CHIP_PAD + escapeHtml(text).replace(/ /g, "&nbsp;") + CHIP_PAD + '</span>';
+        + ';">' + CHIP_PAD + spaced + CHIP_PAD + '</span>';
 }
 
 /**

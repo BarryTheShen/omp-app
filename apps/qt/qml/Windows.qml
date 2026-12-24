@@ -25,7 +25,7 @@ QtObject {
             console.warn("omp-desktop: no new window: " + component.errorString())
             return
         }
-        const window = component.createObject(null)
+        const window = component.createObject(null, { another: true })
         open = open.concat([window])
         window.closing.connect(() => {
             open = open.filter((each) => each !== window)
@@ -44,7 +44,7 @@ QtObject {
             console.warn("omp-desktop: no new window: " + component.errorString())
             return
         }
-        const window = component.createObject(null, { x: old.x, y: old.y, width: old.width, height: old.height })
+        const window = component.createObject(null, { x: old.x, y: old.y, width: old.width, height: old.height, another: old.another })
         open = open.concat([window])
         window.closing.connect(() => {
             open = open.filter((each) => each !== window)

@@ -888,6 +888,7 @@ Rectangle {
         function onDraftLoaded(text) {
             if (box.text === "") view.setBox(text)
         }
+        function onPictureReady(key, path) { if (key === "") view.attachPaths([path]) }
         function onDraftFollowed(before, next) {
             if (pointers.expanded(box.text) === before) view.setBox(next)
         }

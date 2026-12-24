@@ -93,7 +93,7 @@ describe("inline text", () => {
     expect(p.html).toContain("<b>b</b>");
     expect(p.html).toContain("<i>i</i>");
     expect(p.html).toContain("<s>s</s>");
-    expect(p.html).toContain("c&nbsp;&lt;x&gt;");
+    expect(p.html).toContain("c &lt;x&gt;");
     expect(p.html).toContain(
       '<a href="https://e.com" style="color:#9dbcff; text-decoration:none;">l</a>',
     );

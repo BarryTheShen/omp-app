@@ -1,4 +1,6 @@
 import { expect } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Desktop, type Item, inside, type Which } from "./desktop";
 import { workspaces } from "./line";
 import { until } from "./server";
@@ -224,12 +226,31 @@ check("alt+o opens and folds the tool cards, alt+t shows and hides thinking", as
   }
 });
 
-check("ctrl+shift+n opens a second window of the app, which closes alone", async ({ app }) => {
-  const roots = async (): Promise<number> =>
+/** The workspaces kept for the next start. */
+const keptTabs = (app: Desktop): string[] => {
+  const state = join(app.root, "home/.local/state/omp-desktop");
+  const file = readdirSync(state).find((name) => name.startsWith("panes-"));
+  if (file === undefined) throw new Error("no workspaces kept");
+  const kept = JSON.parse(readFileSync(join(state, file), "utf8")) as { tabs: { id: string }[] };
+  return kept.tabs.map((tab) => tab.id);
+};
+
+check("ctrl+shift+n opens a second window of the app, with an empty workspace of its own, which the next start does not have", async ({
+  app,
+}) => {
+  const roots = async (): Promise<Item[]> =>
     (await app.see()).filter(
       (item) => item.kind === "ApplicationWindow" || item.id === "message-box",
-    ).length;
-  const before = await roots();
+    );
+  const chats = async (): Promise<number> => (await app.all({ id: "transcript" })).length;
+  await app.settle();
+  const [before, open, kept] = [(await roots()).length, await chats(), keptTabs(app)];
   app.key("ctrl+shift+n");
-  await until("another window", async () => (await roots()) > before, 20_000);
+  await until("another window", async () => (await roots()).length > before, 20_000);
+  await app.settle();
+  expect(await chats()).toBe(open);
+  app.key("ctrl+t");
+  await app.settle();
+  await Bun.sleep(1_000);
+  expect(keptTabs(app)).toEqual(kept);
 });

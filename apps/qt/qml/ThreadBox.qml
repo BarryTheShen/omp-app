@@ -63,10 +63,14 @@ MessageBox {
         })))
         return true
     }
-    function pictureBytes() { return pictures.reduce((sum, picture) => sum + picture.bytes, 0) }
+    function pictureBytes() { return pictures.reduce((sum, picture) => sum + session.pictureWeight(picture.kept ?? "", picture.bytes), 0) }
     readonly property string filesTo: takesFiles ? to : ""
-    onAttached: (paths) => { if (paths.length > 0) took(session.attachToBox(filesTo, JSON.stringify(paths), pictures.length, pictureBytes())) }
-    takeCopied: () => took(session.pasteToBox(filesTo, pictures.length, pictureBytes()))
+    onAttached: (paths) => { if (paths.length > 0) took(session.attachToBox(keptKey, filesTo, JSON.stringify(paths), pictures.length, pictureBytes())) }
+    takeCopied: () => took(session.pasteToBox(keptKey, filesTo, pictures.length, pictureBytes()))
+    Connections {
+        target: threadBox.session
+        function onPictureReady(key, path) { if (key === threadBox.keptKey) threadBox.attached([path]) }
+    }
     onPictureOut: (index) => {
         session.dropBoxPicture(pictures[index].data)
         Boxes.attach(keptKey, { pictures: pictures.filter((_, at) => at !== index) })

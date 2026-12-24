@@ -170,6 +170,8 @@ pub mod qobject {
         #[qproperty(bool, reading_older, cxx_name = "readingOlder")]
         /// Whether this computer can serve the app itself (its server runs, or the omp-app command is here).
         #[qproperty(bool, local_available, cxx_name = "localAvailable")]
+        /// A window made beside the first: it begins with a workspace of its own, and what it had goes with it.
+        #[qproperty(bool, another)]
         /// The requests to pair waiting for an answer (JSON, `A0.devices`' `requests`), and why an answer failed.
         #[qproperty(QString, pairing_requests, cxx_name = "pairingRequests")]
         #[qproperty(QString, pairing_problem, cxx_name = "pairingProblem")]
@@ -1604,17 +1606,27 @@ pub mod qobject {
         #[cxx_name = "savedPicture"]
         fn saved_picture(self: &Session, url: &QString) -> QString;
 
-        /// Files for a Workbench box: those at `paths` (JSON), after the `held` pictures of `held_bytes` it has. The
+        /// Files for the Workbench box `key`: those at `paths` (JSON), after the `held` pictures of `held_bytes` it has. The
         /// pictures its message takes go with it, any other file goes up into the folder of `chat`, which gets the message
         /// ("" for none: pictures only). JSON `{added, files, tooLarge, problem}`.
         #[qinvokable]
         #[cxx_name = "attachToBox"]
-        fn attach_to_box(self: Pin<&mut Session>, chat: &QString, paths: &QString, held: i32, held_bytes: f64) -> QString;
+        fn attach_to_box(self: Pin<&mut Session>, key: &QString, chat: &QString, paths: &QString, held: i32, held_bytes: f64) -> QString;
+
+        /// What a picture of a box weighs in its message, by what it is `kept` by: its light copy's bytes once it has one.
+        #[qinvokable]
+        #[cxx_name = "pictureWeight"]
+        fn picture_weight(self: &Session, kept: &QString, bytes: f64) -> f64;
+
+        /// A picture too heavy for the box `key` ("" for the chat's) was made lighter: its file is to be attached again.
+        #[qsignal]
+        #[cxx_name = "pictureReady"]
+        fn picture_ready(self: Pin<&mut Session>, key: QString, path: QString);
 
         /// The picture copied to the clipboard for a Workbench box, as `attachToBox` answers; empty without one.
         #[qinvokable]
         #[cxx_name = "pasteToBox"]
-        fn paste_to_box(self: Pin<&mut Session>, chat: &QString, held: i32, held_bytes: f64) -> QString;
+        fn paste_to_box(self: Pin<&mut Session>, key: &QString, chat: &QString, held: i32, held_bytes: f64) -> QString;
 
         /// How far a file of a Workbench box is (JSON): `{name, progress}` on its way up, `{progress: null, folder}` once
         /// it is there, `{problem}` when it did not go.
@@ -1715,7 +1727,6 @@ pub mod qobject {
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use crate::light_copy::light_copy;
 use crate::runtime::runtime;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
@@ -3071,7 +3082,7 @@ fn start_picture(shared: &Arc<Shared>, mime: &str, data: &str) {
     let server = shared.server.lock().unwrap().clone();
     let light = pictures_ahead::heavy(mime, data).then(|| {
         let data = data.to_owned();
-        async move { tokio::task::spawn_blocking(move || light_copy(&data)).await.ok().flatten() }
+        async move { tokio::task::spawn_blocking(move || attachments::copy_of(&data)).await.ok().flatten() }
     });
     let takes = shared.connection().is_some_and(|connection| connection.has_capability(pictures_ahead::CAPABILITY));
     let part = takes.then(|| {
@@ -3489,6 +3500,7 @@ pub struct SessionRust {
     meaning: QString,
     reading_older: bool,
     local_available: bool,
+    another: bool,
     pairing_requests: QString,
     pairing_problem: QString,
     ask_digits: QString,
@@ -8989,7 +9001,7 @@ impl qobject::Session {
 
     fn change_workspaces(mut self: Pin<&mut Self>, change: impl FnOnce(&omp_core::tabs::WorkspaceTabs) -> omp_core::tabs::WorkspaceTabs) {
         let shared = self.handles().0;
-        let server = self.server().to_string();
+        let (server, another) = (self.server().to_string(), *self.another());
         let (panes, strip) = {
             let mut tabs = shared.tabs.lock().unwrap();
             let before = tabs.active.clone();
@@ -9004,7 +9016,7 @@ impl qobject::Session {
             if tabs.tabs.iter().any(|tab| tab.id == active && tab.layout.is_none()) {
                 *tabs = tabs.save_layout(&active, omp_core::panes::Layout::blank());
             }
-            if let Some(path) = omp_core::kept::state_file(&panes_file(&server)) {
+            if let Some(path) = omp_core::kept::state_file(&panes_file(&server)).filter(|_| !another) {
                 omp_core::kept::write(&path, &serde_json::from_str(&tabs.to_json()).unwrap_or(Value::Null));
             }
             let strip: Vec<Value> = tabs
@@ -9109,7 +9121,7 @@ impl qobject::Session {
         // with none kept yet takes the ones kept before workspaces were kept per server.
         let server = self.server().to_string();
         let own = omp_core::kept::state_file(&panes_file(&server)).filter(|path| omp_core::kept::holds(path));
-        let kept = own.or_else(|| omp_core::kept::state_file(PANES_FILE)).map(|path| omp_core::kept::read(&path).to_string());
+        let kept = own.or_else(|| omp_core::kept::state_file(PANES_FILE)).filter(|_| !*self.another()).map(|path| omp_core::kept::read(&path).to_string());
         self.change_workspaces(|_| {
             let mut tabs = omp_core::tabs::WorkspaceTabs::load(kept.as_deref().unwrap_or(""));
             // Through `Layout::from_json`, so new panes take ids past the kept ones, a closed workspace's too.

@@ -5,6 +5,7 @@
 
 use super::{ask, files_step, pictures_ahead, qobject, start_picture, OnWindow, Qt, Shared};
 use crate::clipboard::ffi as clipboard;
+use crate::light_copy::light_copy;
 use crate::runtime::runtime;
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
@@ -12,8 +13,8 @@ use cxx_qt_lib::QString;
 use omp_core::asks;
 use omp_core::client::Connection;
 use omp_core::drafts::NEW_CHAT_KEY;
-use omp_core::kept_boxes::{KeptBox, KeptBoxes, KeptFile, KeptPicture};
-use omp_core::pictures::{self, Picture, MAX_FILE_BYTES, MAX_IMAGE_BYTES};
+use omp_core::kept_boxes::{picture_id, KeptBox, KeptBoxes, KeptFile, KeptPicture};
+use omp_core::pictures::{self, Picture, MAX_FILE_BYTES, MAX_IMAGE_BYTES, THREAD_PICTURES_MAX};
 use omp_core::upload;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -68,7 +69,7 @@ impl Held {
     }
 
     fn picture_bytes(&self) -> u64 {
-        self.pictures.iter().map(|held| held.picture.bytes).sum()
+        self.pictures.iter().map(|held| weight(&held.kept, held.picture.bytes)).sum()
     }
 
     fn view(&self) -> String {
@@ -149,6 +150,87 @@ fn not_up(name: &str, file: &KeptFile) -> Option<&'static str> {
         // A new chat's names; a chat's id and Workbench's boxes have none of them.
         name.starts_with(NEW_CHAT_KEY).then_some(OTHER_CHAT)
     }
+}
+
+/// The bytes of the light copies made, by what their pictures are kept by.
+static WEIGHTS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Mutex::default);
+
+fn weight(kept: &str, bytes: u64) -> u64 {
+    WEIGHTS.lock().unwrap().get(kept).copied().unwrap_or(bytes)
+}
+
+/// A picture's light copy (`light_copy`), whose weight counts for it from now on.
+pub(super) fn copy_of(data: &str) -> Option<Picture> {
+    let copy = light_copy(data)?;
+    WEIGHTS.lock().unwrap().insert(picture_id(data), copy.bytes);
+    Some(copy)
+}
+
+/// Pictures too heavy for their box as they were picked, by the file to attach instead: the light copy, or the picture
+/// itself where there is none.
+static TRIED: LazyLock<Mutex<HashMap<PathBuf, PathBuf>>> = LazyLock::new(Mutex::default);
+
+/// A file for a box: `path`, the picture made from it that goes as a picture (`goes`), and whether one may still be made.
+struct Picked {
+    path: PathBuf,
+    goes: PathBuf,
+    name: String,
+    size: u64,
+    /// What it weighs as a picture.
+    weighs: u64,
+    fresh: bool,
+}
+
+impl Picked {
+    fn read(goes: PathBuf) -> Result<Picked, String> {
+        let tried = TRIED.lock().unwrap().remove(&goes);
+        let fresh = tried.is_none();
+        let path = tried.unwrap_or_else(|| goes.clone());
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let size = |path: &Path| std::fs::metadata(path).map_err(|error| format!("Could not attach {name}: {error}"));
+        let meta = size(&path)?;
+        if !meta.is_file() {
+            return Err(format!("{name} is not attached: only files are, not folders."));
+        }
+        let weighs = size(&goes)?.len();
+        Ok(Picked { size: meta.len(), path, goes, weighs, fresh, name })
+    }
+
+    /// The type it goes as, as a picture; none for any other file.
+    fn picture(&self) -> Option<&'static str> {
+        pictures::picture_type(&self.goes.to_string_lossy())
+    }
+
+    /// Whether to see first if its light copy fits where it does not.
+    fn may_be_lighter(&self) -> bool {
+        self.fresh && self.size <= MAX_FILE_BYTES && self.picture().is_some_and(pictures_ahead::copied)
+    }
+}
+
+/// Makes a picture lighter, then has it attached again (`pictureReady`) to the box `key`, "" for the chat's.
+fn make_lighter(qt: Qt, shared: &Arc<Shared>, key: String, picked: Picked) {
+    let chat = open_name(shared);
+    let shared = Arc::clone(shared);
+    runtime().spawn_blocking(move || {
+        let number = BOX_FILES.fetch_add(1, Ordering::SeqCst);
+        let copy = std::fs::read(&picked.path).ok().and_then(|bytes| copy_of(&Picture::new("", &bytes).data));
+        let bytes = copy.and_then(|copy| pictures::bytes_of(&copy.data));
+        let file = bytes.and_then(|bytes| pasted_file(&format!("light-{number}"), "picture.webp", &bytes).ok());
+        let goes = file.unwrap_or_else(|| picked.path.clone());
+        TRIED.lock().unwrap().insert(goes.clone(), picked.path);
+        let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
+            if key.is_empty() && open_name(&shared) != chat {
+                let words = format!("{} is not attached: its chat was left before it was ready.", picked.name);
+                return session.set_chat_problem(QString::from(words.as_str()));
+            }
+            session.as_mut().picture_ready(QString::from(key.as_str()), QString::from(goes.to_string_lossy().as_ref()));
+        });
+    });
+}
+
+/// The chat in the window, by its name, which it has from its beginning.
+fn open_name(shared: &Shared) -> Option<String> {
+    shared.chat.lock().unwrap().as_ref().map(|chat| chat.name.clone())
 }
 
 /// A picture for a Workbench box: its bytes as the thread call takes them, its size for its marker, a thumbnail file, and
@@ -528,40 +610,37 @@ impl qobject::Session {
         let mut problem = String::new();
         let mut sorted = Vec::new();
         {
-            let held = shared.held.lock().unwrap();
-            let mut picture_bytes = held.picture_bytes();
+            let mut picture_bytes = shared.held.lock().unwrap().picture_bytes();
             for path in paths {
-                let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-                let size = match std::fs::metadata(&path) {
-                    Ok(meta) if meta.is_file() => meta.len(),
-                    Ok(_) => {
-                        problem = format!("{name} is not attached: only files are, not folders.");
-                        continue;
-                    }
-                    Err(error) => {
-                        problem = format!("Could not attach {name}: {error}");
+                let picked = match Picked::read(path) {
+                    Ok(picked) => picked,
+                    Err(why) => {
+                        problem = why;
                         continue;
                     }
                 };
-                let picture = pictures::picture_type(&name).filter(|_| picture_bytes + size <= MAX_IMAGE_BYTES);
+                let picture = picked.picture().filter(|_| picture_bytes + picked.weighs <= MAX_IMAGE_BYTES);
                 if picture.is_some() {
-                    picture_bytes += size;
-                } else if size > MAX_FILE_BYTES {
-                    too_large.push(json!({ "name": name, "size": size }));
+                    picture_bytes += picked.weighs;
+                } else if picked.may_be_lighter() {
+                    make_lighter(self.qt_thread(), &shared, String::new(), picked);
+                    continue;
+                } else if picked.size > MAX_FILE_BYTES {
+                    too_large.push(json!({ "name": picked.name, "size": picked.size }));
                     continue;
                 }
-                sorted.push((path, name, size, picture));
+                sorted.push((picked, picture));
             }
         }
         // A file goes to a chat's folder: with no chat open, the new chat the message will start opens now.
-        if sorted.iter().any(|(_, _, _, picture)| picture.is_none()) && shared.chat.lock().unwrap().is_none() {
+        if sorted.iter().any(|(_, picture)| picture.is_none()) && shared.chat.lock().unwrap().is_none() {
             self.as_mut().new_chat();
         }
         {
             let mut held = shared.held.lock().unwrap();
-            for (path, name, size, picture) in sorted {
+            for (Picked { path, goes, name, size, .. }, picture) in sorted {
                 match picture {
-                    Some(mime) => match std::fs::read(&path) {
+                    Some(mime) => match std::fs::read(&goes) {
                         Ok(bytes) => {
                             let picture = Picture::new(mime, &bytes);
                             start_picture(&shared, mime, &picture.data);
@@ -637,42 +716,50 @@ impl qobject::Session {
         QString::from(saved.unwrap_or(url).as_str())
     }
 
-    /// Files for a Workbench box, after the `held` pictures of `held_bytes` it has: the pictures its message takes go with
+    pub fn picture_weight(&self, kept: &QString, bytes: f64) -> f64 {
+        weight(&kept.to_string(), bytes as u64) as f64
+    }
+
+    /// Files for the Workbench box `key`, after the `held` pictures of `held_bytes` it has: the pictures its message takes go with
     /// it, any other file goes up into the folder of `chat`, which gets the message (none does with no chat). JSON `{added,
     /// files, tooLarge, problem}`: a picture is `{name, mimeType, data, bytes, width, height, thumb}`, a file `{id, name,
     /// size}`, whose way up `boxFile` tells.
-    pub fn attach_to_box(self: Pin<&mut Self>, chat: &QString, paths: &QString, held: i32, held_bytes: f64) -> QString {
+    pub fn attach_to_box(self: Pin<&mut Self>, key: &QString, chat: &QString, paths: &QString, held: i32, held_bytes: f64) -> QString {
         let paths: Vec<String> = serde_json::from_str(&paths.to_string()).unwrap_or_default();
-        self.take_for_box(&chat.to_string(), paths.into_iter().map(PathBuf::from).collect(), held, held_bytes)
+        self.take_for_box(&key.to_string(), &chat.to_string(), paths.into_iter().map(PathBuf::from).collect(), held, held_bytes)
     }
 
-    fn take_for_box(self: Pin<&mut Self>, chat: &str, paths: Vec<PathBuf>, held: i32, held_bytes: f64) -> QString {
+    fn take_for_box(self: Pin<&mut Self>, key: &str, chat: &str, paths: Vec<PathBuf>, held: i32, held_bytes: f64) -> QString {
         let shared = Arc::clone(&self.rust().shared);
         let mut count = usize::try_from(held).unwrap_or(0);
         let mut bytes = held_bytes.max(0.0) as u64;
         let (mut added, mut files, mut too_large) = (Vec::new(), Vec::new(), Vec::new());
         let mut problem = String::new();
         for path in paths {
-            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            let size = match std::fs::metadata(&path) {
-                Ok(meta) if meta.is_file() => meta.len(),
-                Ok(_) => {
-                    problem = format!("{name} is not attached: only files are, not folders.");
-                    continue;
-                }
-                Err(error) => {
-                    problem = format!("Could not attach {name}: {error}");
+            let picked = match Picked::read(path) {
+                Ok(picked) => picked,
+                Err(why) => {
+                    problem = why;
                     continue;
                 }
             };
-            match pictures::thread_picture(&name, size, count, bytes) {
-                Ok(mime) => match std::fs::read(&path) {
+            let taken = match picked.picture() {
+                Some(mime) => pictures::thread_picture(&picked.name, picked.weighs, count, bytes).map(|_| mime),
+                None => pictures::thread_picture(&picked.name, picked.size, count, bytes),
+            };
+            if taken.is_err() && count < THREAD_PICTURES_MAX && picked.may_be_lighter() {
+                make_lighter(self.qt_thread(), &shared, key.to_owned(), picked);
+                continue;
+            }
+            let Picked { path, goes, name, size, weighs, .. } = picked;
+            match taken {
+                Ok(mime) => match std::fs::read(&goes) {
                     Ok(read) => {
                         let picture = Picture::new(mime, &read);
                         start_picture(&shared, mime, &picture.data);
                         added.push(box_picture(name, picture));
                         count += 1;
-                        bytes += size;
+                        bytes += weighs;
                     }
                     Err(error) => problem = format!("Could not attach {name}: {error}"),
                 },
@@ -693,7 +780,7 @@ impl qobject::Session {
     }
 
     /// The picture copied to the clipboard, for a Workbench box (as `attachToBox` answers); empty when none was copied.
-    pub fn paste_to_box(self: Pin<&mut Self>, chat: &QString, held: i32, held_bytes: f64) -> QString {
+    pub fn paste_to_box(self: Pin<&mut Self>, key: &QString, chat: &QString, held: i32, held_bytes: f64) -> QString {
         let mut mime = String::new();
         let bytes = clipboard::clipboard_picture(&mut mime);
         if bytes.is_empty() {
@@ -701,7 +788,7 @@ impl qobject::Session {
         }
         let number = BOX_FILES.fetch_add(1, Ordering::SeqCst);
         match pasted_file(&format!("box-{number}"), &picture_name("Pasted image", &mime), &bytes) {
-            Ok(path) => self.take_for_box(&chat.to_string(), vec![path], held, held_bytes),
+            Ok(path) => self.take_for_box(&key.to_string(), &chat.to_string(), vec![path], held, held_bytes),
             Err(error) => {
                 let problem = format!("Could not paste the picture: {error}");
                 QString::from(json!({ "added": [], "files": [], "tooLarge": [], "problem": problem }).to_string().as_str())

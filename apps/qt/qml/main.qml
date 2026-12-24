@@ -69,8 +69,11 @@ ApplicationWindow {
         value: Look.styleOf(Look.readLook(session.look), Theme.styles)
     }
 
+    /** Made beside the first window (`Windows.make`): it keeps no workspaces, and begins with an empty one. */
+    property bool another: false
     Session {
         id: session
+        another: root.another
         // Links in Markdown text in the theme's accent, as the web's (set before the first text is drawn).
         Component.onCompleted: {
             if (Theme.systemSans === "") Theme.systemSans = Qt.application.font.family

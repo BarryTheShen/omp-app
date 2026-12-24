@@ -60,7 +60,7 @@ The version given is the package's; the app compares it with a newer release's t
 - **Pictures:** one starts its way to the server the moment it is in a box, the chat's or Workbench's, so Send does not wait
   for all of it on a slow line (`core/src/pictures_ahead.rs`, by the rules of the web's `packages/client/src/pictures.ts`;
   shown by the server's `host.pictures-ahead`). A PNG or JPEG over 300 KB goes as a WebP that looks the same, at most 2,560
-  points on its longer side, written by Qt (`src/light_copy.rs`).
+  points on its longer side, written by Qt (`src/light_copy.rs`); that copy counts for the 10 MB a message's pictures take.
 - **Voice input:** the mic in the message box or **Alt+V** starts recording; **Pause** and **Resume** keep the same
   recording. Every 30 seconds a 16 kHz mono PCM WAV part goes to the server's speech-to-text port, and the words come
   back into the box as they are transcribed. **Done** puts the words in the box, **Send now** sends them, and **Cancel**
