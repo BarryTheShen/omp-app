@@ -32,6 +32,8 @@ Item {
 
         function ask(id, questions, timeout) {
             window.request = { id: id, method: "ui.ask", title: "", params: { questions: questions, timeout: timeout } }
+            // Laid out, as it is before a person can press in it.
+            tryVerify(() => row(0) === null || row(0).height > 0)
         }
         function find(name) { return findChild(card, name) }
         function row(at) { return find("answer " + at) }

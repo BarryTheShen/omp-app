@@ -2104,6 +2104,7 @@ Rectangle {
                             ToolTip.text: "Voice input (Alt+V) · right-click: recent recordings"
                             onClicked: voiceRecorder.start()
                             TapHandler {
+                                acceptedDevices: Theme.pointers
                                 acceptedButtons: Qt.RightButton
                                 onTapped: voiceRecorder.openRecent()
                             }
@@ -2226,7 +2227,7 @@ Rectangle {
             width: parent ? parent.width : 0
             // Copy and Edit's 24 px row under the message reaches into the room under this one.
             height: sentColumn.height + 16
-            HoverHandler { id: messageHover }
+            HoverHandler { id: messageHover; acceptedDevices: Theme.pointers }
             Timer { id: copiedFor; interval: 1500; onTriggered: r.copied = false }
             // Edit comes and goes at Copy's left, so Copy never moves: with Edit at its right, the click meant for Copy
             // landed on an Edit that had just come, and took the message back out of the chat (Dec 23).
@@ -2235,8 +2236,10 @@ Rectangle {
                 y: sentColumn.height + 3
                 spacing: 2
                 opacity: messageHover.hovered || copyButton.activeFocus || editButton.activeFocus ? 1 : 0
+                readonly property var mask: opacity > 0 ? null : Theme.nowhere
                 MessageButton {
                     id: editButton
+                    containmentMask: parent.mask
                     visible: r.canEdit
                     shape: "pencil"
                     label: "Edit this message"
@@ -2247,6 +2250,7 @@ Rectangle {
                 }
                 MessageButton {
                     id: copyButton
+                    containmentMask: parent.mask
                     shape: r.copied ? "check" : "copy"
                     label: r.copied ? "Copied" : "Copy this message"
                     onClicked: {

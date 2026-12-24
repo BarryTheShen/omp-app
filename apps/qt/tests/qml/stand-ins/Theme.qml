@@ -29,7 +29,12 @@ QtObject {
     readonly property real rem: 1
     readonly property int small: 12
     readonly property int body: 13
+    readonly property real control: 12.8
     readonly property int tipDelay: 500
+    readonly property int pointers: PointerDevice.AllDevices & ~PointerDevice.TouchScreen
+    readonly property var style: ({ text: 14, proseSize: 14 })
+    readonly property QtObject nowhere: QtObject { function contains(point: point): bool { return false } }
+    function tight(n, mono) { return 0 }
     function px(n) { return n }
     function radius(r) { return r }
     function faded(a, p) { return Qt.alpha(a, p) }

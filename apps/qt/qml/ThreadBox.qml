@@ -210,6 +210,7 @@ ColumnLayout {
                     Accessible.name: "Voice input"
                     onClicked: threadBox.record()
                     TapHandler {
+                        acceptedDevices: Theme.pointers
                         acceptedButtons: Qt.RightButton
                         onTapped: {
                             recorder.active = true

@@ -40,6 +40,7 @@ ColumnLayout {
 
     component Tool: AppButton {
         property string tip
+        containmentMask: parent !== null && parent.opacity > 0 ? null : Theme.nowhere
         size: "sm"
         variant: "ghost"
         iconSize: 16
@@ -59,7 +60,7 @@ ColumnLayout {
         Layout.topMargin: 6
         Layout.bottomMargin: 6
         spacing: 8
-        HoverHandler { id: pointer }
+        HoverHandler { id: pointer; acceptedDevices: Theme.pointers }
         CheckBox {
             id: tick
             Layout.alignment: Qt.AlignTop

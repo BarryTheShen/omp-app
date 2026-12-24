@@ -49,7 +49,7 @@ Rectangle {
     Rectangle { visible: row.waiting || row.reading; width: 2; height: parent.height; color: row.waiting ? Theme.warnBase : Theme.accent }
     Rectangle { visible: row.under; x: -8; width: 1; height: parent.height; color: Theme.l2 }
 
-    HoverHandler { id: hover }
+    HoverHandler { id: hover; acceptedDevices: Theme.pointers }
     TapHandler { enabled: !row.renaming; onTapped: row.opened() }
 
     ColumnLayout {

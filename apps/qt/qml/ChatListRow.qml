@@ -106,19 +106,25 @@ Rectangle {
         }
     }
 
-    HoverHandler { id: hover }
+    HoverHandler { id: hover; acceptedDevices: Theme.pointers }
     TapHandler {
         id: press
         acceptedButtons: Qt.LeftButton
         onTapped: row.openIt(press.point.modifiers)
     }
     TapHandler {
+        acceptedDevices: Theme.pointers
         acceptedButtons: Qt.MiddleButton
         onTapped: row.openIt(Qt.ControlModifier)
     }
     TapHandler {
+        acceptedDevices: Theme.pointers
         acceptedButtons: Qt.RightButton
         onTapped: if (row.entries.length > 0) row.popMenu()
+    }
+    TapHandler {
+        acceptedDevices: PointerDevice.TouchScreen
+        onLongPressed: if (row.entries.length > 0) row.popMenu()
     }
     /** The row is dragged onto the windows (`main.qml` chatDropAt): where the pointer is, in the window; then let go. */
     signal dragMoved(point scene)

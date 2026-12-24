@@ -150,11 +150,12 @@ ColumnLayout {
             anchors.margins: 4
             hoverEnabled: true
             opacity: hovered || figure.sourceShown || sourceHover.hovered ? 1 : 0
+            containmentMask: opacity > 0 ? null : Theme.nowhere
             Behavior on opacity { NumberAnimation { duration: 150 } }
             implicitWidth: sourceLabel.implicitWidth + 12
             implicitHeight: sourceLabel.implicitHeight + 4
             Accessible.name: "Show the source"
-            HoverHandler { id: sourceHover; target: figure }
+            HoverHandler { id: sourceHover; target: figure; acceptedDevices: Theme.pointers }
             background: Rectangle { radius: 6; color: Theme.raise; border.color: Theme.l2 }
             contentItem: Label {
                 id: sourceLabel

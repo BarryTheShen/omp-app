@@ -79,14 +79,14 @@ RowLayout {
                     Accessible.role: Accessible.PageTab
                     Accessible.name: label
                     Component.onCompleted: if (modelData.active) Qt.callLater(strip.showActive)
-                    HoverHandler { id: tabHover }
+                    HoverHandler { id: tabHover; acceptedDevices: Theme.pointers }
                     // A click shows it, a double click renames it, a middle click closes it.
                     TapHandler {
                         enabled: !tabItem.renaming
                         onTapped: strip.appSession.activateWorkspace(tabItem.modelData.id)
                         onDoubleTapped: strip.renameWanted(tabItem.modelData.id)
                     }
-                    TapHandler { acceptedButtons: Qt.MiddleButton; onTapped: strip.appSession.closeWorkspace(tabItem.modelData.id) }
+                    TapHandler { acceptedDevices: Theme.pointers; acceptedButtons: Qt.MiddleButton; onTapped: strip.appSession.closeWorkspace(tabItem.modelData.id) }
                     ToolTip.visible: tabHover.hovered && tabItem.modelData.preview === true && !tabItem.renaming
                     ToolTip.delay: Theme.tipDelay
                     ToolTip.text: "Preview: the next chat you open from the list takes its place. Type in it, or pin it, to keep it."
@@ -146,6 +146,7 @@ RowLayout {
                             id: closeButton
                             visible: !tabItem.renaming
                             opacity: tabHover.hovered ? 1 : 0
+                            containmentMask: opacity > 0 ? null : Theme.nowhere
                             implicitWidth: 20
                             implicitHeight: 20
                             Accessible.name: "Close workspace"

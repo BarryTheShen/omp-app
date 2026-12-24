@@ -26,7 +26,7 @@ Rectangle {
     })
     readonly property string runs: session === null ? "" : session.highlightCode(code, language)
 
-    HoverHandler { id: hover }
+    HoverHandler { id: hover; acceptedDevices: Theme.pointers }
 
     // Its lines are never broken: longer ones scroll sideways.
     Flickable {
@@ -66,6 +66,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.margins: 6
         opacity: hover.hovered || copy.activeFocus || copiedFor.running ? 1 : 0
+        containmentMask: opacity > 0 ? null : Theme.nowhere
         text: copiedFor.running ? "Copied" : "Copy"
         Accessible.name: "Copy code"
         implicitHeight: 22

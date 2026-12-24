@@ -141,6 +141,11 @@ QtObject {
         const line = size === 12 ? 16 : size === 16 ? 24 : size === 18 || size === 20 ? 28 : size === 24 ? 32 : size * 1.4
         return Math.round(line * rem)
     }
+    /** What points at a thing before it presses it: all but a finger. */
+    readonly property int pointers: PointerDevice.AllDevices & ~PointerDevice.TouchScreen
+    /** Holds no point (`Item.containmentMask`): a control that shows only while its row is pointed at has it until then, so
+     *  a finger does not press what is not to be seen. The keys still reach it, and show it. */
+    readonly property QtObject nowhere: QtObject { function contains(point: point): bool { return false } }
     /** How long the pointer rests on something before its tooltip shows, the web's. */
     readonly property int tipDelay: 500
     readonly property int body: Math.round(13 * rem)

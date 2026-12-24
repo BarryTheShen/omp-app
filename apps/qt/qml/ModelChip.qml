@@ -397,7 +397,7 @@ ToolButton {
             color: lit || itemHover.hovered ? Theme.faded(Theme.t1, 0.07) : "transparent"
             Accessible.role: Accessible.MenuItem
             Accessible.name: entry.name
-            HoverHandler { id: itemHover }
+            HoverHandler { id: itemHover; acceptedDevices: Theme.pointers }
             TapHandler { onTapped: chip.pick(item.row) }
             // Its name, omp's roles that use it, its id and the chat's check, with room for the two buttons at the end. Where
             // a row is short of room the id gives way first, then the roles (the web's `MenuRow`).
@@ -477,6 +477,7 @@ ToolButton {
                 ToolButton {
                     // Its place stays, so a star that is on stands in one column.
                     opacity: itemHover.hovered || item.lit ? 1 : 0
+                    containmentMask: opacity > 0 ? null : Theme.nowhere
                     implicitWidth: 24
                     implicitHeight: 24
                     Accessible.name: item.entry.hidden ? "Show in the list" : "Hide from the list"

@@ -696,7 +696,7 @@ Item {
             Accessible.name: info.entry.name
             Accessible.selected: info.path === panel.selected
             Accessible.description: directory ? (expandedNow ? "expanded" : "collapsed") : ""
-            HoverHandler { id: rowHover }
+            HoverHandler { id: rowHover; acceptedDevices: Theme.pointers }
             TapHandler {
                 onTapped: {
                     treeView.forceActiveFocus()
@@ -766,6 +766,7 @@ Item {
                     property var menu: null
                     // Shown while the pointer is on the row or its menu is open (the web's opacity: it keeps its room).
                     opacity: rowHover.hovered || (menu !== null && menu.visible) || activeFocus ? 1 : 0
+                    containmentMask: opacity > 0 ? null : Theme.nowhere
                     implicitWidth: 24
                     implicitHeight: 24
                     focusPolicy: Qt.NoFocus

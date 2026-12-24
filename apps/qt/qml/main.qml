@@ -1453,14 +1453,14 @@ ApplicationWindow {
                                 color: tab.active ? Theme.l2 : wsHover.hovered ? Theme.l1 : "transparent"
                                 Accessible.role: Accessible.PageTab
                                 Accessible.name: entry.modelData.label
-                                HoverHandler { id: wsHover }
+                                HoverHandler { id: wsHover; acceptedDevices: Theme.pointers }
                                 // A click shows it, a double click renames it, a middle click closes it.
                                 TapHandler {
                                     enabled: !wsRow.renaming
                                     onTapped: session.activateWorkspace(wsRow.tab.id)
                                     onDoubleTapped: root.renamingWorkspace = wsRow.tab.id
                                 }
-                                TapHandler { acceptedButtons: Qt.MiddleButton; onTapped: session.closeWorkspace(wsRow.tab.id) }
+                                TapHandler { acceptedDevices: Theme.pointers; acceptedButtons: Qt.MiddleButton; onTapped: session.closeWorkspace(wsRow.tab.id) }
                                 ToolTip.visible: wsHover.hovered && wsRow.tab.preview === true && !wsRow.renaming
                                 ToolTip.delay: Theme.tipDelay
                                 ToolTip.text: "Preview: the next chat you open from the list takes its place. Type in it, or pin it, to keep it."
