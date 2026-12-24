@@ -80,10 +80,14 @@ realTest.describe("workspaces in the chat list", () => {
         timeout: 120_000,
       });
       await expect(listed(page)).toHaveCount(0);
-      // A search shows what it finds, folded or not.
-      await nav(page).getByRole("searchbox", { name: "Search chats" }).fill("Seeded chat 2");
+      // A search shows what it finds, folded or not: of the workspaces too, whose rows would stand over the chats found.
+      const search = nav(page).getByRole("searchbox", { name: "Search chats" });
+      await search.fill("Seeded chat 2");
       await expect(nav(page).getByRole("button", { name: "Seeded chat 2" })).toBeVisible();
-      await nav(page).getByRole("searchbox", { name: "Search chats" }).fill("");
+      await expect(head(page, "Workspaces")).toHaveCount(0);
+      await search.fill("new works");
+      await expect(listed(page).getByRole("tab", { name: "New workspace" })).toBeVisible();
+      await search.fill("");
       await head(page, "Chats").click();
       await head(page, "Workspaces").click();
       await expect(nav(page).getByRole("button", { name: "Seeded chat 1" })).toBeVisible();

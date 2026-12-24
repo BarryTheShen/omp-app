@@ -3,19 +3,40 @@ import { AppWindow, Pin, X } from "lucide-react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { carriesTab, RenameInput, TAB_TYPE } from "../workspace/TabStrip";
 import { PREVIEW_HINT } from "../workspace/tabs";
-import type { WorkspacesStore } from "../workspace/workspaces";
+import type { WorkspacesStore, WorkspacesView } from "../workspace/workspaces";
 
 const REVEAL =
   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100";
+
+const labelOf = (view: WorkspacesView, id: string): string =>
+  view.labels.get(id) ?? "New workspace";
+
+const noStore = () => () => undefined;
+
+/** Whether the list has a workspace to show: while it is searched (`needle`), one whose name has the words. */
+export function useWorkspaceNamed(store: WorkspacesStore | undefined, needle: string): boolean {
+  return useSyncExternalStore(store?.subscribe ?? noStore, () => {
+    const view = store?.getSnapshot() ?? null;
+    if (view === null || needle === "") return view !== null;
+    return view.tabs.some((tab) => labelOf(view, tab.id).toLowerCase().includes(needle));
+  });
+}
 
 /**
  * The workspaces as rows at the top of the chat list, as Zen's sidebar lists a browser's spaces: the one shown marked.
  * A click shows one, a double click renames it (Enter keeps the name, Esc leaves it; an empty name goes back to its
  * first chat's title), a middle click or × closes it, and a drag moves it up or down. The same tabs as the strip on top
  * had (`TabStrip`), which comes back while the list is hidden. A preview's label is in italics. The pin button pins or
- * unpins one (shown on hover; always, filled, on a pinned one).
+ * unpins one (shown on hover; always, filled, on a pinned one). While the list is searched, those whose name has the
+ * words (`needle`): with all of them, many workspaces kept the chats found out of sight.
  */
-export function WorkspaceList({ store }: { readonly store: WorkspacesStore }): ReactNode {
+export function WorkspaceList({
+  store,
+  needle,
+}: {
+  readonly store: WorkspacesStore;
+  readonly needle: string;
+}): ReactNode {
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot);
   /** The row a dragged one would land on. */
   const [over, setOver] = useState<string | null>(null);
@@ -24,7 +45,8 @@ export function WorkspaceList({ store }: { readonly store: WorkspacesStore }): R
   return (
     <div data-tour="tabs" role="tablist" aria-label="Workspaces" aria-orientation="vertical">
       {view.tabs.map((tab, index) => {
-        const label = view.labels.get(tab.id) ?? "New workspace";
+        const label = labelOf(view, tab.id);
+        if (!label.toLowerCase().includes(needle)) return null;
         const selected = tab.id === view.active;
         return (
           // biome-ignore lint/a11y/noStaticElementInteractions: the drag moves the row; its buttons are its controls

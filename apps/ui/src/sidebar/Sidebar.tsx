@@ -79,7 +79,7 @@ import { useFolded } from "./folding";
 import { snippet, useMeaningSearch } from "./meaning";
 import { titleOf } from "./title";
 import { type ChatList, searchableChats } from "./useChatList";
-import { WorkspaceList } from "./WorkspaceList";
+import { useWorkspaceNamed, WorkspaceList } from "./WorkspaceList";
 
 /** How long the pointer rests on a chat before it is read ahead. */
 const PREFETCH_REST_MS = 120;
@@ -224,6 +224,7 @@ export function Sidebar({
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
   const section = (label: string) => ({ folded: shut(label), onFold: () => fold(label) });
+  const workspaceShown = useWorkspaceNamed(workspaces, needle);
   // The server lists chats by their file's latest write. A running chat writes nothing while a reply streams or a tool
   // runs, so a chat that is not running (renamed, or given a notice meanwhile) could pass it: running chats come first,
   // each part in the list's order.
@@ -457,11 +458,10 @@ export function Sidebar({
         data-tour="chat-list"
         className="chat-list-scroll min-h-0 flex-1 overflow-y-auto short:min-h-36"
       >
-        {!phone && workspaces !== undefined && (
+        {!phone && workspaces !== undefined && workspaceShown && (
           <Section
             label="Workspaces"
-            folded={folded.has("Workspaces")}
-            onFold={() => fold("Workspaces")}
+            {...section("Workspaces")}
             bare
             action={
               <button
@@ -476,7 +476,7 @@ export function Sidebar({
               </button>
             }
           >
-            <WorkspaceList store={workspaces} />
+            <WorkspaceList store={workspaces} needle={needle} />
           </Section>
         )}
         {elsewhere.length > 0 && (
