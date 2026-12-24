@@ -5209,6 +5209,21 @@ const IPHONE_MORE_TOUR: Tour = {
   ],
 };
 
+const ONE_QUESTION_TOUR: Tour = {
+  id: "one-question",
+  title: "One question at a time on the iPhone",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: null,
+      title: "One question at a time on the iPhone",
+      text: "In the iPhone app's dashboard, <b>Answer … questions</b> shows everything your chats ask you, one question over the whole screen: a tap answers it and brings the next, and for five seconds you can take it back.",
+      action: next,
+    },
+  ],
+};
+
 const SHARED_THREADS_TOUR: Tour = {
   id: "shared-threads",
   title: "Two chats in one thread",
@@ -5230,46 +5245,52 @@ const SHARED_THREADS_TOUR: Tour = {
  */
 export const UPDATES: readonly Update[] = [
   {
-    id: "2026-12-25-shared-threads",
-    when: "2026-12-25T06:07:00Z",
+    id: "2026-12-24-one-question",
+    when: "2026-12-24T17:38:00Z",
+    summary: "The iPhone app asks you everything that waits on you one question at a time.",
+    tours: [ONE_QUESTION_TOUR],
+  },
+  {
+    id: "2026-12-24-shared-threads",
+    when: "2026-12-24T17:37:00Z",
     summary: "Two chats can work in one Workbench thread: share it with another chat at its head.",
     tours: [SHARED_THREADS_TOUR],
   },
   {
-    id: "2026-12-25-thread-box",
-    when: "2026-12-25T06:06:00Z",
+    id: "2026-12-24-thread-box",
+    when: "2026-12-24T17:36:00Z",
     summary:
       "The message box in a thread, and at the foot of Workbench, works like a chat's: files, pictures, secrets and your voice.",
     tours: [THREAD_BOX_TOUR],
   },
   {
-    id: "2026-12-25-thread-times",
-    when: "2026-12-25T06:05:00Z",
+    id: "2026-12-24-thread-times",
+    when: "2026-12-24T17:35:00Z",
     summary: "Workbench threads show when their work will be there, as their chat said.",
     tours: [THREAD_TIMES_TOUR],
   },
   {
-    id: "2026-12-25-left-questions",
-    when: "2026-12-25T06:04:00Z",
+    id: "2026-12-24-left-questions",
+    when: "2026-12-24T17:34:00Z",
     summary:
       "A question left for three days no longer counts as waiting on you; you can still answer it.",
     tours: [LEFT_QUESTIONS_TOUR],
   },
   {
-    id: "2026-12-25-running-agents",
-    when: "2026-12-25T06:03:00Z",
+    id: "2026-12-24-running-agents",
+    when: "2026-12-24T17:33:00Z",
     summary: "The agents list shows the running ones on top.",
     tours: [RUNNING_AGENTS_TOUR],
   },
   {
-    id: "2026-12-25-device-versions",
-    when: "2026-12-25T06:02:00Z",
+    id: "2026-12-24-device-versions",
+    when: "2026-12-24T17:32:00Z",
     summary: "The list of your devices says which version of the app each one runs.",
     tours: [DEVICE_VERSIONS_TOUR],
   },
   {
-    id: "2026-12-25-iphone-more",
-    when: "2026-12-25T06:01:00Z",
+    id: "2026-12-24-iphone-more",
+    when: "2026-12-24T17:31:00Z",
     summary:
       "The iPhone app shares pages, opens omp's statistics and plays your recordings; on an iPad files open beside the chats.",
     tours: [IPHONE_MORE_TOUR],
