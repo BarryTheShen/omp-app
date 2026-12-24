@@ -18,6 +18,9 @@ pub mod ffi {
         /// Has every layout in `item` take its size at once.
         unsafe fn settle_sizes(item: *mut QObject);
 
+        /// Before any thread starts: memory let go goes back to the system.
+        fn keep_little();
+
         /// Before the window is loaded: the app's icons (`image://icons/…`), and no looking for other versions of files.
         fn prepare_engine(engine: Pin<&mut QQmlApplicationEngine>);
     }

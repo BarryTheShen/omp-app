@@ -17,6 +17,20 @@
 #include <QtQuick/QQuickImageProvider>
 #include <QtQuick/QQuickItem>
 #include <deque>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
+void keep_little()
+{
+#if defined(__GLIBC__)
+    // Left to itself glibc has a pool of memory for each thread, and after the first large text let go keeps pieces of up to
+    // 32 MB in them: a quarter of the app's memory was free and never went back.
+    mallopt(M_ARENA_MAX, 2);
+    mallopt(M_MMAP_THRESHOLD, 256 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 1024 * 1024);
+#endif
+}
 
 namespace {
 /**
@@ -32,8 +46,13 @@ void cleanAtRest(QQmlEngine *engine)
         QObject::connect(timer, &QTimer::timeout, engine, [engine, timer] {
             if (sinceInput() < timer->interval())
                 timer->start();
-            else
+            else {
                 engine->collectGarbage();
+#if defined(__GLIBC__)
+                // The memory of what was taken down, which glibc keeps for itself otherwise: 4 ms, 27 at most.
+                malloc_trim(0);
+#endif
+            }
         });
         return timer;
     }();
