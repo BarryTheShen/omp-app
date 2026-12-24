@@ -46,6 +46,13 @@ appId: app.ompapp.native
 - takeScreenshot: thread-replied
 # Other… is a choice as the others: it takes their place, and what is written in it is the whole answer.
 # (On a second try the question answered at the first stands above, with only what was answered.)
+# (The keyboard stays after a reply, as in a chat: the choices may stand above what it leaves to be seen.)
+- scrollUntilVisible:
+    element:
+      text: "Right"
+      below: "Left"
+    direction: UP
+    timeout: 20000
 - tapOn:
     text: "Right"
     below: "Left"

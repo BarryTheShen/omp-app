@@ -149,7 +149,8 @@ export function ThreadBox({
       placeholder={sending === 0 ? placeholder : "Sending… you can type the next one"}
       sendLabel={sendLabel}
       testID={testID}
-      downOnSend
+      // Workbench's message opens the thread it starts; one in a thread leaves you writing in it, as a chat's does.
+      downOnSend={kind === "workbench"}
       onSend={(message) =>
         send(
           message.text,

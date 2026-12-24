@@ -17,6 +17,7 @@ import * as Haptics from "expo-haptics";
 import {
   type ReactNode,
   type Ref,
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -69,6 +70,7 @@ import { BoxMarks } from "./boxMarks";
 import { chooseRow, type MenuRow } from "./boxMenu";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { SightContext } from "./inView";
 import { useKeyboardRoom } from "./keyboard";
 import { useLatest } from "./latest";
 import { QuickPanel } from "./QuickPanel";
@@ -214,7 +216,7 @@ export function MessageBox({
   readonly sendLabel?: string;
   readonly testID?: string;
   /**
-   * A send puts the keyboard, or the panel in its place, away, where a message may open another screen: a box left
+   * A send puts the keyboard, or the panel in its place, away, where a message opens another screen: a box left
    * focused got the keyboard back when the reader swiped back to it, and the thread they came from jumped up for it
    * mid-swipe.
    */
@@ -365,6 +367,17 @@ export function MessageBox({
     setClosing(true);
     setPanel(null);
   }
+  // Another field took the keyboard (a question's card over the box): the panel gives it its place, as it does this
+  // box's. It stayed open under it, and was back when the keyboard went.
+  const sight = useContext(SightContext);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `closePanel` is of this drawing, as `panel` is
+  useEffect(() => {
+    if (panel !== "quick" && panel !== "attach") return;
+    const watch = Keyboard.addListener("keyboardWillShow", () => {
+      if (sight.now()) closePanel();
+    });
+    return () => watch.remove();
+  }, [panel, sight]);
   /** ⚡ or ＋: its panel in the keyboard's place, or, open already, back to the keyboard. */
   function togglePanel(which: "quick" | "attach") {
     void Haptics.selectionAsync();
