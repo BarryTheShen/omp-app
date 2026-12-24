@@ -547,17 +547,19 @@ Rectangle {
         const keys = view.heldKeys
         const jsons = view.heldJsons
         // What stands above the first row that is in goes in by itself (`fillUp`), and so does what stands under the last one
-        // while a place in the chat fills, or when it is long.
-        const first = keys.length > 0 ? rows.findIndex((row) => row[0] === keys[0]) : -1
+        // while a place in the chat fills, or when it is long. By the first and the last that stay: a chat shown from its file
+        // begins with other rows once its omp has it open, and all before those that stayed went in at once (0.8 s).
+        const held = new Set(keys)
+        const first = rows.findIndex((row) => held.has(row[0]))
         view.above = first > 0 ? rows.slice(0, first) : []
         if (first > 0) rows = rows.slice(first)
-        const last = keys.length > 0 ? rows.findIndex((row) => row[0] === keys[keys.length - 1]) : -1
+        let last = rows.length - 1
+        while (last >= 0 && !held.has(rows[last][0])) last -= 1
         const after = last >= 0 ? rows.slice(last + 1) : []
         const many = after.length > 6 || after.reduce((sum, row) => sum + row[1].length, 0) > 4000
         view.below = view.below.length > 0 || many ? after : []
         if (view.below.length > 0) rows = rows.slice(0, last + 1)
         if (view.above.length + view.below.length > 0) fillSoon.start()
-        const held = new Set(keys)
         // A chat just opened (or another in its place).
         const fresh = rows.length > 0 && !rows.some((row) => held.has(row[0]))
         const firstBefore = keys.length > 0 ? keys[0] : null
