@@ -601,6 +601,13 @@ export function draftOf(question, held) {
 
 const isWords = (value) => value === undefined || typeof value === "string";
 
+/** What is kept once the answers of `sent` are with the server: the other questions' stay; null when none is left. */
+export function withoutAnswers(kept, sent) {
+  const left = {};
+  for (const question of Object.keys(kept)) if (!sent.includes(question)) left[question] = kept[question];
+  return Object.keys(left).length === 0 ? null : left;
+}
+
 /**
  * A card's kept answers read back (the web's `keptDrafts`): only well-formed ones, by their question, since what is kept
  * may come from another device and another version.

@@ -640,6 +640,12 @@ describe("what Workbench keeps as JSON, read back on the desktop as on the web",
       expect(qt.keptAnswers(value)).toEqual(kept.keptDrafts(value) ?? kept.NO_DRAFTS);
   });
 
+  test("once some are sent, the other questions' answers stay", () => {
+    const draft = { picked: ["a"], note: null, skipped: false };
+    const drafts = { one: draft, two: draft };
+    for (const sent of [[], ["one"], ["one", "two"], ["gone"]])
+      expect(qt.withoutAnswers(drafts, sent)).toEqual(kept.withoutAnswers(drafts as never, sent));
+  });
   test("the New thread form, or an empty one", () => {
     const form = { title: "A bug", kind: "bug", text: "It breaks" };
     for (const value of [

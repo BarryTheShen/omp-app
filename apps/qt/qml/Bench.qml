@@ -223,7 +223,10 @@ Item {
         const problems = Object.assign({}, askProblems)
         delete problems[ask]
         askProblems = problems
-        calls(list, () => { bench.askBusy = ""; Boxes.keepValue(keptKey, undefined) }, (words) => {
+        // The other questions' answers stay, also what was written in them while these were on their way.
+        const sent = list.filter((one) => one.method === "answer").map((one) => one.args.questionId)
+        const kept = () => T.withoutAnswers(T.keptAnswers(Boxes.value(keptKey)), sent) ?? undefined
+        calls(list, () => { bench.askBusy = ""; Boxes.keepValue(keptKey, kept()) }, (words) => {
             bench.askBusy = ""
             const next = Object.assign({}, bench.askProblems)
             next[ask] = words
