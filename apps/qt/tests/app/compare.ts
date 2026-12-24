@@ -163,6 +163,7 @@ function desktop(file: string): Screen {
   };
 }
 
+const args = process.argv.slice(2);
 const middle = (each: Rect): number => each.y + each.h / 2;
 /** How far to the side one stands from the other: by its left edge, its middle or its right edge, the nearest. */
 const aside = (a: Rect, b: Rect): number =>
@@ -208,13 +209,77 @@ function walk(ours: readonly Thing[], theirs: readonly Thing[]): void {
   }
 }
 
+/** What the windows are drawn on: a fill this near it is not seen. */
+const GROUND = args.includes("--light") ? [255, 255, 255] : [15, 15, 18];
+const seen = (color: string): number[] => {
+  const through = seeThrough(color);
+  return rgb(color).map((value, at) => value * through + (GROUND[at] ?? 0) * (1 - through));
+};
+const unlike = (a: string, b: string): number => {
+  const [one, other] = [a === "" ? GROUND : seen(a), b === "" ? GROUND : seen(b)];
+  return Math.max(...one.map((value, at) => Math.abs(value - (other[at] ?? 0))));
+};
+/** The boxes a screen shows, each side of a web box that has a line alone as a line of its own, as the app draws it. */
+function frames(boxes: readonly Web[]): Web[] {
+  return boxes.flatMap((one) => {
+    // A small square with a line at two sides, turned, is a chevron.
+    if (one.out === true || one.sides === "RightBottom" || (one.w === 6 && one.h === 6 && one.radius === 0)) return [];
+    // Qt tells black for a frame that is not drawn.
+    const line = one.line === "#ff000000" ? "" : (one.line ?? "");
+    const fill = one.fill !== undefined && one.fill !== "" && unlike(one.fill, "") > 8 ? one.fill : "";
+    const some = (one.sides ?? "") !== "" && one.sides !== "TopRightBottomLeft";
+    const parts: Web[] = [];
+    if (some && line !== "") {
+      const side = (name: string, at: Partial<Rect>): void => {
+        if (one.sides?.includes(name) === true) parts.push({ ...one, ...at, fill: line, line: "" });
+      };
+      side("Top", { h: 1 });
+      side("Bottom", { y: one.y + one.h - 1, h: 1 });
+      side("Left", { w: 1 });
+      side("Right", { x: one.x + one.w - 1, w: 1 });
+    }
+    if (fill !== "" || (line !== "" && !some)) parts.push({ ...one, fill, line: some ? "" : line });
+    return parts;
+  });
+}
+/** Frames, fills and lines: those only one of the two has, and those drawn otherwise. */
+function boxesApart(web: readonly Web[], app: readonly Web[]): string[] {
+  const [ours, theirs] = [frames(web), frames(app)];
+  const near = (a: Rect, b: Rect): boolean =>
+    Math.abs(a.x - b.x) <= OFF && Math.abs(a.y - b.y) <= OFF && Math.abs(a.w - b.w) <= 2 * OFF && Math.abs(a.h - b.h) <= 2 * OFF;
+  const size = (one: Rect): string => `box ${Math.round(one.w)}×${Math.round(one.h)} at ${at(one)}`;
+  const looks = (one: Web): string => [one.fill || "no fill", one.line ? `line ${one.line}` : ""].join(" ").trim();
+  const round = (one: Web): number => Math.min(Number(one.radius ?? 0), one.w / 2, one.h / 2);
+  const out = new Set<string>();
+  for (const one of ours) {
+    const there = theirs.filter((other) => near(one, other));
+    if (there.length === 0) {
+      out.add(`  missing  ${size(one)} ${looks(one)}`);
+      continue;
+    }
+    const best = (what: "fill" | "line"): string =>
+      there.map((other) => other[what] ?? "").sort((a, b) => unlike(a, one[what] ?? "") - unlike(b, one[what] ?? ""))[0] ?? "";
+    const told = [
+      unlike(best("fill"), one.fill ?? "") > 12 ? `fill ${best("fill") || "none"} for ${one.fill || "none"}` : "",
+      unlike(best("line"), one.line ?? "") > 16 ? `line ${best("line") || "none"} for ${one.line || "none"}` : "",
+      one.w > 4 && one.h > 4 && !there.some((other) => Math.abs(round(other) - round(one)) <= 2.5)
+        ? `corners ${round(there[0] ?? one)} for ${round(one)}`
+        : "",
+    ].filter((part) => part !== "");
+    if (told.length > 0) out.add(`  differs  ${size(one)}: ${told.join(", ")}`);
+  }
+  // A line of the app's may be an element of 1 px on the web, which is not told there.
+  for (const one of theirs)
+    if (one.w > 1.5 && one.h > 1.5 && !ours.some((other) => near(one, other))) out.add(`  extra    ${size(one)} ${looks(one)}`);
+  return [...out];
+}
+
 /** The chat list is compared on these screens; on the others it only repeats what was said there. */
 const WITH_LIST = /^(?:the-chat|a-new-chat|first-screen|An-empty|A-chat-s|A-chat-being|A-pinned|Chats-|omp-at|A-paused)/;
 /** These are held whole, with what is scrolled out of sight. */
 const WHOLE = /^(?:Settings|Dashboard|.*panel|A-thread|A-long-thread|A-new-thread|A-file|A-code|Reply|The-keys|Dialog)/;
 const LIST_W = 242;
 
-const args = process.argv.slice(2);
 const flags = args.filter((one) => one.startsWith("--"));
 const [webFolder = "", desktopFolder = "", only = ""] = args.filter((one) => !one.startsWith("--"));
 const counts: Record<string, number> = {};
@@ -355,18 +420,7 @@ for (const name of readdirSync(webFolder)
   for (const one of wanted.controls)
     if (counted(one) && one.out !== true && !shown.controls.some((other) => reaches(one, other) || held(one, other)) && !linked(one))
       out.push(`  missing  control ${JSON.stringify(one.says.slice(0, 80))} at ${at(one)}`);
-  if (flags.includes("--boxes")) {
-    const near = (a: Rect, b: Rect): boolean =>
-      Math.abs(a.x - b.x) <= OFF && Math.abs(a.y - b.y) <= OFF && Math.abs(a.w - b.w) <= 2 * OFF && Math.abs(a.h - b.h) <= 2 * OFF;
-    const told = (one: Web): boolean => counted(one) && one.out !== true && one.w > 3 && one.h > 3;
-    const looks = (one: Web): string => `${one.fill || "no fill"}${one.line ? ` line ${one.line}` : ""}`;
-    for (const one of wanted.boxes)
-      if (told(one) && !shown.boxes.some((other) => near(one, other)))
-        out.push(`  missing  box ${Math.round(one.w)}×${Math.round(one.h)} at ${at(one)} ${looks(one)} ${one.sides ?? ""}`);
-    for (const one of shown.boxes)
-      if (told(one) && !wanted.boxes.some((other) => near(one, other)))
-        out.push(`  extra    box ${Math.round(one.w)}×${Math.round(one.h)} at ${at(one)} ${looks(one)}`);
-  }
+  if (flags.includes("--boxes")) out.push(...boxesApart(wanted.boxes.filter(counted), shown.boxes.filter(counted)));
   const apartOf = (line: string) => KEPT.find((each) => each.on.test(title) && each.what.test(line));
   const real = out.filter((line) => apartOf(line) === undefined);
   kept += out.length - real.length;

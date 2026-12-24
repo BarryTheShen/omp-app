@@ -121,6 +121,41 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "A thread's id is another each run, and the width of its letters decides whether a line of a tool's answer breaks.",
   },
   {
+    on: /^(?:The-keys|Settings)$/,
+    what: /extra .*word "(?:New app window|Ctrl\+Shift\+N|Switch server|Zoom the app|The app at 100%|Ctrl\+(?:Shift\+=|ADD|-|SUBTRACT|0))"?/,
+    why: "Keys of the app's own windows and its size: a browser has its own for these.",
+  },
+  {
+    on: /^(?:Thinking-menu|Model-menu)/,
+    what: /missing .*word "Message omp"/,
+    why: "The menu lies over the box's hint; the app takes all of it as covered.",
+  },
+  {
+    on: /^A-file-s-menu$/,
+    what: /missing .*word "(?:src|README\.md)"/,
+    why: "The menu lies over these names; the app takes them as covered.",
+  },
+  {
+    on: /^Threads-filter$/,
+    what: /extra .*word "2 questions for you"/,
+    why: "The menu lies over the last words on the web, which tells the first alone.",
+  },
+  {
+    on: /^Settings-searched$/,
+    what: /extra .*icon "x"/,
+    why: "A browser draws the × of its own search field itself.",
+  },
+  {
+    on: /^Palette-searched$/,
+    what: /word "\/(?:effort|fresh)" .*: y -29$/,
+    why: "The phone's tour of Settings is not listed on a computer's app.",
+  },
+  {
+    on: /^Reply-provider_failure_long$/,
+    what: /word "400 The fake provider/,
+    why: "The error names a log file, another each run.",
+  },
+  {
     on: /^Questions-panel-asked$/,
     what: /"\/btw answer ready/,
     why: "A passing note of a few seconds: one app's is told, the other's has gone.",

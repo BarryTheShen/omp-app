@@ -2290,7 +2290,6 @@ Rectangle {
                         tabbable: true
                         onOpenAsTab: (folder, path) => {
                             session.openFileBeside(folder, path)
-                            root.chatSession.closeFile()
                             root.panelFocus = false
                         }
                         onOpenThread: (id) => {

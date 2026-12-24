@@ -20,10 +20,5 @@ TextField {
     selectedTextColor: "#ffffff"
     selectByMouse: true
     font.pixelSize: Theme.body
-    background: Rectangle {
-        radius: Theme.radius(8)
-        color: Theme.dark ? Theme.alpha(Theme.l3, 0.3) : "transparent"
-        border.width: field.activeFocus ? 2 : 1
-        border.color: field.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.over(color, Theme.l3)
-    }
+    background: FieldFace { keyed: field.activeFocus }
 }

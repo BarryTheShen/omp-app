@@ -476,12 +476,7 @@ Item {
     /** A text field on the sheet's own surface (`dark:bg-transparent`). */
     component Field: AppField {
         id: fieldLook
-        background: Rectangle {
-            radius: Theme.radius(8)
-            color: "transparent"
-            border.width: fieldLook.activeFocus ? 2 : 1
-            border.color: fieldLook.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.l3
-        }
+        background: FieldFace { keyed: fieldLook.activeFocus; color: "transparent" }
     }
     /** A small button: words alone until hovered, outlined, filled with the accent, or in the bad colour. */
     component Plain: AppButton {

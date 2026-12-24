@@ -388,12 +388,7 @@ ColumnLayout {
             font.pixelSize: Theme.body
             wrapMode: Text.Wrap
             selectByMouse: true
-            background: Rectangle {
-                radius: Theme.radius(6)
-                color: "transparent"
-                border.width: parent.activeFocus ? 2 : 1
-                border.color: parent.activeFocus ? Theme.faded(Theme.accent, 0.6) : Theme.l2
-            }
+            background: FieldFace { keyed: parent.activeFocus; color: "transparent" }
             onTextChanged: if (length > 2000) remove(2000, length)
             onActiveFocusChanged: if (!activeFocus && voice.settings !== null && text !== voice.settings.context) voice.save({ context: text })
         }

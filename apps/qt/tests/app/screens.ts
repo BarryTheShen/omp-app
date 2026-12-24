@@ -425,6 +425,8 @@ export async function lists(hand: Hand): Promise<void> {
     async () => {
       await hand.down();
       await hand.press("Queue it");
+      await hand.rest(300);
+      await dashboardTab("Tasks")(hand);
       await hand.sees("Send now");
       await hand.rest(500);
     },
