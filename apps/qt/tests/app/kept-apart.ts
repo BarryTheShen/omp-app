@@ -96,12 +96,6 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
     why: "Both lines of the hint are told as one, each app with its own height for it.",
   },
   {
-    on: /^Palette-searched$/,
-    from: /^Tour: Presets and roles/,
-    by: -30.2,
-    why: "The phone's tour of Settings is not listed on a computer's app.",
-  },
-  {
     on: /^Reply-math_shapes$/,
     what: /The result is/,
     why: "An equation in a line is a picture in the text, told with the line's whole height.",
@@ -160,6 +154,13 @@ export const ROOM: readonly { readonly on: RegExp; readonly from: RegExp; readon
     by: -8,
     right: 1240,
     why: "The browser's scroll bar takes 6 px, so two rows' words break into two lines.",
+  },
+  {
+    on: /^Palette-searched$/,
+    from: /^Tour: Presets and roles/,
+    by: -30.2,
+    end: [1300, 745],
+    why: "The phone's tour of Settings is not listed on a computer's app.",
   },
   {
     on: /^Reply-stream_math$/,

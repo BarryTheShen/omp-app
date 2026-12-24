@@ -452,7 +452,8 @@ Item {
                 x: head.beside ? title.x + title.width + 12 : 8
                 y: head.beside ? 8 : 32
                 width: Math.min(natural, head.width - x - 8)
-                spacing: 4
+                // The web's 4 px, less what Qt adds in rounding each button's words up.
+                spacing: 3.4
                 Repeater {
                     model: [
                         { id: "overview", label: "Overview" },
