@@ -1197,7 +1197,7 @@ export function Navigator({
               )}
             </ColumnLines>
           </NavigationContainer>
-          <UpdateBanner />
+          <UpdateBanner client={client} />
           <WhatsNewAtLaunch />
           <InboxBanner
             news={banner.news}

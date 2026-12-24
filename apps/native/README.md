@@ -44,6 +44,12 @@ bun apps/native/scripts/publish-update.ts --ipa <the installed build's .ipa> [--
   (**Check for updates**, which downloads what it finds, and **Restart to update**). A look that fails (iOS froze a
   download when the phone locked, a slow connection) is tried again on the next return after a minute.
 
+The **server's** own update (Settings → App → omp-app → **Update server**) is followed through its restart
+(`src/serverUpdate.ts`): the download with its share, the install, the server gone, and the server back on the new
+release, or why it did not install. The banner under the top bar shows it over every other screen, also for an update
+begun on another device and after iOS ended the app meanwhile. The phone offers no new server release by itself: Settings
+→ App says when there is one.
+
 ## The widget and the Apple Watch app
 
 - **The widget** (Home and Lock Screen) shows what waits on you in Workbench: the threads with questions first, then
