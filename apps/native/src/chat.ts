@@ -1730,6 +1730,7 @@ export class NativeChat {
       this.#leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId
         : null;
+    const isNewest = this.store.windowAsked();
     const asked = performance.now();
     try {
       const window = await this.client.port(SessionFileStore).readEntryWindow({
@@ -1743,6 +1744,7 @@ export class NativeChat {
       });
       if (this.#disposed) return;
       linkSpeed.note(JSON.stringify(window.entries).length, performance.now() - asked);
+      if (!isNewest()) return;
       this.#windowCause = cause;
       if (
         since !== null &&
@@ -1771,8 +1773,9 @@ export class NativeChat {
     } catch (failure) {
       // omp writes a new chat's file once its first reply is done: until then what is live comes with its events.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
+      if (this.#disposed || !isNewest()) return;
       this.#windowCause = `${cause}-not-found`;
-      if (!this.#disposed) this.store.setWindow([], false, true);
+      this.store.setWindow([], false, true);
     }
   }
 

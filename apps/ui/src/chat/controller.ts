@@ -2417,6 +2417,7 @@ export class ChatController {
       this.#leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId
         : null;
+    const isNewest = this.store.windowAsked();
     let window: SessionEntryWindow;
     try {
       window = await this.client.port(SessionFileStore).readEntryWindow({
@@ -2433,7 +2434,7 @@ export class ChatController {
       // restarting while it replies) it has no entries yet, and what is live comes with its events; a chat that is gone
       // is said by its open.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
-      if (this.#disposed) return;
+      if (this.#disposed || !isNewest()) return;
       // Nothing written yet: what came by events stays.
       this.#windowCause = `${cause}-not-found`;
       this.store.setWindow([], false, true);
@@ -2441,7 +2442,7 @@ export class ChatController {
       this.#windowFile = sessionFile;
       return;
     }
-    if (this.#disposed) return;
+    if (this.#disposed || !isNewest()) return;
     let entries = window.entries as unknown as SessionEntry[];
     if (since !== null && window.since === "missing" && this.#readerAbove) {
       const joined = await this.#readGap(sessionFile, since, entries);

@@ -1,8 +1,8 @@
 # The browser suite (`apps/web/e2e`) at a commit, in ten parts side by side on GitHub's own machines, with every feature on
-# bad lines, the type checks and the unit tests beside them: push the commit to a branch `browser/<name>` (a new push
-# there stops the run before it), or start it by hand. One machine here has four processors, so a part runs two specs at a
-# time. A spec that fails is run twice more and then counts as flaky, which the part's summary names; one that fails three
-# times fails the part.
+# bad lines, the page of the release before on this server, the type checks and the unit tests beside them: push the commit
+# to a branch `browser/<name>` (a new push there stops the run before it), or start it by hand. One machine here has four
+# processors, so a part runs two specs at a time. A spec that fails is run twice more and then counts as flaky, which the
+# part's summary names; one that fails three times fails the part.
 name: browser
 
 on:
@@ -74,6 +74,69 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-part-${{ matrix.part }}
+          path: apps/web/test-results
+          retention-days: 5
+
+  # A page, a phone or a desktop app that is open goes on with the server that replaces its own, for days if nobody
+  # reloads it: the page of the release before and that release's own specs, with this server behind them.
+  before:
+    name: "the page before, part ${{ matrix.part }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Make the app ready
+        uses: ./.github/actions/app
+        with:
+          browsers: webkit firefox
+
+      - name: Take the page and the specs of the release before
+        run: |
+          set -euo pipefail
+          before=$(git describe --tags --match 'v*' --abbrev=0)
+          echo "The page and the specs of $before" | tee -a "$GITHUB_STEP_SUMMARY"
+          git worktree add -q "$RUNNER_TEMP/before" "$before"
+          (cd "$RUNNER_TEMP/before" && bun install --frozen-lockfile && bun run build)
+          rm -rf apps/ui/dist apps/web/e2e
+          cp -r "$RUNNER_TEMP/before/apps/ui/dist" apps/ui/dist
+          git checkout -q "$before" -- apps/web/e2e
+
+      - name: Run its part of the suite
+        working-directory: apps/web
+        env:
+          OMP_APP_REAL_OMP: "1"
+          AWS_EC2_METADATA_DISABLED: "true"
+          ONLY: ${{ inputs.only }}
+          # What the page of the release before does wrong by itself, whichever server it has (a regular expression); empty
+          # again after a release. v0.3.2503 asks without end for a part whose script does not load.
+          KNOWN: "a part whose script does not load"
+        run: |
+          set -euo pipefail
+          bunx playwright test ${ONLY:+--grep "$ONLY"} ${KNOWN:+--grep-invert "$KNOWN"} --shard=${{ matrix.part }}/5 --workers=2 | tee "$RUNNER_TEMP/part.txt"
+
+      - name: Say what failed or was flaky
+        if: always()
+        run: |
+          {
+            echo '```'
+            sed -E 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/part.txt" 2>/dev/null | grep -A200 -m1 -E '^ +[0-9]+ (failed|flaky|skipped|passed|interrupted|did not run)' || echo "nothing ran"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the pictures and traces of what failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: before-part-${{ matrix.part }}
           path: apps/web/test-results
           retention-days: 5
 
