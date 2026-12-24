@@ -579,7 +579,11 @@ async function threadThatAsks(
     port("ChatSessionPort").request?.({
       threadId: chat.threadId,
       method: "prompt",
-      params: { text: `call_tool ${tool} ${JSON.stringify(args)}` },
+      // Behind the turn before it: on a busy Mac that one still ends as its thread or question is there already.
+      params: {
+        text: `call_tool ${tool} ${JSON.stringify(args)}`,
+        streamingBehavior: "followUp",
+      },
     });
   const until = async <T>(read: () => Promise<T | undefined>): Promise<T> => {
     const end = Date.now() + 60_000;

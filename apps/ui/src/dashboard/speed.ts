@@ -284,6 +284,7 @@ const ASKED: readonly (readonly [RegExp, string])[] = [
   [/^A0\.chatSession\.event/, "what happens in the chat"],
   [/^A0\.chatSession/, "the chat's state"],
   [/^A0\.chatSearch/, "the search"],
+  [/^A0\.pictures/, "a message's picture"],
   [/^A0\.threads/, "Workbench"],
   [/^A0\.todos/, "the to-do list"],
   [/^A0\.tasks/, "the scheduled tasks"],

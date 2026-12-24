@@ -4,7 +4,7 @@
  * nothing said where the words had gone (the owner, from China, Dec 22). A post goes until the server has it, under one
  * id (`postOnce`), and is kept on this device meanwhile, so it also goes on after a reload or a restart of the app.
  */
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, picturesAhead } from "@omp-app/client";
 import {
   attachedSummary,
   type ThreadId,
@@ -258,26 +258,35 @@ export class Outbox {
   async #go(going: Outgoing): Promise<WorkThreadSummary> {
     const { post, sendId } = going;
     const port = this.#client.port(WorkThreadsPort);
-    const images = post.images.length === 0 ? {} : { images: [...post.images] };
+    const pictures = picturesAhead(this.#client);
+    // Said before its box is emptied, which would leave the rest of a picture here.
+    pictures.claim(post.images);
+    const put = <T>(
+      line: string,
+      send: (more: { images?: WorkThreadImageUpload[]; sendId?: string }) => Promise<T>,
+    ): Promise<T> =>
+      pictures.send(line, post.images, (named) =>
+        postOnce(
+          this.#client,
+          (once) => send({ ...(named.length === 0 ? {} : { images: [...named] }), ...once }),
+          sendId,
+        ),
+      );
     const sent =
       post.kind === "thread"
         ? timedSend(
             this.#client,
             "workbench thread",
-            postOnce(
-              this.#client,
-              (once) =>
-                port.open({
-                  title: post.title,
-                  // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
-                  kind: post.formKind ?? "new",
-                  ...(post.formKind === undefined ? { fromMessage: true } : {}),
-                  text: post.text,
-                  to: { kind: "chat", threadId: post.chat },
-                  ...images,
-                  ...once,
-                }),
-              sendId,
+            put(post.chat, (more) =>
+              port.open({
+                title: post.title,
+                // Not always a question: the chat that takes it sorts it (bug, feature, task, question).
+                kind: post.formKind ?? "new",
+                ...(post.formKind === undefined ? { fromMessage: true } : {}),
+                text: post.text,
+                to: { kind: "chat", threadId: post.chat },
+                ...more,
+              }),
             ),
           )
         : timedSend(
@@ -285,11 +294,7 @@ export class Outbox {
             "workbench reply",
             // A message written in a thread that is still on its way goes once that has arrived.
             Promise.resolve(this.#opening.get(post.thread) ?? this.realId(post.thread)).then((id) =>
-              postOnce(
-                this.#client,
-                (once) => port.message({ id, text: post.text, ...images, ...once }),
-                sendId,
-              ),
+              put(id, (more) => port.message({ id, text: post.text, ...more })),
             ),
           );
     if (post.kind === "thread") {

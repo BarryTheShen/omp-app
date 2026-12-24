@@ -124,6 +124,8 @@ Errors use one shape, `AppError` (`packages/contracts/src/core/errors.ts`): a co
 
 The server compresses the WebSocket for a client that asks (`permessage-deflate`); the iPhone app, whose WebSocket has no compression, deflates its frames itself. A page load's frames shrink about 14 times. A chat's history goes out light: each step as its closed line shows it, long outputs and long thinking cut, and the rest is read when it is opened (`host.window-thinking-cut` and its neighbours in the capability map).
 
+A picture goes up ahead of its message, in parts of 32 KB, two of them on the line at a time, from the moment it is in a message box (`A0.pictures`, `packages/client/src/pictures.ts`). The message then names it, and the dispatcher puts the picture back in its place before anything reads the message (`packages/server/src/pictures/ahead.ts`, in memory only). Whatever goes wrong on the way, the message goes with its pictures inside.
+
 ### Ports and the dispatcher
 
 A port is a named set of methods and events declared with `definePort` (`packages/contracts/src/core/envelope.ts`): each method has an argument schema, a result schema and optionally the capability it needs. A port's name is `<group>.<name>`:

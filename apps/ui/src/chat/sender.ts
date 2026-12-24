@@ -3,7 +3,7 @@
  * `NativeChat`): a message shows from the press on, in a chat still opening and on a dead link too, is kept on the
  * device until the server has it (`unsent.ts`), and is taken once however often it goes out (`sendOnce`).
  */
-import type { AppClient } from "@omp-app/client";
+import { type AppClient, picturesAhead } from "@omp-app/client";
 import {
   AppFailure,
   type ChatSessionClient,
@@ -72,21 +72,23 @@ export async function stopReply(
   const chat = client.port(ChatSessionPort) as ChatSessionClient;
   const stopId = newSendId();
   const ask = async (signal?: AbortSignal): Promise<readonly QueuedMessage[]> => {
-    const restored = await sendOnce(
-      client,
-      (sendId) =>
-        chat.request(
-          {
-            threadId,
-            method: "abort_and_restore_queue",
-            params: {},
-            ...(sendId === undefined ? {} : { sendId }),
-          },
-          signal === undefined ? {} : { signal },
-        ),
-      Date.now,
-      "host.send-once",
-      stopId,
+    const restored = await picturesAhead(client).behind(threadId, () =>
+      sendOnce(
+        client,
+        (sendId) =>
+          chat.request(
+            {
+              threadId,
+              method: "abort_and_restore_queue",
+              params: {},
+              ...(sendId === undefined ? {} : { sendId }),
+            },
+            signal === undefined ? {} : { signal },
+          ),
+        Date.now,
+        "host.send-once",
+        stopId,
+      ),
     );
     return [...restored.steering, ...restored.followUp];
   };
@@ -157,6 +159,8 @@ export class MessageSender {
   ): Promise<void> {
     const { home, folder } = this.#chat;
     const message = { sendId: newSendId(), at: Date.now(), text, mode, images, folder };
+    // Said before the box is emptied, which would leave the rest of a picture here.
+    picturesAhead(this.#chat.client).claim(images);
     unsentMessages.keep(home, message);
     await this.#deliver(message);
   }
@@ -289,20 +293,21 @@ export class MessageSender {
     const chat = this.#chat;
     const { store } = chat;
     const dressed = (withNextReply ? undefined : chat.dress?.(text)) ?? { text };
-    const message: Prompt = {
-      ...dressed,
-      ...(images.length > 0 ? { images: [...images] } : {}),
-    };
+    const line = chat.home;
+    const prompt = (more: Partial<Prompt> = {}): ReturnType<SendingChat["prompt"]> =>
+      picturesAhead(chat.client).send(line, images, (named) =>
+        chat.prompt(
+          { ...dressed, ...(named.length > 0 ? { images: [...named] } : {}), ...more },
+          sendId,
+        ),
+      );
     /** Sends it into the reply that runs: the queue shows it from here on. */
     const join = async (): Promise<SendOutcome> => {
       const queue = mode === "followUp" ? "followUp" : "steering";
       store.addGoing({ sendId, text: dressed.text, images, queue });
       try {
         await chat.whenTaken();
-        await chat.prompt(
-          { ...message, streamingBehavior: mode === "followUp" ? "followUp" : "steer" },
-          sendId,
-        );
+        await prompt({ streamingBehavior: mode === "followUp" ? "followUp" : "steer" });
       } catch (failure) {
         if (!(failure instanceof OpensAgain)) store.goingAnswered(sendId, true);
         throw failure;
@@ -324,8 +329,7 @@ export class MessageSender {
     // The turn's starts and ends seen so far: one seen by the time the answer comes means the message is already in the
     // chat (omp starts later turns at once).
     const asked = store.activityMark.turn;
-    const ask = (): ReturnType<SendingChat["prompt"]> =>
-      chat.whenTaken().then(() => chat.prompt(message, sendId));
+    const ask = (): ReturnType<SendingChat["prompt"]> => chat.whenTaken().then(() => prompt());
     let answer: Awaited<ReturnType<typeof ask>>;
     try {
       answer = await ask().catch(async (failure: unknown) => {

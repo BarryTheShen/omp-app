@@ -116,9 +116,10 @@ jobs:
           OMP_APP_REAL_OMP: "1"
           AWS_EC2_METADATA_DISABLED: "true"
           ONLY: ${{ inputs.only }}
-          # What the page of the release before does wrong by itself, whichever server it has (a regular expression); empty
-          # again after a release. v0.3.2503 asks without end for a part whose script does not load.
-          KNOWN: "a part whose script does not load"
+          # What the page of the release before, or its test, does wrong by itself, whichever server it has (a regular
+          # expression); empty again after a release. v0.3.2503 asks without end for a part whose script does not load, and
+          # the servers of its tests look for newer releases (the offer lies over a button) and share a folder.
+          KNOWN: "a part whose script does not load|a chat's request names the chat|raises a notification with its title"
         run: |
           set -euo pipefail
           bunx playwright test ${ONLY:+--grep "$ONLY"} ${KNOWN:+--grep-invert "$KNOWN"} --shard=${{ matrix.part }}/5 --workers=2 | tee "$RUNNER_TEMP/part.txt"
