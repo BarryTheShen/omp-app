@@ -16,7 +16,41 @@ Item {
     // The scope's file, "global" or "project" (not `layer`: every Item has one).
     required property string fileLayer
     property string problem: ""
+    /** Its last write is in the file. */
+    property bool saved: false
+    onSavedChanged: if (saved) wrote()
     signal write(string key, string value)
+    signal wrote()
+    signal reset()
+
+    /**
+     * What a field that is typed in shows: what is typed, else the value in force (`current`; `was`: the one it showed). The
+     * typed gives way only once it is saved, or is taken out by Esc or Reset: a value refused by the server, or changed by
+     * another device meanwhile, took a long list with it.
+     */
+    component Typed: QtObject {
+        id: typed
+        required property var place
+        required property var field
+        required property string current
+        property string was: ""
+        property var sent: null
+        onCurrentChanged: {
+            if (field.text === was) field.text = current
+            was = current
+        }
+        function revert() { field.text = current }
+        function save(value) { sent = field.text; place.save(value) }
+        function unset() { sent = field.text; place.unset() }
+        readonly property Connections heard: Connections {
+            target: typed.place
+            function onWrote() {
+                if (typed.sent === typed.field.text) typed.revert()
+                typed.sent = null
+            }
+            function onReset() { typed.revert() }
+        }
+    }
 
     readonly property var entry: entries[def.key]
     readonly property var value: S.inForce(def, entries)
@@ -150,7 +184,10 @@ Item {
                     visible: row.changed && row.variable === ""
                     text: "Reset"
                     Accessible.name: "Reset " + row.def.label
-                    onClicked: row.unset()
+                    onClicked: {
+                        row.reset()
+                        row.unset()
+                    }
                 }
             }
         }
@@ -251,26 +288,24 @@ Item {
                 property string wrong: ""
                 implicitWidth: row.control === "number" ? 112 : 256
                 horizontalAlignment: row.control === "number" ? Text.AlignRight : Text.AlignLeft
-                text: current
+                Typed { id: typedText; place: row; field: field; current: field.current }
                 enabled: row.variable === ""
                 placeholderText: row.def.default === undefined ? "not set" : String(row.def.default)
                 placeholderTextColor: Theme.t3
                 color: Theme.t1
                 Accessible.name: row.def.label
-                onCurrentChanged: { text = current; wrong = "" }
-                onTextEdited: wrong = ""
+                onTextChanged: wrong = ""
                 function commit() {
                     const said = S.textWrite(text, current, row.control === "number")
                     if (said.wrong !== undefined) wrong = said.wrong
-                    else if (said.unset === true) row.unset()
-                    else if (said.same !== true) row.save(said.value)
+                    else if (said.unset === true) typedText.unset()
+                    else if (said.same !== true) typedText.save(said.value)
                 }
                 onAccepted: commit()
                 onActiveFocusChanged: if (!activeFocus) commit()
                 Keys.onEscapePressed: (event) => {
                     if (text === current) { event.accepted = false; return }
-                    text = current
-                    wrong = ""
+                    typedText.revert()
                 }
             }
             Label {
@@ -288,6 +323,18 @@ Item {
         RowLayout {
             id: secret
             property bool editing: false
+            /** The key is on its way: its field closes once it is saved. */
+            property bool saving: false
+            function stop() {
+                draft.text = ""
+                editing = false
+                saving = false
+            }
+            Connections {
+                target: row
+                function onWrote() { if (secret.saving) secret.stop() }
+                function onProblemChanged() { if (row.problem !== "") secret.saving = false }
+            }
             readonly property bool isSet: row.entry !== undefined && row.entry.secret === true && row.entry.isSet === true
             spacing: 6
             Label {
@@ -309,6 +356,7 @@ Item {
                 visible: secret.editing
                 implicitWidth: 224
                 echoMode: TextInput.Password
+                readOnly: secret.saving
                 color: Theme.t1
                 Accessible.name: row.def.label
                 onAccepted: save.clicked()
@@ -318,20 +366,19 @@ Item {
                 filled: true
                 id: save
                 visible: secret.editing
-                text: "Save"
-                enabled: draft.text !== ""
+                text: secret.saving ? "Saving…" : "Save"
+                enabled: draft.text !== "" && !secret.saving
                 onClicked: {
-                    if (draft.text === "") return
+                    if (!enabled) return
+                    secret.saving = true
                     row.write(row.def.key, JSON.stringify({ secret: true, action: "set", value: draft.text }))
-                    draft.text = ""
-                    secret.editing = false
                 }
             }
             Plain {
                 id: cancel
                 visible: secret.editing
                 text: "Cancel"
-                onClicked: { draft.text = ""; secret.editing = false }
+                onClicked: secret.stop()
             }
         }
     }
@@ -396,8 +443,9 @@ Item {
     Component {
         id: linesControl
         TextArea {
+            id: lines
             readonly property string current: S.linesText(row.value)
-            text: current
+            Typed { id: typedLines; place: row; field: lines; current: lines.current }
             enabled: row.variable === ""
             placeholderText: "One per line"
             placeholderTextColor: Theme.t3
@@ -412,15 +460,14 @@ Item {
             topPadding: 9
             bottomPadding: 9
             background: Rectangle { implicitHeight: 64; radius: Theme.radius(8); color: "transparent"; border.color: Theme.l3 }
-            onCurrentChanged: text = current
             onActiveFocusChanged: {
                 if (activeFocus) return
-                const lines = S.linesOf(text)
-                if (lines.join("\n") !== current) row.save(lines)
+                const said = S.linesOf(text)
+                if (said.join("\n") !== current) typedLines.save(said)
             }
             Keys.onEscapePressed: (event) => {
                 if (text === current) { event.accepted = false; return }
-                text = current
+                typedLines.revert()
             }
         }
     }
@@ -434,7 +481,7 @@ Item {
                 readonly property string current: S.jsonText(row.value)
                 property string wrong: ""
                 Layout.fillWidth: true
-                text: current
+                Typed { id: typedJson; place: row; field: json; current: json.current }
                 enabled: row.variable === ""
                 placeholderText: row.def.type === "array" ? "[]" : "{}"
                 placeholderTextColor: Theme.t3
@@ -448,19 +495,17 @@ Item {
                 topPadding: 9
                 bottomPadding: 9
                 background: Rectangle { implicitHeight: 64; radius: Theme.radius(8); color: "transparent"; border.color: json.wrong !== "" ? Theme.bad : Theme.l3 }
-                onCurrentChanged: { text = current; wrong = "" }
-                onTextChanged: if (text !== current) wrong = ""
+                onTextChanged: wrong = ""
                 onActiveFocusChanged: {
                     if (activeFocus) return
                     const said = S.jsonWrite(row.def, text, current)
                     if (said.wrong !== undefined) wrong = said.wrong
-                    else if (said.unset === true) row.unset()
-                    else if (said.same !== true) row.save(said.value)
+                    else if (said.unset === true) typedJson.unset()
+                    else if (said.same !== true) typedJson.save(said.value)
                 }
                 Keys.onEscapePressed: (event) => {
                     if (text === current) { event.accepted = false; return }
-                    text = current
-                    wrong = ""
+                    typedJson.revert()
                 }
             }
             Label {

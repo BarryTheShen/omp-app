@@ -688,6 +688,7 @@ Popup {
                                     entries: sheet.entries
                                     fileLayer: sheet.fileLayer
                                     problem: sheet.said.failed === true && sheet.said.key === line.modelData.def.key ? sheet.said.text : ""
+                                    saved: sheet.said.failed === false && sheet.said.key === line.modelData.def.key
                                     onWrite: (key, value) => sheet.write(key, value)
                                 }
                             }
