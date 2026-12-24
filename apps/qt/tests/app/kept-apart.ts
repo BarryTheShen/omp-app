@@ -52,7 +52,7 @@ export const KEPT: readonly { readonly on: RegExp; readonly what: RegExp; readon
   },
   {
     on: /^Dashboard-tab-Speed$/,
-    what: /./,
+    what: /(?:word|control) "(?:\d+×|slow moments a minute|Dec \d+: |Show omp's statistics|Frozen|Froze for|A click that|Slow typing|Send: |Chats: |Usage: )|icon "chevron"|  box /,
     why: "Counts of each app's own slow moments, and the marks drawn from them.",
   },
   {

@@ -324,7 +324,7 @@ for (const name of readdirSync(webFolder)
     const [mine, theirs] = [wanted, shown].map((each) => each.words.find((one) => held.from.test(one.says)));
     if (mine === undefined || theirs === undefined) continue;
     const by = theirs.y - mine.y;
-    const up = <T extends Rect>(all: readonly T[]): T[] => all.map((one) => (one.x > LIST_W && (one.y < 0 || one.y > 50) ? { ...one, y: one.y - by } : one));
+    const up = <T extends Rect>(all: readonly T[]): T[] => all.map((one) => (one.x > LIST_W && one.x < 1_560 && (one.y < 0 || one.y > 50) ? { ...one, y: one.y - by } : one));
     shown = { words: up(shown.words), icons: up(shown.icons), controls: up(shown.controls), boxes: up(shown.boxes) };
   }
   const own = (screen: Screen): Screen => {
