@@ -157,6 +157,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
       "Everything you need from the user is asked with this tool, in the thread of that work: an answer, a decision, an approval, or something only they can do (a test on their phone, a sign-in, a file from their computer). Only an ask shows as waiting on them and is counted; a need written in an update or in the chat is missed.",
       "Asks the user questions in a thread without waiting: they answer when they have time, and the answers reach this chat together as one notice from the thread.",
       "Give options for multiple choice (the user can always write their own answer), or none for a written answer; put in context why you ask, what each choice changes and your pick.",
+      'Say with each question\'s type what it needs of them: the app asks "decide" and "tell" one after another wherever they are, and keeps "do" in a list of its own for when they can do it. What you can do or look up yourself is no question.',
       "Only the chat that owns the thread, or one that shares it, asks in it.",
     ].join(" "),
     parameters: {
@@ -170,6 +171,12 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
             type: "object",
             properties: {
               id: { type: "string", description: "Your id for the question, unique in this ask" },
+              type: {
+                type: "string",
+                enum: ["decide", "tell", "do"],
+                description:
+                  'What it needs of the user. "decide": a choice, an opinion, an approval or a yes or no they can give from what you wrote. "tell": something only they know, which they can say at once. "do": they have to do something before they can answer (run a command, test on a device, sign in, plug something in, ask someone, look something up). A thing to do and a choice are two questions',
+              },
               question: { type: "string" },
               header: { type: "string", description: "A short label" },
               context: {
@@ -190,7 +197,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
                 description: "0-based index of the option you recommend",
               },
             },
-            required: ["id", "question"],
+            required: ["id", "type", "question"],
           },
         },
       },
