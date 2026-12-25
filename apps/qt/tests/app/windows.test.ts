@@ -70,6 +70,9 @@ async function into(app: Desktop, words: string): Promise<void> {
 
 check("the Workbench shows the threads of the chat you are in", async ({ app }) => {
   await app.press(railButton("Workbench"));
+  // It takes its room from the chats: where one stood before, the other is.
+  await app.one(PANEL);
+  await app.settle();
   for (const which of ["one", "two", "one"]) {
     await into(app, `chat ${which}`);
     await app.one({ kind: "ThreadRow", name: new RegExp(`^thread of ${which}`) });

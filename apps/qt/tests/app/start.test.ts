@@ -34,13 +34,15 @@ check(
   async ({ app, server }) => {
     await app.quit();
     await server.halt();
-    expect(await startedIn(app, "the first words")).toBeLessThan(START_MS);
+    const took = await startedIn(app, "the first words");
     // Its row, under its name, and the folder: from what the app kept as the chat came, not only as it connected.
     await app.one({ kind: "ChatListRow", at: 0 }, 1_000);
     expect((await app.all({ text: /^No chats here/ })).length).toBe(0);
     expect((await app.one({ id: "folder" })).name).toContain("workspace");
     await server.run();
     await app.one(CONNECTED, 40_000);
+    // Last, for all checks after this one need the server.
+    expect(took).toBeLessThan(START_MS);
   },
 );
 
