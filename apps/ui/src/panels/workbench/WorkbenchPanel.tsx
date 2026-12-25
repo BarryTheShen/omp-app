@@ -137,7 +137,7 @@ import {
   useWorkThreadList,
   waitsOnYou,
 } from "./threads";
-import { useDrawnFrom } from "./useDrawnFrom";
+import { useUndrawn } from "./useUndrawn";
 import { showEntry, WaitingAway } from "./WaitingAway";
 import { WorkbenchBox } from "./WorkbenchBox";
 import { WorkbenchSearch } from "./WorkbenchSearch";
@@ -1171,43 +1171,48 @@ export function ThreadView({
   const atEnd = useRef(true);
   const count = entries.length;
   const seenAt = read?.summary.seenAt ?? 0;
-  /** The entry it opens at, and how far under the view's top; null: at its end. */
-  const opening = (): { readonly entry: string; readonly under?: number } | null => {
-    const left = PLACES.get(id);
-    if (opensWhereLeft(timed, seenAt, left)) return left;
-    const at = opensAt(timed, asks, seenAt);
-    return at === null ? null : { entry: at.id };
+  /** The entry it opens at, and how far under the view's top; null: at its end. Kept until it stands there. */
+  const opens = useRef<{ readonly entry: string; readonly under?: number } | null | undefined>(
+    undefined,
+  );
+  const opening = () => {
+    if (opens.current === undefined) {
+      const left = PLACES.get(id);
+      const at = opensAt(timed, asks, seenAt);
+      if (opensWhereLeft(timed, seenAt, left)) opens.current = left;
+      else opens.current = at === null ? null : { entry: at.id };
+    }
+    return opens.current;
   };
   // The entries get one for good: a new one with every drawing of the page around them drew each of them again.
   const chatOpens = useRef(openChat);
   chatOpens.current = openChat;
   const openChatNow = useCallback((target: ChatTarget) => chatOpens.current?.(target), []);
-  const drawnFrom = useDrawnFrom(timeline, timed.length, () => {
-    // With what waits on you above it, for the arrow that leads there, and a few entries more over the top.
-    const shown = [opening()?.entry, waiting.asks[0]];
-    const first = timed.findIndex((entry) => shown.includes(entry.id));
-    return first === -1 ? timed.length : first - 3;
+  const { above, below } = useUndrawn(timeline, timed.length, () => {
+    const at = opening();
+    return at === null ? timed.length : timed.findIndex((entry) => entry.id === at.entry);
   });
+  const drawn = above === 0 && below === 0 ? timed : timed.slice(above, timed.length - below);
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed as entries come, not as one of them changes
   useLayoutEffect(() => {
     const list = timeline.current;
     if (list === null || count === 0) return;
     if (!placed.current) {
-      placed.current = true;
       const at = opening();
       if (at === null) list.scrollTop = list.scrollHeight;
       else showEntry(list, at.entry, at.under);
-      atEnd.current = isAtEnd(list);
-      return;
-    }
-    if (atEnd.current) list.scrollTop = list.scrollHeight;
-  }, [count]);
+      // With too few entries drawn below it, it cannot stand there yet: placed again as the next ones come.
+      placed.current = below === 0 || list.scrollHeight - list.scrollTop - list.clientHeight > 1;
+    } else if (atEnd.current) list.scrollTop = list.scrollHeight;
+    atEnd.current = below === 0 && isAtEnd(list);
+  }, [count, below]);
   // Where it is left, for when it is shown again: a glance at another chat or workspace took a long thread to its end.
   const idNow = useRef(id);
   idNow.current = id;
   useLayoutEffect(
     () => () => {
       const list = timeline.current;
+      opens.current = undefined;
       if (list === null || !placed.current) return;
       placed.current = false;
       const place = atEnd.current ? null : placeIn(list);
@@ -1537,7 +1542,7 @@ export function ThreadView({
         ref={timeline}
         onScroll={(event) => {
           const list = event.currentTarget;
-          atEnd.current = isAtEnd(list);
+          atEnd.current = below === 0 && isAtEnd(list);
           // Folded once well into the thread, unfolded at its top; only a thread with room to spare folds, so the head
           // giving its height back cannot pull the timeline to its top and unfold it again.
           // Details holds it open while you read on, until Less or the thread's top.
@@ -1580,7 +1585,7 @@ export function ThreadView({
         <OwnerLinks client={client} owner={summary.owner}>
           <ol aria-label="Timeline" className="flex flex-col gap-3 px-3 py-3">
             {read === null && <li className="text-sm text-t3">Reading the thread…</li>}
-            {timed.slice(drawnFrom).map((entry) => (
+            {drawn.map((entry) => (
               <TimelineEntry
                 key={entry.id}
                 client={client}
@@ -1597,7 +1602,11 @@ export function ThreadView({
         </OwnerLinks>
       </div>
       <footer className="flex shrink-0 flex-col gap-1.5 px-2 pt-1 pb-2">
-        <WaitingAway timeline={timeline} {...waiting} />
+        <WaitingAway
+          timeline={timeline}
+          asks={waiting.asks.filter((ask) => drawn.some((entry) => entry.id === ask))}
+          questions={waiting.questions}
+        />
         <WorkbenchBox
           client={client}
           kept={replyBox}

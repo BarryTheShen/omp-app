@@ -640,7 +640,7 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
-    "a long thread opens at its end, or at what waits on you, and what was written before comes in above without moving it",
+    "a long thread opens at its end, or at what waits on you, and the rest of it comes in around it without moving it",
     async ({ realApp }) => {
       const COUNT = 120;
       const chat = {
@@ -666,6 +666,7 @@ realTest.describe("Workbench", () => {
       for (const [id, title, asks] of [
         ["longwork1", "Long work", 0],
         ["longwork2", "Long work that asks", 70],
+        ["longwork3", "Long work never read", 70],
       ] as const) {
         const lines = Array.from({ length: COUNT }, (_, before) =>
           JSON.stringify({
@@ -686,6 +687,7 @@ realTest.describe("Workbench", () => {
       for (const [title, at] of [
         ["Long work", COUNT],
         ["Long work that asks", 70],
+        ["Long work never read", 1],
       ] as const) {
         /** Where the entry it opens at stands in the thread's view, in each frame from the first that shows it. */
         await page.evaluate((entry) => {
