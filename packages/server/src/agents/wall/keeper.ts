@@ -23,7 +23,15 @@ import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-path
 import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
 import { modelsBehindWall, wallArguments } from "./bwrap";
 import { lead } from "./relay";
-import { LOGIN_SOCKET, NET_SOCKET, ownPorts, refusedBeside, socketOfPort, WallFile } from "./spec";
+import {
+  LOGIN_SOCKET,
+  NET_SOCKET,
+  ownPorts,
+  refusedBeside,
+  SEARCH_ENGINES,
+  socketOfPort,
+  WallFile,
+} from "./spec";
 import { openWayOut } from "./way-out";
 
 /** What the omp behind the wall asks its model's way out for; the gateway's other pages tell of the accounts. */
@@ -31,12 +39,10 @@ const GATEWAY_PATHS: readonly string[] = ["/v1/pi/stream", "/v1/pi/models"];
 
 /** The person's own choices the agent's omp goes by too. */
 const SHARED_SETTINGS = [
-  "modelRoles",
   "enabledModels",
   "modelProviderOrder",
   "defaultThinkingLevel",
   "serviceTier",
-  "retry",
   "compaction",
 ] as const;
 
@@ -113,15 +119,21 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
   const shared = join(made, "shared.yml");
   const own = settings.getGlobalSettings() as Readonly<Record<string, unknown>>;
   const others = PROVIDER_DESCRIPTORS.map(({ providerId }) => providerId);
+  const [engine, ...engines] = SEARCH_ENGINES;
   await writeFileAtomic(
     shared,
     JSON.stringify(
       {
         ...Object.fromEntries(SHARED_SETTINGS.map((key) => [key, own[key]])),
+        modelRoles: { ...record(own.modelRoles), web: engine },
+        retry: {
+          ...record(own.retry),
+          fallbackChains: { ...record(record(own.retry).fallbackChains), web: engines },
+        },
         // omp asks many providers for their models without a login: behind the wall each would be a host refused.
         disabledProviders: [
           ...(Array.isArray(own.disabledProviders) ? own.disabledProviders : []),
-          ...others.filter((provider) => !providers.has(provider)),
+          ...others.filter((provider) => provider !== "web" && !providers.has(provider)),
         ],
         // The wall says what the agent may do; nobody sits there to approve each step.
         tools: { approvalMode: "yolo" },
@@ -178,6 +190,12 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
   gateway.close();
   process.exit(wall.signalCode === null ? code : 128 + (constants.signals[wall.signalCode] ?? 0));
 }
+
+/** A part of the person's settings that holds named values; anything else is none. */
+const record = (part: unknown): Readonly<Record<string, unknown>> =>
+  typeof part === "object" && part !== null && !Array.isArray(part)
+    ? (part as Readonly<Record<string, unknown>>)
+    : {};
 
 /** The person's name for git: an agent's commits are made in it, as their other chats' are. Their own settings stay out. */
 async function gitIdentity(): Promise<Readonly<Record<string, string>>> {

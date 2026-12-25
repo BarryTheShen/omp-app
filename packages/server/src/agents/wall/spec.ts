@@ -19,7 +19,7 @@ export const WallSpec = z.object({
   /** Folders and files it may read, those it may change too, and the hosts it may reach. */
   reads: AgentCan.shape.reads,
   writes: AgentCan.shape.writes,
-  hosts: AgentCan.shape.hosts,
+  hosts: z.array(z.string()),
 });
 export type WallSpec = z.infer<typeof WallSpec>;
 
@@ -60,6 +60,9 @@ export function ownPorts(hosts: readonly string[]): readonly number[] {
     (port) => port > 0 && port < 65_536 && port !== LOGIN_PORT && port !== NET_PORT,
   );
 }
+/** An agent that may search (`web_search`) does it by the engines that ask for no login, and reaches those two for it. */
+export const SEARCH_ENGINES = ["web/keenable", "web/duckduckgo"] as const;
+export const SEARCH_HOSTS = ["api.keenable.ai", "html.duckduckgo.com"] as const;
 /** Names the host's own folder to the chat behind the wall, which leads the ports there. */
 export const WALL_VARIABLE = "OMP_APP_WALL";
 /** Names the file with an agent's instructions, for its chats: they get it in place of the notes for a person's chats. */

@@ -12,7 +12,7 @@ import { z } from "zod";
 import { readKept, writeFileAtomic, writeKept } from "../modules/A1/fs";
 import { madeFiles, NOTES_FILE } from "./home";
 import { isZone } from "./next-wake";
-import type { WallSpec } from "./wall/spec";
+import { SEARCH_HOSTS, type WallSpec } from "./wall/spec";
 
 /** A change an agent cannot take, in words for whoever asked for it. */
 export class AgentRefused extends Error {}
@@ -134,7 +134,7 @@ export class AgentStore {
       made: this.madeOf(id),
       reads: can.reads,
       writes: can.writes,
-      hosts: can.hosts,
+      hosts: can.tools.includes("web_search") ? [...can.hosts, ...SEARCH_HOSTS] : can.hosts,
     };
   }
 
