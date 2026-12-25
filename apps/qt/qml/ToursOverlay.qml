@@ -60,26 +60,39 @@ Item {
     }
     function locate() {
         targetItem = null
-        broughtIn = false
-        find()
         targetWait.restart()
+        find()
     }
-    /** The step's part, once it is in sight: a page that holds it further down is shown there first. */
-    property bool broughtIn: false
+    /**
+     * The step's part, once it is in sight: a page that holds it further down is shown there first, and again while the
+     * page still gets its rows, which take the part out of sight.
+     */
     function find() {
         const wanted = step ? (step.qtTarget || step.target) : null
         const item = wanted ? findNamed(searchRoot(), wanted) : null
-        if (item !== null && !broughtIn) {
+        if (item !== null) {
             let row = item
             while (row !== null && !(row instanceof SteadyRow)) row = row.parent
             const at = row === null ? 0 : item.mapToItem(row.list, 0, 0).y
             if (row !== null && (at < 0 || at + Math.min(item.height, 60) > row.list.height)) {
-                broughtIn = true
-                row.list.show(row.index, 60)
+                if (targetWait.elapsed % 500 === 0) row.list.show(row.index, 60)
                 return
             }
         }
         targetItem = item
+    }
+    /** Where the part is now: it moves with its page. */
+    property rect spot: Qt.rect(0, 0, 0, 0)
+    function follow() {
+        const at = targetItem.mapToItem(overlay, 0, 0)
+        spot = Qt.rect(at.x, at.y, targetItem.width, targetItem.height)
+    }
+    onTargetItemChanged: if (targetItem !== null) follow()
+    Timer {
+        interval: 100
+        repeat: true
+        running: overlay.visible && overlay.targetItem !== null
+        onTriggered: overlay.follow()
     }
     function start(tour) {
         activeTour = tour
@@ -124,7 +137,7 @@ Item {
         onTriggered: {
             elapsed += interval
             overlay.find()
-            if (overlay.targetItem !== null || elapsed >= 3000) stop()
+            if (elapsed >= 3000) stop()
         }
         onRunningChanged: if (running) elapsed = 0
     }
@@ -154,14 +167,14 @@ Item {
     Rectangle {
         visible: overlay.targetItem !== null
         x: 0; y: 0
-        width: visible ? Math.max(0, overlay.targetItem.mapToItem(overlay, 0, 0).x - overlay.pad) : 0
+        width: visible ? Math.max(0, overlay.spot.x - overlay.pad) : 0
         height: overlay.height
         color: overlay.dim
         MouseArea { anchors.fill: parent; enabled: overlay.blocksPage }
     }
     Rectangle {
         visible: overlay.targetItem !== null
-        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x + overlay.targetItem.width + overlay.pad : 0
+        x: visible ? overlay.spot.x + overlay.spot.width + overlay.pad : 0
         y: 0
         width: visible ? Math.max(0, overlay.width - x) : 0
         height: overlay.height
@@ -170,18 +183,18 @@ Item {
     }
     Rectangle {
         visible: overlay.targetItem !== null
-        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x - overlay.pad : 0
+        x: visible ? overlay.spot.x - overlay.pad : 0
         y: 0
-        width: visible ? overlay.targetItem.width + 2 * overlay.pad : 0
-        height: visible ? Math.max(0, overlay.targetItem.mapToItem(overlay, 0, 0).y - overlay.pad) : 0
+        width: visible ? overlay.spot.width + 2 * overlay.pad : 0
+        height: visible ? Math.max(0, overlay.spot.y - overlay.pad) : 0
         color: overlay.dim
         MouseArea { anchors.fill: parent; enabled: overlay.blocksPage }
     }
     Rectangle {
         visible: overlay.targetItem !== null
-        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x - overlay.pad : 0
-        y: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).y + overlay.targetItem.height + overlay.pad : 0
-        width: visible ? overlay.targetItem.width + 2 * overlay.pad : 0
+        x: visible ? overlay.spot.x - overlay.pad : 0
+        y: visible ? overlay.spot.y + overlay.spot.height + overlay.pad : 0
+        width: visible ? overlay.spot.width + 2 * overlay.pad : 0
         height: visible ? Math.max(0, overlay.height - y) : 0
         color: overlay.dim
         MouseArea { anchors.fill: parent; enabled: overlay.blocksPage }
@@ -195,10 +208,10 @@ Item {
     Rectangle {
         visible: overlay.targetItem !== null
         // The accent ring (`outline: 2px solid var(--primary); outline-offset: 3px`).
-        x: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).x - 5 : 0
-        y: visible ? overlay.targetItem.mapToItem(overlay, 0, 0).y - 5 : 0
-        width: visible ? overlay.targetItem.width + 10 : 0
-        height: visible ? overlay.targetItem.height + 10 : 0
+        x: visible ? overlay.spot.x - 5 : 0
+        y: visible ? overlay.spot.y - 5 : 0
+        width: visible ? overlay.spot.width + 10 : 0
+        height: visible ? overlay.spot.height + 10 : 0
         color: "transparent"
         border.color: Theme.accentFill
         border.width: 2
@@ -218,12 +231,12 @@ Item {
     Rectangle {
         id: popover
         readonly property bool placed: overlay.targetItem !== null && overlay.step !== null && !overlay.step.centred
-        readonly property point at: placed ? overlay.targetItem.mapToItem(overlay, 0, 0) : Qt.point(0, 0)
-        readonly property bool below: placed && at.y + overlay.targetItem.height + overlay.pad + 10 + height + 10 <= overlay.height
+        readonly property point at: placed ? Qt.point(overlay.spot.x, overlay.spot.y) : Qt.point(0, 0)
+        readonly property bool below: placed && at.y + overlay.spot.height + overlay.pad + 10 + height + 10 <= overlay.height
         readonly property bool above: placed && !below && at.y - overlay.pad - 10 - height >= 10
         readonly property bool toLeft: placed && !below && !above && at.x - overlay.pad - 10 - width >= 10
         readonly property bool toRight: placed && !below && !above && !toLeft
-                                        && at.x + overlay.targetItem.width + overlay.pad + 10 + width + 10 <= overlay.width
+                                        && at.x + overlay.spot.width + overlay.pad + 10 + width + 10 <= overlay.width
         /** Too big an element for any side: driver keeps the popover in the window, at its foot, without the arrow. */
         readonly property bool over: placed && !below && !above && !toLeft && !toRight
         readonly property bool beside: toLeft || toRight
@@ -231,13 +244,13 @@ Item {
         height: body.implicitHeight + 30
         x: !placed ? (overlay.width - width) / 2
             : toLeft ? at.x - overlay.pad - 10 - width
-            : toRight ? at.x + overlay.targetItem.width + overlay.pad + 10
+            : toRight ? at.x + overlay.spot.width + overlay.pad + 10
             : Math.max(10, Math.min(overlay.width - width - 10, at.x - overlay.pad))
         y: !placed ? (overlay.height - height) / 2
-            : below ? at.y + overlay.targetItem.height + overlay.pad + 10
+            : below ? at.y + overlay.spot.height + overlay.pad + 10
             : above ? at.y - overlay.pad - 10 - height
             : beside ? Math.max(10, Math.min(overlay.height - height - 10, at.y - overlay.pad))
-            : Math.min(overlay.height - height - 10, at.y + overlay.targetItem.height - height)
+            : Math.min(overlay.height - height - 10, at.y + overlay.spot.height - height)
         radius: Theme.radius(12)
         color: Theme.pop
         border.color: Theme.l2
@@ -253,7 +266,7 @@ Item {
             x: popover.toLeft ? popover.width - 5
                : popover.toRight ? -5
                : Math.max(16, Math.min(popover.width / 2 - 5,
-                    popover.at.x + (overlay.targetItem ? overlay.targetItem.width / 2 : 0) - popover.x - 5))
+                    popover.at.x + overlay.spot.width / 2 - popover.x - 5))
             y: popover.beside ? 16 : popover.below ? -5 : popover.height - 5
             z: -1
         }
