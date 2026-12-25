@@ -1,6 +1,7 @@
 import { type AppClient, LinkLost } from "@omp-app/client";
 import { AppFailure, type FolderPath, type ThreadId, withAppNotice } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { TakenBack } from "../perf/sends";
 import { keepDraftsIn } from "./drafts";
 import { MessageSender, OpensAgain, type SendingChat, stopReply } from "./sender";
 import { ChatStore } from "./store";
@@ -245,6 +246,60 @@ describe("sending a chat's messages", () => {
       expect(back).toEqual(boxes > 0 ? ["hello"] : []);
       expect(await keptIn(threadHome(chatId))).toEqual(boxes > 0 ? [] : ["hello"]);
     }
+  });
+
+  test("a Stop takes back what has not left yet, the newest first; none of it goes afterwards", async () => {
+    let opened = (): void => undefined;
+    const { sender, store, asked, shown } = chatOf({
+      whenTaken: () => new Promise((resolve) => (opened = resolve)),
+    });
+    const back: string[] = [];
+    const send = (text: string, mode: "auto" | "followUp") =>
+      sender.send(text, mode, []).catch((why: unknown) => {
+        expect(why).toBeInstanceOf(TakenBack);
+        back.push(text);
+      });
+    const sent = [send("first", "auto"), send("second", "auto"), send("third", "followUp")];
+    expect(shown()).toEqual(["first"]);
+    expect(store.getSnapshot().going.map(({ text }) => text)).toEqual(["second", "third"]);
+    sender.stopped();
+    await Promise.all(sent);
+    expect(back).toEqual(["third", "second", "first"]);
+    expect(shown()).toEqual([]);
+    expect(store.getSnapshot().going).toEqual([]);
+    expect(store.getSnapshot().working).toBe(false);
+    opened();
+    await settle();
+    expect(asked).toEqual([]);
+    expect(await keptIn(threadHome(chatId))).toEqual([]);
+    // What is written after the Stop goes as ever.
+    const after = sender.send("after", "auto", []);
+    opened();
+    await settle();
+    expect(asked.map(({ text }) => text)).toEqual(["after"]);
+    asked[0]?.answer();
+    await after;
+  });
+
+  test("a Stop leaves a message that has gone to the server, but one refused after it does not go once more", async () => {
+    const bringBack = vi.fn(async () => true);
+    const { sender, asked, last, store } = chatOf({ bringBack });
+    const taken = sender.send("taken", "auto", []);
+    await settle();
+    sender.stopped();
+    last().answer();
+    await taken;
+    for (const code of ["agent_busy", "not_found"] as const) {
+      store.takeBackSent();
+      const refused = expect(sender.send(code, "auto", [])).rejects.toBeInstanceOf(TakenBack);
+      await settle();
+      const tries = asked.length;
+      sender.stopped();
+      last().fail(failure(code));
+      await refused;
+      expect(asked).toHaveLength(tries);
+    }
+    expect(bringBack).not.toHaveBeenCalled();
   });
 
   test("a Stop gives back what you wrote; a notice stays in the queue, also after a restart, and goes into the next reply", async () => {
