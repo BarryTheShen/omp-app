@@ -18,6 +18,7 @@ import {
   type WorkThreadKind,
   type WorkThreadList,
   type WorkThreadQuestion,
+  type WorkThreadQuestionType,
   type WorkThreadSortedKind,
   type WorkThreadState,
   type WorkThreadSummary,
@@ -30,6 +31,7 @@ import type { PortHandlerContext, PortRegistration } from "../../registry/ports"
 import { namedChat, sharedRules, stillNeeds } from "../../threads/agent";
 import { readEta, type ThreadEtas } from "../../threads/etas";
 import type { PutAway } from "../../threads/put-away";
+import type { QuestionTypes } from "../../threads/question-types";
 import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
 import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
@@ -65,6 +67,8 @@ export interface WorkThreadsContext {
   readonly etas?: ThreadEtas;
   /** The questions the person put away until a time. */
   readonly away?: PutAway;
+  /** What each question needs of the person. */
+  readonly types?: QuestionTypes;
   /** Which chats share which threads. */
   readonly shared?: SharedThreads;
 }
@@ -300,8 +304,14 @@ export function glanceList(list: WorkThreadList): WorkThreadList {
   };
 }
 
-/** A timeline's asks with a question not answered yet, those questions alone and without what the widget cannot show. */
-export function glanceEntries(entries: readonly WorkThreadEntry[]): WorkThreadEntry[] {
+/**
+ * A timeline's asks with a question not answered yet, those questions alone and without what the widget cannot show.
+ * `toDo`: the person has to do something before they can answer it, which the widget does not ask.
+ */
+export function glanceEntries(
+  entries: readonly WorkThreadEntry[],
+  toDo: (ask: string, question: WorkThreadQuestion) => boolean = () => false,
+): WorkThreadEntry[] {
   const sent = new Set(
     entries.flatMap((entry) =>
       entry.type === "sent" ? entry.questionIds.map((id) => `${entry.ask}/${id}`) : [],
@@ -310,7 +320,7 @@ export function glanceEntries(entries: readonly WorkThreadEntry[]): WorkThreadEn
   return entries.flatMap((entry) => {
     if (entry.type !== "question") return [];
     const questions = entry.questions
-      .filter((question) => !sent.has(`${entry.id}/${question.id}`))
+      .filter((question) => !sent.has(`${entry.id}/${question.id}`) && !toDo(entry.id, question))
       .map(({ context: _why, options, ...question }) => ({
         ...question,
         options: options.map(({ label }) => ({ label })),
@@ -364,7 +374,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
-  const { store, away, shared } = context;
+  const { store, away, shared, types } = context;
   // For pages that keep the list (`since`): every change is counted, and each thread keeps the count of its last one. A
   // stamp names this run of the server, so one of an earlier run asks for the whole list.
   const run = crypto.randomUUID().slice(0, 8);
@@ -381,6 +391,20 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     const waiting = aside.has(summary.id) ? 0 : (away?.waitingIn(summary) ?? summary.unanswered);
     return waiting === summary.unanswered ? summary : { ...summary, unanswered: waiting };
   };
+  const toDo =
+    (id: WorkThreadId) =>
+    (ask: string, question: WorkThreadQuestion): boolean =>
+      types?.of(id, ask, question) === "do";
+  /** The list as the widget gets it: it counts the questions it can ask, not what the person has to do themselves. */
+  const glanced = (list: WorkThreadList): WorkThreadList =>
+    glanceList({
+      ...list,
+      threads: list.threads.map((summary) => {
+        if (types === undefined || summary.unanswered === 0) return summary;
+        const doing = types.waiting(summary.id).filter(({ type }) => type === "do").length;
+        return { ...summary, unanswered: Math.max(0, summary.unanswered - doing) };
+      }),
+    });
   const tell = (summary: WorkThreadSummary, entry?: WorkThreadEntry): void => {
     changes += 1;
     changedAt.set(summary.id, changes);
@@ -649,8 +673,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
 
   const handlers = {
     list: (args: unknown, call?: Pick<PortHandlerContext, "client">): Promise<WorkThreadList> => {
-      if (call?.client === GLANCE_CLIENT)
-        return handlers.list({ closed: "recent" }).then((list) => glanceList(list));
+      if (call?.client === GLANCE_CLIENT) return handlers.list({ closed: "recent" }).then(glanced);
       const { owner, closed, since } = (args ?? {}) as {
         owner?: ThreadId;
         closed?: "recent";
@@ -682,18 +705,19 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       }
       return {
         summary,
-        entries: call?.client === GLANCE_CLIENT ? glanceEntries(entries) : [...entries],
+        entries:
+          call?.client === GLANCE_CLIENT ? glanceEntries(entries, toDo(summary.id)) : [...entries],
       };
     },
     glance: async (): Promise<WorkThreadGlance> => {
-      const list = glanceList(await handlers.list({ closed: "recent" }));
+      const list = glanced(await handlers.list({ closed: "recent" }));
       const asking = list.threads
         .filter((summary) => summary.unanswered > 0)
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, GLANCE_READS);
       const reads: WorkThreadGlance["reads"] = {};
       for (const { id } of asking)
-        reads[id] = { entries: glanceEntries(store.read(id)?.entries ?? []) };
+        reads[id] = { entries: glanceEntries(store.read(id)?.entries ?? [], toDo(id)) };
       return { list, reads };
     },
     readOpen: (args: unknown) => {
@@ -905,6 +929,22 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const { summary } = store.read(thread) ?? { summary: found(id) };
         tell(summary);
         return shown(summary);
+      }),
+    setQuestionType: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, ask, questionId, type } = args as {
+          id: string;
+          ask: string;
+          questionId: string;
+          type: WorkThreadQuestionType;
+        };
+        const thread = found(id).id;
+        const asked = store.askOf(thread, ask);
+        if (types === undefined || !asked?.questions.some((question) => question.id === questionId))
+          throw new WorkThreadRefused(`Thread ${id} has no such question.`);
+        // Answered from another device meanwhile: it needs nothing any more.
+        if (!asked.answers.has(questionId)) await types.set(thread, ask, questionId, type);
+        return shown(found(id));
       }),
     answer: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
