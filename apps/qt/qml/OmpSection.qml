@@ -269,6 +269,8 @@ ColumnLayout {
             face.forceActiveFocus()
         }
         padding: 12
+        // Whole in the window, also from a button near its foot.
+        margins: 8
         background: PopSurface { radius: Theme.radius(8) }
         contentItem: HourFace {
             id: face

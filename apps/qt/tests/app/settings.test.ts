@@ -434,7 +434,7 @@ check(
 check("omp's install hour is said, and set, on this computer's clock", async ({ app, server }) => {
   const settings = join(server.root, "data/omp-update-settings.json");
   // Twelve hours from the server's clock, wherever these tests run ("Etc/GMT-12" is twelve ahead of UTC).
-  const here = (12 - new Date().getTimezoneOffset() / 60 + 35) % 24 - 11;
+  const here = ((12 - new Date().getTimezoneOffset() / 60 + 35) % 24) - 11;
   const schedule = { version: 1, enabled: true, everyNights: 3 };
   writeFileSync(settings, JSON.stringify({ ...schedule, installHour: 15 }));
   const lastNight = { at: "2026-11-15T06:00:00.000Z", result: "Nothing to do tonight." };
@@ -465,7 +465,7 @@ check("omp's install hour is said, and set, on this computer's clock", async ({ 
     await app.settle();
     app.picture("install-hour");
     await app.press({ name: "4 a.m." });
-    await until("omp's file", () => readFileSync(settings, "utf8").includes('"installHour":16'));
+    await until("omp's file", () => /"installHour":\s*16\b/.test(readFileSync(settings, "utf8")));
     await app.one({ text: /passed installs between 4 and 6 a\.m\. Every chat is paused/ });
     app.key("Escape");
   } catch (failure) {
