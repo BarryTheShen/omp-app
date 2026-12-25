@@ -16,6 +16,8 @@ const DESKTOP_ASKS: Readonly<Record<string, readonly [file: string, words: strin
   "A0.devices.rename": ["qml/DevicesSection.qml", 'devices.act("rename"'],
   "A0.shares.share": ["src/session.rs", 'share_act(connection, qt, "share"'],
   "A0.shares.stop": ["src/session.rs", 'share_act(connection, qt, "stop"'],
+  "A0.todos.move": ["qml/DashboardView.qml", 'editTodoNow("move"'],
+  "A0.todos.remove": ["qml/DashboardView.qml", 'editTodoNow("remove"'],
   "A1.configStore.write": ["core/src/config.rs", '"write"'],
   "A1.mcpConfig.remove": ["qml/McpServers.qml", '"remove", { scope: gone.scope'],
   "A1.secretStore.remove": ["qml/SavedSecrets.qml", 'secrets.act("remove"'],
