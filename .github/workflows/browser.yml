@@ -119,9 +119,6 @@ jobs:
           # What the page of the release before, or its test, does wrong by itself, whichever server it has (a regular
           # expression); empty again after a release.
           KNOWN: ""
-          # Its specs ask in a thread without saying what a question needs, which this server's chats must say; away again
-          # once a release asks so itself.
-          FAKE_ASK_TYPE: "decide"
         run: |
           set -euo pipefail
           bunx playwright test ${ONLY:+--grep "$ONLY"} ${KNOWN:+--grep-invert "$KNOWN"} --shard=${{ matrix.part }}/5 --workers=2 | tee "$RUNNER_TEMP/part.txt"
