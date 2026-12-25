@@ -1,12 +1,14 @@
+import { fetchPart } from "./parts";
+
 /**
- * What a page loads once, when it is first wanted (a script of its own, a list): later calls get the same. One that fails
- * is tried again by the next call.
+ * A script of its own that a page loads once, when it is first wanted (`parts.ts`; `name` is for the log): later calls get
+ * the same. One that fails is tried again by the next call.
  */
-export function oncePerPage<T>(load: () => Promise<T>): () => Promise<T> {
+export function oncePerPage<T>(name: string, load: () => Promise<T>): () => Promise<T> {
   let loading: Promise<T> | undefined;
   return () => {
     if (loading === undefined) {
-      const mine = load();
+      const mine = fetchPart(name, load);
       loading = mine;
       mine.catch(() => {
         if (loading === mine) loading = undefined;

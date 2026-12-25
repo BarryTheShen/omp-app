@@ -10,8 +10,10 @@ const FAILURE_KEPT_MS = 1_000;
  * promise, a moment later), and React then shows a suspended boundary's content no sooner than 300 ms after its
  * fallback (`FALLBACK_THROTTLE_MS` in react-dom 19): every first open of a preloaded page waited that long. This one
  * suspends only while its code is really loading. One that failed to load is tried again the next time it is wanted.
+ * `name` is for the log (`parts.ts`).
  */
 export function loadable<P extends object>(
+  name: string,
   load: () => Promise<ComponentType<P>>,
 ): {
   readonly Component: (props: P) => ReactNode;
@@ -19,18 +21,22 @@ export function loadable<P extends object>(
 } {
   let loaded: ComponentType<P> | undefined;
   let failed: { readonly why: unknown; readonly at: number } | undefined;
-  const preload = oncePerPage(() =>
-    load().then(
+  const fetched = oncePerPage(name, load);
+  let coming: Promise<ComponentType<P>> | undefined;
+  const preload = (): Promise<ComponentType<P>> => {
+    coming ??= fetched().then(
       (component) => {
         loaded = component;
         return component;
       },
       (why: unknown) => {
+        coming = undefined;
         failed = { why, at: performance.now() };
         throw why;
       },
-    ),
-  );
+    );
+    return coming;
+  };
   const Component = (props: P): ReactNode => {
     if (loaded !== undefined) return createElement(loaded, props);
     // React draws the part again when its load failed, to show that. A load begun by that draw would fail as well and be

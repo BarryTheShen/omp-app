@@ -38,14 +38,18 @@ import { chooseViewer, decodeText, TEXT_EDIT_BYTES, type ViewerChoice } from "./
  * CodeMirror loads only when the Files panel shows or a text viewer opens (#2782: the main script stays small); the panel
  * preloads it, so that the first file opens in it at once (`loadable`).
  */
-export const codeEditor = loadable(() => import("./CodeEditor").then((module) => module.default));
+export const codeEditor = loadable("code-editor", () =>
+  import("./CodeEditor").then((module) => module.default),
+);
 const CodeEditor = codeEditor.Component;
 /** The merge view loads only when a save meets a changed file. */
-const { Component: MergeCompare } = loadable(() =>
+const { Component: MergeCompare } = loadable("merge", () =>
   import("./MergeCompare").then((module) => module.default),
 );
 /** PDF.js loads only when a PDF is shown (#2785). */
-const { Component: PdfView } = loadable(() => import("./PdfView").then((module) => module.default));
+const { Component: PdfView } = loadable("pdf", () =>
+  import("./PdfView").then((module) => module.default),
+);
 
 /** A change on disk to the open file, told by the Files panel; `at` tells the same change twice apart. */
 export interface DiskChange {

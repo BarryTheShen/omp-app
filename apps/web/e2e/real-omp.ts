@@ -112,7 +112,10 @@ export interface OpenOptions {
   readonly context?: BrowserContext;
   /** The app's path to open with the launch link (default: `/`, the app's root). */
   readonly path?: string;
-  /** The address's host name in place of 127.0.0.1: `localhost`, which the bad-line tests' browser takes to their line. */
+  /**
+   * The address's host in place of the server's: `localhost`, which the bad-line tests' browser takes to their line, or one
+   * with a port, where something stands before the server (`between.ts`).
+   */
   readonly host?: string;
   /** The address's query, as `?chat=<id>` (default: none). */
   readonly search?: string;
@@ -796,7 +799,7 @@ export const realTest = test.extend<{
         await options.beforeLoad?.(page);
         const address = new URL(url);
         address.pathname = options.path ?? "/";
-        if (options.host !== undefined) address.hostname = options.host;
+        if (options.host !== undefined) address.host = options.host;
         if (options.search !== undefined) address.search = options.search;
         if (options.hash !== undefined) address.hash = options.hash;
         await page.goto(address.toString());

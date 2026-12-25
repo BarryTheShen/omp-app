@@ -89,6 +89,7 @@ import { traceScrolling } from "./perf/scrollTrace";
 import { traceViewport } from "./perf/viewportTrace";
 import { isPhone, usePhone, useShort } from "./phone";
 import { useNotificationOpens } from "./push/push";
+import { openAgain } from "./reloadKeepsChat";
 import { SecretNotice } from "./secrets/SecretNotice";
 import { keptServerCan } from "./serverCan";
 import { loadSettingsData } from "./settings/data";
@@ -120,13 +121,13 @@ import {
 import { WorkspacesStore } from "./workspace/workspaces";
 
 /** The settings sheet, loaded a little after the app is ready (`preloadPages`). */
-const settingsPage = loadable(() =>
+const settingsPage = loadable("settings", () =>
   import("./settings/SettingsPage").then((module) => module.SettingsPage),
 );
 const SettingsPage = settingsPage.Component;
 
 /** The dashboard (#2836) as a phone's page, loaded a little after the app is ready (`preloadPages`). */
-const dashboardPage = loadable(() =>
+const dashboardPage = loadable("dashboard", () =>
   import("./dashboard/DashboardPage").then((module) => module.DashboardPage),
 );
 const DashboardPage = dashboardPage.Component;
@@ -421,16 +422,16 @@ function Shell({
   const [whatsNew, setWhatsNew] = useState(false);
   /** The chat the goal dialog sets a goal for, while it is open. */
   const [goalFor, setGoalFor] = useState<ChatController | null>(null);
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState(openAgain === "settings");
   const [settingsPlace, setSettingsPlace] = useState<SettingsPlace>("app");
   /** Loaded once opened, so its closing keeps its words in place. */
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(settings);
   /** The chat focused when the settings opened: provider sign-in runs in it. */
   const [settingsChat, setSettingsChat] = useState<ChatController | null>(null);
   /** A phone's dashboard, which fills the screen; a computer's is a pane of the workspace. */
-  const [dashboard, setDashboard] = useState(false);
+  const [dashboard, setDashboard] = useState(openAgain === "dashboard");
   /** Loaded once opened, as the settings are. */
-  const [dashboardLoaded, setDashboardLoaded] = useState(false);
+  const [dashboardLoaded, setDashboardLoaded] = useState(dashboard);
   // A tour's step whose element is on the phone's other screen brings that screen in front: the chat, or the list, out
   // from under the settings and What's new (#2823).
   useEffect(() => {
@@ -908,7 +909,7 @@ function Shell({
               />
               <GoalDialog controller={goalFor} onClose={() => setGoalFor(null)} />
               {settingsLoaded && (
-                <Boundary onClose={() => setSettings(false)}>
+                <Boundary page="settings" onClose={() => setSettings(false)}>
                   <Suspense fallback={null}>
                     <SettingsPage
                       client={client}
@@ -927,7 +928,7 @@ function Shell({
                 </Boundary>
               )}
               {dashboardLoaded && (
-                <Boundary onClose={() => setDashboard(false)}>
+                <Boundary page="dashboard" onClose={() => setDashboard(false)}>
                   <Suspense fallback={null}>
                     <DashboardPage
                       client={client}

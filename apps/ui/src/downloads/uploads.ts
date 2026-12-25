@@ -4,6 +4,7 @@ import {
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
+import { cutOffByReload } from "../cutOff";
 import { childPath, keepBothName } from "../panels/files/names";
 import { failureCode, uploadBlob } from "../panels/files/transfer";
 
@@ -199,3 +200,6 @@ export class Uploads {
 
 /** The page's uploads into its folders. */
 export const uploads = new Uploads();
+cutOffByReload(() =>
+  uploads.snapshot().some(({ state }) => state === "waiting" || state === "running"),
+);

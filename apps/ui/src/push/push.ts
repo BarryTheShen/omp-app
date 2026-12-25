@@ -1,6 +1,7 @@
 import type { AppClient } from "@omp-app/client";
 import { PushPort, ThreadId } from "@omp-app/contracts";
 import { useEffect } from "react";
+import { letNewerTakeOver } from "../parts";
 
 /**
  * The app's own notifications on this device (Web Push, `public/sw.js`). Pushes need a secure page, a service worker and
@@ -44,7 +45,10 @@ export function registerWorker(): void {
   workers.addEventListener("controllerchange", keep);
   if (workers.controller !== null) keep();
   const register = (): void => {
-    void workers.register("/sw.js").catch(() => undefined);
+    void workers
+      .register("/sw.js")
+      .then(letNewerTakeOver)
+      .catch(() => undefined);
   };
   if (document.readyState === "complete") register();
   else window.addEventListener("load", register, { once: true });
