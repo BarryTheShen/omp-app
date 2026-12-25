@@ -138,6 +138,10 @@ function savedShellRun(entry: SessionEntry): ShellRunView | null {
   };
 }
 
+/** Whether a reply holds nothing to read: one that failed before its first word comes with an empty text in it. */
+const saidNothing = ({ content }: AssistantMessage): boolean =>
+  content.every((block) => block.type === "text" && block.text.trim() === "");
+
 /** A reply that ended in an error, with what omp said about it. */
 function failure(entry: SessionEntry): { readonly error: string; readonly empty: boolean } | null {
   if (entry.type !== "message" || entry.message.role !== "assistant") return null;
@@ -146,7 +150,7 @@ function failure(entry: SessionEntry): { readonly error: string; readonly empty:
   const error = message.errorMessage?.trim();
   return {
     error: error === undefined || error === "" ? "The request failed." : error,
-    empty: message.content.length === 0,
+    empty: saidNothing(message),
   };
 }
 
@@ -162,7 +166,7 @@ export function drawn(entry: SessionEntry): boolean {
       // A reply omp stopped itself before it said anything (a plan's review) has nothing to draw.
       if (role === "assistant") {
         const reply = entry.message as AssistantMessage;
-        return reply.content.length > 0 || !silentAbort(reply);
+        return !saidNothing(reply) || !silentAbort(reply);
       }
       return role === "user";
     }

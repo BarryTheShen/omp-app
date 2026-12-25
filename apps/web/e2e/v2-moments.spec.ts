@@ -117,6 +117,8 @@ realTest.describe("slow moments and whose they were", () => {
       }
       const page = await realApp.open({ path: "/" });
       await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      // It reads its days once it is looked at.
+      await page.getByRole("region", { name: "Speed", exact: true }).scrollIntoViewIfNeeded();
       const bars = page.getByRole("button", { name: /slow moments? in .* of use/ });
       await expect(bars.first()).toBeAttached({ timeout: 30_000 });
       await bars.last().scrollIntoViewIfNeeded();

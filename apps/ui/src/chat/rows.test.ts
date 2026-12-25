@@ -185,7 +185,8 @@ describe("buildRows", () => {
     const failed = (id: string, at: number, error: string) =>
       message(id, {
         role: "assistant",
-        content: [],
+        // As omp writes a request that failed before its first word.
+        content: [{ type: "text", text: "" }],
         stopReason: "error",
         errorMessage: error,
         timestamp: at,
@@ -221,7 +222,7 @@ describe("buildRows", () => {
     const stopped = (id: string, errorMessage: string) =>
       message(id, {
         role: "assistant",
-        content: [],
+        content: [{ type: "text", text: "" }],
         stopReason: "aborted",
         errorMessage,
         timestamp: T,
