@@ -13,5 +13,5 @@ QtObject {
     function keptLook() { return "" }
     function addFace(file) {}
     function addText(text, more, all) {}
-    function numbers(text) { return "" }
+    function numbers(text, from, to) { return "" }
 }

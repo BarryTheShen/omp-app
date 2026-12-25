@@ -2,8 +2,8 @@
 //! `buildRows` → `groupToolRuns` → `workingInGroup`, `fixtures/rows.ts`), the Rust rows in the same plain shape must be
 //! the same, key for key: grouped as `rows`, and with Group tool calls off as `plain`.
 
-use omp_core::rows::{shape, transcript, ActiveTool, Notice, Snapshot};
-use serde_json::Value;
+use omp_core::rows::{named_as_written, shape, transcript, ActiveTool, Notice, Snapshot};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 
 fn snapshot(input: &Value) -> Snapshot {
@@ -84,4 +84,23 @@ fn a_group_keeps_its_key_when_older_calls_load_above_it() {
     let again = transcript(&whole, &mut keys, true);
     assert_eq!(first.iter().map(|row| row.key().to_owned()).collect::<Vec<_>>(), again.iter().map(|row| row.key().to_owned()).collect::<Vec<_>>());
     assert!(first.iter().any(|row| row.key() == "group:c1"));
+}
+
+#[test]
+fn a_reply_keeps_its_row_as_it_ends() {
+    let keys = |chat: Value, grouping: bool| -> Vec<String> {
+        let mut rows = transcript(&snapshot(&chat), &mut HashMap::new(), grouping);
+        named_as_written(&mut rows);
+        rows.iter().map(|row| row.key().to_owned()).collect()
+    };
+    let ask = json!({ "type": "message", "id": "u1", "message": { "role": "user", "content": "hi", "timestamp": 1 } });
+    let reply = json!({ "role": "assistant", "content": [{ "type": "text", "text": "# A long reply" }], "timestamp": 2 });
+    let entry = json!({ "type": "message", "id": "a1", "message": reply });
+    for grouping in [true, false] {
+        let coming = keys(json!({ "entries": [ask], "stream": reply }), grouping);
+        assert_eq!(coming, keys(json!({ "entries": [ask, entry] }), grouping));
+        // Both there for a moment: no two rows of one name.
+        let both = keys(json!({ "entries": [ask, entry], "stream": reply, "streamDone": true }), grouping);
+        assert_eq!((both.len(), both[1] == both[2]), (3, false), "{both:?}");
+    }
 }

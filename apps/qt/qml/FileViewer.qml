@@ -138,14 +138,6 @@ Rectangle {
         }
         return Seg.codeHtml(parts, text, colours)
     }
-    /** The editor's own numbers, where no line is broken. */
-    readonly property string sourceLineNumbers: {
-        if (!editing || wrap) return ""
-        const rows = []
-        for (let number = 1; number <= sourceLineCount; number++) rows.push(number)
-        return rows.join("\n")
-    }
-
     function setMine(text) {
         // As it is in the editor already, read again after a save: what can be undone and the cursor stay.
         if (text === mine) return
@@ -182,7 +174,9 @@ Rectangle {
             const list = readScroll.contentItem
             const [top, cursor] = [list.contentY, editor.cursorPosition]
             viewer.fillEditor(viewer.mine, Math.max(cursor, editor.below()))
+            editor.filling = true
             editor.cursorPosition = cursor
+            editor.filling = false
             Pace.settle(readScroll)
             list.contentY = top
         }
@@ -670,31 +664,58 @@ Rectangle {
             }
             clip: true
             RowLayout {
-                width: readScroll.availableWidth
+                // As wide as a line that is not broken: past the editor's own edge nothing is drawn, nor can it be pressed.
+                width: viewer.wrap ? readScroll.availableWidth : Math.max(readScroll.availableWidth, implicitWidth)
                 spacing: 9
-                Text {
+                Item {
                     Layout.alignment: Qt.AlignTop
-                    topPadding: 4
-                    text: !viewer.editing ? "" : viewer.wrap ? editor.numbers : viewer.sourceLineNumbers
-                    color: Theme.t3
-                    font.family: Theme.mono
-                    font.pixelSize: Theme.px(13)
-                    horizontalAlignment: Text.AlignRight
-                    verticalAlignment: Text.AlignTop
-                    wrapMode: Text.NoWrap
                     Layout.preferredWidth: viewer.numbered
+                    Text {
+                        width: parent.width
+                        y: editor.topPadding + editor.numbersAt
+                        text: viewer.editing ? editor.numbers : ""
+                        color: Theme.t3
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(13)
+                        horizontalAlignment: Text.AlignRight
+                        verticalAlignment: Text.AlignTop
+                        wrapMode: Text.NoWrap
+                    }
                 }
                 TextArea {
                     id: editor
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
-                    /** Each line's number (`Pace.numbers`), read when the lines are others, not for every key. */
+                    /**
+                     * The lines' numbers (`Pace.numbers`) from a view above the view to one under it, and where they begin: read
+                     * when the lines are others, not for every key. Of a file of 24,000 lines all of them were one text, set
+                     * anew with each Enter: 0.2 s.
+                     */
                     property string numbers: ""
+                    property real numbersAt: 0
+                    property real numberedFrom: 0
+                    property real numberedTo: 0
                     property int had: 0
-                    function count() {
+                    function count(moved) {
                         // Of the first part at once, then of all of it.
-                        if (comes && numbers !== "") return
-                        if (viewer.wrap && viewer.showsSource && viewer.editing && width > 0) numbers = Pace.numbers(textDocument)
+                        if (comes && numbers !== "" && moved !== true) return
+                        if (!viewer.showsSource || !viewer.editing || width <= 0) return
+                        const list = readScroll.contentItem
+                        numberedFrom = list.contentY - list.height
+                        numberedTo = list.contentY + 2 * list.height
+                        const said = Pace.numbers(textDocument, numberedFrom, numberedTo)
+                        const cut = said.indexOf("\n")
+                        numbersAt = Number(said.slice(0, cut))
+                        numbers = said.slice(cut + 1)
+                    }
+                    function countAround() {
+                        const list = readScroll.contentItem
+                        if (list.contentY < numberedFrom || list.contentY + list.height > numberedTo) count(true)
+                    }
+                    Connections {
+                        target: readScroll.contentItem
+                        function onContentYChanged() { editor.countAround() }
+                        function onHeightChanged() { editor.countAround() }
                     }
                     onLineCountChanged: Qt.callLater(count)
                     onWidthChanged: Qt.callLater(count)
@@ -761,6 +782,22 @@ Rectangle {
                             Pace.addText(editor.textDocument, "", true)
                         }
                     }
+                    /** The mouse is down on it: what is pressed or marked stays under the pointer. */
+                    property bool held: false
+                    onPressed: held = true
+                    onReleased: held = false
+                    onCursorPositionChanged: if (!filling && !held && activeFocus) Qt.callLater(follow)
+                    /** Brings the cursor's place into view, as the web's editor does: Ctrl+End, an arrow past the edge and
+                     *  what was typed below it went on out of sight. */
+                    function follow() {
+                        const list = readScroll.contentItem
+                        const { x, y, width: wide, height: high } = mapToItem(list.contentItem, cursorRectangle)
+                        if (y - topPadding < list.contentY) list.contentY = Math.max(0, y - topPadding)
+                        else list.contentY = Math.max(list.contentY, y + high + bottomPadding - list.height)
+                        if (viewer.wrap) return
+                        if (x < list.contentX + viewer.numbered) list.contentX = Math.max(0, x - viewer.numbered - 40)
+                        else list.contentX = Math.max(list.contentX, x + wide + 40 - list.width)
+                    }
                     /** What its colours are for (`fillEditor`). */
                     property string language: ""
                     property bool dark: true
@@ -772,6 +809,7 @@ Rectangle {
                         had = length
                     }
                     Keys.onPressed: (event) => {
+                        held = false
                         if (event.key === Qt.Key_S && (event.modifiers & Qt.ControlModifier)) {
                             event.accepted = true
                             if (viewer.dirty || viewer.banner === "deleted") viewer.save(false)

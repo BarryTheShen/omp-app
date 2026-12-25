@@ -19,4 +19,10 @@ for part in $parts; do
   if [ "$part" = Motion ] || [ "$part" = Recording ]; then printf 'singleton '; fi >> "$work/qmldir"
   echo "$part 1.0 $part.qml" >> "$work/qmldir"
 done
+# The app's own MarkdownText, in a folder by itself (`long/`), over parts that only count.
+long="$work/long"
+mkdir -p "$long"
+cp "$here"/long/*.qml "$here"/stand-ins/Theme.qml "$here"/../../qml/{MarkdownText,SteadyRepeater}.qml "$here"/../../qml/{links,mdblocks,proposal}.mjs "$long/"
+cp -r "$here/../../qml/vendor" "$long/"
+echo 'singleton Theme 1.0 Theme.qml' > "$long/qmldir"
 QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} "$runner" -import "$work/native" -input "$work"

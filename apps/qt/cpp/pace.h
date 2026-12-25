@@ -12,6 +12,6 @@ void settle_sizes(QObject *item);
 void add_face(const QString &file);
 void add_text(QObject *text, const QString &more, bool all);
 void hold_colours(QObject *colours);
-QString line_numbers(const QObject *text);
+QString line_numbers(const QObject *text, double from, double to);
 void keep_little();
 void prepare_engine(QQmlApplicationEngine &engine);

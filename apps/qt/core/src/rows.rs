@@ -356,7 +356,7 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
     }
     if let Some(message) = stream {
         rows.push(Row::Stream {
-            key: format!("live:stream:{}", js_number(message.get("timestamp"))),
+            key: live_key(message),
             message: message.clone(),
             pending: !snapshot.stream_done,
         });
@@ -644,6 +644,26 @@ pub fn transcript(snapshot: &Snapshot, keys: &mut HashMap<String, String>, group
     } else {
         rows
     }
+}
+
+/// Gives the reply being written the key its entry gets once it is one, unless a row has that. Under another one the list
+/// took the whole reply down as it ended and made it again: 0.6 s for one of 18,000 characters, 1.5 s with tables in it.
+pub fn named_as_written(rows: &mut [Row]) {
+    let taken: HashSet<String> =
+        rows.iter().filter(|row| !matches!(row, Row::Stream { .. })).map(|row| row.key().to_owned()).collect();
+    for row in rows {
+        let Row::Stream { key, message, .. } = row else { continue };
+        let written = key_of_message(message)
+            .zip(key.strip_prefix(&live_key(message)))
+            .map(|(entry, part)| format!("{entry}{part}"));
+        if let Some(written) = written.filter(|written| !taken.contains(written)) {
+            *key = written;
+        }
+    }
+}
+
+fn live_key(message: &Value) -> String {
+    format!("live:stream:{}", js_number(message.get("timestamp")))
 }
 
 /// A row in the plain shape `tests/fixtures/rows.ts` writes: what the list draws and under what key.

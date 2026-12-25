@@ -229,6 +229,11 @@ Flickable {
     }
     function rowBuilt() {
         building = false
+        // In its place at once: until the column's next round it stood over the first row.
+        if (!filling && making === null) {
+            body.forceLayout()
+            column.forceLayout()
+        }
         Qt.callLater(grow)
     }
     Connections {

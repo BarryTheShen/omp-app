@@ -10,6 +10,7 @@
 #include <QtCore/QSet>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QTimer>
+#include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
@@ -51,7 +52,7 @@ namespace {
  * Qt cleans its JavaScript up whole (`main.rs`) once enough was made, most often in the middle of building a chat: 25 to 80
  * ms on top of a part that has its 40. Done as soon as the building is over and the person rests, it seldom comes then.
  */
-void cleanAtRest(QQmlEngine *engine)
+QTimer *restOf(QQmlEngine *engine)
 {
     static QTimer *const rest = [engine] {
         auto *timer = new QTimer(engine);
@@ -70,7 +71,7 @@ void cleanAtRest(QQmlEngine *engine)
         });
         return timer;
     }();
-    rest->start();
+    return rest;
 }
 }
 
@@ -78,7 +79,7 @@ void build_for(QObject *item, std::int32_t ms)
 {
     QQmlEngine *engine = item ? qmlEngine(item) : nullptr;
     if (engine)
-        cleanAtRest(engine);
+        restOf(engine)->start();
     if (QQmlIncubationController *controller = engine ? engine->incubationController() : nullptr)
         controller->incubateFor(ms);
 }
@@ -262,19 +263,22 @@ void hold_colours(QObject *colours)
     });
 }
 
-QString line_numbers(const QObject *text)
+QString line_numbers(const QObject *text, double from, double to)
 {
     const QQuickTextDocument *quick = qobject_cast<const QQuickTextDocument *>(text);
     const QTextDocument *document = quick ? quick->textDocument() : nullptr;
-    QString rows;
     if (!document)
-        return rows;
-    rows.reserve(document->blockCount() * 7);
-    qsizetype past = 0;
-    for (QTextBlock line = document->begin(); line.isValid(); line = line.next()) {
+        return QString();
+    const QAbstractTextDocumentLayout *layout = document->documentLayout();
+    QTextBlock line = document->findBlock(std::max(0, layout->hitTest(QPointF(0, std::max(0., from)), Qt::FuzzyHit)));
+    const qreal top = layout->blockBoundingRect(line).top();
+    QString rows = QString::number(top) + QLatin1Char('\n');
+    qsizetype past = rows.size();
+    for (qreal at = top; line.isValid() && at < to; line = line.next()) {
         rows += QString::number(line.blockNumber() + 1);
         past = rows.size();
         rows += QString(std::max(1, line.layout()->lineCount()), QLatin1Char('\n'));
+        at += layout->blockBoundingRect(line).height();
     }
     rows.truncate(past);
     return rows;
@@ -330,13 +334,20 @@ public:
             if (waiting.empty())
                 more.stop();
         });
+        gone.setSingleShot(true);
+        connect(&gone, &QTimer::timeout, this, [this] { restOf(static_cast<QQmlEngine *>(this->parent()))->start(); });
         qApp->installEventFilter(this);
     }
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType()
-            || object->metaObject()->indexOfProperty("goesInParts") == -1)
+        if (event->type() != QEvent::DeferredDelete || !object->isQuickItemType())
+            return false;
+        // What was let go is given back too: with nothing built after it the memory of a closed file stayed, 90 MB. Once
+        // in ten seconds at most: a reply lets pieces of its text go all the time it comes, 25 to 40 ms each time.
+        if (!gone.isActive())
+            gone.start(10'000);
+        if (object->metaObject()->indexOfProperty("goesInParts") == -1)
             return false;
         // The timer ends the turn's count too.
         if (!more.isActive()) {
@@ -379,6 +390,7 @@ private:
 
     std::deque<QPointer<QObject>> waiting;
     QTimer more;
+    QTimer gone;
     qint64 spent = 0;
 };
 }
