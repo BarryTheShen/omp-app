@@ -53,7 +53,11 @@ test("a swing's trace says where the list was at each step, and when the app put
   expect(jumps.length).toBeGreaterThan(1);
   // (One in thirty seconds.)
   expect(traces).toHaveLength(1);
-  expect(traces[0]?.supported.slice(0, 3)).toEqual(["swing", "native", "chat"]);
-  expect(traces[0]?.supported).toContain("end-ms16");
-  expect(traces[0]?.supported).toContain("y-20-rows2000-list700-ms16");
+  const [kind, app, list, ...steps] = traces[0]?.supported ?? [];
+  expect([kind, app, list]).toEqual(["swing", "native", "chat"]);
+  // The newest steps, as many as the server's log keeps, the rows' height and the list's where they changed.
+  expect(steps.join(",").length).toBeLessThanOrEqual(270);
+  expect(steps.at(-1)).toMatch(/^y(900|-20)-(0|16)$/);
+  expect(steps.join(",")).toContain("end-16,y900-0,y-20-16,end-16");
+  expect(steps.find((step) => step.startsWith("y"))).toContain("-r2000-l700-");
 });

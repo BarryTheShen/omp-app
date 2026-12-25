@@ -55,9 +55,32 @@ export interface SwingWatch {
   put(to: "end" | "held"): void;
 }
 
-/** So many steps before a swing go with it, one trace in `TRACE_EVERY_MS`: they say whose hands were on the list. */
+/**
+ * The steps before a swing go with it, one trace in `TRACE_EVERY_MS`: they say whose hands were on the list. The newest
+ * `STEPS_KEPT`, fewer when they are longer than `TRACE_CHARS`: the server's log cuts the rest off a longer line.
+ */
 const STEPS_KEPT = 48;
+const TRACE_CHARS = 270;
 const TRACE_EVERY_MS = 30_000;
+
+/** One step: the list at `y`, or (without a place) put there by the app; `ms` after the step before. */
+interface Step {
+  readonly ms: number;
+  readonly put?: "end" | "held";
+  readonly place?: { readonly y: number; readonly rows: number; readonly list: number };
+}
+
+/** The steps as short words, the last ones that fit: `y109-r647-l538-16` (rows and list only where they changed), `end-3`. */
+function inWords(steps: readonly Step[]): string[] {
+  let was: Step["place"];
+  const words = steps.map(({ ms, put, place }) => {
+    if (place === undefined) return `${put}-${ms}`;
+    const same = was?.rows === place.rows && was.list === place.list;
+    was = place;
+    return `y${place.y}${same ? "" : `-r${place.rows}-l${place.list}`}-${ms}`;
+  });
+  return words.join(",").length > TRACE_CHARS ? inWords(steps.slice(1)) : words;
+}
 
 /** Tells the server when the list `name` is flung back and forth, and what led to it. */
 export function swingWatch(
@@ -66,20 +89,23 @@ export function swingWatch(
   now: () => number = Date.now,
 ): SwingWatch {
   let swing = STEADY;
-  let steps: string[] = [];
+  let steps: Step[] = [];
   let last = now();
   let tracedAt = Number.NEGATIVE_INFINITY;
-  const step = (what: string) => {
+  const step = (what: Omit<Step, "ms">) => {
     const at = now();
-    steps = [...steps.slice(1 - STEPS_KEPT), `${what}-ms${Math.min(9_999, Math.round(at - last))}`];
+    steps = [...steps.slice(1 - STEPS_KEPT), { ...what, ms: Math.min(9_999, at - last) }];
     last = at;
     return at;
   };
   return {
     moved: ({ contentOffset: { y }, contentSize, layoutMeasurement }) => {
-      const at = step(
-        `y${Math.round(y)}-rows${Math.round(contentSize.height)}-list${Math.round(layoutMeasurement.height)}`,
-      );
+      const place = {
+        y: Math.round(y),
+        rows: Math.round(contentSize.height),
+        list: Math.round(layoutMeasurement.height),
+      };
+      const at = step({ place });
       const seen = swingOn(swing, y, at);
       swing = seen.swing;
       if (seen.flung === null) return;
@@ -87,9 +113,10 @@ export function swingWatch(
       client.noteEvent({ type: "jump", name: `${name}: the text went back and forth`, px });
       if (at - tracedAt < TRACE_EVERY_MS) return;
       tracedAt = at;
-      client.noteTrace({ marks: { px }, gaps: [], supported: ["swing", "native", name, ...steps] });
+      const supported = ["swing", "native", name, ...inWords(steps)];
+      client.noteTrace({ marks: { px }, gaps: [], supported });
     },
-    put: (to) => void step(to),
+    put: (to) => void step({ put: to }),
   };
 }
 
