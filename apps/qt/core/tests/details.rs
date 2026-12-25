@@ -63,6 +63,23 @@ fn a_live_agent_replaces_its_ended_copy_and_those_that_run_stand_on_top_the_late
 }
 
 #[test]
+fn what_was_told_of_a_helper_while_the_list_was_on_its_way_stands() {
+    let mut details = Details::new(|| 1_000);
+    details.asking_agents();
+    let told = |status: &str| json!({ "kind": "event", "event": { "type": "subagent_lifecycle", "payload": { "id": "a", "index": 0, "agent": "task", "status": status } } });
+    assert!(details.apply(&told("completed")));
+    let read = vec![
+        json!({ "id": "a", "index": 0, "agent": "task", "status": "running", "task": "look", "lastUpdate": 900 }),
+        json!({ "id": "b", "index": 1, "agent": "task", "status": "running", "lastUpdate": 910 }),
+    ];
+    details.set_agents(&read, &[]);
+    let view = details.view();
+    let agents = view["agents"].as_array().unwrap();
+    assert_eq!(agents.iter().map(|agent| &agent["id"]).collect::<Vec<_>>(), ["b", "a"]);
+    assert_eq!((&agents[1]["status"], &agents[1]["task"]), (&json!("completed"), &json!("look")));
+}
+
+#[test]
 fn ended_agents_as_the_web_reads_them() {
     let transcripts = json!([
         { "agentId": "a", "agent": "task", "status": "completed", "endedAt": "2026-12-04T11:15:09.061Z", "sessionFile": "/s/a.jsonl" },

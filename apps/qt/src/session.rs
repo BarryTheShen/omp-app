@@ -1797,6 +1797,7 @@ use omp_core::text_pictures::{self, Picture, Pictures};
 use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf, OlderAsked};
 use omp_core::outbox::{self, Outbox, Outgoing};
+use omp_core::on_their_way::{Joined, OnTheirWay};
 use omp_core::owed::Look;
 use omp_core::times::SendLost;
 use omp_core::sending::Sending;
@@ -1944,6 +1945,8 @@ enum FileRead {
     Behind(String),
     /// The dialogs still open (`openRequests`).
     Asks(Vec<Value>),
+    /// The chat's subagents, the live and the ended ones; None when they could not be read.
+    Agents(Option<(Vec<Value>, Vec<Value>)>),
 }
 
 /// Reads what opened cards wait for (`Command::Whole`, `Command::WholeEntry`) beside the chat. Gives back those of which
@@ -3057,7 +3060,10 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
                     let mut known = shared.folder.subscribe();
                     folder = known.wait_for(|folder| !folder.is_empty()).await.map(|folder| folder.clone()).unwrap_or_default();
                 }
-                follow::open_new(&connection, &folder).await
+                match follow::open_new(&connection, &folder).await {
+                    Ok(new) => follow::follow_with_cards(&connection, &new.thread_id).await.map(|()| new),
+                    Err(error) => Err(error),
+                }
             }
         } {
             Ok(followed) => {
@@ -3328,6 +3334,8 @@ async fn post_once(
 /// What the server last answered to the pages' questions, on this computer.
 static ANSWERS: LazyLock<answers::Answers> =
     LazyLock::new(|| answers::Answers::in_dir(omp_core::kept::state_file("answers"), KEPT_SHAPE));
+
+static ON_THEIR_WAY: LazyLock<OnTheirWay> = LazyLock::new(OnTheirWay::default);
 
 /// The shape of what is kept there: the server's answers, and what the app shows from them. Raised when one of them changes
 /// in a way the app could not read. (The app's version stood here, so each update began with an empty window: no chats, no
@@ -4129,24 +4137,22 @@ fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
 }
 
 /// What a chat's open asks for besides its window, each answer independent of the others: the dialogs still open, omp's
-/// state (where it continues, the model and thinking level), the goal, the subagents, the roles, plan mode and what its
-/// extensions show beside the box.
+/// state (where it continues, the model and thinking level), the goal, the roles, plan mode and what its extensions show
+/// beside the box. The subagents come in when they do (`read_agents`): the chat is open without them.
 type Rest = (
     Result<Vec<Value>, CallError>,
     Result<Value, CallError>,
     Result<Value, CallError>,
-    Result<(Vec<Value>, Vec<Value>), CallError>,
     Result<Option<Value>, CallError>,
     Result<Value, CallError>,
     Result<Value, CallError>,
 );
 
-async fn read_rest(connection: &Connection, thread_id: &str, session_file: Option<&str>) -> Rest {
+async fn read_rest(connection: &Connection, thread_id: &str) -> Rest {
     tokio::join!(
         follow::open_requests(connection, thread_id),
         models::chat_state(connection, thread_id),
         models::request(connection, thread_id, "goal", json!({ "op": "get" })),
-        read_agents(connection, thread_id, session_file),
         models::role_models(connection, thread_id),
         models::plan_mode(connection, thread_id),
         connection.call("A0.chatSession", "uiState", json!({ "threadId": thread_id })),
@@ -4155,25 +4161,33 @@ async fn read_rest(connection: &Connection, thread_id: &str, session_file: Optio
 
 /// omp's roster of the chat's subagents with their progress followed, and the ones that ended before (their transcripts
 /// beside the chat's file record it; omp's roster forgets them when the chat's omp starts again), as the web's
-/// `#followAgents`.
+/// `#followAgents`: asked for together, one after another took three round trips.
 async fn read_agents(
     connection: &Connection,
     thread_id: &str,
     session_file: Option<&str>,
 ) -> Result<(Vec<Value>, Vec<Value>), CallError> {
-    let _ = connection
-        .call("A0.chatSession", "setSubagentSubscription", json!({ "threadId": thread_id, "level": "progress" }))
-        .await;
-    let live = models::request(connection, thread_id, "get_subagents", json!({})).await?;
-    let ended = match session_file {
-        Some(file) => match connection.call(SESSION_FILES, "listSubagents", json!({ "sessionFile": file })).await {
-            Ok(listed) => omp_core::details::ended_agents(&listed["transcripts"]),
-            Err(CallError::App(error)) if error.code == "not_found" => Vec::new(),
-            Err(error) => return Err(error),
-        },
-        None => Vec::new(),
+    let ended = async {
+        let Some(file) = session_file else { return Ok(Vec::new()) };
+        match connection.call(SESSION_FILES, "listSubagents", json!({ "sessionFile": file })).await {
+            Ok(listed) => Ok(omp_core::details::ended_agents(&listed["transcripts"])),
+            Err(CallError::App(error)) if error.code == "not_found" => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
     };
-    Ok((live["subagents"].as_array().cloned().unwrap_or_default(), ended))
+    let (_, live, ended) = tokio::join!(
+        connection.call("A0.chatSession", "setSubagentSubscription", json!({ "threadId": thread_id, "level": "progress" })),
+        models::request(connection, thread_id, "get_subagents", json!({})),
+        ended,
+    );
+    Ok((live?["subagents"].as_array().cloned().unwrap_or_default(), ended?))
+}
+
+/// Has the chat's subagents read beside it (`read_agents`).
+fn ask_agents(reads: &mut tokio::task::JoinSet<FileRead>, connection: &Arc<Connection>, thread_id: &str, file: Option<&str>) {
+    let (connection, thread_id, file) = (Arc::clone(connection), thread_id.to_owned(), file.map(str::to_owned));
+    let read = async move { FileRead::Agents(read_agents(&connection, &thread_id, file.as_deref()).await.ok()) };
+    reads.spawn_on(read, runtime().handle());
 }
 
 /// Keeps what the chat shows of its file for its next open, written off the chat's own task.
@@ -4291,25 +4305,61 @@ fn began(entry: &Value) -> Value {
     if written.is_null() { entry["message"]["timestamp"].clone() } else { written.clone() }
 }
 
-/// The sidebar starts in the last choice, if it still opens, else the folder the server started in.
-async fn start_folder(connection: &Connection, current: Option<String>) -> Result<(String, String, String), String> {
-    let info = connection.call("A0.app", "serverInfo", json!({})).await.map_err(|e| e.to_string())?;
-    let launch = info["launchFolder"].as_str().ok_or("The server named no folder.")?;
+/// The folder the sidebar most likely starts in, before the server has said a word: `current`, else the last choice, else
+/// the folder the server started in last time (`launch`).
+fn likely_folder(current: Option<String>, launch: Option<&str>) -> Option<String> {
+    current
+        .or_else(|| kept::state_file(kept::FOLDER).as_deref().and_then(kept::folder))
+        .or_else(|| launch.map(str::to_owned))
+}
+
+/// Where the sidebar starts, on a link that is up.
+struct FolderStart {
+    folder: String,
+    home: String,
+    /// Why it is not the folder chosen before; empty when it is.
+    notice: String,
+    /// The folder the server started in.
+    launch: String,
+}
+
+/// The sidebar starts in the last choice, if it still opens, else the folder the server started in. All is asked at once,
+/// the folder the server started in taken for the one of last time (`last_launch`): one after another took two round trips,
+/// and the chat list waited for them.
+async fn start_folder(connection: &Connection, current: Option<String>, last_launch: Option<&str>) -> Result<FolderStart, String> {
     let state_file = kept::state_file(kept::FOLDER);
     let chosen = current.or_else(|| state_file.as_deref().and_then(kept::folder));
-    let chosen = chosen.as_deref().filter(|folder| *folder != launch);
     let host = |folder: &str| connection.call("A1.hostMetadata", "read", json!({ "folder": folder }));
-    let (home, opens) = tokio::join!(host(launch), async {
-        match chosen {
-            // Only the server's own answer says that it does not open: with the link lost before it, the list went to the
-            // start folder and the choice was forgotten (Dec 23).
-            Some(folder) => match host(folder).await {
-                Err(error @ CallError::Ended(_)) => Err(error.to_string()),
-                answer => Ok(answer.is_ok()),
-            },
-            None => Ok(true),
-        }
-    });
+    let (info, of_chosen, of_last) = tokio::join!(
+        connection.call("A0.app", "serverInfo", json!({})),
+        async {
+            match chosen.as_deref() {
+                Some(folder) => Some(host(folder).await),
+                None => None,
+            }
+        },
+        async {
+            match last_launch.filter(|launch| chosen.as_deref() != Some(*launch)) {
+                Some(launch) => Some(host(launch).await),
+                None => None,
+            }
+        },
+    );
+    let info = info.map_err(|e| e.to_string())?;
+    let launch = info["launchFolder"].as_str().ok_or("The server named no folder.")?;
+    let chosen = chosen.as_deref().filter(|folder| *folder != launch);
+    // Only the server's own answer says that it does not open: with the link lost before it, the list went to the start
+    // folder and the choice was forgotten (Dec 23).
+    let opens: Result<bool, String> = match (chosen, &of_chosen) {
+        (Some(_), Some(Err(error @ CallError::Ended(_)))) => Err(error.to_string()),
+        (Some(_), Some(answer)) => Ok(answer.is_ok()),
+        _ => Ok(true),
+    };
+    let home = match (of_chosen, of_last) {
+        (Some(answer), _) if chosen.is_none() => answer,
+        (_, Some(answer)) if last_launch == Some(launch) => answer,
+        _ => host(launch).await,
+    };
     let opens = opens?;
     let home = home.as_ref().ok().and_then(|answer| answer["displayPath"].as_str())
         .and_then(|shown| omp_core::folder::home_of(launch, shown)).unwrap_or_default();
@@ -4319,10 +4369,19 @@ async fn start_folder(connection: &Connection, current: Option<String>) -> Resul
                 kept::keep_folder(path, None);
             }
         }
-        return Ok((launch.to_owned(), home.to_owned(),
-            format!("The folder chosen before, {folder}, could not be opened. This is {launch}.")));
+        return Ok(FolderStart {
+            folder: launch.to_owned(),
+            home: home.to_owned(),
+            notice: format!("The folder chosen before, {folder}, could not be opened. This is {launch}."),
+            launch: launch.to_owned(),
+        });
     }
-    Ok((chosen.unwrap_or(launch).to_owned(), home.to_owned(), String::new()))
+    Ok(FolderStart {
+        folder: chosen.unwrap_or(launch).to_owned(),
+        home: home.to_owned(),
+        notice: String::new(),
+        launch: launch.to_owned(),
+    })
 }
 
 /// Connects with `saved` and keeps the link up: reads the chats each time it gets in (and follows the open chat
@@ -4404,14 +4463,26 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(tell_moments(Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
         }
         let before = shared.folder.borrow().clone();
-        let next = start_folder(&connection, started.then(|| before.clone())).await;
+        let last = shared.last_shown();
+        let last_launch = last.value(LAUNCH_FOLDER).and_then(|kept| kept.as_str().map(str::to_owned));
+        let known = started.then(|| before.clone());
+        // The chat list is read beside it, for the folder it will most likely be.
+        let (settled, settles) = tokio::sync::oneshot::channel();
+        if !pane_only {
+            runtime().spawn(follow_chat_list(
+                qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
+                likely_folder(known.clone(), last_launch.as_deref()), settles,
+            ));
+        }
+        let next = start_folder(&connection, known, last_launch.as_deref()).await;
         if !current() {
             connection.close();
             return;
         }
         let mut changes = vec![Change::Problem(String::new()), Change::ChatFolders(connection.has_capability("host.chat-folder"))];
         match next {
-            Ok((folder, home, notice)) => {
+            Ok(FolderStart { folder, home, notice, launch }) => {
+                last.keep(LAUNCH_FOLDER, &json!(launch));
                 // One chosen meanwhile stands.
                 let now = shared.folder.borrow().clone();
                 let (folder, notice) = if now == before { (folder, notice) } else { (now, String::new()) };
@@ -4437,10 +4508,8 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         if !pane_only {
             runtime().spawn(send_left(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         }
-        if started && !pane_only {
-            runtime().spawn(follow_chat_list(
-                qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
-            ));
+        if started {
+            let _ = settled.send(());
         }
         // The chat open in the window is followed again over the new link.
         // One whose open waited for this link is on its way already.
@@ -4848,7 +4917,13 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // Closed." over the chat's own messages).
         let mut lost: Option<Arc<Connection>> = None;
         let server = shared.server.lock().unwrap().clone();
+        // Reads beside the chat: over a slow link one takes seconds, and the chat's events and the reader's commands waited
+        // for it (Dec 22).
+        let mut reads = tokio::task::JoinSet::<FileRead>::new();
+        details.asking_agents();
         let (connection, opened, early_rest) = loop {
+            reads.abort_all();
+            reads = tokio::task::JoinSet::new();
             *link.lock().unwrap() = None;
             let Some(connection) = next_link(&shared, &server, lost.as_ref(), began).await else {
                 // What was written in it goes once there is a link again.
@@ -4868,9 +4943,11 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             let early = connection.has_capability("host.open-early");
             let (opened, early_rest) = match &existing {
                 Some((id, file)) if early => {
-                    let (opened, rest) = tokio::join!(
+                    let (opened, rest, ()) = tokio::join!(
                         follow::open(&connection, id, file.as_deref(), &mut state, &shown, &older),
-                        read_rest(&connection, id, file.as_deref()),
+                        read_rest(&connection, id),
+                        // Last, so they leave after the open.
+                        async { ask_agents(&mut reads, &connection, id, file.as_deref()) },
                     );
                     (opened, Some((id.clone(), rest)))
                 }
@@ -4998,12 +5075,21 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         }
         // The rest of the chat, asked for beside the open when the server allows it and the open kept the chat's id, else now.
         let mut listed_since = false;
-        let (listed, omp_state, goal, agents, roles, plan, beside) = match early_rest {
+        let (listed, omp_state, goal, roles, plan, beside) = match early_rest {
             Some((asked, rest)) if asked == thread_id => rest,
             _ => {
                 listed_since = true;
                 asked_turns = state.turns();
-                read_rest(&connection, &thread_id, session_file.as_deref()).await
+                reads.abort_all();
+                reads = tokio::task::JoinSet::new();
+                ask_agents(&mut reads, &connection, &thread_id, session_file.as_deref());
+                let cards = async {
+                    if existing.is_none() {
+                        let _ = follow::follow_with_cards(&connection, &thread_id).await;
+                    }
+                };
+                // The cards first: omp's questions come as one from then on.
+                tokio::join!(cards, read_rest(&connection, &thread_id)).1
             }
         };
         mark("state_ms");
@@ -5027,13 +5113,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         if let Some(queue) = queue.or_else(|| follow::queue_of_state(&omp_state)) {
             apply_chat(&qt, &chats, mine, vec![ChatChange::Queue(queue)]);
         }
-        // What the side panels show: the todo list from omp's state, the goal, the subagents.
+        // What the side panels show: the todo list from omp's state, and the goal.
         details.read_state(&omp_state);
         if let Ok(goal) = goal {
             details.set_goal(&goal["goal"]);
-        }
-        if let Ok((live, ended)) = agents {
-            details.set_agents(&live, &ended);
         }
         apply_chat(
             &qt,
@@ -5119,9 +5202,6 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         let mut btw_dirty = false;
         let mut btw_problem: Option<String> = None;
         let mut commands_open = true;
-        // Reads of the chat's file, each beside the chat: over a slow link one takes seconds, and the chat's events and
-        // the reader's commands waited for it (Dec 22).
-        let mut reads = tokio::task::JoinSet::<FileRead>::new();
         if list_again {
             let (connection, thread_id) = (Arc::clone(&connection), thread_id.clone());
             let read = async move { FileRead::Asks(follow::open_requests(&connection, &thread_id).await.unwrap_or_default()) };
@@ -5257,6 +5337,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         asks.restore(&listed);
                         dirty = true;
                     }
+                    Some(Ok(FileRead::Agents(Some((live, ended))))) => {
+                        details.set_agents(&live, &ended);
+                        details_dirty = true;
+                    }
                     Some(Ok(FileRead::Named(found))) => {
                         naming = false;
                         newest_due |= found.is_some();
@@ -5299,7 +5383,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             }
                         });
                     }
-                    Some(Ok(FileRead::Behind(_))) | Some(Err(_)) | None => {}
+                    Some(Ok(FileRead::Behind(_) | FileRead::Agents(None))) | Some(Err(_)) | None => {}
                 },
                 _ = say_shown.tick(), if connection.has_capability("host.shown-check") => {
                     let shown = drawn.load(Ordering::SeqCst).min(arrived);
@@ -7840,13 +7924,24 @@ impl qobject::Session {
                 return;
             }
             let question = answers::question(&server, &port, &method, &args);
+            // The same, asked by another part of the page beside it: one goes, over a slow link each took its time.
+            let mut going = question.as_deref().map(|question| ON_THEIR_WAY.join(question, omp_core::client::news()));
+            if let Some(Joined::Another(answer)) = &mut going {
+                if let Ok(answer) = answer.recv().await {
+                    said(false, answer.to_string());
+                    return;
+                }
+            }
             match ask(&shared, &port, &method, args).await {
                 Ok(result) => {
-                    let result = result.to_string();
+                    let result: Arc<str> = result.to_string().into();
                     if let Some(question) = question {
                         ANSWERS.keep(&question, &result);
                     }
-                    said(false, result);
+                    if let Some(Joined::First(first)) = going {
+                        first.answered(&result);
+                    }
+                    said(false, result.to_string());
                 }
                 Err(failure) => said(true, failure.to_string()),
             }
@@ -9814,6 +9909,8 @@ const THREADS_SHOWN: &str = "threads";
 const SHARES_SHOWN: &str = "thread shares";
 /// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
+/// The folder the server started in, as it said last.
+const LAUNCH_FOLDER: &str = "launch folder";
 fn chats_of(folder: &str) -> String {
     format!("chats {folder}")
 }
@@ -10519,10 +10616,12 @@ const THREAD_SHARES: &str = "thread-shares";
 /// And when the providers' sign-ins end (`SIGN_INS_SECTION`).
 const SIGN_INS: &str = "sign-ins";
 
-/// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
-/// (each a failure of its own: an older server without one of them still gives the rest).
-async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, folder: &str) {
-    let (sessions, paused, continuing, pins, running, marked, queued) = tokio::join!(
+/// The answers `take_chat_list` makes the list of.
+type ListAnswers = [Result<Value, CallError>; 7];
+
+/// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, asked for together.
+async fn ask_chat_list(connection: &Connection, folder: &str) -> ListAnswers {
+    tokio::join!(
         connection.call(SESSION_FILES, "listSessions", chats_asked(connection, folder, None)),
         connection.call(SESSION_FILES, "listPaused", json!({ "folder": folder })),
         connection.call(SESSION_FILES, "listContinuing", json!({ "folder": folder })),
@@ -10530,7 +10629,14 @@ async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, m
         connection.call(RUNNING, "list", json!({})),
         connection.call(SESSION_FILES, "listUsagePauses", json!({ "folder": folder })),
         connection.call("A0.chatSession", "usageQueue", json!({})),
-    );
+    )
+    .into()
+}
+
+/// The chat list read (`ask_chat_list`) and shown, each answer a failure of its own: an older server without one of them
+/// still gives the rest.
+fn take_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, folder: &str, answers: ListAnswers) {
+    let [sessions, paused, continuing, pins, running, marked, queued] = answers;
     let selected = shared.folder.borrow();
     if selected.as_str() != folder || generation.load(Ordering::SeqCst) != mine || connection.ended().is_some() {
         return;
@@ -10648,13 +10754,16 @@ fn publish_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
 
 /// The chat list over one connection: read when the chosen folder changes, then kept current by the server's events.
 /// A change to the folder's files, or a turn that starts or ends, reads the folder's chats again a moment later;
-/// pauses, continues, pins and the running chats are placed or read as they come. Ends with the connection.
+/// pauses, continues, pins and the running chats are placed or read as they come. Ends with the connection. It starts as the
+/// link is up, with the folder that is `likely` shown; `settles` once that is known (never on a link that was lost first).
 async fn follow_chat_list(
     qt: Qt,
     shared: Arc<Shared>,
     generation: Arc<AtomicU64>,
     mine: u64,
     connection: Arc<Connection>,
+    likely: Option<String>,
+    settles: tokio::sync::oneshot::Receiver<()>,
 ) {
     let streams = [
         format!("{SESSION_FILES}/changed"),
@@ -10672,13 +10781,6 @@ async fn follow_chat_list(
     }
     let [mut files, mut turns, mut pauses, mut continues, mut usage, mut pins, mut running]: [_; 7] =
         receivers.try_into().unwrap_or_else(|_| unreachable!());
-    let mut folders = shared.folder.subscribe();
-    let mut folder = folders.borrow_and_update().clone();
-    read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
-    name_starting(&qt, &shared, &generation, mine, &connection);
-    keep_new_chat_ready(&connection, &folder);
-    let (keeper, news) = tokio::sync::mpsc::unbounded_channel();
-    runtime().spawn(keep_current(Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection), news));
     // On a server with the status hub (`host.status`) the running chats come pushed, as the app scope's `running`
     // section: no read of the list after each change (88 reads a day on the owner's desktop, Dec 20). Followed from the
     // stream's start and read once; the stream's events up to the read's seq are in what it read.
@@ -10687,11 +10789,43 @@ async fn follow_chat_list(
     } else {
         None
     };
+    let (answers, hub, settled) = tokio::join!(
+        async {
+            match &likely {
+                Some(folder) => Some(ask_chat_list(&connection, folder).await),
+                None => None,
+            }
+        },
+        async {
+            match &status {
+                Some(_) => Some(connection.call("A0.status", "read", json!({ "scope": "app" })).await),
+                None => None,
+            }
+        },
+        settles,
+    );
+    if settled.is_err() {
+        for stream in streams.iter().map(String::as_str).chain(status.is_some().then_some(STATUS_APP)) {
+            connection.unsubscribe(stream);
+        }
+        return;
+    }
+    let mut folders = shared.folder.subscribe();
+    let mut folder = folders.borrow_and_update().clone();
+    let answers = match answers {
+        Some(answers) if likely.as_deref() == Some(folder.as_str()) => answers,
+        _ => ask_chat_list(&connection, &folder).await,
+    };
+    take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
+    name_starting(&qt, &shared, &generation, mine, &connection);
+    keep_new_chat_ready(&connection, &folder);
+    let (keeper, news) = tokio::sync::mpsc::unbounded_channel();
+    runtime().spawn(keep_current(Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection), news));
     let mut status_seq = 0;
     // `follow_threads` has them from Workbench's own sections there.
     let etas_here = !connection.has_capability("host.threads-shared");
-    if status.is_some() {
-        match connection.call("A0.status", "read", json!({ "scope": "app" })).await {
+    if let Some(read) = hub {
+        match read {
             Ok(read) => {
                 status_seq = read["seq"].as_u64().unwrap_or(0);
                 if etas_here {
@@ -10754,7 +10888,8 @@ async fn follow_chat_list(
             }
             Ok(()) = folders.changed() => {
                 folder = folders.borrow_and_update().clone();
-                read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
+                let answers = ask_chat_list(&connection, &folder).await;
+                take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
                 reread = again(&shared);
                 keep_new_chat_ready(&connection, &folder);
                 let _ = keeper.send(FileNews::Listed);

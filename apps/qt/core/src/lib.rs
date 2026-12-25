@@ -41,6 +41,7 @@ pub mod notices;
 pub mod notify;
 pub mod origin;
 pub mod open_failure;
+pub mod on_their_way;
 pub mod outbox;
 pub mod owed;
 pub mod pairing;

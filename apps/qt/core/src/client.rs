@@ -28,6 +28,13 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::Message;
 
+/// How much was heard of the server that an answer on its way may lack: its events, and the answers to changes.
+static NEWS: AtomicU64 = AtomicU64::new(0);
+
+pub fn news() -> u64 {
+    NEWS.load(Ordering::Relaxed)
+}
+
 /// A first try that is not welcomed within this time is dropped (`Connection::open`'s `within`).
 pub const WELCOME_WITHIN: Duration = Duration::from_secs(12);
 /// The most a try is given once earlier ones timed out: on a plane's Wi-Fi (1.5 s round trips, lost packets) the TLS
@@ -522,6 +529,9 @@ impl Connection {
         match result.await {
             Ok((outcome, chars)) => {
                 asked.answered(chars);
+                if !repeats {
+                    NEWS.fetch_add(1, Ordering::Relaxed);
+                }
                 outcome.map_err(CallError::App)
             }
             Err(_) => Err(CallError::Ended(self.ended().unwrap_or(Ended::Closed))),
@@ -714,6 +724,7 @@ impl Shared {
             }
             ServerFrame::Event(event) => {
                 if event.stream != LINK_BEAT {
+                    NEWS.fetch_add(1, Ordering::Relaxed);
                     let more = crate::recorder::More { kb: Some(chars as f64 / 1024.0), ..Default::default() };
                     crate::recorder::note(&news_kind(&event), more, std::time::Instant::now());
                 }
