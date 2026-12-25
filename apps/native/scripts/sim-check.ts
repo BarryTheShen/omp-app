@@ -277,12 +277,11 @@ const server = await createCompositionServer({
   homeDir: ${JSON.stringify(dirs.home)},
   agentDir: ${JSON.stringify(dirs.agent)},
   appDataDir: ${JSON.stringify(dirs.data)},
-  ompArgs: [
-    "--model",
-    "fake/fake-model",
-    // The provider of the sign-in's check, once that wrote it.
-    ...(process.env.SIM_EXTENSION === undefined ? [] : ["--extension", process.env.SIM_EXTENSION]),
-  ],
+  // The sign-in's check runs a provider of its own, once it wrote it, and its chat opens on that one's model.
+  ompArgs:
+    process.env.SIM_EXTENSION === undefined
+      ? ["--model", "fake/fake-model"]
+      : ["--extension", process.env.SIM_EXTENSION],
   // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them
   // filled the runner's memory (load over 300, a chat taking 51 s to open, taps hanging). A flow comes back to a chat
   // within a minute; one left longer starts again from its file.
@@ -1417,7 +1416,13 @@ await step(
       await writeFile(models, withStandIn(await readFile(models, "utf8")));
       env.SIM_EXTENSION = join(root, "stand-in.ts");
       await writeFile(env.SIM_EXTENSION, STAND_IN_EXTENSION);
-      env.OMP_APP_CHROME = CHROME;
+      env.OMP_APP_CHROME = join(root, "chrome.sh");
+      const says = join(OUT, "chrome.log");
+      await writeFile(
+        env.OMP_APP_CHROME,
+        `#!/bin/bash\nexec "${CHROME}" "$@" 2> >(tee -a "${says}" >&2)\n`,
+        { mode: 0o755 },
+      );
       env.OMP_APP_BROWSER_PORT = "0";
       const stopped = {
         ...reply([]),
