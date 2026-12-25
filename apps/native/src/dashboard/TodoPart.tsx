@@ -70,7 +70,7 @@ export function TodoPart({
   client: AppClient;
   onOpenChat: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
-  const { board, changes, problem } = useTodos(client);
+  const { board, changes, problem, edit } = useTodos(client);
   const [show, setShow] = useState<Show>("open");
   const [search, setSearch] = useState("");
   const [title, setTitle] = useState("");
@@ -113,7 +113,7 @@ export function TodoPart({
     const neighbour = inList[at + step];
     if (neighbour === undefined) return;
     const before = step === -1 ? neighbour.id : (inList[at + 2]?.id ?? null);
-    attempt(todos.move({ id: item.id, before }), "move it");
+    attempt(edit.move(item.id, before), "move it");
   };
 
   return (
@@ -199,7 +199,7 @@ export function TodoPart({
                   onCancel={() => setEditing(null)}
                   onSave={(fields) => {
                     setEditing(null);
-                    attempt(todos.update({ id: item.id, ...fields }), "change it");
+                    attempt(edit.update(item.id, fields), "change it");
                   }}
                 />
               ) : (
@@ -208,11 +208,9 @@ export function TodoPart({
                   item={item}
                   first={index === 0}
                   last={index === inList.length - 1}
-                  onChange={(fields) =>
-                    attempt(todos.update({ id: item.id, ...fields }), "change it")
-                  }
+                  onChange={(fields) => attempt(edit.update(item.id, fields), "change it")}
                   onMove={(step) => move(item, inList, step)}
-                  onRemove={() => attempt(todos.remove({ id: item.id }), "remove it")}
+                  onRemove={() => attempt(edit.remove(item.id), "remove it")}
                   onEdit={() => setEditing(item.id)}
                   onOpenChat={onOpenChat}
                 />

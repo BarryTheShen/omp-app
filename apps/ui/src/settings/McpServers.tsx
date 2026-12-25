@@ -268,7 +268,7 @@ export function McpServers({
                     checked={on}
                     disabled={held}
                     onCheckedChange={(next) =>
-                      void act(key, async () => {
+                      act(key, async () => {
                         await client.port(McpConfigPort).setEnabled({
                           folder,
                           scope: server.scope,
@@ -361,7 +361,7 @@ export function McpServers({
                   checked={server.enabled}
                   disabled={held}
                   onCheckedChange={(next) =>
-                    void act(key, async () => {
+                    act(key, async () => {
                       await client.port(McpConfigPort).setEnabled({
                         folder,
                         scope: server.scope,

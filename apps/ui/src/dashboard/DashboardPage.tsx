@@ -481,11 +481,10 @@ function RulesSection({
     setEditing(null);
     reload();
   };
-  const act = (work: Promise<unknown>): void => {
+  const act = (work: Promise<unknown>): Promise<void> =>
     work
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
-  };
   if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
   if (rules === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   return (

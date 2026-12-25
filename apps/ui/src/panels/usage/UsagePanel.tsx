@@ -662,10 +662,10 @@ function UsagePauseSection({ chat }: { readonly chat: ChatController }): ReactNo
   const marked = usagePause !== null && usagePause.percent !== null;
   const shown = draft ?? String(usagePause?.percent ?? USAGE_PAUSE_DEFAULT_PERCENT);
 
-  const set = (percent: number | null): void => {
+  const set = (percent: number | null): Promise<void> => {
     setBusy(true);
     setProblem(null);
-    chat
+    return chat
       .setUsagePause(percent)
       .then(
         () => setDraft(null),
@@ -697,13 +697,11 @@ function UsagePauseSection({ chat }: { readonly chat: ChatController }): ReactNo
           checked={marked}
           disabled={!saved || busy}
           onCheckedChange={(on) => {
-            if (!on) {
-              set(null);
-              return;
-            }
+            if (!on) return set(null);
             const percent = percentOf(shown);
-            if (percent === null) setProblem("Type a whole number from 1 to 100.");
-            else set(percent);
+            if (percent !== null) return set(percent);
+            setProblem("Type a whole number from 1 to 100.");
+            return false;
           }}
         />
       </label>
@@ -808,10 +806,10 @@ function UsageBudgetSection({
   const shown = draft ?? String(budget ?? BUDGET_DEFAULT_PERCENT);
   const held = hold !== null && budgetHold(hold);
 
-  const save = (percent: number | null): void => {
+  const save = (percent: number | null): Promise<void> => {
     setBusy(true);
     setProblem(null);
-    chat
+    return chat
       .setUsageBudget(percent)
       .then(
         () => {
@@ -855,13 +853,11 @@ function UsageBudgetSection({
           checked={set}
           disabled={!saved || busy || budget === undefined}
           onCheckedChange={(on) => {
-            if (!on) {
-              save(null);
-              return;
-            }
+            if (!on) return save(null);
             const percent = percentOf(shown);
-            if (percent === null) setProblem("Type a whole number from 1 to 100.");
-            else save(percent);
+            if (percent !== null) return save(percent);
+            setProblem("Type a whole number from 1 to 100.");
+            return false;
           }}
         />
       </label>

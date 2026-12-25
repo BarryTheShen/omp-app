@@ -1,15 +1,24 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 import { cn } from "cn";
+import { useAtPress } from "@/useAtPress";
 
+/** Shown as pressed at the press; `onCheckedChange` gives its promise back so a refused press goes back (`useAtPress`). */
 function Switch({
   className,
   size = "default",
+  checked,
+  onCheckedChange,
   ...props
-}: SwitchPrimitive.Root.Props & {
+}: Omit<SwitchPrimitive.Root.Props, "checked" | "onCheckedChange"> & {
   size?: "sm" | "default";
+  checked: boolean;
+  onCheckedChange?: (checked: boolean) => unknown;
 }) {
+  const [shown, press] = useAtPress(checked, onCheckedChange);
   return (
     <SwitchPrimitive.Root
+      checked={shown}
+      onCheckedChange={(next) => press(next)}
       data-slot="switch"
       data-size={size}
       className={cn(

@@ -116,8 +116,8 @@ export function McpPart({ client, folder }: { client: AppClient; folder: FolderP
     scope: McpConfigServer["scope"],
     name: string,
     enabled: boolean,
-  ): void =>
-    void act(key, async () => {
+  ): Promise<void> =>
+    act(key, async () => {
       await client.port(McpConfigPort).setEnabled({ folder, scope, name, enabled });
       return enabled ? `${name} turned on.` : `${name} turned off.`;
     });

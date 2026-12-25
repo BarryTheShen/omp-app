@@ -21,7 +21,7 @@ import {
   type ThreadId,
   TodosPort,
 } from "@omp-app/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { readFirstPrompts } from "../../ui/src/chat/firstPrompts";
 import {
@@ -33,6 +33,7 @@ import {
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
+import { Pressed, pressedSet } from "../../ui/src/pressed";
 import { keepSameList, keepSameSet } from "../../ui/src/same";
 import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
 import { type OlderChats, useOlderChats } from "../../ui/src/sidebar/olderChats";
@@ -110,6 +111,10 @@ export function useChatList(client: AppClient): ChatList {
   }));
   const pinsNow = useRef(pins);
   pinsNow.current = pins;
+  // A pin shows at the press; one press after another goes out: each names the revision the one before it made.
+  const [presses] = useState(() => new Pressed<ThreadId, boolean>({ oneLane: true }));
+  const pressed = useSyncExternalStore(presses.subscribe, presses.getSnapshot);
+  const pinned = useMemo(() => pressedSet(pins.ids, pressed), [pins.ids, pressed]);
   // The chats running on the server, from every folder, with what each does (the web app's own list).
   const runningChats = useRunningChats(client);
   const [loaded, setLoaded] = useState(() => folder !== null && cache.list(folder) !== null);
@@ -389,29 +394,30 @@ export function useChatList(client: AppClient): ChatList {
   }, [client, cache]);
 
   const setPinned = useCallback(
-    async (id: ThreadId, pinned: boolean): Promise<void> => {
-      if (pinsNow.current.revision === "") await readPins();
-      const set = () =>
-        client
-          .port(SessionPinStore)
-          .set({ sessionId: id, pinned, expectedRevision: pinsNow.current.revision });
-      let result: Awaited<ReturnType<typeof set>>;
-      try {
-        result = await set();
-      } catch (error) {
-        // Pinned elsewhere meanwhile (omp's terminal, another device): read the pins again and try once more.
-        if (!(error instanceof AppFailure && error.appError.code === "conflict")) throw error;
-        await readPins();
-        result = await set();
-      }
-      setPins((current) => {
-        const ids = new Set(current.ids);
+    (id: ThreadId, pinned: boolean): Promise<void> =>
+      presses.press(id, pinned, async () => {
+        if (pinsNow.current.revision === "") await readPins();
+        const set = () =>
+          client
+            .port(SessionPinStore)
+            .set({ sessionId: id, pinned, expectedRevision: pinsNow.current.revision });
+        let result: Awaited<ReturnType<typeof set>>;
+        try {
+          result = await set();
+        } catch (error) {
+          // Pinned elsewhere meanwhile (omp's terminal, another device): read the pins again and try once more.
+          if (!(error instanceof AppFailure && error.appError.code === "conflict")) throw error;
+          await readPins();
+          result = await set();
+        }
+        const ids = new Set(pinsNow.current.ids);
         if (result.pinned) ids.add(id);
         else ids.delete(id);
-        return { ids, revision: result.revision };
-      });
-    },
-    [client, readPins],
+        // At once, as in `readPins`: the next press waits on this one.
+        pinsNow.current = { ids, revision: result.revision };
+        setPins(pinsNow.current);
+      }),
+    [client, readPins, presses],
   );
 
   const rename = useCallback(
@@ -481,7 +487,7 @@ export function useChatList(client: AppClient): ChatList {
   );
 
   const { rows, elsewhere, older } = useMemo(() => {
-    const now = { folder, running, pinned: pins.ids, runningChats, continuing };
+    const now = { folder, running, pinned, runningChats, continuing };
     const made = chatRows({ ...now, sessions, starting });
     const listed = new Set(sessions.map((session) => session.id));
     const rest = past.older.filter((session) => !listed.has(session.id));
@@ -491,7 +497,7 @@ export function useChatList(client: AppClient): ChatList {
       older: keepRows(kept.current.older, chatRows({ ...now, sessions: rest, starting: [] }).rows),
     };
     return kept.current;
-  }, [folder, sessions, past.older, starting, running, pins.ids, runningChats, continuing]);
+  }, [folder, sessions, past.older, starting, running, pinned, runningChats, continuing]);
   // One object for as long as nothing in it changes: the list is drawn again for another.
   return useMemo(
     () => ({

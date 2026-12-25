@@ -52,6 +52,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -112,6 +113,7 @@ import { chatName, hereOf, isOf, sharedWith, withWords } from "./shares";
 import { ThreadChats } from "./ThreadChats";
 import { ThreadTags } from "./ThreadTags";
 import { ThreadTitle } from "./ThreadTitle";
+import { threadEdits } from "./threadEdits";
 import {
   FILTERS,
   type Filter,
@@ -353,7 +355,7 @@ export function WorkbenchPanel({
   const stops = omp.length + (plan === null ? 0 : 1);
   // A row's pin, rename, kind or close that the server refused: said above the list until the next one.
   const [rowProblem, setRowProblem] = useState<string | null>(null);
-  const [edits] = useState(() => threadEdits(client, setRowProblem));
+  const [edits] = useState(() => rowEdits(client, setRowProblem));
   // Another chat focused: its own Workbench, from its list (React's way of resetting state for a new prop).
   const [shownFor, setShownFor] = useState(here);
   if (shownFor !== here) {
@@ -662,24 +664,24 @@ function ProgressBar({ thread }: { readonly thread: WorkThreadSummary }): ReactN
 }
 
 /** What a row of the list changes without opening its thread: the person's pin, name, kind and open or closed. */
-export interface ThreadEdits {
+export interface RowEdits {
   readonly pin: (id: WorkThreadId, pinned: boolean) => void;
   readonly rename: (id: WorkThreadId, title: string) => void;
   readonly setKind: (id: WorkThreadId, kind: WorkThreadSortedKind) => void;
   readonly setState: (id: WorkThreadId, state: WorkThreadState) => void;
 }
 
-/** A list's edits through the server; a refusal is said through `onProblem`, and the list shows what the server kept. */
-export function threadEdits(client: AppClient, onProblem: (words: string) => void): ThreadEdits {
-  const port = () => client.port(WorkThreadsPort);
-  const run = (change: () => Promise<unknown>) => {
-    change().catch((failure: unknown) => onProblem(failureText(failure)));
+/** A list's edits, each shown at the press (`threadEdits`); one the server refused is said through `onProblem`. */
+export function rowEdits(client: AppClient, onProblem: (words: string) => void): RowEdits {
+  const edits = threadEdits(client);
+  const told = (change: Promise<unknown>): void => {
+    change.catch((failure: unknown) => onProblem(failureText(failure)));
   };
   return {
-    pin: (id, pinned) => run(() => port().setPinned({ id, pinned })),
-    rename: (id, title) => run(() => port().setTitle({ id, title })),
-    setKind: (id, kind) => run(() => port().setKind({ id, kind })),
-    setState: (id, state) => run(() => port().setState({ id, state })),
+    pin: (id, pinned) => told(edits.pin(id, pinned)),
+    rename: (id, title) => told(edits.rename(id, title)),
+    setKind: (id, kind) => told(edits.setKind(id, kind)),
+    setState: (id, state) => told(edits.setState(id, state)),
   };
 }
 
@@ -728,7 +730,7 @@ export function ThreadRow({
   /** When the open threads' work is there (`useThreadEtas`). */
   readonly etas: WorkThreadEtas;
   /** The row's own actions; none: the row only opens its thread. */
-  readonly edits?: ThreadEdits;
+  readonly edits?: RowEdits;
 }): ReactNode {
   const now = useMinute();
   const [renaming, setRenaming] = useState(false);
@@ -1128,6 +1130,7 @@ export function ThreadView({
   const [working, setBusy] = useState(false);
   const busy = working || arriving;
   const [problem, setProblem] = useState<string | null>(null);
+  const edits = useMemo(() => threadEdits(client), [client]);
   const run = (work: () => Promise<unknown>): void => {
     setBusy(true);
     setProblem(null);
@@ -1266,12 +1269,7 @@ export function ThreadView({
             ?.focus();
         } else if (action === "toggle") {
           event.preventDefault();
-          if (!busy)
-            run(() =>
-              client
-                .port(WorkThreadsPort)
-                .setState({ id, state: summary.state === "open" ? "closed" : "open" }),
-            );
+          if (!busy) run(() => edits.setState(id, summary.state === "open" ? "closed" : "open"));
         } else onEscBack(onBack)(event);
       }}
     >
@@ -1287,7 +1285,7 @@ export function ThreadView({
               title={summary.title}
               disabled={busy || summary.kind === "briefing"}
               className={folded ? "truncate" : "line-clamp-2"}
-              onRename={(title) => run(() => client.port(WorkThreadsPort).setTitle({ id, title }))}
+              onRename={(title) => run(() => edits.rename(id, title))}
             />
           </h2>
           <span className="flex-1 max-sm:hidden" />
@@ -1317,11 +1315,7 @@ export function ThreadView({
             className="max-sm:hidden"
             disabled={busy}
             onClick={() =>
-              run(() =>
-                client
-                  .port(WorkThreadsPort)
-                  .setState({ id, state: summary.state === "open" ? "closed" : "open" }),
-              )
+              run(() => edits.setState(id, summary.state === "open" ? "closed" : "open"))
             }
           >
             {summary.state === "open" ? <Check /> : <CircleDot />}
@@ -1341,11 +1335,7 @@ export function ThreadView({
               <DropdownMenuItem
                 disabled={busy}
                 onClick={() =>
-                  run(() =>
-                    client
-                      .port(WorkThreadsPort)
-                      .setState({ id, state: summary.state === "open" ? "closed" : "open" }),
-                  )
+                  run(() => edits.setState(id, summary.state === "open" ? "closed" : "open"))
                 }
               >
                 {summary.state === "open" ? <Check /> : <CircleDot />}
@@ -1373,7 +1363,7 @@ export function ThreadView({
           <ThreadTitle
             title={summary.title}
             disabled={busy || summary.kind === "briefing"}
-            onRename={(title) => run(() => client.port(WorkThreadsPort).setTitle({ id, title }))}
+            onRename={(title) => run(() => edits.rename(id, title))}
           />
         </h2>
         {/* Folded on a phone it stays one line, kind, steps and tags packed beside the state, and Details unfolds the
@@ -1417,7 +1407,7 @@ export function ThreadView({
                     onValueChange={(next: unknown) => {
                       const picked = SORTED_KINDS.find((one) => one === next);
                       if (picked !== undefined && picked !== summary.kind)
-                        run(() => client.port(WorkThreadsPort).setKind({ id, kind: picked }));
+                        run(() => edits.setKind(id, picked));
                     }}
                   >
                     {SORTED_KINDS.map((kind) => (

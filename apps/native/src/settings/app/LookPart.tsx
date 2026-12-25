@@ -185,7 +185,7 @@ export function LookPart({ client }: { client: AppClient }) {
           accessibilityLabel="Group tool calls"
           value={values.groupTools ?? true}
           disabled={!ready}
-          onValueChange={(next) => void change({ groupTools: next })}
+          onValueChange={(next) => change({ groupTools: next })}
         />
       </Line>
       <Text style={styles.note}>

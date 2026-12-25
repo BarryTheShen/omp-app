@@ -25,7 +25,7 @@ import {
   useEveryThread,
   useWorkThreadList,
 } from "./threads";
-import { ThreadRow, ThreadView, threadEdits } from "./WorkbenchPanel";
+import { rowEdits, ThreadRow, ThreadView } from "./WorkbenchPanel";
 import { WorkbenchSearch } from "./WorkbenchSearch";
 
 /** A chat's group in the list: its id, its name, and its threads in the list's order. */
@@ -84,7 +84,7 @@ export function DashboardWorkbench({
   const found = useThreadSearch(client, query.words);
   // A row's pin, rename, kind or close that the server refused: said above the list until the next one.
   const [rowProblem, setRowProblem] = useState<string | null>(null);
-  const [edits] = useState(() => threadEdits(client, setRowProblem));
+  const [edits] = useState(() => rowEdits(client, setRowProblem));
   if (missing && list === null)
     return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
   if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;

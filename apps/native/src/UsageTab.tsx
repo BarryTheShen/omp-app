@@ -346,7 +346,8 @@ function PercentSetting({
   on: boolean;
   shown: string;
   disabled: boolean;
-  onSwitch: (on: boolean) => void;
+  /** Gives back what `AppSwitch` holds the press by: the answer to wait for, or false when it did not take. */
+  onSwitch: (on: boolean) => unknown;
   onType: (text: string) => void;
   onCommit: () => void;
 }) {
@@ -391,7 +392,7 @@ function UsagePauseSection({ chat }: { chat: NativeChat }) {
   const set = (percent: number | null) => {
     setBusy(true);
     setProblem(null);
-    chat
+    return chat
       .setUsagePause(percent)
       .then(
         () => setDraft(null),
@@ -410,8 +411,9 @@ function UsagePauseSection({ chat }: { chat: NativeChat }) {
         onSwitch={(on) => {
           if (!on) return set(null);
           const percent = percentOf(shown);
-          if (percent === null) setProblem("Type a whole number from 1 to 100.");
-          else set(percent);
+          if (percent !== null) return set(percent);
+          setProblem("Type a whole number from 1 to 100.");
+          return false;
         }}
         onType={(text) => {
           setDraft(text);
@@ -480,7 +482,7 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
   const save = (percent: number | null) => {
     setBusy(true);
     setProblem(null);
-    chat
+    return chat
       .setUsageBudget(percent)
       .then(
         () => {
@@ -511,8 +513,9 @@ function UsageBudgetSection({ chat }: { chat: NativeChat }) {
         onSwitch={(on) => {
           if (!on) return save(null);
           const percent = percentOf(shown);
-          if (percent === null) setProblem("Type a whole number from 1 to 100.");
-          else save(percent);
+          if (percent !== null) return save(percent);
+          setProblem("Type a whole number from 1 to 100.");
+          return false;
         }}
         onType={(text) => {
           setDraft(text);

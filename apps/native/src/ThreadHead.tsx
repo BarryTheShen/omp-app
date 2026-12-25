@@ -13,13 +13,13 @@ import {
   type WorkThreadLink,
   type WorkThreadProgress,
   type WorkThreadSummary,
-  WorkThreadsPort,
   WorkThreadTag,
 } from "@omp-app/contracts";
 import { useState } from "react";
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import type { Due } from "../../ui/src/panels/workbench/etas";
 import { chatName, hereOf } from "../../ui/src/panels/workbench/shares";
+import { threadEdits } from "../../ui/src/panels/workbench/threadEdits";
 import { isOpen, subsOf, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import {
   authorName,
@@ -80,7 +80,7 @@ export function ThreadHead({
       .catch((failure: unknown) => setProblem(say(failure)))
       .finally(() => setBusy(false));
   };
-  const port = client.port(WorkThreadsPort);
+  const edits = threadEdits(client);
   const id = summary.id;
   const tags = summary.tags ?? [];
   const created = entries.find((entry) => entry.type === "created");
@@ -103,12 +103,12 @@ export function ThreadHead({
       },
       (index) => {
         const kind = SORTED_KINDS[index];
-        if (kind !== undefined && kind !== summary.kind) run(() => port.setKind({ id, kind }));
+        if (kind !== undefined && kind !== summary.kind) run(() => edits.setKind(id, kind));
       },
     );
   };
 
-  const setTags = (next: readonly string[]) => run(() => port.setTags({ id, tags: [...next] }));
+  const setTags = (next: readonly string[]) => run(() => edits.setTags(id, next));
   const addTag = () => {
     const offered = tagsInUse(threads)
       .filter((tag) => !tags.includes(tag))
@@ -144,7 +144,7 @@ export function ThreadHead({
       undefined,
       (typed) => {
         const title = (typed ?? "").trim();
-        if (title !== "" && title !== summary.title) run(() => port.setTitle({ id, title }));
+        if (title !== "" && title !== summary.title) run(() => edits.rename(id, title));
       },
       "plain-text",
       summary.title,
@@ -279,9 +279,7 @@ export function ThreadHead({
         <Button
           label={isOpen(summary) ? "Close thread" : "Reopen"}
           disabled={busy}
-          onPress={() =>
-            run(() => port.setState({ id, state: isOpen(summary) ? "closed" : "open" }))
-          }
+          onPress={() => run(() => edits.setState(id, isOpen(summary) ? "closed" : "open"))}
         />
         {summary.owner !== null &&
         summary.owner !== chatId &&
