@@ -12,13 +12,48 @@ export function hourWords(hour) {
   return hour < 12 ? hour + " a.m." : hour - 12 + " p.m.";
 }
 
-/** The install's two hours in words, as the job says them: "between 3 and 5 a.m.", "between 11 a.m. and 1 p.m.". */
-export function windowWords(installHour) {
-  const end = installHour + 2;
-  const to = hourWords(end);
-  if (installHour >= 1 && end < 12) return "between " + installHour + " and " + to;
-  if (installHour >= 13 && end < 24) return "between " + (installHour - 12) + " and " + to;
-  return "between " + hourWords(installHour) + " and " + to;
+/**
+ * By how many hours this computer's clock is ahead of the server's, whose clock the job goes by: one in Chicago that
+ * installs at 13:00 does so at 3 a.m. in China. Each clock is its minutes ahead of UTC. Null where that is no whole
+ * number of hours, or the server's zone is not known here (NaN): the hours are then the server's, and are said to be.
+ */
+export function hoursAhead(minutesThere, minutesHere) {
+  const ahead = (minutesHere - minutesThere) / 60;
+  return Number.isInteger(ahead) ? ahead : null;
+}
+
+/** An hour of the server's clock on this computer's. */
+export function hourHere(hour, ahead) {
+  return (((hour + (ahead || 0)) % 24) + 24) % 24;
+}
+
+/** Whether the install may start at an hour of this computer's clock. */
+export function mayInstallFrom(hour, ahead) {
+  const there = hourHere(hour, -(ahead || 0));
+  return there >= HOURS.least && there <= HOURS.most;
+}
+
+/**
+ * The install's two hours in words, on this computer's clock: "between 3 and 5 a.m.", "between 11 a.m. and 1 p.m.". The
+ * job itself says them the same way, on the server's clock.
+ */
+export function windowWords(installHour, ahead) {
+  const from = hourHere(installHour, ahead);
+  const end = from + 2;
+  const to = hourWords(end % 24);
+  const whose = ahead === null ? " on the server's clock" : "";
+  if (from >= 1 && end < 12) return "between " + from + " and " + to + whose;
+  if (from >= 13 && end < 24) return "between " + (from - 12) + " and " + to + whose;
+  return "between " + hourWords(from) + " and " + to + whose;
+}
+
+/** The hour the dial's keys move to, over those that are greyed; undefined for none. */
+export function nextHour(from, step, allowed) {
+  for (let away = 1; away <= 24; away++) {
+    const hour = (from + step * away + 48) % 24;
+    if (allowed(hour)) return hour;
+  }
+  return undefined;
 }
 
 const ORDINALS = ["", "", "second", "third"];

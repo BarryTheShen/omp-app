@@ -378,7 +378,7 @@ fn main() {
         // three.js for widgets that ask for it (`libs="three"`, `tools/widget-qt.ts`): loaded by the widget's page.
         "qml/widgetlibs/three.js",
     ])
-    .files(["src/session.rs", "src/clipboard.rs", "src/light_copy.rs", "src/palette.rs", "src/applog.rs", "src/robot.rs", "src/formulas.rs", "src/pace.rs"])
+    .files(["src/session.rs", "src/clipboard.rs", "src/light_copy.rs", "src/zone.rs", "src/palette.rs", "src/applog.rs", "src/robot.rs", "src/formulas.rs", "src/pace.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
     .qt_module("Gui")
     // The probes find the item a click landed on (`cpp/applog.cpp`).
@@ -393,6 +393,7 @@ fn main() {
     .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
     .cpp_file("cpp/clipboard.cpp")
     .cpp_file("cpp/light_copy.cpp")
+    .cpp_file("cpp/zone.cpp")
     // Links in Markdown text in the theme's accent (`src/palette.rs`).
     .cpp_file("cpp/palette.cpp")
     // The app's own log: Qt's messages kept in a file too (`src/applog.rs`).

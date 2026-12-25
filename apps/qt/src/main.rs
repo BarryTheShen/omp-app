@@ -14,6 +14,7 @@ mod palette;
 mod robot;
 mod runtime;
 mod session;
+mod zone;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use omp_core::{chat_link, instance};

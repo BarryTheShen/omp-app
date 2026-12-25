@@ -20,7 +20,11 @@ ColumnLayout {
     readonly property PortCalls calls: PortCalls {}
     readonly property var job: updates === null ? null : updates.job
     readonly property var schedule: updates === null ? undefined : updates.schedule
-    readonly property string window: schedule === undefined ? "" : Omp.windowWords(schedule.installHour)
+    // The server names its time zone with its usage rules, which go by it; until it has, the hours are said to be its own.
+    property var ahead: null
+    readonly property string window: schedule === undefined ? "" : Omp.windowWords(schedule.installHour, ahead)
+    /** The install hour on this computer's clock. */
+    readonly property int hour: schedule === undefined ? 3 : Omp.hourHere(schedule.installHour, ahead)
     readonly property bool following: updates !== null && (updates.request !== null || (job !== null && job.running !== undefined))
 
     function dayOf(at) {
@@ -58,6 +62,9 @@ ColumnLayout {
     Component.onCompleted: {
         calls.call("A0.app", "serverInfo", {}, (answer) => {
             omp.version = answer.omp === undefined || answer.omp === null ? null : answer.omp.version
+        }, () => {})
+        calls.call("A0.chatSession", "usageRules", {}, (answer) => {
+            omp.ahead = Omp.hoursAhead(session.zoneMinutes(answer.timeZone), -new Date().getTimezoneOffset())
         }, () => {})
         read()
     }
@@ -159,22 +166,22 @@ ColumnLayout {
         }
         AppLine {
             title: "Install from"
-            words: Omp.ended("A new omp that passed installs " + omp.window + ". Every chat is paused for the move, a reply under way too, and goes on after it")
+            words: Omp.ended("A new omp that passed installs " + omp.window) + " Every chat is paused for the move, a reply under way too, and goes on after it."
             SettingRow.Plain {
                 id: dialButton
                 outlined: true
                 enabled: !omp.saving
-                text: omp.schedule === undefined ? "" : String(omp.schedule.installHour).padStart(2, "0") + ":00   " + Omp.dialHourWords(omp.schedule.installHour)
-                Accessible.name: "Install from: " + (omp.schedule === undefined ? "" : Omp.dialHourWords(omp.schedule.installHour))
+                text: omp.schedule === undefined ? "" : String(omp.hour).padStart(2, "0") + ":00   " + Omp.dialHourWords(omp.hour)
+                Accessible.name: "Install from: " + (omp.schedule === undefined ? "" : Omp.dialHourWords(omp.hour))
                 onClicked: dial.open()
                 HourDial {
                     id: dial
                     y: dialButton.height + 4
                     x: dialButton.width - width
-                    value: omp.schedule === undefined ? 3 : omp.schedule.installHour
+                    value: omp.hour
                     onChosen: (hour) => {
                         dial.close()
-                        if (hour !== omp.schedule.installHour) omp.save({ installHour: hour }, "The install hour was not saved")
+                        if (hour !== omp.hour) omp.save({ installHour: Omp.hourHere(hour, -(omp.ahead || 0)) }, "The install hour was not saved")
                     }
                 }
             }
@@ -251,7 +258,7 @@ ColumnLayout {
     }
 
     // The day's hours on a clock, a.m. on the outer ring and p.m. on the inner, the install's two hours from the one
-    // picked drawn as an arc; 10 and 11 p.m. are greyed (the window must end by 11 p.m.). The arrows move the
+    // picked drawn as an arc; the server's 10 and 11 p.m. are greyed (the window must end by its 11 p.m.). The arrows move the
     // highlight, Enter picks it.
     component HourDial: Popup {
         id: hourDial
@@ -267,8 +274,7 @@ ColumnLayout {
             id: face
             label: "Install from"
             value: hourDial.value
-            least: Omp.HOURS.least
-            most: Omp.HOURS.most
+            allowed: (hour) => Omp.mayInstallFrom(hour, omp.ahead)
             length: 2
             onChosen: (hour) => hourDial.chosen(hour)
         }

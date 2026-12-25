@@ -430,3 +430,51 @@ check(
   },
   120_000,
 );
+
+check("omp's install hour is said, and set, on this computer's clock", async ({ app, server }) => {
+  const settings = join(server.root, "data/omp-update-settings.json");
+  // Twelve hours from the server's clock, wherever these tests run ("Etc/GMT-12" is twelve ahead of UTC).
+  const here = (12 - new Date().getTimezoneOffset() / 60 + 35) % 24 - 11;
+  const schedule = { version: 1, enabled: true, everyNights: 3 };
+  writeFileSync(settings, JSON.stringify({ ...schedule, installHour: 15 }));
+  const lastNight = { at: "2026-11-15T06:00:00.000Z", result: "Nothing to do tonight." };
+  writeFileSync(
+    join(server.root, "data/omp-update.json"),
+    JSON.stringify({ version: 1, lastNight }),
+  );
+  const before = process.env.TZ;
+  process.env.TZ = `Etc/GMT${here > 0 ? "-" : "+"}${Math.abs(here)}`;
+  try {
+    await app.quit();
+    await app.start();
+    app.key("ctrl+comma");
+    await section(app, "App");
+    const page = await app.one({ id: "settings-page" });
+    const button: Which = { name: /^Install from: / };
+    await until("the install hour", async () => {
+      const at = (await app.all(button))[0];
+      if (at !== undefined && at.y + at.h < page.y + page.h) return true;
+      app.wheel(page, 3);
+      await app.settle();
+      return false;
+    });
+    await app.one({ text: /passed installs between 3 and 5 a\.m\. Every chat is paused/ });
+    await app.settle();
+    expect((await app.one(button)).name).toBe("Install from: 3 a.m.");
+    await app.press(button);
+    await app.settle();
+    app.picture("install-hour");
+    await app.press({ name: "4 a.m." });
+    await until("omp's file", () => readFileSync(settings, "utf8").includes('"installHour":16'));
+    await app.one({ text: /passed installs between 4 and 6 a\.m\. Every chat is paused/ });
+    app.key("Escape");
+  } catch (failure) {
+    app.picture("install-hour-failed");
+    throw failure;
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+    await app.quit();
+    await app.start();
+  }
+});

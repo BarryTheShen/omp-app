@@ -1139,6 +1139,11 @@ pub mod qobject {
         #[cxx_name = "timeZone"]
         fn time_zone(self: &Session) -> QString;
 
+        /// How many minutes the clock of a named zone is ahead of UTC now; NaN for one not known here.
+        #[qinvokable]
+        #[cxx_name = "zoneMinutes"]
+        fn zone_minutes(self: &Session, zone: &QString) -> f64;
+
         /// The home folder on this computer as a `file://` address: where the file dialogs start.
         #[qinvokable]
         #[cxx_name = "homeFolder"]
@@ -8091,6 +8096,10 @@ impl qobject::Session {
         };
         let url = omp_core::diagram::svg_url(&svg);
         QString::from(json!({ "url": url, "width": width, "height": height }).to_string().as_str())
+    }
+
+    pub fn zone_minutes(&self, zone: &QString) -> f64 {
+        crate::zone::zone_minutes(&zone.to_string())
     }
 
     pub fn time_zone(&self) -> QString {
