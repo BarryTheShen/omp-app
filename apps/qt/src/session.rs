@@ -1797,6 +1797,7 @@ use omp_core::on_their_way::{Joined, OnTheirWay};
 use omp_core::owed::Look;
 use omp_core::times::SendLost;
 use omp_core::sending::Sending;
+use omp_core::services::Services;
 use omp_core::unsent::{self, Unsent};
 use omp_core::highlight;
 use omp_core::kept;
@@ -2022,8 +2023,8 @@ enum Command {
     Regroup,
     /// A notice's × (its id).
     DismissNotice(i64),
-    /// A service this chat started is shared (`sharedForChat`'s words).
-    Shared(Value),
+    /// The services this chat started changed (`Shared::services`).
+    Services,
     /// A `!!` command or `$$` code sent from here (its input): its row says "not in context" once omp runs it.
     ExpectShell(String),
     /// The toast's time is up (its id).
@@ -2075,6 +2076,8 @@ struct Shared {
     page_presses: Mutex<Pressed<Value>>,
     /// The Ports panel shows: the shares are read again as they change.
     shares_shown: AtomicBool,
+    /// The services the open chat started that are shared by themselves.
+    services: Mutex<Services>,
     /// What of the disk is followed: for the Files panel, and for the viewer's file.
     files_watch: Mutex<FilesWatch>,
     /// The Settings page's scope: its settings in force, kept current by the store's changes.
@@ -4515,7 +4518,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         backoff.reset();
         *shared.connection.lock().unwrap() = Some(Arc::clone(&connection));
         shared.linked.send_modify(|links| *links += 1);
-        runtime().spawn(follow_shared_here(Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
+        runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         // A pane's session follows its chat only; the window's first session follows the rest (#14).
         let pane_only = shared.pane_only.load(Ordering::SeqCst);
         if !pane_only {
@@ -4529,7 +4532,6 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_usage_limits(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
             runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
             runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last));
-            runtime().spawn(follow_shares(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
@@ -4940,6 +4942,9 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             vec![ChatChange::Folder(folder.clone()), ChatChange::State("opening"), ChatChange::Problem(String::new()), ChatChange::Action("")],
         );
         let mut state = ChatState::new(now);
+        if let Some((id, _)) = &existing {
+            state.set_services(shared.services.lock().unwrap().of(id));
+        }
         let mut details = omp_core::details::Details::new(now);
         let mut btw = omp_core::btw::Btw::new(now);
         // The copy this computer kept of the chat shows at once, before the server answers (seconds over a slow link); the
@@ -5678,6 +5683,9 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             continue;
                         }
                         Command::DismissNotice(_) | Command::SignedIn(_) => {
+                            if matches!(&command, Command::DismissNotice(id) if state.is_services(*id)) {
+                                shared.services.lock().unwrap().close();
+                            }
                             let seqs = match &command {
                                 Command::DismissNotice(id) => state.dismiss_notice(*id),
                                 Command::SignedIn(name) => state.signed_in(name),
@@ -5691,8 +5699,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             dirty = true;
                             continue;
                         }
-                        Command::Shared(said) => {
-                            state.say_shared(&said);
+                        Command::Services => {
+                            state.set_services(shared.services.lock().unwrap().of(&thread_id));
                             dirty = true;
                             continue;
                         }
@@ -7628,7 +7636,7 @@ impl qobject::Session {
     }
 
     pub fn make_share_link(self: Pin<&mut Self>, id: &QString) {
-        let id = id.to_string();
+        let (id, shared) = (id.to_string(), Arc::clone(&self.rust().shared));
         self.with_connection(move |connection, qt| async move {
             let (url, ended) = match connection.call(SHARES, "open", json!({ "id": id })).await {
                 Ok(opened) => (opened["url"].as_str().unwrap_or_default().to_owned(), false),
@@ -7636,6 +7644,9 @@ impl qobject::Session {
                 Err(CallError::App(error)) if error.code == "not_found" => (String::new(), true),
                 Err(_) => (String::new(), false),
             };
+            if ended {
+                keep_services(&shared, |each| each != id);
+            }
             let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
                 session.share_link_made(QString::from(id.as_str()), QString::from(url.as_str()), ended);
             });
@@ -10241,36 +10252,65 @@ fn show_config(qt: &Qt, view: &Mutex<ConfigView>) {
     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_config(QString::from(shown.as_str())));
 }
 
-/// The shares' changes (`changed`): while the Ports panel shows, each reads them again.
+/// Changes that come together (three services started at once) have the shares read once.
+const LOOK_AFTER: Duration = Duration::from_millis(300);
+
+/// The services that chats start, shared by themselves (`sharedForChat`): this window's chat shows its own. As the shares
+/// change (`changed`) they are read again, while the Ports panel shows them or the chat has a service that may have stopped.
 async fn follow_shares(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
-    let stream = format!("{SHARES}/changed");
-    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
-    while events.recv().await.is_some() {
-        if generation.load(Ordering::SeqCst) != mine {
-            break;
-        }
-        if shared.shares_shown.load(Ordering::SeqCst) {
-            let list = list_shares(&connection).await;
-            let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
+    let streams = ["changed", "sharedForChat"].map(|event| format!("{SHARES}/{event}"));
+    let [Ok(mut changes), Ok(mut started)] = [0, 1].map(|at| connection.subscribe(&streams[at], None)) else { return };
+    let wanted = || shared.shares_shown.load(Ordering::SeqCst) || !shared.services.lock().unwrap().is_empty();
+    // One may have stopped while there was no link.
+    let mut look = wanted().then(tokio::time::Instant::now);
+    loop {
+        tokio::select! {
+            change = changes.recv() => {
+                if change.is_none() || generation.load(Ordering::SeqCst) != mine {
+                    break;
+                }
+                look = Some(tokio::time::Instant::now() + LOOK_AFTER);
+            }
+            event = started.recv() => {
+                let Some(event) = event.filter(|_| generation.load(Ordering::SeqCst) == mine) else { break };
+                let said = event.payload;
+                let chat = shared.chat_id().filter(|chat| said["threadId"] == chat.as_str());
+                if chat.is_some_and(|chat| shared.services.lock().unwrap().started(&chat, &said)) {
+                    show_services(&shared);
+                }
+            }
+            () = tokio::time::sleep_until(look.unwrap_or_else(tokio::time::Instant::now)), if look.is_some() => {
+                look = None;
+                if !wanted() {
+                    continue;
+                }
+                let listed = connection.call(SHARES, "list", json!({})).await;
+                if let Some(shares) = listed.as_ref().ok().and_then(|listed| listed["shares"].as_array()) {
+                    keep_services(&shared, |id| shares.iter().any(|share| share["id"] == id));
+                }
+                if shared.shares_shown.load(Ordering::SeqCst) {
+                    let list = shares_shown(listed).to_string();
+                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_shares(QString::from(list.as_str())));
+                }
+            }
         }
     }
-    connection.unsubscribe(&stream);
+    for stream in &streams {
+        connection.unsubscribe(stream);
+    }
 }
 
-/// The services that chats start, shared by themselves: this window's chat says where its own opens (`#followShares`).
-async fn follow_shared_here(shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
-    let stream = format!("{SHARES}/sharedForChat");
-    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
-    while let Some(event) = events.recv().await {
-        if generation.load(Ordering::SeqCst) != mine {
-            break;
-        }
-        let said = event.payload;
-        if let Some(chat) = shared.chat.lock().unwrap().as_ref().filter(|chat| said["threadId"] == chat.thread_id.as_str()) {
-            let _ = chat.commands.send(Command::Shared(said));
-        }
+/// The chat's services whose share is over leave its row.
+fn keep_services(shared: &Shared, runs: impl Fn(&str) -> bool) {
+    if shared.services.lock().unwrap().keep(runs) {
+        show_services(shared);
     }
-    connection.unsubscribe(&stream);
+}
+
+fn show_services(shared: &Shared) {
+    if let Some(chat) = shared.chat.lock().unwrap().as_ref() {
+        let _ = chat.commands.send(Command::Services);
+    }
 }
 
 /// What waits on the dashboard (the web's `useDashboardWaiting`): told once on connecting, then at each change of omp's

@@ -7,6 +7,7 @@
 //! Entries are kept as JSON (`serde_json::Value`): they are omp's session entries, read as the web app reads them, with
 //! fields it does not know left as they are.
 
+use crate::services::Service;
 use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -105,7 +106,7 @@ pub enum Row {
     Tools { key: String, tools: Vec<ActiveTool>, first: bool },
     Working { key: String },
     Shell { key: String, run: ShellRun },
-    Notice { key: String, id: i64, text: String, level: String, share: Option<String> },
+    Notice { key: String, id: i64, text: String, level: String, services: Vec<Service> },
     /// Entries of the file still on their way, between what this computer kept and the newest window.
     Gap { key: String },
     ToolGroup { key: String, items: Vec<GroupItem>, busy: bool },
@@ -136,8 +137,8 @@ pub struct Notice {
     /// The entry it came after (`entry_key`; `FIRST` before any), whose row it stays under as the chat goes on. None: at
     /// the end, for what the app says of the chat as it is now.
     pub after: Option<String>,
-    /// The share it tells of, when a service this chat started was shared by itself: its row has Open.
-    pub share: Option<String>,
+    /// The services this chat started that are shared by themselves, all in one row, the newest last.
+    pub services: Vec<Service>,
     /// The numbers its events have on the chat's stream, one for each time it was said; none for the app's own.
     pub seqs: Vec<u64>,
 }
@@ -296,7 +297,7 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         for notice in &snapshot.notices {
             if (key.is_none() || notice.after.as_deref() == key) && placed.insert(notice.id) {
                 let (id, text, level) = (notice.id, notice.text.clone(), notice.level.clone());
-                rows.push(Row::Notice { key: format!("notice:{id}"), id, text, level, share: notice.share.clone() });
+                rows.push(Row::Notice { key: format!("notice:{id}"), id, text, level, services: notice.services.clone() });
             }
         }
     };

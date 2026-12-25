@@ -7,6 +7,7 @@
 //! subagents and plan are not here: other parts follow them.
 
 use crate::rows::{self, partial_text, ActiveTool, Snapshot};
+use crate::services::{self, Service};
 use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -693,28 +694,39 @@ impl ChatState {
     fn notify_after(&mut self, after: Option<String>, text: String, level: &str) {
         // Said again with nothing between (a `/retry` pressed four times): one row, which one press closes.
         if let Some(last) = self.notices.last_mut() {
-            if last.text == text && last.level == level && last.after == after && last.share.is_none() {
+            if last.text == text && last.level == level && last.after == after {
                 last.seqs.extend(self.seq);
                 return;
             }
         }
         let id = self.notices.last().map_or(0, |last| last.id) + 1;
         let seqs = self.seq.into_iter().collect();
-        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, share: None, seqs });
+        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, services: Vec::new(), seqs });
     }
 
-    /// A service this chat started is shared (`A0.shares`' `sharedForChat`): a row that says so, with Open; one for each
-    /// share.
-    pub fn say_shared(&mut self, said: &Value) {
-        let (Some(id), Some(port)) = (said["share"]["id"].as_str(), said["share"]["port"].as_u64()) else { return };
-        if self.notices.iter().any(|notice| notice.share.as_deref() == Some(id)) {
+    /// The services this chat started that are shared by themselves: one row for all of them. It comes under what is newest
+    /// when one more starts, stays there as one stops, and goes with the last one.
+    pub fn set_services(&mut self, services: &[Service]) {
+        let shown = self.notices.iter().position(|notice| !notice.services.is_empty());
+        let known = |service: &Service| shown.is_some_and(|at| self.notices[at].services.contains(service));
+        if let Some(at) = shown.filter(|_| !services.is_empty() && services.iter().all(known)) {
+            self.notices[at].text = services::words(services);
+            self.notices[at].services = services.to_vec();
             return;
         }
-        let program = said["program"].as_str().unwrap_or("A service");
-        self.notify(format!("{program} is listening on port {port}. It opens on your paired devices."), "info");
-        if let Some(said) = self.notices.last_mut() {
-            said.share = Some(id.to_owned());
+        let id = self.notices.last().map_or(0, |last| last.id) + 1;
+        if let Some(at) = shown {
+            self.notices.remove(at);
         }
+        if !services.is_empty() {
+            let (text, after) = (services::words(services), Some(self.newest()));
+            self.notices.push(rows::Notice { id, text, level: "info".into(), after, services: services.to_vec(), seqs: Vec::new() });
+        }
+    }
+
+    /// The notice is the row of the chat's services.
+    pub fn is_services(&self, id: i64) -> bool {
+        self.notices.iter().any(|notice| notice.id == id && !notice.services.is_empty())
     }
 
     /// The newest entry's key, the reply being written ahead of it.

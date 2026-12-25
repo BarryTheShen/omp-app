@@ -4,6 +4,7 @@
 //! turn goes on, the toast) at the same marks.
 
 use omp_core::chat::{ChatState, CutResult};
+use omp_core::services::Service;
 use omp_core::rows::{build_rows, shape, transcript, Row};
 use omp_core::view::{call_results, view_row};
 use serde_json::{json, Value};
@@ -387,4 +388,26 @@ fn a_missing_sign_in_is_said_once_and_goes_once_signed_in() {
     assert_eq!(state.signed_in("Claude"), [4]);
     assert_eq!(state.status().toast.map(|toast| toast.text).as_deref(), Some("Signed in to Claude."));
     assert_eq!(state.snapshot().notices.len(), 1);
+}
+
+#[test]
+fn a_chats_services_are_one_row_a_new_one_brings_it_to_the_newest_place() {
+    let service = |port: u64| Service { id: format!("s{port}"), program: Some("python3".into()), port };
+    let texts = |state: &ChatState| state.snapshot().notices.into_iter().map(|notice| notice.text).collect::<Vec<_>>();
+    let mut state = ChatState::new(|| 7);
+    state.set_services(&[service(3000)]);
+    state.say_error("omp stopped".into());
+    state.set_services(&[service(3000), service(3001)]);
+    assert_eq!(texts(&state), ["omp stopped", "python3 is listening on ports 3000 and 3001. They open on your paired devices."]);
+    let id = state.snapshot().notices[1].id;
+    assert!(state.is_services(id) && !state.is_services(state.snapshot().notices[0].id));
+    // One stops: the row stays where it is, as the one it was.
+    state.say_error("Another word.".into());
+    state.set_services(&[service(3001)]);
+    let notices = state.snapshot().notices;
+    assert_eq!((notices[1].id, &*notices[1].text), (id, "python3 is listening on port 3001. It opens on your paired devices."));
+    state.set_services(&[]);
+    assert_eq!(texts(&state), ["omp stopped", "Another word."]);
+    state.set_services(&[]);
+    assert_eq!(texts(&state).len(), 2);
 }

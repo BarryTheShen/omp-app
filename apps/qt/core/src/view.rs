@@ -5,6 +5,7 @@
 
 use crate::{notices, pictures};
 use crate::rows::{ActiveTool, GroupItem, Row};
+use crate::services::linked;
 use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -366,9 +367,11 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
             "exitCode": run.exit_code, "running": run.running, "cancelled": run.cancelled,
             "truncated": run.truncated, "excludeFromContext": run.exclude_from_context, "cutEntry": run.cut_entry,
         }),
-        Row::Notice { id, text, level, share, .. } => {
+        Row::Notice { id, text, level, services, .. } => {
+            let services: Vec<Value> =
+                linked(services).iter().map(|service| json!({ "id": service.id, "port": service.port })).collect();
             json!({
-                "kind": "notice", "key": key, "id": id, "text": text, "level": level, "share": share,
+                "kind": "notice", "key": key, "id": id, "text": text, "level": level, "services": services,
                 "signedOut": signed_out_of(text).map(|out| out.to_json()),
             })
         }
