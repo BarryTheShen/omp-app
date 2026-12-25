@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { BrowserStatus, BrowserTarget } from "@omp-app/contracts";
+import { BrowserPort, type BrowserStatus, type BrowserTarget, streamKey } from "@omp-app/contracts";
 import type { EdgeRelayState, RelayHost } from "../../../browser/edge-relay";
+import type { BrowserFrame, ServerBrowser } from "../../../browser/server-browser";
 import {
   type BrowserRuntime,
   type BrowserSettingKey,
@@ -93,6 +94,52 @@ function runtimeOver(
     choose: (target: BrowserTarget) => handlers.setTarget({ target }),
   };
 }
+
+describe("a page's pictures", () => {
+  test("a second device that looks at a page that stands still gets its picture, not a blank", async () => {
+    const sent: unknown[] = [];
+    let watched: (stream: string, active: boolean) => void = () => undefined;
+    let draws: (frame: BrowserFrame) => void = () => undefined;
+    let begun = 0;
+    const browser = {
+      onTabs: () => () => undefined,
+      onRunning: () => () => undefined,
+      address: () => null,
+      stop: async () => undefined,
+      watch: async (_id: string, _size: unknown, onFrame: typeof draws) => {
+        begun += 1;
+        draws = onFrame;
+        return async () => undefined;
+      },
+    } as unknown as ServerBrowser;
+    const runtime = createBrowserRuntime({
+      browser,
+      edge: relay().host,
+      edgeChoice: choiceStore(false),
+      settings: settingsOf({}),
+      publish: () => undefined,
+      publishLive: (_stream, payload) => sent.push(payload),
+      watchStreams: (_prefix, listener) => {
+        watched = listener as typeof watched;
+        return () => undefined;
+      },
+    });
+    runtimes.push(runtime);
+    await runtime.ready;
+    const { view } = runtime.registration.handlers as {
+      view: (args: { id: string; width: number; height: number }) => Promise<null>;
+    };
+    const size = { id: "tab", width: 400, height: 600 };
+    await view(size);
+    watched(streamKey(BrowserPort.name, "frame", "tab"), true);
+    const frame = { data: "picture", width: 400, height: 600 };
+    draws(frame);
+    // The second one says its size, the same one: nothing is drawn anew.
+    await view(size);
+    expect(sent).toEqual([frame, frame]);
+    expect(begun).toBe(1);
+  });
+});
 
 describe("which browser chats use: omp's browser.relay", () => {
   test("one set in omp's settings by hand outlives the server's start; choosing your own browser starts the relay", async () => {

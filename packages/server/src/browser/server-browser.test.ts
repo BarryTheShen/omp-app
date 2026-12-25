@@ -1,5 +1,84 @@
 import { describe, expect, test } from "bun:test";
-import { chromeUserAgent, devToolsAddress } from "./server-browser";
+import type { CdpEvent } from "./cdp";
+import { chromeUserAgent, devToolsAddress, streamPage } from "./server-browser";
+
+const soon = (ms = 20) => new Promise((done) => setTimeout(done, ms));
+
+describe("streamPage: a page's pictures", () => {
+  /** Chrome, as far as a stream of pictures goes: `shot` is what the page looks like now. */
+  function chrome() {
+    const listeners = new Set<(event: CdpEvent) => void>();
+    const page = { shot: "first", shots: 0 };
+    return {
+      page,
+      cdp: {
+        closed: false,
+        on: (listener: (event: CdpEvent) => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        send: async <T>(method: string): Promise<T> => {
+          if (method !== "Page.captureScreenshot") return {} as T;
+          page.shots += 1;
+          return { data: page.shot } as T;
+        },
+      },
+      streams: (data: string) => {
+        const metadata = { deviceWidth: 400, deviceHeight: 600 };
+        for (const listener of listeners)
+          listener({
+            method: "Page.screencastFrame",
+            sessionId: "s",
+            params: { data, sessionId: 1, metadata },
+          });
+      },
+    };
+  }
+  const SIZE = { width: 400, height: 600 };
+
+  test("one the stream says nothing of is looked at until it does", async () => {
+    const { cdp, page, streams } = chrome();
+    const seen: string[] = [];
+    let late = 0;
+    const stop = await streamPage(
+      cdp,
+      "s",
+      SIZE,
+      ({ data }) => seen.push(data),
+      () => {
+        late += 1;
+      },
+      5,
+    );
+    await soon(60);
+    page.shot = "typed in";
+    await soon(60);
+    // The same picture is sent once.
+    expect(seen).toEqual(["first", "typed in"]);
+    streams("streamed");
+    const { shots } = page;
+    await soon(60);
+    expect(seen).toEqual(["first", "typed in", "streamed"]);
+    expect(page.shots).toBeLessThanOrEqual(shots + 1);
+    expect(late).toBe(1);
+    await stop();
+  });
+
+  test("one that is streamed at once has no picture taken, and none after its end", async () => {
+    const { cdp, page, streams } = chrome();
+    const seen: string[] = [];
+    const stop = await streamPage(cdp, "s", SIZE, ({ data }) => seen.push(data), undefined, 5);
+    streams("streamed");
+    await soon(40);
+    expect(page.shots).toBe(0);
+    await stop();
+    const unseen = await streamPage(cdp, "s", SIZE, ({ data }) => seen.push(data), undefined, 5);
+    await unseen();
+    await soon(40);
+    expect(page.shots).toBe(0);
+    expect(seen).toEqual(["streamed"]);
+  });
+});
 
 describe("devToolsAddress: where Chrome's DevTools listen, from its output", () => {
   test("a fixed port, for which Chrome writes no DevToolsActivePort file, among its other lines", () => {

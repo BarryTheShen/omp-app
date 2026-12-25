@@ -123,6 +123,84 @@ export function addressOf(typed: string): string {
   return `https://${trimmed}`;
 }
 
+/** How long the stream has for a page's first picture before pictures are taken instead, and how far apart those are. */
+const FIRST_PICTURE_MS = 1_500;
+
+/**
+ * Streams a page, drawn at `size`: every frame goes to `onFrame`. Chrome sends one at the start and one at each change;
+ * on a Mac the first stayed out at times, and a page that stands still (a sign-in's) was never drawn. So without one in
+ * `firstMs` pictures of the page are taken (`late` is told once), until the stream gives its own. The function returned
+ * stops it.
+ */
+export async function streamPage(
+  cdp: Pick<CdpConnection, "send" | "on" | "closed">,
+  session: string,
+  size: { readonly width: number; readonly height: number },
+  onFrame: (frame: BrowserFrame) => void,
+  late: () => void = () => undefined,
+  firstMs = FIRST_PICTURE_MS,
+): Promise<() => Promise<void>> {
+  const width = Math.max(200, Math.round(size.width));
+  const height = Math.max(200, Math.round(size.height));
+  await cdp.send(
+    "Emulation.setDeviceMetricsOverride",
+    { width, height, deviceScaleFactor: 1, mobile: false },
+    session,
+  );
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  /** The stream gave a picture, or was stopped: none is taken any more. */
+  let settled = false;
+  const settle = (): void => {
+    settled = true;
+    clearTimeout(waiting);
+  };
+  const stopFrames = cdp.on((event) => {
+    if (event.method !== "Page.screencastFrame" || event.sessionId !== session) return;
+    const params = event.params as {
+      data: string;
+      sessionId: number;
+      metadata: { deviceWidth: number; deviceHeight: number };
+    };
+    settle();
+    onFrame({
+      data: params.data,
+      width: params.metadata.deviceWidth,
+      height: params.metadata.deviceHeight,
+    });
+    void cdp
+      .send("Page.screencastFrameAck", { sessionId: params.sessionId }, session)
+      .catch(() => undefined);
+  });
+  await cdp.send(
+    "Page.startScreencast",
+    { format: "jpeg", quality: 70, maxWidth: width, maxHeight: height },
+    session,
+  );
+  let taken = "";
+  const take = async (): Promise<void> => {
+    const { data } = await cdp.send<{ data: string }>(
+      "Page.captureScreenshot",
+      { format: "jpeg", quality: 70 },
+      session,
+    );
+    if (settled) return;
+    if (data !== taken) onFrame({ data, width, height });
+    taken = data;
+    waiting = setTimeout(again, firstMs);
+  };
+  const again = (): void => void take().catch(() => undefined);
+  if (!settled)
+    waiting = setTimeout(() => {
+      late();
+      again();
+    }, firstMs);
+  return async () => {
+    settle();
+    stopFrames();
+    if (!cdp.closed) await cdp.send("Page.stopScreencast", {}, session).catch(() => undefined);
+  };
+}
+
 /**
  * The app's own browser (a Chrome on the server's machine): its pages listed as they change, the shown page streamed as
  * frames while someone watches, and the viewer's input sent to it. omp's browser tool drives the same browser through its
@@ -218,6 +296,8 @@ export class ServerBrowser {
         "--no-default-browser-check",
         "--disable-blink-features=AutomationControlled",
         "--mute-audio",
+        // On a Mac, pages in a window that nothing shows were not drawn: the panel said "Drawing the page…" for good.
+        "--disable-backgrounding-occluded-windows",
         "--window-size=1280,800",
         ...(userAgent === null ? [] : [`--user-agent=${userAgent}`]),
         ...(noSandbox === true ? ["--no-sandbox"] : []),
@@ -416,38 +496,9 @@ export class ServerBrowser {
   ): Promise<() => Promise<void>> {
     const cdp = await this.#ready();
     const session = await this.#session(id);
-    const width = Math.max(200, Math.round(size.width));
-    const height = Math.max(200, Math.round(size.height));
-    await cdp.send(
-      "Emulation.setDeviceMetricsOverride",
-      { width, height, deviceScaleFactor: 1, mobile: false },
-      session,
+    return streamPage(cdp, session, size, onFrame, () =>
+      this.#options.logger?.warn("browser.first_picture_late"),
     );
-    const stopFrames = cdp.on((event) => {
-      if (event.method !== "Page.screencastFrame" || event.sessionId !== session) return;
-      const params = event.params as {
-        data: string;
-        sessionId: number;
-        metadata: { deviceWidth: number; deviceHeight: number };
-      };
-      onFrame({
-        data: params.data,
-        width: params.metadata.deviceWidth,
-        height: params.metadata.deviceHeight,
-      });
-      void cdp
-        .send("Page.screencastFrameAck", { sessionId: params.sessionId }, session)
-        .catch(() => undefined);
-    });
-    await cdp.send(
-      "Page.startScreencast",
-      { format: "jpeg", quality: 70, maxWidth: width, maxHeight: height },
-      session,
-    );
-    return async () => {
-      stopFrames();
-      if (!cdp.closed) await cdp.send("Page.stopScreencast", {}, session).catch(() => undefined);
-    };
   }
 
   async stop(): Promise<void> {
