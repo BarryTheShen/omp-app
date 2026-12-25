@@ -71,11 +71,13 @@ GridLayout {
                         // Caps on more than one line take all of it, as a wrapping flex box does.
                         Layout.minimumWidth: lines.length > 1 ? keyList.columnWidth * 0.55 : implicitWidth
                         spacing: 4
-                        // The caps' indices on each line, from their widths on one line (`natural`).
-                        readonly property var lines: {
+                        // The caps' indices on each line, from their widths on one line (`natural`). As text, so that a
+                        // width that changes no line leaves the caps standing.
+                        readonly property var lines: JSON.parse(linesText)
+                        readonly property string linesText: {
                             const most = keyList.columnWidth * 0.55
                             // Built between frames, the caps come one by one: each is waited for.
-                            if (natural.built < naturalCaps.count) return []
+                            if (natural.built < naturalCaps.count) return "[]"
                             const out = []
                             let line = []
                             let used = 0
@@ -91,7 +93,7 @@ GridLayout {
                                 line.push(i)
                             }
                             if (line.length > 0) out.push(line)
-                            return out
+                            return JSON.stringify(out)
                         }
                         Repeater {
                             model: parent.lines
