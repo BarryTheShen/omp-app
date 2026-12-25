@@ -7,10 +7,12 @@ export interface Undrawn {
   readonly below: number;
 }
 
-/** Entries drawn as a thread opens, and each time after. */
-const AT_A_TIME = 20;
+/** Entries drawn as a thread opens: more than a view of it holds. */
+const AT_FIRST = 20;
 /** Of those, over the one it opens at. */
 const OVER = 3;
+/** And each time after: few enough that scrolling meanwhile goes on (20 at once held the window for 0.1 to 0.2 s). */
+const AT_A_TIME = 6;
 const NONE: Undrawn = { above: 0, below: 0 };
 
 /**
@@ -26,8 +28,8 @@ export function useUndrawn(
   const [left, setLeft] = useState<Undrawn | null>(null);
   let undrawn = left ?? NONE;
   if (left === null && count > 0) {
-    const above = Math.max(0, Math.min(opensAt() - OVER, count - AT_A_TIME));
-    undrawn = { above, below: Math.max(0, count - above - AT_A_TIME) };
+    const above = Math.max(0, Math.min(opensAt() - OVER, count - AT_FIRST));
+    undrawn = { above, below: Math.max(0, count - above - AT_FIRST) };
     setLeft(undrawn);
   }
   const { above, below } = undrawn;
