@@ -160,6 +160,19 @@ check("over wide code the wheel moves the chat, and Shift with it the code", asy
   expect(across.y).toBe(up.y);
 });
 
+check("a click in the box long after a double click is one click", async ({ app }) => {
+  await app.newChat();
+  app.type("words to keep");
+  await until("the words", async () => (await app.box()).text === "words to keep");
+  await app.press(await app.box(), { times: 2 });
+  await Bun.sleep(1_500);
+  await app.press(await app.box());
+  app.type("!");
+  await until("the letter", async () => ((await app.box()).text ?? "").includes("!"));
+  expect((await app.box()).text).toBe("words to keep!");
+  app.key("ctrl+a", "BackSpace");
+});
+
 check("a table wraps its cells into a narrow window's column", async ({ app }) => {
   await app.newChat();
   await app.say("table_probe");

@@ -3,6 +3,7 @@
 // window's thread, which says most of them, waited for the disk at each one while other programs kept it busy.
 // At 1 MiB the file starts again, the one before kept as `<file>.1`.
 #include "applog.h"
+#include "clicks.h"
 
 #include <QCursor>
 #include <QElapsedTimer>
@@ -916,6 +917,7 @@ void install_probes(rust::Fn<void(rust::Str)> step, rust::Fn<void(rust::Str, rus
         return;
     watchForCrash(app, settleFiles);
     app->installEventFilter(new Probes(app));
+    install_clicks();
     new Stalls(app);
     startWatchdog();
     // For measuring where the window's time goes (`qmlprofiler --attach localhost -p <port>`): with
