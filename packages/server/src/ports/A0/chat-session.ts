@@ -783,6 +783,7 @@ export class ChatSessionPortRuntime {
               ),
             isPaused: (threadId) => this.#pausedOrWished(threadId),
             folderOf: (threadId) => context.processRegistry.folderOf(threadId),
+            isAgents: (threadId) => context.isAgentsChat?.(threadId) === true,
             ...(context.usagePace === undefined ? {} : { pace: context.usagePace }),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
           });

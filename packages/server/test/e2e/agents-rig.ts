@@ -25,6 +25,7 @@ export const scout: Agent = {
   ],
   can: { tools: [], reads: [], writes: [], hosts: [] },
   jobsADay: 20,
+  dollarsAWeek: null,
   createdAt: 0,
   updatedAt: 0,
 };

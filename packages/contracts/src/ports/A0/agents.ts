@@ -102,6 +102,8 @@ export const Agent = z.object({
   can: AgentCan,
   /** Past it a job waits until the next day. */
   jobsADay: z.int().min(1).max(200),
+  /** Dollars by the models' prices, of any seven days; past them no job begins and one at work gets no answer. Null: no end. */
+  dollarsAWeek: z.number().positive().max(100_000).nullable(),
   createdAt: z.int().nonnegative(),
   updatedAt: z.int().nonnegative(),
 });
@@ -133,6 +135,8 @@ export const AgentJob = z.object({
   endedAt: z.int().nonnegative().nullable(),
   /** Why it waits longer than for its turn, or why it failed. */
   problem: z.string().max(512).nullable(),
+  /** What it used of the models so far, in dollars by their prices. */
+  spent: z.number().nonnegative(),
 });
 export type AgentJob = z.infer<typeof AgentJob>;
 
@@ -151,6 +155,8 @@ export const AgentRow = z.object({
   on: z.boolean(),
   next: AgentNext.nullable(),
   jobs: z.array(AgentJob),
+  /** What its jobs of the last seven days used, in dollars by the models' prices. */
+  week: z.number().nonnegative(),
 });
 export type AgentRow = z.infer<typeof AgentRow>;
 
@@ -168,6 +174,7 @@ export const AgentPage = z.object({
   notes: z.string(),
   next: AgentNext.nullable(),
   jobs: z.array(AgentJob),
+  week: z.number().nonnegative(),
   /** What wakes it but cannot just now, by the wake's id: GitHub that could not be asked. */
   problems: z.record(z.string(), z.string().max(300)),
   /** Whether its chats are walled in on this computer; why not, when they are not. */

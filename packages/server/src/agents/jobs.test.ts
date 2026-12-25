@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Agent, AgentId, ThreadId, WorkThreadId } from "@omp-app/contracts";
-import { AgentJobs, type JobThread, type KeptJob, NUDGE } from "./jobs";
+import { AFTER_LIMIT_MS, AgentJobs, type JobThread, type KeptJob, NUDGE } from "./jobs";
 
 const MINUTE = 60_000;
 
@@ -15,6 +15,8 @@ class World {
   chats = new Map<string, { busy: boolean; told: string[]; stopped: number; left: boolean }>();
   /** The hosts each chat asked for and may not reach. */
   refused = new Map<string, string[]>();
+  /** The dollars each chat used, all of them in the last seven days. */
+  spent = new Map<string, number>();
   /** Beginnings that fail before one works. */
   failing = 0;
   watched = false;
@@ -49,6 +51,8 @@ class World {
       threadOf: (id) => (this.threads.get(id) as JobThread | undefined) ?? null,
       settled: async (chat) => this.chats.get(chat)?.busy !== true,
       refused: async (chat) => this.refused.get(chat) ?? [],
+      spent: async (_agent, chat) => this.spent.get(chat) ?? 0,
+      spentInWeek: () => [...this.spent.values()].reduce((sum, each) => sum + each, 0),
       tell: async (chat, text) => {
         const there = this.chats.get(chat);
         if (there === undefined) throw new Error("no such chat");
@@ -90,6 +94,7 @@ class World {
       wakes: [],
       can: { tools: [], reads: [], writes: [], hosts: [] },
       jobsADay: 100,
+      dollarsAWeek: null,
       createdAt: 0,
       updatedAt: 0,
       ...change,
@@ -346,7 +351,60 @@ describe("how many work at once", () => {
     });
     world.held = null;
     await world.later(MINUTE);
+    // The person's chats go on first.
+    expect(world.states(agent)).toBe("waiting");
+    await world.later(AFTER_LIMIT_MS);
     expect(world.states(agent)).toBe("working");
+  });
+
+  test("once a limit is over, the jobs it held begin one after another; those after them wait for nothing", async () => {
+    const agent = world.agent("issues");
+    world.held = "The Claude limit is at 61 %.";
+    for (const text of ["A", "B"]) {
+      await world.give(agent, text);
+      world.now += 1;
+    }
+    await settle();
+    world.held = null;
+    await world.later(MINUTE);
+    await world.later(AFTER_LIMIT_MS);
+    expect(world.states(agent)).toBe("working waiting");
+    await world.later(MINUTE);
+    expect(world.states(agent)).toBe("working waiting");
+    await world.later(MINUTE);
+    expect(world.states(agent)).toBe("working working");
+    await world.later(MINUTE);
+    await world.give(agent, "C");
+    await settle();
+    expect(world.states(agent)).toBe("working working working");
+  });
+
+  test("past the dollars its page allows for seven days, a job waits and one at work ends; both go on once it allows more", async () => {
+    const agent = world.agent("issues", { dollarsAWeek: 50 });
+    const first = await world.give(agent, "First");
+    await settle();
+    world.spent.set(`c-${first.id}`, 50.004);
+    world.now += 1;
+    await world.give(agent, "Second");
+    await settle();
+    expect(world.jobs.openOf(agent.id).map(({ state, problem }) => [state, problem])).toEqual([
+      ["working", null],
+      ["waiting", "It used the $50 its page allows for seven days."],
+    ]);
+    // Its model answers it no more, so its turn ends.
+    await world.turnEnds(first.id);
+    expect(world.jobs.lastOf(agent.id, 2)[1]).toMatchObject({
+      state: "failed",
+      problem: "It used the $50 its page allows for seven days.",
+      spent: 50,
+    });
+    expect(world.threads.get(`thread${first.id}`)?.said.at(-1)).toBe(
+      "It used the $50 its page allows for seven days. Allow more there and write here, and this job goes on.",
+    );
+    world.agent("issues", { dollarsAWeek: 100 });
+    world.jobs.onThread(first.thread as WorkThreadId, true);
+    await world.later(MINUTE);
+    expect(world.states(agent)).toBe("working working");
   });
 
   test("an agent at its jobs of a day waits, and another agent's job goes before it", async () => {

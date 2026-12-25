@@ -1501,6 +1501,8 @@ await Bun.write(
     "",
   ].join("\n"),
 );
+/** What the first model costs, in dollars for a million words either way, when a test asks for a price. */
+const price = process.env.FAKE_OPENAI_PRICE;
 await Bun.write(
   path.join(agentDir, "models.yml"),
   [
@@ -1513,6 +1515,9 @@ await Bun.write(
     "      - id: fake-model",
     "        name: Fake Model",
     "        reasoning: true",
+    ...(price === undefined
+      ? []
+      : [`        cost: { input: ${price}, output: ${price}, cacheRead: 0, cacheWrite: 0 }`]),
     // More models, one with a very long name and id, so layout tests see a list like a real one.
     "      - id: claude-3-5-sonnet-20240620",
     "        name: Claude Sonnet 3.5",

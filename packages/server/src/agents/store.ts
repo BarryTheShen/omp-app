@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir, open, readdir, rename } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AGENT_NOTES_MAX,
@@ -12,6 +12,7 @@ import { z } from "zod";
 import { readKept, writeFileAtomic, writeKept } from "../modules/A1/fs";
 import { madeFiles, NOTES_FILE } from "./home";
 import { isZone } from "./next-wake";
+import { SpentBook } from "./wall/purse";
 import { SEARCH_HOSTS, type WallSpec } from "./wall/spec";
 
 /** A change an agent cannot take, in words for whoever asked for it. */
@@ -23,8 +24,14 @@ const Settings = z.object({ atWork: z.int().min(1).max(AGENTS_AT_WORK_MAX) });
 
 const DEFINITION = "agent.json";
 const SETTINGS = "settings.json";
+const SPENT = "spent.txt";
 /** Agents taken away, each folder as it was: nothing of theirs is thrown out. */
 const REMOVED = ".removed";
+
+/** The dollars an agent's page allows for seven days, by the file that says what it is; null: no end. */
+export async function dollarsAllowed(definition: string): Promise<number | null> {
+  return Kept.parse(JSON.parse(await readFile(definition, "utf8"))).agent.dollarsAWeek;
+}
 
 export interface AgentStoreOptions {
   readonly now?: () => number;
@@ -41,6 +48,7 @@ export class AgentStore {
   readonly folder: string;
   readonly #now: () => number;
   readonly #agents = new Map<AgentId, Kept>();
+  readonly #spent = new Map<AgentId, SpentBook>();
   readonly #listeners = new Set<(id: AgentId | null) => void>();
   #atWork = AGENTS_AT_WORK;
   /** One change at a time: each reads what the one before it left. */
@@ -62,6 +70,7 @@ export class AgentStore {
           Kept.parse(saved),
         );
         if (kept !== null && kept.agent.id === id.data) store.#agents.set(id.data, kept);
+        await store.spentOf(id.data).forget(store.#now());
       } catch (error) {
         options.onUnreadable?.(join(folder, id.data), String(error));
       }
@@ -120,6 +129,16 @@ export class AgentStore {
     return folder.startsWith(`${this.folder}/`);
   }
 
+  /** The book of what its chats used of the models. */
+  spentOf(id: AgentId): SpentBook {
+    let book = this.#spent.get(id);
+    if (book === undefined) {
+      book = new SpentBook(join(this.folder, id, SPENT));
+      this.#spent.set(id, book);
+    }
+    return book;
+  }
+
   /** What stands inside the wall around its chats. */
   wallOf(
     { id, can }: Agent,
@@ -128,6 +147,8 @@ export class AgentStore {
     const own = join(this.folder, id);
     return {
       ...person,
+      definition: join(own, DEFINITION),
+      spent: join(own, SPENT),
       folder: this.homeOf(id),
       ownHome: join(own, "user"),
       ownOmp: this.ompOf(id),
@@ -220,6 +241,7 @@ export class AgentStore {
       await mkdir(join(this.folder, REMOVED), { recursive: true, mode: 0o700 });
       await rename(join(this.folder, id), join(this.folder, REMOVED, `${id}-${this.#now()}`));
       this.#agents.delete(id);
+      this.#spent.delete(id);
       this.#tell(id);
       return true;
     });

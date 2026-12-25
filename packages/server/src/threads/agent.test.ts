@@ -577,6 +577,7 @@ describe("a job handed to an agent", () => {
           startedAt: null,
           endedAt: null,
           problem: null,
+          spent: 0,
         };
       },
     };

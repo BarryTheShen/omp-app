@@ -241,6 +241,12 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         );
     },
     refused: chats.refused,
+    spent: async (agent, chat) => {
+      const book = store.spentOf(agent);
+      await book.look();
+      return book.of(chat);
+    },
+    spentInWeek: (agent) => store.spentOf(agent).week(now()),
     stop: chats.stop,
     leave: chats.leave,
     changed: tellApps,
@@ -326,6 +332,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     notes: await store.notesOf(agent.id),
     next: agent.on ? nextWake(agent.wakes, now()) : null,
     jobs: [...jobs.lastOf(agent.id, JOBS_ON_PAGE)],
+    week: store.spentOf(agent.id).week(now()),
     problems: Object.fromEntries(
       agent.wakes.flatMap((wake) => {
         const problem = agent.on && wake.on ? issues.problemOf(wake) : null;
@@ -344,6 +351,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
         on: agent.on,
         next: agent.on ? nextWake(agent.wakes, now()) : null,
         jobs: [...jobs.openOf(agent.id)],
+        week: store.spentOf(agent.id).week(now()),
       })),
       atWork: store.atWork,
     }),

@@ -175,6 +175,8 @@ export interface A0PortContext {
     folder: FolderPath,
     chat: { readonly threadId: ThreadId; readonly sessionFile: SessionFilePath },
   ) => Promise<void>;
+  /** Whether a chat is an agent's; absent: none is. */
+  readonly isAgentsChat?: (threadId: ThreadId) => boolean;
   /**
    * Answers a chat's Workbench call (`app.threads`, `thread_*`) from the threads; absent: the tools say so. `id` names the
    * call, the same when the chat's host asks it again of the next server.

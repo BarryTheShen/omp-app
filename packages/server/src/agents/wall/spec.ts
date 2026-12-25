@@ -20,6 +20,9 @@ export const WallSpec = z.object({
   reads: AgentCan.shape.reads,
   writes: AgentCan.shape.writes,
   hosts: z.array(z.string()),
+  /** What the agent is, as its page says it now, and the book of what its chats used of the models. */
+  definition: z.string(),
+  spent: z.string(),
 });
 export type WallSpec = z.infer<typeof WallSpec>;
 

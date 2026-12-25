@@ -134,4 +134,33 @@ describe("an agent behind its wall", () => {
     },
     180_000,
   );
+
+  realTest(
+    "past the dollars its page allows its model answers no more, and goes on once it allows more",
+    async () => {
+      // Each answer of the stand-in is fifteen words: 0.015 dollars.
+      const made = await setup("60000", { FAKE_OPENAI_PRICE: "1000" });
+      const { agents, job, posted, say } = on(await made.start());
+      const agent = { ...scout, dollarsAWeek: 0.02 };
+      const { revision } = await agents.save({ agent, revision: null });
+      await agents.give({ id: "scout", text: "Look around", call: "c1" });
+      const begun = await job("Look around", (each) => each.chat !== null);
+      await say(begun.thread, "One more");
+      await posted(begun.thread, "It used the $0.02 its page allows for seven days.");
+      const ended = await job("Look around", ({ state }) => state === "failed");
+      expect(ended.spent).toBe(0.03);
+      const answers = async () => {
+        const [file = ""] = await Array.fromAsync(
+          new Bun.Glob(`sessions/*/*_${begun.chat}.jsonl`).scan({ cwd: made.agentDir }),
+        );
+        return (await readFile(join(made.agentDir, file), "utf8")).split('"text":"pong"').length;
+      };
+      const before = await answers();
+      await agents.save({ agent: { ...agent, dollarsAWeek: 5 }, revision });
+      await say(begun.thread, "Go on");
+      await until(async () => (await answers()) > before, 60_000);
+      expect((await job("Look around", () => true)).state).toBe("working");
+    },
+    180_000,
+  );
 });

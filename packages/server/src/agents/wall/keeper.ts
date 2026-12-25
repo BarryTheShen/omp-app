@@ -21,7 +21,9 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { discoverAuthStorage } from "@oh-my-pi/pi-coding-agent/sdk";
 import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
 import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
+import { dollarsAllowed } from "../store";
 import { modelsBehindWall, wallArguments } from "./bwrap";
+import { Purse } from "./purse";
 import { lead } from "./relay";
 import {
   LOGIN_SOCKET,
@@ -53,6 +55,10 @@ const HOST = /^[a-z0-9.:_-]{1,253}$/;
 /** How many different refused hosts of one chat are told. */
 const REFUSED_MAX = 200;
 
+/** What a model's answer says once the agent has used the dollars its page allows. */
+const DOLLARS_GONE =
+  "This agent has used the dollars its page allows for seven days. It goes on when the user allows more.";
+
 /** The signals that end the keeper reach the chat, which closes itself as it would without a wall. */
 const ENDING = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 
@@ -73,6 +79,12 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
   const registry = new ModelRegistry(storage, undefined, { settings });
   await registry.hydrateCredentialScopedModelCaches();
   registry.refreshInBackground();
+  const purse = new Purse(file, spec, () => dollarsAllowed(spec.definition));
+  const observe = storage.usage.observe.bind(storage.usage);
+  storage.usage.observe = (answer) => {
+    purse.pay(answer.costUsd ?? 0);
+    observe(answer);
+  };
   const gateway = createAuthGatewayRouter({
     storage,
     resolveModel: (id) => {
@@ -84,9 +96,14 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
   const login = Bun.serve({
     unix: join(run, LOGIN_SOCKET),
     maxRequestBodySize: 1024 ** 3,
-    fetch(request, server) {
+    async fetch(request, server) {
       if (!GATEWAY_PATHS.includes(new URL(request.url).pathname))
         return new Response("Not found", { status: 404 });
+      if (request.method === "POST" && (await purse.isEmpty()))
+        return Response.json(
+          { error: { type: "permission_error", message: DOLLARS_GONE } },
+          { status: 403 },
+        );
       // A model may think for minutes before its first word.
       server.timeout(request, 0);
       return gateway.route(request, "agent");
@@ -186,6 +203,7 @@ export async function runKeeper([file, ...command]: readonly string[]): Promise<
     });
   const code = await wall.exited;
   net.close();
+  await purse.written();
   await login.stop(true);
   gateway.close();
   process.exit(wall.signalCode === null ? code : 128 + (constants.signals[wall.signalCode] ?? 0));

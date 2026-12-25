@@ -14,6 +14,8 @@ import { refusedWords } from "./words";
 
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
+/** Once a limit that held jobs back is over, the person's chats go on first: jobs follow, this long after one another. */
+export const AFTER_LIMIT_MS = 2 * MINUTE;
 /** How long a job's chat stays loaded after its thread closed: an answer to its last words finds it still there. */
 export const JOB_LINGERS_MS = 10 * MINUTE;
 /** The same words from the same program within this are one job, however often its alarm rings. */
@@ -94,6 +96,9 @@ export interface AgentJobsDeps {
   readonly post: (thread: WorkThreadId, text: string, state?: WorkThreadState) => Promise<void>;
   /** The hosts a chat's programs asked for and may not reach. */
   readonly refused: (chat: ThreadId) => Promise<readonly string[]>;
+  /** What a chat of an agent's used of the models so far, in dollars, and what all of its did in the last seven days. */
+  readonly spent: (agent: AgentId, chat: ThreadId) => Promise<number>;
+  readonly spentInWeek: (agent: AgentId) => number;
   /** Stops what a chat does: its turn, and all it left running. */
   readonly stop: (chat: ThreadId) => Promise<void>;
   /**
@@ -150,6 +155,9 @@ export class AgentJobs {
   readonly #quietSince = new Map<string, number>();
   #filling: Promise<void> | undefined;
   #fillAgain = false;
+  /** Agents whose jobs a limit holds back, and from when on the next one may begin once it is over; null: at once. */
+  readonly #held = new Set<AgentId>();
+  #nextAfterLimit: number | null = null;
 
   constructor(deps: AgentJobsDeps) {
     this.#deps = deps;
@@ -225,6 +233,7 @@ export class AgentJobs {
       nudged: false,
       left: false,
       refused: [],
+      spent: 0,
     };
     this.#jobs.push(job);
     this.#trim();
@@ -324,6 +333,7 @@ export class AgentJobs {
     const waiting = this.#jobs
       .filter((job) => job.state === "waiting" && !this.#beginning.has(job.id))
       .sort((a, b) => a.createdAt - b.createdAt);
+    if (waiting.length === 0) this.#nextAfterLimit = null;
     for (const { id, agent: agentId } of waiting) {
       if (this.#working() >= this.#deps.atWork()) return;
       const agent = this.#deps.agent(agentId);
@@ -331,11 +341,19 @@ export class AgentJobs {
         this.#fail(id, "The agent was taken away.");
         continue;
       }
-      const held = this.#tooMany(agent) ?? (await this.#deps.heldBack(agent));
+      const limit = await this.#deps.heldBack(agent);
       if (this.#job(id)?.state !== "waiting") continue;
+      const now = this.#deps.now();
+      if (limit !== null) this.#held.add(agent.id);
+      else if (this.#held.delete(agent.id)) this.#nextAfterLimit ??= now + AFTER_LIMIT_MS;
+      const held = this.#tooMany(agent) ?? limit;
       if (held !== null) {
         this.#set(id, { problem: held });
         continue;
+      }
+      if (this.#nextAfterLimit !== null) {
+        if (now < this.#nextAfterLimit) return;
+        this.#nextAfterLimit = now + AFTER_LIMIT_MS;
       }
       this.#begin(agent, id);
     }
@@ -351,8 +369,14 @@ export class AgentJobs {
       (job) => job.agent === agent.id && job.startedAt !== null && job.startedAt > since,
     ).length;
     return begun < agent.jobsADay
-      ? null
+      ? this.#pastItsDollars(agent)
       : `It had ${agent.jobsADay === 1 ? "its one job" : `its ${agent.jobsADay} jobs`} of these 24 hours.`;
+  }
+
+  #pastItsDollars({ id, dollarsAWeek }: Agent): string | null {
+    return dollarsAWeek !== null && this.#deps.spentInWeek(id) >= dollarsAWeek
+      ? `It used the $${dollarsAWeek} its page allows for seven days.`
+      : null;
   }
 
   /** Gives a job its thread and its chat, without holding up the others. */
@@ -419,6 +443,9 @@ export class AgentJobs {
       if (isOpen(job)) this.#fail(id, "Its thread is gone.");
       return;
     }
+    // To the cent: what an answer costs beyond that is no news.
+    const spent = Math.round((await this.#deps.spent(job.agent, chat)) * 100) / 100;
+    if (!job.left && spent > job.spent) this.#set(id, { spent });
     if (isOpen(job)) await this.#tellRefused(job, threadId, chat);
     if (!isOpen(job)) {
       // Its thread was opened again, by the person or its chat: the job goes on, before any that waits.
@@ -445,6 +472,17 @@ export class AgentJobs {
       this.#quietSince.delete(id);
       this.#set(id, { state: "asks", nudged: false });
       return void this.fill();
+    }
+    // Its model answers it no more: neither a word to its chat nor time would move it.
+    const agent = this.#deps.agent(job.agent);
+    const gone = agent === undefined ? null : this.#pastItsDollars(agent);
+    if (gone !== null) {
+      this.#fail(id, gone);
+      await this.#deps.post(
+        threadId,
+        `${gone} Allow more there and write here, and this job goes on.`,
+      );
+      return;
     }
     const since = this.#quietSince.get(id) ?? this.#deps.now();
     this.#quietSince.set(id, since);

@@ -30,6 +30,8 @@ async function walledIn(home: string, can: Can) {
     ownHome: join(own, "user"),
     ownOmp: join(own, "omp"),
     made: join(own, "made"),
+    definition: join(own, "agent.json"),
+    spent: join(own, "spent.txt"),
     reads: (can.reads ?? []).map((path) => join(home, path)),
     writes: (can.writes ?? []).map((path) => join(home, path)),
     hosts: [],

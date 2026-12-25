@@ -698,6 +698,7 @@ export async function createCompositionServer(
     usagePace: () => usageReadings.pace(),
     admitChat: (folder, chat) =>
       fence.admit(folder, chat, (threadId) => sessionFileStore.named(threadId)),
+    isAgentsChat: (threadId) => agentChats.agentOf(threadId) !== undefined,
     todos: {
       agentCall: async (chat, call, name) => {
         // Asked for by whatever runs behind an agent's wall, whether or not the chat has the tool.

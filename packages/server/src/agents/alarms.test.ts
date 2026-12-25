@@ -22,6 +22,7 @@ const agent = (id: string, change: Partial<Agent> = {}): Agent => ({
   wakes: [time("w", "09:00")],
   can: { tools: [], reads: [], writes: [], hosts: [] },
   jobsADay: 8,
+  dollarsAWeek: null,
   createdAt: 0,
   updatedAt: 0,
   ...change,
