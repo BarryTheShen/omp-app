@@ -111,7 +111,7 @@ arrives(
   },
 );
 
-test("a Stop right after a message whose picture is still on its way stops the reply to it", async () => {
+test("a Stop right after a message whose picture is still on its way brings both back, and it goes once when sent", async () => {
   if (world === undefined) throw new Error("the app did not open");
   const { app, server } = world;
   try {
@@ -124,11 +124,17 @@ test("a Stop right after a message whose picture is still on its way stops the r
     app.type("stream_steady");
     app.key("Return");
     await app.press(STOP, { withinMs: 5_000 });
+    await until("it back in the box", async () =>
+      ((await boxOf(app)).text ?? "").endsWith("stream_steady"),
+    );
+    await app.one({ name: "Remove Image 1" });
+    // Longer than its picture takes.
+    await Bun.sleep(15_000);
     expect(saidOnServer(server, "stream_steady")).toBe(0);
-    await until("it to arrive", () => saidOnServer(server, "stream_steady") > 0, 90_000);
-    await app.gone(STOP, 30_000);
-    await Bun.sleep(4_000);
     expect(await app.all(STOP)).toEqual([]);
+    app.key("Return");
+    await until("it to arrive", () => saidOnServer(server, "stream_steady") > 0, 90_000);
+    await Bun.sleep(4_000);
     expect(saidOnServer(server, "stream_steady")).toBe(1);
   } catch (failure) {
     await keep(app, "stop behind a picture");
