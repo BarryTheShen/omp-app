@@ -1420,7 +1420,7 @@ await step(
       const says = join(OUT, "chrome.log");
       await writeFile(
         env.OMP_APP_CHROME,
-        `#!/bin/bash\nexec "${CHROME}" "$@" 2> >(tee -a "${says}" >&2)\n`,
+        `#!/bin/bash\nexec "${CHROME}" --disable-gpu "$@" 2> >(tee -a "${says}" >&2)\n`,
         { mode: 0o755 },
       );
       env.OMP_APP_BROWSER_PORT = "0";
