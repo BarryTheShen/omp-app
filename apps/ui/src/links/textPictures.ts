@@ -50,6 +50,8 @@ const placeOf = (key: string): string | undefined => {
 
 /** The pictures ready to draw, as addresses in this page, by where the store has them. */
 const ready = new Map<string, string>();
+/** Those this browser cannot draw (HEIC, a file that is no picture), by the same: loaded once, not at each look. */
+const undrawable = new Set<string>();
 /** When each was last known to be the folder's own version. */
 const known = new Map<string, number>();
 /** Those on their way, so that one named twice comes once. */
@@ -157,7 +159,9 @@ async function load(
   if (kept !== null && placeOf(key) === addressOf(key, await files.stat({ folder, path })))
     return kept;
   const file = await openedFiles(client).look(folder, path);
-  if (file.stat.size > MOST_BYTES) throw new Error("Too large to show among text.");
+  const address = addressOf(key, file.stat);
+  if (file.stat.size > MOST_BYTES || undrawable.has(address))
+    throw new Error("This file cannot be shown among text.");
   const bytes = bytesOf(file);
   let picture: Blob;
   if (bytes !== null) picture = new Blob([bytes as BlobPart], { type: file.stat.mediaType });
@@ -171,9 +175,14 @@ async function load(
     line = turn.catch(() => undefined);
     picture = await turn;
   }
-  const src = makeReady(addressOf(key, file.stat), picture);
-  const { naturalWidth: width, naturalHeight: height } = await drawn(src);
-  void keep(key, { stat: file.stat, width, height }, picture);
+  const src = makeReady(address, picture);
+  try {
+    const { naturalWidth: width, naturalHeight: height } = await drawn(src);
+    void keep(key, { stat: file.stat, width, height }, picture);
+  } catch (failure) {
+    undrawable.add(address);
+    throw failure;
+  }
   return src;
 }
 
@@ -182,7 +191,7 @@ function drawn(src: string): Promise<HTMLImageElement> {
   return new Promise((done, failed) => {
     const image = new Image();
     image.onload = () => done(image);
-    image.onerror = () => failed(new Error("This file cannot be shown as a picture."));
+    image.onerror = () => failed(new Error("The browser cannot draw it."));
     image.src = src;
   });
 }

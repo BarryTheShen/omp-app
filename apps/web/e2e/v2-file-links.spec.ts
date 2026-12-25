@@ -171,9 +171,10 @@ realTest.describe("new UI: a reply's links to files", () => {
         await page.reload();
         await expect.poll(() => drawn(small), { timeout: 60_000 }).toEqual([200, 200]);
 
-        // In a thread's text too; one the folder does not have is a link, whose click says so.
+        // In a thread's text too; one the folder does not have, and a file that is no picture, is a link.
+        writeFileSync(join(shots, "words.png"), "only words");
         await box.fill(
-          'call_tool thread_open {"title":"New look","kind":"task","text":"![Here](shots/small.png)\\n\\n![Gone](shots/gone.png)"}',
+          'call_tool thread_open {"title":"New look","kind":"task","text":"![Here](shots/small.png)\\n\\n![Gone](shots/gone.png) ![Words](shots/words.png)"}',
         );
         await box.press("Enter");
         await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
@@ -188,6 +189,7 @@ realTest.describe("new UI: a reply's links to files", () => {
         const thread = panel.getByRole("region", { name: "Thread: New look" });
         await expect(thread.getByRole("img", { name: "Here" })).toBeVisible({ timeout: 30_000 });
         await expect(thread.getByRole("link", { name: "Image: Gone" })).toBeVisible();
+        await expect(thread.getByRole("link", { name: "Image: Words" })).toBeVisible();
 
         // A click opens the file, with the picture that is here: its folder is only asked whether it changed.
         await page.waitForTimeout(500);
