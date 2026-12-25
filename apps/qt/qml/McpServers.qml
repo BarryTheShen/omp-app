@@ -31,7 +31,9 @@ ColumnLayout {
     /** The servers being removed: they have no row, neither as omp's file has them nor as the open chat still has. */
     readonly property var leaving: Pressed.pressesOf(session.presses, "mcp").map((press) => press.on)
     function staying(list) { return leaving.length === 0 ? list : list.filter((server) => !leaving.includes(server.scope + "\u0000" + server.name)) }
-    readonly property var rows: M.serverRows(staying(servers === null ? [] : servers), staying(live), chatOpen)
+    /** The names removed here: the open chat goes on listing one until its omp has read the files again. */
+    property var removed: []
+    readonly property var rows: M.serverRows(staying(servers === null ? [] : servers), staying(live).filter((server) => !removed.includes(server.name)), chatOpen)
     readonly property PortCalls calls: PortCalls {}
 
     // A read that fails keeps the list shown, and says so. The rows are free again (`busy`) with it: a switch showed what
@@ -77,8 +79,7 @@ ColumnLayout {
             read: ["A1.mcpConfig", "servers", { folder: folder }]
         }, (listed) => {
             if (listed !== null) mcp.servers = listed.servers
-            // The open chat has it until it read its servers again.
-            mcp.live = mcp.staying(mcp.live)
+            mcp.removed = mcp.removed.concat([server.name])
             mcp.changed(server.name + " removed.")
         }, (why) => { mcp.problem = why })
     }
