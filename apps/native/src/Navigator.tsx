@@ -54,7 +54,7 @@ import { Glance } from "../modules/glance";
 import { stepDone } from "./appTimes";
 import { startBackgroundCheck } from "./backgroundCheck";
 import { boxAttachments } from "./boxAttachments";
-import { ChatDrawer, type ChatListCalls, type ColumnCalls, SlidingChats } from "./ChatDrawer";
+import { ChatColumn, type ChatListCalls, type ColumnCalls, SlidingChats } from "./ChatDrawer";
 import type { ChatHost } from "./ChatScreen";
 import { ChatWindow } from "./ChatWindow";
 import { type ColumnLine, ColumnLines } from "./ColumnLines";
@@ -669,7 +669,7 @@ export function Navigator({
   }, [chats, loaded, rows, folder, seen, wide]);
 
   // A chat's name: from this folder's list, the other folders' rows, or the running chats (a chat of another folder,
-  // opened from the list's "Running in other folders", is in neither of the first two until its folder is read).
+  // opened from the list or from an agent, is in neither of the first two until its folder is read).
   function listedTitle({ threadId }: ChatPane): string | null {
     if (threadId === null) return null;
     const listed = [...list.rows, ...list.elsewhere].find((each) => each.id === threadId);
@@ -873,7 +873,7 @@ export function Navigator({
                     style={[styles.listColumn, { width: columns.list }]}
                   >
                     <TourTarget name="chats" style={styles.app}>
-                      <ChatDrawer
+                      <ChatColumn
                         client={client}
                         list={list}
                         column={column}
