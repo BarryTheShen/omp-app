@@ -1,16 +1,16 @@
 /**
  * The chats in a drawer from the left (☰ or the edge swipe), as the ChatGPT, Claude and Notion apps keep them, with the
- * omp app's folder, sections and menu: the folder at the top (a tap picks another), a search field, New chat; "Needs
- * you" (chats waiting for your answer), "Pinned", "Running in other folders" and "Chats", each row marked by what its
- * chat does now; a touch-and-hold opens a chat's menu (Pin, Rename, Stop running, Add to the to-do list, Delete…). The
- * server is at the bottom. A search also asks the server for chats close in meaning (the web's `useMeaningSearch`):
- * those the titles did not find show under "By meaning", each with the passage that matched. In a wide window
- * (`layout.ts`) the same list is a column beside the chats: a button at its head hides it, a tap opens a chat in the
- * window in front, and a chat's menu can open it beside the others.
+ * omp app's folder, sections and menu: the folder at the top (a tap picks another), a search field, New chat; "Agents"
+ * with the chats of their open jobs, "Pinned" and "Chats" (those that wait for your answer first, then those at work),
+ * each row marked by what it does now; a touch-and-hold opens a chat's menu (Pin, Rename, Stop running, Add to the to-do
+ * list, Delete…). The server is at the bottom. A search also asks the server for chats close in meaning (the web's
+ * `useMeaningSearch`): those the titles did not find show under "By meaning", each with the passage that matched. In a
+ * wide window (`layout.ts`) the same list is a column beside the chats: a button at its head hides it, a tap opens a
+ * chat in the window in front, and a chat's menu can open it beside the others.
  */
 
 import type { AppClient } from "@omp-app/client";
-import type { ChatSearchMatch, FolderPath, ThreadId } from "@omp-app/contracts";
+import type { AgentRow, ChatSearchMatch, FolderPath, ThreadId } from "@omp-app/contracts";
 import { useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
@@ -39,6 +39,9 @@ import { type InboxEntry, inbox } from "../../ui/src/inbox/inbox";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { snippet, useMeaningSearch } from "../../ui/src/sidebar/meaning";
+import { hasAgents, useAgents } from "../../ui/src/standing/useAgents";
+import { markOf, rowLine } from "../../ui/src/standing/words";
+import { AgentLine, JobLine } from "./AgentLines";
 import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
@@ -57,8 +60,7 @@ import type { ChatList } from "./useChatList";
 import { useViewJumps } from "./viewJumps";
 
 /** "now", "5 min", "3 h", "Yesterday", or the date: how long ago a chat last changed. */
-export function ago(iso: string | null, now = Date.now()): string {
-  if (iso === null) return "now";
+export function ago(iso: string, now = Date.now()): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
   if (minutes < 1) return "now";
   if (minutes < 60) return `${minutes} min`;
@@ -98,6 +100,8 @@ interface ChatDrawerProps {
   /** The server, for the search by meaning. */
   readonly client: AppClient;
   readonly list: ChatList;
+  /** The server's agents, in the order they were made; none on a server from before them. */
+  readonly agents: readonly AgentRow[];
   readonly currentId: string | null;
   readonly calls: ChatListCalls;
   /** As a column of a wide window; null in the drawer. */
@@ -109,12 +113,26 @@ interface ChatDrawerProps {
     | null;
 }
 
+const NO_AGENTS: readonly AgentRow[] = [];
+
+/** The agents the list shows: followed around it, so that one that changes draws nothing in a shut drawer. */
+function useListedAgents(client: AppClient): readonly AgentRow[] {
+  const { agents } = useAgents(client);
+  return hasAgents(client) ? agents : NO_AGENTS;
+}
+
+/** The chats as a column of a wide window. */
+export function ChatColumn(props: Omit<ChatDrawerProps, "agents">) {
+  return <ChatDrawer {...props} agents={useListedAgents(props.client)} />;
+}
+
 /**
  * The chats in the drawer over the chat, as the phone has them. Shut, the list stays as it was seen last, and is drawn
  * again as a finger begins to pull it in or ☰ opens it: it was drawn for every thread that changed and with every chat
  * opened from it, unseen (Dec 24). From the tap that shuts it on, it only slides away.
  */
-export function SlidingChats(props: Omit<ChatDrawerProps, "column">) {
+export function SlidingChats(props: Omit<ChatDrawerProps, "column" | "agents">) {
+  const agents = useListedAgents(props.client);
   const open = useDrawerStatus() === "open";
   const progress = useDrawerProgress();
   const [pulled, setPulled] = useState(false);
@@ -145,7 +163,8 @@ export function SlidingChats(props: Omit<ChatDrawerProps, "column">) {
     void Haptics.selectionAsync();
   }, [open]);
   const drawn = useRef<ReactElement | null>(null);
-  if (seen || drawn.current === null) drawn.current = <ChatDrawer {...props} column={null} />;
+  if (seen || drawn.current === null)
+    drawn.current = <ChatDrawer {...props} agents={agents} column={null} />;
   return <SightContext.Provider value={sight}>{drawn.current}</SightContext.Provider>;
 }
 
@@ -155,9 +174,10 @@ function ListWait({ client, reading }: { client: AppClient; reading: boolean }) 
   return null;
 }
 
-export const ChatDrawer = memo(function ChatDrawer({
+const ChatDrawer = memo(function ChatDrawer({
   client,
   list,
+  agents,
   column,
   currentId,
   calls,
@@ -174,7 +194,8 @@ export const ChatDrawer = memo(function ChatDrawer({
   const [refreshing, setRefreshing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [folded, fold] = useFolded();
-  const items = drawerItems(list, query, folded);
+  const open = column?.openIds ?? new Set(currentId === null ? [] : [currentId]);
+  const items = drawerItems(list, agents, query, folded, open);
   // A search looks through the chats older than the list's too: read as it starts.
   const searching = query.trim() !== "";
   const { readOlder } = list;
@@ -189,7 +210,9 @@ export const ChatDrawer = memo(function ChatDrawer({
     scrolling: () => scrolling.current,
   });
   const shownByTitle = new Set(
-    items.flatMap((item) => (item.kind === "header" || item.kind === "note" ? [] : [item.row.id])),
+    items.flatMap((item) =>
+      item.kind === "row" ? [item.row.id] : item.kind === "job" ? [item.job.chat] : [],
+    ),
   );
 
   const run = (what: string, action: () => Promise<void>) => {
@@ -369,12 +392,30 @@ export const ChatDrawer = memo(function ChatDrawer({
                     </Pressable>
                   );
                 if (item.kind === "note") return <Text style={styles.empty}>{item.text}</Text>;
+                if (item.kind === "agent") {
+                  const { agent } = item;
+                  return (
+                    <AgentLine
+                      name={agent.name}
+                      line={rowLine(agent, minute * 60_000)}
+                      mark={markOf(agent)}
+                    />
+                  );
+                }
+                if (item.kind === "job")
+                  return (
+                    <JobLine
+                      {...item.job}
+                      current={item.job.chat === currentId}
+                      onOpen={onOpenChatId}
+                    />
+                  );
                 const { row } = item;
                 return (
                   <ChatLine
                     key={row.id}
                     row={row}
-                    when={row.mark === null ? ago(row.updatedAt) : null}
+                    when={row.mark === null && row.updatedAt !== null ? ago(row.updatedAt) : null}
                     current={row.id === currentId}
                     beside={
                       column !== null && column.openIds.size > 1 && column.openIds.has(row.id)
@@ -480,7 +521,7 @@ const ChatLine = memo(function ChatLine({
   onDelete,
 }: {
   row: ChatRow;
-  /** How long ago it changed; null while a mark says what it does. */
+  /** How long ago it changed; null while a mark says what it does, and for one of another folder. */
   when: string | null;
   /** The chat in front. */
   current: boolean;
@@ -500,7 +541,9 @@ const ChatLine = memo(function ChatLine({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${row.title}, ${row.mark === null ? when : MARK_WORDS[row.mark]}`}
+        accessibilityLabel={[row.title, row.mark === null ? when : MARK_WORDS[row.mark]]
+          .filter((part) => part !== null)
+          .join(", ")}
         accessibilityHint="Swipe right for Pin and Delete; touch and hold for the chat's menu"
         onPress={() => onOpen(row)}
         onLongPress={({ nativeEvent }) => onMenu(row, Number(nativeEvent.target) || null)}

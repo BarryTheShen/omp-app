@@ -73,6 +73,7 @@ import { useUpdateAvailable } from "../settings/appUpdates";
 import { AgentRows } from "../standing/AgentRows";
 import { NewAgent } from "../standing/NewAgent";
 import { hasAgents, useAgents } from "../standing/useAgents";
+import { agentHolds } from "../standing/words";
 import { useSwipe } from "../swipe";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { WhatsNew } from "../tour/WhatsNew";
@@ -268,11 +269,7 @@ export function Sidebar({
       !ofAgents.has(chat.folder) &&
       (needle === "" || runningTitleOf(chat).toLowerCase().includes(needle)),
   );
-  const agentsShown = agents.filter(
-    ({ name, jobs }) =>
-      needle === "" ||
-      [name, ...jobs.map(({ title }) => title)].some((each) => each.toLowerCase().includes(needle)),
-  );
+  const agentsShown = agents.filter((agent) => agentHolds(agent, needle));
   const stateOf = (id: ThreadId): ChatState =>
     view.waiting.has(id)
       ? "waiting"

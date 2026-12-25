@@ -29,7 +29,7 @@ export const BASICS_TOUR: PhoneTour = {
     {
       target: "chats",
       title: "Your chats",
-      text: "Tap here, or swipe right anywhere on the chat, for the list of your chats: the ones waiting for you, pinned and recent, and other folders.",
+      text: "Tap here, or swipe right anywhere on the chat, for the list of your chats: pinned and recent, in each part the ones that wait for you first.",
     },
     {
       target: "new-chat",

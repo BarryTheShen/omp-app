@@ -10,6 +10,8 @@ import {
   type AgentWake,
   type AgentWakeKind,
   agentIdOf,
+  type FolderPath,
+  type ThreadId,
 } from "@omp-app/contracts";
 import { moment, TIME } from "../panels/workbench/etas";
 
@@ -36,6 +38,38 @@ export function rowLine(agent: Pick<AgentRow, "on" | "jobs" | "next">, now: numb
   if (doing.length > 0) return doing.join(" · ");
   return agent.on ? nextWords(agent.next, now) : "Off";
 }
+
+/** How many of its open jobs' chats stand under an agent in the chat list. */
+const JOBS_SHOWN = 3;
+
+/** The chat of an agent's open job, as it stands under its agent. */
+export interface JobChat {
+  readonly chat: ThreadId;
+  readonly folder: FolderPath;
+  readonly title: string;
+  readonly mark: "asks" | "working";
+  readonly label: string;
+}
+
+export const chatsUnder = ({
+  jobs,
+  folder,
+}: Pick<AgentRow, "jobs" | "folder">): readonly JobChat[] =>
+  jobs
+    .flatMap(({ chat, title, state }): readonly JobChat[] => {
+      if (chat === null) return [];
+      const asks = state === "asks";
+      const label = `${title}, ${asks ? "asks you" : "running"}`;
+      return [{ chat, folder, title, mark: asks ? "asks" : "working", label }];
+    })
+    .slice(0, JOBS_SHOWN);
+
+/** Whether an agent's name or an open job of its holds a search's words, given in lower case; an empty search is in all. */
+export const agentHolds = (
+  { name, jobs }: Pick<AgentRow, "name" | "jobs">,
+  words: string,
+): boolean =>
+  [name, ...jobs.map(({ title }) => title)].some((each) => each.toLowerCase().includes(words));
 
 export function nextWords(next: AgentNext | null, now: number): string {
   switch (next?.kind) {

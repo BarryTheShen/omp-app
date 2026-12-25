@@ -1,13 +1,10 @@
-import type { AgentId, AgentJob, AgentRow, ThreadId } from "@omp-app/contracts";
+import type { AgentId, AgentRow, ThreadId } from "@omp-app/contracts";
 import { cn } from "cn";
 import { Clock, Power } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ChatTarget } from "../chat/controller";
 import { useMinute } from "../panels/workbench/threads";
-import { type AgentMark, markOf, rowLine } from "./words";
-
-/** The chats of an agent's open jobs that stand under it. */
-const JOBS_SHOWN = 3;
+import { type AgentMark, chatsUnder, type JobChat, markOf, rowLine } from "./words";
 
 const ROW =
   "flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-t2 outline-none hover:text-t1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:text-t1";
@@ -54,7 +51,7 @@ export function AgentRows({
       {agents.map((agent) => {
         const line = rowLine(agent, now);
         const mark = markOf(agent);
-        const chats = agent.jobs.filter((job) => job.chat !== null).slice(0, JOBS_SHOWN);
+        const chats = chatsUnder(agent);
         return (
           <li key={agent.id}>
             <div className="rounded-md hover:bg-l1 has-[[aria-current=true]]:bg-l2">
@@ -83,15 +80,15 @@ export function AgentRows({
               <ul aria-label={`${agent.name}'s chats`}>
                 {chats.map((job) => (
                   <JobRow
-                    key={job.id}
+                    key={job.chat}
                     job={job}
                     shown={job.chat === chatShown}
-                    onOpen={(chat) =>
+                    onOpen={() =>
                       onChat({
                         kind: "existing",
-                        threadId: chat,
+                        threadId: job.chat,
                         sessionFile: null,
-                        folder: agent.folder,
+                        folder: job.folder,
                       })
                     }
                   />
@@ -110,22 +107,20 @@ function JobRow({
   shown,
   onOpen,
 }: {
-  readonly job: AgentJob;
+  readonly job: JobChat;
   readonly shown: boolean;
-  readonly onOpen: (chat: ThreadId) => void;
+  readonly onOpen: () => void;
 }): ReactNode {
-  const { chat } = job;
-  if (chat === null) return null;
   return (
     <li className="rounded-md hover:bg-l1 has-[[aria-current=true]]:bg-l2">
       <button
         type="button"
         className={cn(ROW, "h-7 pl-6 text-xs max-sm:h-11 tablet:h-11")}
         aria-current={shown ? "true" : undefined}
-        aria-label={[job.title, job.state === "asks" ? "asks you" : "running"].join(", ")}
-        onClick={() => onOpen(chat)}
+        aria-label={job.label}
+        onClick={onOpen}
       >
-        <Mark mark={job.state === "asks" ? "asks" : "working"} />
+        <Mark mark={job.mark} />
         <span className="min-w-0 flex-1 truncate">{job.title}</span>
       </button>
     </li>
