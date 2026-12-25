@@ -405,6 +405,11 @@ export class NativeChat {
   }
   #row: Promise<SessionFile> | undefined;
 
+  /** The chat's file on the server; none before omp wrote it. */
+  get sessionFile(): string | null {
+    return this.#sessionFile;
+  }
+
   /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
   get threadId(): ThreadId | null {
     return this.#threadId;

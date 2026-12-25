@@ -342,7 +342,9 @@ function ChatUsageSection({
       : chat.threadId === null
         ? undefined
         : keptUsage(chat.threadId).get();
-  const whole = useWholeChat(client, usage?.stats.sessionFile, working);
+  // The chat knows its file before its numbers are here: its whole history is asked for beside them, not after.
+  const file = usage?.stats.sessionFile ?? chat.sessionFile ?? undefined;
+  const whole = useWholeChat(client, file, working);
   useWaitProbe(client, "usage: this chat", usage === undefined, "usage");
   if (usage === undefined)
     return <p className="text-[0.8125rem] text-t3">{problem ?? "Reading…"}</p>;

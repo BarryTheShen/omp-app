@@ -182,7 +182,12 @@ function ChatUsageSection({ chat }: { chat: NativeChat }) {
       clearInterval(timer);
     };
   }, [chat, live, working, model, fromHub]);
-  const whole = useWholeChat(chat, usage?.stats.sessionFile, working);
+  // The chat knows its file before its numbers are here: its whole history is asked for beside them, not after.
+  const whole = useWholeChat(
+    chat,
+    usage?.stats.sessionFile ?? chat.sessionFile ?? undefined,
+    working,
+  );
   useWaitProbe(chat.client, "usage: this chat", usage === null, "usage");
   if (usage === null) return <Text style={styles.muted}>{problem ?? "Reading…"}</Text>;
   const { stats, tokensPerSecond } = usage;

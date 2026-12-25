@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, REAL_OMP, realTest, startNewChat } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /**
  * The new UI's side column (`apps/ui/src/panels`) on real omp, and Usage, its first panel: the key, the button and the
@@ -344,6 +345,28 @@ realTest.describe("new UI side panel", () => {
 
       expect(realApp.problems).toEqual([]);
       await context.close();
+    },
+  );
+
+  realTest(
+    "a chat's whole history is asked for beside its numbers, not once they are here",
+    async ({ realApp }) => {
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      await startNewChat(page);
+      await expect(boxes(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(page, 0, "hello", 1);
+
+      const asked: string[] = [];
+      link.hold((call) => {
+        asked.push(`${call.port} ${call.method}`);
+        return call.port === "A0.status" && String(call.args.scope).startsWith("chat:");
+      });
+      await railButton(page, "Usage").click();
+      await expect.poll(() => link.waiting, { timeout: 30_000 }).toBeGreaterThan(0);
+      await expect.poll(() => asked, { timeout: 10_000 }).toContain("A0.stats chat");
+      link.release();
+      await expect(numbers(page, "Tokens")).toBeVisible({ timeout: 30_000 });
     },
   );
 });
