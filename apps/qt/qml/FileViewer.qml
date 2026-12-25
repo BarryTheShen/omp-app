@@ -138,14 +138,6 @@ Rectangle {
         }
         return Seg.codeHtml(parts, text, colours)
     }
-    /** The editor's own numbers, where no line is broken. */
-    readonly property string sourceLineNumbers: {
-        if (!editing || wrap) return ""
-        const rows = []
-        for (let number = 1; number <= sourceLineCount; number++) rows.push(number)
-        return rows.join("\n")
-    }
-
     function setMine(text) {
         // As it is in the editor already, read again after a save: what can be undone and the cursor stay.
         if (text === mine) return
@@ -675,29 +667,55 @@ Rectangle {
                 // As wide as a line that is not broken: past the editor's own edge nothing is drawn, nor can it be pressed.
                 width: viewer.wrap ? readScroll.availableWidth : Math.max(readScroll.availableWidth, implicitWidth)
                 spacing: 9
-                Text {
+                Item {
                     Layout.alignment: Qt.AlignTop
-                    topPadding: 4
-                    text: !viewer.editing ? "" : viewer.wrap ? editor.numbers : viewer.sourceLineNumbers
-                    color: Theme.t3
-                    font.family: Theme.mono
-                    font.pixelSize: Theme.px(13)
-                    horizontalAlignment: Text.AlignRight
-                    verticalAlignment: Text.AlignTop
-                    wrapMode: Text.NoWrap
                     Layout.preferredWidth: viewer.numbered
+                    Text {
+                        width: parent.width
+                        y: editor.topPadding + editor.numbersAt
+                        text: viewer.editing ? editor.numbers : ""
+                        color: Theme.t3
+                        font.family: Theme.mono
+                        font.pixelSize: Theme.px(13)
+                        horizontalAlignment: Text.AlignRight
+                        verticalAlignment: Text.AlignTop
+                        wrapMode: Text.NoWrap
+                    }
                 }
                 TextArea {
                     id: editor
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
-                    /** Each line's number (`Pace.numbers`), read when the lines are others, not for every key. */
+                    /**
+                     * The lines' numbers (`Pace.numbers`) from a view above the view to one under it, and where they begin: read
+                     * when the lines are others, not for every key. Of a file of 24,000 lines all of them were one text, set
+                     * anew with each Enter: 0.2 s.
+                     */
                     property string numbers: ""
+                    property real numbersAt: 0
+                    property real numberedFrom: 0
+                    property real numberedTo: 0
                     property int had: 0
-                    function count() {
+                    function count(moved) {
                         // Of the first part at once, then of all of it.
-                        if (comes && numbers !== "") return
-                        if (viewer.wrap && viewer.showsSource && viewer.editing && width > 0) numbers = Pace.numbers(textDocument)
+                        if (comes && numbers !== "" && moved !== true) return
+                        if (!viewer.showsSource || !viewer.editing || width <= 0) return
+                        const list = readScroll.contentItem
+                        numberedFrom = list.contentY - list.height
+                        numberedTo = list.contentY + 2 * list.height
+                        const said = Pace.numbers(textDocument, numberedFrom, numberedTo)
+                        const cut = said.indexOf("\n")
+                        numbersAt = Number(said.slice(0, cut))
+                        numbers = said.slice(cut + 1)
+                    }
+                    function countAround() {
+                        const list = readScroll.contentItem
+                        if (list.contentY < numberedFrom || list.contentY + list.height > numberedTo) count(true)
+                    }
+                    Connections {
+                        target: readScroll.contentItem
+                        function onContentYChanged() { editor.countAround() }
+                        function onHeightChanged() { editor.countAround() }
                     }
                     onLineCountChanged: Qt.callLater(count)
                     onWidthChanged: Qt.callLater(count)

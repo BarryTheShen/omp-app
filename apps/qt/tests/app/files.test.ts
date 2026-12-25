@@ -310,6 +310,8 @@ check("the view goes along with the cursor in the editor", async ({ app }) => {
   const half = await middle();
   app.key("ctrl+End");
   expect(await middle()).toBeGreaterThan(2_990 - 2 * half);
+  // The numbers beside the lines go along.
+  await app.one(await inPanel(app, { text: /\n2999\n3000\n3001$/ }));
   // Scrolled away the view stays, until the next key.
   const box = await app.one(edit);
   app.wheel(box.seen ?? box, -20);
@@ -318,6 +320,7 @@ check("the view goes along with the cursor in the editor", async ({ app }) => {
   expect(away).toBeLessThan(2_990 - 2 * half);
   app.key("ctrl+Home");
   expect(await middle()).toBeLessThan(half + 3);
+  await app.one(await inPanel(app, { text: /^1\n2\n3\n/ }));
   app.key(...Array.from({ length: 5 * half }, () => "Down"));
   expect(await middle()).toBeGreaterThan(2 * half);
   const typed = await middle();

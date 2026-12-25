@@ -31,7 +31,7 @@ pub mod ffi {
         unsafe fn hold_colours(colours: *mut QObject);
 
         /// Each line's number in `text` (a `TextEdit`'s `textDocument`), as many lines down as its words take.
-        unsafe fn line_numbers(text: *const QObject) -> QString;
+        unsafe fn line_numbers(text: *const QObject, from: f64, to: f64) -> QString;
 
         /// Before any thread starts: memory let go goes back to the system.
         fn keep_little();
@@ -85,10 +85,10 @@ pub mod ffi {
         #[cxx_name = "holdColours"]
         unsafe fn hold_colours_of(self: &Pace, colours: *mut QObject);
 
-        /// The numbers beside a text's lines (`text`: its `textDocument`), with an empty line for each further one a long line
-        /// goes on in. Read from its layout: asked for each line's place, Qt sets every line once more.
+        /// The numbers beside a text's lines (`text`: its `textDocument`) that stand `from` one height in it `to` another, with
+        /// an empty line for each further one a long line goes on in; before them, on a line of its own, where they begin.
         #[qinvokable]
-        unsafe fn numbers(self: &Pace, text: *mut QObject) -> QString;
+        unsafe fn numbers(self: &Pace, text: *mut QObject, from: f64, to: f64) -> QString;
     }
 }
 
@@ -137,7 +137,7 @@ impl ffi::Pace {
 
     /// # Safety
     /// As for `build`.
-    pub unsafe fn numbers(&self, text: *mut cxx_qt::QObject) -> cxx_qt_lib::QString {
-        unsafe { ffi::line_numbers(text) }
+    pub unsafe fn numbers(&self, text: *mut cxx_qt::QObject, from: f64, to: f64) -> cxx_qt_lib::QString {
+        unsafe { ffi::line_numbers(text, from, to) }
     }
 }

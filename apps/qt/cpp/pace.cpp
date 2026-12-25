@@ -10,6 +10,7 @@
 #include <QtCore/QSet>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QTimer>
+#include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImageReader>
@@ -262,19 +263,22 @@ void hold_colours(QObject *colours)
     });
 }
 
-QString line_numbers(const QObject *text)
+QString line_numbers(const QObject *text, double from, double to)
 {
     const QQuickTextDocument *quick = qobject_cast<const QQuickTextDocument *>(text);
     const QTextDocument *document = quick ? quick->textDocument() : nullptr;
-    QString rows;
     if (!document)
-        return rows;
-    rows.reserve(document->blockCount() * 7);
-    qsizetype past = 0;
-    for (QTextBlock line = document->begin(); line.isValid(); line = line.next()) {
+        return QString();
+    const QAbstractTextDocumentLayout *layout = document->documentLayout();
+    QTextBlock line = document->findBlock(std::max(0, layout->hitTest(QPointF(0, std::max(0., from)), Qt::FuzzyHit)));
+    const qreal top = layout->blockBoundingRect(line).top();
+    QString rows = QString::number(top) + QLatin1Char('\n');
+    qsizetype past = rows.size();
+    for (qreal at = top; line.isValid() && at < to; line = line.next()) {
         rows += QString::number(line.blockNumber() + 1);
         past = rows.size();
         rows += QString(std::max(1, line.layout()->lineCount()), QLatin1Char('\n'));
+        at += layout->blockBoundingRect(line).height();
     }
     rows.truncate(past);
     return rows;
