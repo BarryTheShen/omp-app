@@ -23,7 +23,6 @@ realTest.describe("new UI todos", () => {
       await expect(pill).toBeVisible({ timeout: 60_000 });
 
       await pill.click();
-      // Exact: the pane's own region is named after the chat, "make_todos".
       const list = page.getByRole("region", { name: "Todos", exact: true });
       await expect(list.getByRole("heading", { name: "Plan" })).toBeVisible();
       await expect(list.getByRole("listitem", { name: "Now: Write the thing" })).toBeVisible();

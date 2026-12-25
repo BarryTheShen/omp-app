@@ -12,18 +12,21 @@ import { type ListState, litColor, litOf, newIn } from "./workbench/threads";
 /**
  * The side panel's opener, along the window's right edge where the panel opens: one button per panel. A click shows the
  * panel on that one, or hides it when it shows that one already; the button of the panel shown is pressed. Under them,
- * the dashboard (#2836), with what waits there (D7).
+ * the dashboard (#2836), with what waits there (D7): pressed while it is in the middle, and then it gives back what was
+ * there before.
  */
 export function PanelRail({
   chat,
   onDashboard,
+  dashboardShown,
   dashboardWaiting,
   workbenchWaiting,
   workThreads,
 }: {
-  /** The focused pane's chat: Workbench's button tells of it. */
+  /** The chat in the middle: Workbench's button tells of it. */
   readonly chat: ChatController | null;
   readonly onDashboard: () => void;
+  readonly dashboardShown: boolean;
   /** Every chat's open questions and the to-dos due, for the dashboard button's count. */
   readonly dashboardWaiting: number;
   /** What of the focused chat waits on you (`useWorkbenchWaiting`): counted on Workbench's button. */
@@ -93,8 +96,9 @@ export function PanelRail({
               variant="ghost"
               size="icon-sm"
               aria-label={dashboardLabel(dashboardWaiting)}
+              aria-pressed={dashboardShown}
               aria-keyshortcuts="Control+Shift+D"
-              className="relative text-t3 hover:text-t1 tablet:size-11"
+              className="relative text-t3 hover:text-t1 aria-pressed:bg-l2 aria-pressed:text-t1 tablet:size-11"
               onClick={onDashboard}
             />
           }

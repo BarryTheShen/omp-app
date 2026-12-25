@@ -1,6 +1,7 @@
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { chatList, chatRow, messageBox, welcome } from "./middle";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /** A 1 x 1 PNG, as the desktop window's clipboard command answers it. */
@@ -436,55 +437,73 @@ realTest.describe("new UI in the desktop window", () => {
     },
   );
 
-  realTest(
-    "the first window keeps its tabs for the next start; another window keeps its own, and only in the window",
-    async ({ realApp }) => {
-      const key = "omp-app.ui.workspace";
-      const stored = (target: Page) =>
-        target.evaluate(
-          (name) => ({
-            local: localStorage.getItem(name),
-            session: sessionStorage.getItem(name),
-          }),
-          key,
-        );
-      const tabIds = (raw: string | null): string[] => {
-        const kept: { tabs?: { id: string }[] } = JSON.parse(raw ?? "{}");
-        return kept.tabs?.map((tab) => tab.id) ?? [];
-      };
-      /** The address the desktop app gives its next window. */
-      const asWindow = async (target: Page) => {
-        // The next window is another web view: no tabs in its session storage yet.
-        await target.evaluate((name) => sessionStorage.removeItem(name), key);
-        await target.goto(`${new URL(target.url()).origin}/?window=window-2`);
-        await expect(settingsButton(target)).toBeVisible({ timeout: 120_000 });
-      };
+  realTest.describe("with saved chats", () => {
+    realTest.use({ seedSessions: 2 });
+    const shown = (target: Page, title: string) =>
+      expect(chatRow(target, title)).toHaveAttribute("aria-current", "true", { timeout: 120_000 });
+    const back = (target: Page) => target.keyboard.press("Alt+ArrowLeft");
+    /** What this browser kept of the first window's place, for its next start. */
+    const kept = (target: Page) => target.evaluate(() => localStorage.getItem("omp-app.ui.place"));
 
-      const page = await realApp.open({ path: "/", beforeLoad: fakeWindow });
-      await expect.poll(async () => (await stored(page)).local).not.toBeNull();
-      const firstTabs = tabIds((await stored(page)).local);
+    realTest(
+      "Alt+Left and Alt+Right go through what was shown; the first window starts where it ended, with its way back; another window's place is its own",
+      async ({ realApp, browser }) => {
+        const context = await browser.newContext();
+        const page = await realApp.open({ path: "/", context, beforeLoad: fakeWindow });
+        for (const title of ["Seeded chat 1", "Seeded chat 2"]) {
+          await chatRow(page, title).click();
+          await shown(page, title);
+        }
+        await back(page);
+        await shown(page, "Seeded chat 1");
+        await page.keyboard.press("Alt+ArrowRight");
+        await shown(page, "Seeded chat 2");
+        await expect(messageBox(page)).toBeFocused();
 
-      await asWindow(page);
-      await expect.poll(async () => (await stored(page)).session).not.toBeNull();
-      const own = tabIds((await stored(page)).session);
-      // One empty tab of its own, and the first window's tabs are as they were.
-      expect(own).toHaveLength(1);
-      expect(own).not.toEqual(firstTabs);
-      expect(tabIds((await stored(page)).local)).toEqual(firstTabs);
-      await page.reload();
-      await expect(settingsButton(page)).toBeVisible({ timeout: 120_000 });
-      expect(tabIds((await stored(page)).session)).toEqual(own);
+        // The next start is another web view: it has nothing of its own yet, and what the last one kept.
+        const next = await realApp.open({ path: "/", context, beforeLoad: fakeWindow });
+        await shown(next, "Seeded chat 2");
+        await back(next);
+        await shown(next, "Seeded chat 1");
+        await back(next);
+        await expect(welcome(next)).toBeVisible();
+        // The way ends there: no key and no button at a mouse's side leaves the app.
+        const address = next.url();
+        await back(next);
+        await next.evaluate(() => history.back());
+        await next.waitForTimeout(1_000);
+        await expect(welcome(next)).toBeVisible();
+        expect(next.url()).toBe(address);
+        await next.keyboard.press("Alt+ArrowRight");
+        await shown(next, "Seeded chat 1");
 
-      // A browser tab ignores the query: its tabs are kept for the next start too.
-      const browser = await realApp.open({ path: "/" });
-      await asWindow(browser);
-      await expect.poll(async () => (await stored(browser)).local).not.toBeNull();
-      expect(tabIds((await stored(browser)).local)).toEqual(
-        tabIds((await stored(browser)).session),
-      );
-      expect(realApp.problems).toEqual([]);
-    },
-  );
+        // Another window begins at New chat, and the first one's next start knows nothing of it.
+        const first = await kept(next);
+        const other = await realApp.open({
+          path: "/",
+          search: "?window=window-2",
+          context,
+          beforeLoad: fakeWindow,
+        });
+        await expect(welcome(other)).toBeVisible({ timeout: 120_000 });
+        await expect(chatList(other).locator('[aria-current="true"]')).toHaveCount(0);
+        await chatRow(other, "Seeded chat 2").click();
+        await shown(other, "Seeded chat 2");
+        expect(await kept(other)).toBe(first);
+        await other.reload();
+        await shown(other, "Seeded chat 2");
+
+        // A browser's tab ignores that name: what it shows is kept for the next start too.
+        const tab = await realApp.open({ path: "/", search: "?window=window-2", context });
+        await shown(tab, "Seeded chat 1");
+        await chatRow(tab, "Seeded chat 2").click();
+        await shown(tab, "Seeded chat 2");
+        expect(await kept(tab)).not.toBe(first);
+        await context.close();
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+  });
 
   realTest(
     "a chat that starts waiting while the window is in the background raises a notification with its title",
@@ -544,11 +563,11 @@ realTest.describe("new UI in the desktop window", () => {
       await page.waitForTimeout(1_500);
       expect(await notices()).toEqual([]);
 
-      // In the background, a turn done: omp's "Complete", titled as the chat's pane.
+      // In the background, a turn done: omp's "Complete", titled as the chat is in the list.
       await page.evaluate(() => {
         document.hasFocus = () => false;
       });
-      const title = (await page.locator(".dv-tab").first().innerText()).trim();
+      const title = (await chatList(page).locator('[aria-current="true"]').innerText()).trim();
       await turn("back");
       await expect.poll(notices).toEqual([["notify", { summary: title, body: "Complete" }]]);
 

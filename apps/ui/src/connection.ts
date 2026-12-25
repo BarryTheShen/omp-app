@@ -6,6 +6,7 @@ import {
   LIGHT_WANTS,
   PING_PATH,
 } from "@omp-app/contracts";
+import { dropFromAddress } from "./address";
 import { clientTags } from "./perf/frames";
 import { watchSmoothness } from "./perf/smoothness";
 import { keepServerCan, keptServerCan } from "./serverCan";
@@ -18,16 +19,9 @@ const TOKEN_KEY = "omp-app.websocket-token";
 
 /** What the address's fragment holds under a name (`#name=…`); the address then loses it. Null when it holds none. */
 function takeFromAddress(name: string): string | null {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  const value = params.get(name);
+  const value = new URLSearchParams(window.location.hash.slice(1)).get(name);
   if (value === null || value.length === 0) return null;
-  params.delete(name);
-  const rest = params.toString();
-  window.history.replaceState(
-    null,
-    "",
-    `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
-  );
+  dropFromAddress(name);
   return value;
 }
 

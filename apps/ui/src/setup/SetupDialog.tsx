@@ -18,7 +18,6 @@ import type { Entries } from "../settings/model";
 import { useConfig } from "../settings/useConfig";
 import { setStyle, useStyle } from "../theme/style";
 import { setThemeMode, type ThemeMode, useThemeMode } from "../theme/theme";
-import { setCloseAfter, useCloseAfter } from "../workspace/closeIdle";
 import {
   type Answers,
   type Change,
@@ -41,7 +40,6 @@ const SETTING_NAMES: Readonly<Record<string, string>> = {
   themeMode: "Light or dark",
   style: "Style",
   groupTools: "Group tool calls",
-  closeAfter: "Close workspaces not used for",
   defaultThinkingLevel: "omp: thinking level",
   "tools.approvalMode": "omp: ask before acting",
   "todo.eager": "omp: create to-dos by itself",
@@ -73,10 +71,9 @@ function valueNow(
   return value as SettingValue | undefined;
 }
 
-function words(setting: string, value: SettingValue): string {
-  if (value === null) return setting === "closeAfter" ? "never" : "not set";
+function words(value: SettingValue): string {
+  if (value === null) return "not set";
   if (typeof value === "boolean") return value ? "on" : "off";
-  if (setting === "closeAfter") return value === 24 ? "1 day" : `${value} hours`;
   return VALUE_WORDS[String(value)] ?? String(value);
 }
 
@@ -117,7 +114,6 @@ export function SetupDialog({
   const themeMode = useThemeMode();
   const style = useStyle();
   const groupTools = useGroupTools();
-  const closeAfter = useCloseAfter();
   /** omp's settings as its own page lists them: names a chat's proposal and checks its values. */
   const [defs, setDefs] = useState<readonly SettingDef[]>([]);
 
@@ -143,7 +139,7 @@ export function SetupDialog({
 
   const current = useMemo<Current>(
     () => ({
-      browser: { themeMode, style, groupTools, closeAfter },
+      browser: { themeMode, style, groupTools },
       omp: new Map(
         OMP_KEYS.flatMap((key) => {
           const entry = config.entries.get(key);
@@ -155,7 +151,7 @@ export function SetupDialog({
       ),
       notifying,
     }),
-    [themeMode, style, groupTools, closeAfter, defs, config.entries, notifying],
+    [themeMode, style, groupTools, defs, config.entries, notifying],
   );
   /** A chat's proposal as changes from the values in force; what it named wrongly, left out with why. */
   const proposed = useMemo(() => {
@@ -191,8 +187,7 @@ export function SetupDialog({
     browser: (setting, value) => {
       if (setting === "themeMode") setThemeMode(value as ThemeMode);
       else if (setting === "style") setStyle(String(value));
-      else if (setting === "groupTools") setGroupTools(value === true);
-      else setCloseAfter(value === null ? null : Number(value));
+      else setGroupTools(value === true);
     },
     omp: (key, value) => config.write(key, value === "unset" ? "unset" : { secret: false, value }),
   };
@@ -322,7 +317,7 @@ export function SetupDialog({
                           }
                         />
                         <span className="text-sm text-t1">
-                          {label(name)}: {words(name, change.from)} → {words(name, change.to)}
+                          {label(name)}: {words(change.from)} → {words(change.to)}
                           {change.where === "omp" && change.why !== undefined && (
                             <span className="block text-xs text-t2">{change.why}</span>
                           )}

@@ -1,4 +1,5 @@
 import { FolderPath } from "@omp-app/contracts";
+import { dropFromAddress } from "../address";
 
 /** Where this browser keeps the folder chosen last; a launch link's folder counts as a choice. */
 const FOLDER_KEY = "omp-app.ui.folder";
@@ -11,18 +12,11 @@ const LAUNCH_KEY = "omp-app.ui.launch-folder";
  * dropped.
  */
 export function keepLinkFolder(): void {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  const linked = params.get("folder");
+  const linked = new URLSearchParams(window.location.hash.slice(1)).get("folder");
   if (linked === null) return;
   const parsed = FolderPath.safeParse(linked);
   if (parsed.success) storeFolder(parsed.data);
-  params.delete("folder");
-  const rest = params.toString();
-  window.history.replaceState(
-    null,
-    "",
-    `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
-  );
+  dropFromAddress("folder");
 }
 
 /** The folder chosen last in this browser; null when none was, or what is kept is not a folder path. */

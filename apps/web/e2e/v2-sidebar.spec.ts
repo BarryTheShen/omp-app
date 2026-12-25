@@ -1,13 +1,14 @@
 import { appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { shownChat } from "./middle";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
- * The new UI's chat list and the rest of kitty's pane keys (`apps/ui`, under `/v2/`) on real omp: the list follows new
- * chats and running turns, search, pins, chats waiting for you, and swap, resize and equalize.
+ * The new UI's chat list on real omp: it follows new chats and running turns, search, pins and chats waiting for you, and
+ * its parts fold.
  */
-realTest.describe("new UI chat list and pane keys", () => {
+realTest.describe("new UI chat list", () => {
   realTest.setTimeout(240_000);
   const chats = (page: Page) => page.getByRole("navigation", { name: "Chats" });
   const boxes = (page: Page) => page.getByRole("textbox", { name: "Message" });
@@ -28,12 +29,12 @@ realTest.describe("new UI chat list and pane keys", () => {
       await boxes(page).fill("hello");
       await boxes(page).press("Enter");
       const row = chats(page).getByRole("button", { name: /^hello/ });
-      await expect(row).toHaveAccessibleName("hello, open in a window", { timeout: 60_000 });
+      await expect(row).toHaveAccessibleName("hello", { timeout: 60_000 });
 
       await boxes(page).fill("stream_steady");
       await boxes(page).press("Enter");
       await expect(row).toHaveAccessibleName(/^hello, running/, { timeout: 60_000 });
-      await expect(row).toHaveAccessibleName("hello, open in a window", { timeout: 90_000 });
+      await expect(row).toHaveAccessibleName("hello", { timeout: 90_000 });
 
       await boxes(page).fill("ask_user");
       await boxes(page).press("Enter");
@@ -102,6 +103,34 @@ realTest.describe("new UI chat list and pane keys", () => {
     );
 
     realTest(
+      "the list's parts fold, and stay folded after a reload; a search shows what it finds, folded or not",
+      async ({ realApp }) => {
+        const page = await realApp.open({ path: "/" });
+        const first = chats(page).getByRole("button", { name: "Seeded chat 1" });
+        const head = chats(page)
+          .getByRole("region", { name: "Chats" })
+          .getByRole("button", { name: "Chats", exact: true });
+        await expect(first).toBeVisible({ timeout: 120_000 });
+        await head.click();
+        await expect(head).toHaveAttribute("aria-expanded", "false");
+        await expect(first).toHaveCount(0);
+
+        await page.reload();
+        await expect(head).toHaveAttribute("aria-expanded", "false", { timeout: 120_000 });
+        await expect(first).toHaveCount(0);
+        const search = chats(page).getByRole("searchbox", { name: "Search chats" });
+        await search.fill("Seeded chat 1");
+        await expect(first).toBeVisible();
+        await search.fill("");
+        await expect(first).toHaveCount(0);
+        await head.click();
+        await expect(first).toBeVisible();
+
+        expect(realApp.problems).toEqual([]);
+      },
+    );
+
+    realTest(
       "on a phone held sideways (874 × 402, touch) the list keeps its chats on screen beside the What's new card, and Settings is reached by scrolling",
       async ({ realApp, browser }) => {
         const context = await browser.newContext({
@@ -127,13 +156,12 @@ realTest.describe("new UI chat list and pane keys", () => {
     );
 
     realTest(
-      "a chat picked from the list, and New chat, put the caret in the pane's message box",
+      "a chat picked from the list, and New chat, put the caret in the message box",
       async ({ realApp }) => {
         const page = await realApp.open({ path: "/" });
         const box = boxes(page);
         await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
         await expect(box).toBeFocused();
-        // The window shows a chat now: the next pick and New chat each open in a workspace of their own (#2831).
         await chats(page).getByRole("button", { name: "Seeded chat 2" }).click();
         await expect(box).toBeFocused();
         await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
@@ -194,10 +222,10 @@ realTest.describe("new UI chat list and pane keys", () => {
         await boxes(page).press("Enter");
         const transcript = page.getByRole("region", { name: "Transcript" });
         await expect(transcript).toContainText("Steady line 0", { timeout: 90_000 });
-        // Its window closes and the reply runs on; the chat's row is in the list, running. (omp before 19.4.9 wrote
-        // the chat's file only once this reply was done, and the row had no menu until then; 19.4.9 writes it as the
-        // message goes, so the menu is there at once: checked on the test server, 2026-12-11.)
-        await boxes(page).press("Control+Shift+W");
+        // Another chat takes its place and the reply runs on; the chat's row is in the list, running. (omp before 19.4.9
+        // wrote the chat's file only once this reply was done, and the row had no menu until then; 19.4.9 writes it as
+        // the message goes, so the menu is there at once: checked on the test server, 2026-12-11.)
+        await startNewChat(page);
         const row = chats(page).getByRole("button", { name: /^long first reply stream_steady/ });
         await expect(row).toHaveAccessibleName("long first reply stream_steady, running", {
           timeout: 10_000,
@@ -209,8 +237,8 @@ realTest.describe("new UI chat list and pane keys", () => {
         await row.click();
         await expect(transcript).toContainText("long first reply stream_steady");
         await expect(transcript).toContainText(/Steady line [1-9]/, { timeout: 30_000 });
-        // The reply ends: the same row stays, now open in a window, with its menu.
-        await expect(row).toHaveAccessibleName("long first reply stream_steady, open in a window", {
+        // The reply ends: the same row stays, with its menu.
+        await expect(row).toHaveAccessibleName("long first reply stream_steady", {
           timeout: 120_000,
         });
         await expect(item.getByRole("button", { name: "More" })).toHaveCount(1);
@@ -218,43 +246,6 @@ realTest.describe("new UI chat list and pane keys", () => {
         expect(realApp.problems).toEqual([]);
       },
     );
-  });
-
-  realTest("resize, equalize and swap the focused pane with kitty's keys", async ({ realApp }) => {
-    const page = await realApp.open({ path: "/" });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await newChat(page);
-    await boxes(page).first().fill("in the first pane");
-    await page.keyboard.press("Control+Shift+O");
-    // The split is a blank window with the caret on its New chat.
-    await page.keyboard.press("Enter");
-    await expect(boxes(page)).toHaveCount(2, { timeout: 60_000 });
-    await expect(boxes(page).nth(1)).toBeFocused();
-    const width = async (index: number) => (await boxes(page).nth(index).boundingBox())?.width ?? 0;
-
-    const before = await width(1);
-    await page.keyboard.press("Meta+Control+Shift+ArrowRight");
-    await expect.poll(() => width(1)).toBeGreaterThan(before + 30);
-
-    await page.keyboard.press("Meta+Control+Equal");
-    await expect.poll(async () => Math.abs((await width(0)) - (await width(1)))).toBeLessThan(3);
-
-    const first = await boxes(page).first().inputValue();
-    expect(first).toBe("in the first pane");
-    const box = page.getByRole("textbox", { name: "Message" });
-    const xBefore = (await box.nth(0).boundingBox())?.x ?? 0;
-    await page.keyboard.press("Control+Shift+F8");
-    // The first pane's chat, with its typed text, is now on the right.
-    await expect
-      .poll(async () => {
-        for (let index = 0; index < 2; index += 1)
-          if ((await box.nth(index).inputValue()) === "in the first pane")
-            return ((await box.nth(index).boundingBox())?.x ?? 0) > xBefore + 100;
-        return false;
-      })
-      .toBe(true);
-
-    expect(realApp.problems).toEqual([]);
   });
 });
 
@@ -283,7 +274,7 @@ realTest.describe("new UI chat list: the chat's title from omp", () => {
   );
 
   realTest(
-    "the workspace follows its chat as omp names it, as the chat's window does, not its first message (#2829)",
+    "while the list is hidden the chat's name stands over it, as omp names it (#2829)",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
@@ -291,10 +282,11 @@ realTest.describe("new UI chat list: the chat's title from omp", () => {
       await expect(box).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box.fill("rename the export button in the toolbar");
       await box.press("Enter");
-      const workspace = page
-        .getByRole("tablist", { name: "Workspaces" })
-        .getByRole("tab", { selected: true });
-      await expect(workspace).toHaveText(/Fake chat title marker/, { timeout: 90_000 });
+      await page.keyboard.press("Control+b");
+      await expect(page.getByRole("navigation", { name: "Chats" })).toBeHidden();
+      await expect(page.getByRole("main").getByText(/Fake chat title marker/)).toBeVisible({
+        timeout: 90_000,
+      });
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -353,7 +345,7 @@ realTest.describe("new UI chat list: resize and hide", () => {
       await expect(edge).toBeVisible({ timeout: 60_000 });
       await expect.poll(width).toBe(before + 100);
 
-      // Hidden by its button, back by Show before the tabs; Ctrl+B both ways.
+      // Hidden by its button, back by Show before the chat's name; Ctrl+B both ways.
       await list.getByRole("button", { name: "Hide the chat list" }).click();
       await expect(list).toBeHidden();
       await page.getByRole("button", { name: "Show the chat list" }).click();
@@ -386,9 +378,7 @@ realTest.describe("new UI chat list: steps aside for a side panel in a narrow wi
       const questions = page
         .getByRole("navigation", { name: "Side panel" })
         .getByRole("button", { name: "Questions", exact: true });
-      const box = page
-        .locator("[data-tab]:not([data-hidden])")
-        .locator('[data-tour="message-box"]');
+      const box = shownChat(page).locator('[data-tour="message-box"]');
       const boxWidth = async (): Promise<number> =>
         Math.round((await box.boundingBox())?.width ?? 0);
       await expect(list).toBeVisible();
@@ -399,7 +389,7 @@ realTest.describe("new UI chat list: steps aside for a side panel in a narrow wi
       await expect(list).toBeHidden();
       await expect.poll(boxWidth).toBeGreaterThanOrEqual(250);
 
-      // Show before the tabs brings the list back and closes the panel, so the chat keeps its room. Opening the panel
+      // Show brings the list back and closes the panel, so the chat keeps its room. Opening the panel
       // sends the list aside again, and Ctrl+B takes turns the same way.
       await page.getByRole("button", { name: "Show the chat list" }).click();
       await expect(list).toBeVisible();

@@ -811,8 +811,8 @@ function Part({
 /**
  * The dashboard's page (#2836, D7): the to-do list for you and your chats; the accounts' usage windows and their pace,
  * the rules that pause and continue chats on conditions, the chats they hold, what they did; and omp's
- * statistics. On a computer it is a pane of the workspace (`DashboardPane`); on a phone it fills the screen
- * (`DashboardPage`), its title given as `heading`. A wide pane shows the to-do list beside the rest.
+ * statistics. On a computer it is a place in the middle of the window (`DashboardPlace`); on a phone it fills the screen
+ * (`DashboardPage`), its title given as `heading`. A wide one shows the to-do list beside the rest.
  */
 export function DashboardBody({
   client,
@@ -833,7 +833,7 @@ export function DashboardBody({
     useUsageControl(client, running);
   const ruleList = rules?.rules.map(({ rule }) => rule) ?? [];
   const page = useRef<HTMLDivElement>(null);
-  // Out of a workspace behind, the page is where it was: not every browser keeps the scroll of what it did not show.
+  // Shown again, the page is where it was: not every browser keeps the scroll of what it did not show.
   const scrolledTo = useRef(0);
   useLayoutEffect(() => {
     // At its top nothing is to be done, and setting it costs a layout of the whole page.
@@ -1052,7 +1052,7 @@ export function DashboardBody({
   );
 }
 
-/** The dashboard on a phone: the whole screen, as the settings are, with ‹ Chats. A computer shows it as a pane. */
+/** The dashboard on a phone: the whole screen, as the settings are, with ‹ Chats. */
 export function DashboardPage({
   client,
   open,

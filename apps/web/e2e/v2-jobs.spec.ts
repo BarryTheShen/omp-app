@@ -31,11 +31,8 @@ realTest.describe("new UI Jobs panel", () => {
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await railButton(page, "Jobs").click();
-      await expect(panel(page).getByRole("tabpanel", { name: "Jobs" })).toContainText(
-        "Open a chat to see its background jobs.",
-      );
-      await newChat(page);
       await expect(jobs(page)).toContainText("No background jobs");
+      await newChat(page);
 
       await send(page, "run_background_job");
       const running = jobs(page).getByRole("button", {

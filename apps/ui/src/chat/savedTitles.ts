@@ -1,10 +1,10 @@
 import type { ThreadId } from "@omp-app/contracts";
 import { useSyncExternalStore } from "react";
+import { firstPromptOf } from "./firstPrompts";
 
 /**
  * Each saved chat's name as the chat list reads it from its file (`titleOf`: the name it was given, omp's name, else its
- * first message), for a window's title bar and the workspace it names (#2829): the list, the phone's top bar, the
- * window and the workspace show the same name. A chat not saved yet has none here.
+ * first message), so that the chat has the same name wherever it is named (#2829). A chat not saved yet has none here.
  */
 const titles = new Map<ThreadId, string>();
 const listeners = new Set<() => void>();
@@ -24,6 +24,10 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+/** A chat's name where a notice tells of it: as the list has it, else as the server says it (`told`), else its first message. */
+export const chatNamed = (id: ThreadId, told: string | null = null): string =>
+  titles.get(id) ?? told ?? firstPromptOf(id) ?? "New chat";
 
 /** The chat's name from its file, kept current as the list reads it again; undefined before the chat is saved. */
 export function useSavedTitle(threadId: ThreadId | null): string | undefined {

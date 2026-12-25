@@ -5,7 +5,6 @@ import { groupToolsNow, setGroupTools } from "../chat/groupTools";
 import { follow } from "../follow";
 import { setStyle, styleNow } from "../theme/style";
 import { readThemeLook, setLiteAppLook, writeThemeLook } from "../theme/theme";
-import { closeAfterNow, DEFAULT_CLOSE_AFTER, setCloseAfter } from "../workspace/closeIdle";
 import { onLookChanged } from "./changes";
 
 /**
@@ -47,14 +46,12 @@ function write(key: string, value: string | null): void {
 /** The look as this page has it now. */
 export function lookHere(): AppLookValues {
   const theme = readThemeLook();
-  const hours = closeAfterNow();
   return {
     themeMode: theme.mode,
     themeLight: theme.light,
     themeDark: theme.dark,
     style: styleNow(),
     groupTools: groupToolsNow(),
-    closeAfter: hours === null ? "never" : hours,
   };
 }
 
@@ -67,10 +64,6 @@ function showLook(look: AppLookValues): void {
   });
   setStyle(look.style ?? "tern", true);
   setGroupTools(look.groupTools ?? true, true);
-  setCloseAfter(
-    look.closeAfter === "never" ? null : (look.closeAfter ?? DEFAULT_CLOSE_AFTER),
-    true,
-  );
 }
 
 let scope: LookScope = read(SCOPE_KEY) === "device" ? "device" : "global";

@@ -22,7 +22,7 @@ realTest.describe("chats through a server restart", () => {
       const transcript = page.getByRole("region", { name: "Transcript" });
       await expect(transcript).toContainText("Steady line 10:", { timeout: 60_000 });
 
-      // The server restarts while the reply streams; the page comes back with its tabs and panes.
+      // The server restarts while the reply streams; a new page comes back to the chat shown.
       const context = page.context();
       await page.close();
       await realApp.restartServer();
@@ -55,7 +55,8 @@ realTest.describe("a new chat kept ready, through a server restart", () => {
     "stops with the server that kept it: no later server keeps its omp running",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
-      // The folder shown keeps a new chat ready: an omp of its own, the only one before any chat opens.
+      // The folder shown keeps a new chat ready, with an omp of its own: New chat in the page has the first, or its own
+      // where it was quicker, and the next one is ready beside it.
       let spare = 0;
       await expect
         .poll(
@@ -66,11 +67,11 @@ realTest.describe("a new chat kept ready, through a server restart", () => {
                 .matchAll(/omp\.process thread=provisional-\S+ status=running pid=(\d+)/g),
             ];
             spare = Number(started.at(-1)?.[1] ?? 0);
-            return spare;
+            return started.length;
           },
           { timeout: 120_000 },
         )
-        .toBeGreaterThan(0);
+        .toBeGreaterThan(1);
       expect(running(spare)).toBe(true);
 
       await page.close();

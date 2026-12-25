@@ -64,4 +64,17 @@ describe("applying the setup and undoing it", () => {
     expect(apply.done).toEqual(["browser themeMode=dark"]);
     expect(keptRecord()?.changes).toEqual([CHANGES[0]]);
   });
+
+  test("a setting the app no longer has is left out of what can be undone", async () => {
+    const keep = (changes: readonly unknown[]) =>
+      localStorage.setItem(
+        "omp-app.ui.setup",
+        JSON.stringify({ at: "2026-12-20T09:00:00.000Z", changes }),
+      );
+    const gone = { where: "browser", setting: "closeAfter", from: "12h", to: "1w" };
+    keep([...CHANGES, gone]);
+    expect(keptRecord()?.changes).toEqual(CHANGES);
+    keep([gone]);
+    expect(keptRecord()).toBeNull();
+  });
 });

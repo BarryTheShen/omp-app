@@ -318,8 +318,9 @@ realTest.describe("new UI: the connection to the app", () => {
         }),
     });
     // A new document (the reload) gets through, from its first link on.
-    page.on("framenavigated", (frame) => {
-      if (frame === page.mainFrame()) state.stuck = false;
+    page.on("request", (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+        state.stuck = false;
     });
     await expect(dot(page, "Connected")).toBeVisible({ timeout: 60_000 });
     await page.evaluate(() => {

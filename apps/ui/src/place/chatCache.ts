@@ -2,7 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import type { ThreadId } from "@omp-app/contracts";
 import type { ChatController } from "../chat/controller";
 
-/** How many chats stay open after their pane moved on. */
+/** How many chats stay open after the page moved on from them. */
 export const KEPT_CHATS = 8;
 
 interface Kept {
@@ -16,18 +16,24 @@ function usable(controller: ChatController): boolean {
   return phase !== "ended" && process !== "stopped" && process !== "exited" && process !== "error";
 }
 
+/** A turn runs in it, or it waits for you: what comes of that is told from here (`inbox/feed.ts`). */
+function goesOn(controller: ChatController): boolean {
+  const { working, requests } = controller.store.getSnapshot();
+  return working || requests.length > 0;
+}
+
 /**
- * The chats this page keeps open after their pane moved on: the ones left most recently, each with its live events and
+ * The chats this page keeps open after it moved on from them: the ones left most recently, each with its live events and
  * its transcript, so going back to one shows it at once, as it is now. A kept chat holds no view on the server
  * (`ChatController.park`): another tab may delete it, and the server's idle rule decides how long its omp stays up.
- * Past the limit, the one left longest ago is closed. A pane that opens a chat takes it from here, and its view back; a
- * pane that moves on gives it back.
+ * Past the limit, one is closed: of those that rest, the one left longest ago. The chat shown is taken from here, and its
+ * view back; left, it comes back here.
  */
 export class ChatCache {
   readonly #limit: number;
   /** By chat, the one left longest ago first. */
   readonly #kept = new Map<ThreadId, Kept>();
-  /** Chats deleted from this page: a pane that lets go of one afterwards closes it instead. */
+  /** Chats deleted from this page: one let go of afterwards is closed instead. */
   readonly #deleted = new Set<ThreadId>();
 
   constructor(limit = KEPT_CHATS) {
@@ -42,6 +48,8 @@ export class ChatCache {
 
   /** The chat's kept controller on this client, the caller's from now on; undefined when none can be used. */
   take(client: AppClient, threadId: ThreadId): ChatController | undefined {
+    // Gone to again, it was only stopped.
+    this.#deleted.delete(threadId);
     const kept = this.#kept.get(threadId);
     if (kept === undefined) return undefined;
     this.#kept.delete(threadId);
@@ -54,9 +62,8 @@ export class ChatCache {
   }
 
   /**
-   * A pane let go of its chat. A chat worth coming back to is kept: one with an id and something in it that has not
-   * ended, stopped or been deleted. Anything else is closed, and so is the one left longest ago once more are kept than
-   * the limit.
+   * The page moved on from a chat. One worth coming back to is kept: with an id and something in it, and not ended,
+   * stopped or deleted. Anything else is closed, and so is one of those kept once they are more than the limit.
    */
   keep(client: AppClient, controller: ChatController): void {
     const id = controller.threadId;
@@ -70,16 +77,22 @@ export class ChatCache {
     this.#kept.delete(id);
     this.#kept.set(id, { client, controller });
     void controller.park();
-    for (const [oldest, kept] of this.#kept) {
-      if (this.#kept.size <= this.#limit) break;
-      this.#kept.delete(oldest);
-      void kept.controller.dispose();
-    }
+    if (this.#kept.size <= this.#limit) return;
+    const others = [...this.#kept].filter(([each]) => each !== id);
+    const over = others.find(([, kept]) => !goesOn(kept.controller)) ?? others[0];
+    if (over !== undefined) this.#close(over[0]);
   }
 
-  /** A chat deleted from this page: closed now if it is kept, and closed when a pane lets go of it later. */
+  /**
+   * A chat deleted from this page, or stopped: closed now if it is kept, and closed when the page moves on from it if it
+   * is shown.
+   */
   forget(threadId: ThreadId): void {
     this.#deleted.add(threadId);
+    this.#close(threadId);
+  }
+
+  #close(threadId: ThreadId): void {
     const kept = this.#kept.get(threadId);
     if (kept === undefined) return;
     this.#kept.delete(threadId);

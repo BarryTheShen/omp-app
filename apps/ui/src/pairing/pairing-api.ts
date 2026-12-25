@@ -14,6 +14,7 @@ import {
   SCANNER_BYTES,
   type ScanLink,
 } from "@omp-app/contracts";
+import { dropFromAddress } from "../address";
 import type { PageFrame } from "./framed-by";
 import { type Answer, type ScanAnswer, sendScan } from "./scan";
 
@@ -155,15 +156,4 @@ export function takeScan(): ScanLink | null {
   if (new URLSearchParams(hash.slice(1)).get("scan") === null) return null;
   dropFromAddress("scan");
   return readScanLink(`${origin}/${hash}`);
-}
-
-function dropFromAddress(name: string): void {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  params.delete(name);
-  const rest = params.toString();
-  window.history.replaceState(
-    null,
-    "",
-    `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
-  );
 }
