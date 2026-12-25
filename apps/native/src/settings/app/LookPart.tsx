@@ -87,7 +87,11 @@ export function LookPart({ client }: { client: AppClient }) {
   /** Writes the look with `change`, read again once if another device changed it meanwhile. */
   const change = async (patch: Partial<AppLookValues>): Promise<void> => {
     setProblem(null);
-    lookChangeAsked();
+    lookChangeAsked(() =>
+      setProblem(
+        "Saved, but the server did not give the theme's colours. The app asks again when it opens next.",
+      ),
+    );
     const write = (from: AppLook) =>
       client
         .port(AppLookStore)

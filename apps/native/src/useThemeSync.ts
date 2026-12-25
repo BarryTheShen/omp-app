@@ -15,7 +15,7 @@ import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
 import { takeWebLook, themeWeb } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
-import { chosenTheme, nativeTheme, stylesheetPath, themeTokensIn, webWhole } from "./themeCss";
+import { chosenTheme, nativeTheme, themeTokens, webWhole } from "./themeCss";
 
 /** A theme heard this soon after launch is shown at once: the person has hardly started reading. */
 const AT_LAUNCH_MS = 8_000;
@@ -23,19 +23,12 @@ const AT_LAUNCH_MS = 8_000;
 /** How long a change the person makes in Settings → App → Look waits to be heard back before it no longer counts. */
 const ASKED_MS = 15_000;
 
-/** When the person last changed the look on this phone: the change heard back is shown at once. */
-let askedAt = 0;
+/** The person's last change of the look on this phone: the theme heard back is shown at once, or `failed` told. */
+let asked: { readonly at: number; readonly failed: () => void } | null = null;
 
-/** Settings → App → Look: the person is changing the look here; show the theme it picks at once. */
-export function lookChangeAsked(): void {
-  askedAt = Date.now();
-}
-
-async function stylesheet(origin: string): Promise<string> {
-  const page = await fetch(`${origin}/`).then((response) => response.text());
-  const path = stylesheetPath(page);
-  if (path === null) throw new Error("The server's page links no stylesheet.");
-  return fetch(new URL(path, `${origin}/`).toString()).then((response) => response.text());
+/** Settings → App → Look: the person is changing the look here; show the theme it picks at once, or say it can not. */
+export function lookChangeAsked(failed: () => void): void {
+  asked = { at: Date.now(), failed };
 }
 
 export function useThemeSync(client: AppClient | null, origin: string): void {
@@ -53,21 +46,25 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
         // A theme an older app kept lacks colours the web views read now: they are read once, no reload (the views take
         // them as they open).
         if (webWhole(themeWeb())) return;
-        const same = nativeTheme(themeTokensIn(await stylesheet(origin), id));
+        const same = nativeTheme(await themeTokens(origin, id));
         if (!alive || same === null) return;
         keepTheme({ id, theme: same });
         takeWebLook(same.web);
         return;
       }
-      const theme = nativeTheme(themeTokensIn(await stylesheet(origin), id));
-      if (!alive || theme === null) return;
+      const byHand = asked !== null && Date.now() - asked.at < ASKED_MS ? asked : null;
+      const theme = nativeTheme(await themeTokens(origin, id).catch(() => null));
+      if (!alive) return;
+      if (theme === null) {
+        byHand?.failed();
+        return;
+      }
       keepTheme({ id, theme });
-      const asked = Date.now() - askedAt < ASKED_MS;
-      if (asked) {
-        askedAt = 0;
+      if (byHand !== null) {
+        asked = null;
         reopenLookAfterReload();
       }
-      if ((asked || Date.now() - started < AT_LAUNCH_MS) && !hasUnsaved())
+      if ((byHand !== null || Date.now() - started < AT_LAUNCH_MS) && !hasUnsaved())
         await reloadAppAsync("The theme changed.");
       else waiting = true;
     };

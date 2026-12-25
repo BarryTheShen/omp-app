@@ -1,6 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { nativeTheme, themeTokens } from "../../native/src/themeCss";
+import { THEMES } from "../../ui/src/theme/themes";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -62,6 +64,17 @@ realTest.describe("themes", () => {
       await theme.getByRole("button", { name: "Dark" }).click();
       await expect.poll(() => shown(page)).toEqual({ theme: "catppuccin-mocha", dark: true });
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "the phone, which reads a theme's colours out of this page's stylesheets, finds every theme there",
+    async ({ realApp }) => {
+      const { origin } = new URL((await realApp.open({ path: "/" })).url());
+      const missing: string[] = [];
+      for (const { id } of THEMES)
+        if (nativeTheme(await themeTokens(origin, id)) === null) missing.push(id);
+      expect(missing).toEqual([]);
     },
   );
 

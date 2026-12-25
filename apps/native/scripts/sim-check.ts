@@ -13,6 +13,7 @@ import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { type Line, reportsTold, startLine, type Wait, waitsTold, waitTable } from "./over-line";
+import { pictureOf, type Rgb } from "./picture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -784,6 +785,28 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
   }
 }
 
+/**
+ * Runs a flow after the look changed and looks at the page it ends on: `right` says whether its background is the new
+ * theme's. The app shows a theme it hears just after its start at once, and one it hears later (a swamped Mac) from the
+ * next start, so the flow may run once more. Its last page's name alone said nothing: the look named a theme that was
+ * not shown.
+ */
+async function inTheme(run: () => string, right: (page: Rgb) => boolean): Promise<string> {
+  let said = "";
+  for (let again = 0; ; again++) {
+    said += run();
+    const file = join(root, `theme-${Date.now()}.png`);
+    spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", file]);
+    const at = await pictureOf(file);
+    // The page's left edge, clear of its cards; a line between two rows may lie on one of the three.
+    const [, page] = [0.35, 0.5, 0.65].map((y) => at(0.01, y)).sort(([a], [b]) => a - b);
+    const words = `the page's background is rgb(${page})`;
+    if (page !== undefined && right(page)) return `${said}${words}`;
+    if (again === 1) throw new Error(`${said}not in the theme chosen: ${words}`);
+    said += `not in it at first (${words}). `;
+  }
+}
+
 /** Runs a break-it check with a video of the simulator's screen (`video-<name>.mp4`), to see jumps, not only results. */
 async function recorded(name: string, run: () => Promise<string>): Promise<string> {
   const video = spawn(
@@ -1217,7 +1240,11 @@ await step(
       look: { ...now.look, themeMode: "dark", themeDark: "catppuccin-mocha" },
       expectedRevision: now.revision,
     });
-    return flow("m11-theme");
+    // Mocha's page is #1e1e2e, a blue; Tern's #0f1115.
+    return inTheme(
+      () => flow("m11-theme"),
+      ([red, , blue]) => red > 24 && red < 60 && blue - red > 8,
+    );
   },
 );
 
@@ -1301,7 +1328,10 @@ await step("Every menu: Settings in a light theme (screenshots light-*)", async 
   };
   const before = await set("light");
   try {
-    return flow("settings-glance", { NAME: "light" });
+    return await inTheme(
+      () => flow("settings-glance", { NAME: "light" }),
+      (page) => Math.min(...page) > 200,
+    );
   } finally {
     await set(before ?? "dark");
   }
