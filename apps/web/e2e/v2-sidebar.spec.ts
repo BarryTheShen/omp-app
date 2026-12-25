@@ -20,7 +20,7 @@ realTest.describe("new UI chat list and pane keys", () => {
   }
 
   realTest(
-    "a new chat joins the list and shows as running while omp answers; a question puts it under Needs you",
+    "a new chat joins the list and shows as running while omp answers, and as waiting for you while it asks",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await newChat(page);
@@ -37,15 +37,12 @@ realTest.describe("new UI chat list and pane keys", () => {
 
       await boxes(page).fill("ask_user");
       await boxes(page).press("Enter");
-      const waiting = chats(page).getByRole("region", { name: "Needs you" });
-      await expect(waiting.getByRole("button", { name: /^hello, waiting for you/ })).toBeVisible({
-        timeout: 60_000,
-      });
-      // Answering takes it off the list of chats waiting for you.
+      await expect(row).toHaveAccessibleName(/^hello, waiting for you/, { timeout: 60_000 });
+      // Answering takes the mark away.
       const questions = page.getByRole("dialog", { name: "Questions from omp" });
       await questions.getByRole("radio", { name: "Postgres" }).click();
       await questions.getByRole("button", { name: "Submit" }).click();
-      await expect(waiting).toHaveCount(0, { timeout: 60_000 });
+      await expect(row).not.toHaveAccessibleName(/waiting for you/, { timeout: 60_000 });
 
       expect(realApp.problems).toEqual([]);
     },

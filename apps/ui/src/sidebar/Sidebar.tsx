@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import type {
+  AgentId,
   FolderPath,
   RunningChat,
   RunningChatState,
@@ -69,6 +70,9 @@ import { KEYS, keycap } from "../keys/table";
 import { useLongPress } from "../longPress";
 import { useDrawn } from "../perf/drawn";
 import { useUpdateAvailable } from "../settings/appUpdates";
+import { AgentRows } from "../standing/AgentRows";
+import { NewAgent } from "../standing/NewAgent";
+import { hasAgents, useAgents } from "../standing/useAgents";
 import { useSwipe } from "../swipe";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
 import { WhatsNew } from "../tour/WhatsNew";
@@ -109,11 +113,12 @@ const REVEAL =
   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100";
 
 /**
- * The chosen folder's chats: those waiting for you first, then pinned ones, then the rest, newest first. Each row has
- * its state (running, waiting for you) and whether a window shows it; search narrows every list. A click opens a
- * chat in the focused window, Alt+click beside it. Each row's menu renames or deletes its chat. A chat whose first reply
- * still runs has its row before omp has written its file, at the top, with no pin or menu until that file comes. Above
- * them, the chats that run in other folders (D1), each with its folder's name: this folder's are in the list already.
+ * The agents, each with its open jobs' chats, then the chosen folder's chats: the pinned ones, and the rest. In each part
+ * those waiting for you come first, then the running ones, then the others, newest first. Each row has its state (running,
+ * waiting for you) and whether a window shows it; search narrows every list. A click opens a chat in the focused window,
+ * Alt+click beside it. Each row's menu renames or deletes its chat. A chat whose first reply still runs has its row before
+ * omp has written its file, at the top, with no pin or menu until that file comes. The chats at work in other folders
+ * (D1) stand after this folder's running ones, each with its folder's name.
  */
 export function Sidebar({
   client,
@@ -129,6 +134,7 @@ export function Sidebar({
   onDeleted,
   onStopRunning,
   onSettings,
+  onAgent,
   onDashboard,
   dashboardWaiting,
   onAddTodo,
@@ -162,6 +168,8 @@ export function Sidebar({
   /** Ends a running chat's process (D1); refused with the reason when another tab has it open. */
   readonly onStopRunning: (id: ThreadId) => Promise<void>;
   readonly onSettings: () => void;
+  /** Opens an agent's page. */
+  readonly onAgent: (id: AgentId) => void;
   /** Opens the dashboard: every chat's questions, the to-do list, usage and statistics (#2836, D7). */
   readonly onDashboard: () => void;
   /** Every chat's open questions and the to-dos due, for the dashboard button's count. */
@@ -219,28 +227,29 @@ export function Sidebar({
   useEffect(() => {
     if (searching) readOlder();
   }, [searching, readOlder]);
-  /** Workspaces, Needs you, Pinned and Chats fold; while a search is typed, what it finds shows in each. */
+  const { agents, read: agentsRead } = useAgents(client);
+  /** Making an agent (`NewAgent`). */
+  const [making, setMaking] = useState(false);
+  /** Workspaces, Agents, Pinned and Chats fold; while a search is typed, what it finds shows in each. */
   const [folded, fold] = useFolded();
   const shut = (label: string): boolean => needle === "" && folded.has(label);
   const section = (label: string) => ({ folded: shut(label), onFold: () => fold(label) });
   const workspaceShown = useWorkspaceNamed(workspaces, needle);
   // The server lists chats by their file's latest write. A running chat writes nothing while a reply streams or a tool
-  // runs, so a chat that is not running (renamed, or given a notice meanwhile) could pass it: running chats come first,
-  // each part in the list's order.
+  // runs, so a chat that is not running (renamed, or given a notice meanwhile) could pass it: those that wait for you
+  // come first, then the running ones, each part in the list's order.
   const matching = (needle === "" ? list.sessions : searchableChats(list)).filter(
     (session) => needle === "" || titleOf(session).toLowerCase().includes(needle),
   );
+  const goesOn = (session: SessionFile): boolean =>
+    view.waiting.has(session.id) || list.running.has(session.id);
   const shown = [
-    ...matching.filter((session) => list.running.has(session.id)),
-    ...matching.filter((session) => !list.running.has(session.id)),
+    ...matching.filter((session) => view.waiting.has(session.id)),
+    ...matching.filter((session) => goesOn(session) && !view.waiting.has(session.id)),
+    ...matching.filter((session) => !goesOn(session)),
   ];
-  const waiting = shown.filter((session) => view.waiting.has(session.id));
-  const pinned = shown.filter(
-    (session) => list.pinned.has(session.id) && !view.waiting.has(session.id),
-  );
-  const rest = shown.filter(
-    (session) => !list.pinned.has(session.id) && !view.waiting.has(session.id),
-  );
+  const pinned = shown.filter((session) => list.pinned.has(session.id));
+  const rest = shown.filter((session) => !list.pinned.has(session.id));
   const listed = new Set(list.sessions.map((session) => session.id));
   const starting = list.starting.filter(
     (chat) =>
@@ -249,10 +258,20 @@ export function Sidebar({
   );
   const runningTitleOf = (chat: RunningChat): string =>
     chat.title ?? startingTitleOf(chat.threadId);
+  // A chat at work in another folder, or one a window shows, stands among this one's with its folder's name; an agent's
+  // stands under it.
+  const ofAgents = new Set<string>(agents.map((agent) => agent.folder));
   const elsewhere = running.filter(
     (chat) =>
       chat.folder !== folder &&
+      (chat.state !== "idle" || view.open.has(chat.threadId)) &&
+      !ofAgents.has(chat.folder) &&
       (needle === "" || runningTitleOf(chat).toLowerCase().includes(needle)),
+  );
+  const agentsShown = agents.filter(
+    ({ name, jobs }) =>
+      needle === "" ||
+      [name, ...jobs.map(({ title }) => title)].some((each) => each.toLowerCase().includes(needle)),
   );
   const stateOf = (id: ThreadId): ChatState =>
     view.waiting.has(id)
@@ -447,7 +466,7 @@ export function Sidebar({
       </label>
       <div
         data-tour="chat-list"
-        className="chat-list-scroll min-h-0 flex-1 overflow-y-auto short:min-h-36"
+        className="chat-list-scroll min-h-0 flex-1 overflow-y-auto short:min-h-50"
       >
         {!phone && workspaces !== undefined && workspaceShown && (
           <Section
@@ -470,12 +489,30 @@ export function Sidebar({
             <WorkspaceList store={workspaces} needle={needle} />
           </Section>
         )}
-        {elsewhere.length > 0 && (
-          <Section label="Running in other folders">{elsewhere.map(runningRow)}</Section>
-        )}
-        {waiting.length > 0 && (
-          <Section label="Needs you" {...section("Needs you")}>
-            {waiting.map(row)}
+        {hasAgents(client) && agentsRead && (needle === "" || agentsShown.length > 0) && (
+          <Section
+            label="Agents"
+            {...section("Agents")}
+            bare
+            action={
+              <button
+                type="button"
+                aria-label="New agent"
+                title="New agent"
+                className="grid size-6 shrink-0 place-items-center rounded-sm text-t3 hover:bg-l1 hover:text-t1 max-sm:size-11 tablet:size-11"
+                onClick={() => setMaking(true)}
+              >
+                <Plus className="size-3.5" />
+              </button>
+            }
+          >
+            <AgentRows
+              agents={agentsShown}
+              agentShown={view.agent}
+              chatShown={view.focused}
+              onAgent={onAgent}
+              onChat={(target) => onOpen(target, "front")}
+            />
           </Section>
         )}
         {pinned.length > 0 && (
@@ -485,15 +522,21 @@ export function Sidebar({
         )}
         {/* One array, keyed by chat: a chat whose file comes keeps its row's element as it moves to its saved row. */}
         <Section label="Chats" {...section("Chats")}>
-          {[...starting.map(startingRow), ...rest.map(row)]}
+          {[
+            ...starting.map(startingRow),
+            ...rest.filter(goesOn).map(row),
+            ...elsewhere.map(runningRow),
+            ...rest.filter((session) => !goesOn(session)).map(row),
+          ]}
         </Section>
-        {needle !== "" && shown.length === 0 && starting.length === 0 && elsewhere.length === 0 && (
-          <p className="px-2 py-1 text-xs text-t3">
-            {list.readingOlder
-              ? "Looking through older chats…"
-              : `No chat's title has "${query.trim()}".`}
-          </p>
-        )}
+        {needle !== "" &&
+          [shown, starting, elsewhere, agentsShown].every((each) => each.length === 0) && (
+            <p className="px-2 py-1 text-xs text-t3">
+              {list.readingOlder
+                ? "Looking through older chats…"
+                : `No chat's title has "${query.trim()}".`}
+            </p>
+          )}
         <ByMeaning
           client={client}
           query={query}
@@ -519,6 +562,13 @@ export function Sidebar({
           {notice}
         </p>
       )}
+      <NewAgent
+        client={client}
+        open={making}
+        onOpenChange={setMaking}
+        taken={agents.map(({ id }) => id)}
+        onMade={onAgent}
+      />
       <WhatsNew workspace={workspace} onAllUpdates={onWhatsNew} />
       {phone ? (
         // A phone's foot: New chat in the thumb's reach, the inbox and Settings (What's new and the theme are there).

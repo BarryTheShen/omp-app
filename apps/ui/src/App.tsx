@@ -1,5 +1,6 @@
 import type { AppClient, ConnectionStateEvent } from "@omp-app/client";
 import {
+  type AgentId,
   AppPort,
   type FolderPath,
   RunningChatsPort,
@@ -104,6 +105,7 @@ import { useChatListSize, useNarrowForPanel } from "./sidebar/size";
 import { TitleMenu } from "./sidebar/TitleMenu";
 import { useChatList } from "./sidebar/useChatList";
 import { useRunningChats } from "./sidebar/useRunningChats";
+import { agentBody } from "./standing/AgentPane";
 import { setTourReveal } from "./tour/runner";
 import { WhatsNewList } from "./tour/WhatsNewList";
 import {
@@ -133,6 +135,12 @@ const dashboardPage = loadable("dashboard", () =>
 );
 const DashboardPage = dashboardPage.Component;
 
+/** An agent's page as a phone's, loaded as the dashboard's. */
+const agentPage = loadable("agent", () =>
+  import("./standing/AgentPage").then((module) => module.AgentPage),
+);
+const AgentPage = agentPage.Component;
+
 /** How long the page may wait for an idle moment once the link is quiet. */
 const PRELOAD_IDLE_MS = 2_000;
 
@@ -149,6 +157,8 @@ function preloadPages(client: AppClient): () => void {
     void import("./settings/data").then((data) => data.loadSettingsData()).catch(() => undefined);
     void dashboardPage.preload().catch(() => undefined);
     void dashboardBody.preload().catch(() => undefined);
+    void agentPage.preload().catch(() => undefined);
+    void agentBody.preload().catch(() => undefined);
   };
   let idle: number | undefined;
   const stop = whenLinkQuiet(client, () => {
@@ -172,6 +182,7 @@ type Connection =
 
 const NOTHING_OPEN: WorkspaceView = {
   focused: null,
+  agent: null,
   open: new Set(),
   waiting: new Map(),
   side: null,
@@ -495,6 +506,16 @@ function Shell({
       [list.sessions, openChat],
     ),
   );
+  /** The agent whose page fills a phone's screen; a computer's is a pane of the workspace. */
+  const [agent, setAgent] = useState<AgentId | null>(null);
+  const showAgent = useCallback((id: AgentId) => {
+    if (isPhone()) {
+      setAgent(id);
+      return;
+    }
+    workspace.current?.agent(id);
+    setShowChat(true);
+  }, []);
   // A Workbench thread shown in its chat: from a link to it or a thread id in a text.
   const threads = useShowThread(
     client,
@@ -503,6 +524,7 @@ function Shell({
       (id: ThreadId) => list.sessions.find((session) => session.id === id)?.sessionFile ?? null,
       [list.sessions],
     ),
+    showAgent,
   );
   /** Stops a running chat (D1); its windows here go blank, as a deleted chat's do, and it stays in its folder's list. */
   const stopRunning = useCallback(
@@ -747,6 +769,7 @@ function Shell({
                 }}
                 onDeleted={(id) => workspace.current?.forget(id)}
                 onSettings={showSettings}
+                onAgent={showAgent}
                 onDashboard={showDashboard}
                 dashboardWaiting={dashboardWaiting}
                 onAddTodo={addChatTodo}
@@ -938,6 +961,18 @@ function Shell({
                       open={dashboard}
                       onOpenChange={setDashboard}
                       onOpenChat={(target) => openChat(target, "front")}
+                    />
+                  </Suspense>
+                </Boundary>
+              )}
+              {agent !== null && (
+                <Boundary onClose={() => setAgent(null)}>
+                  <Suspense fallback={null}>
+                    <AgentPage
+                      client={client}
+                      id={agent}
+                      onClose={() => setAgent(null)}
+                      onThread={threads.show}
                     />
                   </Suspense>
                 </Boundary>

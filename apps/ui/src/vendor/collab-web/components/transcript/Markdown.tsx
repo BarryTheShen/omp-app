@@ -48,7 +48,9 @@ export const ReferenceContext = createContext<((uri: string) => void) | null>(nu
  * omp-app: opens a Workbench thread an `omp-thread:<id>` link names (the daily briefing's titles): the dashboard opens it
  * in its Workbench. Without one, such a link is text.
  */
-export const ThreadLinkContext = createContext<((id: string) => void) | null>(null);
+export const ThreadLinkContext = createContext<
+	((id: string, chat?: string | null) => void) | null
+>(null);
 
 /**
  * omp-app: how the app draws a reply's figures (` ```mermaid `, ` ```svg `, ` ```ui `, ` ```widget `; its `visuals`

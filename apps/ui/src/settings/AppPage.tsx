@@ -10,6 +10,7 @@ import { PushSection } from "../push/PushSection";
 import { StylePicker } from "../theme/StylePicker";
 import { ThemeGallery } from "../theme/ThemeGallery";
 import { ThemeSwitch } from "../theme/ThemeSwitch";
+import { AgentsSection } from "./AgentsSection";
 import { AppVersionSection } from "./AppVersionSection";
 import { appSectionAnchor } from "./appSections";
 import { DebugLog } from "./DebugLog";
@@ -101,6 +102,8 @@ export function AppPage({
           onCheckedChange={(next) => setGroupTools(next)}
         />
       </Line>
+      <Anchor id="agents" />
+      <AgentsSection client={client} />
       <Anchor id="workspaces" />
       <WorkspacesSection />
       <Anchor id="voice" />

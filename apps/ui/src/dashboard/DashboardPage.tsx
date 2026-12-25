@@ -52,6 +52,7 @@ import { Overview } from "./Overview";
 import { problemWords } from "./problems";
 import { QuestionsInThreads } from "./QuestionsInThreads";
 import { QuestionsSection } from "./QuestionsSection";
+import { Section } from "./Section";
 import { SpeedSection } from "./SpeedSection";
 import { StatsSummaryView } from "./StatsSummary";
 import { stayAt } from "./stayAt";
@@ -79,29 +80,6 @@ import {
   whenWords,
 } from "./usageControl";
 import { useStages } from "./useStages";
-
-function Section({
-  title,
-  hint,
-  children,
-}: {
-  readonly title: string;
-  readonly hint?: string;
-  readonly children: ReactNode;
-}): ReactNode {
-  return (
-    <section
-      aria-label={title}
-      className="flex flex-col gap-3 border-b border-l2 px-4 py-4 last:border-b-0"
-    >
-      <div className="flex flex-col gap-0.5">
-        <h3 className="text-sm font-medium text-t1">{title}</h3>
-        {hint !== undefined && <p className="text-xs text-t3">{hint}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 /** Each window's pace from the server's readings of the last hour, read again with every usage read. */
 function PaceSection({ client }: { readonly client: AppClient }): ReactNode {

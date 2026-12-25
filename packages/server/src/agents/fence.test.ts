@@ -107,7 +107,8 @@ describe("what the server believes of agents' chats", () => {
     const lies = await file(scout, JOB, { cwd: work });
     expect(await listed()).toEqual([{ id: JOB, cwd: scout, sessionFile: lies }]);
     expect(await sessions.resolveThread(JOB)).toEqual({ cwd: scout, sessionFile: lies });
-    expect((await sessions.listFolders()).folders).toEqual([scout]);
+    // Its folder is none of the person's: the menu of folders leaves it out.
+    expect((await sessions.listFolders()).folders).toEqual([]);
     await file(scout, JOB, { id: MINE });
     expect((await listed()).map(({ id }) => id)).toEqual([JOB]);
     expect(await sessions.resolveThread(MINE)).toBeUndefined();

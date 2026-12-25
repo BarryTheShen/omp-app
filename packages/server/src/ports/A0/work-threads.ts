@@ -73,6 +73,14 @@ export interface WorkThreadsContext {
   readonly shared?: SharedThreads;
   /** Whether a thread is an agent's job whose chat has not started: it reads what is written there as it starts. */
   readonly waitsForChat?: (thread: WorkThreadId) => boolean;
+  /** Where a chat reads a picture kept in this file: an agent's chat does not reach the threads' own folder. */
+  readonly pictureFor?: (chat: ThreadId, file: string) => Promise<string>;
+}
+
+/** A message's images: where their files are kept, and themselves. */
+interface SentImages {
+  readonly paths: readonly string[];
+  readonly inline: readonly ChatHostImage[];
 }
 
 /** A page's change is the person's. */
@@ -488,12 +496,14 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
    */
   const tellWords = async (
     summary: WorkThreadSummary,
-    text: string,
-    images: readonly ChatHostImage[],
+    words: (paths: readonly string[]) => string,
+    { paths, inline }: SentImages,
   ): Promise<void> => {
+    const textFor = async (chat: ThreadId): Promise<string> =>
+      words(await Promise.all(paths.map(async (path) => context.pictureFor?.(chat, path) ?? path)));
     const [lead, ...others] = chatsOf(summary);
     if (lead === undefined) return;
-    if (others.length === 0) return tellOne(summary, lead, text, images);
+    if (others.length === 0) return tellOne(summary, lead, await textFor(lead), inline);
     for (const chat of [lead, ...others]) {
       const rest = await Promise.all(
         [lead, ...others].filter((one) => one !== chat).map(chatNamed),
@@ -505,8 +515,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       await tellOne(
         summary,
         chat,
-        `${text}\n\nThe thread is shared: ${rest.join(" and ")} got this too. ${answers}`,
-        images,
+        `${await textFor(chat)}\n\nThe thread is shared: ${rest.join(" and ")} got this too. ${answers}`,
+        inline,
       );
     }
   };
@@ -520,7 +530,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     id: WorkThreadId,
     kept: readonly WorkThreadImage[] | undefined,
     uploads: readonly WorkThreadImageUpload[],
-  ): { readonly paths: string[]; readonly inline: ChatHostImage[] } => ({
+  ): SentImages => ({
     paths: (kept ?? []).map((image) => store.imagePath(id, image.name)),
     inline: uploads.map((upload) => ({
       type: "image",
@@ -807,15 +817,15 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
             first?.type === "created" ? first.images : undefined,
             images,
           );
-          const words = openedNotice(summary, kind, text, sent.paths);
+          const words = (paths: readonly string[]) => openedNotice(summary, kind, text, paths);
           if (to.kind !== "new" || summary.owner !== null) {
-            await tellWords(summary, words, sent.inline);
+            await tellWords(summary, words, sent);
             if (call !== undefined) await store.told(call);
             return summary;
           }
           let took: ThreadId | null;
           try {
-            const notice = withAppNotice(THREAD_NOTICE_SOURCE, words);
+            const notice = withAppNotice(THREAD_NOTICE_SOURCE, words(sent.paths));
             took = await context.start(to.folder, notice, sent.inline);
             if (call !== undefined) await store.told(call);
           } catch (error) {
@@ -858,7 +868,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
             entry.type === "message" ? entry.images : undefined,
             images,
           );
-          await tellWords(summary, messageNotice(summary, text, sent.paths), sent.inline);
+          await tellWords(summary, (paths) => messageNotice(summary, text, paths), sent);
           if (call !== undefined) await store.told(call);
           return summary;
         }),

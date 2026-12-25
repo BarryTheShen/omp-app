@@ -10,7 +10,16 @@ import {
   type WorkThreadImageUpload,
   WorkThreadsPort,
 } from "@omp-app/contracts";
+import type { Attachment } from "../../chat/attachments";
 import { outboxOf } from "./threads";
+
+/** A box's pictures, as a message to the server carries them. */
+export const uploadsOf = (pictures: readonly Attachment[]): WorkThreadImageUpload[] =>
+  pictures.map(({ image }) => ({
+    data: image.data,
+    // Only the types the server takes get into a box (`readImages`).
+    mimeType: image.mimeType as WorkThreadImageUpload["mimeType"],
+  }));
 
 type Picture = Pick<WorkThreadImageUpload, "data"> & { readonly mimeType: string };
 /** The entries that carry pictures. */

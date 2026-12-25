@@ -221,14 +221,14 @@ export function noticeFolds(note: NoticeView): boolean {
 const THREAD_NOTICE_CHROME = /^(?:The person sent an? |Reply in the thread|Thread \S+ still has no )/;
 
 /**
- * A folded notice's line: its first line with words, without Markdown marks. A Workbench notice's first line is the
+ * A folded notice's line: its first line with words, without Markdown marks (`_` inside a name is none). A Workbench notice's first line is the
  * app's ("Thread <id> "<title>": the person wrote:"), so it reads as the thread's title and the first of their words;
  * where those are a question they answered, with the answer.
  */
 export function noticeStart(body: string): string {
 	const lines = body
 		.split("\n")
-		.map(line => line.replace(/^\s*(?:#+|>|[-*+]|\d+[.)])\s+/, "").replace(/[*_`]/g, "").trim())
+		.map(line => line.replace(/^\s*(?:#+|>|[-*+]|\d+[.)])\s+/, "").replace(/[*`]|(?<![^\W_])_|_(?![^\W_])/g, "").trim())
 		.filter(line => line !== "");
 	const first = lines[0] ?? "";
 	const thread = /^Thread \S+ "([^"]*)"/.exec(first);

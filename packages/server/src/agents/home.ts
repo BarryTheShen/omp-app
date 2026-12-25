@@ -37,6 +37,8 @@ autolearn:
 
 /** What one agent's chat, and all it starts, may take of the computer's memory: many small ones run beside the person's. */
 export const AGENT_MEMORY_MAX = "3G";
+/** And of its processors, while the person's own chats (100 each) want them too. */
+export const AGENT_CPU_WEIGHT = 40;
 
 /** How an agent's chats start, beside what every chat's start says; `made`: the folder with the files below. */
 export function startOf(

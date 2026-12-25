@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
-import { mkdir, open, readdir, readFile, rename } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, link, mkdir, open, readdir, readFile, rename } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import {
   AGENT_NOTES_MAX,
   AGENTS_AT_WORK,
@@ -137,6 +137,18 @@ export class AgentStore {
       this.#spent.set(id, book);
     }
     return book;
+  }
+
+  /** Where its chats read a picture of a thread: beside what the server makes for them, as they reach no other file of the app. */
+  async pictureFor(id: AgentId, file: string): Promise<string> {
+    const folder = join(this.madeOf(id), "pictures", basename(dirname(file)));
+    const to = join(folder, basename(file));
+    await mkdir(folder, { recursive: true });
+    // One file under two names; copied on a disk that has no such thing. There already: it was named to them before.
+    await link(file, to).catch((error: NodeJS.ErrnoException) =>
+      error.code === "EEXIST" ? undefined : copyFile(file, to),
+    );
+    return to;
   }
 
   /** What stands inside the wall around its chats. */

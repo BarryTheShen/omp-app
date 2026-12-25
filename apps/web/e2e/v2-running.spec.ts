@@ -3,18 +3,19 @@ import type { Page } from "@playwright/test";
 import { expect, realTest } from "./real-omp";
 
 /**
- * D1, the chats that run in other folders (`apps/ui/src/sidebar`, the server's `A0.runningChats`), on real omp: a chat
- * that runs on in one folder is listed at the top of another folder's list with its folder's name and its state, and
- * opens from there in the focused window, by a click or a drop. A folder's own running chats are in its list already,
- * so they are not listed twice. Stop running ends one: a turn that runs first, after asking; another tab that has it
- * open refuses it.
+ * D1, the chats that run in other folders (`apps/ui/src/sidebar`, the server's `A0.runningChats`), on real omp: a chat at
+ * work in one folder stands among another folder's chats with its folder's name and its state, and opens from there in
+ * the focused window, by a click or a drop. A folder's own running chats are in its list already, so they are not listed
+ * twice; one that is done and that no window shows leaves the other folder's list. Stop running ends one: a turn that
+ * runs first, after asking; another tab that has it open refuses it.
  */
 realTest.describe("new UI chats running in other folders", () => {
   realTest.setTimeout(240_000);
   realTest.use({ seedSessions: 1 });
   const chats = (page: Page) => page.getByRole("navigation", { name: "Chats" });
-  const elsewhere = (page: Page) =>
-    chats(page).getByRole("region", { name: "Running in other folders" });
+  const elsewhere = (page: Page) => chats(page).getByRole("region", { name: "Chats", exact: true });
+  /** The rows of chats that are another folder's. */
+  const ofOthers = (page: Page) => elsewhere(page).getByRole("button", { name: /, in / });
   const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
   const blank = (page: Page) => page.locator("[data-tab]:not([data-hidden]) [data-blank-window]");
 
@@ -30,7 +31,7 @@ realTest.describe("new UI chats running in other folders", () => {
     await expect(dialog).toBeHidden();
   }
 
-  /** Chooses Stop running in the menu of a chat's row in the running list. */
+  /** Chooses Stop running in the menu of a chat's row. */
   async function chooseStop(page: Page, title: string): Promise<void> {
     const item = elsewhere(page).getByRole("listitem").filter({ hasText: title });
     await item.hover();
@@ -45,13 +46,14 @@ realTest.describe("new UI chats running in other folders", () => {
       const home = basename(realApp.folder);
       await chats(page).getByRole("button", { name: "Seeded chat 1" }).click();
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      await box(page).fill("stream_steady");
+      // A reply held for as long as the test needs.
+      await box(page).fill("stream_held");
       await box(page).press("Enter");
       await expect(
         chats(page).getByRole("button", { name: /^Seeded chat 1, running/ }),
       ).toBeVisible({ timeout: 60_000 });
       // This folder's running chat is in its own list: no second row for it.
-      await expect(elsewhere(page)).toHaveCount(0);
+      await expect(ofOthers(page)).toHaveCount(0);
 
       // Its window closes and the chat runs on; another folder lists it, with this folder's name.
       await box(page).press("Control+Shift+W");
@@ -63,25 +65,20 @@ realTest.describe("new UI chats running in other folders", () => {
       });
       await expect(row).toContainText(home);
 
-      // A click opens it in the focused window, the blank one; its Stop button ends its turn (Esc no longer stops a
-      // reply), and its mark goes.
+      // A click opens it in the focused window, the blank one.
       await row.click();
       await expect(blank(page)).toHaveCount(0);
-      await expect(page.getByRole("main").getByText("stream_steady", { exact: true })).toBeVisible({
+      await expect(page.getByRole("main").getByText("stream_held", { exact: true })).toBeVisible({
         timeout: 60_000,
       });
       await expect(row).toHaveAccessibleName(
         `Seeded chat 1, in ${home}, running, open in a window`,
       );
-      await page.getByRole("main").getByRole("button", { name: "Stop" }).click();
-      await expect(row).toHaveAccessibleName(`Seeded chat 1, in ${home}, open in a window`, {
-        timeout: 60_000,
-      });
 
       // Closed again, it is dropped onto the blank window, and opens there.
       await box(page).press("Control+Shift+W");
       await expect(blank(page)).toBeVisible();
-      await expect(row).toHaveAccessibleName(`Seeded chat 1, in ${home}`);
+      await expect(row).toHaveAccessibleName(`Seeded chat 1, in ${home}, running`);
       const area = await blank(page).boundingBox();
       if (area === null) throw new Error("no blank window");
       await row.hover();
@@ -89,7 +86,12 @@ realTest.describe("new UI chats running in other folders", () => {
       await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2, { steps: 15 });
       await page.mouse.up();
       await expect(blank(page)).toHaveCount(0);
-      await expect(row).toHaveAccessibleName(`Seeded chat 1, in ${home}, open in a window`);
+      // Its Stop button ends its turn (Esc no longer stops a reply), and its mark goes; the window that shows it keeps
+      // its row.
+      await page.getByRole("main").getByRole("button", { name: "Stop" }).click();
+      await expect(row).toHaveAccessibleName(`Seeded chat 1, in ${home}, open in a window`, {
+        timeout: 60_000,
+      });
 
       // An idle chat stops at once, without asking: its window here goes blank, and it leaves the list.
       await chooseStop(page, "Seeded chat 1");
@@ -100,7 +102,7 @@ realTest.describe("new UI chats running in other folders", () => {
       // Back in its own folder, it is in that folder's list, not listed twice.
       await openFolder(page, realApp.folder);
       await expect(chats(page).getByRole("button", { name: /^Seeded chat 1/ })).toBeVisible();
-      await expect(elsewhere(page)).toHaveCount(0);
+      await expect(ofOthers(page)).toHaveCount(0);
       expect(realApp.problems).toEqual([]);
     },
   );

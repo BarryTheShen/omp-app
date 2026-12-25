@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { PortClient, PortHandlers } from "../../core/envelope";
 import { definePort } from "../../core/envelope";
-import { ThreadId } from "../../core/ids";
+import { FolderPath, ThreadId } from "../../core/ids";
 import { WorkThreadId, WorkThreadImageUpload } from "./work-threads";
 
 /**
@@ -33,6 +33,7 @@ export function agentIdOf(name: string, taken: readonly string[]): AgentId {
   const plain =
     name
       .normalize("NFKD")
+      .replace(/\p{M}+/gu, "")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
@@ -157,6 +158,8 @@ export const AgentRow = z.object({
   jobs: z.array(AgentJob),
   /** What its jobs of the last seven days used, in dollars by the models' prices. */
   week: z.number().nonnegative(),
+  /** The folder its chats start in: they stand under it in the chat list, not among those of a folder. */
+  folder: FolderPath,
 });
 export type AgentRow = z.infer<typeof AgentRow>;
 
@@ -166,6 +169,9 @@ export const AgentsResult = z.object({
   atWork: z.int().min(1).max(AGENTS_AT_WORK_MAX),
 });
 export type AgentsResult = z.infer<typeof AgentsResult>;
+
+/** The agents (`AgentsResult`) kept current for the chat lists: a section of the status hub's scope `app`. */
+export const AGENTS_SECTION = "agents";
 
 /** All of one agent: `jobs` its last ones, newest first; `revision` goes with a save, which one from before it is refused. */
 export const AgentPage = z.object({

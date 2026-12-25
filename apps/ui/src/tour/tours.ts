@@ -77,7 +77,7 @@ const PANES: Tour = {
     {
       target: CHAT_LIST,
       title: "Your chats",
-      text: "The chats in this folder, newest first. Chats waiting for an approval or an answer move up under <b>Needs you</b>; pinned chats come next.",
+      text: "The chats in this folder, newest first, the pinned ones above. In each part a chat waiting for an approval or an answer comes first, then those at work.",
       action: next,
     },
     {
@@ -3926,7 +3926,7 @@ const RUNNING_TOUR: Tour = {
     {
       target: CHAT_LIST,
       title: "Chats running in other folders",
-      text: "A chat keeps running when you switch to another folder. At the top of this list, <b>Running in other folders</b> shows each one with its folder's name and its mark: working, waiting for you, or paused. Click one to open it in the focused window, or drag it onto a window. <b>Stop running</b> in a running chat's menu ends it, here and in its own folder; it stays in its folder's list, and opening it starts it again.",
+      text: "A chat keeps running when you switch to another folder. While it works, waits for you or is paused, it stands among this folder's <b>Chats</b> with its folder's name and its mark. Click it to open it in the focused window, or drag it onto a window. <b>Stop running</b> in a running chat's menu ends it, here and in its own folder; it stays in its folder's list, and opening it starts it again.",
       action: next,
     },
   ],
@@ -5487,11 +5487,40 @@ const QUESTION_TYPES_TOUR: Tour = {
   ],
 };
 
+/** The agents (2026-12-28). */
+const AGENTS_TOUR: Tour = {
+  id: "agents",
+  title: "Agents",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: `${CHAT_LIST} section[aria-label="Agents"]`,
+      title: "Helpers that stay",
+      text: "An agent has a name, a description of what it does and a folder of its own. Under its name stands what it does now, or what wakes it next, and under that the chats of its open jobs.",
+      action: next,
+    },
+    {
+      target: `${CHAT_LIST} [aria-label="New agent"]`,
+      title: "Make one",
+      text: "Give it a name and write what it does. On its page you then give it jobs, and choose what wakes it (a time, a GitHub issue, a program, another chat) and what it may use. Each job is a thread in Workbench.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-28-agents",
+    when: "2026-12-25T20:30:00Z",
+    summary:
+      "Agents: helpers that stay, at the top of the chat list. Each has a page where you give it jobs and choose what wakes it, what it may use and what it may cost. The list is Agents, Pinned and Chats now; a chat that waits for you or runs stands first in its part.",
+    tours: [AGENTS_TOUR],
+  },
   {
     id: "2026-12-25-question-types",
     when: "2026-12-25T19:50:00Z",

@@ -5,6 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
   AGENT_WAKE_PATH,
+  AGENTS_SECTION,
+  AgentsPort,
   AppFailure,
   CapabilityMap,
   chatSessionEventStream,
@@ -26,7 +28,7 @@ import serverPackage from "../package.json";
 import { ChatBook } from "../src/agents/chat-book";
 import { AgentsFence } from "../src/agents/fence";
 import { heldBack } from "../src/agents/held-back";
-import { AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
+import { AGENT_CPU_WEIGHT, AGENT_MEMORY_MAX, startOf } from "../src/agents/home";
 import { askWithGh } from "../src/agents/issues";
 import { createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
@@ -559,7 +561,9 @@ export async function createCompositionServer(
           ...spawnOptions,
           hostsDir,
           systemdScope,
-          ...(agent === undefined ? {} : { memoryMax: AGENT_MEMORY_MAX }),
+          ...(agent === undefined
+            ? {}
+            : { memoryMax: AGENT_MEMORY_MAX, cpuWeight: AGENT_CPU_WEIGHT }),
           ...(agent === undefined || noWall !== null
             ? {}
             : { wall: agentStore.wallOf(agent, { home: homeDir, agentDir }) }),
@@ -740,6 +744,7 @@ export async function createCompositionServer(
                     sharedThreads
                       .chatsOf(thread)
                       .some((each) => agentChats.agentOf(each) === agent.id),
+                  pictureFor: (file) => agentStore.pictureFor(agent.id, file),
                 }),
           },
         );
@@ -1153,6 +1158,13 @@ export async function createCompositionServer(
         read: async () => todoStore.board(),
         watch: (_threadId, changed) => todoStore.subscribe(() => changed()),
       },
+      {
+        name: AGENTS_SECTION,
+        scope: "app",
+        read: async () => agents.list(),
+        watch: (_threadId, changed) =>
+          replay.subscribe(streamKey(AgentsPort.name, "changed"), () => changed()),
+      },
       ...(["app", "threads"] as const).map((scope) => ({
         name: WORK_THREAD_ETAS_SECTION,
         scope,
@@ -1276,6 +1288,10 @@ export async function createCompositionServer(
     },
     tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
     waitsForChat: (thread) => agents.waitsForChat(thread),
+    pictureFor: async (threadId, file) => {
+      const agent = agentChats.agentOf(threadId);
+      return agent === undefined ? file : agentStore.pictureFor(agent, file);
+    },
     start: async (folder, text, images) => {
       const target = { kind: "new", folder } as const;
       const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true, images });

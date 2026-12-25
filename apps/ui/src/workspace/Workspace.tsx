@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
+  type AgentId,
   ChatSessionPort,
   type FolderPath,
   type RunningChat,
@@ -60,6 +61,8 @@ import {
 import { usePhone } from "../phone";
 import { loadKeepsChat } from "../reloadKeepsChat";
 import { SIDE_PANE_PX } from "../sidebar/size";
+import { AGENT_PANE, AgentPane, type AgentPaneParams, isAgentPane } from "../standing/AgentPane";
+import { agentNamed } from "../standing/useAgents";
 import { matchesHotkey } from "../tour/keys";
 import {
   ChatPanel,
@@ -107,13 +110,20 @@ import {
 import type { WorkspacesActions, WorkspacesStore } from "./workspaces";
 
 const THEME: DockviewTheme = { name: "omp", className: "dockview-theme-omp" };
-/** A chat's pane, the side panel, a file opened from the Files panel (#2782), and the dashboard. */
+/** A chat's pane, the side panel, a file opened from the Files panel (#2782), the dashboard, and an agent's page. */
 const COMPONENTS = {
   chat: bounded(ChatPanel),
   side: bounded(SidePane),
   file: bounded(FilePane),
   [DASHBOARD_PANE]: bounded(DashboardPane),
+  [AGENT_PANE]: bounded(AgentPane),
 };
+/** A page that is no chat, as the pane it opens in: the dashboard, an agent's. */
+interface PagePane {
+  readonly id: string;
+  readonly title: string;
+  readonly params: DashboardPaneParams | AgentPaneParams;
+}
 /** How much one resize key widens, narrows, heightens or shortens the focused pane. */
 const RESIZE_STEP_PX = 48;
 /** Pane mode ends after this long without a key. */
@@ -186,11 +196,15 @@ export interface WorkspaceHandle {
    * workspace of its own, in front, as a new chat does.
    */
   readonly dashboard: () => void;
+  /** Opens an agent's page, as the dashboard: one pane, which shows the agent chosen last. */
+  readonly agent: (id: AgentId) => void;
 }
 
 /** What the workspace shows, for the sidebar: the focused pane's chat, the chats open in panes, and those waiting. */
 export interface WorkspaceView {
   readonly focused: ThreadId | null;
+  /** The agent whose page is in front. */
+  readonly agent: AgentId | null;
   readonly open: ReadonlySet<ThreadId>;
   /** Open chats with an approval or a question waiting for you, each with its pane's title. */
   readonly waiting: ReadonlyMap<ThreadId, string>;
@@ -207,9 +221,12 @@ const paramsOf = (params: unknown): ChatPanelParams | undefined =>
     ? (params as ChatPanelParams)
     : undefined;
 
-/** A pane that shows a chat: not the side panel, not a file, not the dashboard. */
+/** A pane that shows a chat: not the side panel, not a file, not the dashboard or an agent's page. */
 const isChatPane = (panel: IDockviewPanel): boolean =>
-  panel.id !== SIDE_PANE && !isFilePane(panel.params) && !isDashboardPane(panel.params);
+  panel.id !== SIDE_PANE &&
+  !isFilePane(panel.params) &&
+  !isDashboardPane(panel.params) &&
+  !isAgentPane(panel.params);
 
 /** A blank window (#2791): a window that shows nothing yet, only its New chat. */
 const isBlank = (group: IDockviewGroupPanel): boolean => group.panels.length === 0;
@@ -321,8 +338,8 @@ export function Workspace({
   const phoneZoomed = useRef(false);
   /** Workspaces just opened for a chat (#2831) or a tour's sandbox: the chat their blank window takes once ready. */
   const pendingChats = useRef(new Map<string, ChatTarget>());
-  /** Workspaces just opened for the dashboard: their blank window takes it once ready. */
-  const pendingDashboards = useRef(new Set<string>());
+  /** Workspaces just opened for a page that is no chat: their blank window takes it once ready. */
+  const pendingPages = useRef(new Map<string, PagePane>());
   /** The workspaces opened behind from the shown one, so the next goes after the last of them, as a browser's tabs. */
   const behindChain = useRef<{ readonly from: string; readonly last: string } | null>(null);
   /**
@@ -378,7 +395,7 @@ export function Workspace({
     const limit = closeAfter * 3_600_000;
     const busy = (id: string): boolean =>
       pendingChats.current.has(id) ||
-      pendingDashboards.current.has(id) ||
+      pendingPages.current.has(id) ||
       (apis.current.get(id)?.panels.some((panel) => {
         const chat = controllers.get(panel.id)?.store.getSnapshot();
         return chat !== undefined && (chat.working || chat.requests.length > 0);
@@ -456,8 +473,10 @@ export function Workspace({
     const shown = apis.current.get(tabsRef.current.active);
     const focused = paramsOf(chatPaneIn(shown)?.params)?.target;
     const side = (shown?.getPanel(SIDE_PANE)?.params as SidePaneParams | undefined)?.panel ?? null;
+    const front = shown?.activePanel?.params;
     onView({
       focused: focused?.kind === "existing" ? focused.threadId : null,
+      agent: isAgentPane(front) ? front.id : null,
       open,
       waiting,
       side,
@@ -696,15 +715,16 @@ export function Workspace({
         addChat(api, pending, undefined, api.groups.find(isBlank), shown);
         if (shown) onShownRef.current?.();
       }
-      // The dashboard opened in a workspace of its own fills its blank window, and is kept in the layout at once: the
-      // layout's own changes are heard only from below, and a dashboard alone changes nothing more to save it.
-      if (pendingDashboards.current.delete(tabId) && api.totalPanels === 0) {
+      // The dashboard, or an agent's page, opened in a workspace of its own fills its blank window, and is kept in the
+      // layout at once: the layout's own changes are heard only from below, and a page alone changes nothing more to
+      // save it.
+      const page = pendingPages.current.get(tabId);
+      pendingPages.current.delete(tabId);
+      if (page !== undefined && api.totalPanels === 0) {
         const blank = api.groups.find(isBlank);
-        api.addPanel<DashboardPaneParams>({
-          id: DASHBOARD_PANE,
-          component: DASHBOARD_PANE,
-          title: "Dashboard",
-          params: { kind: "dashboard" },
+        api.addPanel({
+          ...page,
+          component: page.id,
           ...(blank === undefined
             ? {}
             : { position: { referenceGroup: blank, direction: "within" } }),
@@ -1053,6 +1073,28 @@ export function Workspace({
     ],
   );
 
+  /** Shows a page that is no chat: its pane where a workspace has it, else a workspace of its own. */
+  const openPage = useCallback(
+    (page: PagePane): void => {
+      for (const [tabId, api] of apis.current) {
+        const pane = api.getPanel(page.id);
+        if (pane === undefined) continue;
+        pane.api.updateParameters(page.params);
+        pane.api.setTitle(page.title);
+        const named = (state: WorkspaceTabs) => renameTab(state, tabId, page.title);
+        if (tabId === tabsRef.current.active) setTabs(named);
+        else switchTabs((state) => activateTab(named(state), tabId));
+        pane.api.setActive();
+        report();
+        return;
+      }
+      const tab: WorkspaceTab = { ...blankTab(), title: page.title };
+      pendingPages.current.set(tab.id, page);
+      openInFront(tab);
+    },
+    [openInFront, report, switchTabs],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -1130,18 +1172,10 @@ export function Workspace({
           }
           report();
         }),
-      dashboard: () => {
-        for (const [tabId, api] of apis.current) {
-          const pane = api.getPanel(DASHBOARD_PANE);
-          if (pane === undefined) continue;
-          if (tabId !== tabsRef.current.active) switchTabs((state) => activateTab(state, tabId));
-          pane.api.setActive();
-          return;
-        }
-        const tab: WorkspaceTab = { ...blankTab(), title: "Dashboard" };
-        pendingDashboards.current.add(tab.id);
-        openInFront(tab);
-      },
+      dashboard: () =>
+        openPage({ id: DASHBOARD_PANE, title: "Dashboard", params: { kind: "dashboard" } }),
+      agent: (id) =>
+        openPage({ id: AGENT_PANE, title: agentNamed(id), params: { kind: "agent", id } }),
     }),
     [
       chatPaneIn,
@@ -1152,8 +1186,8 @@ export function Workspace({
       folder,
       openChat,
       openInFront,
+      openPage,
       report,
-      switchTabs,
       withActive,
     ],
   );

@@ -55,14 +55,41 @@ export function WhenPicker({
           if (event.target.value !== "") set(event.target.value, hour, minute);
         }}
       />
-      <HourFace label="Hour" value={hour} onChoose={(next) => set(day, next, minute)} />
+      <TimeOfDay
+        hour={hour}
+        minute={minute}
+        phone={phone}
+        onChange={(nextHour, nextMinute) => set(day, nextHour, nextMinute)}
+      />
+      <p role="status" className="text-center text-xs text-t2">
+        {Number.isFinite(at) ? `Goes ${timeWords(at)}` : "Pick a day."}
+      </p>
+    </div>
+  );
+}
+
+/** A time of day: the hour on a clock's face, the minutes as buttons. */
+export function TimeOfDay({
+  hour,
+  minute,
+  phone,
+  onChange,
+}: {
+  readonly hour: number;
+  readonly minute: number;
+  readonly phone: boolean;
+  readonly onChange: (hour: number, minute: number) => void;
+}): ReactNode {
+  return (
+    <>
+      <HourFace label="Hour" value={hour} onChoose={(next) => onChange(next, minute)} />
       <ToggleGroup
         aria-label="Minutes"
         className="justify-center"
         value={[String(minute)]}
         onValueChange={(next: string[]) => {
           const picked = next[0];
-          if (picked !== undefined) set(day, hour, Number(picked));
+          if (picked !== undefined) onChange(hour, Number(picked));
         }}
       >
         {[...new Set([...MINUTES, minute])]
@@ -79,9 +106,6 @@ export function WhenPicker({
             </ToggleGroupItem>
           ))}
       </ToggleGroup>
-      <p role="status" className="text-center text-xs text-t2">
-        {Number.isFinite(at) ? `Goes ${timeWords(at)}` : "Pick a day."}
-      </p>
-    </div>
+    </>
   );
 }

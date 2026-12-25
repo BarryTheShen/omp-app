@@ -155,6 +155,8 @@ export interface DetachedOmpProcessOptions extends SpawnOmpProcessOptions {
   readonly connectTimeoutMs?: number;
   /** What it may take of the computer's memory, as systemd writes it; without it a chat's own share (`chatMemoryMax`). */
   readonly memoryMax?: string;
+  /** Its share of the processors while several want them; without it any other's (100). */
+  readonly cpuWeight?: number;
   /** An agent's chat runs behind a wall with this inside it (`agents/wall/`). */
   readonly wall?: WallSpec;
 }
@@ -385,6 +387,7 @@ class DetachedOmpProcess implements OmpProcess {
             `--slice=${CHATS_SLICE}`,
             "-p",
             `MemoryMax=${this.#memoryMax}`,
+            ...(options.cpuWeight === undefined ? [] : ["-p", `CPUWeight=${options.cpuWeight}`]),
             // A command that takes too much ends alone, and its chat goes on.
             "-p",
             "OOMPolicy=continue",

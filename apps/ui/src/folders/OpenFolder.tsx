@@ -22,12 +22,19 @@ export function OpenFolder({
   client,
   start,
   home,
+  title = "Open a folder",
+  about = "Its chats show in the sidebar, and New chat starts one there.",
+  action = "Open",
   onOpen,
   onClose,
 }: {
   readonly client: AppClient;
   readonly start: FolderPath;
   readonly home: FolderPath | null;
+  /** What the folder is chosen for, when it is not to be opened. */
+  readonly title?: string;
+  readonly about?: string;
+  readonly action?: string;
   readonly onOpen: (folder: FolderPath) => void;
   readonly onClose: () => void;
 }): ReactNode {
@@ -63,10 +70,8 @@ export function OpenFolder({
   return (
     <DialogContent data-tour="open-folder">
       <DialogHeader>
-        <DialogTitle>Open a folder</DialogTitle>
-        <DialogDescription>
-          Its chats show in the sidebar, and New chat starts one there.
-        </DialogDescription>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{about}</DialogDescription>
       </DialogHeader>
       <form
         className="flex min-w-0 flex-col gap-3"
@@ -166,7 +171,8 @@ export function OpenFolder({
             title={target.ok ? shownFolder(target.folder, home) : undefined}
           >
             <span className="truncate">
-              Open{target.ok ? ` ${folderName(target.folder, home)}` : ""}
+              {action}
+              {target.ok ? ` ${folderName(target.folder, home)}` : ""}
             </span>
           </Button>
         </DialogFooter>

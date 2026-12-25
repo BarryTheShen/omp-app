@@ -115,6 +115,9 @@ describe("a folded notice's line", () => {
 		expect(
 			noticeStart('Thread mx1 "Notes store": the person wrote:\n\nUse the **small** one\nand tell me'),
 		).toBe("Notes store: Use the small one");
+		expect(noticeStart("The __first__ run of `check_all` _failed_ in build_x")).toBe(
+			"The first run of check_all failed in build_x",
+		);
 	});
 
 	test("an answered question's says the answer with it", () => {

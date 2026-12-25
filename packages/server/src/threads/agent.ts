@@ -373,6 +373,8 @@ export interface ThreadCallContext {
    * has the person's whole computer, and the agent only what the person allowed it.
    */
   readonly own?: (thread: WorkThreadSummary) => boolean;
+  /** Where the asking chat reads a picture kept in this file; the file itself for a chat that reaches it. */
+  readonly pictureFor?: (file: string) => Promise<string>;
 }
 
 /** What an agent's chat may not say to other chats. */
@@ -391,7 +393,7 @@ export async function answerThreadCall(
   store: WorkThreadStore,
   chat: ThreadCallingChat,
   raw: unknown,
-  { relay, call, etas, shared, types, agents, own }: ThreadCallContext = {},
+  { relay, call, etas, shared, types, agents, own, pictureFor }: ThreadCallContext = {},
 ): Promise<ToolCallAnswer> {
   const request = WorkThreadToolRequest.safeParse(raw);
   if (!request.success) return refused(`Not a Workbench call: ${issues(request.error)}`);
@@ -711,6 +713,14 @@ export async function answerThreadCall(
         const read = store.read(thread(parsed.data.id).id);
         if (read === null)
           return refused(`There is no thread ${parsed.data.id}; thread_read lists them.`);
+        const pictures = new Map<string, string>();
+        for (const entry of read.entries) {
+          if (entry.type !== "created" && entry.type !== "message") continue;
+          for (const { name } of entry.images ?? []) {
+            const file = store.imagePath(read.summary.id, name);
+            pictures.set(name, (await pictureFor?.(file)) ?? file);
+          }
+        }
         return said(
           [
             rowOf(read.summary, chat.threadId, shared?.with(read.summary.id)).slice(2),
@@ -720,7 +730,7 @@ export async function answerThreadCall(
               entryLines(
                 entry,
                 chat.threadId,
-                (name) => store.imagePath(read.summary.id, name),
+                (name) => pictures.get(name) ?? name,
                 (ask, question) =>
                   types === undefined ||
                   store.askOf(read.summary.id, ask)?.answers.has(question.id) === true

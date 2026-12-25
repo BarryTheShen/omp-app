@@ -107,6 +107,8 @@ export interface HandedJob {
 
 export interface AgentsRuntime {
   readonly registration: PortRegistration;
+  /** The agents as the chat lists show them. */
+  readonly list: () => AgentsResult;
   readonly jobs: AgentJobs;
   /** Takes up the kept jobs and the clock: once the chats of the server before are taken over. */
   readonly start: () => Promise<void>;
@@ -184,11 +186,16 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     await threads.post(thread, { type: "owner", owner: chat }, APP);
     // What the person wrote there while the chat started.
     const since = threads.read(thread);
-    for (const entry of since?.entries.slice(before.entries.length).filter(isPersonsMessage) ?? [])
-      await chats.tell(
-        chat,
-        withAppNotice("thread", messageNotice((since ?? before).summary, entry.text)),
+    for (const entry of since?.entries.slice(before.entries.length).filter(isPersonsMessage) ??
+      []) {
+      const pictures = await Promise.all(
+        (entry.images ?? []).map(({ name }) =>
+          store.pictureFor(agent.id, threads.imagePath(thread, name)),
+        ),
       );
+      const notice = messageNotice((since ?? before).summary, entry.text, pictures);
+      await chats.tell(chat, withAppNotice("thread", notice));
+    }
     void Promise.all([
       chats.name(chat, `${agent.name}: ${job.title}`.slice(0, NAME_MAX)),
       chats.pauseAt(chat, AGENTS_UP_TO_PERCENT),
@@ -342,19 +349,22 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     open: context.open(agent),
   });
 
+  const list = (): AgentsResult => ({
+    agents: store.list().map((agent) => ({
+      id: agent.id,
+      name: agent.name,
+      about: agent.about,
+      on: agent.on,
+      next: agent.on ? nextWake(agent.wakes, now()) : null,
+      jobs: [...jobs.openOf(agent.id)],
+      week: store.spentOf(agent.id).week(now()),
+      folder: FolderPath.parse(store.homeOf(agent.id)),
+    })),
+    atWork: store.atWork,
+  });
+
   const handlers = {
-    list: (): AgentsResult => ({
-      agents: store.list().map((agent) => ({
-        id: agent.id,
-        name: agent.name,
-        about: agent.about,
-        on: agent.on,
-        next: agent.on ? nextWake(agent.wakes, now()) : null,
-        jobs: [...jobs.openOf(agent.id)],
-        week: store.spentOf(agent.id).week(now()),
-      })),
-      atWork: store.atWork,
-    }),
+    list,
     read: (args: unknown): Promise<AgentPage> => page(found((args as { id: string }).id)),
     save: (args: unknown): Promise<AgentPage> =>
       refusedAsArgs(async () => {
@@ -399,6 +409,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
 
   return {
     registration: { port: AgentsPort, context, handlers },
+    list,
     jobs,
     start: async () => {
       await jobs.restore();

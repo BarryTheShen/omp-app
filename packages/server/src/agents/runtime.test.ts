@@ -222,7 +222,7 @@ describe("an agent at work", () => {
   });
 
   test("what the person writes in the thread before its chat is there goes to that chat", async () => {
-    const { ask, agents, threads, until, begun, told, started, next } = await rig();
+    const { ask, agents, store, threads, until, begun, told, started, next } = await rig();
     await ask("save", { agent: scout, revision: null });
     await agents.start();
     // Held: no chat may start yet.
@@ -232,12 +232,14 @@ describe("an agent at work", () => {
     const thread = waiting?.thread as WorkThreadId;
     expect(waiting).toMatchObject({ state: "waiting", chat: null });
     expect(agents.waitsForChat(thread)).toBe(true);
-    const say = (text: string) =>
-      threads.post(thread, { type: "message", text }, { kind: "person" });
+    const say = (text: string, images: Parameters<typeof threads.post>[3] = []) =>
+      threads.post(thread, { type: "message", text }, { kind: "person" }, images);
     await say("Only in Berlin.");
-    // And one more in the moment its chat starts.
+    // And one more in the moment its chat starts, with a picture.
     delete next.outcome;
-    next.meanwhile = async () => void (await say("And in Munich."));
+    const picture = Buffer.from("not really a picture").toString("base64");
+    next.meanwhile = async () =>
+      void (await say("And in Munich.", [{ data: picture, mimeType: "image/png" }]));
     await agents.jobs.tick();
     await begun();
     expect(started[0]?.text).toContain("Only in Berlin.");
@@ -245,6 +247,13 @@ describe("an agent at work", () => {
     expect(told).toHaveLength(1);
     expect(told[0]?.[0]).toBe(ThreadId.parse("chat-1"));
     expect(told[0]?.[1]).toContain("And in Munich.");
+    // Its chat reaches no folder of the threads': the picture lies among what the server makes for the agent.
+    const named = /\/\S+\.png/.exec(told[0]?.[1] ?? "")?.[0] ?? "";
+    expect(named.startsWith(`${store.madeOf("scout")}/`)).toBe(true);
+    expect(await Bun.file(named).text()).toBe("not really a picture");
+    // Named once more (the chat reads the thread), it is the same file.
+    const name = named.split("/").at(-1) ?? "";
+    expect(await store.pictureFor("scout", threads.imagePath(thread, name))).toBe(named);
     expect(agents.waitsForChat(thread)).toBe(false);
   });
 
