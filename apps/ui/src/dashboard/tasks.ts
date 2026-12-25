@@ -112,7 +112,9 @@ export function useTasks(client: AppClient): {
       move: (id, before) => press(id, { before }, () => port.move({ id, before })),
       sendNow: (id) =>
         press(id, { fields: { when: { kind: "free" }, after: null } }, () => port.sendNow({ id })),
-      remove: (id) => press(id, { gone: true }, () => port.remove({ id })),
+      // The task below moves up at the press, under the pointer.
+      remove: async (id) =>
+        pressed.double() ? undefined : press(id, { gone: true }, () => port.remove({ id })),
     };
   }, [client, pressed]);
   return { tasks: shown, problem, edit };

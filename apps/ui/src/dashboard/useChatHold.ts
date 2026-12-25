@@ -3,15 +3,19 @@ import { ChatSessionPort, type RunningChat, type ThreadId } from "@omp-app/contr
 import { useState } from "react";
 import { usePresses } from "../useAtPress";
 import { problemWords } from "./problems";
+import { STATE_WORDS } from "./words";
 
 const LATER = "Pausing from here comes with the next server update.";
 
 /**
  * Pauses and continues running chats from the dashboard, as `/pause` does: through the chat's own requests, opened for the
- * call as a tab opens it, and let go after. `stateOf` says what a chat does with what was pressed on it at once.
+ * call as a tab opens it, and let go after. `now` says what a chat does, with what was pressed on it at once.
  */
 export function useChatHold(client: AppClient): {
-  readonly stateOf: (chat: RunningChat) => RunningChat["state"];
+  readonly now: (chat: RunningChat) => {
+    readonly state: RunningChat["state"];
+    readonly words: string;
+  };
   readonly hold: (threadId: ThreadId, state: "paused" | "working") => void;
   readonly problem: string | null;
 } {
@@ -19,12 +23,16 @@ export function useChatHold(client: AppClient): {
   const [problem, setProblem] = useState<string | null>(null);
   return {
     problem,
-    stateOf: (chat) => {
+    now: (chat) => {
       const as = presses.findLast(({ on }) => on === chat.threadId)?.as;
-      // Continued, it is what the server says of it: working, or idle.
-      return as === "paused" || (as === "working" && chat.state === "paused") ? as : chat.state;
+      // Whether it then works or is idle is the server's to say.
+      if (as === "working" && chat.state === "paused") return { state: as, words: "Continuing…" };
+      const state = as === "paused" ? as : chat.state;
+      return { state, words: STATE_WORDS[state] };
     },
     hold: (threadId, state) => {
+      // Pause turns into Continue at the press.
+      if (pressed.double()) return;
       const session = client.port(ChatSessionPort);
       const method = state === "paused" ? "pause" : "resume";
       setProblem(null);

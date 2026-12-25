@@ -244,8 +244,13 @@ realTest.describe("a press shows before the server has answered", () => {
       link.stall();
       await chat.getByRole("button", { name: /^Pause / }).click();
       await expect(chat).toContainText("Paused", AT_ONCE);
+      // The other half of a double click does not take it back.
       await chat.getByRole("button", { name: /^Continue / }).click();
-      await expect(chat.getByRole("button", { name: /^Pause / })).toBeVisible(AT_ONCE);
+      await page.waitForTimeout(400);
+      await expect(chat).toContainText("Paused");
+      await chat.getByRole("button", { name: /^Continue / }).click();
+      await expect(chat).toContainText("Continuing…", AT_ONCE);
+      await page.waitForTimeout(400);
       await chat.getByRole("button", { name: /^Pause / }).click();
       await expect(chat).toContainText("Paused", AT_ONCE);
       link.release();

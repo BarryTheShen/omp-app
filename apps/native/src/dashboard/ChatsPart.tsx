@@ -8,7 +8,6 @@ import type { FolderPath, RunningChat, ThreadId } from "@omp-app/contracts";
 import { Text, View } from "react-native";
 import { useModels, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { useChatHold } from "../../../ui/src/dashboard/useChatHold";
-import { STATE_WORDS } from "../../../ui/src/dashboard/words";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
 import { Button, Dot, kit, STATE_COLOR } from "./kit";
 
@@ -23,7 +22,7 @@ export function ChatsPart({
 }) {
   const models = useModels(client, running);
   const shares = useShares(client);
-  const { stateOf, hold, problem } = useChatHold(client);
+  const { now, hold, problem } = useChatHold(client);
 
   return (
     <View style={kit.part}>
@@ -36,8 +35,8 @@ export function ChatsPart({
             : shares?.providers.find((each) => each.providerId === model.provider);
         const part = window?.chats.find((each) => each.threadId === chat.threadId);
         const name = chat.title ?? "New chat";
-        const state = stateOf(chat);
-        const words = `${STATE_WORDS[state]}${model === undefined ? "" : ` · ${model.name}`}${
+        const { state, words: does } = now(chat);
+        const words = `${does}${model === undefined ? "" : ` · ${model.name}`}${
           part === undefined || model === undefined
             ? ""
             : ` · ${partWords(part.share)} of ${model.provider}'s 5-hour window, ${spendWords(part.cost)}`

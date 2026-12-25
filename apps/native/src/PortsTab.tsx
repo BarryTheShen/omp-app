@@ -59,6 +59,10 @@ export function PortsTab({ client }: { client: AppClient }) {
   const shares = list.shares.filter((share) => !pressed.has(share.id));
   const shareOf = (service: ListeningService): Share | undefined =>
     shares.find((share) => share.kind === "service" && share.port === service.port);
+  /** Its share is being stopped: Share stands where Stop was, and waits, so that a double tap never shares it again. */
+  const stopping = (service: ListeningService): boolean =>
+    shareOf(service) === undefined &&
+    list.shares.some((share) => share.kind === "service" && share.port === service.port);
   const pages = shares.filter((share) => share.kind === "page");
   const ours = list.services.filter(
     (service) => service.threadId !== null || shareOf(service) !== undefined,
@@ -88,7 +92,9 @@ export function PortsTab({ client }: { client: AppClient }) {
           <View style={kit.row}>
             <Button
               label={pressed.has(`port ${service.port}`) ? "Sharing…" : "Share"}
-              disabled={list.address === null || pressed.has(`port ${service.port}`)}
+              disabled={
+                list.address === null || pressed.has(`port ${service.port}`) || stopping(service)
+              }
               accessibilityLabel={`Share port ${service.port}`}
               onPress={() =>
                 act(

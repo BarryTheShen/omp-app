@@ -126,8 +126,17 @@ export function DevicesPart({ client }: { client: AppClient }) {
                 <Text style={kit.muted}>{panelWarning(request)}</Text>
               )}
               <View style={kit.row}>
-                <Button label="Deny" onPress={() => edits.deny(request.id)} />
-                <Button label="Allow" primary onPress={() => edits.allow(request.id)} />
+                <Button
+                  label="Deny"
+                  disabled={edits.answering}
+                  onPress={() => edits.deny(request.id)}
+                />
+                <Button
+                  label="Allow"
+                  primary
+                  disabled={edits.answering}
+                  onPress={() => edits.allow(request.id)}
+                />
               </View>
             </View>
           ))}

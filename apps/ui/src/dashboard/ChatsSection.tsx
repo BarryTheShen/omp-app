@@ -8,7 +8,6 @@ import { partWords, spendWords } from "../panels/usage/usage-words";
 import { useModels, useShares } from "./chatsUsage";
 import { STATE_DOT } from "./palette";
 import { useChatHold } from "./useChatHold";
-import { STATE_WORDS } from "./words";
 
 /**
  * Every chat running now (#15): what it does, the model it answers with, its part of its provider's 5-hour window and
@@ -25,7 +24,7 @@ export function ChatsSection({
 }): ReactNode {
   const models = useModels(client, running);
   const shares = useShares(client);
-  const { stateOf, hold, problem } = useChatHold(client);
+  const { now, hold, problem } = useChatHold(client);
 
   if (running.length === 0) {
     return <p className="text-[0.8125rem] text-t3">No chat is running now.</p>;
@@ -41,7 +40,7 @@ export function ChatsSection({
               : shares?.providers.find((each) => each.providerId === model.provider);
           const part = window?.chats.find((each) => each.threadId === chat.threadId);
           const name = chat.title ?? "New chat";
-          const state = stateOf(chat);
+          const { state, words } = now(chat);
           return (
             <li
               key={chat.threadId}
@@ -56,7 +55,7 @@ export function ChatsSection({
                   <span className="truncate text-[0.8125rem] font-medium text-t1">{name}</span>
                 </span>
                 <span className="truncate pl-4 text-xs text-t3">
-                  {STATE_WORDS[state]}
+                  {words}
                   {model === undefined ? "" : ` · ${model.name}`}
                   {part === undefined
                     ? ""

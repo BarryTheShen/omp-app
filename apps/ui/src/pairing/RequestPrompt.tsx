@@ -28,7 +28,8 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
   const requests = usePairingRequests(client);
   const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  // Answered, it closes at the press; refused by the server, it is back with why.
+  // Answered, it closes at the press; refused by the server, it is back with why. The next request asks once this one's
+  // answer is in: a double click never answers that one too.
   const { gone: answered, away } = useGone<string>();
   const told = useRef(new Set<string>());
 
@@ -46,7 +47,7 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
     }
   }, [requests]);
 
-  const request = requests.find((each) => !putAway.has(each.id) && !answered.has(each.id));
+  const request = answered.size > 0 ? undefined : requests.find((each) => !putAway.has(each.id));
   const warning = request === undefined ? null : panelWarning(request);
   const answer = (allow: boolean): void => {
     if (request === undefined) return;

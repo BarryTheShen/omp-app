@@ -45,6 +45,16 @@ describe("what was pressed shows until the server has it", () => {
     expect(pins.getSnapshot()).toHaveLength(0);
   });
 
+  test("the other half of a double click is told from a press of its own", () => {
+    const pins = new Pressed<string, boolean>();
+    expect(pins.double()).toBe(false);
+    void pins.press("a", true, request().send);
+    vi.advanceTimersByTime(200);
+    expect(pins.double()).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(pins.double()).toBe(false);
+  });
+
   test("a refused press is taken back at once, and who pressed hears why", async () => {
     const pins = new Pressed<string, boolean>();
     const one = request();

@@ -125,10 +125,19 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
                       <p className="mt-0.5 text-xs text-t2">{panelWarning(request)}</p>
                     )}
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => edits.deny(request.id)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={edits.answering}
+                    onClick={() => edits.deny(request.id)}
+                  >
                     Deny
                   </Button>
-                  <Button size="sm" onClick={() => edits.allow(request.id)}>
+                  <Button
+                    size="sm"
+                    disabled={edits.answering}
+                    onClick={() => edits.allow(request.id)}
+                  >
                     Allow
                   </Button>
                 </li>

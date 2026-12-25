@@ -19,9 +19,10 @@ export function PairPrompt({ client }: { client: AppClient }) {
   const requests = usePairingRequests(client);
   const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  // Answered, it closes at the press; refused by the server, it is back with why.
+  // Answered, it closes at the press; refused by the server, it is back with why. The next request asks once this one's
+  // answer is in: a double click never answers that one too.
   const { gone: answered, away } = useGone<string>();
-  const request = requests.find((each) => !putAway.has(each.id) && !answered.has(each.id));
+  const request = answered.size > 0 ? undefined : requests.find((each) => !putAway.has(each.id));
   if (request === undefined) return null;
   const warning = panelWarning(request);
   const notNow = () => setPutAway((now) => new Set([...now, request.id]));

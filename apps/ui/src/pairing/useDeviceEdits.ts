@@ -6,6 +6,8 @@ import { usePresses } from "../useAtPress";
 
 /** What Settings → App → Devices does. */
 export interface DeviceEdits {
+  /** A request's answer is on its way: the next one moved up to where its buttons were, and waits. */
+  readonly answering: boolean;
   readonly allow: (requestId: string) => void;
   readonly deny: (requestId: string) => void;
   readonly rename: (deviceId: string, name: string) => void;
@@ -52,6 +54,7 @@ export function useDeviceEdits(
   return [
     shown,
     {
+      answering: overview?.requests.some(({ id }) => presses.some(({ on }) => on === id)) === true,
       allow: (requestId) => act(requestId, { gone: true }, () => devices.allow({ requestId })),
       deny: (requestId) => act(requestId, { gone: true }, () => devices.deny({ requestId })),
       rename: (deviceId, name) =>

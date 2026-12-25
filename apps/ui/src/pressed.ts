@@ -9,6 +9,9 @@ export interface Press<Key, Value> {
 /** The server's word that a thing changed can come a moment after its answer to who changed it, and be drawn later still. */
 export const SETTLES_MS = 500;
 
+/** A press this soon after the last one is the other half of a double click. */
+const DOUBLE_MS = 350;
+
 /**
  * What the person pressed and the server has not answered for yet: the screen shows it at the press. On a far link the
  * answer takes 0.3 to 1 s, in which the press looked missed and was made again (the owner unpinned ten chats that way, Dec
@@ -20,6 +23,7 @@ export class Pressed<Key, Value> {
   readonly #lanes = new Map<Key | null, Promise<unknown>>();
   readonly #listeners = new Set<() => void>();
   readonly #oneLane: boolean;
+  #pressedAt = Number.NEGATIVE_INFINITY;
 
   /**
    * Presses on one thing go to the server in their order, each once the one before is answered. With `oneLane` all do:
@@ -38,8 +42,15 @@ export class Pressed<Key, Value> {
     };
   };
 
+  /**
+   * Whether a press now is the other half of a double click on the last one. What was pressed changed at once, so that half
+   * meets the row that moved up, or the button that takes it back: for a removal nobody can undo, and such buttons.
+   */
+  readonly double = (): boolean => performance.now() - this.#pressedAt < DOUBLE_MS;
+
   /** Shows `on` as `as` from now on, and sends it. Rejects as `send` does, with the press taken back. */
   async press<Answer>(on: Key, as: Value, send: () => Promise<Answer>): Promise<Answer> {
+    this.#pressedAt = performance.now();
     const press = { on, as };
     this.#set([...this.#now, press]);
     const lane = this.#oneLane ? null : on;
