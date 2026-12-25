@@ -171,6 +171,8 @@ check("a to-do started, moved, ticked and removed", async (app) => {
     return app.one({ id: "dashboard" });
   })();
   await app.press({ says: "To do", in: area, at: 0 });
+  // The page's other parts come in, and move it.
+  await app.settle();
   for (const words of ["Water the plants", "Call the school", "Buy bread"]) {
     await app.press({ name: "New to-do", in: area });
     app.type(words);

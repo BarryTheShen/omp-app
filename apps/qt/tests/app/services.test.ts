@@ -1,13 +1,48 @@
-import { expect } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Desktop, Which } from "./desktop";
-import { until } from "./server";
-import { world } from "./world";
+import { Desktop, keep, type Which } from "./desktop";
+import { lineTo, type OverLine, USUAL } from "./line";
+import { PATIENCE, Server, until } from "./server";
 
 /** The services a chat starts that are shared by themselves, as the web's `v2-ports` spec checks them. */
-const check = world({ size: [1280, 800], server: { env: { OMP_APP_SHARE_ADDRESS: "127.0.0.1" } } });
+let world: Omit<OverLine, "name"> | undefined;
+beforeAll(async () => {
+  const server = await Server.start({ env: { OMP_APP_SHARE_ADDRESS: "127.0.0.1" }, line: true });
+  const line = await lineTo(server);
+  world = { server, line, app: await Desktop.open(server) };
+  line.become(USUAL);
+}, 120_000);
+afterAll(async () => {
+  await world?.app.quit();
+  await world?.line.close();
+  await world?.server.stop();
+}, 30_000);
+
+const check = (
+  name: string,
+  run: (world: Omit<OverLine, "name">) => Promise<void>,
+  withinMs: number,
+): void => {
+  test(
+    name,
+    async () => {
+      if (world === undefined) throw new Error("the app did not open");
+      const before = world.app.complaints().length;
+      try {
+        await run(world);
+        expect(world.app.complaints().slice(before)).toEqual([]);
+      } catch (failure) {
+        await keep(world.app, name).catch(() => undefined);
+        throw failure;
+      } finally {
+        world.line.recover();
+      }
+    },
+    withinMs * PATIENCE,
+  );
+};
 
 // What the system opens a link with: it writes the link down.
 const bin = mkdtempSync(join(tmpdir(), "desk-links-"));
@@ -87,4 +122,32 @@ check(
     expect((await row(app))[0]).toContain(`is listening on port ${second}.`);
   },
   180_000,
+);
+
+check(
+  "the row stays while the line is away, and has lost what stopped meanwhile once it is back",
+  async ({ app, line }) => {
+    const [first, second] = [picked(), picked()];
+    await app.newChat();
+    await app.say(`serve_probe ${first} for 110 s`);
+    await until("the first one's row", async () => (await row(app)).length > 0, 60_000);
+    await app.one({ id: "send-button", name: "Send" }, 20_000);
+    await app.say(`serve_probe ${second} for 25 s`);
+    const stops = Date.now() + 25_000;
+    const both = `on ports ${first} and ${second}.`;
+    await until("both", async () => (await row(app))[0]?.includes(both), 40_000);
+    line.die();
+    line.cut();
+    await app.one({ name: /Connection: (?:Reconnecting|Disconnected)/ }, 40_000);
+    expect((await row(app))[0]).toContain(both);
+    // Its share is over ten seconds after it.
+    await Bun.sleep(Math.max(0, stops + 16_000 - Date.now()));
+    expect((await row(app))[0]).toContain(both);
+    line.recover();
+    await app.one({ name: /Connection: Connected/ }, 60_000);
+    const left = async () => (await row(app))[0]?.includes(`on port ${first}.`);
+    await until("the one that runs", left, 15_000);
+    expect(await row(app)).toHaveLength(1);
+  },
+  240_000,
 );
