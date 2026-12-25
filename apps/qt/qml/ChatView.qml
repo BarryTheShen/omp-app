@@ -461,8 +461,8 @@ Rectangle {
             case "tools": return toolsRow
             case "working": return workingRow
             case "shell": return shellRow
-            case "failure": return failureRow
-            case "notice": return noticeRow
+            case "failure": return row.signedOut ? signedOutRow : failureRow
+            case "notice": return row.signedOut ? signedOutRow : noticeRow
             case "custom": return customRow
             case "divider": return dividerRow
             case "marker": return dividerRow
@@ -2300,6 +2300,26 @@ Rectangle {
             color: Theme.t3
             font.pixelSize: Theme.px(13)
         }
+    }
+
+    // A sign-in that is missing: a turn that stopped for it, or a notice.
+    Component {
+        id: signedOutRow
+        SignedOutRow {
+            readonly property var row: parent ? parent.row : ({})
+            width: parent ? parent.width : 0
+            what: row.signedOut || what
+            stopped: row.kind === "failure"
+            back: stopped && row.latest !== true ? null : signBack
+            onRetry: view.session.send("/retry", false)
+            onSwitchModel: modelChip.clicked()
+            onDismiss: view.session.dismissNotice(row.id)
+        }
+    }
+    SignBack {
+        id: signBack
+        session: view.session
+        modelProvider: view.session.model === "" ? "" : JSON.parse(view.session.model).provider
     }
 
     // A request that failed, with what to do about it (`FailureRow.qml`).

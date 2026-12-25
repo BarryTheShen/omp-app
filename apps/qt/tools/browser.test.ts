@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { browserName, coordinatesOf, keyInput, modifiersOf } from "../qml/browser.mjs";
+import { browserName, coordinatesOf, inputLine, keyInput, modifiersOf } from "../qml/browser.mjs";
 
 describe("browser panel helpers", () => {
   test("names relay browsers by browser and major version", () => {
@@ -71,5 +71,43 @@ describe("browser panel helpers", () => {
     expect(keyInput({ ...base, isComposing: true }, "keyDown")).toBeNull();
     expect(keyInput({ ...base, ctrlKey: true }, "keyDown")).toBeNull();
     expect(keyInput({ ...base, key: "Insert", shiftKey: true }, "keyDown")).toBeNull();
+  });
+});
+
+describe("the live page's input on its way", () => {
+  const move = (x: number) => ({ kind: "mouse", type: "mouseMoved", x, y: 0, button: "none", modifiers: 0 });
+  const wheel = (deltaY: number) => ({ kind: "wheel", x: 1, y: 1, deltaX: 0, deltaY, modifiers: 0 });
+  /** A line whose answers come when the test says so. */
+  function line() {
+    const sent: Record<string, unknown>[] = [];
+    const answers: (() => void)[] = [];
+    const inputs = inputLine((input: Record<string, unknown>, done: () => void) => {
+      sent.push(input);
+      answers.push(done);
+    });
+    return { sent, inputs, answer: () => answers.shift()?.() };
+  }
+
+  test("on a silent line a hundred moves are a few, and the pointer ends where it is", () => {
+    const { sent, inputs, answer } = line();
+    for (let x = 1; x <= 100; x += 1) inputs.add(move(x));
+    expect(sent).toHaveLength(4);
+    answer();
+    expect(sent.at(-1)).toEqual(move(100));
+  });
+
+  test("the wheel's steps add up while they wait", () => {
+    const { sent, inputs, answer } = line();
+    for (let step = 0; step < 10; step += 1) inputs.add(wheel(100));
+    answer();
+    expect(sent.reduce((sum, input) => sum + (input.deltaY as number), 0)).toBe(1_000);
+  });
+
+  test("a press goes at once, after the move that waited", () => {
+    const { sent, inputs } = line();
+    for (let x = 1; x <= 9; x += 1) inputs.add(move(x));
+    const press = { ...move(9), type: "mousePressed" };
+    inputs.add(press);
+    expect(sent.slice(-2)).toEqual([move(9), press]);
   });
 });

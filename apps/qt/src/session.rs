@@ -1047,6 +1047,11 @@ pub mod qobject {
         #[cxx_name = "clearSignIn"]
         fn clear_sign_in(self: Pin<&mut Session>);
 
+        /// Signed in again to the provider rows of the chat call by `name`: its notices go, and the toast says so.
+        #[qinvokable]
+        #[cxx_name = "signedIn"]
+        fn signed_in(self: Pin<&mut Session>, name: &QString);
+
         /// Makes a folder at `path` of `folder`; it ends as `filesActed("mkdir")`.
         #[qinvokable]
         #[cxx_name = "makeDirectory"]
@@ -1701,8 +1706,8 @@ pub mod qobject {
         fn choose_folder(self: Pin<&mut Session>, folder: &QString);
         // Browser panel subscriptions, paused while the panel or its shown page is hidden.
         #[qinvokable]
-        #[cxx_name = "browserPanelVisible"]
-        fn browser_panel_visible(self: Pin<&mut Session>, shown: bool);
+        #[cxx_name = "followBrowser"]
+        fn follow_browser(self: Pin<&mut Session>, who: &QString, on: bool);
 
         #[qinvokable]
         #[cxx_name = "watchBrowserTab"]
@@ -1995,6 +2000,8 @@ enum Command {
     DismissToast(i64),
     /// The sign-in ended: its page goes.
     ClearSignIn,
+    /// Signed in again to the provider a row called by this name.
+    SignedIn(String),
     /// The chat's continue time or usage pause changed: its status is drawn again.
     Restatus,
     /// One of omp's goal operations (`create` with its objective and budget, `pause`, `resume`, `drop`).
@@ -3557,6 +3564,7 @@ pub struct SessionRust {
     relay_problem: QString,
     // Browser panel stream state.
     browser_frame: QString,
+    browser_followers: std::collections::HashSet<String>,
     browser_changed_generation: Arc<AtomicU64>,
     browser_frame_generation: Arc<AtomicU64>,
     browser_tab: Mutex<Option<String>>,
@@ -5391,8 +5399,12 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             dirty = true;
                             continue;
                         }
-                        Command::DismissNotice(id) => {
-                            let seqs = state.dismiss_notice(id);
+                        Command::DismissNotice(_) | Command::SignedIn(_) => {
+                            let seqs = match &command {
+                                Command::DismissNotice(id) => state.dismiss_notice(*id),
+                                Command::SignedIn(name) => state.signed_in(name),
+                                _ => Vec::new(),
+                            };
                             if !seqs.is_empty() {
                                 let (shared, asked) = (Arc::clone(&shared), json!({ "threadId": thread_id, "seqs": seqs }));
                                 // A server that is older refuses, and brings it again.
@@ -6987,6 +6999,12 @@ impl qobject::Session {
     pub fn clear_sign_in(self: Pin<&mut Self>) {
         if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
             let _ = chat.commands.send(Command::ClearSignIn);
+        }
+    }
+
+    pub fn signed_in(self: Pin<&mut Self>, name: &QString) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::SignedIn(name.to_string()));
         }
     }
     /// Clears the plan review, its loaded text and extension widgets when the chat changes.
@@ -9538,8 +9556,13 @@ impl qobject::Session {
             self.as_mut().set_chats(QString::from(last["chats"].as_str().unwrap_or_default()));
         }
     }
-    // Browser panel: follow status while visible, and only the selected tab's live frame.
-    pub fn browser_panel_visible(self: Pin<&mut Self>, shown: bool) {
+    /// The browser's status is followed (`browserChanged`) while anyone in the window (`who`) shows it.
+    pub fn follow_browser(mut self: Pin<&mut Self>, who: &QString, on: bool) {
+        let who = who.to_string();
+        let followers = &mut self.as_mut().rust_mut().browser_followers;
+        if on { followers.insert(who); } else { followers.remove(&who); }
+        let shown = !followers.is_empty();
+        if shown && !on { return; }
         let generation = Arc::clone(&self.rust().browser_changed_generation);
         let mine = generation.fetch_add(1, Ordering::SeqCst) + 1;
         let Some(connection) = self.rust().shared.connection() else { return };

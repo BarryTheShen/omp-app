@@ -7,6 +7,7 @@
 //! Entries are kept as JSON (`serde_json::Value`): they are omp's session entries, read as the web app reads them, with
 //! fields it does not know left as they are.
 
+use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -345,9 +346,12 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         place(&mut rows, Some(&base));
     }
     let stream = snapshot.stream.as_ref();
+    // Which provider the chat's last word says is signed out.
+    let mut missing = None;
     if let Some(at) = last_failure.filter(|_| !snapshot.working && stream.is_none()) {
-        if let Some(Row::Failure { latest, .. }) = rows.get_mut(at) {
+        if let Some(Row::Failure { latest, error, .. }) = rows.get_mut(at) {
             *latest = true;
+            missing = signed_out_of(error);
         }
     }
     if let Some(message) = stream {
@@ -393,6 +397,11 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         });
     }
     place(&mut rows, None);
+    // Said once: the notices that say the same as the last word go (a chat that stopped for it is told again as it opens).
+    if let Some(missing) = missing {
+        let same = |text: &str| signed_out_of(text).is_some_and(|out| out.name == missing.name);
+        rows.retain(|row| !matches!(row, Row::Notice { text, .. } if same(text)));
+    }
     rows
 }
 

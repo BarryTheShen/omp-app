@@ -25,6 +25,11 @@ QtObject {
         delete shown[port + "." + method + JSON.stringify(args)]
         call(port, method, args, then, fail)
     }
+    /** As `call`, for what the page acts on at once: only the server's own answer. */
+    function fresh(port, method, args, then, fail) {
+        shown[port + "." + method + JSON.stringify(args)] = true
+        call(port, method, args, then, fail)
+    }
     function forChat(port, method, args, then, fail) {
         send(true, port, method, args, then, fail)
     }

@@ -577,6 +577,9 @@ ApplicationWindow {
     /** A picture as large as the window allows (`PictureViewer`): `{url, label}`, a figure with its `width` and `height`. */
     function showPicture(picture) { pictureViewer.show(picture) }
     PictureViewer { id: pictureViewer; session: root.appSession }
+    /** A sign-in's page, live from the app's own browser. */
+    readonly property alias signInHere: signInHereDialog
+    SignInHere { id: signInHereDialog; session: root.appSession }
     WhatsNewDialog {
         id: whatsNewDialog
         parent: Overlay.overlay

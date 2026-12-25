@@ -7,6 +7,7 @@
 //! subagents and plan are not here: other parts follow them.
 
 use crate::rows::{self, partial_text, ActiveTool, Snapshot};
+use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -734,6 +735,15 @@ impl ChatState {
         self.toast = Some(Toast { id: self.toast_seq, text, tone: tone.to_owned() });
     }
 
+    /// A missing sign-in stays as a row, which offers it (`SignedOutRow.qml`); whether the text says one is missing.
+    fn kept_signed_out(&mut self, text: &str) -> bool {
+        let missing = signed_out_of(text).is_some();
+        if missing {
+            self.notify(text.to_owned(), "warning");
+        }
+        missing
+    }
+
     fn set_compacting(&mut self, compacting: bool) {
         if compacting && !self.compacting && !self.working {
             self.working_since = (self.now)();
@@ -810,6 +820,15 @@ impl ChatState {
     pub fn dismiss_notice(&mut self, id: i64) -> Vec<u64> {
         let at = self.notices.iter().position(|notice| notice.id == id);
         at.map(|at| self.notices.remove(at).seqs).unwrap_or_default()
+    }
+
+    /// Signed in again to the provider rows call by `name`: the notices that said it was missing go, and the toast says
+    /// so. Their events' numbers come back, as `dismiss_notice`'s.
+    pub fn signed_in(&mut self, name: &str) -> Vec<u64> {
+        let said = |notice: &rows::Notice| signed_out_of(&notice.text).is_some_and(|out| out.name == name);
+        let gone: Vec<rows::Notice> = self.notices.extract_if(.., |notice| said(notice)).collect();
+        self.show_toast(format!("Signed in to {name}."), "success");
+        gone.into_iter().flat_map(|notice| notice.seqs).collect()
     }
 
     /// A `!!` command or `$$` code sent from here: once omp runs it, its row says it is kept out of the model's context
@@ -1034,14 +1053,20 @@ impl ChatState {
             }
             // An extension's or omp's notification: a toast (a long one stays as a row).
             "ui_notify" => {
-                let tone = str_of(event, "notifyType").unwrap_or("info").to_owned();
-                self.show_toast(str_of(event, "message").unwrap_or_default().to_owned(), &tone);
+                let message = str_of(event, "message").unwrap_or_default();
+                if !self.kept_signed_out(message) {
+                    let tone = str_of(event, "notifyType").unwrap_or("info").to_owned();
+                    self.show_toast(message.to_owned(), &tone);
+                }
             }
             "command_output" => self.notify(str_of(event, "text").unwrap_or_default().to_owned(), "output"),
             // omp's out-of-band notices: an error stays in the transcript until dismissed; anything else is a toast,
             // unless it is too long for one.
             "notice" => {
                 let message = str_of(event, "message").unwrap_or_default();
+                if self.kept_signed_out(message) {
+                    return;
+                }
                 let text = match str_of(event, "source").filter(|source| !source.is_empty()) {
                     Some(source) => format!("{source}: {message}"),
                     None => message.to_owned(),

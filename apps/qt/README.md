@@ -92,7 +92,10 @@ The version given is the package's; the app compares it with a newer release's t
   the empty box resume too. A chat stopped by its usage limit says when it goes on. Short notes of omp's pass by as a
   toast over the box; longer ones and command output stay in the transcript with × to dismiss them. A failed request
   shows its error with **Retry**, **Copy error**, **Switch model**, and while it waits for its limit, when it continues,
-  with **Continue now** and **Don't continue**. Away from the end of a chat, **Jump to latest** goes back
+  with **Continue now** and **Don't continue**. A sign-in that is missing is a card with **Sign in again**: the
+  sign-in's page opens live in the window from the app's own browser on the server's computer (`SignInHere.qml`), or in this
+  computer's browser with the last page's address to paste, and the chat goes on after it (`SignedOutRow.qml`,
+  `SignBack.qml`, `qml/signin.mjs`, held to the web's by `tools/signin.test.ts`; `core/src/signed_out.rs`). Away from the end of a chat, **Jump to latest** goes back
   (`core/src/chat.rs` status, `qml/working.mjs`, `WorkingLine.qml`, `Toast.qml`, `FailureRow.qml`).
 - **Side panels:** the rail along the window's right edge opens, as the web's: **Usage** (the chat's context, its
   whole history from omp's statistics and omp's /session counts; **Pause this chat at its usage limit** and **Pause

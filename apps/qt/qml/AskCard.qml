@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "asks.mjs" as Asks
+import "signin.mjs" as SignIn
 
 // What omp waits on, above the message box, as the web app's card shows it (`apps/ui/src/chat/HostRequests.tsx`,
 // `QuestionsDialog.tsx`, `FormDialog.tsx`): a tool's approval with omp's choices in omp's order, a choice, yes or no, a
@@ -41,7 +42,8 @@ Rectangle {
     readonly property string method: held.method || ""
     readonly property var params: held.params || ({})
     /** The title omp gave: on the request as the chat reads it (`asks.rs`), in its params as the server sends it (dashboard). */
-    readonly property string title: held.title || params.title || ""
+    readonly property string title: params.signIn ? "Sign in to " + SignIn.signInWord(params.signIn.name) : asked
+    readonly property string asked: held.title || params.title || ""
     function send(answer) {
         if (busy) return
         if (one !== null) Asks.forgetHalf(store, one)
@@ -181,7 +183,7 @@ Rectangle {
                     case "ui.approve": return approveBody
                     case "ui.select": return selectBody
                     case "ui.confirm": return confirmBody
-                    case "ui.input": return inputBody
+                    case "ui.input": return card.params.signIn ? signInBody : inputBody
                     case "ui.editor": return editorBody
                     case "ui.ask": return askBody
                     case "ui.form": return formBody
@@ -352,41 +354,43 @@ Rectangle {
         }
     }
 
-    // —— A line of text; a sign-in's question shows its page to open or copy ——
+    // —— A line of text ——
     Component {
         id: inputBody
-        ColumnLayout {
-            spacing: 8
-            RowLayout {
-                visible: card.params.signIn !== undefined
-                spacing: 8
-                Label {
-                    Layout.fillWidth: true
-                    text: card.params.signIn ? "Sign in to " + card.params.signIn.name + " on its page." : ""
-                    color: Theme.t2
-                    font.pixelSize: Theme.px(13)
-                    wrapMode: Text.Wrap
-                }
-                CardButton {
-                    text: "Open the page"
-                    variant: "secondary"
-                    onClicked: Qt.openUrlExternally(card.params.signIn.url)
-                }
-            }
-            AppField {
-                id: line
+        TextAnswer {}
+    }
+    // —— A sign-in's question: its page, and what omp asks for only on the way that needs it ——
+    Component {
+        id: signInBody
+        SignInPage {
+            link: card.params.signIn
+            cancels: !card.busy
+            onCancelled: card.answered({ cancelled: true })
+            Label {
                 Layout.fillWidth: true
-                placeholderText: card.params.placeholder || ""
-                Accessible.name: "Your answer"
+                text: card.asked
                 color: Theme.t1
-                // Never takes the keyboard by itself: the words being typed in the message box would go to omp.
-                onAccepted: card.send({ value: text })
+                font.pixelSize: Theme.body
+                wrapMode: Text.Wrap
             }
-            RowLayout {
-                spacing: 8
-                CardButton { text: "Send"; variant: "default"; enabled: !card.busy; onClicked: card.answered({ value: line.text }) }
-                CardButton { text: "Cancel"; variant: "secondary"; enabled: !card.busy; onClicked: card.answered({ cancelled: true }) }
-            }
+            TextAnswer { Layout.fillWidth: true }
+        }
+    }
+    component TextAnswer: ColumnLayout {
+        spacing: 8
+        AppField {
+            id: line
+            Layout.fillWidth: true
+            placeholderText: card.params.placeholder || ""
+            Accessible.name: "Your answer"
+            color: Theme.t1
+            // Never takes the keyboard by itself: the words being typed in the message box would go to omp.
+            onAccepted: card.send({ value: text })
+        }
+        RowLayout {
+            spacing: 8
+            CardButton { text: "Send"; variant: "default"; enabled: !card.busy; onClicked: card.answered({ value: line.text }) }
+            CardButton { text: "Cancel"; variant: "secondary"; enabled: !card.busy; onClicked: card.answered({ cancelled: true }) }
         }
     }
 

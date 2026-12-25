@@ -4,7 +4,7 @@
 //! turn goes on, the toast) at the same marks.
 
 use omp_core::chat::{ChatState, CutResult};
-use omp_core::rows::{shape, transcript};
+use omp_core::rows::{build_rows, shape, transcript, Row};
 use omp_core::view::{call_results, view_row};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -360,5 +360,31 @@ fn a_notice_said_again_is_one_row_and_closing_it_names_all_its_events() {
     assert_eq!(state.dismiss_notice(notices[0].id), [4, 5, 9]);
     assert_eq!(state.dismiss_notice(notices[0].id), [0u64; 0]);
     assert_eq!(state.dismiss_notice(notices[2].id), [0u64; 0]);
+    assert_eq!(state.snapshot().notices.len(), 1);
+}
+
+#[test]
+fn a_missing_sign_in_is_said_once_and_goes_once_signed_in() {
+    let missing = "No API key for provider: anthropic";
+    let notice = |text: &str| json!({ "kind": "event", "event": { "type": "notice", "level": "warning", "message": text } });
+    let user = json!({ "type": "message", "id": "u1", "message": { "role": "user", "timestamp": 1, "content": "hello" } });
+    let failed = json!({ "type": "message", "id": "a1", "message": {
+        "role": "assistant", "timestamp": 2, "content": [], "stopReason": "error", "errorMessage": missing,
+    } });
+    let notices = |state: &ChatState| {
+        build_rows(&state.snapshot()).iter().filter(|row| matches!(row, Row::Notice { .. })).count()
+    };
+    // Short enough for a toast, it still stays as a row.
+    let mut state = ChatState::new(|| 7);
+    state.set_window(vec![user.clone()], false, true);
+    state.hear(&notice("Claude is signed out on the app's computer. Sign in to go on."), 4);
+    assert!(state.status().toast.is_none());
+    assert_eq!(notices(&state), 1);
+    // The chat's last word says the same: the notice is not drawn beside it.
+    state.set_window(vec![user, failed], false, true);
+    state.hear(&notice("A GitHub Copilot account was signed out automatically."), 5);
+    assert_eq!(notices(&state), 1);
+    assert_eq!(state.signed_in("Claude"), [4]);
+    assert_eq!(state.status().toast.map(|toast| toast.text).as_deref(), Some("Signed in to Claude."));
     assert_eq!(state.snapshot().notices.len(), 1);
 }
