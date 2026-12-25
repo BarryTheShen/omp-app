@@ -643,20 +643,26 @@ realTest.describe("Workbench", () => {
     "a long thread opens at its end, or at what waits on you, and what was written before comes in above without moving it",
     async ({ realApp }) => {
       const COUNT = 120;
-      const chat = { kind: "chat", threadId: "01a00000-0000-7000-8000-000000000001" };
+      const chat = {
+        kind: "chat",
+        threadId: "01a00000-0000-7000-8000-000000000001",
+        title: null,
+      };
       const entry = (title: string, asks: number, at: number) => {
         if (at === 1)
           return { type: "created", title, kind: "task", text: "It began.", owner: null, by: chat };
         if (at === asks)
           return {
             type: "question",
-            questions: [{ id: "on", question: "Go on?", multi: false }],
+            questions: [{ id: "on", question: "Go on?", options: [], multi: false }],
             by: chat,
           };
         return { type: "update", text: `Step ${at}.\n\n- one\n- two`, by: chat };
       };
       const threads = join(realApp.appDataDir, "threads");
       await mkdir(threads, { recursive: true });
+      const began = Date.now() - COUNT * 60_000;
+      const written = (at: number) => began + at * 60_000;
       for (const [id, title, asks] of [
         ["longwork1", "Long work", 0],
         ["longwork2", "Long work that asks", 70],
@@ -664,12 +670,14 @@ realTest.describe("Workbench", () => {
         const lines = Array.from({ length: COUNT }, (_, before) =>
           JSON.stringify({
             id: `e${before + 1}`,
-            at: Date.now() - (COUNT - before) * 60_000,
+            at: written(before + 1),
             ...entry(title, asks, before + 1),
           }),
         );
         await writeFile(join(threads, `${id}.jsonl`), `${lines.join("\n")}\n`);
       }
+      // Read up to the question: it is the first the person has not seen, where a thread that waits on them opens.
+      await writeFile(join(threads, "seen.json"), JSON.stringify({ longwork2: written(69) }));
       await realApp.restartServer();
       const page = await realApp.open({ path: "/" });
       await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
@@ -679,14 +687,20 @@ realTest.describe("Workbench", () => {
         ["Long work", COUNT],
         ["Long work that asks", 70],
       ] as const) {
-        /** Where the entry it opens at stands, in each frame from the first that shows it. */
+        /** Where the entry it opens at stands in the thread's view, in each frame from the first that shows it. */
         await page.evaluate((entry) => {
-          const tops: number[] = [];
-          (window as unknown as { tops: number[] }).tops = tops;
+          const seen: { top: number; inView: boolean }[] = [];
+          (window as unknown as { seen: typeof seen }).seen = seen;
           const look = (): void => {
-            if ((window as unknown as { tops: number[] }).tops !== tops) return;
-            const place = document.querySelector(entry)?.getBoundingClientRect();
-            if (place !== undefined) tops.push(place.top);
+            if ((window as unknown as { seen: typeof seen }).seen !== seen) return;
+            const shown = document.querySelector(entry);
+            const place = shown?.getBoundingClientRect();
+            const view = shown?.closest("ol")?.parentElement?.getBoundingClientRect();
+            if (place !== undefined && view !== undefined)
+              seen.push({
+                top: place.top - view.top,
+                inView: place.top >= view.top && place.bottom <= view.bottom + 1,
+              });
             requestAnimationFrame(look);
           };
           requestAnimationFrame(look);
@@ -696,10 +710,13 @@ realTest.describe("Workbench", () => {
           .getByRole("region", { name: `Thread: ${title}` })
           .getByRole("list", { name: "Timeline" });
         await expect(timeline.locator("> li")).toHaveCount(COUNT);
-        await expect(timeline.locator(`[data-entry="e${at}"]`)).toBeInViewport();
         await page.waitForTimeout(300);
-        const tops = await page.evaluate(() => (window as unknown as { tops: number[] }).tops);
-        expect(tops.length).toBeGreaterThan(5);
+        const seen = await page.evaluate(
+          () => (window as unknown as { seen: { top: number; inView: boolean }[] }).seen,
+        );
+        expect(seen.length).toBeGreaterThan(5);
+        expect(seen.filter(({ inView }) => !inView)).toEqual([]);
+        const tops = seen.map(({ top }) => top);
         expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
         await timeline.locator("> li").first().scrollIntoViewIfNeeded();
         await expect(timeline.getByText("It began.")).toBeInViewport();
