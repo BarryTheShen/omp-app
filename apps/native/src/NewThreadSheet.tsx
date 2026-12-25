@@ -4,12 +4,13 @@
  */
 import type { AppClient } from "@omp-app/client";
 import type { ThreadId, WorkThreadSummary } from "@omp-app/contracts";
-import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { formBack, useKeptValue } from "../../ui/src/panels/workbench/kept";
 import { EMPTY_FORM, keptForm } from "../../ui/src/panels/workbench/keptForms";
 import { OPENS_WITHIN_MS } from "../../ui/src/panels/workbench/outbox";
 import { outboxOf } from "../../ui/src/panels/workbench/threads";
 import { KINDS } from "../../ui/src/panels/workbench/words";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 import { KindMark } from "./threadMarks";
 
@@ -26,14 +27,9 @@ interface Shown {
 
 export function NewThreadSheet({ visible, ...shown }: Shown & { visible: boolean }) {
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={shown.onClose}
-    >
+    <Sheet visible={visible} onClose={shown.onClose}>
       <Form {...shown} />
-    </Modal>
+    </Sheet>
   );
 }
 
@@ -76,74 +72,62 @@ function Form({ client, chatId, onClose, onOpened }: Shown) {
       );
   };
   return (
-    <View style={styles.sheet}>
-      <View style={styles.head}>
-        <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10}>
-          <Text style={styles.cancel}>Cancel</Text>
-        </Pressable>
-        <Text style={styles.heading}>New thread</Text>
-        <Pressable
-          accessibilityRole="button"
-          disabled={title.trim() === ""}
-          onPress={open}
-          hitSlop={10}
-        >
-          <Text style={[styles.open, title.trim() === "" && styles.off]}>Open</Text>
-        </Pressable>
-      </View>
-      <TextInput
-        style={styles.title}
-        value={title}
-        onChangeText={(next) => keep({ ...form, title: next })}
-        placeholder="Title"
-        placeholderTextColor={colors.muted}
-        accessibilityLabel="Title"
-        autoFocus
-        returnKeyType="done"
-        onSubmitEditing={open}
+    <>
+      <SheetHead
+        title="New thread"
+        left={{ label: "Cancel", onPress: onClose }}
+        right={{ label: "Open", disabled: title.trim() === "", onPress: open }}
       />
-      <View style={styles.kinds} accessibilityRole="radiogroup" accessibilityLabel="Kind">
-        {KINDS.map((one) => (
-          <Pressable
-            key={one.kind}
-            accessibilityRole="radio"
-            // Its words alone: the symbol's own name (ladybug, sparkles) is not part of it.
-            accessibilityLabel={one.label}
-            accessibilityState={{ checked: one.kind === kind }}
-            onPress={() => keep({ ...form, kind: one.kind })}
-            style={[styles.kind, one.kind === kind && styles.kindOn]}
-          >
-            <KindMark
-              kind={one.kind}
-              color={one.kind === kind ? colors.text : colors.muted}
-              size={13}
-            />
-            <Text style={[styles.kindText, one.kind === kind && styles.kindTextOn]}>
-              {one.label}
-            </Text>
-          </Pressable>
-        ))}
+      <View style={styles.body}>
+        <TextInput
+          style={styles.title}
+          value={title}
+          onChangeText={(next) => keep({ ...form, title: next })}
+          placeholder="Title"
+          placeholderTextColor={colors.muted}
+          accessibilityLabel="Title"
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={open}
+        />
+        <View style={styles.kinds} accessibilityRole="radiogroup" accessibilityLabel="Kind">
+          {KINDS.map((one) => (
+            <Pressable
+              key={one.kind}
+              accessibilityRole="radio"
+              // Its words alone: the symbol's own name (ladybug, sparkles) is not part of it.
+              accessibilityLabel={one.label}
+              accessibilityState={{ checked: one.kind === kind }}
+              onPress={() => keep({ ...form, kind: one.kind })}
+              style={[styles.kind, one.kind === kind && styles.kindOn]}
+            >
+              <KindMark
+                kind={one.kind}
+                color={one.kind === kind ? colors.text : colors.muted}
+                size={13}
+              />
+              <Text style={[styles.kindText, one.kind === kind && styles.kindTextOn]}>
+                {one.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <TextInput
+          style={styles.details}
+          value={details}
+          onChangeText={(next) => keep({ ...form, text: next })}
+          placeholder="Details (optional)"
+          placeholderTextColor={colors.muted}
+          accessibilityLabel="Details (optional)"
+          multiline
+        />
       </View>
-      <TextInput
-        style={styles.details}
-        value={details}
-        onChangeText={(next) => keep({ ...form, text: next })}
-        placeholder="Details (optional)"
-        placeholderTextColor={colors.muted}
-        accessibilityLabel="Details (optional)"
-        multiline
-      />
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background, padding: 16, gap: 14 },
-  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  heading: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  cancel: { color: colors.muted, fontSize: 17 },
-  open: { color: colors.accent, fontSize: 17, fontWeight: "600" },
-  off: { opacity: 0.4 },
+  body: { padding: 16, gap: 14 },
   title: {
     color: colors.text,
     fontSize: 17,

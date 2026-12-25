@@ -1,4 +1,4 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type {
   ThreadId,
@@ -7,7 +7,7 @@ import type {
   UsageSharesResult,
 } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
-import { readKept } from "../fs";
+import { readKept, replaceFile } from "../fs";
 
 /** The window a chat's part is counted in: its provider's 5-hour window (#14). */
 const FIVE_HOUR_MS = 5 * 3_600_000;
@@ -337,7 +337,7 @@ export class UsageShares {
       try {
         await mkdir(dirname(path), { recursive: true });
         await writeFile(`${path}.tmp`, text, { mode: 0o600 });
-        await rename(`${path}.tmp`, path);
+        await replaceFile(`${path}.tmp`, path);
       } catch (failure) {
         this.#logger?.warn("usage_shares.save_failed", { error: String(failure) });
       }

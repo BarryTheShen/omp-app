@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { copyMarkdown, SiyuanMirror, ticksIn } from "./siyuan-mirror";
 import { TodoStore } from "./store";
 
@@ -9,7 +10,7 @@ const roots: string[] = [];
 const mirrors: SiyuanMirror[] = [];
 afterEach(async () => {
   for (const mirror of mirrors.splice(0)) mirror.stop();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 const PAGE = "20240101120000-abcdefg";

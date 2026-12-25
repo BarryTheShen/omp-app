@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ClientTraceReport } from "@omp-app/contracts";
-import { STEADY, swingOn, swingWatch } from "../src/swing";
+import { STEADY, swingOn, swingWatch, TextTravel } from "../src/swing";
 
 /** What is told over these places of a list, one each frame. */
 function told(places: readonly number[], frameMs = 16): number[] {
@@ -29,6 +29,37 @@ describe("text flung back and forth", () => {
   });
 });
 
+test("a short chat that stays at its end while the keyboard goes is not flung, whatever its list's place does", () => {
+  const text = new TextTravel();
+  const at = (y: number, rows: number, list: number) =>
+    text.to({
+      contentOffset: { y },
+      contentSize: { height: rows },
+      layoutMeasurement: { height: list },
+    });
+  // The list grows by a frame of the keyboard, iOS takes it to its shorter end, and then its empty room grows too.
+  const went = [538, 578, 618, 658, 698, 738, 778, 818, 858, 874].flatMap((list, frame, lists) => [
+    at((lists[frame - 1] ?? 538) + 109 - list, (lists[frame - 1] ?? 538) + 109, list),
+    at(109, list + 109, list),
+  ]);
+  expect(went).toEqual(went.map(() => 0));
+  // A long chat's text moves as its place does: up with the keyboard, and with a finger.
+  const long = new TextTravel();
+  const places = [
+    { y: 1_000, list: 874 },
+    { y: 1_000, list: 800 },
+    { y: 1_074, list: 800 },
+    { y: 900, list: 800 },
+  ].map(({ y, list }) =>
+    long.to({
+      contentOffset: { y },
+      contentSize: { height: 1_874 },
+      layoutMeasurement: { height: list },
+    }),
+  );
+  expect(places).toEqual([0, 0, 74, -100]);
+});
+
 test("a swing's trace says where the list was at each step, and when the app put it to its end", () => {
   let at = 0;
   const traces: ClientTraceReport[] = [];
@@ -53,7 +84,11 @@ test("a swing's trace says where the list was at each step, and when the app put
   expect(jumps.length).toBeGreaterThan(1);
   // (One in thirty seconds.)
   expect(traces).toHaveLength(1);
-  expect(traces[0]?.supported.slice(0, 3)).toEqual(["swing", "native", "chat"]);
-  expect(traces[0]?.supported).toContain("end-ms16");
-  expect(traces[0]?.supported).toContain("y-20-rows2000-list700-ms16");
+  const [kind, app, list, ...steps] = traces[0]?.supported ?? [];
+  expect([kind, app, list]).toEqual(["swing", "native", "chat"]);
+  // The newest steps, as many as the server's log keeps, the rows' height and the list's where they changed.
+  expect(steps.join(",").length).toBeLessThanOrEqual(270);
+  expect(steps.at(-1)).toMatch(/^y(900|-20)-(0|16)$/);
+  expect(steps.join(",")).toContain("end-16,y900-0,y-20-16,end-16");
+  expect(steps.find((step) => step.startsWith("y"))).toContain("-r2000-l700-");
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, open, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, open } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { SessionFileStore } from "./store";
 
 const WORKTREE_DATA = path.resolve(import.meta.dir, "../../../../../../.data");
@@ -151,7 +152,7 @@ describe("SP-S0 bounded nested session readers", () => {
         });
         expect(list.peak).toBeLessThan(LIVE_LIMIT_BYTES);
       } finally {
-        await rm(fixture.root, { recursive: true, force: true });
+        await removeTree(fixture.root);
       }
     },
     TEST_TIMEOUT_MS,

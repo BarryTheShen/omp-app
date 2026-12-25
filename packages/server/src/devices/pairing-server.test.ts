@@ -3,7 +3,7 @@
  * a paired device signing in on the WebSocket with its key's cookie, or a panel with its key in the socket's protocols.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AppFailure,
@@ -13,6 +13,7 @@ import {
   SOCKET_PROTOCOL,
   WORK_THREAD_HOOK_PATH,
 } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { type AppServer, createAppServer } from "../server";
 import {
   createMachineNames,
@@ -28,7 +29,7 @@ const roots: string[] = [];
 const apps: AppServer[] = [];
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.stop();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 async function serve(

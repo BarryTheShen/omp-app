@@ -3,7 +3,7 @@
  * to do, and after a sign-in the next one runs, in the same chat host. Runs from source and compiled
  * (`sdk-chat-host-harness.ts`).
  */
-import { afterEach, describe, expect } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { signedOutWords } from "@omp-app/contracts/chat-host";
@@ -102,7 +102,7 @@ afterEach(() => chats.stopAll(), 60_000);
 
 describe("a saved chat whose provider is signed out", () => {
   for (const program of PROGRAMS) {
-    const programTest = program.command === undefined ? realTest.skip : realTest;
+    const programTest = program.command === undefined ? test.skip : realTest;
     const command = program.command ?? [];
 
     programTest(

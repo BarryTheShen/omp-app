@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { D8_AP6_UNAVAILABLE_REASONS, FolderPath } from "@omp-app/contracts";
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { programOf } from "../omp-host/chat-command";
 import {
   type CapabilityProbeResult,
@@ -83,9 +84,7 @@ async function runProbe(
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryRoots.splice(0).map((path) => rm(path, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryRoots.splice(0).map((path) => removeTree(path)));
 });
 
 describe("probeCapabilities", () => {

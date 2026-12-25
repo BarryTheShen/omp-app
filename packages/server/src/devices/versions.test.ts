@@ -1,13 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { DeviceVersions, newestDesktop } from "./versions";
 
 const PHONE_BUILD = "7d32953648b3df1a85c1d9a92fd9655692b4ac65";
 const made: string[] = [];
 afterEach(async () => {
-  for (const dir of made.splice(0)) await rm(dir, { recursive: true, force: true });
+  for (const dir of made.splice(0)) await removeTree(dir);
 });
 
 /** A server's folders: the page it serves, and the phone updates published. */

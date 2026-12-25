@@ -1,5 +1,5 @@
 /**
- * The dashboard's usage control (#14, #15) in words and readings: the pace, the rules, the queue of held chats and what
+ * The dashboard's usage control (#14, #15) in words and readings: the pace, the rules, the held chats and what
  * the rules did. Shared by the web dashboard and the iPhone app's: no DOM, React's hooks only.
  */
 import type { AppClient } from "@omp-app/client";
@@ -27,7 +27,7 @@ import { problemWords } from "./problems";
 
 /** Each part as this device saw it last: shown at once, after a reload or a launch too, while it is read again. */
 const keptRules = lastSeen<UsageRulesResult>("usage-rules", checkedBy(UsageRulesResult));
-const keptQueue = lastSeen<UsageQueueResult>("usage-queue", checkedBy(UsageQueueResult));
+const keptHeld = lastSeen<UsageQueueResult>("usage-queue", checkedBy(UsageQueueResult));
 const keptActivity = lastSeen<UsageActivityResult>(
   "usage-activity",
   checkedBy(UsageActivityResult),
@@ -35,7 +35,7 @@ const keptActivity = lastSeen<UsageActivityResult>(
 const keptPace = lastSeen<UsagePaceResult>("usage-pace", checkedBy(UsagePaceResult));
 
 export const RULES_LATER = "Rules come with the next server update.";
-export const QUEUE_LATER = "The queue comes with the next server update.";
+export const HELD_LATER = "The held chats come with the next server update.";
 export const ACTIVITY_LATER = "The activity comes with the next server update.";
 export const PACE_LATER = "The pace comes with the next server update.";
 
@@ -63,7 +63,7 @@ export function whenWords(at: number, now: number): string {
   return Math.abs(at - now) < 24 * 3_600_000 ? time.format(at) : dayTime.format(at);
 }
 
-/** How often the pace, the rules and the queue are read again while the page is open. */
+/** How often the pace, the rules and the held chats are read again while the page is open. */
 export const READ_EVERY_MS = 30_000;
 
 /** A window's pace in words: "4.2% an hour: full at 14:05", or why there is none yet. */
@@ -187,10 +187,11 @@ export function percentOf(text: string): number | null {
 /** What the pause did, as the activity says it. */
 export const ACTIVITY_WORDS: Record<UsageActivityEntry["action"], string> = {
   paused: "Paused",
-  continued: "Continued in its turn",
+  continued: "Continued",
+  // Only in activity from when chats continued one at a time.
   held_again: "Held again before its turn",
   resumed_by_hand: "Resumed by hand",
-  continued_now: "Continued now, out of its turn",
+  continued_now: "Continued now, by you",
   skipped: "Skipped, left paused for you",
 };
 
@@ -205,13 +206,13 @@ export const REASON_WORDS: Record<UsagePauseReason, string> = {
 /** How many of the newest things the activity shows before Show all. */
 export const ACTIVITY_SHOWN = 20;
 
-/** The rules, the queue and the activity, read together, again every 30 seconds and whenever the running chats change. */
+/** The rules, the held chats and the activity, read together, again every 30 seconds and whenever the running chats change. */
 export function useUsageControl(client: AppClient, running: readonly RunningChat[]) {
   const [rules, showRules] = useLastSeen(keptRules);
-  const [queue, showQueue] = useLastSeen(keptQueue);
+  const [held, showHeld] = useLastSeen(keptHeld);
   const [activity, showActivity] = useLastSeen(keptActivity);
   const [rulesProblem, setRulesProblem] = useState<string | null>(null);
-  const [queueProblem, setQueueProblem] = useState<string | null>(null);
+  const [heldProblem, setHeldProblem] = useState<string | null>(null);
   const [activityProblem, setActivityProblem] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   const reload = useCallback(() => setRound((value) => value + 1), []);
@@ -234,12 +235,12 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       .usageQueue({})
       .then((found) => {
         if (!alive) return;
-        showQueue(found);
-        setQueueProblem(null);
+        showHeld(found);
+        setHeldProblem(null);
       })
       .catch(
         (failure: unknown) =>
-          alive && setQueueProblem(problemWords(failure, QUEUE_LATER, "read the queue")),
+          alive && setHeldProblem(problemWords(failure, HELD_LATER, "read the held chats")),
       );
     session
       .usageActivity({})
@@ -257,10 +258,10 @@ export function useUsageControl(client: AppClient, running: readonly RunningChat
       alive = false;
       clearTimeout(timer);
     };
-  }, [client, round, running, reload, showRules, showQueue, showActivity]);
+  }, [client, round, running, reload, showRules, showHeld, showActivity]);
   const waits = (value: unknown, problem: string | null) => value === null && problem === null;
   useWaitProbe(client, "dashboard: usage rules", waits(rules, rulesProblem), "dashboard");
-  useWaitProbe(client, "dashboard: usage queue", waits(queue, queueProblem), "dashboard");
+  useWaitProbe(client, "dashboard: usage queue", waits(held, heldProblem), "dashboard");
   useWaitProbe(client, "dashboard: usage activity", waits(activity, activityProblem), "dashboard");
-  return { rules, queue, activity, rulesProblem, queueProblem, activityProblem, reload };
+  return { rules, held, activity, rulesProblem, heldProblem, activityProblem, reload };
 }

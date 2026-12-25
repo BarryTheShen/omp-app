@@ -3,11 +3,12 @@ import { mkdtemp, open, readdir, rm, stat, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, ThreadId } from "@omp-app/contracts";
+import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import { type Chunk, KeptIndex, type Kind } from "./kept";
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTree(dir)));
 });
 
 const state = (title: string, tail = "") => ({

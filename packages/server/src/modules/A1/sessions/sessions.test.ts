@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
-import { appendFile, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, symlink, utimes, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { AppFailure, SessionFilePath } from "@omp-app/contracts";
 import { sessionLeaseProbe } from "../../../process";
+import { removeTree } from "../fs/remove-tree";
 import {
   parseSessionContent,
   parseTitleSlotLine,
@@ -63,7 +64,7 @@ async function writeSession(
 }
 
 async function removeRoot(root: string): Promise<void> {
-  await rm(root, { recursive: true, force: true });
+  await removeTree(root);
 }
 
 describe("omp session bucket rule", () => {

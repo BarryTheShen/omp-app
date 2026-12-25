@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { FolderPath, type OmpProcessId, ThreadId } from "@omp-app/contracts";
 import { createLogger, readLogTail } from "../logging";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { logOmpProcess } from "./log";
 import type { OmpProcess, OmpProcessEvent } from "./omp-process";
 import { OmpProcessRegistry } from "./registry";
@@ -71,7 +72,7 @@ describe("logOmpProcess", () => {
       expect(stderr.at(-1)).toContain("fatal: exiting");
       expect(readLogTail(dir, 60)).not.toContain(fakeKey());
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 });

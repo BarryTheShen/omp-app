@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { access, chmod, lstat, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { sessionLeaseProbe } from "../../../process/session-lease";
+import { removeTree } from "../fs/remove-tree";
 import { SessionFileStore } from "./index";
 import type { SessionFileStoreOptions } from "./types";
 
@@ -68,7 +69,7 @@ describe("SessionFileStore.deleteSession", () => {
       const listed = await store.listSessions({ folder: cwd });
       expect(listed.sessions.map((session) => session.id)).toEqual(["chat-two"]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -92,7 +93,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({ appError: { code: "not_found" } });
       expect(await exists(theirs)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -110,7 +111,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({ appError: { code: "not_found" } });
       expect(await exists(outside)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -127,7 +128,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({ appError: { code: "not_found" } });
       expect(await exists(elsewhere)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -147,7 +148,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(await exists(target)).toBe(true);
       expect((await lstat(link)).isSymbolicLink()).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -165,7 +166,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({ appError: { code: "not_found" } });
       expect(await exists(notes)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -184,7 +185,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({ appError: { code: "not_found" } });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -205,7 +206,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(await exists(file)).toBe(true);
       expect(await exists(elsewhere)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -222,7 +223,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({ appError: { code: "conflict" } });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -247,7 +248,7 @@ describe("SessionFileStore.deleteSession", () => {
       });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -273,7 +274,7 @@ describe("SessionFileStore.deleteSession", () => {
       });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -290,7 +291,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({ appError: { code: "conflict" } });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
   test("asks omp about a delete guard's lease after the stop, not from the prior probe", async () => {
@@ -318,7 +319,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(reads).toBe(2);
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -335,7 +336,7 @@ describe("SessionFileStore.deleteSession", () => {
       expect(error).toMatchObject({ appError: { code: "conflict" } });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -364,7 +365,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(await exists(artifacts)).toBe(true);
       } finally {
         if (locked !== undefined) await chmod(locked, 0o755);
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     },
   );
@@ -417,7 +418,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(chat.state.released).toEqual([]);
         expect(await exists(file)).toBe(false);
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     });
 
@@ -445,7 +446,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(chat.state.holders).toEqual(["tab-one", "tab-two"]);
         expect(await exists(file)).toBe(true);
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     });
 
@@ -473,7 +474,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(chat.state.omp).toBe(true);
         expect(await exists(file)).toBe(true);
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     });
 
@@ -510,7 +511,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(chat.state.released).toEqual([]);
         expect(await exists(file)).toBe(true);
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     });
 
@@ -534,7 +535,7 @@ describe("SessionFileStore.deleteSession", () => {
 
         expect(asked).toEqual([1]);
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     });
 
@@ -562,7 +563,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(chat.state.holders).toEqual(["tab-one"]);
         expect(await exists(file)).toBe(true);
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     });
 
@@ -611,7 +612,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(restored).toEqual([{ id: "held-chat", connectionId: "tab-one", count: 1 }]);
         expect(await exists(file)).toBe(true);
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     });
 
@@ -647,7 +648,7 @@ describe("SessionFileStore.deleteSession", () => {
         expect(restored).toEqual([]);
         expect(await exists(file)).toBe(true);
       } finally {
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     });
   });
@@ -670,7 +671,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
         file: undefined,
       });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -702,7 +703,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
       });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
   test("the check refuses a stopping chat when the caller holds its only view", async () => {
@@ -724,7 +725,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
       });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -760,7 +761,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
       expect(order).toEqual(["stop chat-one 1"]);
       expect(await exists(file)).toBe(false);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -784,7 +785,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
       );
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -820,7 +821,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
       expect(released).toEqual([]);
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -858,7 +859,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
       // The file omp wrote back stays: another omp holds the chat, and it would write the file again.
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -889,7 +890,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
       });
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -933,7 +934,7 @@ describe("SessionFileStore.checkOmpDelete and finishOmpDelete (a delete omp runs
       expect(restored).toEqual([{ id: "chat-one", connectionId: "app", count: 1 }]);
       expect(await exists(file)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 });

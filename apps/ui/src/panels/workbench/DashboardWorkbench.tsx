@@ -124,7 +124,8 @@ export function DashboardWorkbench({
       className="grid gap-3 @4xl:h-[min(46rem,calc(100dvh-6rem))] @4xl:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)]"
     >
       <section
-        className={`min-h-0 min-w-0 flex-col gap-2 @4xl:overflow-y-auto ${shownPicked ? "hidden @4xl:flex" : "flex"}`}
+        // The room at its sides is for the focus rings, which the scrolling column cuts at its edge.
+        className={`-mx-1 min-h-0 min-w-0 flex-col gap-2 px-1 @4xl:overflow-y-auto ${shownPicked ? "hidden @4xl:flex" : "flex"}`}
         aria-label="Every chat's threads"
       >
         <div className="flex flex-wrap items-center gap-2">

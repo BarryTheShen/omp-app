@@ -1,14 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import { createECDH, randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PushDevices } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { PushService } from "./service";
 
 let dir: string | undefined;
 afterEach(async () => {
-  if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+  if (dir !== undefined) await removeTree(dir);
   dir = undefined;
 });
 

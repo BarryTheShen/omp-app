@@ -23,7 +23,7 @@ export interface Swing {
 
 export const STEADY: Swing = { end: Number.NaN, way: 0, turns: [] };
 
-/** The swing with the list at `y` now, and how far it is flung when it is (told once, then counted anew). */
+/** The swing with the text at `y` now, and how far it is flung when it is (told once, then counted anew). */
 export function swingOn(was: Swing, y: number, at: number): { swing: Swing; flung: number | null } {
   if (Number.isNaN(was.end)) return { swing: { ...was, end: y }, flung: null };
   const by = y - was.end;
@@ -48,6 +48,25 @@ export interface ListPlace {
   readonly layoutMeasurement: { readonly height: number };
 }
 
+/**
+ * How far the text went on the screen, over the list's places. A short chat stands at its end over an empty room, and
+ * the keyboard changes the list's height and that room's in turns: the list's place goes to and fro by as much at every
+ * frame while its text stays at the end (each "went back and forth" of the simulator, up to 176 pt; the videos show none).
+ * So a move counts only as far as it is one from the list's start and from its end alike.
+ */
+export class TextTravel {
+  #was: { readonly y: number; readonly below: number } | null = null;
+  #at = 0;
+
+  to({ contentOffset: { y }, contentSize, layoutMeasurement }: ListPlace): number {
+    const below = contentSize.height - layoutMeasurement.height - y;
+    const [down, nearer] = this.#was === null ? [0, 0] : [y - this.#was.y, this.#was.below - below];
+    this.#was = { y, below };
+    if (down * nearer > 0) this.#at += Math.abs(down) < Math.abs(nearer) ? down : nearer;
+    return this.#at;
+  }
+}
+
 export interface SwingWatch {
   /** Called at each scroll event of the list. */
   moved(place: ListPlace): void;
@@ -55,9 +74,32 @@ export interface SwingWatch {
   put(to: "end" | "held"): void;
 }
 
-/** So many steps before a swing go with it, one trace in `TRACE_EVERY_MS`: they say whose hands were on the list. */
+/**
+ * The steps before a swing go with it, one trace in `TRACE_EVERY_MS`: they say whose hands were on the list. The newest
+ * `STEPS_KEPT`, fewer when they are longer than `TRACE_CHARS`: the server's log cuts the rest off a longer line.
+ */
 const STEPS_KEPT = 48;
+const TRACE_CHARS = 270;
 const TRACE_EVERY_MS = 30_000;
+
+/** One step: the list at `y`, or (without a place) put there by the app; `ms` after the step before. */
+interface Step {
+  readonly ms: number;
+  readonly put?: "end" | "held";
+  readonly place?: { readonly y: number; readonly rows: number; readonly list: number };
+}
+
+/** The steps as short words, the last ones that fit: `y109-r647-l538-16` (rows and list only where they changed), `end-3`. */
+function inWords(steps: readonly Step[]): string[] {
+  let was: Step["place"];
+  const words = steps.map(({ ms, put, place }) => {
+    if (place === undefined) return `${put}-${ms}`;
+    const same = was?.rows === place.rows && was.list === place.list;
+    was = place;
+    return `y${place.y}${same ? "" : `-r${place.rows}-l${place.list}`}-${ms}`;
+  });
+  return words.join(",").length > TRACE_CHARS ? inWords(steps.slice(1)) : words;
+}
 
 /** Tells the server when the list `name` is flung back and forth, and what led to it. */
 export function swingWatch(
@@ -66,30 +108,36 @@ export function swingWatch(
   now: () => number = Date.now,
 ): SwingWatch {
   let swing = STEADY;
-  let steps: string[] = [];
+  const text = new TextTravel();
+  let steps: Step[] = [];
   let last = now();
   let tracedAt = Number.NEGATIVE_INFINITY;
-  const step = (what: string) => {
+  const step = (what: Omit<Step, "ms">) => {
     const at = now();
-    steps = [...steps.slice(1 - STEPS_KEPT), `${what}-ms${Math.min(9_999, Math.round(at - last))}`];
+    steps = [...steps.slice(1 - STEPS_KEPT), { ...what, ms: Math.min(9_999, at - last) }];
     last = at;
     return at;
   };
   return {
-    moved: ({ contentOffset: { y }, contentSize, layoutMeasurement }) => {
-      const at = step(
-        `y${Math.round(y)}-rows${Math.round(contentSize.height)}-list${Math.round(layoutMeasurement.height)}`,
-      );
-      const seen = swingOn(swing, y, at);
+    moved: (place) => {
+      const at = step({
+        place: {
+          y: Math.round(place.contentOffset.y),
+          rows: Math.round(place.contentSize.height),
+          list: Math.round(place.layoutMeasurement.height),
+        },
+      });
+      const seen = swingOn(swing, text.to(place), at);
       swing = seen.swing;
       if (seen.flung === null) return;
       const px = Math.round(seen.flung);
       client.noteEvent({ type: "jump", name: `${name}: the text went back and forth`, px });
       if (at - tracedAt < TRACE_EVERY_MS) return;
       tracedAt = at;
-      client.noteTrace({ marks: { px }, gaps: [], supported: ["swing", "native", name, ...steps] });
+      const supported = ["swing", "native", name, ...inWords(steps)];
+      client.noteTrace({ marks: { px }, gaps: [], supported });
     },
-    put: (to) => void step(to),
+    put: (to) => void step({ put: to }),
   };
 }
 

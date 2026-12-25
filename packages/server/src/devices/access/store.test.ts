@@ -1,14 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { AccessStore } from "./store";
 
 const folders: string[] = [];
 afterEach(async () => {
   for (const folder of folders.splice(0)) {
     await chmod(folder, 0o700);
-    await rm(folder, { recursive: true, force: true });
+    await removeTree(folder);
   }
 });
 const keys = {

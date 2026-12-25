@@ -8,7 +8,6 @@ import {
   readdir,
   readFile,
   rename,
-  rm,
   stat,
   utimes,
   writeFile,
@@ -29,6 +28,7 @@ import {
   watchFile,
   writeFileAtomic,
 } from "./index";
+import { removeTree } from "./remove-tree";
 
 const temporaryDirectories: string[] = [];
 
@@ -70,11 +70,7 @@ async function replaceFile(path: string, content: string): Promise<void> {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("app data directory", () => {
@@ -114,6 +110,19 @@ describe("atomic files", () => {
 
     expect(values).toContain(await readFile(path, "utf8"));
   }, 30_000);
+
+  test("a file that is read all the while is saved over each time", async () => {
+    const path = join(await makeTemporaryDirectory(), "read.json");
+    await writeFileAtomic(path, "0");
+    let saving = true;
+    const readers = Array.from({ length: 4 }, async () => {
+      while (saving) await readFile(path, "utf8");
+    });
+    for (let round = 1; round <= 100; round += 1) await writeFileAtomic(path, String(round));
+    saving = false;
+    await Promise.all(readers);
+    expect(await readFile(path, "utf8")).toBe("100");
+  }, 60_000);
 
   test("detects stale and create-only compare-and-swap writes", async () => {
     const directory = await makeTemporaryDirectory();

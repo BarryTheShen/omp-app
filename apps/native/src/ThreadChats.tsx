@@ -11,10 +11,12 @@ import {
   WorkThreadsPort,
 } from "@omp-app/contracts";
 import { useState } from "react";
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { chatName, useChatsToShare } from "../../ui/src/panels/workbench/shares";
 import { Icon } from "./chrome";
 import { useThreads } from "./inView";
+import { SearchField } from "./SearchField";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
 const NO_CHATS: readonly ThreadId[] = [];
@@ -95,12 +97,7 @@ export function ThreadChats({
           <Text style={styles.nameText}>+ Share</Text>
         </Pressable>
       )}
-      <Modal
-        visible={picking}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setPicking(false)}
-      >
+      <Sheet visible={picking} onClose={() => setPicking(false)}>
         <ChatChoice
           client={client}
           summary={summary}
@@ -111,7 +108,7 @@ export function ThreadChats({
             share(chat, true);
           }}
         />
-      </Modal>
+      </Sheet>
     </View>
   );
 }
@@ -136,51 +133,36 @@ function ChatChoice({
   const wanted = words.trim().toLowerCase();
   const found = chats.filter(({ name }) => name.toLowerCase().includes(wanted));
   return (
-    <View style={styles.sheet}>
-      <View style={styles.head}>
-        <Pressable accessibilityRole="button" onPress={onCancel} hitSlop={10}>
-          <Text style={styles.cancel}>Cancel</Text>
-        </Pressable>
-        <Text style={styles.heading} accessibilityRole="header">
-          Share with a chat
+    <>
+      <SheetHead title="Share with a chat" left={{ label: "Cancel", onPress: onCancel }} />
+      <View style={styles.body}>
+        <Text style={styles.note}>
+          Both chats then work in this thread, and each hears what the other and you write there.
         </Text>
+        <SearchField words="Search chats" onQuery={setWords} />
+        <FlatList
+          data={found}
+          keyExtractor={({ id }) => id}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          automaticallyAdjustKeyboardInsets
+          ListEmptyComponent={
+            <Text style={styles.note}>{reading ? "Reading the chats…" : "No chat matches."}</Text>
+          }
+          renderItem={({ item }) => (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onPick(item.id)}
+              style={({ pressed }) => [styles.choice, pressed && styles.pressed]}
+            >
+              <Text style={styles.choiceText} numberOfLines={2}>
+                {item.name}
+              </Text>
+            </Pressable>
+          )}
+        />
       </View>
-      <Text style={styles.note}>
-        Both chats then work in this thread, and each hears what the other and you write there.
-      </Text>
-      <TextInput
-        style={styles.search}
-        value={words}
-        onChangeText={setWords}
-        placeholder="Search chats"
-        placeholderTextColor={colors.muted}
-        accessibilityLabel="Search chats"
-        autoCapitalize="none"
-        autoCorrect={false}
-        clearButtonMode="while-editing"
-      />
-      <FlatList
-        data={found}
-        keyExtractor={({ id }) => id}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
-        ListEmptyComponent={
-          <Text style={styles.note}>{reading ? "Reading the chats…" : "No chat matches."}</Text>
-        }
-        renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => onPick(item.id)}
-            style={({ pressed }) => [styles.choice, pressed && styles.pressed]}
-          >
-            <Text style={styles.choiceText} numberOfLines={2}>
-              {item.name}
-            </Text>
-          </Pressable>
-        )}
-      />
-    </View>
+    </>
   );
 }
 
@@ -198,19 +180,8 @@ const styles = StyleSheet.create({
   },
   name: { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 },
   nameText: { color: colors.text, fontSize: 12, flexShrink: 1 },
-  sheet: { flex: 1, backgroundColor: colors.background, padding: 16, gap: 12 },
-  head: { flexDirection: "row", alignItems: "center", gap: 14 },
-  heading: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  cancel: { color: colors.accent, fontSize: 17 },
+  body: { flex: 1, padding: 16, gap: 12 },
   note: { color: colors.muted, fontSize: 14 },
-  search: {
-    color: colors.text,
-    fontSize: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: colors.surface,
-  },
   choice: {
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,

@@ -96,3 +96,14 @@ test("a tap on a file that is on its way waits for that answer, and a changed fi
   opened.drop(folder, path("a.md"));
   expect(opened.kept(folder, path("a.md"))).toBeNull();
 });
+
+test("a look at a small file that is here costs its stat, until the folder holds another one", async () => {
+  const { asked, files, opened } = server({ "a.md": "a", "big.md": "x".repeat(70_000) });
+  expect((await opened.look(folder, path("a.md"))).text).toBe("a");
+  expect((await opened.look(folder, path("a.md"))).text).toBe("a");
+  // A longer one: what it holds is not asked for.
+  expect((await opened.look(folder, path("big.md"))).text).toBeUndefined();
+  expect(asked).toEqual(["a.md 65536", "big.md 65536"]);
+  files["a.md"] = "longer now";
+  expect((await opened.look(folder, path("a.md"))).text).toBe("longer now");
+});

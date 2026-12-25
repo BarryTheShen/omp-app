@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { appendFile, mkdir, mkdtemp, open, rm, stat } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, open, stat } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { SessionFileStore } from "./store";
 import { summarizeSessionFile } from "./summary";
 
@@ -115,7 +116,7 @@ describe("SU1 cost of a row for a chat that grows", () => {
       expect(Math.max(...rowMs)).toBeLessThanOrEqual(ROW_BUDGET_MS);
     } finally {
       await store.close();
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   }, 900_000);
 });

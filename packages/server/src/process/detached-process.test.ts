@@ -5,10 +5,11 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
   adoptRunningHosts,
   chatMemoryMax,
@@ -23,7 +24,7 @@ const listeners: Bun.UnixSocketListener<undefined>[] = [];
 
 afterEach(async () => {
   for (const listener of listeners.splice(0)) listener.stop(true);
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTree(dir)));
 });
 
 async function hostsDir(): Promise<string> {

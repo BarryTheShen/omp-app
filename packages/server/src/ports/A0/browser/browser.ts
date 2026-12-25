@@ -9,7 +9,7 @@ import {
   streamKey,
 } from "@omp-app/contracts";
 import type { RelayHost } from "../../../browser/edge-relay";
-import type { ServerBrowser } from "../../../browser/server-browser";
+import type { BrowserFrame, ServerBrowser } from "../../../browser/server-browser";
 import type { Logger } from "../../../logging";
 import type { PortRegistration } from "../../../registry/ports";
 import type { StreamActivityListener } from "../../../replay";
@@ -83,6 +83,8 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
   const sizes = new Map<string, { width: number; height: number }>();
   /** The pictures being sent, by tab: how to stop each. */
   const watching = new Map<string, Promise<() => Promise<void>>>();
+  /** The newest picture of each: one who looks at a page that stands still, after another, waited for a change. */
+  const newest = new Map<string, BrowserFrame>();
   let edgePoll: ReturnType<typeof setInterval> | undefined;
   let edgeSeen = "";
 
@@ -168,14 +170,16 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
   const stopWatching = async (id: string): Promise<void> => {
     const stopping = watching.get(id);
     watching.delete(id);
+    newest.delete(id);
     if (stopping !== undefined) await (await stopping.catch(() => async () => undefined))();
   };
   const startWatching = (id: string): void => {
     if (browser === null || watching.has(id)) return;
     const stream = streamKey(BrowserPort.name, "frame", id);
-    const started = browser.watch(id, sizes.get(id) ?? DEFAULT_SIZE, (frame) =>
-      context.publishLive(stream, frame),
-    );
+    const started = browser.watch(id, sizes.get(id) ?? DEFAULT_SIZE, (frame) => {
+      newest.set(id, frame);
+      context.publishLive(stream, frame);
+    });
     started.catch((error: unknown) => {
       watching.delete(id);
       context.logger?.warn("browser.watch_failed", {
@@ -189,7 +193,10 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
   const stopRunning =
     browser?.onRunning((running) => {
       if (running) problem = null;
-      else watching.clear();
+      else {
+        watching.clear();
+        newest.clear();
+      }
       announce();
     }) ?? (() => undefined);
   const stopStreams = context.watchStreams(framePrefix, (stream, active) => {
@@ -269,11 +276,14 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
       const { id, width, height } = args as { id: string; width: number; height: number };
       const before = sizes.get(id);
       sizes.set(id, { width, height });
+      if (!watching.has(id)) return null;
+      const last = newest.get(id);
       // A tab being watched is drawn again at the new size.
-      if (watching.has(id) && (before?.width !== width || before?.height !== height)) {
+      if (before?.width !== width || before?.height !== height) {
         await stopWatching(id);
         startWatching(id);
-      }
+      } else if (last !== undefined)
+        context.publishLive(streamKey(BrowserPort.name, "frame", id), last);
       return null;
     },
   };

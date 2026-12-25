@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { headerTimestamp, lastMessageTimestamp, TAIL_CAP_BYTES } from "./activity";
 
 const WORKTREE_DATA = path.resolve(import.meta.dir, "../../../../../../.data");
@@ -49,7 +50,7 @@ describe("activity reader", () => {
     try {
       expect(await lastMessageTimestamp(file)).toBe("2026-10-01T10:00:00.000Z");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -64,7 +65,7 @@ describe("activity reader", () => {
       expect(await lastMessageTimestamp(file)).toBeUndefined();
       expect(await headerTimestamp(file)).toBe("2026-10-01T08:00:00.000Z");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 });

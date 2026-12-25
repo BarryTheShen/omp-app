@@ -4,7 +4,7 @@
  * them end to end in `test/e2e/sdk-chat-session-*.test.ts`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AppFailure,
@@ -21,6 +21,7 @@ import {
 } from "@omp-app/contracts";
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../../logging";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import {
   type OmpProcess,
   type OmpProcessEvent,
@@ -1482,7 +1483,7 @@ describe("the chat session runtime: opening a chat", () => {
 describe("the chat session runtime: a chat omp moved to another file (omp 18.18)", () => {
   const scratch = join(globalThis.process.cwd(), ".data", `moved-chat-${crypto.randomUUID()}`);
   afterAll(async () => {
-    await rm(scratch, { recursive: true, force: true });
+    await removeTree(scratch);
   });
 
   test("omp's notice of the move moves the chat here too: a view on the old id follows it", async () => {
@@ -3541,7 +3542,7 @@ describe("the chat session runtime: a chat whose omp ended by itself", () => {
 describe("the chat session runtime: the app's own continue after a usage limit (#2781)", () => {
   const scratch = join(globalThis.process.cwd(), ".data", `usage-resume-${crypto.randomUUID()}`);
   afterAll(async () => {
-    await rm(scratch, { recursive: true, force: true });
+    await removeTree(scratch);
   });
 
   /** A runtime whose continues run on a clock and a timer the test moves; `idleCloseMs` stops unwatched chats. */
@@ -3709,7 +3710,7 @@ describe("the chat session runtime: the app's own continue after a usage limit (
 describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
   const scratch = join(globalThis.process.cwd(), ".data", `usage-pause-${crypto.randomUUID()}`);
   afterAll(async () => {
-    await rm(scratch, { recursive: true, force: true });
+    await removeTree(scratch);
   });
 
   /** One provider's 5-hour window at `usedPercent`, resetting at `resetsAt` (epoch ms). */
@@ -3885,7 +3886,7 @@ describe("the chat session runtime: the usage pause (#2781 part 3)", () => {
 describe("the chat session runtime: what an omp update relies on", () => {
   const scratch = join(globalThis.process.cwd(), ".data", `update-hold-${crypto.randomUUID()}`);
   afterAll(async () => {
-    await rm(scratch, { recursive: true, force: true });
+    await removeTree(scratch);
   });
 
   /** A runtime that keeps an update hold and continues after usage limits, on a clock and timer the test moves. */

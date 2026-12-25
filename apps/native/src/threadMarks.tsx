@@ -32,7 +32,7 @@ export function KindMark({
   return <Icon name={KIND_ICONS[kind]} size={size} color={color} />;
 }
 
-/** "3/5" and a bar. */
+/** "3/5" and a bar; both keep their width, however full the line they are in. */
 export function ProgressLine({ progress }: { progress: WorkThreadProgress }) {
   const share = progress.total === 0 ? 0 : Math.min(1, progress.done / progress.total);
   return (
@@ -40,7 +40,7 @@ export function ProgressLine({ progress }: { progress: WorkThreadProgress }) {
       style={styles.progress}
       accessibilityLabel={`${progress.done} of ${progress.total} steps`}
     >
-      <Text style={styles.count}>
+      <Text style={styles.count} numberOfLines={1} maxFontSizeMultiplier={LARGEST}>
         {progress.done}/{progress.total}
       </Text>
       <View style={styles.track}>
@@ -53,18 +53,26 @@ export function ProgressLine({ progress }: { progress: WorkThreadProgress }) {
 /** "by 12:30 PM", in amber once it passed; nothing without a time. */
 export function DueText({ due }: { due: Due | null }) {
   return due === null ? null : (
-    <Text style={[styles.count, due.late && styles.late]} numberOfLines={1}>
+    <Text
+      style={[styles.count, styles.due, due.late && styles.late]}
+      numberOfLines={1}
+      maxFontSizeMultiplier={LARGEST}
+    >
       {due.text}
     </Text>
   );
 }
 
+/** The marks grow with the system's text size up to this: they stand in one line with others. */
+export const LARGEST = 1.3;
+
 const styles = StyleSheet.create({
-  progress: { flexDirection: "row", alignItems: "center", gap: 6 },
-  count: { color: colors.muted, fontSize: 12, fontVariant: ["tabular-nums"], flexShrink: 1 },
+  progress: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
+  count: { color: colors.muted, fontSize: 12, fontVariant: ["tabular-nums"], flexShrink: 0 },
+  due: { flexShrink: 1 },
   late: { color: colors.warning },
   track: {
-    width: 64,
+    width: 48,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.border,

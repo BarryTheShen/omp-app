@@ -44,8 +44,9 @@ export function VersionPart({ client }: { client: AppClient }) {
       alive = false;
     };
   }, [client, back, setServer]);
-  const onScreen = useIsFocused();
-  useEffect(() => (onScreen ? update.shownInSettings() : undefined), [onScreen, update]);
+  // Read here, that is: not told once more over the chats.
+  const read = useIsFocused() && back;
+  useEffect(() => (read ? () => update.dismiss() : undefined), [read, update]);
 
   const look = (): void => {
     setLooking(true);

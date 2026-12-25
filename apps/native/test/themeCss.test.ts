@@ -1,11 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  chosenTheme,
-  nativeColor,
-  nativeTheme,
-  stylesheetPath,
-  themeTokensIn,
-} from "../src/themeCss";
+import { chosenTheme, nativeColor, nativeTheme, themeTokens, themeTokensIn } from "../src/themeCss";
 
 // As the server's stylesheet has them: minified, each theme a block (lightningcss's output).
 const CSS =
@@ -70,9 +64,25 @@ test("the look picks the light or dark theme by its mode, the system's when it f
   expect(chosenTheme({}, "light")).toBe("tern-dark");
 });
 
-test("the server page's stylesheet is found from its link", () => {
-  expect(
-    stylesheetPath('<link rel="stylesheet" crossorigin href="/assets/index-WOtydMcH.css">'),
-  ).toBe("/assets/index-WOtydMcH.css");
-  expect(stylesheetPath("<html></html>")).toBeNull();
+test("a theme is found in whichever of the server page's stylesheets has it", async () => {
+  const link = (name: string) => `<link rel="stylesheet" crossorigin href="/assets/${name}.css">`;
+  const served: Record<string, string> = {
+    "/": `<html>${link("vendor-jz486M-p")}${link("index-WOtydMcH")}</html>`,
+    "/assets/vendor-jz486M-p.css": ".xterm{color:red}",
+    "/assets/index-WOtydMcH.css": CSS,
+  };
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => new Response(served[new URL(request.url).pathname] ?? ""),
+  });
+  try {
+    const origin = `http://127.0.0.1:${server.port}`;
+    expect(await themeTokens(origin, "nord-dark")).toEqual(themeTokensIn(CSS, "nord-dark"));
+    expect(await themeTokens(origin, "no-such-theme")).toBeNull();
+    served["/"] = "<html></html>";
+    await expect(themeTokens(origin, "nord-dark")).rejects.toThrow("links no stylesheet");
+  } finally {
+    await server.stop(true);
+  }
 });

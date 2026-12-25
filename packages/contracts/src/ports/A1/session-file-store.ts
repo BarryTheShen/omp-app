@@ -342,8 +342,9 @@ export const UsagePauseHold = z.strictObject({
 export type UsagePauseHold = z.infer<typeof UsagePauseHold>;
 
 /**
- * What the usage pause did with a chat (#2836), for the dashboard's activity: it paused it, continued it, held it again
- * before its turn, or a person resumed it by hand, continued it out of its turn, or skipped its continuing.
+ * What the usage pause did with a chat (#2836), for the dashboard's activity: it paused it or continued it, or a person
+ * resumed it by hand, continued it before its hold ended, or skipped its continuing. `held_again` stands only in
+ * activity from when chats continued one at a time (until December 2026): held once more before its turn came.
  */
 export const UsageActivityAction = z.enum([
   "paused",

@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { ACCESS_SSH_CONFIG_ENV, readAccessNote, withNote } from "./access-note";
 
 let dir: string | null = null;
 afterEach(async () => {
-  if (dir !== null) await rm(dir, { recursive: true, force: true });
+  if (dir !== null) await removeTree(dir);
   dir = null;
 });
 

@@ -1,6 +1,7 @@
-import { appendFile, mkdir, open, rename, rm, stat, truncate } from "node:fs/promises";
+import { appendFile, mkdir, open, rm, stat, truncate } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { FolderPath, ThreadId } from "@omp-app/contracts";
+import { replaceFile } from "../../../modules/A1/fs";
 
 export type Kind = "title" | "passage" | "tail";
 
@@ -218,7 +219,7 @@ export class KeptIndex {
     for (const [file, state] of this.#chats)
       for (let at = 0; at === 0 || at < state.chunks.length; at += CHUNKS_AT_ONCE)
         await fresh.keep(file, state, state.chunks.slice(at, at + CHUNKS_AT_ONCE), []);
-    await rename(path, this.#path);
+    await replaceFile(path, this.#path);
     this.#size = fresh.#size;
   }
 

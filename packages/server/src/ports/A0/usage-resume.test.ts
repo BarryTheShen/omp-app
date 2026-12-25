@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+
 import { join } from "node:path";
 import type { ThreadId } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
   RESUME_AFTER_START_MS,
@@ -277,7 +278,7 @@ describe("the app's own retry after a usage limit (#2781)", () => {
       await file.save(new Map([[CHAT, 1_790_000_123_456]]));
       expect(await file.load()).toEqual(new Map([[CHAT, 1_790_000_123_456]]));
     } finally {
-      await rm(folder, { recursive: true, force: true });
+      await removeTree(folder);
     }
   });
 });

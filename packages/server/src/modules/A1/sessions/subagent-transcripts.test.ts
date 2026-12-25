@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { AppFailure, EntryId, SessionFilePath } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { collectSubagentTranscripts, SessionFileStore } from "./index";
 import { SUBAGENT_ENTRY_MAX_BYTES, SUBAGENT_PAGE_BYTES } from "./subagent-read";
 
@@ -81,7 +82,7 @@ async function withFixture(run: (fixture: Fixture) => Promise<void>): Promise<vo
   try {
     await run(fixture);
   } finally {
-    await rm(fixture.root, { recursive: true, force: true });
+    await removeTree(fixture.root);
   }
 }
 

@@ -13,6 +13,7 @@ import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { type Line, reportsTold, startLine, type Wait, waitsTold, waitTable } from "./over-line";
+import { pictureOf, plainPng, type Rgb, shareOf } from "./picture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
@@ -276,12 +277,11 @@ const server = await createCompositionServer({
   homeDir: ${JSON.stringify(dirs.home)},
   agentDir: ${JSON.stringify(dirs.agent)},
   appDataDir: ${JSON.stringify(dirs.data)},
-  ompArgs: [
-    "--model",
-    "fake/fake-model",
-    // The provider of the sign-in's check, once that wrote it.
-    ...(process.env.SIM_EXTENSION === undefined ? [] : ["--extension", process.env.SIM_EXTENSION]),
-  ],
+  // The sign-in's check runs a provider of its own, once it wrote it, and its chat opens on that one's model.
+  ompArgs:
+    process.env.SIM_EXTENSION === undefined
+      ? ["--model", "fake/fake-model"]
+      : ["--extension", process.env.SIM_EXTENSION],
   // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them
   // filled the runner's memory (load over 300, a chat taking 51 s to open, taps hanging). A flow comes back to a chat
   // within a minute; one left longer starts again from its file.
@@ -724,8 +724,8 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
  * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
  * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
- * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words, after the pairing: a check that was
- * mended, run again without the rest of its part.
+ * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words (or some of them, `these|those`),
+ * after the pairing: a check that was mended, run again without the rest of its part.
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -759,7 +759,7 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
   // Pairing comes first in every block: each runs on its own server and simulator.
   if (part !== null && starts !== 0 && block !== part) return;
   const pairs = starts === 0 || ((onIpad || onLine) && results.length === 0);
-  if (!pairs && !name.includes(only)) return;
+  if (!pairs && !only.split("|").some((words) => name.includes(words))) return;
   if (unpaired) {
     results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
     return;
@@ -782,6 +782,41 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
       join(OUT, `failed-${results.length}.png`),
     ]);
   }
+}
+
+/**
+ * Runs a flow after the look changed and looks at the page it ends on: `right` says whether its background is the new
+ * theme's. The app shows a theme it hears just after its start at once, and one it hears later (a swamped Mac) from the
+ * next start, so the flow may run once more. Its last page's name alone said nothing: the look named a theme that was
+ * not shown. The clock at the top has to stand out from the page: it was white on a light one's.
+ */
+async function inTheme(run: () => string, right: (page: Rgb) => boolean): Promise<string> {
+  let said = "";
+  for (let again = 0; ; again++) {
+    said += run();
+    const file = join(root, `theme-${Date.now()}.png`);
+    spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", file]);
+    const at = await pictureOf(file);
+    // The page's left edge, clear of its cards; a line between two rows may lie on one of the three.
+    const [, page] = [0.35, 0.5, 0.65].map((y) => at(0.01, y)).sort(([a], [b]) => a - b);
+    const words = `the page's background is rgb(${page})`;
+    if (page !== undefined && right(page)) {
+      if (!clockShows(at, page))
+        throw new Error(`${said}${words}, and the clock is not to be read on it`);
+      return `${said}${words}`;
+    }
+    if (again === 1) throw new Error(`${said}not in the theme chosen: ${words}`);
+    said += `not in it at first (${words}). `;
+  }
+}
+
+/** Whether iOS's clock, at the top left, stands out from the page behind it. */
+function clockShows(at: (x: number, y: number) => Rgb, page: Rgb): boolean {
+  for (let y = 0.03; y < 0.047; y += 0.001)
+    for (let x = 0.13; x < 0.24; x += 0.002)
+      if (at(x, y).some((value, channel) => Math.abs(value - (page[channel] ?? 0)) > 120))
+        return true;
+  return false;
 }
 
 /** Runs a break-it check with a video of the simulator's screen (`video-<name>.mp4`), to see jumps, not only results. */
@@ -865,6 +900,20 @@ await step(
     };
     const thread = list.threads.find((each) => each.title === "Native check");
     if (thread === undefined) throw new Error("the chat's thread was not opened");
+    // The page's bar has all a thread can have: waiting, a kind, how far it is, more tags than fit (`thread-question`).
+    const far = {
+      id: thread.id,
+      progress: { done: 4, total: 6 },
+      tags: ["phone", "pictures", "workbench"],
+    };
+    await port("ChatSessionPort").request?.({
+      threadId: (await madeThread()).owner,
+      method: "prompt",
+      params: {
+        text: `call_tool thread_update ${JSON.stringify(far)}`,
+        streamingBehavior: "followUp",
+      },
+    });
     const ask = {
       id: thread.id,
       questions: [
@@ -1217,7 +1266,11 @@ await step(
       look: { ...now.look, themeMode: "dark", themeDark: "catppuccin-mocha" },
       expectedRevision: now.revision,
     });
-    return flow("m11-theme");
+    // Mocha's page is #1e1e2e, a blue; Tern's #0f1115.
+    return inTheme(
+      () => flow("m11-theme"),
+      ([red, , blue]) => red > 24 && red < 60 && blue - red > 8,
+    );
   },
 );
 
@@ -1242,6 +1295,50 @@ await step(
   async () => {
     await recordElsewhere([tone(440), tone(660)]);
     return flow("f20-recordings");
+  },
+);
+
+await step(
+  "F21: a reply shows its chat's pictures, a tap opens one; one from elsewhere is a link and is not fetched",
+  async () => {
+    // The small one comes with the answer about its file, the larger one (360 KB) over a link of its own.
+    const pictures: readonly [string, Rgb, boolean][] = [
+      ["small", [40, 90, 200], true],
+      ["larger", [200, 60, 90], false],
+    ];
+    await mkdir(join(dirs.workspace, "shots"), { recursive: true });
+    for (const [name, colour, packed] of pictures)
+      await writeFile(
+        join(dirs.workspace, `shots/${name}.png`),
+        plainPng(600, 200, colour, packed),
+      );
+    let fetched = 0;
+    const elsewhere = Bun.serve({
+      port: 0,
+      fetch() {
+        fetched++;
+        return new Response("", { status: 404 });
+      },
+    });
+    try {
+      const hung = flow("f21-pictures", {
+        ELSEWHERE: `http://127.0.0.1:${elsewhere.port}/map.png`,
+      });
+      const file = join(root, "pictures.png");
+      spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", file]);
+      const at = await pictureOf(file);
+      const shares = pictures.map(([name, colour]) => [name, shareOf(at, colour)] as const);
+      const words = shares.map(([name, share]) => `${name} ${Math.round(share * 100)} %`).join();
+      // Each is about an eighth of the screen.
+      if (shares.some(([, share]) => share < 0.08))
+        throw new Error(`${hung}not drawn: of the screen ${words}`);
+      // A request made while the flow held this process is heard now.
+      await sleep(1_000);
+      if (fetched > 0) throw new Error(`${hung}the picture elsewhere was fetched ${fetched} times`);
+      return `${hung}${words}`;
+    } finally {
+      await elsewhere.stop(true);
+    }
   },
 );
 
@@ -1301,7 +1398,10 @@ await step("Every menu: Settings in a light theme (screenshots light-*)", async 
   };
   const before = await set("light");
   try {
-    return flow("settings-glance", { NAME: "light" });
+    return await inTheme(
+      () => flow("settings-glance", { NAME: "light" }),
+      (page) => Math.min(...page) > 200,
+    );
   } finally {
     await set(before ?? "dark");
   }
@@ -1329,7 +1429,13 @@ await step(
       await writeFile(models, withStandIn(await readFile(models, "utf8")));
       env.SIM_EXTENSION = join(root, "stand-in.ts");
       await writeFile(env.SIM_EXTENSION, STAND_IN_EXTENSION);
-      env.OMP_APP_CHROME = CHROME;
+      env.OMP_APP_CHROME = join(root, "chrome.sh");
+      const says = join(OUT, "chrome.log");
+      await writeFile(
+        env.OMP_APP_CHROME,
+        `#!/bin/bash\nexec "${CHROME}" "$@" 2> >(tee -a "${says}" >&2)\n`,
+        { mode: 0o755 },
+      );
       env.OMP_APP_BROWSER_PORT = "0";
       const stopped = {
         ...reply([]),

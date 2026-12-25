@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import type { CapabilityProbeRawResult } from "./capabilities";
 import type { OmpDefaultsProbeResult } from "./modules/A1/config/omp-defaults";
+import { replaceFile } from "./modules/A1/fs";
 
 /**
  * 4 since the check keys its results by the chat host's methods and keeps no protocol version (SDK plan H5.6e2): a result
@@ -140,5 +141,5 @@ export async function writeProbeCache(
   };
   await writeFile(temporary, JSON.stringify(payload), { mode: 0o600 });
   await chmod(temporary, 0o600);
-  await rename(temporary, target);
+  await replaceFile(temporary, target);
 }

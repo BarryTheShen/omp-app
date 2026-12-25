@@ -5,7 +5,7 @@
  * OMP_APP_REAL_OMP=1.
  */
 import { test } from "bun:test";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FolderPath, ThreadId } from "@omp-app/contracts";
@@ -15,6 +15,7 @@ import {
   type PromptResultEvent,
 } from "@omp-app/contracts/chat-host";
 import { ChatHostClient } from "../../src/chat-host/client";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { type OmpProcess, spawnOmpProcess } from "../../src/process/omp-process";
 
 const FAKE_PROVIDER = resolve(import.meta.dir, "../fake-provider/fake-openai-server.ts");
@@ -196,7 +197,8 @@ export function chatHostChats() {
         provider.kill();
         await provider.exited;
       }
-      await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+      // A chat that was just stopped may write once more as its folder goes.
+      await Promise.all(roots.splice(0).map((root) => removeTree(root)));
     },
   };
 }

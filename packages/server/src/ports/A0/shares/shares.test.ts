@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, ListeningService, Share, SharesList, ThreadId } from "@omp-app/contracts";
+import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import type { PortHandlerContext } from "../../../registry/ports";
 import {
   createSharesRuntime,
@@ -117,7 +118,7 @@ describe("shares (#2788)", () => {
 
   test("a start of the server keeps the open shares, at their addresses, for the devices signed in to them", async () => {
     const folder = await mkdtemp(join(tmpdir(), "shares-kept-"));
-    cleanups.push(() => rm(folder, { recursive: true, force: true }));
+    cleanups.push(() => removeTree(folder));
     await writeFile(join(folder, "page.html"), "a page");
     const [asked, other, chats] = [upstream(), upstream(), upstream()];
     const mine = service(chats, { threadId: T1 });
@@ -237,7 +238,7 @@ describe("shares (#2788)", () => {
 
   test("with sharing by itself turned off, a chat's service is only listed; the setting is kept and read at the next start", async () => {
     const folder = await mkdtemp(join(tmpdir(), "omp-app-shares-"));
-    cleanups.push(() => rm(folder, { recursive: true, force: true }));
+    cleanups.push(() => removeTree(folder));
     const settingsFile = join(folder, "shares-settings.json");
     const port = upstream();
     const listed = { services: [service(port, { threadId: T1 })] };
@@ -338,8 +339,8 @@ describe("shares (#2788)", () => {
   test("an HTML file opens as a page from its folder; no other file, and none outside the folder, also through a link", async () => {
     const folder = await mkdtemp(join(tmpdir(), "omp-app-share-"));
     const outside = await mkdtemp(join(tmpdir(), "omp-app-share-outside-"));
-    cleanups.push(() => rm(folder, { recursive: true, force: true }));
-    cleanups.push(() => rm(outside, { recursive: true, force: true }));
+    cleanups.push(() => removeTree(folder));
+    cleanups.push(() => removeTree(outside));
     await writeFile(join(folder, "guide.html"), "<p>guide</p>");
     await writeFile(join(folder, "notes.txt"), "notes");
     await mkdir(join(outside, "site"));

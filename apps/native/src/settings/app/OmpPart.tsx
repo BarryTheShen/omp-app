@@ -8,7 +8,6 @@
 import type { AppClient } from "@omp-app/client";
 import {
   AppPort,
-  OMP_UPDATE_HOURS,
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
   type SetOmpUpdatesArgs,
@@ -20,27 +19,22 @@ import {
   dayOf,
   ended,
   everyWords,
+  hourHere,
   hourWords,
+  installHours,
   menuChoices,
   NIGHT_PRESETS,
   nightsLabel,
   timeOf,
   windowWords,
 } from "../../../../ui/src/settings/ompUpdates";
+import { useHoursAhead } from "../../../../ui/src/settings/serverClock";
 import { AppSwitch } from "../../AppSwitch";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
 import { failureWords, Line, Picker } from "./kit";
 import { useKept, useReading } from "./useKept";
 
-/** The hours the move may start at. */
-const INSTALL_HOURS = Array.from(
-  { length: OMP_UPDATE_HOURS.most - OMP_UPDATE_HOURS.least + 1 },
-  (_, at) => ({
-    value: OMP_UPDATE_HOURS.least + at,
-    label: windowWords(OMP_UPDATE_HOURS.least + at),
-  }),
-);
 /** While an Update now waits or runs, the part reads the job's word again this often. */
 const FOLLOW_MS = 10_000;
 
@@ -131,7 +125,8 @@ export function OmpPart({ client }: { client: AppClient }) {
     );
 
   const schedule = updates?.schedule;
-  const window = schedule === undefined ? "" : windowWords(schedule.installHour);
+  const ahead = useHoursAhead(client);
+  const window = schedule === undefined ? "" : windowWords(schedule.installHour, ahead);
   return (
     <Section title="omp">
       <Text style={kit.text}>
@@ -175,14 +170,14 @@ export function OmpPart({ client }: { client: AppClient }) {
           <Line
             title="Install from"
             detail={ended(
-              `A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it`,
+              `${ended(`A new omp that passed installs ${window}`)} Every chat is paused for the move, a reply under way too, and goes on after it`,
             )}
           >
             <Picker
               label="Install from"
-              choices={INSTALL_HOURS}
+              choices={installHours(ahead)}
               chosen={schedule.installHour}
-              face={hourWords(schedule.installHour)}
+              face={hourWords(hourHere(schedule.installHour, ahead))}
               disabled={saving}
               onPick={(installHour) => save({ installHour }, "The install hour was not saved")}
             />

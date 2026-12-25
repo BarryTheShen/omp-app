@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { SessionFilePath } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { SessionFileStore } from "./index";
 
 // A chat whose folder's session bucket is a symlink to a directory outside the sessions root (#2533). omp follows such a
@@ -70,7 +71,7 @@ describe("a chat in a folder whose session bucket is a symlink", () => {
       const all = await folder.store.listSessions();
       expect(all.sessions.map((session) => session.id)).not.toContain(CHAT_ID);
     } finally {
-      await rm(folder.root, { recursive: true, force: true });
+      await removeTree(folder.root);
     }
   });
 
@@ -84,7 +85,7 @@ describe("a chat in a folder whose session bucket is a symlink", () => {
         sessionFile: folder.chat,
       });
     } finally {
-      await rm(folder.root, { recursive: true, force: true });
+      await removeTree(folder.root);
     }
   });
 
@@ -98,7 +99,7 @@ describe("a chat in a folder whose session bucket is a symlink", () => {
       });
       expect(window.entries.length).toBeGreaterThan(0);
     } finally {
-      await rm(folder.root, { recursive: true, force: true });
+      await removeTree(folder.root);
     }
   });
 
@@ -111,7 +112,7 @@ describe("a chat in a folder whose session bucket is a symlink", () => {
       await writeFile(folder.chat, chatFile(OTHER_ID, folder.cwd));
       expect(await folder.store.resolveThread(CHAT_ID)).toBeUndefined();
     } finally {
-      await rm(folder.root, { recursive: true, force: true });
+      await removeTree(folder.root);
     }
   });
 });

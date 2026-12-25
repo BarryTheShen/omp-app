@@ -208,4 +208,36 @@ realTest.describe("new UI omp updates", () => {
       );
     },
   );
+
+  realTest(
+    "from a device in another time zone: the install hour shows and is set on that device's clock",
+    async ({ realApp, browser }) => {
+      const settings = join(realApp.appDataDir, "omp-update-settings.json");
+      const saved = async () => JSON.parse(await readFile(settings, "utf8").catch(() => "null"));
+      // The hour of this computer, which is the server's, at which it is 3 a.m. in Shanghai.
+      const three = (3 - 8 - new Date().getTimezoneOffset() / 60 + 48) % 24;
+      const schedule = { version: 1, enabled: true, everyNights: 3 };
+      await writeFile(settings, JSON.stringify({ ...schedule, installHour: three }));
+      const lastNight = { at: "2026-11-15T06:00:00.000Z", result: "Nothing to do tonight." };
+      await writeFile(
+        join(realApp.appDataDir, "omp-update.json"),
+        JSON.stringify({ version: 1, lastNight }),
+      );
+      const context = await browser.newContext({ timezoneId: "Asia/Shanghai" });
+      try {
+        const page = await realApp.open({ path: "/", context });
+        await openOmp(page);
+        await expect(section(page)).toContainText(
+          "A new omp that passed installs between 3 and 5 a.m. Every chat is paused",
+        );
+        await section(page).getByRole("button", { name: "Install from: 3 a.m." }).click();
+        const dial = page.getByRole("group", { name: "Install from" });
+        await dial.getByRole("button", { name: "4 a.m.", exact: true }).click();
+        await expect.poll(saved).toEqual({ ...schedule, installHour: three + 1 });
+        await expect(section(page)).toContainText("installs between 4 and 6 a.m. Every chat");
+      } finally {
+        await context.close();
+      }
+    },
+  );
 });

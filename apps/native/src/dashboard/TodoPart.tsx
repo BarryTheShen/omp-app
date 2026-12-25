@@ -41,6 +41,7 @@ import {
   useTodos,
 } from "../../../ui/src/dashboard/todos";
 import { showSheet } from "../actionSheet";
+import { SearchField } from "../SearchField";
 import { colors } from "../theme";
 import { Button, Heading, kit } from "./kit";
 
@@ -171,16 +172,7 @@ export function TodoPart({
         <View style={kit.grow} />
         <Text style={kit.note}>{openCount} to do</Text>
       </View>
-      <TextInput
-        style={styles.search}
-        // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
-        onChangeText={setSearch}
-        placeholder="Search"
-        accessibilityLabel="Search the list"
-        placeholderTextColor={colors.muted}
-        clearButtonMode="while-editing"
-        autoCorrect={false}
-      />
+      <SearchField words="Search the list" onQuery={setSearch} />
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       {failed === null ? null : <Text style={kit.problem}>{failed}</Text>}
       {board !== null && shown.length === 0 ? (
@@ -618,14 +610,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   notes: { minHeight: 72, textAlignVertical: "top" },
-  search: {
-    color: colors.text,
-    fontSize: 15,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: colors.surface,
-  },
   toggle: {
     paddingHorizontal: 12,
     paddingVertical: 6,

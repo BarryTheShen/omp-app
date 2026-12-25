@@ -2,6 +2,7 @@ import type { VisualFence } from "@omp-app/visuals";
 import { type ReactNode, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { FigureDrawing } from "@/vendor/collab-web/components/transcript/Markdown";
+import { TextPicture } from "../links/TextPicture";
 import { Figure, SourceBlock } from "./Figure";
 import { notePlaceholder, stageCharts } from "./live";
 
@@ -34,6 +35,7 @@ function PageFigure({ fence, streaming }: { fence: VisualFence; streaming: boole
 /** How replies' figures are drawn in this app (given to the transcript's Markdown at the page's root). */
 export const FIGURE_DRAWING: FigureDrawing = {
   Figure: PageFigure,
+  Picture: TextPicture,
   chartsDrawn: stageCharts,
   chartPending: () => notePlaceholder("chart", ""),
 };

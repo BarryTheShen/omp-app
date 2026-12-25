@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "./modules/A1/fs/remove-tree";
 import { UiFiles } from "./ui-files";
 
 const HOUR = 60 * 60_000;
@@ -13,11 +14,11 @@ beforeEach(async () => {
   ui = join(folder, "ui");
   now = Date.UTC(2026, 11, 23);
 });
-afterEach(() => rm(folder, { recursive: true, force: true }));
+afterEach(() => removeTree(folder));
 
 /** An update: the web app's folder becomes this build's. */
 async function build(name: string): Promise<void> {
-  await rm(ui, { recursive: true, force: true });
+  await removeTree(ui);
   await mkdir(join(ui, "assets"), { recursive: true });
   await writeFile(join(ui, "assets/vendor.js"), "vendor");
   await writeFile(join(ui, `assets/index-${name}.js`), name);

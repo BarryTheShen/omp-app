@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import { OmpStats } from "./stats";
 
 /**
@@ -58,7 +59,7 @@ const answers = (port: number): Promise<string | null> =>
 
 afterEach(async () => {
   for (const stats of started.splice(0)) stats.stop();
-  if (directory !== "") await rm(directory, { recursive: true, force: true });
+  if (directory !== "") await removeTree(directory);
 });
 
 describe("omp's statistics page (#2836 D6)", () => {

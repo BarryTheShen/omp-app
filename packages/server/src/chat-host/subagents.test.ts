@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/task/types";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import type { SubagentEvent } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import type { StreamTimer } from "./events";
 import {
   PROGRESS_EVERY_MS,
@@ -265,7 +266,7 @@ describe("the subagent roster", () => {
 describe("a subagent's transcript", () => {
   let folder: string | undefined;
   afterEach(async () => {
-    if (folder) await rm(folder, { recursive: true, force: true });
+    if (folder) await removeTree(folder);
   });
 
   const message = (text: string) =>

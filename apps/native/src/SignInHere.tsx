@@ -4,13 +4,14 @@
  */
 import type { AppClient } from "@omp-app/client";
 import { useCallback, useState } from "react";
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { KeyboardAvoidingView, Modal, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SIGN_IN_HERE, siteOf, useSignInHere } from "../../ui/src/chat/signInHere";
 import { LiveView } from "./BrowserTab";
 import { Icon } from "./chrome";
 import { kit } from "./dashboard/kit";
 import { sayFailure } from "./panelReads";
+import { SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
 export function SignInHere({
@@ -32,18 +33,8 @@ export function SignInHere({
   const wrong = problem ?? failed;
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior="padding"
-        style={[styles.screen, { paddingTop: insets.top + 8 }]}
-      >
-        <View style={styles.head}>
-          <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
-            Sign in to {name}
-          </Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={12}>
-            <Text style={styles.close}>Close</Text>
-          </Pressable>
-        </View>
+      <KeyboardAvoidingView behavior="padding" style={[styles.screen, { paddingTop: insets.top }]}>
+        <SheetHead title={`Sign in to ${name}`} right={{ label: "Close", onPress: onClose }} />
         <View style={styles.about}>
           <Text style={kit.muted}>{SIGN_IN_HERE.live}</Text>
           {site === null ? null : (
@@ -77,15 +68,6 @@ export function SignInHere({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, gap: 10 },
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    paddingHorizontal: 16,
-  },
-  title: { flex: 1, color: colors.text, fontSize: 17, fontWeight: "600" },
-  close: { color: colors.accent, fontSize: 17 },
   about: { gap: 4, paddingHorizontal: 16 },
   site: { flexDirection: "row", alignItems: "center", gap: 5 },
   siteText: { flex: 1, color: colors.text, fontSize: 13 },

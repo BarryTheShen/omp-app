@@ -3,11 +3,12 @@ import * as files from "node:fs/promises";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { keepProgramInMemory } from "./program-pages";
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTree(dir)));
 });
 
 test("reads the program through, soon again while it comes from the disk, and goes on after it was away", async () => {

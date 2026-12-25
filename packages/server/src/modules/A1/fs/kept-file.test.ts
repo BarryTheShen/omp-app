@@ -2,13 +2,12 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readKept, writeKept } from "./kept-file";
+import { removeTree } from "./remove-tree";
 
 const DATA = join(import.meta.dir, "../../../../../../.data");
 const folders: string[] = [];
 afterEach(async () => {
-  await Promise.all(
-    folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
-  );
+  await Promise.all(folders.splice(0).map((folder) => removeTree(folder)));
 });
 
 const names = (saved: unknown): string[] => (saved as { names: string[] }).names.slice();

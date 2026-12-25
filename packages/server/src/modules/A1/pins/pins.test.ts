@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { AppFailure, ThreadId } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { SessionPinStoreService } from "./session-pin-store";
 
 const temporaryDirectories: string[] = [];
@@ -39,11 +40,7 @@ async function expectAppFailure(promise: Promise<unknown>): Promise<AppFailure> 
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("SessionPinStoreService", () => {

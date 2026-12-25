@@ -1,15 +1,16 @@
 import { afterEach, expect, test } from "bun:test";
 import { createDecipheriv } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BarkSettings } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { barkIv, barkRequest } from "./bark";
 import { PushService } from "./service";
 
 let dir: string | undefined;
 afterEach(async () => {
-  if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+  if (dir !== undefined) await removeTree(dir);
   dir = undefined;
 });
 

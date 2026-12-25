@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { newestCopy } from "./continuation";
 import { SessionFileStore } from "./index";
 
@@ -94,7 +95,7 @@ async function withMovedChat(
       });
     await run({ old, copy, folder, cwd, store: restart(), restart });
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 }
 

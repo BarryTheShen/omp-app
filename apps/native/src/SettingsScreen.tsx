@@ -131,7 +131,12 @@ export function SectionRow({
       ]}
     >
       <Text style={styles.sectionText}>{label}</Text>
-      {note === undefined ? null : <Text style={styles.note}>{note}</Text>}
+      {/* The count gives way to the page's name at the largest text sizes. */}
+      {note === undefined ? null : (
+        <Text style={styles.note} maxFontSizeMultiplier={1.6}>
+          {note}
+        </Text>
+      )}
       {chosen === undefined ? <Icon name="chevron.right" size={12} color={colors.muted} /> : null}
     </Pressable>
   );
@@ -162,7 +167,10 @@ export function ScopeSwitch({
             onPress={() => setThisFolder(here)}
             style={[styles.toggleItem, settings.thisFolder === here && styles.toggleOn]}
           >
-            <Text style={[styles.toggleText, settings.thisFolder === here && styles.toggleOnText]}>
+            <Text
+              style={[styles.toggleText, settings.thisFolder === here && styles.toggleOnText]}
+              maxFontSizeMultiplier={1.6}
+            >
               {label}
             </Text>
           </Pressable>

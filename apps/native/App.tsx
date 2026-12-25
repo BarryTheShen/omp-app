@@ -1,7 +1,7 @@
 import type { AppClient, ConnectionState } from "@omp-app/client";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, AppState, StyleSheet } from "react-native";
+import { ActivityIndicator, Alert, Appearance, AppState, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { deliverUnsent } from "../ui/src/chat/deliverUnsent";
@@ -48,6 +48,10 @@ export default function App() {
     setNotice(why);
     forgetServer().finally(() => setServer(null));
   }, []);
+
+  // What iOS draws itself goes with the theme: the app is built dark (`userInterfaceStyle`), and in a light one the clock
+  // and the battery at the top stood white on white, as iOS no longer takes their colour from `StatusBar`.
+  useEffect(() => Appearance.setColorScheme(themeMode()), []);
 
   return (
     // The drawer's swipe runs on react-native-gesture-handler, which needs its root view.

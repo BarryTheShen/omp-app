@@ -25,12 +25,14 @@ import {
   dayOf,
   ended,
   everyWords,
+  hourHere,
   menuChoices,
   NIGHT_PRESETS,
   nightsLabel,
   timeOf,
   windowWords,
 } from "./ompUpdates";
+import { useHoursAhead } from "./serverClock";
 
 const words = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -204,7 +206,8 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
   };
 
   const schedule = updates?.schedule;
-  const window = schedule === undefined ? "" : windowWords(schedule.installHour);
+  const ahead = useHoursAhead(client);
+  const window = schedule === undefined ? "" : windowWords(schedule.installHour, ahead);
   return (
     <section aria-label="omp" data-tour="omp-updates">
       <h3 className="mt-6 text-xs font-medium text-t3">omp</h3>
@@ -247,17 +250,24 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
           <Line
             title="Install from"
             words={ended(
-              `A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it`,
+              `${ended(`A new omp that passed installs ${window}`)} Every chat is paused for the move, a reply under way too, and goes on after it`,
             )}
           >
             <HourDial
               label="Install from"
-              value={schedule.installHour}
-              least={OMP_UPDATE_HOURS.least}
-              most={OMP_UPDATE_HOURS.most}
+              value={hourHere(schedule.installHour, ahead)}
+              allowed={(hour) => {
+                const there = hourHere(hour, -(ahead ?? 0));
+                return there >= OMP_UPDATE_HOURS.least && there <= OMP_UPDATE_HOURS.most;
+              }}
               length={2}
               disabled={saving}
-              onChange={(installHour) => save({ installHour }, "The install hour was not saved")}
+              onChange={(hour) =>
+                save(
+                  { installHour: hourHere(hour, -(ahead ?? 0)) },
+                  "The install hour was not saved",
+                )
+              }
             />
           </Line>
           <Line

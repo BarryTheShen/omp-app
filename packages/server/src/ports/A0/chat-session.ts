@@ -35,7 +35,6 @@ import {
   type ModelChoice,
   type OpenHostRequests,
   type OpenThreadArgs,
-  type OrderUsageQueueArgs,
   type PauseAllArgs,
   type PauseAllResult,
   type PauseProviderArgs,
@@ -777,7 +776,6 @@ export class ChatSessionPortRuntime {
                 (done) => done === true,
               ),
             isPaused: (threadId) => this.#pausedOrWished(threadId),
-            isBusy: (threadId) => context.processRegistry.busyOf(threadId) === true,
             folderOf: (threadId) => context.processRegistry.folderOf(threadId),
             ...(context.usagePace === undefined ? {} : { pace: context.usagePace }),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
@@ -840,7 +838,8 @@ export class ChatSessionPortRuntime {
     setUsageRule: (args) => this.setUsageRule(args as UsageRule),
     removeUsageRule: (args) => this.removeUsageRule(args as RemoveUsageRuleArgs),
     usageQueue: () => this.usageQueue(),
-    orderUsageQueue: (args) => this.orderUsageQueue(args as OrderUsageQueueArgs),
+    // Apps from before the held chats went on together still offer an order: there is none to keep.
+    orderUsageQueue: async () => null,
     continueHeld: (args) => this.continueHeld(args as { threadId: ThreadId }),
     skipHeld: (args) => this.skipHeld(args as { threadId: ThreadId }),
     usageActivity: () => this.usageActivity(),
@@ -941,20 +940,13 @@ export class ChatSessionPortRuntime {
     return null;
   }
 
-  /** The held chats in the queue's order, and when each continues (#2836). */
+  /** The held chats (#2836). They go on together, so none has a time of its own. */
   usageQueue(): UsageQueueResult {
-    return { chats: [...this.#usagePauseOrFail().queue()] };
+    const held = this.#usagePauseOrFail().held();
+    return { chats: held.map((chat) => ({ ...chat, continuesAt: null })) };
   }
 
-  /** Puts the held chats in a new order, named by the ids the pages know (#2836). */
-  async orderUsageQueue(args: OrderUsageQueueArgs): Promise<null> {
-    await this.#usagePauseOrFail().setOrder(
-      args.threadIds.map((id) => this.#aliases.get(id) ?? id),
-    );
-    return null;
-  }
-
-  /** Continues a held chat now, out of its turn (#2836). */
+  /** Continues a held chat now (#2836). */
   async continueHeld(args: { threadId: ThreadId }): Promise<null> {
     await this.#usagePauseOrFail().continueNow(this.#aliases.get(args.threadId) ?? args.threadId);
     return null;

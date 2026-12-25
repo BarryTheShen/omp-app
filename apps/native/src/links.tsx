@@ -31,6 +31,20 @@ const LinkContext = createContext<Follow>((href) => {
 /** Follows a tapped link from where the text is. */
 export const useFollowLink = (): Follow => useContext(LinkContext);
 
+/** A file of the chat's folder that a text names, and the connection it is read over. */
+export interface NamedFile {
+  readonly client: AppClient;
+  readonly folder: FolderPath;
+  readonly path: WorkspaceRelativePath;
+}
+const FilesContext = createContext<(href: string) => NamedFile | null>(() => null);
+
+/** The file an address in the text names; null for one outside the chat's folder, or text that belongs to none. */
+export const useNamedFile = (href: string): NamedFile | null => {
+  const named = useContext(FilesContext);
+  return useMemo(() => named(href), [named, href]);
+};
+
 const AheadContext = createContext<((hrefs: readonly string[]) => () => void) | null>(null);
 
 /** Loads the small files that `markdown`, on the screen, links to, so that one is here before it is tapped. */
@@ -86,9 +100,20 @@ export function LinkPlace({
             openedFiles(client).ahead(folder, filesOf(hrefs, folder, from)),
     [client, folder, from],
   );
+  const named = useMemo(
+    () =>
+      (href: string): NamedFile | null => {
+        if (folder === null) return null;
+        const link = resolveFileLink(href, folder, from);
+        return link.kind === "outside" ? null : { client, folder, path: link.path };
+      },
+    [client, folder, from],
+  );
   return (
     <LinkContext.Provider value={follow}>
-      <AheadContext.Provider value={ahead}>{children}</AheadContext.Provider>
+      <FilesContext.Provider value={named}>
+        <AheadContext.Provider value={ahead}>{children}</AheadContext.Provider>
+      </FilesContext.Provider>
     </LinkContext.Provider>
   );
 }

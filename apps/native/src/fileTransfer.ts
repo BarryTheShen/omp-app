@@ -192,11 +192,18 @@ export async function sendFile(
   }
 }
 
+/** A file that came whole, or lies on the phone at `uri` (a picture the text shows). */
+export type FileHere = OpenedFile & { readonly uri?: string };
+
 /** A file of the phone's cache, for the share sheet; iOS removes it when it needs the room. */
-async function cached(name: string, { text, bytes = "" }: Omit<OpenedFile, "stat">): Promise<File> {
+async function cached(
+  name: string,
+  { text, bytes = "", uri }: Omit<FileHere, "stat">,
+): Promise<File> {
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
-  if (text !== undefined) await file.write(text);
+  if (uri !== undefined) await new File(uri).copy(file);
+  else if (text !== undefined) await file.write(text);
   else await file.write(bytes, { encoding: "base64" });
   return file;
 }
@@ -230,12 +237,12 @@ export async function downloadToShare(
   path: WorkspaceRelativePath,
   progress: DownloadProgress,
   signal: AbortSignal,
-  whole: OpenedFile | null = null,
+  whole: FileHere | null = null,
   ready: (size: number) => void = () => undefined,
 ): Promise<void> {
-  const small = whole ?? (await openedFiles(client).open(folder, path));
+  const small: FileHere = whole ?? (await openedFiles(client).open(folder, path));
   if (signal.aborted) return;
-  if (isWhole(small)) {
+  if (isWhole(small) || small.uri !== undefined) {
     const file = await cached(path.split("/").at(-1) ?? path, small);
     ready(small.stat.size);
     await Share.share({ url: file.uri });
@@ -255,12 +262,33 @@ export async function downloadToShare(
     return;
   }
   const file = new File(Paths.cache, link.name);
+  await downloadInto(client, origin, folder, path, link, file, progress, signal);
+  ready(link.size);
+  await Share.share({ url: file.uri });
+}
+
+/**
+ * A file of the chat's folder downloaded into `file` by its link, part by part: a line that drops costs the part it was
+ * at. `signal` cancels it.
+ */
+export async function downloadInto(
+  client: AppClient,
+  origin: string,
+  folder: FolderPath,
+  path: WorkspaceRelativePath,
+  first: WorkspaceDownloadLink,
+  file: File,
+  progress: DownloadProgress = () => undefined,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<void> {
+  const files = client.port(WorkspaceFilesPort);
+  let link = first;
   if (file.exists) file.delete();
   file.create();
   const { size } = link;
   const handle = file.open(FileMode.ReadWrite);
   // iOS fetches each part into a file of its own: one the line breaks off is not there at all.
-  const part = new File(Paths.cache, `${link.name}.part`);
+  const part = new File(`${file.uri}.part`);
   try {
     for (let start = 0, tries = 0; start < size; ) {
       const length = Math.min(PART_BYTES, size - start);
@@ -297,8 +325,6 @@ export async function downloadToShare(
     handle.close();
     if (part.exists) part.delete();
   }
-  ready(size);
-  await Share.share({ url: file.uri });
 }
 
 /** Resolves after `ms`, or at once when `signal` ends the wait. */

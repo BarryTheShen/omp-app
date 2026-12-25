@@ -121,10 +121,12 @@ export function useBoxJumps(
       watch.value = UNSEEN;
       return;
     }
-    const was = last.value;
-    last.value = shape.height;
     const taken = under.value + (extra?.value ?? 0);
-    if (!placeless.value && !Number.isFinite(shape.pageY + shape.height + taken)) {
+    if (!Number.isFinite(shape.pageY + shape.height + taken)) {
+      // No place either, and no jump: its reports said "0 points".
+      last.value = -1;
+      watch.value = UNSEEN;
+      if (placeless.value) return;
       placeless.value = true;
       runOnJS(sayPlaceless)(
         [
@@ -135,7 +137,10 @@ export function useBoxJumps(
           Number.isFinite(keyboardHeight.value) ? "" : "keyboard",
         ].filter((part) => part !== ""),
       );
+      return;
     }
+    const was = last.value;
+    last.value = shape.height;
     const seen = watchBox(watch.value, shape.pageY + shape.height, taken, JUMP_PT);
     watch.value = seen.watch;
     const tell = (edge: "bottom" | "height", moved: number): void => {

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SpeechRecording } from "@omp-app/contracts";
 import type { ProcessTimer } from "../../../process/omp-process";
+import { removeTree } from "../fs/remove-tree";
 import { SpeechRecordings } from "./recordings";
 import { SpeechSettingsStore } from "./settings";
 import { cleanAsrText, joinPieceTexts, silentWav } from "./transcribe";
@@ -102,7 +103,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   for (const stop of stops) stop();
-  await rm(dir, { recursive: true, force: true });
+  await removeTree(dir);
 });
 
 async function useServers(

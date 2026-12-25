@@ -36,3 +36,24 @@ test("a cell's escaped pipe is text, not a column", () => {
   const chart = parts.find((part) => part.kind === "chart");
   expect(chart?.kind === "chart" && chart.chart.labels).toEqual(["a|b", "c"]);
 });
+
+test("a picture of the folder on a line of its own stands between the text, one in code or a sentence does not", () => {
+  const text = [
+    "Before:",
+    "![Old](docs/old.png)",
+    "![New](docs/new.png) ![Both](docs/both.png)",
+    "",
+    "```md",
+    "![Code](docs/code.png)",
+    "```",
+    "As in ![this](docs/this.png).",
+  ].join("\n");
+  const parts = replyParts(text, false);
+  expect(parts.map((part) => (part.kind === "picture" ? part.alt : part.kind))).toEqual([
+    "text",
+    "Old",
+    "New",
+    "Both",
+    "text",
+  ]);
+});

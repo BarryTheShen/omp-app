@@ -1,13 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { holdServerLock } from "./server-lock";
 
 let dir: string | undefined;
 afterEach(async () => {
   // This process holds the folder to its end, and Windows removes nothing that is held.
-  if (dir !== undefined) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  if (dir !== undefined) await removeTree(dir).catch(() => undefined);
 });
 
 test("one server at a time has a data folder; one that was killed leaves it free", async () => {

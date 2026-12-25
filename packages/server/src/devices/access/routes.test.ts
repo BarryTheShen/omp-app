@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseLauncherArgs } from "../../launcher/launcher";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { PairingDesk } from "../pairing";
 import { openDeviceAccess } from "./routes";
 
@@ -11,7 +12,7 @@ const HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabg
 
 let folder: string | null = null;
 afterEach(async () => {
-  if (folder !== null) await rm(folder, { recursive: true, force: true });
+  if (folder !== null) await removeTree(folder);
   folder = null;
 });
 
@@ -72,7 +73,7 @@ describe("enrolling a machine (#20)", () => {
       expect((await ask("laptop")).status).toBe("enrolled");
       opened.stop();
     } finally {
-      await rm(home, { recursive: true, force: true });
+      await removeTree(home);
     }
   });
 
@@ -116,7 +117,7 @@ describe("enrolling a machine (#20)", () => {
       expect(await Bun.file(join(runtime, "ssh_config")).text()).toBe(config);
     } finally {
       opened.stop();
-      await rm(second, { recursive: true, force: true });
+      await removeTree(second);
     }
   });
 });

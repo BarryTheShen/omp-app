@@ -4,17 +4,18 @@
  * the person's own append prompt.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACCESS_SSH_CONFIG_ENV } from "../../src/chat-host/access-note";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { chatHostChats, PROGRAMS, realTest } from "./sdk-chat-host-harness";
 
 const chats = chatHostChats();
 const folders: string[] = [];
 afterEach(async () => {
   await chats.stopAll();
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
+  for (const folder of folders.splice(0)) await removeTree(folder);
 }, 60_000);
 
 const promptOf = async (chat: Awaited<ReturnType<typeof chats.start>>) =>
@@ -51,7 +52,8 @@ describe("the computers a chat reaches through agent access", () => {
         );
         expect(prompt).toContain("`<app-notice source=");
 
-        const untold = await chats.start(command);
+        // Set to nothing: a test run inside a chat with agent access has the chat's own in its environment.
+        const untold = await chats.start(command, { env: { [ACCESS_SSH_CONFIG_ENV]: "" } });
         const plain = await promptOf(untold);
         expect(plain).not.toContain("omp-app agent access");
         expect(plain).toContain("## Messages in omp-app");

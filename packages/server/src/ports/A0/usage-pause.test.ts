@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,9 +11,9 @@ import {
   type UsagePauseHold,
   type UsageRule,
 } from "@omp-app/contracts";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
-  USAGE_CONTINUE_STAGGER_MS,
   USAGE_PAUSE_AFTER_START_MS,
   USAGE_PAUSE_RESUME_GRACE_MS,
   USAGE_PAUSE_WINDOW_MS,
@@ -75,7 +75,6 @@ const NOTHING_KEPT: UsagePauseKept = {
   holds: new Map(),
   rules: [],
   overrides: new Map(),
-  order: [],
   activity: [],
 };
 
@@ -418,7 +417,7 @@ describe("usage pause (#2781 part 3)", () => {
     paused.delete(A);
     paused.add(B);
     rule.move(A, B);
-    await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS + USAGE_CONTINUE_STAGGER_MS);
+    await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS);
     expect(sent).toEqual(["pause A", "resume B"]);
     expect(rule.marksIn(FOLDER)).toMatchObject([{ id: B, hold: null }]);
   });
@@ -441,14 +440,14 @@ describe("usage pause (#2781 part 3)", () => {
       await rule.setMark(chat, FOLDER, 90);
     }
     await rule.onUsage(usage({ anthropic: { fiveHour: 91, resetsAt: timer.now + HOUR } }));
-    await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS + 2 * USAGE_CONTINUE_STAGGER_MS);
+    await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS + 2 * USAGE_RESUME_AGAIN_MS);
     expect(resumed).toEqual(["B"]);
     const holdOf = (id: ThreadId) => rule.marksIn(FOLDER).find((mark) => mark.id === id)?.hold;
     expect(holdOf(A)).toBeDefined();
     expect(holdOf(B)).toBeNull();
 
     refuses = false;
-    await timer.advance(USAGE_RESUME_AGAIN_MS + USAGE_CONTINUE_STAGGER_MS);
+    await timer.advance(USAGE_RESUME_AGAIN_MS);
     expect(resumed).toEqual(["B", "A"]);
     expect(holdOf(A)).toBeNull();
     expect(rule.activity().map((entry) => entry.action)).not.toContain("resumed_by_hand");
@@ -485,7 +484,6 @@ describe("usage pause (#2781 part 3)", () => {
         },
         rules: [],
         overrides: {},
-        order: [A],
         activity: [
           { at: first.timer.now, id: A, action: "paused", reason: "five_hour", rule: null },
         ],
@@ -503,7 +501,7 @@ describe("usage pause (#2781 part 3)", () => {
       await second.timer.advance(1);
       expect(second.sent).toEqual(["resume A"]);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await removeTree(directory);
     }
   });
 });
@@ -760,87 +758,58 @@ describe("usage rules (#2836)", () => {
       expect([...before.holds]).toEqual([[A, { providerId: "anthropic", until: null }]]);
       expect(before.rules).toEqual([]);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await removeTree(directory);
     }
   });
 });
 
-describe("the usage queue (#2836)", () => {
-  test("after a reset, held chats continue one at a time, three minutes apart, in the queue's order", async () => {
-    const { timer, running, sent, rule: pause } = setup();
-    for (const id of [A, B]) {
-      running.set(id, "anthropic");
-      await pause.setMark(id, FOLDER, 90);
-    }
-    const reset = timer.now + HOUR;
-    await pause.onUsage(usage({ anthropic: { fiveHour: 95, resetsAt: reset } }));
-    expect(sent).toEqual(["pause A", "pause B"]);
-    await pause.setOrder([B, A]);
-    expect(pause.queue().map(({ id, continuesAt }) => [id, continuesAt])).toEqual([
-      [B, null],
-      [A, null],
-    ]);
-
-    await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS);
-    expect(sent).toEqual(["pause A", "pause B", "resume B"]);
-    expect(pause.queue().map(({ id, continuesAt }) => [id, continuesAt])).toEqual([
-      [A, timer.now + USAGE_CONTINUE_STAGGER_MS],
-    ]);
-    await timer.advance(USAGE_CONTINUE_STAGGER_MS - 1);
-    expect(sent).toEqual(["pause A", "pause B", "resume B"]);
-    await timer.advance(1);
-    expect(sent).toEqual(["pause A", "pause B", "resume B", "resume A"]);
-    expect(pause.queue()).toEqual([]);
-  });
-
-  test("after a reset, chats with nothing under way go at once; those at work keep the three-minute turns", async () => {
-    const busy = new Set<ThreadId>([A, B]);
+describe("the held chats (#2836)", () => {
+  test("after a reset all held chats go on in the same moment, one that is slow to answer holding up none", async () => {
+    const slow = Promise.withResolvers<boolean>();
+    const resumed: string[] = [];
     const {
       timer,
       running,
-      sent,
+      paused,
       rule: pause,
     } = setup(NOTHING_KEPT, undefined, {
-      isBusy: (threadId) => busy.has(threadId),
+      resume: async (threadId) => {
+        if (threadId === A && !(await slow.promise)) return false;
+        paused.delete(threadId);
+        resumed.push(nameOf(threadId));
+        return true;
+      },
     });
     for (const id of [A, B, C]) {
       running.set(id, "anthropic");
       await pause.setMark(id, FOLDER, 90);
     }
     await pause.onUsage(usage({ anthropic: { fiveHour: 95, resetsAt: timer.now + HOUR } }));
-    expect(sent).toEqual(["pause A", "pause B", "pause C"]);
+    expect(pause.held().map(({ id }) => id)).toEqual([A, B, C]);
 
     await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS);
-    // C was idle: nothing to continue, so it does not wait its turn behind A and B.
-    expect(sent).toEqual(["pause A", "pause B", "pause C", "resume C", "resume A"]);
-    expect(pause.queue().map(({ id }) => id)).toEqual([B]);
-    await timer.advance(USAGE_CONTINUE_STAGGER_MS);
-    expect(sent.at(-1)).toBe("resume B");
-    expect(pause.queue()).toEqual([]);
+    expect(resumed).toEqual(["B", "C"]);
+    slow.resolve(true);
+    await pause.onUsage(usage({ anthropic: { fiveHour: 1, resetsAt: timer.now + 5 * HOUR } }));
+    expect(resumed).toEqual(["B", "C", "A"]);
+    expect(pause.held()).toEqual([]);
   });
 
-  test("a chat waiting for its turn that the new window holds again stays held", async () => {
+  test("a chat that uses the new window up is held again", async () => {
     const { timer, running, sent, rule: pause } = setup();
     for (const id of [A, B]) {
       running.set(id, "anthropic");
       await pause.setMark(id, FOLDER, 90);
     }
-    const reset = timer.now + HOUR;
-    await pause.onUsage(usage({ anthropic: { fiveHour: 95, resetsAt: reset } }));
+    await pause.onUsage(usage({ anthropic: { fiveHour: 95, resetsAt: timer.now + HOUR } }));
     await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS);
-    expect(sent).toEqual(["pause A", "pause B", "resume A"]);
-
-    // A used the new window up before B's turn.
+    expect(sent).toEqual(["pause A", "pause B", "resume A", "resume B"]);
     await pause.onUsage(usage({ anthropic: { fiveHour: 91, resetsAt: timer.now + 5 * HOUR } }));
-    await timer.advance(USAGE_CONTINUE_STAGGER_MS);
-    expect(sent).toEqual(["pause A", "pause B", "resume A", "pause A"]);
-    expect(pause.queue().map(({ id, continuesAt }) => [id, continuesAt])).toEqual([
-      [B, null],
-      [A, null],
-    ]);
+    expect(sent.slice(4)).toEqual(["pause A", "pause B"]);
+    expect(pause.held().map(({ id }) => id)).toEqual([A, B]);
   });
 
-  test("Continue now continues a held chat out of its turn; Skip leaves it paused and the rules let it be", async () => {
+  test("Continue now continues a held chat before its hold ends; Skip leaves it paused and the rules let it be", async () => {
     const { timer, running, paused, sent, rule: pause } = setup();
     for (const id of [A, B, C]) {
       running.set(id, "anthropic");
@@ -854,7 +823,7 @@ describe("the usage queue (#2836)", () => {
     await pause.skip(C);
     expect(sent).toEqual(["pause A", "pause B", "pause C", "resume B"]);
     expect(paused.has(C)).toBe(true);
-    expect(pause.queue().map(({ id }) => id)).toEqual([A]);
+    expect(pause.held().map(({ id }) => id)).toEqual([A]);
     // Still over the limit: B was continued by hand and C is the reader's now; neither is paused or held again.
     await pause.onUsage(usage({ anthropic: { fiveHour: 97, resetsAt: reset } }));
     await timer.advance(HOUR + USAGE_PAUSE_RESUME_GRACE_MS);
@@ -899,7 +868,7 @@ describe("the usage queue (#2836)", () => {
       ];
       expect(pause.activity()).toEqual(activity);
       // A's hold, newer than its first, began when it was paused again.
-      expect(pause.queue().map(({ id, hold }) => [id, hold.since])).toEqual([[A, again]]);
+      expect(pause.held().map(({ id, hold }) => [id, hold.since])).toEqual([[A, again]]);
 
       const last = saved.at(-1);
       if (last === undefined) throw new Error("nothing was saved");
@@ -909,7 +878,7 @@ describe("the usage queue (#2836)", () => {
       await second.rule.restore();
       expect(second.rule.activity()).toEqual(activity);
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await removeTree(directory);
     }
   });
 
@@ -960,7 +929,7 @@ describe("a chat's own budget (#14)", () => {
     parts.set(A, 40);
     await rule.onUsage(usage({ anthropic: { fiveHour: 72, resetsAt: reset } }));
     expect(sent).toEqual(["pause A"]);
-    expect(rule.queue()).toEqual([
+    expect(rule.held()).toEqual([
       {
         id: A,
         hold: {
@@ -970,7 +939,6 @@ describe("a chat's own budget (#14)", () => {
           rule: USAGE_BUDGET_HOLD_RULE,
           since: timer.now,
         },
-        continuesAt: null,
       },
     ]);
 
@@ -1017,7 +985,7 @@ describe("a chat's own budget (#14)", () => {
         ["all-anthropic", { everyChat: true, provider: "anthropic" }],
       ]);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 });

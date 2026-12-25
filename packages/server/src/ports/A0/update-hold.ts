@@ -1,7 +1,8 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { UPDATE_HOLD_MOST_MINUTES, type UpdateHoldState } from "@omp-app/contracts";
 import type { Logger } from "../../logging/logger";
+import { replaceFile } from "../../modules/A1/fs";
 import type { ProcessTimer } from "../../process/omp-process";
 
 /** A hold as it is kept: why, since when and until when (epoch ms). */
@@ -198,7 +199,7 @@ export function updateHoldFile(path: string): Pick<UpdateHoldDeps, "load" | "sav
       await mkdir(dirname(path), { recursive: true });
       const temporary = `${path}.${process.pid}.tmp`;
       await writeFile(temporary, `${JSON.stringify({ version: 1, ...hold }, null, 2)}\n`);
-      await rename(temporary, path);
+      await replaceFile(temporary, path);
     },
   };
 }

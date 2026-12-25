@@ -33,7 +33,6 @@ import {
   AppState,
   Keyboard,
   type LayoutChangeEvent,
-  Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -115,6 +114,7 @@ import {
   readingPlaceOf,
   rowOfPlace,
 } from "./readingPlaces";
+import { Sheet, SheetHead } from "./Sheet";
 import { SignInSoonStrip } from "./SignInSoonStrip";
 import { useScrollFrames } from "./scrollFrames";
 import { PanelSwipeContext, TranscriptScroll } from "./sideSwipeScroll";
@@ -1480,30 +1480,20 @@ export const ChatScreen = memo(function ChatScreen({
               onClose={() => setMenuOpen(false)}
             />
             {/* Select Text: the message in a sheet of its own, its text selectable by the system. */}
-            <Modal
-              visible={selecting !== null}
-              animationType="slide"
-              presentationStyle="pageSheet"
-              onRequestClose={() => setSelecting(null)}
-            >
-              <View style={styles.sheet}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setSelecting(null)}
-                  style={styles.sheetDone}
-                >
-                  <Text style={styles.sheetDoneLabel}>Done</Text>
-                </Pressable>
-                <ScrollView
-                  automaticallyAdjustsScrollIndicatorInsets={false}
-                  contentContainerStyle={styles.sheetBody}
-                >
-                  <Text selectable style={styles.sheetText}>
-                    {selecting ?? ""}
-                  </Text>
-                </ScrollView>
-              </View>
-            </Modal>
+            <Sheet visible={selecting !== null} onClose={() => setSelecting(null)}>
+              <SheetHead
+                title="Select text"
+                right={{ label: "Done", onPress: () => setSelecting(null) }}
+              />
+              <ScrollView
+                automaticallyAdjustsScrollIndicatorInsets={false}
+                contentContainerStyle={styles.sheetBody}
+              >
+                <Text selectable style={styles.sheetText}>
+                  {selecting ?? ""}
+                </Text>
+              </ScrollView>
+            </Sheet>
           </KnownThreadsContext.Provider>
         </ThreadLinks>
       </LinkPlace>
@@ -1563,9 +1553,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  sheet: { flex: 1, backgroundColor: colors.background },
-  sheetDone: { alignSelf: "flex-end", padding: 16 },
-  sheetDoneLabel: { color: colors.accent, fontSize: 17, fontWeight: "600" },
-  sheetBody: { paddingHorizontal: 20, paddingBottom: 40 },
+  sheetBody: { padding: 16, paddingBottom: 40 },
   sheetText: { color: colors.text, fontSize: 17, lineHeight: 25 },
 });

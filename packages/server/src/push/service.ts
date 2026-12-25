@@ -4,7 +4,7 @@
  * push service says it is gone (404, 410) is dropped.
  */
 import { createHash } from "node:crypto";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   AppFailure,
@@ -15,6 +15,7 @@ import {
   type PushSubscribeArgs,
 } from "@omp-app/contracts";
 import { z } from "zod";
+import { replaceFile } from "../modules/A1/fs";
 import type { PortHandlerContext, PortRegistration } from "../registry/ports";
 import { barkRequest } from "./bark";
 import { newVapidKeys, type PushTarget, pushRequest, type VapidKeys } from "./web-push";
@@ -99,7 +100,7 @@ export class PushService {
     const temporary = `${this.#options.file}.${process.pid}.tmp`;
     await writeFile(temporary, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
     await chmod(temporary, 0o600);
-    await rename(temporary, this.#options.file);
+    await replaceFile(temporary, this.#options.file);
   }
 
   #change<T>(work: (store: Store) => Promise<T> | T): Promise<T> {

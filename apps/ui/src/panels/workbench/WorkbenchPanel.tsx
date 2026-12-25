@@ -493,7 +493,12 @@ export function WorkbenchPanel({
           <span className="hidden @[18rem]:inline">New thread</span>
         </Button>
       </div>
-      <WorkbenchSearch text={searchText} onText={(search) => keepList({ search })} threads={own} />
+      <WorkbenchSearch
+        text={searchText}
+        onText={(search) => keepList({ search })}
+        threads={own}
+        className="px-2 pb-1.5"
+      />
       <div
         ref={scroller}
         onScroll={(event) => keepList({ top: event.currentTarget.scrollTop })}

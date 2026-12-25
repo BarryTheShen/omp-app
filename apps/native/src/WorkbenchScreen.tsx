@@ -705,16 +705,16 @@ function Briefing({
     <View style={styles.briefing}>
       <Text style={styles.groupName}>Briefing</Text>
       {briefing === null ? (
-        <Text style={styles.meta}>
+        <Text style={styles.said}>
           No briefing yet: the first is written at 9:00 in the morning, server time.
         </Text>
       ) : (
         <>
-          <Text style={styles.meta}>Written {WHEN.format(briefing.at)}</Text>
+          <Text style={styles.said}>Written {WHEN.format(briefing.at)}</Text>
           <Md text={briefing.text} />
         </>
       )}
-      {only === null ? null : <Text style={styles.meta}>Showing {only}'s threads.</Text>}
+      {only === null ? null : <Text style={styles.said}>Showing {only}'s threads.</Text>}
     </View>
   );
 }
@@ -783,7 +783,9 @@ const styles = StyleSheet.create({
   when: { color: colors.muted, fontSize: 13, fontVariant: ["tabular-nums"] },
   line: { flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 22 },
   waits: { color: colors.warning, fontSize: 13, fontWeight: "600" },
+  // Under a thread's title, past its mark.
   meta: { color: colors.muted, fontSize: 13, paddingLeft: 22 },
+  said: { color: colors.muted, fontSize: 13 },
   shared: { flex: 1, color: colors.muted, fontSize: 13 },
   last: { color: colors.muted, fontSize: 14, paddingLeft: 22 },
   group: {

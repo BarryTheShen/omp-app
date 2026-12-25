@@ -10,16 +10,7 @@
 import type { PlanModeStatus, RoleModel } from "@omp-app/contracts/chat-host";
 import * as Haptics from "expo-haptics";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  SectionList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
 import type { ChatModel } from "../../ui/src/chat/store";
 import { modelKey as key, menuSections } from "../../ui/src/models/menu";
 import { modelPreferencesFor } from "../../ui/src/models/preferences";
@@ -31,6 +22,8 @@ import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
 import { useKeyboardPlaceHeld } from "./KeyboardNow";
 import { modelCache } from "./modelCache";
+import { SearchField } from "./SearchField";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 
 export function ChatSheet({
@@ -73,13 +66,13 @@ export function ChatSheet({
   };
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={styles.sheet}>
+    <Sheet visible={visible} onClose={onClose}>
+      <SheetHead
+        title={picking ? "Model" : "This chat"}
+        left={picking ? { label: "‹ This chat", onPress: () => setPicking(false) } : undefined}
+        right={{ label: "Done", onPress: onClose }}
+      />
+      <View style={styles.body}>
         {picking ? (
           <ModelPicker
             chat={chat}
@@ -95,17 +88,14 @@ export function ChatSheet({
           />
         ) : (
           <>
-            <View style={styles.head}>
-              <Text style={styles.title}>This chat</Text>
-              <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10}>
-                <Text style={styles.done}>Done</Text>
-              </Pressable>
-            </View>
             <Row label="Model" value={model?.name ?? "…"} onPress={() => setPicking(true)} />
             <Row label="Roles and models" value="" onPress={onRoles} />
             {planMode?.available === false ? null : (
               <View style={styles.row}>
-                <Text style={styles.label}>Plan mode</Text>
+                {/* The switch says it: two things named alike, one of which does nothing, are one too many. */}
+                <Text accessible={false} style={styles.label}>
+                  Plan mode
+                </Text>
                 <AppSwitch
                   accessibilityLabel="Plan mode"
                   value={planMode?.enabled === true}
@@ -120,7 +110,7 @@ export function ChatSheet({
         )}
         {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
@@ -279,27 +269,7 @@ function ModelPicker({
     );
   return (
     <>
-      <View style={styles.head}>
-        <Pressable accessibilityRole="button" onPress={onBack} hitSlop={10}>
-          <Text style={styles.done}>‹ This chat</Text>
-        </Pressable>
-        <Text style={styles.title}>Model</Text>
-        <View style={styles.headSpacer} />
-      </View>
-      <View style={styles.search}>
-        <Icon name="magnifyingglass" size={15} color={colors.muted} />
-        <TextInput
-          style={styles.searchInput}
-          // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
-          onChangeText={setWords}
-          placeholder="Find a model"
-          accessibilityLabel="Find a model"
-          placeholderTextColor={colors.muted}
-          autoCorrect={false}
-          autoCapitalize="none"
-          clearButtonMode="while-editing"
-        />
-      </View>
+      <SearchField words="Find a model" style={styles.search} onQuery={setWords} />
       {menu === null ? (
         problem === null ? (
           <ActivityIndicator style={styles.loading} color={colors.muted} />
@@ -420,16 +390,7 @@ function ModelPicker({
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 16 },
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 16,
-  },
-  headSpacer: { width: 80 },
-  title: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  done: { color: colors.accent, fontSize: 17, fontWeight: "600" },
+  body: { flex: 1, paddingHorizontal: 16 },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -445,17 +406,7 @@ const styles = StyleSheet.create({
   valueText: { color: colors.muted, fontSize: 16, flexShrink: 1 },
   hint: { color: colors.muted, fontSize: 13, paddingVertical: 10 },
   problem: { color: colors.danger, fontSize: 14, paddingVertical: 10 },
-  search: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 40,
-    marginBottom: 8,
-  },
-  searchInput: { flex: 1, color: colors.text, fontSize: 16 },
+  search: { marginTop: 12, marginBottom: 8 },
   loading: { paddingVertical: 24 },
   section: {
     color: colors.muted,

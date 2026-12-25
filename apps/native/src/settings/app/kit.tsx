@@ -1,7 +1,7 @@
 /** What the App page's parts share: a setting's line (its name, what it does, its control) and a field. */
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from "react-native";
-import { showSheet } from "../../actionSheet";
+import { type Choice, useChoices } from "../../choices";
 import { Icon } from "../../chrome";
 import { colors } from "../../theme";
 
@@ -40,7 +40,7 @@ export function Line({
   );
 }
 
-/** One of many choices: the one in force, which opens iOS's sheet of all of them with a check beside it. */
+/** One of many choices: the one in force, which opens all of them with a check beside it (`choices.tsx`). */
 export function Picker<T>({
   label,
   choices,
@@ -51,45 +51,33 @@ export function Picker<T>({
 }: {
   /** What is chosen: the sheet's title, and for a screen reader. */
   label: string;
-  choices: readonly { readonly value: T; readonly label: string }[];
+  choices: readonly Choice<T>[];
   chosen: T | undefined;
   /** What the button says where the choice's own label is not it: a shorter one, or a value that is not among them. */
   face?: string;
   disabled?: boolean;
   onPick: (value: T) => void;
 }) {
-  const at = choices.findIndex((each) => each.value === chosen);
-  const words = face ?? choices[at]?.label ?? "Not set";
+  const { open, sheet } = useChoices({ title: label, choices, chosen, onPick });
+  const words = face ?? choices.find((each) => each.value === chosen)?.label ?? "Not set";
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${words}`}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      hitSlop={6}
-      onPress={() =>
-        showSheet(
-          {
-            title: label,
-            options: [
-              ...choices.map((each, index) => `${index === at ? "✓ " : ""}${each.label}`),
-              "Cancel",
-            ],
-            cancelButtonIndex: choices.length,
-          },
-          (index) => {
-            const picked = choices[index];
-            if (picked !== undefined && index !== at) onPick(picked.value);
-          },
-        )
-      }
-      style={({ pressed }) => [styles.picker, (pressed || disabled) && styles.dim]}
-    >
-      <Text style={styles.pickerText} numberOfLines={1}>
-        {words}
-      </Text>
-      <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />
-    </Pressable>
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${words}`}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        hitSlop={6}
+        onPress={open}
+        style={({ pressed }) => [styles.picker, (pressed || disabled) && styles.dim]}
+      >
+        <Text style={styles.pickerText} numberOfLines={1}>
+          {words}
+        </Text>
+        <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />
+      </Pressable>
+      {sheet}
+    </>
   );
 }
 

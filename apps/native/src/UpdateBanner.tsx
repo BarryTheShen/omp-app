@@ -1,10 +1,10 @@
 /**
- * The banners for updates, below the top bar: the server's own update while it goes on and as it ended
- * (`serverUpdate.ts`), as the web app's card tells it, except while Settings → App shows the same; and the app's updates
- * over the air. An update found is offered first: Download, or Later (it is
- * offered again at the next start), unless updates download by themselves (Settings → App → This app). While it
- * downloads its bar shows how far it is; once it is in, Restart runs it now, Later leaves it for the next start.
- * Settings → App → This app has the same.
+ * The banners for updates, below a chat's top bar: the server's own update while it goes on and as it ended
+ * (`serverUpdate.ts`), as the web app's card tells it; and the app's updates over the air. An update found is offered
+ * first: Download, or Later (it is offered again at the next start), unless updates download by themselves (Settings →
+ * App → This app). While it downloads its bar shows how far it is; once it is in, Restart runs it now, Later leaves it
+ * for the next start. Over a chat only (`overChat`): on every other screen they lay on its first rows, the chat list's
+ * search among them, and in Settings on the row that leads to the same (Settings → App → Version and updates).
  */
 import type { AppClient } from "@omp-app/client";
 import * as Updates from "expo-updates";
@@ -23,26 +23,28 @@ const BELOW_BAR = 58;
 const LOOK_AFTER_MS = 5_000;
 /** How long "The server is back" stays, seen. */
 const BACK_SHOWN_MS = 8_000;
+/** The text grows with the system's size up to this: at the largest the banner covered half the chat. */
+const LARGEST = 1.6;
 
-export function UpdateBanner({ client }: { client: AppClient }) {
+export function UpdateBanner({ client, overChat }: { client: AppClient; overChat: boolean }) {
   const insets = useSafeAreaInsets();
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + BELOW_BAR }]}>
-      <ServerUpdateBanner client={client} />
-      <BundleUpdateBanner />
+      <ServerUpdateBanner client={client} overChat={overChat} />
+      <BundleUpdateBanner overChat={overChat} />
     </View>
   );
 }
 
-function ServerUpdateBanner({ client }: { client: AppClient }) {
-  const { step, inSettings } = useServerUpdate(client);
+function ServerUpdateBanner({ client, overChat }: { client: AppClient; overChat: boolean }) {
+  const { step } = useServerUpdate(client);
   const update = serverUpdateOf(client);
   // iOS may have ended the app in the middle of one, or another device started it.
   useEffect(() => {
     const timer = setTimeout(() => update.read().catch(() => undefined), LOOK_AFTER_MS);
     return () => clearTimeout(timer);
   }, [update]);
-  const back = step.kind === "back" && !inSettings;
+  const back = step.kind === "back" && overChat;
   useEffect(() => {
     if (!back) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -55,22 +57,24 @@ function ServerUpdateBanner({ client }: { client: AppClient }) {
       clearTimeout(timer);
     };
   }, [back, update]);
-  if (step.kind === "none" || inSettings) return null;
+  if (step.kind === "none" || !overChat) return null;
   return (
     <View style={styles.banner} accessibilityLabel="omp-app update">
       <View style={styles.words}>
-        <ServerUpdateLine step={step} />
+        <ServerUpdateLine step={step} largest={LARGEST} />
       </View>
       {step.kind === "back" || step.kind === "failed" ? (
         <Pressable accessibilityRole="button" onPress={() => update.dismiss()} hitSlop={12}>
-          <Text style={styles.later}>Close</Text>
+          <Text style={styles.later} maxFontSizeMultiplier={LARGEST}>
+            Close
+          </Text>
         </Pressable>
       ) : null}
     </View>
   );
 }
 
-function BundleUpdateBanner() {
+function BundleUpdateBanner({ overChat }: { overChat: boolean }) {
   const { isUpdateAvailable, isDownloading, downloadProgress, isUpdatePending } =
     Updates.useUpdates();
   const [putOff, setPutOff] = useState<PutOff>(null);
@@ -85,12 +89,12 @@ function BundleUpdateBanner() {
     },
     putOff,
   );
-  if (state.kind === "none") return null;
+  if (state.kind === "none" || !overChat) return null;
   return (
     <View style={styles.banner} accessibilityLabel="App update">
       {state.kind === "downloading" ? (
         <View style={styles.words} accessibilityRole="progressbar">
-          <Text style={styles.title}>
+          <Text style={styles.title} maxFontSizeMultiplier={LARGEST}>
             Downloading an update
             {state.share === null ? "…" : ` (${Math.round(state.share * 100)} %)`}
           </Text>
@@ -101,10 +105,10 @@ function BundleUpdateBanner() {
       ) : (
         <>
           <View style={styles.words}>
-            <Text style={styles.title}>
+            <Text style={styles.title} maxFontSizeMultiplier={LARGEST}>
               {state.kind === "available" ? "An update is available" : "An update is ready"}
             </Text>
-            <Text style={styles.said}>
+            <Text style={styles.said} maxFontSizeMultiplier={LARGEST}>
               {state.kind === "available"
                 ? "Download it now, or it is offered again at the next start."
                 : "Restart runs it now; it runs at the next start anyway."}
@@ -115,7 +119,9 @@ function BundleUpdateBanner() {
             onPress={() => setPutOff(state.kind === "available" ? "available" : "ready")}
             hitSlop={8}
           >
-            <Text style={styles.later}>Later</Text>
+            <Text style={styles.later} maxFontSizeMultiplier={LARGEST}>
+              Later
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -129,7 +135,7 @@ function BundleUpdateBanner() {
             }}
             style={({ pressed }) => [styles.restart, pressed && styles.pressed]}
           >
-            <Text style={styles.restartWords}>
+            <Text style={styles.restartWords} maxFontSizeMultiplier={LARGEST}>
               {state.kind === "available" ? "Download" : restartTapped ? "Restarting…" : "Restart"}
             </Text>
           </Pressable>

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ChatSearchSettings, SetChatSearchSettingsArgs } from "@omp-app/contracts";
+import { replaceFile } from "../../../modules/A1/fs";
 
 /**
  * Search by meaning's settings, in the app's data folder: `search-settings.json` (`{ version: 1, enabled, address,
@@ -36,7 +37,7 @@ async function writeWhole(path: string, text: string, mode?: number): Promise<vo
   const temporary = `${path}.${randomUUID()}.tmp`;
   await writeFile(temporary, text, mode === undefined ? undefined : { mode });
   if (mode !== undefined) await chmod(temporary, mode);
-  await rename(temporary, path);
+  await replaceFile(temporary, path);
 }
 
 /** The settings as kept; off with nothing set when the app has written none (or its file cannot be read). */

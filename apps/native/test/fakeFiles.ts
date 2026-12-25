@@ -125,6 +125,9 @@ export class FakeFile {
       typeof content === "string" ? Buffer.from(content, options.encoding ?? "utf8") : content;
     files.set(this.key, this.textSync() + Buffer.from(bytes).toString("latin1"));
   }
+  async copy(to: FakeFile): Promise<void> {
+    files.set(to.key, this.textSync());
+  }
   async move(to: FakeFile): Promise<void> {
     files.set(to.key, this.textSync());
     files.delete(this.key);

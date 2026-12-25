@@ -73,7 +73,7 @@ export class OpenedFiles {
   async current(
     folder: FolderPath,
     path: WorkspaceRelativePath,
-    file: OpenedFile,
+    file: Pick<OpenedFile, "stat">,
   ): Promise<boolean> {
     try {
       const stat = await this.#client.port(WorkspaceFilesPort).stat({ folder, path });
@@ -89,6 +89,18 @@ export class OpenedFiles {
   async open(folder: FolderPath, path: WorkspaceRelativePath): Promise<OpenedFile> {
     const coming = this.#coming.get(keyOf(folder, path));
     return coming ?? this.#read(folder, path, MAX_FILE_CHUNK_BYTES);
+  }
+
+  /**
+   * The file as it is now: whole when it is as small as those loaded ahead, else its stat. One that is here already and
+   * did not change costs its stat alone.
+   */
+  async look(folder: FolderPath, path: WorkspaceRelativePath): Promise<OpenedFile> {
+    const coming = this.#coming.get(keyOf(folder, path));
+    if (coming !== undefined) return coming;
+    const kept = this.kept(folder, path);
+    if (kept !== null && (await this.current(folder, path, kept))) return kept;
+    return this.#read(folder, path, AHEAD_BYTES);
   }
 
   /** The file was written from here, or is gone. */

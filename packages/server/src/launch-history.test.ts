@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { launchTokenDigest, openLaunchHistory, REMEMBERED_STARTS } from "./launch-history";
 import { createNullLogger, type Logger } from "./logging";
+import { removeTree } from "./modules/A1/fs/remove-tree";
 
 const DATA = join(import.meta.dir, "../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 async function dataFolder(): Promise<string> {

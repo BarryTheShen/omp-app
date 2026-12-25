@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { SessionFileStore } from "./store";
 import type { Sample, SampleInput } from "./summary-cache-memory.sample";
 
@@ -132,6 +133,6 @@ test("the first page of 30 chats, about 880 MiB, adds at most 150 MiB of memory,
       expect(sample.warm.filesRead).toBe(0);
     }
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 }, 1_200_000);

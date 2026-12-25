@@ -24,8 +24,14 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Plan mode"
     timeout: 10000
-- tapOn: "Plan mode"
+# The switch, not its label: the two are named alike.
+- tapOn:
+    text: "Plan mode"
+    rightOf: "Plan mode"
 - tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Plan mode on; turn it off"
+    timeout: 20000
 - tapOn:
     id: "message-box"
 - inputText: "plan_propose"
