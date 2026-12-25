@@ -37,10 +37,10 @@ export function SharingSection({ client }: { readonly client: AppClient }): Reac
 
   if (settings === null) return null;
 
-  const save = (autoShare: boolean): void => {
+  const save = (autoShare: boolean): Promise<void> => {
     setSaving(true);
     setProblem(null);
-    client
+    return client
       .port(SharesPort)
       .setSettings({ autoShare })
       .then(setSettings, (failure: unknown) =>

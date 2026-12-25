@@ -47,6 +47,8 @@ export function ChatSheet({
 }) {
   useKeyboardPlaceHeld(visible);
   const [picking, setPicking] = useState(false);
+  /** The model just picked, until the chat has taken it. */
+  const [picked, setPicked] = useState<ChatModel | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     if (!visible) {
@@ -76,14 +78,16 @@ export function ChatSheet({
         {picking ? (
           <ModelPicker
             chat={chat}
-            current={model}
+            current={picked ?? model}
             onBack={() => setPicking(false)}
-            onPick={(next) =>
+            onPick={(next) => {
+              // Its mark moves at the press; the list goes once the chat has taken it, and stays to say why not.
+              setPicked(next);
               void act(async () => {
                 await chat.setModel(next);
                 setPicking(false);
-              })
-            }
+              }).finally(() => setPicked(null));
+            }}
             onRoles={onRoles}
           />
         ) : (
@@ -99,7 +103,7 @@ export function ChatSheet({
                 <AppSwitch
                   accessibilityLabel="Plan mode"
                   value={planMode?.enabled === true}
-                  onValueChange={(enabled) => void act(() => chat.setPlanMode(enabled))}
+                  onValueChange={(enabled) => act(() => chat.setPlanMode(enabled))}
                 />
               </View>
             )}

@@ -23,8 +23,6 @@ const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.
 const APP_UPDATES = join(ROOT, "packages/server/src/ports/A0/app-updates.ts");
 const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
 const STAND_IN = join(ROOT, "packages/server/test/fake-provider/stand-in-sign-in.ts");
-/** The build Mac's Chrome, for the app's own browser: only the sign-in's check starts it. */
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [udid, outArg] = process.argv.slice(2);
 if (udid === undefined || outArg === undefined) {
   console.error("usage: sim-check.ts <simulator udid> <output folder>");
@@ -1414,6 +1412,24 @@ await step(
   async () => flow("chat-menus"),
 );
 
+/**
+ * The Chrome of the app's own browser here: Playwright's headless one, fetched for it. The Mac's installed Chrome, started
+ * by the server beside the simulator, drew no picture of a page at all (three runs of Dec 25: a white page on the phone).
+ */
+function headlessChrome(): string {
+  const install = (...more: string[]): string =>
+    spawnSync("bun", ["x", "playwright", "install", ...more, "chromium-headless-shell"], {
+      cwd: join(ROOT, "apps/web"),
+      encoding: "utf8",
+      timeout: 300_000,
+    }).stdout;
+  install();
+  const folder = /Install location:\s+(.*\S)/.exec(install("--dry-run"))?.[1] ?? "";
+  const [found] = new Bun.Glob("*/chrome-headless-shell").scanSync(folder);
+  if (found === undefined) throw new Error(`No headless Chrome in "${folder}".`);
+  return join(folder, found);
+}
+
 // A chat that stopped as its provider was signed out: it says so, and the sign-in's page opens live in the app, from the
 // browser on the server's computer (screenshots sign-in-*). The last of its block: the server runs its Chrome from here.
 await step(
@@ -1429,11 +1445,12 @@ await step(
       await writeFile(models, withStandIn(await readFile(models, "utf8")));
       env.SIM_EXTENSION = join(root, "stand-in.ts");
       await writeFile(env.SIM_EXTENSION, STAND_IN_EXTENSION);
+      const chrome = headlessChrome();
       env.OMP_APP_CHROME = join(root, "chrome.sh");
       const says = join(OUT, "chrome.log");
       await writeFile(
         env.OMP_APP_CHROME,
-        `#!/bin/bash\nexec "${CHROME}" "$@" 2> >(tee -a "${says}" >&2)\n`,
+        `#!/bin/bash\nexec "${chrome}" "$@" 2> >(tee -a "${says}" >&2)\n`,
         { mode: 0o755 },
       );
       env.OMP_APP_BROWSER_PORT = "0";
@@ -1455,9 +1472,9 @@ await step(
       };
       const said = [{ role: "user", content: "Say hello" }, stopped];
       await seed("Signed out", 0, said, SIGNED_OUT_TURN.model);
-      // The Mac looks all of Chrome over as it first starts: at a load of 224 longer than the server waits for it.
+      // The Mac looks all of it over as it first starts: at a load of 224 longer than the server waits for it.
       const warm = [`--user-data-dir=${join(root, "chrome-warm")}`, "--dump-dom", "about:blank"];
-      spawnSync(CHROME, ["--headless=new", ...warm], { stdio: "ignore", timeout: 180_000 });
+      spawnSync(chrome, warm, { stdio: "ignore", timeout: 180_000 });
       await restartServer();
       try {
         return flow("sign-in-here");

@@ -112,10 +112,10 @@ export function SharingPart({ client }: { client: AppClient }) {
         <Text style={problem === null ? kit.muted : kit.problem}>{problem ?? "Reading…"}</Text>
       </Section>
     );
-  const save = (autoShare: boolean): void => {
+  const save = (autoShare: boolean): Promise<void> => {
     setSaving(true);
     setProblem(null);
-    client
+    return client
       .port(SharesPort)
       .setSettings({ autoShare })
       .then(setSettings, (failure: unknown) =>

@@ -23,6 +23,7 @@ import { followStatusSection } from "../../status/feed";
 import { formBack, postBack, renameKept } from "./kept";
 import { entryOf, isStandIn, messagesOnTheWay, Outbox, threadsOnTheWay } from "./outbox";
 import { isOf, NO_SHARES } from "./shares";
+import { editsOnTheWay, withEdits } from "./threadEdits";
 
 /** Whether a thread waits on the person: it is open and holds a question with no answer. */
 export const waitsOnYou = (thread: WorkThreadSummary): boolean =>
@@ -323,7 +324,10 @@ const farLink = (client: AppClient): boolean =>
 class SharedList {
   #state: Omit<ListState, "shares"> = { list: null, missing: false };
   #shares: WorkThreadShares = keptShares.get() ?? NO_SHARES;
-  /** `#state` with the threads still on their way to the server in it (`outbox.ts`), and who shares which. */
+  /**
+   * `#state` with what is still on its way to the server in it (new threads, `outbox.ts`; what was changed of one,
+   * `threadEdits.ts`), and who shares which.
+   */
   #shown: ListState = { ...this.#state, shares: this.#shares };
   readonly #listeners = new Set<() => void>();
   #reading = false;
@@ -348,6 +352,7 @@ class SharedList {
     this.client = client;
     this.owner = owner;
     outboxOf(client).subscribe(this.#show);
+    editsOnTheWay(client).subscribe(this.#show);
   }
 
   readonly getSnapshot = (): ListState => this.#shown;
@@ -479,11 +484,15 @@ class SharedList {
   readonly #show = (): void => {
     const { list, missing } = this.#state;
     const posts = outboxOf(this.client).getSnapshot();
+    const edits = editsOnTheWay(this.client).getSnapshot();
     const going = list === null ? [] : threadsOnTheWay(posts, this.owner, list.threads);
     const shown =
-      list === null || going.length === 0
+      list === null || (going.length === 0 && edits.length === 0)
         ? list
-        : { ...list, threads: [...going, ...list.threads] };
+        : {
+            ...list,
+            threads: [...going, ...list.threads.map((thread) => withEdits(thread, edits))],
+          };
     const before = this.#shown;
     if (shown === before.list && missing === before.missing && this.#shares === before.shares)
       return;
@@ -548,6 +557,8 @@ export function useWithOnTheWay(
 ): ThreadRead | null {
   const outbox = outboxOf(client);
   const posts = useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
+  const pressed = editsOnTheWay(client);
+  const edits = useSyncExternalStore(pressed.subscribe, pressed.getSnapshot);
   return useMemo(() => {
     const opening = posts.find((post) => post.id === id);
     const held =
@@ -558,9 +569,11 @@ export function useWithOnTheWay(
             entries: [entryOf(opening)],
           };
     if (held === null) return null;
+    const summary = withEdits(held.summary, edits);
     const going = messagesOnTheWay(posts, id, held.entries);
-    return going.length === 0 ? held : { ...held, entries: [...held.entries, ...going] };
-  }, [posts, id, read]);
+    if (going.length === 0) return summary === held.summary ? held : { ...held, summary };
+    return { summary, entries: [...held.entries, ...going] };
+  }, [posts, edits, id, read]);
 }
 
 const SHARED = new WeakMap<AppClient, Map<ThreadId | null, SharedList>>();

@@ -252,6 +252,10 @@ impl ChatList {
         self.older.clear();
     }
 
+    pub fn is_searching(&self) -> bool {
+        self.searching
+    }
+
     /// A page of older chats a search read (`listSessions` from a cursor).
     pub fn add_older(&mut self, listed: &Value) {
         if !self.searching {
@@ -342,6 +346,11 @@ impl ChatList {
 
     pub fn leaving(&self) -> Arc<Mutex<Pressed<()>>> {
         Arc::clone(&self.leaving)
+    }
+
+    /// The chat is being deleted.
+    pub fn is_leaving(&self, id: &str) -> bool {
+        self.leaving.lock().unwrap().now().iter().any(|press| press.on == id)
     }
 
     /// `sessionPinStore.set`'s answer for `id`.

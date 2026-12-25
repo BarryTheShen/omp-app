@@ -116,7 +116,8 @@ describe("atomic files", () => {
     await writeFileAtomic(path, "0");
     let saving = true;
     const readers = Array.from({ length: 4 }, async () => {
-      while (saving) await readFile(path, "utf8");
+      // On Windows a reader can find no file at all just as another takes its place.
+      while (saving) await readFile(path, "utf8").catch(() => undefined);
     });
     for (let round = 1; round <= 100; round += 1) await writeFileAtomic(path, String(round));
     saving = false;

@@ -33,17 +33,48 @@ import {
 } from "./omp-process";
 
 /**
- * What a chat's omp, and all it starts, may take of the computer's memory; past it that chat ends alone. Without a limit one
- * chat of 1.9 GB took 13 GB as it loaded, and the server and every other chat stood still for minutes (2026-12-23).
+ * What a chat's omp, and all it starts, may take of the computer's memory; past it a command it runs is ended, or, when omp
+ * itself took it, that chat alone. Without a limit one chat of 1.9 GB took 13 GB as it loaded, and with half of the
+ * computer one took 9.5 GB beside fifteen others: the server and every other chat stood still for minutes, and for 25 s
+ * (2026-12-23, 2026-12-25).
  */
 const CHAT_MEMORY_MAX = Bun.env.OMP_APP_CHAT_MEMORY_MAX;
-/** omp takes this many times a chat's file as it loads it (12.3 GB for one of 1.9 GB): a long chat may have more. */
-const LOADS_AT = 7.5;
+/** What a chat works in: omp with its helpers, and a build it runs. */
+const WORKS_IN = 4 * 1024 ** 3;
+/** omp takes about this many times a chat's file as it loads it (2.4 GB at the most for one of 2 GB). */
+const LOADS_AT = 1.5;
 
-/** The limit for a chat with a file this large: half of the computer's memory, up to three quarters for a long one. */
+/** A third of the computer's memory for a chat with a file this large; up to three quarters where it needs that much. */
 export function chatMemoryMax(fileBytes: number, computer = totalmem()): string {
-  const share = Math.min(0.75, Math.max(0.5, (fileBytes * LOADS_AT) / computer));
-  return CHAT_MEMORY_MAX ?? `${Math.round(share * 100)}%`;
+  const needs = (WORKS_IN + fileBytes * LOADS_AT) / computer;
+  return CHAT_MEMORY_MAX ?? `${Math.round(Math.min(0.75, Math.max(1 / 3, needs)) * 100)}%`;
+}
+
+/** The systemd slice all chats run in, beside the app's own service. */
+const CHATS_SLICE = "app-ompchats.slice";
+const CHATS_MEMORY_MAX = Bun.env.OMP_APP_CHATS_MEMORY_MAX ?? "70%";
+
+/**
+ * Leaves the app's server, and what else the computer runs, memory of its own however many chats take theirs at once.
+ * systemd keeps the limit until the computer restarts, so every start of the server sets it. True once it holds.
+ */
+export async function limitAllChats(): Promise<boolean> {
+  try {
+    const set = Bun.spawn(
+      [
+        "systemctl",
+        "--user",
+        "set-property",
+        "--runtime",
+        CHATS_SLICE,
+        `MemoryMax=${CHATS_MEMORY_MAX}`,
+      ],
+      { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 10_000 },
+    );
+    return (await set.exited) === 0;
+  } catch {
+    return false;
+  }
 }
 
 /** The size of the chat's file its omp loads (`--resume`); 0 for a new chat. */
@@ -73,18 +104,33 @@ function alive(pid: number): boolean {
 /** The systemd scope of the host behind a socket. */
 const scopeOf = (socketPath: string) => `omp-app-chat-${basename(socketPath, ".sock")}`;
 
-/** Whether the system ended a host for its memory, by its scope's journal: the scope itself is gone with it. */
+/** Whether the system ended a host for its memory just now, by its scope's journal: the scope may be gone with it. */
 async function endedForMemory(socketPath: string): Promise<boolean> {
   if (process.platform !== "linux") return false;
   try {
     const journal = Bun.spawn(
-      ["journalctl", "--user", `--unit=${scopeOf(socketPath)}.scope`, "--lines=5", "--output=cat"],
+      [
+        "journalctl",
+        "--user",
+        `--unit=${scopeOf(socketPath)}.scope`,
+        "--since=-1min",
+        "--output=cat",
+      ],
       { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 2_000 },
     );
-    return (await journal.stdout.text()).includes("oom-kill");
+    return /oom-kill|OOM killer/.test(await journal.stdout.text());
   } catch {
     return false;
   }
+}
+
+/** Ends what a host left running in its scope. */
+function stopScope(socketPath: string): void {
+  Bun.spawn(["systemctl", "--user", "stop", "--no-block", `${scopeOf(socketPath)}.scope`], {
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "ignore",
+  });
 }
 
 export interface DetachedOmpProcessOptions extends SpawnOmpProcessOptions {
@@ -300,8 +346,12 @@ class DetachedOmpProcess implements OmpProcess {
             "--scope",
             "--collect",
             "--quiet",
+            `--slice=${CHATS_SLICE}`,
             "-p",
             `MemoryMax=${this.#memoryMax}`,
+            // A command that takes too much ends alone, and its chat goes on.
+            "-p",
+            "OOMPolicy=continue",
             `--unit=${scopeOf(socketPath)}`,
             "--",
           ]
@@ -545,7 +595,9 @@ class DetachedOmpProcess implements OmpProcess {
   /** Tells that the host ended by itself, and why as far as the system knows it. */
   async #toldEnded(reason: string): Promise<void> {
     this.#status = "exited";
-    const memory = this.#socketPath !== undefined && (await endedForMemory(this.#socketPath));
+    const path = this.#socketPath;
+    const memory = path !== undefined && (await endedForMemory(path));
+    if (memory) stopScope(path);
     const failed = failure(
       "omp_exited",
       memory

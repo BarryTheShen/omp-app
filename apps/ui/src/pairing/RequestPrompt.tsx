@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { notifyDesktop } from "../desktop/bridge";
+import { useGone } from "../useAtPress";
 import { DEVICE_KIND_WORDS } from "./deviceKinds";
 import { panelWarning } from "./panelWords";
 import { usePairingRequests } from "./requests";
@@ -27,7 +28,9 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
   const requests = usePairingRequests(client);
   const [putAway, setPutAway] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  // Answered, it closes at the press; refused by the server, it is back with why. The next request asks once this one's
+  // answer is in: a double click never answers that one too.
+  const { gone: answered, away } = useGone<string>();
   const told = useRef(new Set<string>());
 
   useEffect(() => {
@@ -44,16 +47,16 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
     }
   }, [requests]);
 
-  const request = requests.find((each) => !putAway.has(each.id));
+  const request = answered.size > 0 ? undefined : requests.find((each) => !putAway.has(each.id));
   const warning = request === undefined ? null : panelWarning(request);
   const answer = (allow: boolean): void => {
     if (request === undefined) return;
-    setPending(true);
     setProblem(null);
     const devices = client.port(DevicesPort);
-    (allow ? devices.allow({ requestId: request.id }) : devices.deny({ requestId: request.id }))
-      .catch((failure: unknown) => setProblem(failureText(failure)))
-      .finally(() => setPending(false));
+    const requestId = request.id;
+    away(requestId, () =>
+      allow ? devices.allow({ requestId }) : devices.deny({ requestId }),
+    ).catch((failure: unknown) => setProblem(failureText(failure)));
   };
 
   return (
@@ -90,12 +93,10 @@ export function RequestPrompt({ client }: { readonly client: AppClient }): React
           </p>
         )}
         <AlertDialogFooter>
-          <Button variant="outline" disabled={pending} onClick={() => answer(false)}>
+          <Button variant="outline" onClick={() => answer(false)}>
             Deny
           </Button>
-          <Button disabled={pending} onClick={() => answer(true)}>
-            Allow
-          </Button>
+          <Button onClick={() => answer(true)}>Allow</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

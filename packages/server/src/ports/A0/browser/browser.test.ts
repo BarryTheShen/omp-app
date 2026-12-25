@@ -96,7 +96,8 @@ function runtimeOver(
 }
 
 describe("a page's pictures", () => {
-  test("a second device that looks at a page that stands still gets its picture, not a blank", async () => {
+  /** The runtime over a browser with one page: `look` is its first watcher coming or its last one leaving. */
+  async function onePage() {
     const sent: unknown[] = [];
     let watched: (stream: string, active: boolean) => void = () => undefined;
     let draws: (frame: BrowserFrame) => void = () => undefined;
@@ -129,15 +130,38 @@ describe("a page's pictures", () => {
     const { view } = runtime.registration.handlers as {
       view: (args: { id: string; width: number; height: number }) => Promise<null>;
     };
-    const size = { id: "tab", width: 400, height: 600 };
+    return {
+      view,
+      look: (active: boolean) => watched(streamKey(BrowserPort.name, "frame", "tab"), active),
+      draw: (frame: BrowserFrame) => draws(frame),
+      sent,
+      begun: () => begun,
+    };
+  }
+  const size = { id: "tab", width: 400, height: 600 };
+
+  test("a second device that looks at a page that stands still gets its picture, not a blank", async () => {
+    const { view, look, draw, sent, begun } = await onePage();
     await view(size);
-    watched(streamKey(BrowserPort.name, "frame", "tab"), true);
+    look(true);
     const frame = { data: "picture", width: 400, height: 600 };
-    draws(frame);
+    draw(frame);
     // The second one says its size, the same one: nothing is drawn anew.
     await view(size);
     expect(sent).toEqual([frame, frame]);
-    expect(begun).toBe(1);
+    expect(begun()).toBe(1);
+  });
+
+  test("a page left while its new size is taken over is not drawn on for nobody", async () => {
+    const { view, look, begun } = await onePage();
+    await view(size);
+    look(true);
+    const taken = view({ ...size, width: 800 });
+    look(false);
+    await taken;
+    expect(begun()).toBe(1);
+    look(true);
+    expect(begun()).toBe(2);
   });
 });
 

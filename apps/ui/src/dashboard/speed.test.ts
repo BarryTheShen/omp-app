@@ -8,6 +8,8 @@ import {
   dayWords,
   deviceWords,
   kindWords,
+  labelEvery,
+  labelledBars,
   rateOf,
   rateWords,
   speedBars,
@@ -172,5 +174,42 @@ describe("slow moments in a minute of use", () => {
   it("a wait the person left before it ended says so", () => {
     expect(kindWords("usage: this chat (left)")).toBe("Usage: this chat, left before it was there");
     expect(kindWords("held")).toBe("Froze for a moment");
+  });
+});
+
+describe("the days written under the graph", () => {
+  const summary = { device: "browser", devices: [], days: [], versions: [], kinds: [] };
+  const bars = speedBars(
+    summary as unknown as MomentsSummary,
+    "day",
+    Date.parse("2026-12-25T12:00Z"),
+  );
+  const named = (width: number, chosen: string | null): readonly number[] => {
+    const which = labelledBars(bars, chosen, labelEvery(width, bars.length));
+    return bars.flatMap((bar, index) => (which.has(bar.key) ? [index] : []));
+  };
+
+  it("all of them where they fit, else as many as stand side by side, counted back from today", () => {
+    expect(named(600, null)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    expect(named(350, null)).toEqual([1, 3, 5, 7, 9, 11, 13]);
+    expect(named(200, null)).toEqual([1, 4, 7, 10, 13]);
+  });
+
+  it("the chosen one always, in place of those it would run into", () => {
+    expect(named(350, bars[8]?.key ?? null)).toEqual([1, 3, 5, 8, 11, 13]);
+    expect(named(350, bars[12]?.key ?? null)).toEqual([1, 3, 5, 7, 9, 12]);
+  });
+
+  it("no two of them ever closer than a day's name is wide", () => {
+    for (let width = 120; width <= 900; width += 13)
+      for (const chosen of [null, ...bars.map((bar) => bar.key)]) {
+        const at = named(width, chosen);
+        const apart = at.slice(1).map((index, before) => index - (at[before] ?? 0));
+        expect(Math.min(...apart) * (width / bars.length)).toBeGreaterThanOrEqual(39.9);
+      }
+  });
+
+  it("none before the graph is measured", () => {
+    expect(labelledBars(bars, null, null).size).toBe(0);
   });
 });

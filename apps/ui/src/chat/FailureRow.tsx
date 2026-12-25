@@ -10,11 +10,13 @@ const say = (failure: unknown): string =>
 /**
  * A request that failed, as one strip (Tern's error frame): what omp said, once, and what to do about it. Retry and
  * Switch model are offered on the chat's last word only. When the app continues the chat by itself after a usage limit
- * (#2781), the strip says when, Retry becomes Continue now, and Don't continue leaves the chat stopped.
+ * (#2781), the strip says when, Retry becomes Continue now, and Don't continue leaves the chat stopped. `tries`: how
+ * often it failed, one try after the other.
  */
 export function FailureRow({
   error,
   latest,
+  tries,
   continuesAt,
   onRetry,
   onSwitchModel,
@@ -22,6 +24,7 @@ export function FailureRow({
 }: {
   readonly error: string;
   readonly latest: boolean;
+  readonly tries: number;
   /** When the app continues the chat by itself (epoch ms); null when it will not. */
   readonly continuesAt: number | null;
   readonly onRetry: () => Promise<void>;
@@ -45,7 +48,9 @@ export function FailureRow({
       role="alert"
       className="flex flex-col gap-2 rounded-lg border border-[color-mix(in_srgb,var(--bad)_35%,transparent)] bg-[color-mix(in_srgb,var(--bad)_6%,transparent)] p-3"
     >
-      <span className="text-xs font-medium text-bad-ink">The request failed</span>
+      <span className="text-xs font-medium text-bad-ink">
+        The request failed{tries > 1 && ` ${tries} times`}
+      </span>
       <p
         className={`max-w-[75ch] text-[0.8125rem] whitespace-pre-wrap break-words text-t1 ${long && !whole ? "line-clamp-4" : ""}`}
       >

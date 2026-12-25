@@ -13,6 +13,7 @@ import type {
 import type { AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
 import type { FileWatchRegistry } from "../../modules/A1/fs/file-watch-registry";
+import type { SessionCopy } from "../../modules/A1/sessions/continuation";
 import type { UsageShares } from "../../modules/A1/usage-limits/shares";
 import type { Moments } from "../../moments";
 import type { NetLog } from "../../netlog";
@@ -63,6 +64,11 @@ export interface A0PortContext {
     threadId: ThreadId,
     signal: AbortSignalLike,
   ) => Promise<ThreadBootstrap | undefined>;
+  /** The newest copy of a chat omp moved to another file, when it did (`modules/A1/sessions/continuation.ts`). */
+  readonly newestCopy: (
+    sessionFile: SessionFilePath,
+    threadId: ThreadId,
+  ) => Promise<SessionCopy | undefined>;
   /**
    * The chat omp's `--continue` opens in a folder, found before omp starts: omp says which chat it opened only once it
    * runs. Undefined when the folder has no chat to continue.

@@ -4,6 +4,7 @@ import {
   type SessionFile,
   SessionFileStore,
   type SessionListResult,
+  type ThreadId,
 } from "@omp-app/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { noteSavedTitles } from "../chat/savedTitles";
@@ -58,6 +59,8 @@ export class OlderReader {
   #pushed: readonly SessionFile[] = [];
   /** The read under way; a newer one, or `stop`, ends it. */
   #reads = 0;
+  /** Those deleted here: a read begun before may still name them. */
+  readonly #dropped = new Set<ThreadId>();
 
   readonly #client: Pick<AppClient, "port" | "hasCapability">;
   readonly #folder: FolderPath | null;
@@ -99,6 +102,12 @@ export class OlderReader {
     this.#reads += 1;
   };
 
+  /** Takes a deleted chat out. */
+  readonly drop = (id: ThreadId): void => {
+    this.#dropped.add(id);
+    this.#say(this.#now.older, this.#now.readingOlder);
+  };
+
   async #pages(
     read: number,
     folder: FolderPath,
@@ -129,23 +138,29 @@ export class OlderReader {
     }
   }
 
-  #say(older: readonly SessionFile[], readingOlder: boolean): void {
+  #say(chats: readonly SessionFile[], readingOlder: boolean): void {
+    const older = chats.some(({ id }) => this.#dropped.has(id))
+      ? chats.filter(({ id }) => !this.#dropped.has(id))
+      : chats;
     if (older === this.#now.older && readingOlder === this.#now.readingOlder) return;
     this.#now = { older, readingOlder };
     this.#tell(this.#now);
   }
 }
 
-/** A folder's older chats for a search. `firstPage` is to hear of each read of the list's first page. */
+/**
+ * A folder's older chats for a search. `firstPage` is to hear of each read of the list's first page, `drop` of a chat
+ * deleted here.
+ */
 export function useOlderChats(
   client: AppClient,
   folder: FolderPath | null,
-): OlderChats & Pick<OlderReader, "firstPage"> {
+): OlderChats & Pick<OlderReader, "firstPage" | "drop"> {
   const [now, setNow] = useState(NONE);
   const reader = useMemo(() => new OlderReader(client, folder, setNow), [client, folder]);
   useEffect(() => {
     setNow(NONE);
     return reader.stop;
   }, [reader]);
-  return { ...now, readOlder: reader.read, firstPage: reader.firstPage };
+  return { ...now, readOlder: reader.read, firstPage: reader.firstPage, drop: reader.drop };
 }

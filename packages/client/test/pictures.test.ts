@@ -79,7 +79,7 @@ describe("pictures on their way before their message", () => {
     expect(asked).toHaveLength(4);
   });
 
-  test("a later message of the chat, and what is asked behind it, waits for it; one of another chat does not", async () => {
+  test("a later message of the chat waits for it; one of another chat does not", async () => {
     const { pictures, take } = line();
     const image = picture(1);
     pictures.start(image);
@@ -88,12 +88,36 @@ describe("pictures on their way before their message", () => {
     const say = (chat: string, name: string, images: (typeof image)[]) =>
       pictures.send(chat, images, async () => void left.push(name));
     const all = [say("a", "picture", [image]), say("a", "words", []), say("b", "elsewhere", [])];
-    all.push(pictures.behind("a", async () => void left.push("stop")));
     await settled();
     expect(left).toEqual(["elsewhere"]);
     await take(true);
     await Promise.all(all);
-    expect(left).toEqual(["elsewhere", "picture", "words", "stop"]);
+    expect(left).toEqual(["elsewhere", "picture", "words"]);
+  });
+
+  test("a message taken back holds up its chat no longer, and its picture is its box's to let go of", async () => {
+    const { asked, pictures, take } = line();
+    const image = picture(4);
+    pictures.start(image);
+    const left: string[] = [];
+    let takeBack: (why: Error) => void = () => undefined;
+    const taken = pictures.send(
+      "a",
+      [image],
+      async () => void left.push("picture"),
+      (wait) => Promise.race([wait, new Promise<never>((_, reject) => (takeBack = reject))]),
+    );
+    const words = pictures.send("a", [], async () => void left.push("words"));
+    await settled();
+    expect(left).toEqual([]);
+    takeBack(new Error("stopped"));
+    await expect(taken).rejects.toThrow("stopped");
+    await words;
+    expect(left).toEqual(["words"]);
+    // Out of the box, the rest of it stays here.
+    pictures.drop(image);
+    await take();
+    expect(asked.map(({ part }) => part.at)).toEqual([1]);
   });
 
   test("whatever goes wrong on the way, the message goes with its picture inside", async () => {

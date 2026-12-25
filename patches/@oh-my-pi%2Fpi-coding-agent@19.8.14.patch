@@ -193,7 +193,7 @@ index 6e5ddc4..56fc731 100644
  		const reader = sessionContentReader(await storage.readText(filePath));
  		loaded = reader.result(await parseJsonlLenientAsync<FileEntry>(reader.body, reader));
 diff --git a/src/session/session-manager.ts b/src/session/session-manager.ts
-index 53c42dd..11f6dd5 100644
+index 3e39a15..00b7d4d 100644
 --- a/src/session/session-manager.ts
 +++ b/src/session/session-manager.ts
 @@ -34,7 +34,7 @@ import {
@@ -214,7 +214,7 @@ index 53c42dd..11f6dd5 100644
  import type { CompactionMethod } from "./compaction";
  import {
  	type BashExecutionMessage,
-@@ -490,6 +490,16 @@ function entryUsage(entry: SessionEntry): Usage | undefined {
+@@ -500,6 +500,16 @@ function entryUsage(entry: SessionEntry): Usage | undefined {
  	return undefined;
  }
  
@@ -231,7 +231,7 @@ index 53c42dd..11f6dd5 100644
  /** Complete incomplete assistant usage in loaded history; returns how many messages were repaired. */
  function normalizeLoadedUsage(entries: SessionEntry[]): number {
  	let repaired = 0;
-@@ -3239,7 +3249,8 @@ export class SessionManager {
+@@ -3252,7 +3262,8 @@ export class SessionManager {
  		this.#clearDiskError();
  		this.#draftOnlySessionCleanupArmed = false;
  		const resolvedSessionFile = path.resolve(sessionFile);
@@ -241,7 +241,7 @@ index 53c42dd..11f6dd5 100644
  		const sourceSize =
  			loaded.sourceSize !== undefined
  				? loaded.sourceSize
-@@ -3278,7 +3289,7 @@ export class SessionManager {
+@@ -3291,7 +3302,7 @@ export class SessionManager {
  		}
  
  		const migrated = migrateToCurrentVersion(fileEntries);
@@ -250,7 +250,7 @@ index 53c42dd..11f6dd5 100644
  		// loadEntriesFromFile guarantees entries[0] is a valid session header.
  		const header = fileEntries[0] as SessionHeader;
  
-@@ -3310,6 +3321,7 @@ export class SessionManager {
+@@ -3323,6 +3334,7 @@ export class SessionManager {
  		}
  
  		this.#applyEntries(header, fileEntries.slice(1) as SessionEntry[]);
@@ -258,7 +258,7 @@ index 53c42dd..11f6dd5 100644
  		this.#expectedDiskSize = sourceSize;
  		this.#additionalDirectories = header.additionalDirectories ?? [];
  		this.#titleUpdatedAt = titleSlot?.updatedAt ?? header.timestamp;
-@@ -4989,28 +5001,13 @@ export class SessionManager {
+@@ -5016,28 +5028,13 @@ export class SessionManager {
  		const context = new Set<string>();
  		for (let index = contextStart; index < branch.length; index++) context.add(branch[index].id);
  		for (const entry of this.#entries) {
@@ -290,7 +290,7 @@ index 53c42dd..11f6dd5 100644
  		}
  	}
  
-@@ -5268,6 +5265,8 @@ export class SessionManager {
+@@ -5295,6 +5292,8 @@ export class SessionManager {
  		let changed = false;
  		for (const entry of this.#entries) {
  			if (entry.type !== "message" || entry.message.role !== "assistant") continue;
@@ -299,8 +299,8 @@ index 53c42dd..11f6dd5 100644
  			const sanitized = sanitizeRehydratedOpenAIResponsesAssistantMessage(entry.message);
  			if (sanitized === entry.message) continue;
  
-@@ -5823,8 +5822,14 @@ export class SessionManager {
- 			throwIfMissing?: boolean;
+@@ -5854,8 +5853,14 @@ export class SessionManager {
+ 			launchSessionDir?: string;
  		},
  	): Promise<SessionManager> {
 -		const probed = await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing });
@@ -316,7 +316,7 @@ index 53c42dd..11f6dd5 100644
  		// Resume into the session's recorded cwd only when it is verifiably
  		// accessible. A deleted or permission-blocked (macOS TCC denial) project
  		// dir would make the constructor's #cwd — and the `setProjectDir` chdir
-@@ -5846,9 +5851,13 @@ export class SessionManager {
+@@ -5880,9 +5885,13 @@ export class SessionManager {
  		// transcript deleted, truncated, or replaced mid-probe then fails
  		// closed here (ENOENT / holds-no-entries, without minting) instead of
  		// reviving stale history. Other callers keep the single probe read.

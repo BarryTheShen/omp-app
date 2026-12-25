@@ -67,7 +67,7 @@ import { ReminderSheet } from "./ReminderSheet";
 import { Confetti, RoundEnd } from "./RoundEnd";
 import { canAnswer, RoundQuestion } from "./RoundQuestion";
 import { ThreadScreen } from "./ThreadScreen";
-import { colors } from "./theme";
+import { clockStyle, colors } from "./theme";
 
 type Pages = {
   Round: undefined;
@@ -109,7 +109,7 @@ export function QuestionRound({
   }, [run]);
   return (
     <KeyboardArea name="questions" alone style={styles.screen}>
-      <Stack.Navigator>
+      <Stack.Navigator screenOptions={{ statusBarStyle: clockStyle() }}>
         <Stack.Screen name="Round" options={{ headerShown: false }}>
           {({ navigation }) => (
             <RoundScreen

@@ -79,10 +79,10 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
     };
   }, [client, following, setState]);
 
-  const save = (change: SetChatSearchSettingsArgs, failed: string): void => {
+  const save = (change: SetChatSearchSettingsArgs, failed: string): Promise<void> => {
     setSaving(true);
     setProblem(null);
-    client
+    return client
       .port(ChatSearchPort)
       .setSettings(change)
       .then(

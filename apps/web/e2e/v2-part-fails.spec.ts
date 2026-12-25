@@ -34,8 +34,9 @@ realTest(
       .click();
     const failed = page.getByRole("alert").filter({ hasText: "This part could not be shown." });
     await expect(failed).toBeVisible({ timeout: 30_000 });
-    // Once: a part that failed was asked for again by each draw that was to say so, without an end.
-    expect(asked).toBe(1);
+    // Asked for, and once more as it did not come; Chrome 155 answers that one itself, a later one asks. Each draw that
+    // was to say so once asked again, without an end.
+    expect(asked).toBeLessThanOrEqual(2);
     await expect(failed.getByRole("button", { name: "Try again" })).toBeVisible();
     await expect(failed.getByRole("button", { name: "Reload the app" })).toBeVisible();
     await expect(box).toHaveValue("half a thought");

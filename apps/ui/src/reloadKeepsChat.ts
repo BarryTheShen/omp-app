@@ -1,3 +1,4 @@
+import { reloadCutsOff } from "./cutOff";
 import { reloadPage } from "./pageReload";
 
 /**
@@ -27,6 +28,64 @@ export function reloadKeepingChat(): void {
   keepChatOnNextLoad();
   reloadPage("keep-chat");
 }
+
+/** The app's pages over the chats: one that a part's reload was for is open again after it. */
+export type AppPage = "settings" | "dashboard";
+const PART_KEY = "omp-app:reload-for-part";
+/** Not again within this long of a reload for a part: one that does not come after it either would reload for good. */
+const PART_AGAIN_MS = 60_000;
+
+interface PartReload {
+  readonly at: number;
+  readonly page: AppPage | null;
+}
+
+function partReload(): PartReload | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PART_KEY) ?? "null") as PartReload | null;
+    return typeof saved?.at === "number" ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads the app again because a part of it comes no other way (`PartLost`, `parts.ts`): the chat, and `page`, are open
+ * again after it. False where it does not: the app is not on this device (`public/sw.js`), and with the server away
+ * nothing would be left of it; it would cut something off; or it was done for this a moment ago.
+ */
+export function reloadForPart(page: AppPage | null): boolean {
+  const onDevice = (navigator.serviceWorker as ServiceWorkerContainer | undefined)?.controller;
+  if (onDevice == null || reloadCutsOff()) return false;
+  const last = partReload();
+  if (last !== null && Date.now() - last.at < PART_AGAIN_MS) return false;
+  try {
+    sessionStorage.setItem(PART_KEY, JSON.stringify({ at: Date.now(), page } satisfies PartReload));
+  } catch {
+    // No session storage: a page that could not tell this reload from the next one makes none.
+    return false;
+  }
+  keepChatOnNextLoad();
+  reloadPage("part");
+  return true;
+}
+
+/** The page to open as this load starts, after a reload for its part; read once (a later reload opens nothing). */
+function pageToOpen(): AppPage | null {
+  const last = partReload();
+  if (last === null || last.page === null) return null;
+  try {
+    sessionStorage.setItem(
+      PART_KEY,
+      JSON.stringify({ at: last.at, page: null } satisfies PartReload),
+    );
+  } catch {
+    return null;
+  }
+  return Date.now() - last.at < PART_AGAIN_MS ? last.page : null;
+}
+
+export const openAgain: AppPage | null = pageToOpen();
 
 function appReload(): boolean {
   try {

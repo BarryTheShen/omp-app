@@ -71,6 +71,8 @@ realTest.describe("new UI: the dashboard's overview and graphs", () => {
       await expect(row).toContainText("Fake Model", { timeout: 30_000 });
       await row.getByRole("button", { name: /^Pause / }).click();
       await expect(row).toContainText("Paused", { timeout: 30_000 });
+      // As a person: sooner, it is the other half of a double click on Pause.
+      await page.waitForTimeout(400);
       await row.getByRole("button", { name: /^Continue / }).click();
       await expect(row).not.toContainText("Paused", { timeout: 30_000 });
 

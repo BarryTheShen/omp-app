@@ -32,6 +32,8 @@ export type TranscriptRow =
       readonly error: string;
       /** The chat's last word: nothing was said or started after it, so it can be retried. */
       readonly latest: boolean;
+      /** How many times it failed so, one try after the other (`foldTries`). */
+      readonly tries: number;
     }
   | {
       readonly kind: "stream";
@@ -136,6 +138,10 @@ function savedShellRun(entry: SessionEntry): ShellRunView | null {
   };
 }
 
+/** Whether a reply holds nothing to read: one that failed before its first word comes with an empty text in it. */
+const saidNothing = ({ content }: AssistantMessage): boolean =>
+  content.every((block) => block.type === "text" && block.text.trim() === "");
+
 /** A reply that ended in an error, with what omp said about it. */
 function failure(entry: SessionEntry): { readonly error: string; readonly empty: boolean } | null {
   if (entry.type !== "message" || entry.message.role !== "assistant") return null;
@@ -144,7 +150,7 @@ function failure(entry: SessionEntry): { readonly error: string; readonly empty:
   const error = message.errorMessage?.trim();
   return {
     error: error === undefined || error === "" ? "The request failed." : error,
-    empty: message.content.length === 0,
+    empty: saidNothing(message),
   };
 }
 
@@ -160,7 +166,7 @@ export function drawn(entry: SessionEntry): boolean {
       // A reply omp stopped itself before it said anything (a plan's review) has nothing to draw.
       if (role === "assistant") {
         const reply = entry.message as AssistantMessage;
-        return reply.content.length > 0 || !silentAbort(reply);
+        return !saidNothing(reply) || !silentAbort(reply);
       }
       return role === "user";
     }
@@ -304,6 +310,11 @@ export class EntryRows {
     return this.#calls.has(callId) || this.#before?.holds(callId) === true;
   }
 
+  /** Whether the entry of this key is one of them. */
+  has(key: string): boolean {
+    return this.#keys.has(key) || this.#before?.has(key) === true;
+  }
+
   /** Whether the notice stands after one of the entries. */
   places(notice: ChatNotice): boolean {
     return this.#notices.has(notice) || this.#before?.places(notice) === true;
@@ -371,6 +382,7 @@ export class EntryRows {
         key: `${base}:failure`,
         error: failed.error,
         latest: false,
+        tries: 1,
       };
       this.rows.push(this.#failure);
     }
@@ -385,11 +397,12 @@ export function liveRows(source: RowSource, saved: EntryRows): TranscriptRow[] {
   const rows: TranscriptRow[] = [];
   const { stream } = source;
   if (stream !== null) {
+    // The key its entry will have: once it is written the row goes on as it stands. Under a key of its own the whole
+    // reply was made again as it ended, its pictures and figures with it.
+    const key = keyOfMessage(stream);
     rows.push({
       kind: "stream",
-      // A key of each reply's own: the list keeps a key's measured height, and a reply under the key of the one before
-      // started at that reply's height (a frame 5,000 px too tall after a long reply, and the view jumping with it).
-      key: `live:stream:${stream.timestamp}`,
+      key: key === null || saved.has(key) ? `live:stream:${stream.timestamp}` : key,
       message: stream,
       pending: !source.streamDone,
     });
@@ -444,15 +457,37 @@ export const latestFailure = (source: RowSource, saved: EntryRows): FailureRow |
   source.working || source.stream !== null ? null : saved.lastFailure;
 
 /**
+ * The rows with a request that failed again as it was tried again, and nothing said between, as one: a chat whose sign-in
+ * had ended got a row for every try (Dec 24). It keeps the first's key, so its view stays, and says what failed last.
+ */
+export function foldTries(rows: readonly TranscriptRow[]): readonly TranscriptRow[] {
+  if (!rows.some((row, at) => row.kind === "failure" && rows[at + 1]?.kind === "failure"))
+    return rows;
+  const out: TranscriptRow[] = [];
+  for (const row of rows) {
+    const last = out.at(-1);
+    if (row.kind === "failure" && last?.kind === "failure")
+      out[out.length - 1] = { ...row, key: last.key, tries: last.tries + row.tries };
+    else out.push(row);
+  }
+  return out;
+}
+
+/**
  * The rows without the notices that say again which provider the chat's last word says is signed out: a chat that stopped
  * for it is told the same as it opens, and stops once more after that when it is tried again.
  */
-export function saidOnce(rows: TranscriptRow[], failure: FailureRow): TranscriptRow[] {
+export function saidOnce(
+  rows: readonly TranscriptRow[],
+  failure: FailureRow,
+): readonly TranscriptRow[] {
   const missing = signedOutOf(failure.error)?.name;
   if (missing === undefined) return rows;
-  return rows.filter(
+  const said = rows.filter(
     (row) => row.kind !== "notice" || signedOutOf(row.notice.text)?.name !== missing,
   );
+  // Tries that only such a notice stood between are one after the other now.
+  return said.length === rows.length ? rows : foldTries(said);
 }
 
 /** A transcript's rows, each reply whole, worked out from scratch (`TranscriptRows` works out what is new only). */
@@ -461,8 +496,8 @@ export function buildRows(source: RowSource): readonly TranscriptRow[] {
   const notices = noticePlaces(source.notices);
   for (const entry of source.entries) saved.add(entry, notices);
   const latest = latestFailure(source, saved);
-  const rows: TranscriptRow[] = [
-    ...saved.rows.map((row) => (row === latest ? { ...latest, latest: true } : row)),
+  const rows = [
+    ...foldTries(saved.rows.map((row) => (row === latest ? { ...latest, latest: true } : row))),
     ...liveRows(source, saved),
   ];
   return latest === null ? rows : saidOnce(rows, latest);
@@ -516,13 +551,14 @@ function blockItem(
   }
 }
 
-/**
- * The reply a row draws, when its blocks may go in a group: a saved reply or the one being written. A reply that
- * failed or was stopped stays whole, as its stop chip speaks for all of it.
- */
-function replyOf(
-  row: TranscriptRow,
-): { readonly message: AssistantMessage; readonly pending: boolean } | null {
+interface ReplyDrawn {
+  readonly message: AssistantMessage;
+  /** It is still being written. */
+  readonly pending: boolean;
+}
+
+/** The reply a row draws: a saved one, or the one being written; null for any other row. */
+export function replyOf(row: TranscriptRow): ReplyDrawn | null {
   if (row.kind === "stream") return { message: row.message, pending: row.pending };
   if (
     row.kind !== "entry" ||
@@ -530,10 +566,18 @@ function replyOf(
     row.entry.message.role !== "assistant"
   )
     return null;
-  const message = row.entry.message as AssistantMessage;
-  return message.stopReason === "error" || message.stopReason === "aborted"
-    ? null
-    : { message, pending: false };
+  return { message: row.entry.message as AssistantMessage, pending: false };
+}
+
+/**
+ * The reply a row draws, when its blocks may go in a group. One that failed or was stopped stays whole, as its stop chip
+ * speaks for all of it.
+ */
+function groupedReplyOf(row: TranscriptRow): ReplyDrawn | null {
+  const reply = replyOf(row);
+  if (reply === null || reply.pending || row.kind === "stream") return reply;
+  const { stopReason } = reply.message;
+  return stopReason === "error" || stopReason === "aborted" ? null : reply;
 }
 
 const THINKING: ReadonlySet<string> = new Set(["thinking", "redactedThinking"]);
@@ -585,7 +629,7 @@ function makePieces(row: TranscriptRow): Piece[] {
         pending: true,
       },
     }));
-  const reply = replyOf(row);
+  const reply = groupedReplyOf(row);
   const pieces: Piece[] = [];
   reply?.message.content.forEach((block, index) => {
     // A blank text block draws nothing; it neither breaks a run nor needs a row.

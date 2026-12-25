@@ -3,6 +3,7 @@ import { ExternalLink, Plus, RotateCw, X } from "lucide-react";
 import { type ReactNode, use, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { LiteContext } from "../lite/LiteContext";
+import { linkedServices } from "../shares/chatServices";
 import type { ShellRunView } from "./rows";
 import type { ChatNotice } from "./store";
 
@@ -105,11 +106,10 @@ const NOTICE_TEXT: Record<Exclude<ChatNotice["level"], "status">, string> = {
 };
 
 /**
- * What a built-in command printed, or omp's notification, kept until it is dismissed; omp's status lines stay dim. A
- * service this chat started that was shared (#2788) has Open: a one-time link into it on this device; once its share
- * ended (the service stopped), the row says so instead (#2836). A chat that could not open has Try again, or New chat
- * when opening it again would fail the same way. In the lite view a warning or an error is one line, as a status line
- * is, so a side panel's chat keeps its room (#2844).
+ * What a built-in command printed, or omp's notification, kept until it is dismissed; omp's status lines stay dim. The
+ * services this chat started that are shared (#2788) are one row, with a one-time link into each on this device. A chat
+ * that could not open has Try again, or New chat when opening it again would fail the same way. In the lite view a
+ * warning or an error is one line, as a status line is, so a side panel's chat keeps its room (#2844).
  */
 export function NoticeRow({
   notice,
@@ -126,7 +126,7 @@ export function NoticeRow({
 }): ReactNode {
   const lite = use(LiteContext) !== null;
   if (notice.level === "status") return <OneLine text={notice.text} tone="status" />;
-  const share = notice.share;
+  const services = linkedServices(notice.services ?? []);
   const action =
     notice.action === "reopen" && onReopen !== undefined ? (
       <Button size="xs" variant="secondary" className="shrink-0" onClick={onReopen}>
@@ -137,7 +137,7 @@ export function NoticeRow({
         <Plus /> New chat
       </Button>
     ) : null;
-  if (lite && share === undefined && (notice.level === "warning" || notice.level === "error"))
+  if (lite && services.length === 0 && (notice.level === "warning" || notice.level === "error"))
     return (
       <div
         role={notice.level === "error" ? "alert" : "status"}
@@ -166,26 +166,19 @@ export function NoticeRow({
       >
         {notice.text}
       </pre>
-      {share !== undefined &&
-        (share.ended ? (
-          <span className="shrink-0 self-center text-xs text-t3">
-            The service stopped: share ended
-          </span>
-        ) : share.url === null ? (
-          <Button size="xs" variant="secondary" disabled>
-            <ExternalLink /> Open
-          </Button>
-        ) : (
-          <a
-            href={share.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => onShareOpened?.(share.id)}
-            className={buttonVariants({ size: "xs", variant: "secondary" })}
-          >
-            <ExternalLink /> Open
-          </a>
-        ))}
+      {services.length > 0 && (
+        <span className="flex shrink-0 flex-wrap justify-end gap-1 self-center">
+          {services.map(({ id, port, url }) => (
+            <ServiceLink
+              key={id}
+              url={url}
+              label={services.length === 1 ? "Open" : String(port)}
+              name={services.length === 1 ? "Open" : `Open port ${port}`}
+              onOpened={() => onShareOpened?.(id)}
+            />
+          ))}
+        </span>
+      )}
       {action !== null && <span className="self-center">{action}</span>}
       <Button
         variant="ghost"
@@ -197,6 +190,37 @@ export function NoticeRow({
         <X />
       </Button>
     </div>
+  );
+}
+
+/** A shared service's one-time link, as a button; there is none while it is made. */
+function ServiceLink({
+  url,
+  label,
+  name,
+  onOpened,
+}: {
+  readonly url: string | null;
+  readonly label: string;
+  /** What it does, for a reader who hears it. */
+  readonly name: string;
+  readonly onOpened: () => void;
+}): ReactNode {
+  return url === null ? (
+    <Button size="xs" variant="secondary" disabled aria-label={name}>
+      <ExternalLink /> {label}
+    </Button>
+  ) : (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={name}
+      onClick={onOpened}
+      className={buttonVariants({ size: "xs", variant: "secondary" })}
+    >
+      <ExternalLink /> {label}
+    </a>
   );
 }
 

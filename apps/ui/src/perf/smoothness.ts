@@ -155,11 +155,15 @@ export function watchSmoothness(client: AppClient): void {
       input = performance.now();
       const target = event.target instanceof Element ? event.target : null;
       const control = target?.closest(CONTROLS) ?? null;
-      noteStep(`click ${control === null ? "text" : controlName(control)}`);
+      const field = target?.closest("input, textarea") ?? null;
+      const named = control ?? field;
+      noteStep(`click ${named === null ? "text" : controlName(named)}`);
       // A double or triple click on text that selected it is how a word or paragraph is selected, not rage: the
-      // desktop's 30 "rage clicks on text" in a day were that (2026-12-21). Clicks that select nothing still count.
+      // desktop's 30 "rage clicks on text" in a day were that (2026-12-21). Clicks that select nothing still count,
+      // but not a text field's: what is selected in it is not the page's selection.
       const selecting =
-        control === null && event.detail >= 2 && !(window.getSelection()?.isCollapsed ?? true);
+        control === null &&
+        (field !== null || (event.detail >= 2 && !(window.getSelection()?.isCollapsed ?? true)));
       if (!selecting)
         smooth.click(
           performance.now(),

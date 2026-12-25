@@ -64,8 +64,11 @@ export function heldByCopy(newestMs: number, movedAtMs: number): boolean {
   return Number.isNaN(newestMs) || newestMs <= movedAtMs;
 }
 
+/** What a chat file's header records, wherever it is read from. */
+export type LinkOf = (file: string) => Promise<ContinuationLink | undefined>;
+
 /** The copy in `copy`'s folder that continues it, with the newest message of those that hold it whole. */
-async function nextCopy(copy: SessionCopy): Promise<SessionCopy | undefined> {
+async function nextCopy(copy: SessionCopy, linkOf: LinkOf): Promise<SessionCopy | undefined> {
   const folder = path.dirname(copy.file);
   // A continuation is named after its move, which comes after the chat it continues was created.
   const since = generatedFileName(copy.file)?.createdAtMs ?? Number.NEGATIVE_INFINITY;
@@ -77,7 +80,7 @@ async function nextCopy(copy: SessionCopy): Promise<SessionCopy | undefined> {
     if (named === undefined || named.createdAtMs < since) continue;
     const file = path.join(folder, name);
     if (file === copy.file) continue;
-    const link = await continuationLink(file);
+    const link = await linkOf(file);
     if (link?.continues !== copy.id || !heldByCopy(newest, link.movedAtMs)) continue;
     const newestMs = await newestMessageMs(file);
     if (best === undefined || newestMs > best.newestMs || Number.isNaN(best.newestMs)) {
@@ -89,13 +92,17 @@ async function nextCopy(copy: SessionCopy): Promise<SessionCopy | undefined> {
 
 /**
  * The newest copy of the chat in `file` (session `id`) when it moved to another file, following each move; undefined
- * when `file` itself is the copy to open.
+ * when `file` itself is the copy to open. `linkOf` is asked for each later file of the folder, one after another.
  */
-export async function newestCopy(file: string, id: string): Promise<SessionCopy | undefined> {
+export async function newestCopy(
+  file: string,
+  id: string,
+  linkOf: LinkOf = continuationLink,
+): Promise<SessionCopy | undefined> {
   let current: SessionCopy = { file: path.resolve(file), id };
   const seen = new Set([current.id]);
   for (let move = 0; move < MAX_MOVES; move++) {
-    const next = await nextCopy(current);
+    const next = await nextCopy(current, linkOf);
     if (next === undefined || seen.has(next.id)) break;
     seen.add(next.id);
     current = next;

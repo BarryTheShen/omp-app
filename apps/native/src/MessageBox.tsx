@@ -413,7 +413,9 @@ export function MessageBox({
     return place === null ? NOTHING : boxAttachments.of(place.box);
   }
   function changeHeld(next: (now: readonly Attached[]) => readonly Attached[]) {
-    if (place !== null) boxAttachments.change(place.box, next);
+    if (place === null) return;
+    jumps.tag("pictures");
+    boxAttachments.change(place.box, next);
   }
   usePicturesAhead(
     client,

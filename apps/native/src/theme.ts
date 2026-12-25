@@ -51,6 +51,9 @@ let mode: ThemeMode = "dark";
 /** Light or dark: the status bar's words and the frosted surfaces follow it. */
 export const themeMode = (): ThemeMode => mode;
 
+/** The clock and the battery at the top, drawn by iOS, so that they can be read on the theme's page. */
+export const clockStyle = (): ThemeMode => (mode === "light" ? "dark" : "light");
+
 /** Takes a theme for the styles made from now on (`themeBoot.ts`, before the screens load). */
 export function applyTheme(theme: {
   readonly mode: ThemeMode;

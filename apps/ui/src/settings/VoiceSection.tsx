@@ -140,7 +140,7 @@ export function VoiceSection({ client }: { readonly client: AppClient }): ReactN
           aria-label="Voice input"
           checked={settings.enabled}
           disabled={!settings.enabled && settings.servers.length === 0}
-          onCheckedChange={(next) => void save({ enabled: next })}
+          onCheckedChange={(next) => save({ enabled: next })}
         />
       </Line>
       <div className="py-2">

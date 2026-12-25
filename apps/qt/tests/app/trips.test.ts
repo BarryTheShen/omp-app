@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Desktop, keep } from "./desktop";
 import { first } from "./features";
-import { chatRow, close, FIRST, type OverLine, overLine } from "./line";
+import { chatRow, close, FIRST, type OverLine, overLine, railButton } from "./line";
 import { PATIENCE, until } from "./server";
 
 /**
@@ -73,6 +73,25 @@ check("a chat is up to date within two round trips", async (app) => {
   // Its omp runs already: how long one takes to start is not the line's.
   expect(await opened(FIRST)).toBeLessThan(2 * TRIP);
 });
+
+check(
+  "a chat's whole history is asked for beside its numbers, not once they are here",
+  async (app) => {
+    const from = length(app);
+    await app.press(railButton("Usage"));
+    const [numbers, whole] = await until("both answers", () => {
+      const calls = said(app, from);
+      const of = (port: string): Said | undefined =>
+        calls.find(({ fields }) => fields.port === port);
+      const both = [of("A0.status"), of("A0.stats")] as const;
+      return both[0] !== undefined && both[1] !== undefined
+        ? ([both[0], both[1]] as const)
+        : undefined;
+    });
+    expect(whole.from - numbers.from).toBeLessThan(TRIP / 2);
+    await app.press(railButton("Usage"));
+  },
+);
 
 check("a page asks the same once", async (app) => {
   app.key("ctrl+comma");

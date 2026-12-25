@@ -11,10 +11,11 @@ const say = (failure: unknown): string =>
  * A chat nobody is signed in for: what is missing, and Sign in, which signs in through this chat (its page comes as the
  * chat's question). `onRetry`: a turn ended for it, which then goes on by itself. Signed in from anywhere else, a stopped
  * turn has Go on instead, and a notice (`onDismiss`) goes. Without `onSignIn` it is one dim line: an older one, or a
- * subagent's.
+ * subagent's. `tries`: how often a turn stopped for it, one try after the other.
  */
 export function SignedOutRow({
   what,
+  tries = 1,
   isMissing,
   onSignIn,
   onRetry,
@@ -22,6 +23,7 @@ export function SignedOutRow({
   onDismiss,
 }: {
   readonly what: SignedOut;
+  readonly tries?: number | undefined;
   /** Whether that sign-in still is missing. */
   readonly isMissing?: ((what: SignedOut) => Promise<boolean>) | undefined;
   /** Signs in to the provider of that name; answers whether it is signed in now. */
@@ -38,7 +40,11 @@ export function SignedOutRow({
     if (over) onDismiss?.();
   }, [over, onDismiss]);
   if (onSignIn === undefined)
-    return <p className="text-xs text-t3">The chat stopped here: {what.title}.</p>;
+    return (
+      <p className="text-xs text-t3">
+        The chat stopped here{tries > 1 && ` ${tries} times`}: {what.title}.
+      </p>
+    );
   // A notice says nothing until it is known to hold: one from before a sign-in comes again as the chat opens.
   if (onRetry === undefined && missing !== true) return null;
   const retry = (): Promise<void> | undefined =>
@@ -53,7 +59,12 @@ export function SignedOutRow({
       <p className={`text-[0.8125rem] font-medium text-t1 ${onDismiss ? "pr-8" : ""}`}>
         {back ? `This chat stopped while ${what.name} was signed out` : what.title}
       </p>
-      {!back && <p className="max-w-[75ch] text-[0.8125rem] text-pretty text-t2">{what.text}</p>}
+      {!back && (
+        <p className="max-w-[75ch] text-[0.8125rem] text-pretty text-t2">
+          {what.text}
+          {tries > 1 && ` Tried ${tries} times.`}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {back ? (
           <Button size="sm" onClick={() => void retry()}>

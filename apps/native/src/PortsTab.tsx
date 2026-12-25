@@ -8,6 +8,7 @@ import type { AppClient } from "@omp-app/client";
 import { type ListeningService, type Share, type SharesList, SharesPort } from "@omp-app/contracts";
 import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useGone } from "../../ui/src/useAtPress";
 import { fmtDuration } from "../../ui/src/vendor/collab-web/lib/format";
 import { Icon } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
@@ -22,39 +23,47 @@ export function PortsTab({ client }: { client: AppClient }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [showOthers, setShowOthers] = useState(false);
-  const read = useCallback(() => {
-    client
-      .port(SharesPort)
-      .list({})
-      .then(
-        (next) => {
-          setList(next);
-          setProblem(null);
-        },
-        (failure: unknown) =>
-          setProblem(
-            isUnknownPort(failure)
-              ? "This server can't share pages yet: it needs the app's next update."
-              : `Could not list the services: ${sayFailure(failure)}`,
-          ),
-      );
-  }, [client]);
+  const read = useCallback(
+    () =>
+      client
+        .port(SharesPort)
+        .list({})
+        .then(
+          (next) => {
+            setList(next);
+            setProblem(null);
+          },
+          (failure: unknown) =>
+            setProblem(
+              isUnknownPort(failure)
+                ? "This server can't share pages yet: it needs the app's next update."
+                : `Could not list the services: ${sayFailure(failure)}`,
+            ),
+        ),
+    [client],
+  );
   useReadOnChange(client, SharesPort, read);
-  const act = (work: Promise<unknown>, done: string): void => {
-    work.then(
-      () => {
-        setSaid({ text: done, failed: false });
-        read();
-      },
-      (failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }),
-    );
+  // A share stopped is gone from the press on, and a port being shared says so, until the list is read with it.
+  const { gone: pressed, away } = useGone<string>();
+  const act = (on: string, send: () => Promise<unknown>, done: string): void => {
+    setSaid(null);
+    away(on, async () => {
+      await send();
+      setSaid({ text: done, failed: false });
+      await read();
+    }).catch((failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }));
   };
 
   if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
   if (list === null) return <Text style={kit.muted}>Looking at the ports…</Text>;
+  const shares = list.shares.filter((share) => !pressed.has(share.id));
   const shareOf = (service: ListeningService): Share | undefined =>
-    list.shares.find((share) => share.kind === "service" && share.port === service.port);
-  const pages = list.shares.filter((share) => share.kind === "page");
+    shares.find((share) => share.kind === "service" && share.port === service.port);
+  /** Its share is being stopped: Share stands where Stop was, and waits, so that a double tap never shares it again. */
+  const stopping = (service: ListeningService): boolean =>
+    shareOf(service) === undefined &&
+    list.shares.some((share) => share.kind === "service" && share.port === service.port);
+  const pages = shares.filter((share) => share.kind === "page");
   const ours = list.services.filter(
     (service) => service.threadId !== null || shareOf(service) !== undefined,
   );
@@ -62,7 +71,7 @@ export function PortsTab({ client }: { client: AppClient }) {
     (service) => service.threadId === null && shareOf(service) === undefined,
   );
   const stop = (share: Share) =>
-    act(client.port(SharesPort).stop({ id: share.id }), "Stopped sharing.");
+    act(share.id, () => client.port(SharesPort).stop({ id: share.id }), "Stopped sharing.");
   const row = (service: ListeningService) => {
     const share = shareOf(service);
     return (
@@ -82,12 +91,15 @@ export function PortsTab({ client }: { client: AppClient }) {
         ) : share === undefined ? (
           <View style={kit.row}>
             <Button
-              label="Share"
-              disabled={list.address === null}
+              label={pressed.has(`port ${service.port}`) ? "Sharing…" : "Share"}
+              disabled={
+                list.address === null || pressed.has(`port ${service.port}`) || stopping(service)
+              }
               accessibilityLabel={`Share port ${service.port}`}
               onPress={() =>
                 act(
-                  client.port(SharesPort).share({ port: service.port }),
+                  `port ${service.port}`,
+                  () => client.port(SharesPort).share({ port: service.port }),
                   `Port ${service.port} is shared.`,
                 )
               }

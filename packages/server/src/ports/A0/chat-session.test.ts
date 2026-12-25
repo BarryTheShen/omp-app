@@ -22,6 +22,7 @@ import {
 import { CHAT_HOST_METHODS } from "@omp-app/contracts/chat-host";
 import type { Logger } from "../../logging";
 import { removeTree } from "../../modules/A1/fs/remove-tree";
+import { newestCopy } from "../../modules/A1/sessions/continuation";
 import {
   type OmpProcess,
   type OmpProcessEvent,
@@ -407,6 +408,7 @@ function context(
       threadId,
       args: ["--resume", authorityFile],
     }),
+    newestCopy,
     externalOmp: async () => "none",
     latestThread: async () => undefined,
     sessionFileExists: async () => true,

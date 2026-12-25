@@ -201,7 +201,6 @@ export function Sidebar({
     return () => clearTimeout(timer);
   }, [notice]);
   /** Titles typed into a rename that omp has not saved yet. */
-  const [renamed, setRenamed] = useState<ReadonlyMap<ThreadId, string>>(new Map());
   /** The chat the delete dialog asks about; kept while the dialog closes, so its words stay put. */
   const [deleting, setDeleting] = useState<SessionFile | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -269,17 +268,9 @@ export function Sidebar({
     const name = typed.trim();
     if (name === "" || name === titleOf(session)) return;
     setProblem(null);
-    setRenamed((current) => new Map(current).set(session.id, name));
     list
       .rename(session.id, name)
-      .catch((failure: unknown) => setProblem(`Could not rename it: ${errorText(failure)}`))
-      .finally(() =>
-        setRenamed((current) => {
-          const next = new Map(current);
-          next.delete(session.id);
-          return next;
-        }),
-      );
+      .catch((failure: unknown) => setProblem(`Could not rename it: ${errorText(failure)}`));
   };
   const remove = (session: SessionFile): void => {
     setConfirming(false);
@@ -310,7 +301,7 @@ export function Sidebar({
     shown.find((session) => session.id === id);
   const shownTitleOf = (id: ThreadId): string => {
     const session = sessionOf(id);
-    if (session !== undefined) return renamed.get(id) ?? titleOf(session);
+    if (session !== undefined) return titleOf(session);
     const chat = runningOf.get(id);
     return chat === undefined ? startingTitleOf(id) : runningTitleOf(chat);
   };
@@ -358,8 +349,8 @@ export function Sidebar({
       key={session.id}
       id={session.id}
       sessionFile={session.sessionFile}
-      title={renamed.get(session.id) ?? titleOf(session)}
-      saving={renamed.has(session.id)}
+      title={titleOf(session)}
+      saving={list.naming.has(session.id)}
       state={stateOf(session.id)}
       open={view.open.has(session.id)}
       focused={view.focused === session.id}

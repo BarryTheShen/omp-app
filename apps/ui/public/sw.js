@@ -18,10 +18,15 @@
  * (`omp-app:bring-page`) before it offers its person the reload; each page asks a while after its load that its own
  * build is here whole (`omp-app:keep-page`).
  *
- * A file that the link loses on its way is fetched again until it comes. Chromium keeps a script that failed as failed
+ * A file that the link loses on its way is fetched again until it comes, and so is one that whatever stands in front of a
+ * server that restarts (an update) answers for with an error. Chromium and WebKitGTK keep a script that failed as failed
  * for as long as the page lives, so one drop left that part of the app dead until the page was loaded again. An empty one
  * is fetched anew: a server of before Dec 2026 that stopped (an update) while a script went out ended it as if whole, and
  * the browser kept the empty file for good.
+ *
+ * A newer worker than this one waits for a page's word (`omp-app:take-over`) before it takes over: WebKit ends the one
+ * before it there and then, with the files it still owes, and the part of the app that waited for one was dead as above.
+ * A page gives it while no window of the app has a part on its way (`parts.ts`).
  *
  * Pushes: one shows at once (Safari takes the permission away from a page whose pushes show nothing); tapping it opens
  * the app at the chat it names: an open window of the app is brought forward and told to open the chat, else the app
@@ -50,7 +55,6 @@ let build = "";
 /** When each page kept was asked for: an answer long on its way must not take a newer one's place. */
 const askedFor = new Map();
 
-self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) =>
   event.waitUntil(
     (async () => {
@@ -100,9 +104,10 @@ async function fetched(path, forBuild) {
   for (let pause = 250; ; pause = Math.min(pause * 2, 4_000)) {
     try {
       const answer = await fetch(addressOf(path), how);
-      if (!answer.ok) return answer;
-      const body = await answer.blob();
-      if (body.size > 0 || Date.now() + pause > until) {
+      const last = Date.now() + pause > until;
+      if (!answer.ok && (answer.status < 500 || last)) return answer;
+      const body = answer.ok ? await answer.blob() : new Blob();
+      if (body.size > 0 || last) {
         const type = answer.headers.get("content-type");
         const headers = {
           [BUILD]: forBuild ?? (await buildNow()),
@@ -225,6 +230,7 @@ async function letGo(pages, before) {
 
 self.addEventListener("message", (event) => {
   const { type, path } = event.data ?? {};
+  if (type === "omp-app:take-over") event.waitUntil(self.skipWaiting());
   const keep = type === "omp-app:keep-page";
   if ((!keep && type !== "omp-app:bring-page") || !PAGE_PATHS.has(path)) return;
   event.waitUntil(

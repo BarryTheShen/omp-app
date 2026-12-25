@@ -22,7 +22,11 @@ const TOOL_RESULTS = 4;
 const TOOL_RESULT_BYTES = 7 * MiB;
 const SMALL_MESSAGES = 20;
 const SMALL_MESSAGE_BYTES = 64 * 1024;
-const RSS_BUDGET_MIB = 150;
+/**
+ * Read whole, the chats add 254 to 292 MiB; read by bytes, 115 to 156, by when the process collects what it dropped (the
+ * same code: 128 in the middle on one machine, 155 on another).
+ */
+const RSS_BUDGET_MIB = 200;
 
 /** Writes one chat of about 29 MiB: a header, a prompt, four tool results of 7 MiB each and small replies. */
 async function writeChat(file: string, id: string, cwd: string): Promise<number> {
@@ -77,7 +81,7 @@ function median(values: readonly number[]): number {
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 }
 
-test("the first page of 30 chats, about 880 MiB, adds at most 150 MiB of memory, and a restart reads no chat", async () => {
+test("the first page of 30 chats, about 880 MiB, adds at most 200 MiB of memory, and a restart reads no chat", async () => {
   await mkdir(WORKTREE_DATA, { recursive: true });
   const root = await mkdtemp(path.join(WORKTREE_DATA, "summary-cache-memory-"));
   try {

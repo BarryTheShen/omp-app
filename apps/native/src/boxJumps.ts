@@ -57,7 +57,7 @@ export interface BoxJumps {
   readonly ref: ReturnType<typeof useAnimatedRef<View>>;
   /** On the same view: watching starts once it is laid out. */
   readonly onLayout: () => void;
-  /** Something happened on the box (`send`, `quick-open`, `menu`): a jump just after it names it. */
+  /** Something happened on the box (`send`, `pictures`, `quick-open`, `menu`): a jump just after it names it. */
   readonly tag: (what: string) => void;
 }
 
@@ -81,8 +81,9 @@ export function useBoxJumps(
       const now = Date.now();
       recent.current = recent.current.filter((each) => now - each.at < RECENT_MS);
       const tags = [...new Set(recent.current.map((each) => each.what))];
-      // What was sent has left the box: it is one line high again.
-      if (edge === "height" && moved < 0 && tags.includes("send")) return;
+      // The person's own doing: what was sent has left the box, or a picture came into it or went.
+      if (edge === "height" && (tags.includes("pictures") || (moved < 0 && tags.includes("send"))))
+        return;
       const after = tags.length === 0 ? "" : ` after ${tags.join(", ")}`;
       const keyboardWas = `keyboard ${KEYBOARD_STATES[state] ?? "unknown"} at ${Math.round(height)}`;
       unlessLaidOut((from) => {
@@ -100,18 +101,6 @@ export function useBoxJumps(
     [client, box],
   );
 
-  /** Said once for this box: which of its measures were no numbers. The simulated iPhones had some in each run. */
-  const placeless = useSharedValue(false);
-  const sayPlaceless = useCallback(
-    (parts: string[]) =>
-      client?.noteTrace({
-        marks: {},
-        gaps: [],
-        supported: ["box-placeless", "native", box, ...parts],
-      }),
-    [client, box],
-  );
-
   const frames = useFrameCallback(() => {
     "worklet";
     const shape = placeOf(ref);
@@ -122,23 +111,6 @@ export function useBoxJumps(
       return;
     }
     const taken = under.value + (extra?.value ?? 0);
-    if (!Number.isFinite(shape.pageY + shape.height + taken)) {
-      // No place either, and no jump: its reports said "0 points".
-      last.value = -1;
-      watch.value = UNSEEN;
-      if (placeless.value) return;
-      placeless.value = true;
-      runOnJS(sayPlaceless)(
-        [
-          Number.isFinite(shape.pageY) ? "" : "top",
-          Number.isFinite(shape.height) ? "" : "height",
-          Number.isFinite(under.value) ? "" : "under",
-          Number.isFinite(extra?.value ?? 0) ? "" : "panel",
-          Number.isFinite(keyboardHeight.value) ? "" : "keyboard",
-        ].filter((part) => part !== ""),
-      );
-      return;
-    }
     const was = last.value;
     last.value = shape.height;
     const seen = watchBox(watch.value, shape.pageY + shape.height, taken, JUMP_PT);

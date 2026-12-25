@@ -2,6 +2,7 @@ import type { AppClient } from "@omp-app/client";
 import type { WorkThreadId, WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { keepLastSeenIn } from "../../lastSeen";
+import { editsOnTheWay } from "./threadEdits";
 import {
   afterChange,
   filtered,
@@ -336,6 +337,41 @@ describe("the list this device keeps", () => {
       });
       await vi.advanceTimersByTimeAsync(10_000);
       expect(kept()).toEqual(["two", "one"]);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("shows what the person changed of a thread at the press, and as it was again when the server refuses it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, answers } = page(false);
+      const shared = sharedListOf(client);
+      const stop = shared.subscribe(() => undefined);
+      answers[0]?.({
+        threads: [summary({ id: "a", pinnedAt: 7 }), summary({ id: "b" })],
+        mainChat: null,
+        stamp: "s:1",
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const shown = (id: string) => shared.getSnapshot().list?.threads.find((one) => one.id === id);
+      const edits = editsOnTheWay(client);
+      let refuse = (): void => undefined;
+      const closing = edits.press("b" as WorkThreadId, { state: "closed" }, async () => undefined);
+      const unpinning = edits.press(
+        "a" as WorkThreadId,
+        { pinnedAt: null },
+        () => new Promise((_, reject) => (refuse = () => reject(new Error("no")))),
+      );
+      expect(shown("b")?.state).toBe("closed");
+      expect(shown("a")).not.toHaveProperty("pinnedAt");
+      await closing;
+      // Answered: it holds until the server's own word of it is in the list.
+      expect(shown("b")?.state).toBe("closed");
+      refuse();
+      await expect(unpinning).rejects.toThrow("no");
+      expect(shown("a")?.pinnedAt).toBe(7);
       stop();
     } finally {
       vi.useRealTimers();

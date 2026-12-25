@@ -10,7 +10,7 @@ type ToursModule = typeof import("./tours");
  */
 let loaded: ToursModule | undefined;
 
-export const loadTours = oncePerPage(() =>
+export const loadTours = oncePerPage("tours", () =>
   import("./tours").then((module) => {
     loaded = module;
     return module;

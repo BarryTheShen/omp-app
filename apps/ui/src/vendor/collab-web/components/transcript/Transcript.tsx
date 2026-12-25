@@ -26,7 +26,7 @@ import {
 } from "@omp-app/contracts";
 import { contentText, deliveredText, describeNotice, jobRows, noticeFolds, noticeStart } from "../../lib/notices";
 import type { ToolRenderHost } from "../../tool-render";
-import { Markdown, StreamingMarkdown } from "./Markdown";
+import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
 import "./transcript.css";
 
@@ -376,7 +376,8 @@ export function AssistantBody({
 			case "redactedThinking":
 				return <ThinkingBlock key={i} foldKey={thinkingKey(message, partOf(block, i))} text="" redacted />;
 			case "text":
-				return pending ? <StreamingMarkdown key={i} text={block.text} /> : <Markdown key={i} text={block.text} />;
+				// omp-app: one component, so the text keeps its elements as the reply ends.
+				return <Markdown key={i} text={block.text} streaming={pending} />;
 			case "toolCall": {
 				const act = active.get(block.id);
 				const result = results.get(block.id);

@@ -1,5 +1,6 @@
 import type { AppClient } from "@omp-app/client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { cutOffByReload } from "../cutOff";
 import { canCapture } from "./capture";
 import { placeKey, type VoicePlace } from "./place";
 import { VoiceSession, type VoiceSnapshot } from "./session";
@@ -9,11 +10,11 @@ import { useVoiceSettings } from "./settings";
 const sessions = new WeakMap<AppClient, VoiceSession>();
 
 export function voiceSession(client: AppClient): VoiceSession {
-  let session = sessions.get(client);
-  if (session === undefined) {
-    session = new VoiceSession(client);
-    sessions.set(client, session);
-  }
+  const known = sessions.get(client);
+  if (known !== undefined) return known;
+  const session = new VoiceSession(client);
+  sessions.set(client, session);
+  cutOffByReload(() => session.getSnapshot().phase !== "idle");
   return session;
 }
 

@@ -17,6 +17,8 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { pressedSet } from "../../pressed";
+import { usePresses } from "../../useAtPress";
 import { chatName, useChatsToShare } from "./shares";
 
 /**
@@ -29,7 +31,7 @@ export function ThreadChats({
   id,
   owner,
   here,
-  shared,
+  shared: onServer,
   list,
   busy,
   run,
@@ -48,8 +50,10 @@ export function ThreadChats({
   /** Opens a chat; none where no chat opens beside the thread. */
   readonly onOpen?: (chat: ThreadId) => void;
 }): ReactNode {
+  const [pressed, presses] = usePresses<ThreadId, boolean>({ oneLane: true });
+  const shared = [...pressedSet(new Set(onServer), presses)];
   const share = (chat: ThreadId, on: boolean): void =>
-    run(() => client.port(WorkThreadsPort).share({ id, chat, on }));
+    run(() => pressed.press(chat, on, () => client.port(WorkThreadsPort).share({ id, chat, on })));
   const shown =
     owner !== null && shared.some((chat) => chat === here) ? [owner, ...shared] : shared;
   return (

@@ -3,6 +3,7 @@ import { WorkThreadId, type WorkThreadSummary } from "@omp-app/contracts";
 import { useCallback, useState } from "react";
 import { sharedListOf } from "../../ui/src/panels/workbench/threads";
 import { useThreads } from "./inView";
+import { useLatest } from "./latest";
 import type { Sight } from "./sight";
 import { knownIds } from "./threadIds";
 
@@ -22,14 +23,15 @@ export function useThreadLinks(
 ): { readonly known: ReadonlySet<string>; readonly open: (id: string) => void } {
   const [idsOf] = useState(knownIds);
   const known = useThreads(client, ({ list }) => idsOf(list), sight);
+  const openThread = useLatest(onOpenThread);
   const open = useCallback(
     (written: string) => {
       const id = WorkThreadId.safeParse(written).data;
       if (id === undefined) return;
       const threads = sharedListOf(client).getSnapshot().list?.threads;
-      onOpenThread(threads?.find((one) => one.id === id) ?? { id, title: "" });
+      openThread(threads?.find((one) => one.id === id) ?? { id, title: "" });
     },
-    [client, onOpenThread],
+    [client, openThread],
   );
   return { known, open };
 }

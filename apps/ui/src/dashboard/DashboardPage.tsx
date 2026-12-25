@@ -38,7 +38,7 @@ import { Switch } from "@/components/ui/switch";
 import type { ChatTarget } from "../chat/controller";
 import { AccountsSection } from "../panels/usage/UsagePanel";
 import { DashboardBriefing } from "../panels/workbench/DashboardBriefing";
-import { DashboardWorkbench } from "../panels/workbench/DashboardWorkbench";
+import { DashboardWorkbench, WORKBENCH_HEIGHT } from "../panels/workbench/DashboardWorkbench";
 import { useShareLink } from "../shares/link";
 import { useRunningChats } from "../sidebar/useRunningChats";
 import { ThreadLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
@@ -72,6 +72,7 @@ import {
   useUsageControl,
   whenWords,
 } from "./usageControl";
+import { useStages } from "./useStages";
 
 function Section({
   title,
@@ -481,11 +482,10 @@ function RulesSection({
     setEditing(null);
     reload();
   };
-  const act = (work: Promise<unknown>): void => {
+  const act = (work: Promise<unknown>): Promise<void> =>
     work
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
-  };
   if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
   if (rules === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
   return (
@@ -804,13 +804,22 @@ const PARTS = [
 ] as const;
 
 /** A part of the page, a card of its sections: its id is the section bar's anchor; its sections carry the names. */
-function Part({ id, children }: { readonly id: string; readonly children: ReactNode }): ReactNode {
+/** One of the page's parts: its place at once, what is in it once it is its turn to be drawn (`useStages`). */
+function Part({
+  id,
+  drawn = true,
+  children,
+}: {
+  readonly id: string;
+  readonly drawn?: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
   return (
     <div
       id={`dashboard-${id}`}
       className="scroll-mt-2 overflow-hidden rounded-lg border border-l2 bg-panel"
     >
-      {children}
+      {drawn && children}
     </div>
   );
 }
@@ -843,7 +852,9 @@ export function DashboardBody({
   // Out of a workspace behind, the page is where it was: not every browser keeps the scroll of what it did not show.
   const scrolledTo = useRef(0);
   useLayoutEffect(() => {
-    if (page.current !== null) page.current.scrollTop = scrolledTo.current;
+    // At its top nothing is to be done, and setting it costs a layout of the whole page.
+    if (page.current !== null && scrolledTo.current > 0)
+      page.current.scrollTop = scrolledTo.current;
   }, []);
   const go = (id: string): void => {
     const part = page.current?.querySelector<HTMLElement>(`#dashboard-${id}`);
@@ -857,6 +868,8 @@ export function DashboardBody({
     if (page.current !== null && workbench.current !== null)
       stayAt(page.current, workbench.current);
   }, []);
+  // From the top of the page down; Workbench, the longest, is one of its own.
+  const drawn = useStages(6);
   return (
     <div data-tour="dashboard" className="flex h-full min-h-0 flex-col bg-l0">
       <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-l2 px-2 py-1">
@@ -910,11 +923,15 @@ export function DashboardBody({
                 hint="Every chat's threads, one per plan, feature, bug or question: pick one to read it, answer its questions and write in it."
               >
                 <div ref={workbench} className="scroll-mt-2">
-                  <DashboardWorkbench
-                    client={client}
-                    open={threadAsk}
-                    {...(onOpenChat === undefined ? {} : { onOpenChat })}
-                  />
+                  {drawn >= 2 ? (
+                    <DashboardWorkbench
+                      client={client}
+                      open={threadAsk}
+                      {...(onOpenChat === undefined ? {} : { onOpenChat })}
+                    />
+                  ) : (
+                    <div className={WORKBENCH_HEIGHT} />
+                  )}
                 </div>
               </Section>
               <Section
@@ -929,7 +946,7 @@ export function DashboardBody({
             </Part>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <Part id="chats">
+            <Part id="chats" drawn={drawn >= 3}>
               <Section
                 title="Chats"
                 hint="Every chat running now: what it does, the model it answers with, and its part of its window."
@@ -941,7 +958,7 @@ export function DashboardBody({
                 />
               </Section>
             </Part>
-            <Part id="tasks">
+            <Part id="tasks" drawn={drawn >= 3}>
               <Section
                 title="Tasks"
                 hint="Messages for your chats, sent in this order as each chat is free, after its window resets, or at a time."
@@ -953,7 +970,7 @@ export function DashboardBody({
                 />
               </Section>
             </Part>
-            <Part id="todo">
+            <Part id="todo" drawn={drawn >= 4}>
               <Section
                 title="To-do list"
                 hint="For you and your chats' agents, kept across chats; each chat keeps its own todos too."
@@ -966,7 +983,7 @@ export function DashboardBody({
             </Part>
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <Part id="usage">
+            <Part id="usage" drawn={drawn >= 5}>
               <Section title="Usage windows" hint="Your accounts' windows as omp reports them.">
                 <AccountsSection client={client} />
               </Section>
@@ -1019,7 +1036,7 @@ export function DashboardBody({
                 />
               </Section>
             </Part>
-            <Part id="statistics">
+            <Part id="statistics" drawn={drawn >= 6}>
               <Section
                 title="Statistics"
                 hint="omp's own statistics, as /stats shows them: in brief here; the full page adds tools, errors and traces."
@@ -1027,7 +1044,7 @@ export function DashboardBody({
                 <StatsSection client={client} />
               </Section>
             </Part>
-            <Part id="speed">
+            <Part id="speed" drawn={drawn >= 6}>
               <Section
                 title="Speed"
                 hint="The slow moments you could notice in the app, for each minute you used it: long waits, stutters, things that moved by themselves. Zero is the goal."

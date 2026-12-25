@@ -48,9 +48,19 @@ class Flow extends OAuthCallbackFlow {
   }
 }
 
+/**
+ * A signal whose time runs out, as omp's own does. Not `AbortSignal.timeout`: with nothing else to wait for, it never fires
+ * in `bun test` on Windows (Bun 1.3.14), and the whole run stands still.
+ */
+function runsOut(): AbortSignal {
+  const time = new AbortController();
+  setTimeout(() => time.abort(new DOMException("The operation timed out.", "TimeoutError")), 1);
+  return time.signal;
+}
+
 describe("how long a sign-in may take", () => {
   test("omp's own wait is half an hour, not its five minutes", async () => {
-    const flow = new Flow(AbortSignal.timeout(1));
+    const flow = new Flow(runsOut());
     expect(flow.timeoutMs).toBeLessThan(SIGN_IN_MS);
     await expect(flow.login()).rejects.toThrow();
     expect(flow.timeoutMs).toBe(SIGN_IN_MS);
@@ -58,7 +68,7 @@ describe("how long a sign-in may take", () => {
 
   test("one that ended on its time, or whose port another holds, says so in plain words", async () => {
     // The same words as omp's own time running out: its signal and this one are one to it.
-    const late = new SignIn(waitingDialogs, "Test").run(new Flow(AbortSignal.timeout(1)).login());
+    const late = new SignIn(waitingDialogs, "Test").run(new Flow(runsOut()).login());
     await expect(late).rejects.toThrow("Nobody signed in for half an hour");
     const taken = "OAuth callback port 54545 is in use, but anthropic needs it";
     await expect(

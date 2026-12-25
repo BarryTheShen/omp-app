@@ -41,7 +41,7 @@ import { FailureRow } from "./FailureRow";
 import { useGroupTools } from "./groupTools";
 import { MessageActions, userText } from "./MessageActions";
 import { ReadingPlaces } from "./readingPlaces";
-import { type TranscriptRow, toolResults } from "./rows";
+import { replyOf, type TranscriptRow, toolResults } from "./rows";
 import { NoticeRow, ShellBlock } from "./ShellBlock";
 import { SignedOutRow } from "./SignedOutRow";
 import type { ChatSnapshot } from "./store";
@@ -71,33 +71,20 @@ function meanHeight(
 }
 
 /**
- * The height a row not measured yet starts at, kept until it is measured. A reply's saved entry takes its stream's place
- * with the same text, and drawn at the guess for a frame it moved the view (211 px short at the end of a reply): it
- * starts at the stream's measured height instead. A row of an older window put in front starts at the mean height of
- * the rows measured, so that it takes about the room it will be drawn in (`spareFor`); its guess stays its own, as one
- * that changed would move the rows below it. Any other row starts at the guess. `measured` is TanStack's size cache as
- * of the last render, which still holds the stream.
+ * The height a row not measured yet starts at, kept until it is measured. A row of an older window put in front starts at
+ * the mean height of the rows measured, so that it takes about the room it will be drawn in (`spareFor`); its guess stays
+ * its own, as one that changed would move the rows below it. Any other row starts at the guess. `measured` is TanStack's
+ * size cache as of the last render.
  */
 function useFirstHeights(
   rows: readonly TranscriptRow[],
   measured: RefObject<ReadonlyMap<unknown, number>>,
 ): (index: number) => number {
-  const last = useRef<{
-    rows: readonly TranscriptRow[];
-    placed: readonly Pick<TranscriptRow, "key" | "kind">[];
-  } | null>(null);
+  const last = useRef<{ rows: readonly TranscriptRow[]; first: string | undefined } | null>(null);
   const inherited = useRef(new Map<string, number>());
   if (last.current?.rows !== rows) {
-    const before = last.current?.placed ?? [];
     const now = new Set(rows.map((row) => row.key));
-    rows.forEach((row, index) => {
-      const was = before[index];
-      if (was?.kind !== "stream" || row.kind !== "entry" || now.has(was.key)) return;
-      if (measured.current.has(row.key)) return;
-      const size = measured.current.get(was.key);
-      if (size !== undefined) inherited.current.set(row.key, size);
-    });
-    const oldFirst = before[0]?.key;
+    const oldFirst = last.current?.first;
     const at = oldFirst === undefined ? -1 : rows.findIndex((row) => row.key === oldFirst);
     const mean = at > 0 ? meanHeight(rows, measured.current) : undefined;
     if (mean !== undefined)
@@ -105,7 +92,7 @@ function useFirstHeights(
         if (!measured.current.has(row.key)) inherited.current.set(row.key, mean);
     for (const key of [...inherited.current.keys()])
       if (!now.has(key) || measured.current.has(key)) inherited.current.delete(key);
-    last.current = { rows, placed: rows.map(({ key, kind }) => ({ key, kind })) };
+    last.current = { rows, first: rows[0]?.key };
   }
   return (index) => {
     const row = rows[index];
@@ -1314,7 +1301,28 @@ const RowView = memo(function RowView({
   host,
 }: RowViewProps): ReactNode {
   useRowDrawn();
+  // The reply being written and the one saved are the same elements: as it ends, nothing of it is made again.
+  const reply = replyOf(row);
+  if (reply !== null)
+    return (
+      <Row
+        kind="assistant"
+        gutter="agent"
+        {...(row.kind === "entry" ? { title: row.entry.timestamp } : {})}
+      >
+        <AssistantBody
+          message={reply.message}
+          results={results}
+          active={active}
+          pending={reply.pending}
+          host={host}
+          {...(row.kind === "entry" ? { entryId: row.entry.id } : {})}
+        />
+      </Row>
+    );
   switch (row.kind) {
+    case "stream":
+      return null;
     case "entry": {
       const text = userText(row.entry);
       // A message read from the stream has no id of omp's until the file is read back after the turn.
@@ -1337,6 +1345,7 @@ const RowView = memo(function RowView({
           <Row kind="assistant" gutter="">
             <SignedOutRow
               what={signedOut}
+              tries={row.tries}
               {...(row.latest
                 ? {
                     isMissing: actions.isSignInMissing,
@@ -1353,6 +1362,7 @@ const RowView = memo(function RowView({
           <FailureRow
             error={row.error}
             latest={row.latest}
+            tries={row.tries}
             continuesAt={actions.continuesAt}
             onRetry={actions.onRetry}
             onSwitchModel={actions.onSwitchModel}
@@ -1361,18 +1371,6 @@ const RowView = memo(function RowView({
         </Row>
       );
     }
-    case "stream":
-      return (
-        <Row kind="assistant" gutter="agent">
-          <AssistantBody
-            message={row.message}
-            results={results}
-            active={active}
-            pending={row.pending}
-            host={host}
-          />
-        </Row>
-      );
     case "tools":
       return (
         <Row kind="assistant" gutter={row.first ? "agent" : ""}>

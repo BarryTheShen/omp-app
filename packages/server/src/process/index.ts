@@ -2,6 +2,7 @@ export {
   adoptRunningHosts,
   type DetachedOmpProcessOptions,
   handBackHosts,
+  limitAllChats,
   restartsWhenSettled,
   spawnDetachedOmpProcess,
   systemdUserScopes,

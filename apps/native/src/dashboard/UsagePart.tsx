@@ -325,9 +325,9 @@ function Rules({
     setEditing(null);
     reload();
   };
-  const act = (work: Promise<unknown>): void => {
+  const act = (work: Promise<unknown>): Promise<void> => {
     setFailure(null);
-    work
+    return work
       .then(reload)
       .catch((caught: unknown) => setFailure(problemWords(caught, RULES_LATER, "change the rule")));
   };

@@ -25,6 +25,7 @@ import { GoalChip } from "../goal/GoalChip";
 import { EmbedContextChip } from "../lite/EmbedContextChip";
 import { LiteContext } from "../lite/LiteContext";
 import { showPanel } from "../panels/panel-state";
+import { TakenBack } from "../perf/sends";
 import { usePhone } from "../phone";
 import { PlanChip } from "../plan/PlanChip";
 import { TodoPill } from "../todos/TodoPill";
@@ -377,7 +378,7 @@ export const Composer = memo(function Composer({
     )
       .catch((failure: unknown) => {
         out.back();
-        setProblem(`Not sent: ${errorText(failure)}`);
+        if (!(failure instanceof TakenBack)) setProblem(`Not sent: ${errorText(failure)}`);
       })
       .finally(() => countSends(-1));
   };

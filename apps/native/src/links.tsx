@@ -13,6 +13,7 @@ import {
   isFileHref,
   linkedFiles,
 } from "../../ui/src/vendor/collab-web/components/transcript/fileHref";
+import { useLatest } from "./latest";
 
 type Follow = (href: string) => void;
 
@@ -73,6 +74,7 @@ export function LinkPlace({
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
   children: ReactNode;
 }) {
+  const openFile = useLatest(onOpenFile);
   const follow = useMemo<Follow>(
     () => (href) => {
       if (!isFileHref(href)) {
@@ -88,9 +90,9 @@ export function LinkPlace({
         say(`${link.path} is outside this chat's folder: links open only its own files.`);
         return;
       }
-      onOpenFile(folder, link.path);
+      openFile(folder, link.path);
     },
-    [folder, from, onOpenFile],
+    [folder, from, openFile],
   );
   const ahead = useMemo(
     () =>
@@ -130,13 +132,14 @@ export function ThreadLinks({
   children: ReactNode;
 }) {
   const around = useFollowLink();
+  const openThread = useLatest(onOpenThread);
   const follow = useMemo<Follow>(
     () => (href) => {
       const thread = THREAD_LINK.exec(href.trim());
-      if (thread?.[1] !== undefined) onOpenThread(thread[1]);
+      if (thread?.[1] !== undefined) openThread(thread[1]);
       else around(href);
     },
-    [around, onOpenThread],
+    [around, openThread],
   );
   return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
 }

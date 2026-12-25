@@ -44,6 +44,7 @@ function worker(options: {
   /** Each file asked of the server, until the test answers it. */
   const files = new Map<string, (answer: Response) => void>();
   const told: unknown[] = [];
+  let tookOver = 0;
   const handlers = new Map<string, (event: unknown) => void>();
   const urlOf = (what: string | { url: string }) => (typeof what === "string" ? what : what.url);
   const cacheOf = (name: string) => ({
@@ -71,6 +72,9 @@ function worker(options: {
     addEventListener: (type: string, handler: (event: unknown) => void) =>
       void handlers.set(type, handler),
     clients: { get: async () => ({ postMessage: (message: unknown) => told.push(message) }) },
+    skipWaiting: async () => {
+      tookOver += 1;
+    },
   };
   new Function("self", "caches", "fetch", SOURCE)(
     self,
@@ -85,6 +89,9 @@ function worker(options: {
     asked,
     files,
     told,
+    /** The browser has the worker's script, while an older worker has the app's pages. */
+    install: () => handlers.get("install")?.({ waitUntil: () => undefined }),
+    tookOver: () => tookOver,
     served,
     /** How long the server's page is on its way from now on. */
     pageMs: (ms: number) => {
@@ -231,6 +238,28 @@ describe("the app's page and files from the device", () => {
     expect(sw.asked).toEqual([part, `${part} reload`]);
     expect(await (await sw.file(part)).text()).toBe("settings");
     expect(sw.asked).toHaveLength(2);
+  });
+
+  test("a file a restarting server answers with an error is asked for again, one it does not have is not", async () => {
+    const sw = worker({ kept: "old", served: "old", here: filesOf("old") });
+    const part = sw.file("/assets/SettingsPage-x1.js");
+    const gone = sw.file("/assets/Gone-x1.js");
+    await vi.advanceTimersByTimeAsync(0);
+    sw.files.get("/assets/SettingsPage-x1.js")?.(new Response("Bad Gateway", { status: 502 }));
+    sw.files.get("/assets/Gone-x1.js")?.(new Response("", { status: 404 }));
+    await vi.advanceTimersByTimeAsync(300);
+    sw.files.get("/assets/SettingsPage-x1.js")?.(new Response("settings"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect([await (await part).text(), (await gone).status]).toEqual(["settings", 404]);
+    expect(sw.asked.filter((path) => path.includes("Gone"))).toHaveLength(1);
+  });
+
+  test("a newer worker takes over only at a page's word: WebKit ends the one before it with the files it still owes", async () => {
+    const sw = worker({ kept: "old", served: "old", here: filesOf("old") });
+    sw.install();
+    expect(sw.tookOver()).toBe(0);
+    sw.say({ type: "omp-app:take-over" });
+    expect(sw.tookOver()).toBe(1);
   });
 
   test("the same build changes nothing: no file is fetched and nobody is told", async () => {

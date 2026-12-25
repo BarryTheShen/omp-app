@@ -904,10 +904,11 @@ realTest.describe("new UI on a phone", () => {
         .getByRole("dialog", { name: "Settings" })
         .getByRole("button", { name: "What's new" })
         .tap();
-      await page
+      const take = page
         .getByRole("dialog", { name: "What's new", exact: true })
-        .getByRole("button", { name: "Take the tour: Your phone's controls" })
-        .tap();
+        .getByRole("button", { name: "Take the tour: Your phone's controls" });
+      await settled(take);
+      await take.tap();
 
       // The tour's chat shows, not the list, and its steps point at what they name. The tour's own tab is a second
       // one, so the first tab's chat is still on the page, hidden.
@@ -950,10 +951,11 @@ realTest.describe("new UI on a phone", () => {
         .getByRole("dialog", { name: "Settings" })
         .getByRole("button", { name: "What's new" })
         .tap();
-      await page
+      const take = page
         .getByRole("dialog", { name: "What's new", exact: true })
-        .getByRole("button", { name: "Take the tour: Everything that waits for you" })
-        .tap();
+        .getByRole("button", { name: "Take the tour: Everything that waits for you" });
+      await settled(take);
+      await take.tap();
       const shown = (tour: string) =>
         page.locator(`[data-tour='${tour}']`).filter({ visible: true });
       await expect(heading).toHaveText("Questions: everything that waits", { timeout: 30_000 });

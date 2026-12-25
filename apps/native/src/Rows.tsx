@@ -27,12 +27,14 @@ import {
   countsByTool,
   type GroupItem,
   leadTitle,
+  replyOf,
   type ShellRunView,
   type TranscriptRow,
 } from "../../ui/src/chat/rows";
 import type { ChatNotice } from "../../ui/src/chat/store";
 import { readsSame } from "../../ui/src/chat/transcriptRows";
 import { useRowDrawn } from "../../ui/src/perf/drawn";
+import { linkedServices } from "../../ui/src/shares/chatServices";
 import { picturesAsLinks } from "../../ui/src/vendor/collab-web/components/transcript/pictureText";
 import {
   contentText,
@@ -270,7 +272,7 @@ function showTex(tex: string): void {
  * in the look's style; a tapped link follows `LinkPlace`'s rules, and a known thread's id is a link to it
  * (`linkThreadIds`).
  */
-export function Md({
+export const Md = memo(function Md({
   text,
   streaming = false,
   bubble = false,
@@ -329,7 +331,7 @@ export function Md({
       )}
     </View>
   );
-}
+});
 
 /**
  * A tool call as the web app's tool card heads it: a status dot (a spinner while it runs), its name and what it is for
@@ -846,13 +848,7 @@ function Notice({
   );
 }
 
-function Entry({
-  entry,
-  results,
-}: {
-  entry: SessionEntry;
-  results: ReadonlyMap<string, ToolResultMessage>;
-}) {
+function Entry({ entry }: { entry: SessionEntry }) {
   switch (entry.type) {
     case "message": {
       const role: string = entry.message.role;
@@ -861,15 +857,6 @@ function Entry({
           <UserMessage
             content={contentText(entry.message.content)}
             pictures={picturesOf(entry.message.content)}
-            entryId={entry.id}
-          />
-        );
-      if (role === "assistant")
-        return (
-          <Reply
-            message={entry.message as AssistantMessage}
-            results={results}
-            streaming={false}
             entryId={entry.id}
           />
         );
@@ -1032,19 +1019,18 @@ interface RowViewProps {
   readonly results: ReadonlyMap<string, ToolResultMessage>;
 }
 
-/** A row's view, drawn again only when the row or a result it shows is another (`TranscriptRows`). */
-export const RowView = memo(function RowView({ row, results }: RowViewProps) {
-  useRowDrawn();
-  let body: React.ReactNode;
+/** What a row other than a reply (`replyOf`) shows. */
+function otherBody(
+  row: TranscriptRow,
+  results: ReadonlyMap<string, ToolResultMessage>,
+): React.ReactNode {
   switch (row.kind) {
-    case "entry":
-      body = <Entry entry={row.entry} results={results} />;
-      break;
     case "stream":
-      body = <Reply message={row.message} results={results} streaming />;
-      break;
+      return null;
+    case "entry":
+      return <Entry entry={row.entry} />;
     case "tools":
-      body = (
+      return (
         <View>
           {row.tools.map((tool) => (
             <CallLine
@@ -1061,32 +1047,44 @@ export const RowView = memo(function RowView({ row, results }: RowViewProps) {
           ))}
         </View>
       );
-      break;
     case "toolgroup":
-      body = <Group id={row.key} items={row.items} busy={row.busy === true} results={results} />;
-      break;
+      return <Group id={row.key} items={row.items} busy={row.busy === true} results={results} />;
     case "working":
       // That omp works shows in the box (Pause and Stop); here only a spinner where its next words will come.
-      body = (
+      return (
         <View style={styles.callLine} accessibilityLabel={row.said ?? "Working"}>
           <ActivityIndicator size="small" color={colors.muted} />
           {row.said === null ? null : <Text style={styles.muted}>{row.said}</Text>}
         </View>
       );
-      break;
     case "failure":
-      body = <FailureStrip error={row.error} latest={row.latest} />;
-      break;
+      return <FailureStrip error={row.error} latest={row.latest} tries={row.tries} />;
     case "notice":
-      body = <NoticeLine notice={row.notice} />;
-      break;
+      return <NoticeLine notice={row.notice} />;
     case "shell":
-      body = <ShellRow run={row.run} />;
-      break;
+      return <ShellRow run={row.run} />;
   }
+}
+
+/** A row's view, drawn again only when the row or a result it shows is another (`TranscriptRows`). */
+export const RowView = memo(function RowView({ row, results }: RowViewProps) {
+  useRowDrawn();
+  // The reply being written and the one saved are the same elements: as it ends, nothing of it is made again.
+  const reply = replyOf(row);
   return (
     <RowKeyContext.Provider value={row.key}>
-      <View style={styles.row}>{body}</View>
+      <View style={styles.row}>
+        {reply === null ? (
+          otherBody(row, results)
+        ) : (
+          <Reply
+            message={reply.message}
+            results={results}
+            streaming={reply.pending}
+            {...(row.kind === "entry" ? { entryId: row.entry.id } : {})}
+          />
+        )}
+      </View>
     </RowKeyContext.Provider>
   );
 }, sameView);
@@ -1097,8 +1095,8 @@ function sameView(was: RowViewProps, now: RowViewProps): boolean {
 
 /**
  * What a built-in command printed, or omp's notification, as the web's notice row: in its level's colour, kept until ×
- * dismisses it; omp's status lines stay one dim line. A service this chat shared has Open (a one-time link into it, in
- * Safari), or says its share ended.
+ * dismisses it; omp's status lines stay one dim line. The services this chat shared have a link each (one-time, opened
+ * in Safari).
  */
 function NoticeLine({ notice }: { notice: ChatNotice }) {
   const actions = useContext(NoticeActionsContext);
@@ -1116,7 +1114,7 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
         onDismiss={actions === null ? undefined : () => actions.dismiss(notice.id)}
       />
     );
-  const share = notice.share;
+  const services = linkedServices(notice.services ?? []);
   return (
     <View
       style={styles.noticeBox}
@@ -1133,26 +1131,31 @@ function NoticeLine({ notice }: { notice: ChatNotice }) {
       >
         {notice.text}
       </Text>
-      {share === undefined ? null : share.ended ? (
-        <Text style={styles.noticeEnded}>The service stopped: share ended</Text>
-      ) : (
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="Open the shared service"
-          disabled={share.url === null}
-          onPress={() => {
-            if (share.url === null) return;
-            void Linking.openURL(share.url);
-            actions?.shareUsed(share.id);
-          }}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.noticeOpen,
-            (pressed || share.url === null) && styles.dimmed,
-          ]}
-        >
-          <Text style={styles.noticeOpenText}>Open</Text>
-        </Pressable>
+      {services.length === 0 ? null : (
+        <View style={styles.noticeLinks}>
+          {services.map(({ id, port, url }) => (
+            <Pressable
+              key={id}
+              accessibilityRole="link"
+              accessibilityLabel={
+                services.length === 1 ? "Open the shared service" : `Open port ${port}`
+              }
+              disabled={url === null}
+              onPress={() => {
+                if (url === null) return;
+                void Linking.openURL(url);
+                actions?.shareUsed(id);
+              }}
+              hitSlop={services.length === 1 ? 8 : 4}
+              style={({ pressed }) => [
+                styles.noticeOpen,
+                (pressed || url === null) && styles.dimmed,
+              ]}
+            >
+              <Text style={styles.noticeOpenText}>{services.length === 1 ? "Open" : port}</Text>
+            </Pressable>
+          ))}
+        </View>
       )}
       {actions === null ? null : (
         <Pressable
@@ -1337,7 +1340,7 @@ const styles = StyleSheet.create({
   noticeText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 19 },
   noticeOutput: { fontFamily: "Menlo", fontSize: 12, lineHeight: 17, color: colors.muted },
   noticeWarning: { color: colors.warning },
-  noticeEnded: { color: colors.muted, fontSize: 12, alignSelf: "center" },
+  noticeLinks: { alignSelf: "center", gap: 6 },
   noticeOpen: {
     alignSelf: "center",
     paddingHorizontal: 10,

@@ -13,6 +13,8 @@ import {
 import { useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { chatName, useChatsToShare } from "../../ui/src/panels/workbench/shares";
+import { pressedSet } from "../../ui/src/pressed";
+import { usePresses } from "../../ui/src/useAtPress";
 import { Icon } from "./chrome";
 import { useThreads } from "./inView";
 import { SearchField } from "./SearchField";
@@ -45,10 +47,12 @@ export function ThreadChats({
 }) {
   const [picking, setPicking] = useState(false);
   const list = useThreads(client, (threads) => threads.list);
-  const shared = useSharedWith(client, summary.id);
+  const onServer = useSharedWith(client, summary.id);
   const { id, owner } = summary;
+  const [pressed, presses] = usePresses<ThreadId, boolean>({ oneLane: true });
+  const shared = [...pressedSet(new Set(onServer), presses)];
   const share = (chat: ThreadId, on: boolean) =>
-    run(() => client.port(WorkThreadsPort).share({ id, chat, on }));
+    run(() => pressed.press(chat, on, () => client.port(WorkThreadsPort).share({ id, chat, on })));
   // Seen from a chat it was shared with, the one that owns it stands here too.
   const shown =
     owner !== null && shared.some((chat) => chat === chatId) ? [owner, ...shared] : shared;

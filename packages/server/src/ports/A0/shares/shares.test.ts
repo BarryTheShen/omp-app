@@ -6,6 +6,8 @@ import type { FolderPath, ListeningService, Share, SharesList, ThreadId } from "
 import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import type { PortHandlerContext } from "../../../registry/ports";
 import {
+  BRIEF_KNOWN_MS,
+  BRIEF_MS,
   createSharesRuntime,
   END_AFTER_MS,
   SHARE_AFTER_MS,
@@ -14,6 +16,7 @@ import {
 } from "./shares";
 
 const T1 = "thread-one" as ThreadId;
+const T2 = "thread-two" as ThreadId;
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -298,6 +301,72 @@ describe("shares (#2788)", () => {
       clock.at += 2_000;
     }
     expect(events.filter((event) => event.stream === "A0.shares/sharedForChat")).toEqual([]);
+  });
+
+  /** The ports whose shares by themselves chats were told of, in order. */
+  const toldPorts = (events: readonly { stream: string; payload: unknown }[]) =>
+    events
+      .filter((event) => event.stream === "A0.shares/sharedForChat")
+      .map((event) => (event.payload as { share: Share }).share.port);
+
+  test("a chat that tests servers of its own is told of three at most; the next is shared once it has listened 10 minutes", async () => {
+    const clock = { at: 1_000_000 };
+    const ports = [upstream(), upstream(), upstream(), upstream()];
+    const first = ports.slice(0, 3);
+    const listed = { services: ports.map((port) => service(port, { threadId: T1 })) };
+    const { shares, events, call } = runtime(listed, clock);
+    const later = async (ms: number) => {
+      clock.at += ms;
+      await shares.poll();
+    };
+    await shares.poll();
+    await later(SHARE_AFTER_MS);
+    expect(toldPorts(events)).toEqual(first);
+    // The fourth is listed, and shared when asked.
+    expect(((await call("share", { port: ports[3] })) as Share).automatic).toBe(false);
+
+    listed.services = [];
+    await later(60_000);
+    await later(END_AFTER_MS);
+    expect(((await call("list", {})) as SharesList).shares).toEqual([]);
+
+    const [next, others] = [upstream(), upstream()];
+    listed.services = [service(next, { threadId: T1 }), service(others, { threadId: T2 })];
+    await shares.poll();
+    await later(SHARE_AFTER_MS);
+    expect(toldPorts(events)).toEqual([...first, others]);
+    await later(BRIEF_MS - SHARE_AFTER_MS - 1);
+    expect(toldPorts(events)).toEqual([...first, others]);
+    await later(1);
+    expect(toldPorts(events)).toEqual([...first, others, next]);
+
+    // A day after the last of them the chat is as any other.
+    listed.services = [];
+    await later(BRIEF_KNOWN_MS);
+    await later(END_AFTER_MS);
+    const fresh = upstream();
+    listed.services = [service(fresh, { threadId: T1 })];
+    await shares.poll();
+    await later(SHARE_AFTER_MS);
+    expect(toldPorts(events)).toEqual([...first, others, next, fresh]);
+  });
+
+  test("a dev server started anew on its port again and again is shared each time", async () => {
+    const clock = { at: 1_000_000 };
+    const port = upstream();
+    const listed: { services: ListeningService[] } = { services: [] };
+    const { shares, events } = runtime(listed, clock);
+    for (let start = 1; start <= 5; start += 1) {
+      listed.services = [service(port, { threadId: T1, startedAt: start })];
+      await shares.poll();
+      clock.at += SHARE_AFTER_MS;
+      await shares.poll();
+      listed.services = [];
+      await shares.poll();
+      clock.at += END_AFTER_MS;
+      await shares.poll();
+    }
+    expect(toldPorts(events)).toEqual([port, port, port, port, port]);
   });
 
   test("a share ends once its service has been gone 10 s; back before then, it stays (#2836)", async () => {

@@ -102,4 +102,16 @@ describe("a search's older chats", () => {
     await answer(page([chat("a", 8)], null));
     expect(now()).toEqual({ ids: ["a"], reading: false });
   });
+
+  test("one deleted here is out at once, and a read begun before does not bring it back", async () => {
+    const { older, answer, now } = reader();
+    older.firstPage(page([chat("new", 20)], "after-new"));
+    older.read();
+    await answer(page([chat("b", 9), chat("a", 8)], null));
+    older.read();
+    older.drop("b" as SessionFile["id"]);
+    expect(now()).toEqual({ ids: ["a"], reading: true });
+    await answer(page([chat("b", 9), chat("a", 8)], null));
+    expect(now()).toEqual({ ids: ["a"], reading: false });
+  });
 });

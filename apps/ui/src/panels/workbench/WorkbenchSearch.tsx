@@ -81,7 +81,7 @@ export function WorkbenchSearch({
           title="Filter"
           className={cn(
             buttonVariants({ variant: "outline", size: "sm" }),
-            "shrink-0 max-sm:h-10 max-sm:w-10",
+            "h-8 shrink-0 max-sm:h-10 max-sm:w-10",
           )}
         >
           <ListFilter />

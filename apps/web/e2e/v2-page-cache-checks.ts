@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { expect, realTest } from "./real-omp";
+import { Between } from "./between";
+import { expect, type RealApp, realTest } from "./real-omp";
 
 /**
  * The app's page and files from the device (`public/sw.js`): a load after the first is answered by the service worker with
@@ -41,6 +42,29 @@ function countLoads(page: Page): () => number {
   });
   return () => loads;
 }
+
+/** The app's address with something in between (`between.ts`), for the length of `work`. */
+async function throughBetween(
+  realApp: RealApp,
+  work: (between: Between) => Promise<void>,
+): Promise<void> {
+  const near = await realApp.open({ path: "/" });
+  const between = await Between.start(Number(new URL(near.url()).port));
+  try {
+    await work(between);
+  } finally {
+    await between.close();
+  }
+}
+
+/** The dashboard's own script: a part of the app that loads a little after the rest. */
+const DASHBOARD = /^\/assets\/DashboardPage-[\w-]+\.js$/;
+const openDashboard = (page: Page) =>
+  page
+    .getByRole("button", { name: /^Dashboard(,|$)/ })
+    .first()
+    .click();
+const dashboard = (page: Page) => page.locator('[data-tour="dashboard"]');
 
 export function definePageCacheChecks(engine: "chromium" | "webkit"): void {
   realTest.describe(
@@ -126,6 +150,77 @@ export function definePageCacheChecks(engine: "chromium" | "webkit"): void {
           expect(reloads()).toBe(2);
         },
       );
+
+      realTest(
+        "a part of the app on its way as an update's worker comes is not lost: that one takes over after it",
+        async ({ realApp }) => {
+          await throughBetween(realApp, async (between) => {
+            const part = between.hold(DASHBOARD);
+            const page = await realApp.open({ path: "/", host: between.host });
+            await page.waitForFunction(
+              () => navigator.serviceWorker?.controller != null,
+              undefined,
+              { timeout: 30_000 },
+            );
+            await part.asked;
+            between.change(/^\/sw\.js$/, (text) => `${text}\n// Another worker.`);
+            await page.evaluate(async () => {
+              const mine = window as unknown as { takenOver?: boolean };
+              navigator.serviceWorker.addEventListener("controllerchange", () => {
+                mine.takenOver = true;
+              });
+              await (await navigator.serviceWorker.getRegistration())?.update();
+            });
+            const newer = () =>
+              page.evaluate(async () => {
+                const known = await navigator.serviceWorker.getRegistration();
+                const { takenOver } = window as unknown as { takenOver?: boolean };
+                return takenOver === true ? "took over" : (known?.waiting?.state ?? "none");
+              });
+            await expect.poll(newer, { timeout: 15_000 }).toBe("installed");
+            await openDashboard(page);
+            // Its turn is looked for again every five seconds.
+            await page.waitForTimeout(6_000);
+            expect(await newer()).toBe("installed");
+            part.letGo();
+            await expect(dashboard(page)).toBeVisible({ timeout: 30_000 });
+            await expect.poll(newer, { timeout: 30_000 }).toBe("took over");
+          });
+        },
+      );
+
+      // In Chromium, which asks for such a script no more, as the desktop app's window (WebKitGTK) does. Playwright's WebKit
+      // keeps a 404 over the reload too, but a server gives none for a file it has.
+      if (engine === "chromium")
+        for (const width of [1280, 390])
+          realTest(
+            `a part whose script was lost comes when it is wanted, the app loaded again if need be, at ${width} px`,
+            async ({ realApp }) => {
+              realApp.allowProblem(
+                /did not load|Failed to load resource|Importing a module|dynamically imported/,
+              );
+              await throughBetween(realApp, async (between) => {
+                const gone = between.refuse(DASHBOARD, 404);
+                const page = await realApp.open({
+                  path: "/",
+                  host: between.host,
+                  beforeLoad: (fresh) => fresh.setViewportSize({ width, height: 844 }),
+                });
+                // Loaded ahead, and lost with no word about it.
+                await gone.asked;
+                await page.waitForTimeout(1_000);
+                gone.stop();
+                if (width < 640)
+                  await page
+                    .getByRole("button", { name: /^Chats(,|$)/ })
+                    .first()
+                    .click();
+                await openDashboard(page);
+                await expect(dashboard(page)).toBeVisible({ timeout: 30_000 });
+                await expect(page.getByText("This part could not be shown.")).toHaveCount(0);
+              });
+            },
+          );
 
       realTest(
         "while the app's files are on their way the window says so, and offers to try again when one does not come",

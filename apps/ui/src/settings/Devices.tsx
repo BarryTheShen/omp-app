@@ -27,6 +27,7 @@ import { DEVICE_KIND_WORDS } from "../pairing/deviceKinds";
 import { panelInside, panelWarning } from "../pairing/panelWords";
 import { Qr } from "../pairing/Qr";
 import { runsWords, useDeviceRuns } from "../pairing/runs";
+import { useDeviceEdits } from "../pairing/useDeviceEdits";
 import { relTime } from "../vendor/collab-web/lib/format";
 
 const failureText = (failure: unknown): string =>
@@ -42,7 +43,7 @@ const kept = lastSeen("devices", checkedBy(DeviceOverview));
  * with its QR code for a new device.
  */
 export function Devices({ client }: { readonly client: AppClient }): ReactNode {
-  const [overview, setOverview] = useLastSeen(kept);
+  const [listed, setOverview] = useLastSeen(kept);
   const [older, setOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [code, setCode] = useState<PairingCode | null>(null);
@@ -81,10 +82,9 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
     };
   }, [client, setOverview]);
 
-  const act = (run: () => Promise<DeviceOverview>): void => {
-    setProblem(null);
-    run().then(setOverview, (failure: unknown) => setProblem(failureText(failure)));
-  };
+  const [overview, edits] = useDeviceEdits(client, listed, setOverview, (failure) =>
+    setProblem(failure === null ? null : failureText(failure)),
+  );
   const newCode = (): void => {
     setProblem(null);
     client
@@ -128,17 +128,15 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() =>
-                      act(() => client.port(DevicesPort).deny({ requestId: request.id }))
-                    }
+                    disabled={edits.answering}
+                    onClick={() => edits.deny(request.id)}
                   >
                     Deny
                   </Button>
                   <Button
                     size="sm"
-                    onClick={() =>
-                      act(() => client.port(DevicesPort).allow({ requestId: request.id }))
-                    }
+                    disabled={edits.answering}
+                    onClick={() => edits.allow(request.id)}
                   >
                     Allow
                   </Button>
@@ -158,12 +156,8 @@ export function Devices({ client }: { readonly client: AppClient }): ReactNode {
                   device={device}
                   runs={runs.find((each) => each.deviceId === device.id)}
                   current={device.id === overview.thisDeviceId}
-                  onRename={(name) =>
-                    act(() => client.port(DevicesPort).rename({ deviceId: device.id, name }))
-                  }
-                  onRemove={() =>
-                    act(() => client.port(DevicesPort).remove({ deviceId: device.id }))
-                  }
+                  onRename={(name) => edits.rename(device.id, name)}
+                  onRemove={() => edits.remove(device.id)}
                 />
               ))}
             </ul>

@@ -3,7 +3,6 @@ import {
   WORK_THREAD_TAGS_MAX,
   type WorkThreadId,
   type WorkThreadSummary,
-  WorkThreadsPort,
   WorkThreadTag,
 } from "@omp-app/contracts";
 import { Plus, X } from "lucide-react";
@@ -17,6 +16,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { threadEdits } from "./threadEdits";
 import { tagsInUse } from "./words";
 
 /**
@@ -40,8 +40,7 @@ export function ThreadTags({
 }): ReactNode {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
-  const save = (next: readonly string[]): void =>
-    run(() => client.port(WorkThreadsPort).setTags({ id, tags: [...next] }));
+  const save = (next: readonly string[]): void => run(() => threadEdits(client).setTags(id, next));
   const typed = WorkThreadTag.safeParse(query);
   const known = tagsInUse(all).filter(
     (tag) => !tags.includes(tag) && tag.includes(query.trim().toLowerCase()),

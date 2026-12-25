@@ -17,6 +17,7 @@ import { Alert, Text, View } from "react-native";
 import { DEVICE_KIND_WORDS } from "../../../../ui/src/pairing/deviceKinds";
 import { panelInside, panelWarning } from "../../../../ui/src/pairing/panelWords";
 import { runsWords, useDeviceRuns } from "../../../../ui/src/pairing/runs";
+import { useDeviceEdits } from "../../../../ui/src/pairing/useDeviceEdits";
 import { relTime } from "../../../../ui/src/vendor/collab-web/lib/format";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
@@ -27,12 +28,12 @@ const day = (at: string): string =>
   new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 export function DevicesPart({ client }: { client: AppClient }) {
-  const [overview, setOverview] = useKept<DeviceOverview>("devices");
+  const [listed, setOverview] = useKept<DeviceOverview>("devices");
   const [older, setOlder] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [code, setCode] = useState<PairingCode | null>(null);
   const runs = useDeviceRuns(client);
-  const reading = overview === null && !older && problem === null;
+  const reading = listed === null && !older && problem === null;
   useReading(client, "devices", reading);
   useEffect(() => {
     let alive = true;
@@ -67,10 +68,9 @@ export function DevicesPart({ client }: { client: AppClient }) {
       stop?.();
     };
   }, [client, setOverview]);
-  const act = (run: () => Promise<DeviceOverview>): void => {
-    setProblem(null);
-    run().then(setOverview, (failure: unknown) => setProblem(failureWords(failure)));
-  };
+  const [overview, edits] = useDeviceEdits(client, listed, setOverview, (failure) =>
+    setProblem(failure === null ? null : failureWords(failure)),
+  );
   const devices = client.port(DevicesPort);
   const rename = (device: PairedDevice): void =>
     Alert.prompt(
@@ -78,7 +78,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
       undefined,
       (typed) => {
         const name = typed.trim().slice(0, 60);
-        if (name !== "") act(() => devices.rename({ deviceId: device.id, name }));
+        if (name !== "") edits.rename(device.id, name);
       },
       "plain-text",
       device.name,
@@ -94,7 +94,7 @@ export function DevicesPart({ client }: { client: AppClient }) {
         {
           text: "Remove",
           style: "destructive",
-          onPress: () => act(() => devices.remove({ deviceId: device.id })),
+          onPress: () => edits.remove(device.id),
         },
       ],
     );
@@ -128,12 +128,14 @@ export function DevicesPart({ client }: { client: AppClient }) {
               <View style={kit.row}>
                 <Button
                   label="Deny"
-                  onPress={() => act(() => devices.deny({ requestId: request.id }))}
+                  disabled={edits.answering}
+                  onPress={() => edits.deny(request.id)}
                 />
                 <Button
                   label="Allow"
                   primary
-                  onPress={() => act(() => devices.allow({ requestId: request.id }))}
+                  disabled={edits.answering}
+                  onPress={() => edits.allow(request.id)}
                 />
               </View>
             </View>

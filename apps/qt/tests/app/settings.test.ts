@@ -177,19 +177,18 @@ check("the tour of the settings goes to a part further down its page", async ({ 
   if ((await app.all(SHEET)).length > 0) app.key("Escape");
   await app.gone(SHEET);
   await app.press({ name: "What's new", kind: "FootButton" });
-  // Below the newer ones.
-  const list = await app.still({ text: /^Every update, newest first/ });
-  await until("its line", async () => {
-    if ((await app.all({ text: /^Settings, tidied/ })).length > 0) return true;
-    app.wheel({ ...list, h: 400 }, 3);
+  const updates = await app.one({ id: "whats-new-list" });
+  // Further down with each update after it.
+  const tour = await until("its tour's button", async () => {
+    const [about] = await app.all({ text: /^Settings, tidied/ });
+    const beside = about && { x: 0, y: about.y - 20, w: 1600, h: about.h + 40 };
+    const [button] = beside ? await app.all({ says: "Take the tour", in: beside }) : [];
+    if (button !== undefined && !button.seen) return button;
+    app.wheel(updates, 2);
     await app.settle();
-    return false;
+    return undefined;
   });
-  const about = await app.still({ text: /^Settings, tidied/ });
-  await app.press({
-    says: "Take the tour",
-    in: { x: 0, y: about.y - 20, w: 1600, h: about.h + 40 },
-  });
+  await app.press(tour);
   await app.press({ id: "settings" });
   await app.one({ text: "What matters first" });
   await app.press({ id: "settings-tab-appearance" });

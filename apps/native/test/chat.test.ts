@@ -11,6 +11,7 @@ import {
 } from "@omp-app/client";
 import { AppFailure, ChatSessionPort, lightEntry, SessionFileStore } from "@omp-app/contracts";
 import { keepDraftsIn } from "../../ui/src/chat/drafts";
+import { TakenBack } from "../../ui/src/perf/sends";
 import type { NativeChat as Chat } from "../src/chat";
 import "./fakeFiles";
 
@@ -375,6 +376,23 @@ describe("NativeChat", () => {
     await opening;
     await sending;
     expect(shown().filter((entry) => entry.includes("hello"))).toHaveLength(1);
+  });
+
+  test("Stop calls off a message that waits for its chat to open: it is the box's again, and never goes", async () => {
+    let answer: (value: { threadId: string; sessionFile: string }) => void = () => {};
+    const link = fakeLink({ opens: [() => new Promise((done) => (answer = done))] });
+    const chat = new NativeChat(link.client, { kind: "new", folder: "/work" as never });
+    const opening = chat.open();
+    const sending = chat.send("hello").catch((error: unknown) => error);
+    const stopped = chat.stop();
+    expect(await sending).toBeInstanceOf(TakenBack);
+    expect(chat.store.getSnapshot().entries).toHaveLength(0);
+    expect(chat.store.getSnapshot().working).toBe(false);
+    answer({ threadId: "t-new", sessionFile: "/chats/t-new.jsonl" });
+    await opening;
+    await stopped.catch(() => undefined);
+    await settle();
+    expect(link.count("prompt")).toBe(0);
   });
 
   test("a message shown early goes again when its send fails, so it is not shown as sent", async () => {

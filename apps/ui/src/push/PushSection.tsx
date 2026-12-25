@@ -51,12 +51,12 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
     };
   }, [client, setListed]);
 
-  const turn = (on: boolean): void => {
+  const turn = (on: boolean): Promise<void> => {
     setBusy(true);
     setProblem(null);
     setSaid(null);
     // Called straight from the tap: the system asks for the permission only then.
-    (on ? enablePush(client) : disablePush(client))
+    return (on ? enablePush(client) : disablePush(client))
       .then(async () => {
         setMine((await currentSubscription())?.endpoint ?? null);
         setListed(await client.port(PushPort).devices({}));

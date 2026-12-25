@@ -97,7 +97,7 @@ export function VoicePart({ client }: { client: AppClient }) {
           accessibilityLabel="Voice input"
           value={settings.enabled}
           disabled={!settings.enabled && settings.servers.length === 0}
-          onValueChange={(next) => void save({ enabled: next })}
+          onValueChange={(next) => save({ enabled: next })}
         />
       </Line>
       <Line

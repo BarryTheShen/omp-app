@@ -58,7 +58,7 @@ export interface SettingsData {
 let loaded: SettingsData | undefined;
 
 /** omp's settings, read once, when the settings page first opens (the file stays out of the first load). */
-export const loadSettingsData = oncePerPage(() =>
+export const loadSettingsData = oncePerPage("omp-settings", () =>
   import("./omp-settings.json").then((module): SettingsData => {
     loaded = module.default as SettingsData;
     return loaded;
