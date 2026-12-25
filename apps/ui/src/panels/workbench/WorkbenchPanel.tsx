@@ -734,6 +734,9 @@ export function ThreadRow({
 }): ReactNode {
   const now = useMinute();
   const [renaming, setRenaming] = useState(false);
+  // Its buttons and their menu are made once the pointer or the keys come to the row: unseen on every other one, they were
+  // half of all a list drew (the dashboard's has some seventy rows).
+  const [near, setNear] = useState(false);
   const waiting = waitsOnYou(thread);
   const fresh = isNew(thread);
   const lit = litOf(waiting, fresh);
@@ -745,8 +748,11 @@ export function ThreadRow({
   const sharedSaid = names.length === 0 ? "" : `, shared ${withWords(names)}`;
   const editable = edits !== undefined && thread.kind !== "briefing";
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only makes the row's own buttons, which take the pointer and the keys themselves
     <div
       className={`group/row relative rounded-md ${waiting ? "bg-warn/5 shadow-[inset_2px_0_0_var(--color-warn)]" : ""} ${under ? "ml-4 w-[calc(100%-1rem)] border-l border-l2" : ""}`}
+      onPointerEnter={() => setNear(true)}
+      onFocus={() => setNear(true)}
     >
       {renaming && editable ? (
         <RowRename
@@ -824,7 +830,7 @@ export function ThreadRow({
           )}
         </button>
       )}
-      {edits !== undefined && !renaming && (
+      {near && edits !== undefined && !renaming && (
         // Hidden (not only see-through) until the row is hovered or focused: a click where the time shows opens the
         // thread, and Tab from the row reaches the actions.
         <span className="invisible absolute top-1.5 right-1 flex items-center gap-0.5 rounded-md bg-panel group-focus-within/row:visible group-hover/row:visible">

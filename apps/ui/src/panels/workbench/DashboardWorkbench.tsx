@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ChatTarget } from "../../chat/controller";
+import { useStages } from "../../dashboard/useStages";
 import { TabButton } from "../btw/BtwPanel";
 import { useThreadEtas } from "./etas";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
@@ -85,6 +86,8 @@ export function DashboardWorkbench({
   // A row's pin, rename, kind or close that the server refused: said above the list until the next one.
   const [rowProblem, setRowProblem] = useState<string | null>(null);
   const [edits] = useState(() => rowEdits(client, setRowProblem));
+  // The list with the page, the thread beside it a frame later: a long one is as much to draw as the list.
+  const drawn = useStages(2);
   if (missing && list === null)
     return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
   if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;
@@ -251,7 +254,7 @@ export function DashboardWorkbench({
           if (!event.ctrlKey && !event.metaKey && !event.altKey) take();
         }}
       >
-        {reading !== null ? (
+        {drawn < 2 ? null : reading !== null ? (
           <ThreadView
             key={reading}
             client={client}
