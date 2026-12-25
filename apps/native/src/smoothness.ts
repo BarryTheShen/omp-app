@@ -1,7 +1,7 @@
 import { type AppClient, notePlace, noteStep, Smoothness } from "@omp-app/client";
-import { AppState } from "react-native";
+import { AppState, Dimensions } from "react-native";
 import { waitsInFront } from "../../ui/src/perf/waits";
-import { type TouchedElement, touchedName } from "./touched";
+import { type TouchedElement, touchedName, touchedPlace } from "./touched";
 
 /**
  * How smooth the phone app is for its person, counted by the client's `Smoothness` as the web pages count theirs and
@@ -85,9 +85,14 @@ export function smoothScreen(name: string): void {
 export function smoothTap(x: number, y: number, on?: TouchedElement | null): void {
   if (smooth === undefined) return;
   const named = touchedName(on);
-  noteStep(named === null ? "tap" : `tap ${named}`);
-  const what = named ?? (screen === "" ? "" : `on ${screen}`);
-  smooth.click(performance.now(), x, y, `tap ${what}`.trimEnd());
+  const place = touchedPlace(x, y, Dimensions.get("window"));
+  noteStep(`tap ${named ?? place}`);
+  smooth.click(
+    performance.now(),
+    x,
+    y,
+    `tap ${named ?? (screen === "" ? place : `on ${screen} ${place}`)}`,
+  );
 }
 
 /** The finger scrolls a list: it was no tap. */
