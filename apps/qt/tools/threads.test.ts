@@ -3,6 +3,8 @@ import { WORK_THREAD_SHARES_MAX } from "../../../packages/contracts/src/ports/A0
 import * as box from "../../ui/src/chat/restored";
 import * as card from "../../ui/src/panels/btw/QuestionCard";
 import * as kept from "../../ui/src/panels/workbench/keptForms";
+import * as types from "../../ui/src/panels/workbench/questionTypes";
+import * as round from "../../ui/src/panels/workbench/round";
 import * as search from "../../ui/src/panels/workbench/search";
 import * as shared from "../../ui/src/panels/workbench/shares";
 import * as web from "../../ui/src/panels/workbench/threads";
@@ -215,6 +217,61 @@ describe("Workbench's list as the web app's", () => {
   });
 });
 
+describe("what a question needs of you, as the web app has it", () => {
+  test("the types' names and lines, and what a row says and counts of them", () => {
+    expect(qt.QUESTION_TYPES).toEqual(types.QUESTION_TYPES as never);
+    const read = { one: { "a/1": "decide", "a/2": "do" }, two: { "b/1": "do" } } as const;
+    for (const id of ["one", "two", "three"])
+      for (const unanswered of [0, 1, 2, 3])
+        for (const known of [null, read]) {
+          const thread = { id, unanswered, state: "open" };
+          const waits = types.waitsFor(thread as never, known);
+          expect(qt.waitsFor(thread, known)).toEqual(waits);
+          expect(qt.toAnswer(thread, known)).toBe(waits.answer > 0);
+          expect(qt.toAnswer({ ...thread, state: "closed" }, known)).toBe(false);
+          // On their way: none is counted.
+          expect(qt.toAnswer(thread, undefined)).toBe(false);
+          expect(qt.answerWords(waits.answer)).toBe(types.answerWords(waits.answer));
+          expect(qt.toDoWords(waits.toDo)).toBe(types.toDoWords(waits.toDo));
+        }
+    for (const question of ["1", "2", "3"]) {
+      const place = { thread: "one", ask: "a", question };
+      expect(qt.typeOf(read, place)).toBe(types.typeOf(read, place));
+    }
+  });
+
+  test("the dashboard's groups, each in the server's order", () => {
+    const asked = (thread: string, id: string) => ({
+      thread,
+      title: thread,
+      chat: null,
+      chatTitle: null,
+      ask: "a",
+      askedAt: 0,
+      question: { id, question: id, options: [], multi: false },
+    });
+    const questions = [asked("two", "1"), asked("one", "1"), asked("one", "2"), asked("one", "3")];
+    const read = {
+      two: { "a/1": "do" },
+      one: { "a/1": "decide", "a/2": "do", "a/3": "decide" },
+    } as const;
+    const { answer, toDo } = round.itemsOf(
+      [],
+      questions as never,
+      ({ thread, ask, question }) => types.typeOf(read, { thread, ask, question: question.id }),
+      0,
+    );
+    expect(
+      qt.waitingGroups(questions, read).map(({ type, questions }) => [type, questions]),
+    ).toEqual([
+      ["decide", answer.map((item) => (item as { asked: unknown }).asked)],
+      ["do", toDo.map((item) => item.asked)],
+    ] as never);
+    expect(qt.isMissing(questions, read)).toBe(false);
+    expect(qt.isMissing(questions, { ...read, three: { "c/1": "tell" } })).toBe(true);
+  });
+});
+
 describe("a thread chats share, as the web app's", () => {
   /** Every third thread of a list is shared with one chat more, every ninth with two. */
   const sharesOf = (threads: readonly { id: string }[]) =>
@@ -235,8 +292,12 @@ describe("a thread chats share, as the web app's", () => {
           );
         }
         expect(qt.newIn(here, threads, shares)).toBe(web.newIn(here, state(threads, shares)));
-        expect(qt.workbenchWaiting(here, 0, threads, shares)).toBe(
-          web.waitsIn(here, state(threads, shares)),
+        expect(qt.workbenchWaiting(here, 0, threads, shares, null)).toBe(
+          web.waitsIn(
+            here,
+            state(threads, shares),
+            (thread) => types.waitsFor(thread, null).answer > 0 && web.waitsOnYou(thread),
+          ),
         );
       }
     }

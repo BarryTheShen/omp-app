@@ -34,6 +34,12 @@ Item {
 
     /** Shows a thread, asked from elsewhere on the page (a briefing's link) or in a thread's text. */
     function pick(id) { picked = id }
+    /** Shows a thread at one of its questions. */
+    function pickAsk(id, ask) {
+        shared.askWanted = { thread: id, ask: ask }
+        pick(id)
+    }
+    readonly property alias bench: shared
 
     Bench {
         id: shared

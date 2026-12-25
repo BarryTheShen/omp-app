@@ -12,6 +12,7 @@ Item {
         id: bench
         property var etas: ({})
         property double now: Date.now()
+        property var types: null
         function kindIcon(kind) { return "bug" }
     }
 

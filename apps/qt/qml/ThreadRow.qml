@@ -8,7 +8,7 @@ import "threads.mjs" as T
 
 // A thread in Workbench's list, as the web app's (`ThreadRow` of `WorkbenchPanel.tsx`): its kind's mark, lit amber while
 // it waits on you and in the accent while its chat added something since you read it; its title and how long ago it
-// moved (a pin before it when pinned); under them the questions for you or how far it is, how many of its sub-threads
+// moved (a pin before it when pinned); under them the questions for you, what you have to do yourself or how far it is, how many of its sub-threads
 // are closed, the other chats that work in it, and its latest words. A sub-thread sits indented under its parent (`under`). Hovering it shows its actions
 // in place of the time: pin, rename (the title becomes a field), its kind and close or reopen.
 Rectangle {
@@ -29,7 +29,10 @@ Rectangle {
     readonly property var due: T.dueOf(thread, bench.etas, bench.now)
     readonly property string lit: T.litOf(waiting, fresh)
     readonly property bool pinned: thread.pinnedAt !== undefined
-    readonly property string questions: thread.unanswered + " question" + (thread.unanswered === 1 ? "" : "s")
+    /** What waits on you: questions to answer, and things to do yourself (`T.waitsFor`). */
+    readonly property var asked: T.waitsFor(thread, bench.types)
+    readonly property string questions: T.answerWords(asked.answer) ?? ""
+    readonly property string toDo: T.toDoWords(asked.toDo) ?? ""
     readonly property bool canEdit: editable && thread.kind !== "briefing"
     readonly property bool showActions: editable && (hover.hovered || actions.activeFocus || choosing) && !renaming
     /** The menu of kinds is open: the pointer on it is off the row, whose actions it belongs to. */
@@ -49,7 +52,7 @@ Rectangle {
     border.color: Theme.accent
     Accessible.role: Accessible.Button
     Accessible.name: thread.title + ", " + T.STATE_LABELS[thread.state] + (pinned ? ", pinned" : "")
-                     + (waiting ? ", waiting on you: " + questions : "") + (due !== null ? ", " + due.text : "")
+                     + (waiting ? ", waiting on you: " + [questions, toDo].filter((words) => words !== "").join(", ") : "") + (due !== null ? ", " + due.text : "")
                      + (fresh ? ", new since you read it" : "")
                      + (partOf !== "" ? ", sub-thread of " + partOf : "")
                      + (sharedWith.length > 0 ? ", shared " + T.withWords(sharedWith) : "")
@@ -139,16 +142,13 @@ Rectangle {
             Layout.leftMargin: 20
             visible: row.waiting || row.thread.progress !== null || row.due !== null
             spacing: 8
-            Label {
-                visible: row.waiting
+            Asked {
+                visible: row.waiting && row.questions !== ""
                 text: row.questions + " for you"
                 color: Theme.warn
-                font.pixelSize: Theme.px(12)
-                font.weight: Font.Medium
-                leftPadding: 6
-                rightPadding: 6
                 background: Rectangle { radius: height / 2; color: Qt.rgba(Theme.warnBase.r, Theme.warnBase.g, Theme.warnBase.b, 0.15) }
             }
+            Asked { visible: row.waiting && row.toDo !== ""; text: row.toDo }
             Label {
                 visible: row.thread.progress !== null
                 text: row.thread.progress ? row.thread.progress.done + "/" + row.thread.progress.total : ""
@@ -277,6 +277,16 @@ Rectangle {
             onClicked: row.bench.edit("setState", { id: row.thread.id, state: row.thread.state === "open" ? "closed" : "open" })
         }
     } }
+
+    // What waits on you, as a quiet pill; the questions' own is amber.
+    component Asked: Label {
+        color: Theme.t2
+        font.pixelSize: Theme.px(12)
+        font.weight: Font.Medium
+        leftPadding: 6
+        rightPadding: 6
+        background: Rectangle { radius: height / 2; color: Theme.l2 }
+    }
 
     component RowAction: ToolButton {
         id: action

@@ -28,6 +28,7 @@ Item {
         signal posted(string id, string thread, int ms)
         function threadsCall(tag, method, args) { sent = sent.concat([{ tag: tag, method: method, args: JSON.parse(args) }]) }
         function showThread() {}
+        function serverHas(capability) { return false }
     }
     Bench { id: work; session: server; here: "a" }
     component Chips: ThreadChats {

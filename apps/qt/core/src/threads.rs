@@ -16,8 +16,8 @@ pub const PORT: &str = "A0.threads";
 pub const CHANGED: &str = "A0.threads/changed";
 
 /// What a call makes of the thread it names, as the person's own changes to one do (the web's `threadEdits`): the fields of
-/// its summary as they will be, `pinnedAt` null for no pin; a chat it is shared with or not any more is `share`, the call's
-/// own arguments (`with_shares`). None for any other call.
+/// its summary as they will be, `pinnedAt` null for no pin; a chat it is shared with or not any more is `share`, and what a
+/// question of it needs `questionType`, each the call's own arguments (`with_shares`, `with_types`). None for any other call.
 pub fn edit_of(method: &str, args: &Value, now: u64) -> Option<Value> {
     let field = |name: &str| Some(json!({ name: args[name] }));
     match method {
@@ -27,6 +27,7 @@ pub fn edit_of(method: &str, args: &Value, now: u64) -> Option<Value> {
         "setState" => field("state"),
         "setTags" => field("tags"),
         "share" => Some(json!({ "share": args })),
+        "setQuestionType" => Some(json!({ "questionType": args })),
         _ => None,
     }
 }
@@ -38,7 +39,8 @@ pub fn with_edits(summary: &mut Value, edits: &[Press<Value>]) {
         if summary.get("id").and_then(Value::as_str) != Some(&edit.on) {
             continue;
         }
-        let Some(fields) = edit.makes.as_object().filter(|fields| !fields.contains_key("share")) else { continue };
+        let beside = |fields: &&serde_json::Map<String, Value>| fields.contains_key("share") || fields.contains_key("questionType");
+        let Some(fields) = edit.makes.as_object().filter(|fields| !beside(fields)) else { continue };
         for (field, value) in fields {
             if value.is_null() {
                 summary.remove(field);
@@ -66,6 +68,37 @@ pub fn share(shares: &mut Value, args: &Value) {
     with.retain(|chat| *chat != args["chat"]);
     if args["on"] == true {
         with.push(args["chat"].clone());
+    }
+}
+
+/// What each question that waits needs of the person, `{thread: {"ask/question": type}}`, as the status hub's
+/// `question-types` has it: `decide`, `tell` or `do`. A word this app does not know reads as `decide`: no question is left
+/// out for it (the contracts' `WorkThreadQuestionTypes`).
+pub fn question_types(section: &Value) -> Value {
+    let mut types = section.as_object().cloned().unwrap_or_default();
+    types.retain(|_, own| own.is_object());
+    for word in types.values_mut().filter_map(Value::as_object_mut).flat_map(|own| own.values_mut()) {
+        if !matches!(word.as_str(), Some("tell" | "do")) {
+            *word = "decide".into();
+        }
+    }
+    Value::Object(types)
+}
+
+/// The types with what was pressed on them since.
+pub fn with_types(types: &Value, edits: &[Press<Value>]) -> Value {
+    let mut types = types.clone();
+    for args in edits.iter().filter_map(|edit| edit.makes.get("questionType")) {
+        set_type(&mut types, args);
+    }
+    types
+}
+
+/// Gives a question the type `setQuestionType`'s arguments say; one that waits no more has none.
+pub fn set_type(types: &mut Value, args: &Value) {
+    let [Some(thread), Some(ask), Some(question)] = ["id", "ask", "questionId"].map(|name| args[name].as_str()) else { return };
+    if let Some(held) = types.get_mut(thread).and_then(|own| own.get_mut(format!("{ask}/{question}"))) {
+        *held = args["type"].clone();
     }
 }
 
@@ -235,11 +268,15 @@ pub fn ids(list: &Value) -> String {
     ids.join(" ")
 }
 
-/// How many open threads wait on the person (`threads.mjs` `waitsOnYou`).
-pub fn waiting(list: &Value) -> i32 {
-    let threads = list["threads"].as_array().into_iter().flatten();
-    let count = threads.filter(|thread| thread["state"] == "open" && thread["unanswered"].as_i64().unwrap_or(0) > 0).count();
-    i32::try_from(count).unwrap_or(i32::MAX)
+/// How many open threads hold a question the person can answer: what they have to do themselves (`types`) is not counted
+/// (`threads.mjs` `toAnswer`).
+pub fn waiting(list: &Value, types: &Value) -> i32 {
+    let answers = |thread: &&Value| {
+        let own = thread["id"].as_str().and_then(|id| types.get(id)).and_then(Value::as_object);
+        let to_do = own.map_or(0, |own| own.values().filter(|word| *word == "do").count() as u64);
+        thread["state"] == "open" && thread["unanswered"].as_u64().unwrap_or(0) > to_do
+    };
+    i32::try_from(list["threads"].as_array().into_iter().flatten().filter(answers).count()).unwrap_or(i32::MAX)
 }
 
 #[cfg(test)]
@@ -321,6 +358,48 @@ mod tests {
     }
 
     #[test]
+    fn what_a_question_needs_is_read_and_a_word_not_known_is_one_to_decide() {
+        let read = question_types(&json!({ "t1": { "a/1": "do", "a/2": "tell", "b/1": "dream" }, "t2": { "c/1": 5 }, "t3": null }));
+        assert_eq!(read, json!({ "t1": { "a/1": "do", "a/2": "tell", "b/1": "decide" }, "t2": { "c/1": "decide" } }));
+        assert_eq!(question_types(&Value::Null), json!({}));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_question_moved_to_another_type_is_so_at_the_press_and_back_when_refused() {
+        let types = json!({ "t1": { "a/1": "do", "a/2": "tell" } });
+        let pressed = std::sync::Mutex::new(crate::pressed::Pressed::default());
+        let press = |question: &str, to: &str| {
+            let args = json!({ "id": "t1", "ask": "a", "questionId": question, "type": to });
+            pressed.lock().unwrap().press("t1", edit_of("setQuestionType", &args, 1).unwrap(), "t1")
+        };
+        let turn = press("1", "decide");
+        let shown = || with_types(&types, pressed.lock().unwrap().now());
+        assert_eq!(shown(), json!({ "t1": { "a/1": "decide", "a/2": "tell" } }));
+        // The thread itself is as it was.
+        let mut summary = json!({ "id": "t1", "title": "One" });
+        with_edits(&mut summary, pressed.lock().unwrap().now());
+        assert_eq!(summary, json!({ "id": "t1", "title": "One" }));
+        let refused = async { Err::<(), _>("This question no longer waits.") };
+        crate::pressed::send(&pressed, turn, refused, |_| std::future::ready(()), || {}).await;
+        assert_eq!(shown(), types);
+        // One answered meanwhile waits no more, and gets none.
+        let _turn = press("3", "decide");
+        assert_eq!(shown(), types);
+    }
+
+    #[test]
+    fn a_thread_with_only_things_to_do_does_not_wait_for_an_answer() {
+        let list = json!({ "threads": [
+            { "id": "t1", "state": "open", "unanswered": 2 },
+            { "id": "t2", "state": "open", "unanswered": 1 },
+        ] });
+        assert_eq!(waiting(&list, &json!({ "t1": { "a/1": "do", "a/2": "tell" }, "t2": { "b/1": "do" } })), 1);
+        // The types come a moment after the list, or never from an older server.
+        assert_eq!(waiting(&list, &json!({})), 2);
+        assert_eq!(waiting(&list, &Value::Null), 2);
+    }
+
+    #[test]
     fn a_change_from_a_chat_the_list_does_not_name_reads_the_list_again() {
         let list = json!({ "threads": [], "mainChat": null, "chats": [{ "threadId": "a", "title": null }] });
         let summary = json!({ "id": "t1", "owner": "b", "updatedAt": 5 });
@@ -359,8 +438,8 @@ mod tests {
         });
         assert_eq!(ids(&list("open")), "mxa mxb mxc mxold1 mxold2");
         assert_eq!(ids(&list("open")), ids(&list("closed")));
-        assert_eq!((waiting(&list("open")), waiting(&list("closed"))), (1, 0));
-        assert_eq!((ids(&Value::Null), waiting(&Value::Null)), (String::new(), 0));
+        assert_eq!((waiting(&list("open"), &Value::Null), waiting(&list("closed"), &Value::Null)), (1, 0));
+        assert_eq!((ids(&Value::Null), waiting(&Value::Null, &Value::Null)), (String::new(), 0));
     }
 
     #[test]

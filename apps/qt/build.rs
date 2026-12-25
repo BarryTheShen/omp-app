@@ -110,6 +110,8 @@ fn main() {
         QmlFile::from("qml/ThreadRow.qml"),
         QmlFile::from("qml/KindMenu.qml"),
         QmlFile::from("qml/ThreadAsk.qml"),
+        QmlFile::from("qml/QuestionMark.qml"),
+        QmlFile::from("qml/DashboardWaiting.qml"),
         QmlFile::from("qml/PanelButton.qml"),
         QmlFile::from("qml/PdfPage.qml"),
         QmlFile::from("qml/BoxSend.qml"),

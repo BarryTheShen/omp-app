@@ -160,6 +160,9 @@ pub mod qobject {
         /// The threads chats share (`thread-shares` of the status hub, JSON: `{id: {with: [chat], steps?: {name: chat}}}`);
         /// empty on a server that shares none (`host.threads-shared`).
         #[qproperty(QString, thread_shares, cxx_name = "threadShares")]
+        /// What each question that waits in a thread needs of the person (`question-types` of the status hub, JSON: `{thread:
+        /// {"ask/question": "decide" | "tell" | "do"}}`); empty on a server that does not sort them (`host.question-types`).
+        #[qproperty(QString, question_types, cxx_name = "questionTypes")]
         /// What was pressed on the pages and is on its way to the server (`press`), in its order: `[{kind, on, makes}]`, with
         /// `on` an item of the `kind` and `makes` what it is from the press on (`pressed.mjs`); empty for none.
         #[qproperty(QString, presses)]
@@ -2158,6 +2161,8 @@ struct WorkbenchData {
     list: Option<Value>,
     /// The threads chats share, as the status hub has them (`threads::is_of`); null for none.
     shares: Value,
+    /// What the questions that wait need of the person (`threads::question_types`); null on a server that does not say.
+    types: Value,
     open: [OpenThread; PLACES.len()],
     /// Every thread is read, not the start list (`needAllThreads`).
     all: bool,
@@ -2526,6 +2531,20 @@ async fn take_shares(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
     if !named {
         read_list(qt, shared, generation, mine, connection).await;
     }
+}
+
+/// Takes what the questions that wait need as the server has it now; null: it does not sort them.
+fn take_types(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, section: &Value) {
+    let types = if section.is_null() { Value::Null } else { threads::question_types(section) };
+    shared.last_shown().keep(TYPES_SHOWN, &types);
+    shared.workbench.lock().unwrap().types = types;
+    // The list with them: how many threads wait is by them.
+    let list = list_shown(shared);
+    let mut changes = vec![types_now(shared)];
+    if !list.json.is_empty() {
+        changes.push(Change::Threads(list));
+    }
+    apply(qt, generation, mine, changes);
 }
 
 /// What the model menu is made from: omp's models and recent ones, the stars and hidden models, the search.
@@ -3662,6 +3681,7 @@ pub struct SessionRust {
     thread_etas: QString,
     sign_in_ends: QString,
     thread_shares: QString,
+    question_types: QString,
     presses: QString,
     threads_waiting: i32,
     thread: QString,
@@ -3909,6 +3929,7 @@ enum Change {
     ThreadEtas(String),
     SignInEnds(String),
     ThreadShares(String),
+    QuestionTypes(String),
     Thread(Place, String),
     ThreadsProblem(String),
     /// A Workbench call's result or refusal, with its tag.
@@ -4014,6 +4035,7 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::ThreadEtas(etas) => session.as_mut().set_thread_etas(QString::from(etas.as_str())),
                 Change::SignInEnds(ends) => session.as_mut().set_sign_in_ends(QString::from(ends.as_str())),
                 Change::ThreadShares(shares) => session.as_mut().set_thread_shares(QString::from(shares.as_str())),
+                Change::QuestionTypes(types) => session.as_mut().set_question_types(QString::from(types.as_str())),
                 Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
@@ -8861,6 +8883,10 @@ impl qobject::Session {
             self.as_mut().set_thread_shares(QString::from(shares.to_string().as_str()));
             shared.workbench.lock().unwrap().shares = shares;
         }
+        if let Some(types) = last.value(TYPES_SHOWN).filter(|types| !types.is_null() && self.question_types().is_empty()) {
+            self.as_mut().set_question_types(QString::from(types.to_string().as_str()));
+            shared.workbench.lock().unwrap().types = types;
+        }
         if shared.pane_only.load(Ordering::SeqCst) {
             return;
         }
@@ -9933,9 +9959,12 @@ impl qobject::Session {
             runtime().spawn(async move {
                 let sending = async {
                     let summary = ask(&shared, threads::PORT, &method, args.clone()).await.map_err(|error| error.to_string())?;
-                    if method == "share" {
-                        // The server's word on it comes on its own (`thread-shares`), maybe later than its answer.
-                        threads::share(&mut shared.workbench.lock().unwrap().shares, &args);
+                    // The server's word on these comes on its own (`thread-shares`, `question-types`), maybe later than its
+                    // answer.
+                    match method.as_str() {
+                        "share" => threads::share(&mut shared.workbench.lock().unwrap().shares, &args),
+                        "setQuestionType" => threads::set_type(&mut shared.workbench.lock().unwrap().types, &args),
+                        _ => {}
                     }
                     if let Some(connection) = shared.connection() {
                         let news = json!({ "id": summary["id"], "at": summary["updatedAt"], "summary": summary });
@@ -10118,6 +10147,7 @@ const SPEECH_SHOWN: &str = "speech";
 const MACHINES_SHOWN: &str = "computers";
 const THREADS_SHOWN: &str = "threads";
 const SHARES_SHOWN: &str = "thread shares";
+const TYPES_SHOWN: &str = "question types";
 /// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
 /// The folder the server started in, as it said last.
@@ -10853,6 +10883,9 @@ const THREAD_ETAS: &str = "thread-etas";
 /// above, and who shares what (the contracts' `WORK_THREAD_SHARES_SECTION`).
 const STATUS_THREADS: &str = "A0.status/changed/threads";
 const THREAD_SHARES: &str = "thread-shares";
+/// What the questions that wait need of the person (`WORK_THREAD_QUESTION_TYPES_SECTION`).
+const QUESTION_TYPES: &str = "question-types";
+const SORTS: &str = "host.question-types";
 /// And when the providers' sign-ins end (`SIGN_INS_SECTION`).
 const SIGN_INS: &str = "sign-ins";
 
@@ -11471,6 +11504,7 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
         // An older server shares nothing, whatever was kept of a newer one.
         shared.workbench.lock().unwrap().shares = Value::Null;
         apply(&qt, &generation, mine, vec![Change::ThreadShares(String::new()), Change::SignInEnds(String::new())]);
+        take_types(&qt, &shared, &generation, mine, &Value::Null);
         None
     };
     let mut status_seq = 0;
@@ -11487,6 +11521,9 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
         let (etas, ends) = (&read["sections"][THREAD_ETAS], &read["sections"][SIGN_INS]);
         let changes = vec![Change::ThreadEtas(json_or_empty(etas)), Change::SignInEnds(json_or_empty(ends))];
         apply(&qt, &generation, mine, changes);
+        let types = read["sections"].get(QUESTION_TYPES).cloned().unwrap_or_else(|| json!({}));
+        let sorts = connection.has_capability(SORTS);
+        take_types(&qt, &shared, &generation, mine, if sorts { &types } else { &Value::Null });
         let shares = read["sections"].get(THREAD_SHARES).cloned().unwrap_or_else(|| json!({}));
         take_shares(&qt, &shared, &generation, mine, &connection, shares).await;
     }
@@ -11519,6 +11556,8 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
                 let value = &event.payload["value"];
                 if event.payload["section"] == THREAD_SHARES {
                     take_shares(&qt, &shared, &generation, mine, &connection, value.clone()).await;
+                } else if event.payload["section"] == QUESTION_TYPES {
+                    take_types(&qt, &shared, &generation, mine, value);
                 } else if event.payload["section"] == THREAD_ETAS {
                     apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
                 } else if event.payload["section"] == SIGN_INS {
@@ -11542,8 +11581,11 @@ struct ListShown {
 }
 
 impl ListShown {
-    fn of(list: &Value) -> Self {
-        ListShown { json: list.to_string(), ids: threads::ids(list), waiting: threads::waiting(list) }
+    fn of(shared: &Shared, list: &Value, types: &Value) -> Self {
+        // While the types are on their way none is counted, so that the number never shrinks as they come.
+        let coming = types.is_null() && shared.connection().is_some_and(|connection| connection.has_capability(SORTS));
+        let waiting = if coming { 0 } else { threads::waiting(list, types) };
+        ListShown { json: list.to_string(), ids: threads::ids(list), waiting }
     }
 }
 
@@ -11553,13 +11595,13 @@ fn list_shown(shared: &Shared) -> ListShown {
     let outbox = shared.outbox.lock().unwrap();
     let presses = shared.thread_presses.lock().unwrap();
     match &workbench.list {
-        Some(list) if outbox.posts().is_empty() && presses.now().is_empty() => ListShown::of(list),
+        Some(list) if outbox.posts().is_empty() && presses.now().is_empty() => ListShown::of(shared, list, &workbench.types),
         Some(list) => {
             let mut list = outbox.with_threads(list);
             for thread in list["threads"].as_array_mut().into_iter().flatten() {
                 threads::with_edits(thread, presses.now());
             }
-            ListShown::of(&list)
+            ListShown::of(shared, &list, &threads::with_types(&workbench.types, presses.now()))
         }
         None => ListShown::default(),
     }
@@ -11581,6 +11623,13 @@ fn shares_now(shared: &Shared) -> Option<Change> {
     (!workbench.shares.is_null()).then(|| Change::ThreadShares(threads::with_shares(&workbench.shares, presses.now()).to_string()))
 }
 
+/// What the questions that wait need, with what was pressed on them since.
+fn types_now(shared: &Shared) -> Change {
+    let workbench = shared.workbench.lock().unwrap();
+    let presses = shared.thread_presses.lock().unwrap();
+    Change::QuestionTypes(json_or_empty(&threads::with_types(&workbench.types, presses.now())))
+}
+
 /// The thread open in `place`, with the messages on their way into it and what was pressed on it; empty for none.
 fn thread_shown(shared: &Shared, place: Place) -> String {
     let workbench = shared.workbench.lock().unwrap();
@@ -11600,6 +11649,7 @@ fn show_posts(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) 
         changes.insert(0, Change::Threads(list));
     }
     changes.extend(shares_now(shared));
+    changes.push(types_now(shared));
     apply(qt, generation, mine, changes);
 }
 
