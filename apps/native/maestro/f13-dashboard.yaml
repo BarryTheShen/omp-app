@@ -29,10 +29,10 @@ appId: app.ompapp.native
 # F10 closed its thread: it is under Closed.
 - tapOn: "Closed.*"
 - extendedWaitUntil:
-    visible: "Phone made thread.*"
+    visible: "Phone made thread, .*"
     timeout: 20000
 - takeScreenshot: f13-workbench
-- tapOn: "Phone made thread.*"
+- tapOn: "Phone made thread, .*"
 # Open its chat is in the thread's details sheet (ThreadHead).
 - tapOn: "Phone made thread: details"
 - extendedWaitUntil:
