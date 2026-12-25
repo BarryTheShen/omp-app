@@ -31,7 +31,6 @@
 #include <algorithm>
 #include <deque>
 #include <memory>
-#include <vector>
 #if defined(__GLIBC__)
 #include <malloc.h>
 #endif
@@ -168,11 +167,19 @@ void add_face(const QString &file)
 }
 
 namespace {
-/** What is typed into a text while it is still being put in: it waits, and comes in its order once all of it is there. */
+/**
+ * What is typed into a text while it is still being put in: it waits, and comes in its order once all of it is there. A few
+ * keys at a time, a frame between them: each takes 27 ms in 24,000 lines, which Qt all goes over for it.
+ */
 class HeldKeys : public QObject
 {
 public:
-    explicit HeldKeys(QObject *box) : QObject(box) { box->installEventFilter(this); }
+    explicit HeldKeys(QObject *box) : QObject(box)
+    {
+        box->installEventFilter(this);
+        more.setInterval(1);
+        connect(&more, &QTimer::timeout, this, &HeldKeys::pass);
+    }
 
     static HeldKeys *of(QObject *box)
     {
@@ -182,28 +189,22 @@ public:
         return nullptr;
     }
 
+    /** Another text is being put in: what has not passed waits for all of that one. */
+    void hold() { more.stop(); }
+
     /** All of the text is in, or it was `emptied`: then nobody waits for what was typed. */
     void release(bool emptied)
     {
-        const QPointer<QQuickItem> box = qobject_cast<QQuickItem *>(parent());
-        box->removeEventFilter(this);
-        deleteLater();
-        const std::vector<std::unique_ptr<QEvent>> sent = std::move(events);
         if (emptied)
-            return;
-        for (const std::unique_ptr<QEvent> &event : sent) {
-            if (!box)
-                return;
-            // By the window, for a key the box does not take goes on to what is around it.
-            const bool byWindow = event->type() != QEvent::InputMethod && box->hasActiveFocus() && box->window();
-            QCoreApplication::sendEvent(byWindow ? static_cast<QObject *>(box->window()) : box.data(), event.get());
-        }
+            events.clear();
+        more.start();
+        pass();
     }
 
 protected:
     bool eventFilter(QObject *box, QEvent *event) override
     {
-        if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease && event->type() != QEvent::InputMethod)
+        if (passes || (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease && event->type() != QEvent::InputMethod))
             return QObject::eventFilter(box, event);
         events.emplace_back(event->clone());
         event->accept();
@@ -211,7 +212,34 @@ protected:
     }
 
 private:
-    std::vector<std::unique_ptr<QEvent>> events;
+    void pass()
+    {
+        auto *box = static_cast<QQuickItem *>(parent());
+        const QPointer<HeldKeys> still(this);
+        QElapsedTimer clock;
+        clock.start();
+        while (!events.empty() && more.isActive() && clock.elapsed() < 20) {
+            const std::unique_ptr<QEvent> event = std::move(events.front());
+            events.pop_front();
+            passes = true;
+            // By the window, for a key the box does not take goes on to what is around it.
+            const bool byWindow = event->type() != QEvent::InputMethod && box->hasActiveFocus() && box->window();
+            QCoreApplication::sendEvent(byWindow ? static_cast<QObject *>(box->window()) : box, event.get());
+            if (!still)
+                return;
+            passes = false;
+        }
+        if (!events.empty() || !more.isActive())
+            return;
+        more.stop();
+        box->removeEventFilter(this);
+        setParent(nullptr);
+        deleteLater();
+    }
+
+    std::deque<std::unique_ptr<QEvent>> events;
+    QTimer more;
+    bool passes = false;
 };
 }
 
@@ -235,7 +263,9 @@ void add_text(QObject *text, const QString &more, bool all)
     HeldKeys *held = HeldKeys::of(quick->parent());
     if (!all && !held)
         new HeldKeys(quick->parent());
-    else if (all && held)
+    else if (!all)
+        held->hold();
+    else if (held)
         held->release(document->isEmpty());
 }
 
