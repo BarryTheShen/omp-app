@@ -51,7 +51,8 @@ describe("the computers a chat reaches through agent access", () => {
         );
         expect(prompt).toContain("`<app-notice source=");
 
-        const untold = await chats.start(command);
+        // Set to nothing: a test run inside a chat with agent access has the chat's own in its environment.
+        const untold = await chats.start(command, { env: { [ACCESS_SSH_CONFIG_ENV]: "" } });
         const plain = await promptOf(untold);
         expect(plain).not.toContain("omp-app agent access");
         expect(plain).toContain("## Messages in omp-app");
