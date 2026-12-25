@@ -1,7 +1,7 @@
 /**
  * The server's own update, followed from Update server until the server is back: its download with its share, its
  * install, the restart in which the server is gone, and how it ended. One for the whole app, so that Settings → App and
- * the banner over the chats (`UpdateBanner.tsx`) tell the same, whichever screen it was started from. The states are the
+ * the banner over a chat (`UpdateBanner.tsx`) tell the same, whichever screen it was started from. The states are the
  * web app's (`apps/ui/src/settings/appUpdates.ts`), with the two the phone adds: a page loads again once the server is
  * back, the app stays and says so.
  */
@@ -30,8 +30,6 @@ export interface ServerUpdateSnapshot {
   /** What the server last said of its updates; null before the first answer, and from one older than them. */
   readonly updates: AppUpdates | null;
   readonly step: ServerUpdateStep;
-  /** Settings → App is on the screen and shows the step itself. */
-  readonly inSettings: boolean;
 }
 
 /** How often an update under way is read: its bytes for the bar, and its job. */
@@ -61,7 +59,7 @@ export class ServerUpdate {
   readonly #client: AppClient;
   readonly #pace: typeof PACE;
   readonly #listeners = new Set<() => void>();
-  #snapshot: ServerUpdateSnapshot = { updates: null, step: NONE, inSettings: false };
+  #snapshot: ServerUpdateSnapshot = { updates: null, step: NONE };
   /** The release being installed, from when that is known until its end is told. */
   #version: string | null = null;
   #progress: AppUpdateProgress | null = null;
@@ -70,7 +68,6 @@ export class ServerUpdate {
   #unheard = false;
   #following = false;
   #installing: Promise<void> | null = null;
-  #settings = 0;
 
   constructor(client: AppClient, pace = PACE) {
     this.#client = client;
@@ -122,18 +119,6 @@ export class ServerUpdate {
   dismiss(): void {
     this.#ended = NONE;
     this.#show();
-  }
-
-  /** Settings → App is on the screen until the returned function runs. */
-  shownInSettings(): () => void {
-    this.#settings += 1;
-    this.#show();
-    return () => {
-      this.#settings -= 1;
-      // Read there: not told once more over the chats.
-      if (this.#ended.kind === "back") this.#ended = NONE;
-      this.#show();
-    };
   }
 
   #take(updates: AppUpdates): void {
@@ -214,14 +199,10 @@ export class ServerUpdate {
   }
 
   #show(read = false): void {
-    const { step: before, inSettings } = this.#snapshot;
+    const { step: before } = this.#snapshot;
     const step = this.#step();
-    if (!read && same(step, before) && inSettings === this.#settings > 0) return;
-    this.#snapshot = {
-      ...this.#snapshot,
-      step: same(step, before) ? before : step,
-      inSettings: this.#settings > 0,
-    };
+    if (!read && same(step, before)) return;
+    this.#snapshot = { ...this.#snapshot, step: same(step, before) ? before : step };
     for (const listener of this.#listeners) listener();
   }
 }
@@ -239,6 +220,26 @@ export function serverUpdateOf(client: AppClient): ServerUpdate {
 export function useServerUpdate(client: AppClient): ServerUpdateSnapshot {
   const update = serverUpdateOf(client);
   return useSyncExternalStore(update.subscribe, update.getSnapshot);
+}
+
+/** The step in a word or two, for the row of Settings → App that leads to it; null while there is none. */
+export function serverUpdateNote(step: ServerUpdateStep): string | null {
+  switch (step.kind) {
+    case "none":
+      return null;
+    case "downloading":
+      return step.fraction === null
+        ? "Downloading"
+        : `Downloading ${Math.round(step.fraction * 100)} %`;
+    case "installing":
+      return "Installing";
+    case "restarting":
+      return "Restarting";
+    case "back":
+      return "Updated";
+    case "failed":
+      return "Not installed";
+  }
 }
 
 /** The step in words, the web app's (`UpdatePopup.tsx`), and the phone's own for the restart. */

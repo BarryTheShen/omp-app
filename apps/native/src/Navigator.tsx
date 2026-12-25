@@ -955,7 +955,7 @@ export function Navigator({
                 )}
               </ColumnLines>
             </NavigationContainer>
-            <UpdateBanner client={client} />
+            <UpdateBanner client={client} overChat={onChats && !drawerOpen && !detailsOpen} />
             <WhatsNewAtLaunch />
             <InboxBanner
               news={banner.news}

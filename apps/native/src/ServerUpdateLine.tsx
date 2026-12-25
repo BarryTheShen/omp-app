@@ -5,13 +5,17 @@ import { colors } from "./theme";
 
 export function ServerUpdateLine({
   step,
+  largest,
 }: {
   step: Exclude<ServerUpdateStep, { readonly kind: "none" }>;
+  /** How far its words grow with the system's text size; without it, as far as that goes. */
+  largest?: number;
 }) {
   const failed = step.kind === "failed";
   const words = (
     <Text
       accessibilityLiveRegion={step.kind === "downloading" ? "none" : "polite"}
+      {...(largest === undefined ? {} : { maxFontSizeMultiplier: largest })}
       style={[styles.words, failed && styles.failed]}
     >
       {serverUpdateWords(step)}

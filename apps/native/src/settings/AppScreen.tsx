@@ -8,7 +8,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { serverUpdate } from "../../../ui/src/settings/appUpdates";
 import { SectionRow } from "../SettingsScreen";
-import { serverUpdateOf, useServerUpdate } from "../serverUpdate";
+import { serverUpdateNote, serverUpdateOf, useServerUpdate } from "../serverUpdate";
 import { colors } from "../theme";
 import { PageTitleContext } from "../UsageTab";
 import { BundlePart } from "./app/BundlePart";
@@ -32,8 +32,11 @@ export function AppScreen({
   onPart: (part: AppPart) => void;
 }) {
   const [whatsNew, setWhatsNew] = useState(false);
-  // A newer release for the server is said on the list, as the part that installs it is a page further.
-  const newer = serverUpdate(useServerUpdate(client).updates);
+  // A newer release for the server is said on the list, as the part that installs it is a page further, and so is how
+  // far its install is.
+  const { updates, step } = useServerUpdate(client);
+  const newer = serverUpdate(updates);
+  const version = serverUpdateNote(step) ?? (newer === null ? undefined : `${newer} is out`);
   useEffect(() => {
     serverUpdateOf(client)
       .read()
@@ -52,7 +55,7 @@ export function AppScreen({
             <SectionRow
               key={part.id}
               label={part.title}
-              note={part.id === "version" && newer !== null ? `${newer} is out` : undefined}
+              note={part.id === "version" ? version : undefined}
               onPress={() => onPart(part)}
             />
           ))}
