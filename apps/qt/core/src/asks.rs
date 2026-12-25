@@ -254,7 +254,7 @@ mod tests {
         );
         assert_eq!(approval_choices(&granted)[1]["answer"], json!({ "grant": "folder", "always": true }));
         assert_eq!(approval_details(&granted, false), "/a/b.ts");
-        assert_eq!(approval_details(&granted), "/a/b.ts\nmore");
+        assert_eq!(approval_details(&granted, true), "/a/b.ts\nmore");
         let card = view(&json!({ "id": "a", "method": "ui.approve", "params": { "prompt": granted } }));
         assert_eq!((card["title"].as_str(), card["hasMore"].as_bool()), (Some("Write file"), Some(true)));
     }
