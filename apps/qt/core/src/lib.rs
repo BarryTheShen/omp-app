@@ -23,6 +23,7 @@ pub mod current;
 pub mod details;
 pub mod download;
 pub mod drafts;
+pub mod early;
 pub mod files;
 pub mod folder;
 pub mod follow;

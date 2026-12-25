@@ -57,6 +57,8 @@ fn main() {
     omp_core::probe::set_sink(|kind, fields| applog::ffi::log_probe(kind, &fields.to_string()));
     applog::ffi::use_app_icon();
     robot::install();
+    // Beside the window's own start, which takes a second.
+    session::begin_link();
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         pace::ffi::prepare_engine(engine.as_mut());

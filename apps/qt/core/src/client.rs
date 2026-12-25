@@ -672,6 +672,11 @@ impl Connection {
 
     /// Closes the connection: what was sent on it still goes out (`over`), and waiting calls fail at once with `Closed`,
     /// also when the socket takes nothing any more (a picture's message hung there behind the close for many minutes).
+    /// How long it took from the first packet to the welcome.
+    pub fn welcome_took(&self) -> Duration {
+        self.welcome_took
+    }
+
     pub fn close(&self) {
         let _ = self.out.send(Message::Close(Some(tokio_tungstenite::tungstenite::protocol::CloseFrame {
             code: CloseCode::Normal,

@@ -1776,6 +1776,7 @@ use omp_core::notify;
 use omp_core::backoff::Backoff;
 use omp_core::agent_log::LogRead;
 use omp_core::chat::{proposal_of, ChatState, CutResult};
+use omp_core::early::Early;
 use omp_core::chat_hub::{ChatHub, Panel, Section, Start};
 use omp_core::chat_list::{self, title_of, ChatList};
 use omp_core::client::{
@@ -4407,6 +4408,17 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
     let mut lost: Option<LostLink> = None;
     // A spare welcomed while the link went silent, which takes its place (no new connection's handshake).
     let mut ready: Option<Connection> = None;
+    // The one begun before the window was there, for the first try; one to another server is let go.
+    let taken = EARLY.lock().unwrap().take();
+    let mut early = match taken {
+        Some(begun) if begun.server == saved => Some(begun),
+        other => {
+            if let Some(begun) = other {
+                let_go_of_spare(begun.link).await;
+            }
+            None
+        }
+    };
     // How long tries usually take to be welcomed: a try gets a spare once it takes longer (`SPARE_AFTER` at least).
     let mut usual = Duration::ZERO;
     while current() {
@@ -4425,14 +4437,20 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         if !shared.pane_only.load(Ordering::SeqCst) {
             recorder::noted("link connecting");
         }
-        let tried = std::time::Instant::now();
-        let opened = match ready.take() {
-            Some(spare) => Ok(spare),
-            None => Connection::open_racing(&saved.origin, &saved.key, me(), within, SPARE_AFTER.max(usual)).await,
+        let mut tried = std::time::Instant::now();
+        let mut begun_before = false;
+        let opened = match (ready.take(), early.take()) {
+            (Some(spare), _) => Ok(spare),
+            (None, Some(begun)) => {
+                (tried, begun_before) = (begun.since, true);
+                begun.link.await.unwrap_or_else(|error| Err(Ended::Lost(format!("The server could not be reached: {error}"))))
+            }
+            (None, None) => Connection::open_racing(&saved.origin, &saved.key, me(), within, SPARE_AFTER.max(usual)).await,
         };
         let connection = match opened {
             Ok(connection) => {
-                let took = tried.elapsed();
+                // One begun before may have been ready for a while.
+                let took = if begun_before { connection.welcome_took() } else { tried.elapsed() };
                 within = (took * 3).clamp(WELCOME_WITHIN, LONGEST_WELCOME_WITHIN);
                 usual = if usual.is_zero() { took } else { (usual * 7 + took * 3) / 10 };
                 Arc::new(connection)
@@ -4506,7 +4524,10 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         }
         changes.push(Change::State("connected"));
         if !pane_only {
-            omp_core::probe::emit("connected", &json!({ "ms": crate::applog::STARTED.elapsed().as_millis() as u64 }));
+            let from_start = |at: std::time::Instant| at.saturating_duration_since(*crate::applog::STARTED).as_millis() as u64;
+            // `begun`: when this link was, so that what the app takes itself is told from the line.
+            let fields = json!({ "ms": from_start(std::time::Instant::now()), "begun": from_start(tried) });
+            omp_core::probe::emit("connected", &fields);
             if let Some(link) = lost.take() {
                 omp_core::probe::emit("link", &link.back());
             }
@@ -4628,6 +4649,28 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             }
         }
     }
+}
+
+/// The link begun before the window is there (`begin_link`).
+static EARLY: Mutex<Early<tokio::task::JoinHandle<Result<Connection, Ended>>>> = Mutex::new(Early::Not);
+
+/// Begins the link to the paired server while the window is still being made. Only with the key at hand: a keyring that has
+/// to ask the person does it once the window can say why (`saved_server`). A server of this computer is looked for first
+/// (`start`), and is near enough.
+pub fn begin_link() {
+    runtime().spawn_blocking(|| {
+        if !keystore::at_hand() {
+            return;
+        }
+        let Ok(Some(saved)) = keystore::load() else { return };
+        if local::is_local_origin(&saved.origin) {
+            return;
+        }
+        EARLY.lock().unwrap().begin(saved, |saved| {
+            let SavedServer { origin, key } = saved.clone();
+            runtime().spawn(async move { Connection::open_racing(&origin, &key, me(), WELCOME_WITHIN, SPARE_AFTER).await })
+        });
+    });
 }
 
 /// Lets a spare link go that the link it was opened for no longer needs: a finished one is closed, one still on its way

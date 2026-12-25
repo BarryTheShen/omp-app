@@ -13,6 +13,8 @@ miniz_oxide = "0.9"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 imagesize = "0.13"
 keyring = { version = "3", default-features = false, features = ["async-secret-service", "tokio", "crypto-rust"] }
+# As `keyring` has it: whether the key can be read without a question to the person (`keystore.rs` `at_hand`).
+secret-service = { version = "4", default-features = false, features = ["rt-tokio-crypto-rust"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 libc = "0.2"
 # The pairing link's QR code in Settings → App → Devices (`qr.rs`), as the web's `uqr`.

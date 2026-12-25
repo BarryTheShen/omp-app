@@ -48,6 +48,17 @@ pub fn load() -> Result<Option<SavedServer>, KeyringError> {
     }
 }
 
+/// Whether the key can be read now without a question to the person: it is there, in a keyring that is open. Only looks,
+/// and unlocks nothing.
+pub fn at_hand() -> bool {
+    use secret_service::{blocking::SecretService, EncryptionType};
+    let named = std::collections::HashMap::from([("service", SERVICE), ("username", ACCOUNT)]);
+    let found = SecretService::connect(EncryptionType::Plain).and_then(|service| {
+        service.search_items(named).map(|found| (found.unlocked.len(), found.locked.len()))
+    });
+    matches!(found, Ok((1.., 0)))
+}
+
 pub fn save(server: &SavedServer) -> Result<(), KeyringError> {
     // The known ones first, while they still hold the server shown until now (an older keyring has only that one).
     let mut servers = known()?;
