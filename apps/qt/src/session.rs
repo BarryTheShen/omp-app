@@ -1694,7 +1694,7 @@ use omp_core::origin::server_origin;
 use omp_core::pairing::{Claimed, CodeEntered, Pairing, PairingError};
 use omp_core::protocol::ClientInfo;
 use omp_core::recorder;
-use omp_core::rows::transcript;
+use omp_core::rows::{named_as_written, transcript};
 use omp_core::open_failure::{open_failure_action, open_failure_text};
 use omp_core::view::{call_results, cut_long, view_row};
 use omp_core::threads;
@@ -3737,7 +3737,9 @@ fn rows_json(state: &ChatState, keys: &mut HashMap<String, String>, grouping: bo
     let snapshot = state.snapshot();
     let results = call_results(&snapshot.entries, &snapshot.active_tools);
     // What the web app's transcript does not draw (a tool's result, a message omp keeps from view) comes back null.
-    let mut rows: Vec<Value> = transcript(&snapshot, keys, grouping)
+    let mut rows = transcript(&snapshot, keys, grouping);
+    named_as_written(&mut rows);
+    let mut rows: Vec<Value> = rows
         .iter()
         .map(|row| view_row(row, &results))
         .filter(|row| !row.is_null())
