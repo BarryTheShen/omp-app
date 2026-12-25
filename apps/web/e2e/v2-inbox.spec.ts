@@ -3,8 +3,8 @@ import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
  * The new UI's attention inbox (`apps/ui/src/inbox`), Tern's, on real omp: the bell in the sidebar counts the chats that
- * need a look. A turn that ends while you are in another pane, or while the page is in the background, is kept until
- * you look at its chat, with omp's reason when it failed; a turn that ends in the pane you are in is not. A chat waiting
+ * need a look. A turn that ends while you are in another chat, or while the page is in the background, is kept until
+ * you look at its chat, with omp's reason when it failed; a turn that ends in the chat you are in is not. A chat waiting
  * for you shows until it is answered, and Clear does not take it away.
  */
 realTest.describe("new UI inbox", () => {
@@ -27,22 +27,19 @@ realTest.describe("new UI inbox", () => {
   };
 
   realTest(
-    "a turn that ends while you are in another pane rings the bell; going back clears it; one in your pane does not",
+    "a turn that ends while you are in another chat rings the bell; going back clears it; one in your chat does not",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await newChat(page);
       await expect(bell(page)).toHaveAccessibleName("Inbox");
 
-      // A reply of about ten seconds in the first pane; meanwhile a second pane takes the focus.
+      // A reply of about ten seconds; meanwhile another chat is shown.
       await send(page, 0, "stream_long_code");
       await expect(page.getByText("Here is the long streamed block:")).toBeVisible({
         timeout: 60_000,
       });
-      await page.keyboard.press("Control+Shift+O");
-      // The split is a blank window with the caret on its New chat.
-      await page.keyboard.press("Enter");
-      await expect(boxes(page)).toHaveCount(2, { timeout: 60_000 });
-      await expect(boxes(page).nth(1)).toBeFocused();
+      await startNewChat(page);
+      await expect(boxes(page)).toBeFocused();
 
       await expect(bell(page)).toHaveAccessibleName("Inbox: 1", { timeout: 90_000 });
       await bell(page).click();
@@ -50,13 +47,13 @@ realTest.describe("new UI inbox", () => {
       await expect(rows(page).first()).toContainText("stream_long_code");
       await expect(rows(page).first()).toContainText("Done");
 
-      // The row goes to the first pane's chat, which clears it.
+      // The row goes to that chat, which clears it.
       await rows(page).first().click();
       await expect(inbox(page)).toBeHidden();
       await expect(boxes(page).first()).toBeFocused();
       await expect(bell(page)).toHaveAccessibleName("Inbox");
 
-      // A turn that ends in the pane you are in is seen already.
+      // A turn that ends in the chat you are in is seen already.
       await send(page, 0, "hello");
       await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
       await expect(boxes(page).first()).toBeFocused();
@@ -85,7 +82,7 @@ realTest.describe("new UI inbox", () => {
       await page.keyboard.press("Escape");
       await expect(inbox(page)).toBeHidden();
 
-      // The page comes to the front with that chat's pane focused: it is seen.
+      // The page comes to the front with that chat shown: it is seen.
       await page.evaluate(() => {
         Reflect.deleteProperty(document, "hasFocus");
         window.dispatchEvent(new Event("focus"));

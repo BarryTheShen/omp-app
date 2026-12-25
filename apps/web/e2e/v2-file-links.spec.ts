@@ -31,7 +31,7 @@ realTest.describe("new UI: a reply's links to files", () => {
   realTest.setTimeout(240_000);
 
   realTest(
-    "a link to a file of the folder opens it beside the chat; one out of the folder is refused; a page stays a link",
+    "a link to a file of the folder opens it over the chat; one out of the folder is refused; a page stays a link",
     async ({ realApp }) => {
       seedFiles(realApp.folder);
       const page = await realApp.open({ path: "/" });
@@ -46,22 +46,23 @@ realTest.describe("new UI: a reply's links to files", () => {
       await report.click();
       const file = page.getByRole("region", { name: "File report.md" });
       await expect(file).toContainText("Team matrix", { timeout: 30_000 });
-      // The same link again brings the open file forward instead of a second pane.
+      // It has the chat's room, and gives it back.
+      await expect(report).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(file).toHaveCount(0);
+      // Edits not saved: its × asks before they are lost.
       await report.click();
-      await expect(page.getByRole("region", { name: "File report.md" })).toHaveCount(1);
-      // The pane's tab names the file and closes it: the viewer inside shows only its actions, so the name is not twice.
-      await expect(file.getByRole("button", { name: "Close the file" })).toHaveCount(0);
-      await expect(file.getByText("report.md", { exact: true })).toHaveCount(0);
-      // Edits not saved: the tab says so, and its × asks before they are lost.
       await file.getByRole("button", { name: "Edit" }).click();
       await file.getByRole("textbox").click();
       await page.keyboard.type("More. ");
-      const tabClose = page.getByRole("button", { name: /^Close.*report\.md · edited/ });
-      await expect(tabClose).toBeVisible({ timeout: 10_000 });
-      await tabClose.click();
-      await expect(page.getByRole("dialog", { name: "Close without saving?" })).toBeVisible();
-      await page.getByRole("button", { name: "Keep editing" }).click();
-      await expect(file).toBeVisible();
+      const close = file.getByRole("button", { name: "Close the file" });
+      const asks = page.getByRole("dialog", { name: "Close without saving?" });
+      await close.click();
+      await asks.getByRole("button", { name: "Keep editing" }).click();
+      await expect(file).toContainText("More. ");
+      await close.click();
+      await asks.getByRole("button", { name: "Close it" }).click();
+      await expect(file).toHaveCount(0);
 
       await transcript(page).getByRole("link", { name: "Compact CSV" }).click();
       await expect(page.getByRole("region", { name: "File summary.csv" })).toContainText(
@@ -70,6 +71,7 @@ realTest.describe("new UI: a reply's links to files", () => {
           timeout: 30_000,
         },
       );
+      await page.keyboard.press("Escape");
 
       await transcript(page).getByRole("link", { name: "Elsewhere" }).click();
       await expect(page.getByText(/outside\.md is outside this chat's folder/)).toBeVisible({

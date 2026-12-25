@@ -1,8 +1,8 @@
 import { Check } from "lucide-react";
-import { type ReactNode, type RefObject, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import type { WorkspaceHandle } from "../workspace/Workspace";
+import type { PlaceStore } from "../place/placeStore";
 import { useTours } from "./data";
 import { startTour } from "./runner";
 import { isDone } from "./seen";
@@ -23,11 +23,11 @@ const timeOf = (when: string): string => TIME.format(new Date(when));
 export function WhatsNewList({
   open,
   onOpenChange,
-  workspace,
+  places,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly workspace: RefObject<WorkspaceHandle | null>;
+  readonly places: PlaceStore;
 }): ReactNode {
   // The list opens on its title, not on its first button, whose tooltip-free focus ring would mark one tour.
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -48,7 +48,7 @@ export function WhatsNewList({
             Every update, newest first, with the tours that show it.
           </p>
         </div>
-        <UpdateRows onOpenChange={onOpenChange} workspace={workspace} />
+        <UpdateRows onOpenChange={onOpenChange} places={places} />
       </DialogContent>
     </Dialog>
   );
@@ -62,10 +62,10 @@ export function WhatsNewList({
  */
 function UpdateRows({
   onOpenChange,
-  workspace,
+  places,
 }: {
   readonly onOpenChange: (open: boolean) => void;
-  readonly workspace: RefObject<WorkspaceHandle | null>;
+  readonly places: PlaceStore;
 }): ReactNode {
   // Loaded after the page starts; the list shows its rows once they are here.
   const updates = useTours()?.UPDATES ?? [];
@@ -102,7 +102,7 @@ function UpdateRows({
                       aria-label={`Take the tour: ${tour.title}`}
                       onClick={() => {
                         onOpenChange(false);
-                        if (workspace.current !== null) startTour(tour, workspace.current);
+                        startTour(tour, places);
                       }}
                     >
                       Take the tour

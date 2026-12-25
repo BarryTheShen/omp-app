@@ -1071,29 +1071,22 @@ realTest.describe("new UI on a phone", () => {
   );
 
   realTest(
-    "a phone opens only the chat in front: panes kept behind it open no chat of their own (#2768)",
+    "loaded again, a phone opens the chat it showed and none of those a step back (#2768)",
     async ({ realApp, browser }) => {
-      // Three panes side by side, each a new chat, made at a tablet's width, where Ctrl+Shift+O splits.
-      const context = await browser.newContext({
-        viewport: { width: 1280, height: 844 },
-        hasTouch: true,
-      });
-      const page = await realApp.open({ path: "/", context });
-      await startNewChat(page);
-      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      for (const panes of [2, 3]) {
-        await page.keyboard.press("Control+Shift+O");
-        // The split is a blank window with the caret on its New chat.
-        await page.keyboard.press("Enter");
-        await expect(page.locator("[data-chat-pane]")).toHaveCount(panes);
+      const { page, context } = await phone(realApp, browser);
+      for (const word of ["first", "second", "third"]) {
+        await startNewChat(page);
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await box(page).fill(`count_reply ${word}`);
+        await page.getByRole("button", { name: "Send" }).tap();
+        await expect(
+          page
+            .getByRole("region", { name: "Transcript" })
+            .getByText(new RegExp(`count-\\d+ ${word}`)),
+        ).toBeVisible({ timeout: 90_000 });
       }
-      await expect(box(page)).toHaveCount(3);
-      for (const each of await box(page).all())
-        await expect(each).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      await page.waitForTimeout(1_000);
 
-      // The same browser as a phone: it comes back with its panes, but only the chat in front opens. Counted from the
-      // page's new connection: the open calls it sends.
+      // Counted from the page's new connection: the open calls it sends.
       let opens = 0;
       page.on("websocket", (socket) =>
         socket.on("framesent", ({ payload }) => {
@@ -1101,8 +1094,10 @@ realTest.describe("new UI on a phone", () => {
           if (text.includes('"port":"A0.chatSession"') && text.includes('"method":"open"')) opens++;
         }),
       );
-      await page.setViewportSize({ width: 390, height: 844 });
       await page.reload();
+      await expect(
+        page.getByRole("region", { name: "Transcript" }).getByText(/count-\d+ third/),
+      ).toBeVisible({ timeout: 60_000 });
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await page.waitForTimeout(3_000);
       expect(opens).toBe(1);

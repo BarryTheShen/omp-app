@@ -23,7 +23,7 @@ export interface TourStep {
   readonly text: string;
   readonly action: TourAction;
   /**
-   * The popover sits in the middle of the window instead of beside the target: for a target as big as the workspace
+   * The popover sits in the middle of the window instead of beside the target: for a target as big as the chat's room
    * there is no room beside it, and driver.js would put the popover at the bottom, over the message box.
    */
   readonly centred?: true;
@@ -35,18 +35,13 @@ export interface TourStep {
   readonly notOnPhone?: true;
   /** Only on a tablet (`isTablet`): a touch screen wider than a phone. */
   readonly tabletOnly?: true;
-  /**
-   * The dimmed page stays usable during this step: its action ends outside the highlighted element (a chat dragged
-   * from the list onto a pane).
-   */
-  readonly throughOverlay?: true;
 }
 
 export interface Tour {
   readonly id: string;
   readonly title: string;
   readonly minutes: number;
-  /** Opens a new tab with a new chat first, so nothing the tour has you try touches your chats. */
+  /** Shows a new chat of its own first, with an empty box, so nothing the tour has you try touches your chats. */
   readonly sandbox: boolean;
   readonly steps: readonly TourStep[];
 }
@@ -57,8 +52,8 @@ const keys = (key: KeyId): TourAction => ({ kind: "keys", key });
 
 const CHAT_LIST = part("chat-list");
 const SEARCH_CHATS = part("search-chats");
-const TABS = part("tabs");
-const WORKSPACE = part("workspace");
+const NEW_CHAT_BUTTON = part("new-chat");
+const MIDDLE = part("middle");
 const MESSAGE_BOX = part("message-box");
 const TRANSCRIPT = part("transcript");
 const MENU = part("composer-menu");
@@ -68,16 +63,16 @@ const KEY_LIST = part("keys");
 const SETTINGS_SHEET = part("settings-sheet");
 const DASHBOARD = part("dashboard");
 
-const PANES: Tour = {
+const YOUR_CHATS: Tour = {
   id: "workspace-2026-10-30",
-  title: "Your chats, workspaces and windows",
-  minutes: 3,
-  sandbox: true,
+  title: "Your chats",
+  minutes: 1,
+  sandbox: false,
   steps: [
     {
       target: CHAT_LIST,
       title: "Your chats",
-      text: "The chats in this folder, newest first, the pinned ones above. In each part a chat waiting for an approval or an answer comes first, then those at work.",
+      text: "The chats in this folder, newest first, the pinned ones above. In each part a chat waiting for an approval or an answer comes first, then those at work. Click one to show it.",
       action: next,
     },
     {
@@ -87,70 +82,24 @@ const PANES: Tour = {
       action: next,
     },
     {
-      target: TABS,
-      title: "A workspace to try things in",
-      text: "This tour opened a new workspace with a new chat, so nothing you try touches your chats. {nextTab} and {previousTab} move between workspaces; {renameTab} names one.",
+      target: NEW_CHAT_BUTTON,
+      title: "A new chat",
+      text: "<b>＋</b> starts one in this folder, and so does {newChat}.",
       action: next,
+      notOnPhone: true,
     },
     {
-      target: TABS,
+      target: null,
       title: "More windows",
-      text: "In the desktop window, {newWindow} opens another app window on the same server, with a workspace of its own. Closing one leaves the others open.",
+      text: "In the desktop window, {newWindow} opens another app window on the same server. Closing one leaves the others open.",
       action: next,
       desktopOnly: true,
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Split the screen",
-      text: "Press {splitRight} to split: a blank window opens to the right.",
-      action: keys("splitRight"),
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Move between windows",
-      text: "{focusPane} goes to the window in that direction; {cyclePane} to the next one. Try one.",
-      action: keys("focusPane"),
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Zoom",
-      text: "Press {zoom} to let this window fill the workspace.",
-      action: keys("zoom"),
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Zoom back",
-      text: "Press {zoom} again to bring the other window back.",
-      action: keys("zoom"),
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Close a window",
-      text: "Press {closePane} to close this one.",
-      action: keys("closePane"),
-    },
-    {
-      target: CHAT_LIST,
-      title: "Several chats at once",
-      text: "Click a chat to open it in a workspace of its own, or in the blank window you're in; Alt+click opens it beside the window you're in. Drag one onto a blank window to fill it, or near a window's edge to split it. {equalize} shares the space equally; {resizePane} makes a window bigger or smaller.",
-      action: next,
     },
     {
       target: part("theme"),
       title: "Light or dark",
       text: "Match the system, or always light or dark.",
       action: next,
-    },
-    {
-      target: TABS,
-      title: "Done here",
-      text: "Close the tour's workspace with {closeTab}.",
-      action: keys("closeTab"),
     },
   ],
 };
@@ -230,12 +179,6 @@ const MESSAGE_BOX_TOUR: Tour = {
       text: "Paste or drop pictures here. What you type is kept, even across reloads, and you can type before a chat is ready.",
       action: next,
     },
-    {
-      target: TABS,
-      title: "Done here",
-      text: "Close the tour's workspace with {closeTab}.",
-      action: keys("closeTab"),
-    },
   ],
 };
 
@@ -246,28 +189,28 @@ const INSIDE_A_CHAT: Tour = {
   sandbox: false,
   steps: [
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "Tool cards",
       text: "{foldTools} opens or folds every tool card. Try it.",
       action: keys("foldTools"),
     },
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "Fold them back",
       text: "Press {foldTools} again.",
       action: keys("foldTools"),
     },
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "Thinking",
       text: "{foldThinking} shows or hides omp's thinking. Try it.",
       action: keys("foldThinking"),
     },
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "Switch it back",
       text: "Press {foldThinking} again.",
@@ -304,7 +247,7 @@ const INSIDE_A_CHAT: Tour = {
       action: next,
     },
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "Fixing a turn",
       text: "A failed request offers Retry ({retry}) and Switch model. Hover your own message for Edit: it sends again from there.",
@@ -320,7 +263,7 @@ const PALETTE_AND_SETTINGS: Tour = {
   sandbox: false,
   steps: [
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "The palette",
       text: "{palette} opens the palette: commands, files, chats and models. Try it.",
@@ -333,7 +276,7 @@ const PALETTE_AND_SETTINGS: Tour = {
       action: { kind: "disappears", selector: PALETTE },
     },
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "Every key",
       text: "{shortcuts} lists every key in the app. Try it.",
@@ -598,7 +541,7 @@ const SETTINGS_SEARCH_TOUR: Tour = {
   ],
 };
 
-/** The dashboard as a page of the workspace (2026-11-09, D7). */
+/** The dashboard as a page of its own (2026-11-09, D7). */
 const DASHBOARD_PAGE_TOUR: Tour = {
   id: "dashboard-page-2026-11-09",
   title: "The dashboard is a page",
@@ -608,13 +551,13 @@ const DASHBOARD_PAGE_TOUR: Tour = {
     {
       target: part("dashboard-button"),
       title: "The dashboard",
-      text: "The dashboard is a page of its own now: {dashboard} or this button opens it as a workspace in front, as a new chat opens, and brings it back where it is open. Open it.",
+      text: "The dashboard is a page of its own: {dashboard} or this button opens it in the middle of the window, and pressed again gives back what was there. Open it.",
       action: { kind: "appears", selector: DASHBOARD },
     },
     {
       target: `${DASHBOARD} [aria-label="Dashboard parts"]`,
       title: "Its parts",
-      text: "This bar goes to each part. Being a pane, the dashboard can sit beside a chat too: drag its tab to a window's edge. It stays where you leave it across reloads.",
+      text: "This bar goes to each part.",
       action: next,
     },
   ],
@@ -888,22 +831,6 @@ const FIRST_OPEN_TOUR: Tour = {
       title: "Close settings",
       text: "Esc closes settings. The dashboard's first open is as quick, and so is the first file you open from the Files panel.",
       action: { kind: "disappears", selector: SETTINGS_SHEET },
-    },
-  ],
-};
-
-/** A workspace not shown is left out of the browser's work (2026-11-12). */
-const HIDDEN_TABS_TOUR: Tour = {
-  id: "hidden-tabs-2026-11-12",
-  title: "Only the workspace in front is redrawn",
-  minutes: 1,
-  sandbox: true,
-  steps: [
-    {
-      target: TRANSCRIPT,
-      title: "Only the workspace in front is redrawn",
-      text: "A change to the whole app (a theme, a panel opening, the window's size) is now drawn for the workspace in front only: the workspaces in the other tabs keep their place and size, and the browser leaves them out until you go to them.",
-      action: next,
     },
   ],
 };
@@ -1573,7 +1500,7 @@ const INBOX_TOUR: Tour = {
     {
       target: INBOX_BUTTON,
       title: "The inbox",
-      text: "Chats waiting for you, and turns that end while you are in another window or workspace, gather behind this bell, as in Tern; the number counts them. Open it.",
+      text: "Chats waiting for you, and turns that end while you are in another chat, gather behind this bell, as in Tern; the number counts them. Open it.",
       action: { kind: "appears", selector: INBOX },
     },
     {
@@ -1697,37 +1624,6 @@ const PAUSE_LIST_TOUR: Tour = {
   ],
 };
 
-/** The shown tab holds more than one pane. */
-const SPLIT_TAB = "[data-tab][data-split]:not([data-hidden])";
-
-const ARRANGE_TOUR: Tour = {
-  id: "arrange-2026-10-30",
-  title: "Arrange your windows",
-  minutes: 1,
-  sandbox: true,
-  steps: [
-    {
-      target: CHAT_LIST,
-      title: "Drag a chat into a split",
-      text: "Drag a chat from this list onto the chat on the right: guides appear in its middle. Let go on an arrow and it opens on that side; on the middle guide it takes that chat's place. The guide it will take lights up while you drag.",
-      action: { kind: "appears", selector: SPLIT_TAB },
-      throughOverlay: true,
-    },
-    {
-      target: SIDE_PANEL_RAIL,
-      title: "The side panel is a window too",
-      text: "Click <b>Usage</b>, or press {sidePanel}: the side panel opens as a window at the right of your chats.",
-      action: { kind: "appears", selector: SIDE_PANEL },
-    },
-    {
-      target: SIDE_PANEL,
-      title: "Size it as you like",
-      text: "Drag the line between it and the chat to make it wider or narrower, or drag its title to move it, as with a chat. Each workspace keeps its own, also after a reload.",
-      action: next,
-    },
-  ],
-};
-
 const WHATS_NEW_BUTTON = part("whats-new-button");
 const WHATS_NEW_LIST = part("whats-new-list");
 
@@ -1759,7 +1655,7 @@ const IPHONE_TOUR: Tour = {
   sandbox: true,
   steps: [
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "On your Home Screen",
       text: "On an iPhone, open the app's address in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>. omp then opens from its icon, full screen, and keeps clear of the notch and the home bar. The first time it opens, pair it: allow it on a device that is already paired, or enter a one-time code.",
@@ -2405,111 +2301,6 @@ const PHONE_SETTINGS_TOUR: Tour = {
   ],
 };
 
-const PANE_MODE_TOUR: Tour = {
-  id: "pane-mode-2026-10-31",
-  title: "Window mode",
-  minutes: 1,
-  sandbox: true,
-  steps: [
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "A second window",
-      text: "Window mode works on windows, so first press {splitRight} to split: a blank window opens to the right.",
-      action: keys("splitRight"),
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Window mode",
-      text: "Press {paneMode}. Until it ends, plain keys work on the windows, in any browser and on any keyboard: no Super key needed.",
-      action: keys("paneMode"),
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Go, resize, share",
-      text: "← → ↑ ↓ go to the window in that direction, with Shift they make it larger or smaller, = shares the space and [ ] go to the previous or next window. Esc ends it, as do 3 seconds without a key; {paneMode} starts it again.",
-      action: next,
-    },
-  ],
-};
-
-/** #2790: dropping where you let go. A second pane first, so there is a pane to move and one to drop on. */
-const DROP_TOUR: Tour = {
-  id: "drop-2026-11-02",
-  title: "Dropping chats and windows",
-  minutes: 1,
-  sandbox: true,
-  steps: [
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "A second window",
-      text: "Press {splitRight} to split: a blank window opens to the right, to drop a chat on.",
-      action: keys("splitRight"),
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Drag a chat or a window",
-      text: "Drag a chat from the list, or a window by the grip ⠿ at the start of its title, and let go anywhere on a window. A label where it will land says what the drop does.",
-      action: next,
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Where it lands",
-      text: "A blank window it fills. Near a window's edge it splits that window on that side; in its middle, a chat from the list takes its place. Along the workspace's own edges it makes a column or row the whole length of that side.",
-      action: next,
-    },
-  ],
-};
-
-const NEW_WORKSPACE = part("new-workspace");
-const BLANK_WINDOW = "[data-blank-window]";
-
-/** #2791: workspaces as tabs on top, made of windows; a window is blank until a chat fills it. */
-const WORKSPACES_TOUR: Tour = {
-  id: "workspaces-2026-11-02",
-  title: "Workspaces and windows",
-  minutes: 2,
-  sandbox: false,
-  steps: [
-    {
-      target: NEW_WORKSPACE,
-      title: "A new workspace",
-      text: "Click <b>+</b> beside <b>Workspaces</b>. A workspace is a row at the top of the chat list with windows of its own, and it starts as one blank window.",
-      action: { kind: "click" },
-    },
-    {
-      target: BLANK_WINDOW,
-      title: "A blank window",
-      text: "It holds only <b>New chat</b>, which starts a chat in it. Or click a chat in the list, or drag one onto it: the chat fills the window.",
-      action: next,
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "More windows",
-      text: "Press {splitRight} to split: the new window is blank, and {splitDown} splits downward. A new chat never takes another's place: when the window you're in shows a chat, the new one opens in a workspace of its own.",
-      action: keys("splitRight"),
-    },
-    {
-      target: TABS,
-      title: "Your workspaces",
-      text: "Each workspace is a row here, named after its first chat. Click one to show it, double-click to rename it, drag it to move it; <b>+</b> adds one, and the name folds the list away. With the chat list hidden they are tabs on top. Closing a window or a workspace leaves its chats running, in the list.",
-      action: next,
-    },
-    {
-      target: TABS,
-      title: "Done here",
-      text: "Close this workspace with {closeTab}.",
-      action: keys("closeTab"),
-    },
-  ],
-};
-
 /** #2781: the app continues a chat a usage limit stopped. Nothing to try on demand, so the steps tell it. */
 const USAGE_CONTINUE_TOUR: Tour = {
   id: "usage-continue-2026-11-01",
@@ -2784,7 +2575,7 @@ const FILE_LINKS_TOUR: Tour = {
     {
       target: TRANSCRIPT,
       title: "Links to files",
-      text: "When a reply links to a file of this chat's folder, such as a report it wrote, a click opens the file here, beside the chat (on a phone, over the screen), read over the app's own connection: nothing is put on the network for it. A link out of the folder is not opened, and the app says where it pointed. Links to web pages open in a new tab.",
+      text: "When a reply links to a file of this chat's folder, such as a report it wrote, a click opens the file here, over the chat, read over the app's own connection: nothing is put on the network for it. Close it and the chat is as you left it. A link out of the folder is not opened, and the app says where it pointed. Links to web pages open in a new tab.",
       action: next,
     },
   ],
@@ -2814,7 +2605,7 @@ const PHONE_TOUCH_TOUR: Tour = {
   ],
 };
 
-/** #2779 D1 part 4: on a tablet, the controls a finger takes are full-size and a pane's divider is easy to take. */
+/** #2779 D1 part 4: on a tablet, the controls a finger takes are full-size and a column's edge is easy to take. */
 const TABLET_TOUCH_TOUR: Tour = {
   id: "tablet-touch-2026-11-01",
   title: "On a tablet",
@@ -2824,14 +2615,14 @@ const TABLET_TOUCH_TOUR: Tour = {
     {
       target: null,
       title: "Full-size controls",
-      text: "On a tablet the chat list's rows, the message box's buttons, the windows' title bars and Settings are a finger's size, and the buttons that show on pointing are always shown.",
+      text: "On a tablet the chat list's rows, the message box's buttons and Settings are a finger's size, and the buttons that show on pointing are always shown.",
       action: next,
       tabletOnly: true,
     },
     {
       target: null,
-      title: "Resize the windows",
-      text: "Drag the line between two windows to resize them: a touch anywhere close to it takes it.",
+      title: "Resize the columns",
+      text: "Drag the chat list's edge, or the side panel's, to make it wider or narrower: a touch close to the line takes it.",
       action: next,
       tabletOnly: true,
     },
@@ -2846,10 +2637,10 @@ const COMMAND_KEYS_TOUR: Tour = {
   sandbox: false,
   steps: [
     {
-      target: WORKSPACE,
+      target: MIDDLE,
       centred: true,
       title: "⌘ does what Ctrl does",
-      text: "With an iPad's keyboard or on a Mac, every Ctrl key works with ⌘ too: ⌘⇧T opens a workspace, ⌘P switches the model's role. {shortcuts} lists every key, shown with ⌘ there. Try it.",
+      text: "With an iPad's keyboard or on a Mac, every Ctrl key works with ⌘ too: ⌘O starts a new chat, ⌘P switches the model's role. {shortcuts} lists every key, shown with ⌘ there. Try it.",
       action: { kind: "appears", selector: KEY_LIST },
     },
     {
@@ -3335,22 +3126,6 @@ const WORKBENCH_PHONE_ROOM_TOUR: Tour = {
   ],
 };
 
-/** Workspaces open their chats when first in front (#140). */
-const WORKSPACES_LATE_OPEN_TOUR: Tour = {
-  id: "workspaces-late-open-2026-12-01",
-  title: "Faster start with many workspaces",
-  minutes: 1,
-  sandbox: true,
-  steps: [
-    {
-      target: SIDE_PANEL_RAIL,
-      title: "Chats open when you get to them",
-      text: "After a reload or a restart, only the workspace in front opens its chats at once; the others open theirs the first time you bring them to the front. A chat that works or waits for you opens at once wherever it is.",
-      action: next,
-    },
-  ],
-};
-
 /** References to SiYuan blocks in replies (#142). */
 const SIYUAN_REFERENCES_TOUR: Tour = {
   id: "siyuan-references-2026-12-01",
@@ -3607,17 +3382,17 @@ const ABSOLUTE_FILE_LINKS_TOUR: Tour = {
   ],
 };
 
-/** Pasting pictures into Workbench in the desktop app (#123); a file pane named once (#124). */
-const PASTE_AND_PANE_TOUR: Tour = {
+/** Pasting pictures into Workbench in the desktop app (#123); a file with edits says so (#124). */
+const PASTE_AND_EDITED_TOUR: Tour = {
   id: "paste-and-pane-2026-12-01",
-  title: "Paste pictures in Workbench; tidier file panes",
+  title: "Paste pictures in Workbench",
   minutes: 1,
   sandbox: true,
   steps: [
     {
       target: SIDE_PANEL_RAIL,
       title: "Ctrl+V a picture",
-      text: "In the desktop app, <b>Workbench</b>'s boxes now take a pasted picture, as the chat's box does. A file opened beside the chat shows its name once, on its tab, which says <b>· edited</b> while changes are not saved and asks before closing them away.",
+      text: "In the desktop app, <b>Workbench</b>'s boxes now take a pasted picture, as the chat's box does. An opened file says so while its changes are not saved, and asks before it closes.",
       action: next,
     },
   ],
@@ -4044,7 +3819,7 @@ const CHAT_LIST_TOUR: Tour = {
     {
       target: CHAT_LIST_SHOW,
       title: "Bring it back",
-      text: "Click this, before the tabs, or press {chatList} again. The width and whether the list is hidden stay in this browser.",
+      text: "Click this, at the top left, or press {chatList} again. The width and whether the list is hidden stay in this browser.",
       action: { kind: "appears", selector: CHAT_LIST_HIDE },
     },
   ],
@@ -4076,54 +3851,6 @@ const QUEUE_TOUR: Tour = {
       text: "The return key adds a line, so this is how you queue from a phone. To stop omp instead, empty the box and tap the square.",
       action: next,
       phoneOnly: true,
-    },
-  ],
-};
-
-/** #2831: workspaces take a browser's tab keys, and a chat opens as a browser opens a link. */
-const BROWSER_KEYS_TOUR: Tour = {
-  id: "browser-keys-2026-11-05",
-  title: "Workspaces like a browser's tabs",
-  minutes: 1,
-  sandbox: true,
-  steps: [
-    {
-      target: TABS,
-      title: "Workspaces like tabs",
-      text: "Workspaces take a browser's tab keys: {newTab} opens one, {closeTab} closes it, {reopenTab} brings back the one closed last, and {nextTab} goes to the next. A browser tab keeps some of these for itself; the keys sheet ({shortcuts}) marks them.",
-      action: next,
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "A new chat",
-      text: "Press {newChat}. A blank window you're in takes the new chat; this one shows a chat, so it opens in a workspace of its own.",
-      action: keys("newChat"),
-    },
-    {
-      target: TABS,
-      title: "Back where you were",
-      text: "Close it with {closeTab}: you're back in the workspace you opened it from.",
-      action: keys("closeTab"),
-    },
-    {
-      target: CHAT_LIST,
-      title: "Chats open like links",
-      text: "Click a chat to open it in a workspace of its own, or in the blank window you're in. Ctrl+click it (⌘+click on a Mac or an iPad), or click it with the middle button, to open it behind this workspace; Alt+click opens it beside the window you're in.",
-      action: next,
-    },
-    {
-      target: WORKSPACE,
-      centred: true,
-      title: "Thinking and tool cards",
-      text: "{foldThinking} now shows or hides omp's thinking, and {foldTools} opens or folds every tool card.",
-      action: next,
-    },
-    {
-      target: TABS,
-      title: "Done here",
-      text: "Close the tour's workspace with {closeTab}.",
-      action: keys("closeTab"),
     },
   ],
 };
@@ -4425,44 +4152,22 @@ const ACCESS_GRANTS_TOUR: Tour = {
   ],
 };
 
-const WORKSPACES_LIST_TOUR: Tour = {
+const ONE_PIECE_TOUR: Tour = {
   id: "workspaces-list-2026-11-23",
-  title: "Workspaces in the chat list",
+  title: "References are one piece",
   minutes: 1,
   sandbox: false,
   steps: [
     {
-      target: TABS,
-      title: "Your workspaces, here",
-      text: "The workspaces are rows at the top of the chat list now, the one shown marked: click one to show it, double-click to rename it, drag it to move it. With the list hidden ({chatList}) they are tabs on top again.",
-      action: next,
-    },
-    {
-      target: NEW_WORKSPACE,
-      title: "A new one",
-      text: "<b>+</b> adds a workspace. Click a section's name (Workspaces, Pinned, Chats) to fold it away; the list keeps it folded.",
+      target: CHAT_LIST,
+      title: "Fold a part away",
+      text: "Click the name of one of the list's parts (Pinned, Chats) to fold it away; the list keeps it folded.",
       action: next,
     },
     {
       target: MESSAGE_BOX,
       title: "References are one piece",
       text: "A picture's <b>[Image #1, …]</b>, a mention from the <b>@</b> menu and a secret show as chips in the box: Backspace takes one whole, and the caret steps over it.",
-      action: next,
-    },
-  ],
-};
-
-/** Fewer workspaces (V256): previews, idle ones closing by themselves, pins. */
-const WORKSPACE_TIDY_TOUR: Tour = {
-  id: "workspace-tidy-2026-11-23",
-  title: "Fewer workspaces",
-  minutes: 1,
-  sandbox: false,
-  steps: [
-    {
-      target: TABS,
-      title: "Previews and pins",
-      text: "A chat clicked open from the list is a preview, its name in italics: the next one you open takes its place, until you type in it. A workspace you have not had in front for 12 hours closes by itself (Ctrl+Shift+T brings it back), unless you pin it with the pin on its row.",
       action: next,
     },
   ],
@@ -5509,11 +5214,55 @@ const AGENTS_TOUR: Tour = {
   ],
 };
 
+/** One thing in the middle of the window at a time, and the way back and forward (2026-12-29). */
+const ONE_CHAT_TOUR: Tour = {
+  id: "one-chat-at-a-time",
+  title: "One chat at a time",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: CHAT_LIST,
+      title: "Click a chat to show it",
+      text: "It takes the middle of the window. The one you leave goes on working, and is as you left it when you come back. Workspaces, tabs and split windows are gone.",
+      action: next,
+    },
+    {
+      target: null,
+      title: "Back and forward",
+      text: "{back} and {forward} go through the chats and pages you looked at, as your browser's own buttons and the ones at the side of a mouse do.",
+      action: next,
+      notOnPhone: true,
+    },
+    {
+      target: null,
+      title: "Back",
+      text: "Your browser's Back, or a swipe from the edge of the screen, goes from a chat to the list, and on to what you looked at before.",
+      action: next,
+      phoneOnly: true,
+    },
+    {
+      target: NEW_CHAT_BUTTON,
+      title: "New chat",
+      text: "<b>＋</b>, or {newChat}. There is one new chat until you send in it: what you wrote and did not send is still in it.",
+      action: next,
+      notOnPhone: true,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-29-one-chat-at-a-time",
+    when: "2026-12-25T23:30:00Z",
+    summary:
+      "One chat at a time: workspaces, tabs and split windows are gone. The middle of the window shows one thing, and Back and Forward go through what you looked at before. New chats you wrote in and did not send come up in New chat, one after the other.",
+    tours: [ONE_CHAT_TOUR],
+  },
   {
     id: "2026-12-26-agents",
     when: "2026-12-25T22:15:00Z",
@@ -5904,13 +5653,6 @@ export const UPDATES: readonly Update[] = [
     tours: [LITE_EDITS_TOUR],
   },
   {
-    id: "2026-12-01-workspaces-late-open",
-    when: "2026-12-01T07:20:00Z",
-    summary:
-      "The app is ready sooner after a reload or a restart with many workspaces: only the one in front opens its chats at once, the others when you first bring them to the front. A chat that works or waits for you still opens at once, so its questions and notifications come as before.",
-    tours: [WORKSPACES_LATE_OPEN_TOUR],
-  },
-  {
     id: "2026-12-01-siyuan-references",
     when: "2026-12-01T06:50:00Z",
     summary:
@@ -6026,8 +5768,8 @@ export const UPDATES: readonly Update[] = [
     id: "2026-12-01-paste-and-pane",
     when: "2026-12-01T00:35:00Z",
     summary:
-      'Ctrl+V of a picture works in Workbench\'s boxes in the desktop app. A file opened beside the chat shows its name once, on its tab; the tab says "· edited" while changes are not saved, and closing it asks first.',
-    tours: [PASTE_AND_PANE_TOUR],
+      "Ctrl+V of a picture works in Workbench's boxes in the desktop app. An opened file says so while its changes are not saved, and asks before it closes.",
+    tours: [PASTE_AND_EDITED_TOUR],
   },
   {
     id: "2026-12-01-missing-file-link",
@@ -6289,18 +6031,11 @@ export const UPDATES: readonly Update[] = [
     tours: [LITE_THEME_TOUR],
   },
   {
-    id: "2026-11-23-workspace-tidy",
-    when: "2026-11-24T01:00:00Z",
-    summary:
-      "Fewer workspaces: a chat clicked open from the list is a preview, which the next one takes the place of until you type in it, and a workspace not used for 12 hours closes by itself unless pinned. Settings → App → Workspaces sets how long, or Never.",
-    tours: [WORKSPACE_TIDY_TOUR],
-  },
-  {
     id: "2026-11-23-workspaces-list",
     when: "2026-11-23T20:30:00Z",
     summary:
-      "Workspaces are rows at the top of the chat list (tabs on top only while the list is hidden), and Workspaces, Pinned and Chats fold. In the message box a picture, a mention or a secret is one piece. A message waiting for omp shows its pictures. Your answers from Questions have Edit, while they wait and in the chat, which takes them back to the panel. A reload that does not finish on an iPhone is tried again, then says so.",
-    tours: [WORKSPACES_LIST_TOUR],
+      "In the message box a picture, a mention or a secret is one piece, and the chat list's parts fold. A message waiting for omp shows its pictures. Your answers from Questions have Edit, while they wait and in the chat, which takes them back to the panel. A reload that does not finish on an iPhone is tried again, then says so.",
+    tours: [ONE_PIECE_TOUR],
   },
   {
     id: "2026-11-22-access-grants",
@@ -6443,13 +6178,6 @@ export const UPDATES: readonly Update[] = [
     tours: [FIRST_OPEN_TOUR],
   },
   {
-    id: "2026-11-12-hidden-tabs",
-    when: "2026-11-12T08:10:00-06:00",
-    summary:
-      "Only the workspace in front is redrawn: a change to the whole app, such as a theme, a panel opening or the window's size, no longer has the browser lay out the chats of every other tab too (a theme change with eight tabs open drew in 56 ms instead of 80, with no long frame). The other tabs keep their place and size.",
-    tours: [HIDDEN_TABS_TOUR],
-  },
-  {
     id: "2026-11-12-zen-always-on",
     when: "2026-11-12T07:55:00-06:00",
     summary:
@@ -6586,7 +6314,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-11-file-links",
     when: "2026-11-11T07:32:00-06:00",
     summary:
-      "A reply's link to a file of the chat's folder (a report, a CSV, a page it wrote) opens the file in the app's own viewer, beside the chat or over the screen on a phone, read over the app's own connection like the Files panel: nothing of the folder is put on the network for it. A link out of the chat's folder is not opened, and the app says where it pointed.",
+      "A reply's link to a file of the chat's folder (a report, a CSV, a page it wrote) opens the file in the app's own viewer, over the chat, read over the app's own connection like the Files panel: nothing of the folder is put on the network for it. A link out of the chat's folder is not opened, and the app says where it pointed.",
     tours: [FILE_LINKS_TOUR],
   },
   {
@@ -6635,7 +6363,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-10-list-steps-aside",
     when: "2026-11-10T11:45:00-06:00",
     summary:
-      "In a narrow window, a side panel no longer squeezes the chat to a strip: the chat list and the panel take turns. While the panel is open, the list steps aside, and it comes back when the panel closes. The button before the tabs or Ctrl+B brings the list back and closes the panel.",
+      "In a narrow window, a side panel no longer squeezes the chat to a strip: the chat list and the panel take turns. While the panel is open, the list steps aside, and it comes back when the panel closes. The button at the top left or Ctrl+B brings the list back and closes the panel.",
     tours: [LIST_STEPS_ASIDE_TOUR],
   },
   {
@@ -6726,7 +6454,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-09-dashboard-page",
     when: "2026-11-09T02:01:00-06:00",
     summary:
-      "The dashboard is a page of its own: it opens as a workspace in front, as a new chat does, its button brings it back, a reload keeps it, and it can sit beside a chat. A bar at its top goes to each part.",
+      "The dashboard is a page of its own: it opens in the middle of the window, and its button pressed again gives back what was there. A bar at its top goes to each part.",
     tours: [DASHBOARD_PAGE_TOUR],
   },
   {
@@ -6926,13 +6654,6 @@ export const UPDATES: readonly Update[] = [
     tours: [THINKING_MENU_TOUR],
   },
   {
-    id: "2026-11-05-browser-keys",
-    when: "2026-11-05T18:24:00-06:00",
-    summary:
-      "Workspaces work like a browser's tabs: Ctrl+T opens one, Ctrl+W closes it, Ctrl+Shift+T brings back the one closed last, Ctrl+PgDn and Ctrl+PgUp move between them, and in the app's own window Ctrl+1 to Ctrl+9 go to one. Ctrl+O starts a new chat. A chat from the list opens in a workspace of its own, or in the blank window you're in; Ctrl+click opens it behind, Alt+click beside. Closing a workspace's only window closes the workspace. Show thinking and open tool cards moved to Alt+T and Alt+O.",
-    tours: [BROWSER_KEYS_TOUR],
-  },
-  {
     id: "2026-11-04-attach-files",
     when: "2026-11-04T23:58:00-06:00",
     summary:
@@ -6950,7 +6671,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-03-chat-list",
     when: "2026-11-03T22:30:00-06:00",
     summary:
-      "The chat list resizes and hides: drag its right edge, or hide it with the button at its top or Ctrl+B, and your chats get the whole window; a button before the tabs brings it back.",
+      "The chat list resizes and hides: drag its right edge, or hide it with the button at its top or Ctrl+B, and your chats get the whole window; a button at the top left brings it back.",
     tours: [CHAT_LIST_TOUR],
   },
   {
@@ -6980,20 +6701,6 @@ export const UPDATES: readonly Update[] = [
     summary:
       "A Ports panel lists the services running on the app's computer: share one and open it in the browser on your paired devices. A service a chat starts is shared by itself, and an HTML file in Files opens as a page.",
     tours: [PORTS_TOUR],
-  },
-  {
-    id: "2026-11-02-workspaces",
-    when: "2026-11-02T19:56:00-06:00",
-    summary:
-      "New workspace, at the top left, opens a workspace: a tab on top that starts as one blank window with New chat. A chat dragged onto a blank window fills it, the split keys make blank windows, and a new chat never takes another's place.",
-    tours: [WORKSPACES_TOUR],
-  },
-  {
-    id: "2026-11-02-drop",
-    when: "2026-11-02T15:25:00-06:00",
-    summary:
-      "Dragging lands where you let go again, without the arrows: near a pane's edge it splits there, in its middle a chat takes its place, along the window's edges it runs the whole side, and a label says which.",
-    tours: [DROP_TOUR],
   },
   {
     id: "2026-11-02-connection",
@@ -7048,7 +6755,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-01-tablet-touch",
     when: "2026-11-01T22:32:00-06:00",
     summary:
-      "On a tablet the chat list, the message box, the panes' title bars, the side panels and Settings have controls a finger's size, and a pane's divider can be dragged from close to its line.",
+      "On a tablet the chat list, the message box, the side panels and Settings have controls a finger's size, and a column's edge can be dragged from close to its line.",
     tours: [TABLET_TOUCH_TOUR],
   },
   {
@@ -7085,13 +6792,6 @@ export const UPDATES: readonly Update[] = [
     summary:
       "On a phone, a chat's details (usage, agents, progress, jobs, side questions) open from ⓘ in its top bar as a screen of their own, with named tabs; the list's ⋯ menu no longer holds them.",
     tours: [CHAT_DETAILS_TOUR],
-  },
-  {
-    id: "2026-10-31-pane-mode",
-    when: "2026-10-31T22:25:00-05:00",
-    summary:
-      "Pane mode, without Super: Ctrl+Shift+Space, then the arrows go between panes, Shift+arrows resize, = shares the space and [ ] cycle.",
-    tours: [PANE_MODE_TOUR],
   },
   {
     id: "2026-10-31-zoom",
@@ -7163,13 +6863,6 @@ export const UPDATES: readonly Update[] = [
     tours: [WHATS_NEW_TOUR],
   },
   {
-    id: "2026-10-30-arrange",
-    when: "2026-10-30T21:47:00-05:00",
-    summary:
-      "Drag a chat from the list into a split; the side panel is a pane you size like a chat.",
-    tours: [ARRANGE_TOUR],
-  },
-  {
     id: "2026-10-30-model-menu",
     when: "2026-10-30T18:44:00-05:00",
     summary:
@@ -7236,7 +6929,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-10-30-tours",
     when: "2026-10-30T03:26:00-05:00",
     summary: "Click-through tours of the basics.",
-    tours: [PANES, MESSAGE_BOX_TOUR, INSIDE_A_CHAT, PALETTE_AND_SETTINGS],
+    tours: [YOUR_CHATS, MESSAGE_BOX_TOUR, INSIDE_A_CHAT, PALETTE_AND_SETTINGS],
   },
 ];
 

@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { expect, type Page } from "@playwright/test";
+import { chatRow } from "./middle";
 import { realTest } from "./real-omp";
 
 /**
@@ -54,11 +55,10 @@ realTest.describe("new UI lite view", () => {
       const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
       const page = await realApp.open({ path: "/lite", context });
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
-      // None of the full app's frame: no chat list or its button, no workspace tabs; the way to the full app instead.
+      // None of the full app's frame: no chat list or its button; the way to the full app instead.
       await expect(page.getByRole("link", { name: "Open in the full app" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Chats", exact: true })).toHaveCount(0);
       await expect(page.getByRole("navigation", { name: "Chats" })).toHaveCount(0);
-      await expect(page.getByRole("tablist", { name: "Workspaces" })).toHaveCount(0);
       await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         360,
@@ -186,9 +186,7 @@ realTest.describe("new UI lite view", () => {
       await expect(page.locator("[data-chat-pane]").getByText(/count-\d+ linked/)).toBeVisible({
         timeout: 60_000,
       });
-      await expect(
-        chats.getByRole("button", { name: /^count_reply linked, open in a window/ }),
-      ).toBeVisible();
+      await expect(chatRow(page, "count_reply linked")).toHaveAttribute("aria-current", "true");
       expect(new URL(page.url()).hash).not.toContain("chat=");
       expect(realApp.problems).toEqual([]);
     },
@@ -243,9 +241,7 @@ realTest.describe("new UI lite view", () => {
       await expect(page.locator("[data-chat-pane]").getByText(/count-\d+ handed/)).toBeVisible({
         timeout: 60_000,
       });
-      await expect(
-        chats.getByRole("button", { name: /^count_reply handed, open in a window/ }),
-      ).toBeVisible();
+      await expect(chatRow(page, "count_reply handed")).toHaveAttribute("aria-current", "true");
       expect(realApp.problems).toEqual([]);
     },
   );

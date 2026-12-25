@@ -1,6 +1,6 @@
 import { expect, realTest } from "./real-omp";
 
-/** The new UI's look (`apps/ui`, under `/v2/`): the theme switch, and one pane at a time on a phone. */
+/** The new UI's look: the theme switch, a style, and the list or the chat on a phone. */
 realTest.describe("new UI look", () => {
   realTest(
     "switches the theme in one click, keeps it after a reload, and follows the system when asked",
@@ -83,6 +83,7 @@ realTest.describe("new UI look", () => {
         const chats = page.getByRole("navigation", { name: "Chats" });
         const transcript = page.getByRole("region", { name: "Transcript" });
 
+        await page.getByRole("button", { name: "Chats", exact: true }).click();
         await chats.getByRole("button", { name: "Run the long job" }).click();
         await expect(transcript.getByText("All 4 steps are done.")).toBeInViewport({
           timeout: 60_000,

@@ -40,7 +40,7 @@ In the Agent access panel, under **This computer**:
 | To | Do |
 |---|---|
 | Turn it on | **Turn on for** 30 min, 1 h, 2 h, 4 h or 8 h (your password) |
-| Give a chat access before it asks | **Give a chat access**: pick the chat (the one open beside the panel comes first, as "This chat", then the workspace's recent chats), then **Give access** |
+| Give a chat access before it asks | **Give a chat access**: pick the chat (the one open beside the panel comes first, as "This chat", then the recent chats), then **Give access** |
 | Share a folder before it is asked for | **Share a folder**: type its path (`~/projects/app` or a full path), then **Share, reading only** or **Share, reading and changes** |
 | Answer a chat's or a folder's request | The request in the panel (its notification opens the panel): **Allow** (or **Allow reading only**) asks your password; **Deny** |
 | See what runs | **Agent sessions on this computer**, each named by its chat |

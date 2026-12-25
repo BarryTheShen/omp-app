@@ -14,7 +14,7 @@ import {
 
 /** How many steps are kept behind the one shown, and before it. */
 export const STEPS = 50;
-/** How many deleted chats are remembered, whose steps the browser's history still has. */
+/** How many deleted chats and agents are remembered, whose steps the browser's history still has. */
 const GONE_KEPT = 100;
 
 /** A new chat's box: the name its words are kept under (`ChatDraft.forNewChat`), and the folder the chat begins in. */
@@ -66,8 +66,8 @@ export interface Places {
    * chat once the one before it was sent.
    */
   readonly left: readonly string[];
-  /** Chats deleted from here: steps to them are passed over. */
-  readonly gone: readonly ThreadId[];
+  /** Chats and agents deleted from here (`keyOf`): steps to them are passed over. */
+  readonly gone: readonly string[];
 }
 
 export const newBox = (folder: FolderPath): NewBox => ({ key: crypto.randomUUID(), folder });
@@ -93,6 +93,14 @@ export function samePlace(a: Place, b: Place): boolean {
   return a.kind === b.kind && a.id === (b as { readonly id: string }).id;
 }
 
+/** A chat or an agent, by its id. */
+export type Named =
+  | { readonly kind: "chat"; readonly id: ThreadId }
+  | { readonly kind: "agent"; readonly id: AgentId };
+
+const keyOf = (place: Place | Named): string =>
+  place.kind === "chat" || place.kind === "agent" ? `${place.kind}:${place.id}` : place.kind;
+
 const sameFile = (a: FileOver | undefined, b: FileOver | undefined): boolean =>
   a?.folder === b?.folder && a?.path === b?.path;
 
@@ -116,7 +124,9 @@ export function go(places: Places, shown: Shown): Places {
   }
   const steps = [...places.steps.slice(0, places.at + 1), { ...shown, n: here.n + 1 }];
   const kept = steps.slice(-STEPS - 1);
-  return { ...places, steps: kept, at: kept.length - 1 };
+  // A chat that was only stopped is there to be opened again.
+  const gone = places.gone.filter((key) => key !== keyOf(shown.place));
+  return { ...places, steps: kept, at: kept.length - 1, gone };
 }
 
 /** The browser went to one of its entries. One that is no longer kept here (more than `STEPS` back) brings its own. */
@@ -126,9 +136,8 @@ export function arrive(places: Places, entry: Step): Places {
   return { ...places, steps: [entry], at: 0 };
 }
 
-/** A step to a chat that was deleted. */
-const isGone = (places: Places, { place }: Shown): boolean =>
-  place.kind === "chat" && places.gone.includes(place.id);
+/** A step to a chat or an agent that was deleted. */
+const isGone = (places: Places, { place }: Shown): boolean => places.gone.includes(keyOf(place));
 
 const shows = (places: Places, step: Shown, phone: boolean): boolean =>
   !isGone(places, step) && !looksSame(step, now(places), phone);
@@ -178,23 +187,54 @@ export function became(
   key: string,
   chat: Extract<Place, { kind: "chat" }>,
 ): Places {
-  const known = sent(places, key);
+  return nowKnown(sent(places, key), key, chat);
+}
+
+/** The new chat `key` was not begun after all: its first message is not on its way any more, and no chat came of it. */
+export const lost = (places: Places, key: string): Places => nowKnown(places, key, NEW_CHAT);
+
+/** Every step to the new chat `key`, whose first message went, is one to `place`. */
+function nowKnown(places: Places, key: string, place: Place): Places {
+  const isIt = (step: Step): boolean => step.place.kind === "new" && step.place.sent?.key === key;
+  if (!places.steps.some(isIt)) return places;
   return {
-    ...known,
-    steps: known.steps.map((step) =>
-      step.place.kind === "new" && step.place.sent?.key === key ? { ...step, place: chat } : step,
-    ),
+    ...places,
+    steps: places.steps.map((step) => (isIt(step) ? { ...step, place } : step)),
   };
 }
 
-/** A chat was deleted: no step leads to it, and a window that shows it shows the new chat. */
-export function forget(places: Places, id: ThreadId): Places {
+/** The chat in the middle, or the one the dashboard or an agent's page lies over: the last one gone to. */
+export function chatUnder(places: Places): Extract<Place, { kind: "chat" | "new" }> | null {
+  for (let at = places.at; at >= 0; at -= 1) {
+    const step = places.steps[at] as Step;
+    const { place } = step;
+    if ((place.kind === "chat" || place.kind === "new") && !isGone(places, step)) return place;
+  }
+  return null;
+}
+
+/** A chat or an agent was deleted: no step leads to it, and a window that shows it shows the new chat. */
+export function forget(places: Places, deleted: Named): Places {
   const here = now(places);
-  const gone = [...places.gone.filter((each) => each !== id), id].slice(-GONE_KEPT);
+  const key = keyOf(deleted);
+  const gone = [...places.gone.filter((each) => each !== key), key].slice(-GONE_KEPT);
   const next = { ...places, gone };
   return isGone(next, here)
     ? withNow(next, { place: NEW_CHAT, ...(here.list === true ? { list: true } : {}) })
     : next;
+}
+
+/** It was not deleted after all: steps lead to it again, and `step`, which showed it, does so again. */
+export function unforget(places: Places, kept: Named, step: Step): Places {
+  const key = keyOf(kept);
+  return {
+    ...places,
+    gone: places.gone.filter((each) => each !== key),
+    steps:
+      keyOf(step.place) === key
+        ? places.steps.map((each) => (each.n === step.n && isFresh(each.place) ? step : each))
+        : places.steps,
+  };
 }
 
 /** New chat goes on with what stands in the box `key` of those left over, the ones before it being empty; null: all are. */
@@ -208,6 +248,13 @@ export function takeLeft(places: Places, key: string | null): Places {
     left: places.left.slice(at + 1),
   };
 }
+
+/** New chat has an empty box for a while, a tour's: its own waits first of those left over. */
+export const setAside = (places: Places, key: string): Places => ({
+  ...places,
+  fresh: { key, folder: places.fresh.folder },
+  left: [places.fresh.key, ...places.left],
+});
 
 /** The new chat not begun begins in this folder. */
 export const freshIn = (places: Places, folder: FolderPath): Places =>
@@ -235,7 +282,7 @@ export function readPlaces(raw: string | null): Places | null {
     at: at - from,
     fresh,
     left: strings(kept.left),
-    gone: strings(kept.gone).flatMap((id) => ThreadId.safeParse(id).data ?? []),
+    gone: strings(kept.gone),
   };
 }
 

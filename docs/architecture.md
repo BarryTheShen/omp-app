@@ -210,9 +210,9 @@ A server that takes over a running host compares the host's `hello` with its own
 
 | Path | What it holds |
 |---|---|
-| `main.tsx`, `App.tsx` | The entry, and the root that connects, watches the link and lays out the workspace |
+| `main.tsx`, `App.tsx` | The entry, and the root that connects, watches the link and lays out the list, the middle and the side panel |
 | `chat/` | One chat: the composer, the transcript list, the model and thinking menus, and `controller.ts`, the per-chat controller that talks to `A0.chatSession` and keeps the chat's state |
-| `workspace/` | The tabs, windows and panes (built on dockview), their saved layouts, and dragging chats between them |
+| `place/` | What the middle of the window shows (`places.ts`), the way back and forward through the browser's history (`placeStore.ts`), and the chats kept open behind it |
 | `panels/` | The side panels, each one file registered in `panels/registry.tsx`: Usage, Subagents, Progress, Jobs, Questions, Files, Ports and Browser |
 | `sidebar/` | The chat list and the running chats |
 | `settings/` | The settings sheet: omp's settings from `omp-settings.json`, sign-in, MCP servers, devices, quick prompts |

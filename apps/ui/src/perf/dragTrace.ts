@@ -1,4 +1,5 @@
 import type { ClientTraceReport } from "@omp-app/contracts";
+import { LIST_COLUMN } from "../sidebar/ColumnEdge";
 import { clientTags, frameMarks, watchFrames } from "./frames";
 
 /** At most this many reports per page load, at least this far apart, so the log keeps a sample, not a stream. */
@@ -7,22 +8,21 @@ const APART_MS = 2_000;
 /** A drag of fewer moves is a click on the edge, not a resize. */
 const LEAST_MOVES = 5;
 
-/** What a press starts resizing: a divider between panes (dockview's `.dv-sash`), the chat list's edge, another edge. */
+/** What a press starts resizing (`ColumnEdge`): the chat list, or the side panel. */
 function edgeOf(target: EventTarget | null): string | null {
   if (!(target instanceof Element)) return null;
-  if (target.closest(".dv-sash") !== null) return "pane-divider";
   const separator = target.closest('[role="separator"]');
   if (separator === null) return null;
-  return separator.getAttribute("aria-label") === "Resize the chat list"
+  return separator.getAttribute("aria-label") === `Resize the ${LIST_COLUMN.name}`
     ? "list-edge"
-    : "other-edge";
+    : "panel-edge";
 }
 
 /**
- * Measures the frames of each drag that resizes (a divider between panes, the side panel's included, or the chat
- * list's edge) for the server's debug log: how smoothly the desktop window or a browser follows a resize, on the
- * machine it runs on (a test machine's headless WebKit cannot say how the desktop window feels). With a pointer only:
- * a phone resizes nothing by dragging. Returns the function that stops it.
+ * Measures the frames of each drag that resizes (the chat list's edge, the side panel's) for the server's debug log: how
+ * smoothly the desktop window or a browser follows a resize, on the machine it runs on (a test machine's headless WebKit
+ * cannot say how the desktop window feels). With a pointer only: a phone resizes nothing by dragging. Returns the
+ * function that stops it.
  */
 export function traceDrags(report: (trace: ClientTraceReport) => void): () => void {
   if (window.matchMedia("(pointer: coarse)").matches) return () => {};

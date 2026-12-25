@@ -1226,7 +1226,7 @@ export function ThreadView({
     } else if (atEnd.current) list.scrollTop = list.scrollHeight;
     atEnd.current = below === 0 && isAtEnd(list);
   }, [count, below]);
-  // Where it is left, for when it is shown again: a glance at another chat or workspace took a long thread to its end.
+  // Where it is left, for when it is shown again: a glance at another chat took a long thread to its end.
   const idNow = useRef(id);
   idNow.current = id;
   useLayoutEffect(

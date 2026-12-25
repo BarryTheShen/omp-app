@@ -154,7 +154,7 @@ function Turn({ turn, index }: { readonly turn: BtwTurn; readonly index: number 
 }
 
 /**
- * The Questions panel, beside the chat it belongs to (the focused pane's): the side questions asked with omp's `/btw`
+ * The Questions panel, beside the chat it belongs to: the side questions asked with omp's `/btw`
  * (its BTW history). What stops the chat until you answer, and questions asked in threads, are in its Workbench.
  */
 export function BtwPanel({ chat }: { readonly chat: ChatController | null }): ReactNode {

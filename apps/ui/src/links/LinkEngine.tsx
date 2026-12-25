@@ -21,14 +21,14 @@ import { filesOf, resolveFileLink } from "./fileLinks";
  * The app's one way of following links in rendered text (the chat's replies, Workbench, questions, plans, previews,
  * lite): the Markdown engine (`vendor/…/Markdown.tsx`) renders every text the same way, and what a click on a file link
  * does comes from here. A place of the app says only which folder its text belongs to (`LinkPlace`); how a file opens
- * comes from the nearest `FileOpenerScope` (beside the chat in the full app; over the screen on a phone, in lite and
+ * comes from the nearest `FileOpenerScope` (over the chat's room in the full app; over the screen on a phone, in lite and
  * wherever no part opens it its own way); a link that cannot open says why, never nothing. Web links open in a new tab,
  * `#section` links scroll their own text (the Markdown engine itself).
  */
 export interface FileOpener {
   /** The connection the files are read over. */
   readonly client: AppClient;
-  /** Opens a file of a folder: as a pane beside the place, or over the screen; `back` names where its Back returns. */
+  /** Opens a file of a folder over the chat's room, or over the screen; `back` names where its Back returns. */
   readonly open: (folder: FolderPath, path: WorkspaceRelativePath, back: string) => void;
   /** Says why a link was not followed, for a moment. */
   readonly say: (text: string) => void;
@@ -87,9 +87,12 @@ function follower(
  */
 export function LinkEngine({
   client,
+  over,
   children,
 }: {
   readonly client: AppClient;
+  /** Hears how a file open over the screen is closed, while it is (`PlaceStore.over`: a step back closes it). */
+  readonly over?: (close: () => void) => () => void;
   readonly children: ReactNode;
 }): ReactNode {
   const [viewing, setViewing] = useState<{
@@ -97,6 +100,7 @@ export function LinkEngine({
     readonly path: WorkspaceRelativePath;
     readonly back: string;
   } | null>(null);
+  useEffect(() => (viewing === null ? undefined : over?.(() => setViewing(null))), [viewing, over]);
   const [notice, setNotice] = useState<{ readonly text: string; readonly at: number } | null>(null);
   useEffect(() => {
     if (notice === null) return;
@@ -137,8 +141,8 @@ export function LinkEngine({
 }
 
 /**
- * A part of the app that opens files its own way (a chat's pane beside itself, the side panel as a tab); `open` null
- * keeps the way of the part around it. Refusals are said as around it.
+ * A part of the app that opens files its own way (over the chat's room); `open` null keeps the way of the part around it.
+ * Refusals are said as around it.
  */
 export function FileOpenerScope({
   open,
