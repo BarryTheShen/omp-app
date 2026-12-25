@@ -33,21 +33,23 @@ import {
   View,
 } from "react-native";
 import { baseName, childPath, conflictCopyName, parentOf } from "../../ui/src/panels/files/names";
-import { isWhole, type OpenedFile, openedFiles } from "../../ui/src/panels/files/openedFiles";
+import { isWhole, openedFiles } from "../../ui/src/panels/files/openedFiles";
 import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/panels/files/viewer";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { showSheet } from "./actionSheet";
 import { sizeText } from "./attachments";
 import { CodeView } from "./CodeView";
+import { serverOrigin } from "./connection";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
 import { dropEdit, type FileEdit, keepEdit, keptEdit, markUnsaved } from "./fileEdits";
-import { failureText, readFile, writeBytes } from "./fileTransfer";
+import { type FileHere, failureText, readFile, writeBytes } from "./fileTransfer";
 import { keepFile, keptFile } from "./keptFiles";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
 import { pageOffer, sharePage, stopShare, useShares } from "./pageShares";
 import { sayFailure } from "./panelReads";
+import { pictureFile } from "./pictures";
 import { Md } from "./Rows";
 import { SharedRow } from "./SharedRow";
 import { Sheet, SheetHead } from "./Sheet";
@@ -195,7 +197,7 @@ export function FileContent({
   const load = useCallback(
     async (all = false, first = false): Promise<void> => {
       const opened = openedFiles(client);
-      const show = async (file: OpenedFile): Promise<void> => {
+      const show = async (file: FileHere): Promise<void> => {
         const { stat } = file;
         if (stat.kind !== "file") {
           setShown({ kind: "failed", message: `${path} is not a file.` });
@@ -221,8 +223,9 @@ export function FileContent({
         } else {
           read = null;
           if (choice.kind === "image") {
-            const bytes = file.bytes ?? (await readFile(client, folder, path)).pieces.join("");
-            image = `data:${stat.mediaType};base64,${bytes}`;
+            image =
+              file.uri ??
+              `data:${stat.mediaType};base64,${file.bytes ?? (await readFile(client, folder, path)).pieces.join("")}`;
           }
         }
         const kept = read !== null && choice.editable ? await keptEdit(folder, path) : null;
@@ -233,8 +236,12 @@ export function FileContent({
           setChangedOnDisk(false);
         } else takeUp(kept, stat.hash);
       };
-      // As the phone last had it, until its folder says whether it still is that.
-      const before = first ? (opened.kept(folder, path) ?? keptFile(folder, path)) : null;
+      // As the phone last had it (a picture as the text shows it), until its folder says whether it still is that.
+      const before = first
+        ? (pictureFile(serverOrigin(), folder, path) ??
+          opened.kept(folder, path) ??
+          keptFile(folder, path))
+        : null;
       try {
         if (before !== null) {
           await show(before);
@@ -452,7 +459,15 @@ export function FileContent({
 
   function share(): void {
     if (shown.kind !== "open") return;
-    const whole = changedOnDisk ? null : openedFiles(client).kept(folder, path);
+    const { stat, image } = shown;
+    // A picture on the screen is on the phone whole.
+    const here: FileHere | null =
+      image === null
+        ? openedFiles(client).kept(folder, path)
+        : image.startsWith("data:")
+          ? { stat, bytes: image.slice(image.indexOf(",") + 1) }
+          : { stat, uri: image };
+    const whole = changedOnDisk ? null : here;
     void download.start(path, name, setStatus, whole);
   }
 

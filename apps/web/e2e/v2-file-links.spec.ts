@@ -108,6 +108,15 @@ realTest.describe("new UI: a reply's links to files", () => {
       try {
         const page = await realApp.open({ path: "/" });
         const downloads: string[] = [];
+        /** What was asked about the larger picture's file. */
+        const calls: string[] = [];
+        page.on("websocket", (socket) =>
+          socket.on("framesent", ({ payload }) => {
+            const text = payload.toString();
+            if (text.includes("shots/larger.png"))
+              calls.push(/"method":"(\w+)"/.exec(text)?.[1] ?? text);
+          }),
+        );
         page.on("request", (request) => {
           const { pathname } = new URL(request.url());
           if (pathname.startsWith("/download/")) downloads.push(pathname);
@@ -180,12 +189,16 @@ realTest.describe("new UI: a reply's links to files", () => {
         await expect(thread.getByRole("img", { name: "Here" })).toBeVisible({ timeout: 30_000 });
         await expect(thread.getByRole("link", { name: "Image: Gone" })).toBeVisible();
 
-        // A click opens the file.
+        // A click opens the file, with the picture that is here: its folder is only asked whether it changed.
+        await page.waitForTimeout(500);
+        calls.length = 0;
         await larger.click();
         const file = page.getByRole("region", { name: "File larger.png" });
         await expect(file.getByRole("img", { name: "larger.png" })).toBeVisible({
           timeout: 30_000,
         });
+        expect(calls.filter((method) => method !== "watch")).toEqual(["stat"]);
+        expect(downloads).toHaveLength(1);
 
         expect(asked).toBe(0);
         expect(realApp.problems).toEqual([]);

@@ -192,11 +192,18 @@ export async function sendFile(
   }
 }
 
+/** A file that came whole, or lies on the phone at `uri` (a picture the text shows). */
+export type FileHere = OpenedFile & { readonly uri?: string };
+
 /** A file of the phone's cache, for the share sheet; iOS removes it when it needs the room. */
-async function cached(name: string, { text, bytes = "" }: Omit<OpenedFile, "stat">): Promise<File> {
+async function cached(
+  name: string,
+  { text, bytes = "", uri }: Omit<FileHere, "stat">,
+): Promise<File> {
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();
-  if (text !== undefined) await file.write(text);
+  if (uri !== undefined) await new File(uri).copy(file);
+  else if (text !== undefined) await file.write(text);
   else await file.write(bytes, { encoding: "base64" });
   return file;
 }
@@ -230,12 +237,12 @@ export async function downloadToShare(
   path: WorkspaceRelativePath,
   progress: DownloadProgress,
   signal: AbortSignal,
-  whole: OpenedFile | null = null,
+  whole: FileHere | null = null,
   ready: (size: number) => void = () => undefined,
 ): Promise<void> {
-  const small = whole ?? (await openedFiles(client).open(folder, path));
+  const small: FileHere = whole ?? (await openedFiles(client).open(folder, path));
   if (signal.aborted) return;
-  if (isWhole(small)) {
+  if (isWhole(small) || small.uri !== undefined) {
     const file = await cached(path.split("/").at(-1) ?? path, small);
     ready(small.stat.size);
     await Share.share({ url: file.uri });

@@ -2,11 +2,10 @@ import type { AppClient } from "@omp-app/client";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import type { OpenedFile } from "../../ui/src/panels/files/openedFiles";
 import { waitOnShow } from "../../ui/src/perf/waits";
 import { sizeText } from "./attachments";
 import { serverOrigin } from "./connection";
-import { downloadToShare, failureText } from "./fileTransfer";
+import { downloadToShare, type FileHere, failureText } from "./fileTransfer";
 import { colors } from "./theme";
 
 /** A file on its way to the phone for the share sheet: its bytes so far, of its size (0 until known). */
@@ -28,7 +27,7 @@ export function useDownloadToShare(client: AppClient, folder: FolderPath) {
     path: WorkspaceRelativePath,
     name: string,
     said: (text: string | null) => void,
-    whole: OpenedFile | null = null,
+    whole: FileHere | null = null,
   ): Promise<void> => {
     running.current?.abort();
     const controller = new AbortController();

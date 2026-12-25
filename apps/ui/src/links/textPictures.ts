@@ -33,8 +33,8 @@ export interface PictureSize {
 }
 
 interface Kept extends PictureSize {
-  /** Where the store has it: another version of the file is at another address. */
-  readonly address: string;
+  /** The file as it was then: another version of it is another picture. */
+  readonly stat: WorkspaceStatResult;
 }
 
 const list = lastSeen<readonly (readonly [key: string, picture: Kept])[]>(
@@ -42,6 +42,11 @@ const list = lastSeen<readonly (readonly [key: string, picture: Kept])[]>(
   (kept) => (Array.isArray(kept) ? kept : undefined),
 );
 const keptOf = (key: string): Kept | undefined => list.get()?.find(([each]) => each === key)?.[1];
+/** Where the store has it. */
+const placeOf = (key: string): string | undefined => {
+  const stat = keptOf(key)?.stat;
+  return stat && addressOf(key, stat);
+};
 
 /** The pictures ready to draw, as addresses in this page, by where the store has them. */
 const ready = new Map<string, string>();
@@ -76,14 +81,15 @@ function makeReady(address: string, picture: Blob): string {
 }
 
 async function keep(key: string, picture: Kept, bytes: Blob): Promise<void> {
-  const others = (list.get() ?? []).filter(([each]) => each !== key);
-  const gone = [keptOf(key), ...others.slice(KEPT - 1).map(([, each]) => each)];
-  list.set([[key, picture], ...others.slice(0, KEPT - 1)]);
+  const all = list.get() ?? [];
+  const now = [[key, picture] as const, ...all.filter(([each]) => each !== key)].slice(0, KEPT);
+  list.set(now);
+  const places = now.map(([each, { stat }]) => addressOf(each, stat));
   try {
     const kept = await store();
-    for (const each of gone)
-      if (each !== undefined && each.address !== picture.address) await kept?.delete(each.address);
-    await kept?.put(picture.address, new Response(bytes));
+    for (const [each, { stat }] of all)
+      if (!places.includes(addressOf(each, stat))) await kept?.delete(addressOf(each, stat));
+    await kept?.put(addressOf(key, picture.stat), new Response(bytes));
   } catch {
     // The store is full: this page has it.
   }
@@ -95,30 +101,29 @@ export const sizeOf = (folder: FolderPath, path: WorkspaceRelativePath): Picture
 
 /** The picture as it was shown last, when this page still has it. */
 export const pictureReady = (folder: FolderPath, path: WorkspaceRelativePath): string | null =>
-  ready.get(keptOf(keyOf(folder, path))?.address ?? "") ?? null;
+  ready.get(placeOf(keyOf(folder, path)) ?? "") ?? null;
 
 /** The picture as it was shown last, from the browser's store; null when it is not there. */
 export async function pictureKept(
   folder: FolderPath,
   path: WorkspaceRelativePath,
 ): Promise<string | null> {
-  const address = keptOf(keyOf(folder, path))?.address;
+  const address = placeOf(keyOf(folder, path));
   if (address === undefined) return null;
   const answer = ready.has(address) ? undefined : await (await store())?.match(address);
   const picture = await answer?.blob();
   return ready.get(address) ?? (picture === undefined ? null : makeReady(address, picture));
 }
 
-/** What the file holds, when it is still the picture shown last (`stat`: the file now). */
-export async function pictureBytes(
+/** The picture's file as it was shown last, for the viewer a click on it opens. */
+export async function pictureFile(
   folder: FolderPath,
   path: WorkspaceRelativePath,
-  stat: WorkspaceStatResult,
-): Promise<Uint8Array | null> {
-  const key = keyOf(folder, path);
-  if (keptOf(key)?.address !== addressOf(key, stat)) return null;
+): Promise<{ readonly stat: WorkspaceStatResult; readonly whole: Uint8Array } | null> {
+  const stat = keptOf(keyOf(folder, path))?.stat;
   const src = await pictureKept(folder, path);
-  return src === null ? null : new Uint8Array(await (await fetch(src)).arrayBuffer());
+  if (stat === undefined || src === null) return null;
+  return { stat, whole: new Uint8Array(await (await fetch(src)).arrayBuffer()) };
 }
 
 /** The picture as the folder has it now, loaded unless the browser has that very version. */
@@ -149,7 +154,7 @@ async function load(
   const kept = await pictureKept(folder, path);
   if (kept !== null && Date.now() - (known.get(key) ?? 0) < ASK_AGAIN_MS) return kept;
   const files = client.port(WorkspaceFilesPort);
-  if (kept !== null && keptOf(key)?.address === addressOf(key, await files.stat({ folder, path })))
+  if (kept !== null && placeOf(key) === addressOf(key, await files.stat({ folder, path })))
     return kept;
   const file = await openedFiles(client).look(folder, path);
   if (file.stat.size > MOST_BYTES) throw new Error("Too large to show among text.");
@@ -166,10 +171,9 @@ async function load(
     line = turn.catch(() => undefined);
     picture = await turn;
   }
-  const address = addressOf(key, file.stat);
-  const src = makeReady(address, picture);
+  const src = makeReady(addressOf(key, file.stat), picture);
   const { naturalWidth: width, naturalHeight: height } = await drawn(src);
-  void keep(key, { address, width, height }, picture);
+  void keep(key, { stat: file.stat, width, height }, picture);
   return src;
 }
 

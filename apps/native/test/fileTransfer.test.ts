@@ -7,7 +7,7 @@ import {
   MAX_FILE_CHUNK_BYTES,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
-import type { OpenedFile } from "../../ui/src/panels/files/openedFiles";
+import type { FileHere } from "../src/fileTransfer";
 import { files, phone } from "./fakeFiles";
 import { shared } from "./fakeReactNative";
 
@@ -195,7 +195,7 @@ test("a small file comes over the connection there is, and one that is on the ph
   const port = { open: async () => ({ stat, text: `line ${++opens}` }) };
   const client = { port: () => port, hasCapability: () => true } as unknown as AppClient;
   const sizes: number[] = [];
-  const share = (whole: OpenedFile | null) =>
+  const share = (whole: FileHere | null) =>
     downloadToShare(
       client,
       "http://server",
@@ -208,7 +208,12 @@ test("a small file comes over the connection there is, and one that is on the ph
     );
   await share(null);
   expect(files.get("caches/a.conf")).toBe("line 1");
-  await share({ stat, text: "shown" } as OpenedFile);
+  await share({ stat, text: "shown" } as FileHere);
   expect(files.get("caches/a.conf")).toBe("shown");
-  expect([opens, sizes, shared.length]).toEqual([1, [6, 6], 2]);
+  // One that lies on the phone under another name (a picture of the text) goes out under its own.
+  files.set("caches/pictures/12.conf", "drawn");
+  await share({ stat, uri: "file:///caches/pictures/12.conf" } as FileHere);
+  expect(files.get("caches/a.conf")).toBe("drawn");
+  expect(files.get("caches/pictures/12.conf")).toBe("drawn");
+  expect([opens, sizes, shared.length]).toEqual([1, [6, 6, 6], 3]);
 });

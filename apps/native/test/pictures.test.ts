@@ -1,11 +1,18 @@
 /** The pictures text names by their path, as the phone loads and keeps them (`pictures`). */
 import { beforeEach, expect, test } from "bun:test";
 import type { AppClient } from "@omp-app/client";
-import { AppFailure, type FolderPath, type WorkspaceRelativePath } from "@omp-app/contracts";
+import {
+  AppFailure,
+  type FolderPath,
+  type WorkspaceRelativePath,
+  type WorkspaceStatResult,
+} from "@omp-app/contracts";
 import { files, phone } from "./fakeFiles";
 import "./fakeReactNative";
 
-const { forgetReadPictures, pictureKept, pictureNow } = await import("../src/pictures");
+const { forgetReadPictures, pictureFile, pictureKept, pictureNow } = await import(
+  "../src/pictures"
+);
 
 const ORIGIN = "https://server.test";
 const FOLDER = "/work" as FolderPath;
@@ -77,6 +84,11 @@ test("one seen before is there at the next start, and only a newer version is lo
   const first = await now("look.jpg");
   forgetReadPictures();
   expect(kept("look.jpg")).toEqual(first);
+  // Its file's screen has it as well, with the file's version, which says whether it is still that.
+  expect(pictureFile(ORIGIN, FOLDER, at("look.jpg"))).toEqual({
+    stat: { size: 300_000, modifiedMs: 1 } as WorkspaceStatResult,
+    uri: first.uri,
+  });
   calls.length = 0;
   expect(await now("look.jpg")).toEqual(first);
   // Asked about once, whether it is still the same; back in view a moment later, not again.

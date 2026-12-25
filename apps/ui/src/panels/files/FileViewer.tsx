@@ -21,13 +21,13 @@ import {
 import { Boundary } from "../../Boundary";
 import { downloads } from "../../downloads/store";
 import { LinkPlace } from "../../links/LinkEngine";
-import { pictureBytes } from "../../links/textPictures";
+import { pictureFile } from "../../links/textPictures";
 import { loadable } from "../../loadable";
 import { useWaitProbe } from "../../perf/waits";
 import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 import { previewDocument } from "./htmlPreview";
 import { baseName } from "./names";
-import { bytesOf, type OpenedFile, openedFiles } from "./openedFiles";
+import { bytesOf, openedFiles } from "./openedFiles";
 import type { PdfSource } from "./PdfView";
 import { type ConflictChoice, resolveConflict, saveText } from "./save";
 import { readFileBytes, readFileRange, sizeText } from "./transfer";
@@ -146,8 +146,6 @@ export function FileViewer({
           setShown({ state: "ready", stat, choice, bytes: new Uint8Array(), complete: false });
           return;
         }
-        // A picture the text shows is here already.
-        whole ??= choice.kind === "image" ? await pictureBytes(folder, path, stat) : null;
         const read =
           whole !== null
             ? { bytes: whole, size: whole.length }
@@ -174,10 +172,17 @@ export function FileViewer({
         }
         setShown({ state: "ready", stat, choice, bytes: read.bytes, complete });
       };
-      const before: OpenedFile | null = first ? opened.kept(folder, path) : null;
+      const kept = first ? opened.kept(folder, path) : null;
+      // A picture the text shows is here too, however long its file.
+      const before =
+        kept === null
+          ? first
+            ? await pictureFile(folder, path)
+            : null
+          : { stat: kept.stat, whole: bytesOf(kept) };
       try {
         if (before !== null) {
-          await show(before.stat, bytesOf(before));
+          await show(before.stat, before.whole);
           // Changed since, it shows as it is now, unless something was typed meanwhile: that is told as a change is.
           if (await opened.current(folder, path, before)) return;
           if (keep.current.dirty) {

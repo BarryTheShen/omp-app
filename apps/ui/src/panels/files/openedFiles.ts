@@ -73,7 +73,7 @@ export class OpenedFiles {
   async current(
     folder: FolderPath,
     path: WorkspaceRelativePath,
-    file: OpenedFile,
+    file: Pick<OpenedFile, "stat">,
   ): Promise<boolean> {
     try {
       const stat = await this.#client.port(WorkspaceFilesPort).stat({ folder, path });

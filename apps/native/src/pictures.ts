@@ -9,6 +9,7 @@ import {
   type FolderPath,
   WorkspaceFilesPort,
   type WorkspaceRelativePath,
+  type WorkspaceStatResult,
 } from "@omp-app/contracts";
 import { Directory, File, Paths } from "expo-file-system";
 import { Image } from "react-native";
@@ -24,7 +25,9 @@ export interface Picture {
 }
 
 interface Kept {
-  /** Its file's name: iOS moves the app's folders with an update. */
+  /** The chat's file as it was then. */
+  readonly stat: WorkspaceStatResult;
+  /** Its file's name here: iOS moves the app's folders with an update. */
   readonly name: string;
   readonly width: number;
   readonly height: number;
@@ -91,6 +94,17 @@ export function pictureKept(
   if (kept === undefined) return null;
   const file = new File(folder, kept.name);
   return file.exists ? { uri: file.uri, width: kept.width, height: kept.height } : null;
+}
+
+/** The picture's file as it was shown last, for the screen a tap on it opens. */
+export function pictureFile(
+  origin: string,
+  at: FolderPath,
+  path: WorkspaceRelativePath,
+): { readonly stat: WorkspaceStatResult; readonly uri: string } | null {
+  const picture = pictureKept(origin, at, path);
+  const stat = all().get(keyOf(origin, at, path))?.stat;
+  return picture === null || stat === undefined ? null : { stat, uri: picture.uri };
 }
 
 /** Pictures on their way, so one named twice comes once. */
@@ -160,7 +174,7 @@ async function load(
   const { width, height } = await Image.getSize(on.uri).catch(() => {
     throw new NotShown("This file cannot be shown as a picture. Tap to open it.");
   });
-  remember(key, { name, width, height });
+  remember(key, { stat: file.stat, name, width, height });
   return { uri: on.uri, width, height };
 }
 
