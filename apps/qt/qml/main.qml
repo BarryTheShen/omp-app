@@ -2068,7 +2068,8 @@ ApplicationWindow {
                         }
                         Label {
                             anchors.centerIn: parent
-                            visible: firstDashboard.item === null
+                            // Its first parts are drawn while the others are still being made: these words stood over them.
+                            visible: firstDashboard.item === null && firstDashboard.children.length <= 2
                             text: "Opening the dashboard…"
                             color: Theme.t3
                             font.pixelSize: Theme.small
