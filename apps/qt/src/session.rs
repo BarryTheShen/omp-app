@@ -2872,7 +2872,8 @@ async fn next_link(
                 return Some(connection);
             }
         }
-        if since.elapsed() >= follow::SEND_WITHIN {
+        // A window that closed gets no other: what it had asked last held all that the window knew for half an hour more.
+        if since.elapsed() >= follow::SEND_WITHIN || shared.closed.load(Ordering::SeqCst) {
             return None;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
