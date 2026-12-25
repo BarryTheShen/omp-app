@@ -74,9 +74,11 @@ realTest.describe("new UI: signing in to a provider", () => {
       await startSignIn(page, "Test Callback");
 
       const section = signInSection(page);
-      await expect(
-        section.getByRole("link", { name: "Open Test Callback's sign-in page" }),
-      ).toHaveAttribute("href", PAGE, { timeout: 60_000 });
+      await expect(section.getByRole("link", { name: "Open the sign-in page" })).toHaveAttribute(
+        "href",
+        PAGE,
+        { timeout: 60_000 },
+      );
       await section.getByRole("button", { name: "Copy link" }).click();
       await expect(section.getByRole("button", { name: "Copied" })).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(PAGE);
@@ -102,9 +104,7 @@ realTest.describe("new UI: signing in to a provider", () => {
       const page = await realApp.open({ path: "/" });
       await startSignIn(page, "Test Hang");
       const section = signInSection(page);
-      await expect(
-        section.getByRole("link", { name: "Open Test Hang's sign-in page" }),
-      ).toBeVisible({
+      await expect(section.getByRole("link", { name: "Open the sign-in page" })).toBeVisible({
         timeout: 60_000,
       });
       await section.getByRole("button", { name: "Cancel sign-in" }).click();
@@ -122,10 +122,12 @@ realTest.describe("new UI: signing in to a provider", () => {
       });
       await page.keyboard.press("Escape");
       await expect(sheet(page)).toBeHidden();
-      const question = page.getByRole("dialog", { name: /Paste its address here/ });
-      await expect(
-        question.getByRole("link", { name: "Open Test Callback's sign-in page" }),
-      ).toHaveAttribute("href", PAGE);
+      const question = page.getByRole("dialog", { name: "Sign in to Test Callback" });
+      await expect(question.getByText(/Paste its address here/)).toBeVisible();
+      await expect(question.getByRole("link", { name: "Open the sign-in page" })).toHaveAttribute(
+        "href",
+        PAGE,
+      );
       await expect(question.getByRole("button", { name: "Copy link" })).toBeVisible();
       await question.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(question).toBeHidden({ timeout: 30_000 });

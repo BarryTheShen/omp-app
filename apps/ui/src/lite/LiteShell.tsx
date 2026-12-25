@@ -28,6 +28,7 @@ import { ConnectionBanner } from "../ConnectionBanner";
 import { ChatPane } from "../chat/ChatPane";
 import { useChatTitle } from "../chat/chatTitle";
 import { ChatController, type ChatTarget } from "../chat/controller";
+import { deliverUnsentChats } from "../chat/deliverUnsentChats";
 import { ChatDraft } from "../chat/drafts";
 import { firstPromptOf } from "../chat/firstPrompts";
 import { LinkReopens } from "../chat/reopens";
@@ -84,6 +85,13 @@ const newChat = (folder: FolderPath): Shown => ({
   key: crypto.randomUUID(),
   target: { kind: "new", folder },
 });
+
+/**
+ * What a new chat's text and message on its way are kept under until it has an id: one name for all of a folder's, as on
+ * the phone. Each load of the page is a new chat here, and under a name of its own nothing found them again: typed text
+ * was gone after a reload, and a message whose chat was still opening stayed behind for good (until 2026-12-24).
+ */
+const newChatName = (folder: FolderPath): string => `lite:${folder}`;
 
 /** The folder's chats, newest first: the ones whose first reply runs now (omp has not saved them yet), then the saved. */
 function folderChats(list: ChatList): readonly FolderChat[] {
@@ -142,6 +150,7 @@ export function LiteShell({
   // A link that stopped answering shows as such and is opened again (#2789), as in the full app.
   useEffect(() => watchLink(client), [client]);
   useEffect(() => watchStuckLink(client), [client]);
+  useEffect(() => deliverUnsentChats(client, launchFolder), [client, launchFolder]);
   // "Match omp app" in the theme menu follows the look kept on the server for every device (#144).
   useEffect(() => followAppLook(client), [client]);
   return (
@@ -189,28 +198,32 @@ function LiteChats({
   useEffect(() => {
     const kept =
       shown.target.kind === "existing" ? chatCache.take(client, shown.target.threadId) : undefined;
-    const next = kept ?? new ChatController(client, shown.target, folder, shown.key);
+    const next = kept ?? new ChatController(client, shown.target, folder, newChatName(folder));
     setOpened({ key: shown.key, attempt, controller: next });
     // The chat the address named at load, if the server no longer has it (a chat nobody wrote in is stopped and forgotten
     // after a while), is replaced by a new one with nothing said. Its first open only: any other failure, and any
     // later open, keeps Try again and New chat.
     if (kept === undefined)
       void next.open(shown.askedAtLoad === true && attempt === 0 ? { newChatIfGone: true } : {});
+    const stopFollowing = reopens.follow(next.store);
     const stopAsks = next.onPaneAsk((ask) => {
       if (ask.kind === "new-chat") {
-        const replacement = newChat(folder);
         // Text typed in the chat this one replaces is the new chat's, under the key its box reads (`ChatDraft.forNewChat`).
         if (ask.draft !== undefined)
-          ChatDraft.forNewChat(client, replacement.key).change(ask.draft);
-        setShown(replacement);
+          ChatDraft.forNewChat(client, newChatName(folder)).change(ask.draft);
+        setShown(newChat(folder));
         return;
       }
       if (ask.by === "person") reopens.reset();
-      else if (!reopens.take(shown.key)) return;
+      else if (!reopens.take(shown.key)) {
+        next.notReopened();
+        return;
+      }
       setAttempt((count) => count + 1);
     });
     return () => {
       stopAsks();
+      stopFollowing();
       chatCache.keep(client, next);
     };
   }, [client, folder, shown, attempt, reopens]);
@@ -253,6 +266,19 @@ function LiteChat({
   const snapshot = useSyncExternalStore(controller.store.subscribe, controller.store.getSnapshot);
   const title = useChatTitle(controller, snapshot.entries);
   const threadId = controller.threadId;
+  const begun = !existing && threadId !== null && snapshot.entries.length > 0;
+  // The next new chat's box starts empty.
+  useEffect(() => {
+    if (begun) controller.draft.leaveNewChatKey();
+  }, [controller, begun]);
+  /**
+   * New chat pressed while this one's first message waits for the chat to open: the next one comes once it has, as both
+   * are kept under one name until then (`newChatName`). The press did nothing.
+   */
+  const [newWanted, setNewWanted] = useState(false);
+  useEffect(() => {
+    if (newWanted && begun) onNew();
+  }, [newWanted, begun, onNew]);
   const [switching, setSwitching] = useState(false);
   const [query, setQuery] = useState("");
   const listed = switcherChats(chats, query);
@@ -334,7 +360,10 @@ function LiteChat({
           className={HEADER_BUTTON}
           aria-label="New chat"
           title="New chat"
-          onClick={onNew}
+          onClick={() => {
+            if (threadId === null && snapshot.entries.length > 0) setNewWanted(true);
+            else onNew();
+          }}
         >
           <SquarePen className={HEADER_ICON} />
         </Button>

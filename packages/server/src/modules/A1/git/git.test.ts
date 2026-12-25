@@ -1,17 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, stat } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { AppFailure } from "@omp-app/contracts";
 import { fakeProgramFile } from "../../../test-fixtures/fake-program";
+import { removeTree } from "../fs/remove-tree";
 import { readWorkspaceState, type WorkspaceState } from "./git";
 
 const dataRoot = resolve(import.meta.dir, "../../../../../../.data");
 const temporaryRoots: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryRoots.splice(0).map((path) => rm(path, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryRoots.splice(0).map((path) => removeTree(path)));
 });
 
 describe("readWorkspaceState", () => {

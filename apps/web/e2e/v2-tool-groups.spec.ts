@@ -182,3 +182,61 @@ realTest.describe("new UI: grouped tool calls with the lines between them", () =
     },
   );
 });
+
+realTest.describe("new UI: what the reader opened in a long chat", () => {
+  const LONG = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(18);
+  const said = (n: number) => reply(`t${n}`, n, [{ type: "text", text: `answer ${n}: ${LONG}` }]);
+  realTest.use({
+    seedEntries: {
+      entries: [
+        {
+          type: "message",
+          id: "u1",
+          parentId: null,
+          timestamp: STAMP,
+          message: { role: "user", content: "Tell me a lot", timestamp: AT },
+        },
+        ...Array.from({ length: 60 }, (_, n) => said(n + 1)),
+        reply("a1", 100, [
+          { type: "thinking", thinking: "THOUGHT-MARK" },
+          { type: "text", text: "Now the one step." },
+          bash("c1", "echo one"),
+        ]),
+        ran("r1", 101, "c1", "OUTPUT-MARK\n".repeat(30)),
+        reply("a2", 102, [{ type: "text", text: "That was the step." }], "stop"),
+      ],
+    },
+  });
+
+  realTest(
+    "a step and a thinking opened are still open after they were scrolled out of sight",
+    async ({ realApp }, testInfo) => {
+      testInfo.setTimeout(180_000);
+      const page = await realApp.open({ path: "/" });
+      const transcript = page.getByRole("region", { name: "Transcript" });
+      await page
+        .getByRole("navigation", { name: "Chats" })
+        .getByRole("button", { name: /^Tell me a lot/ })
+        .click();
+      const end = transcript.getByText("That was the step.");
+      await expect(end).toBeVisible({ timeout: 60_000 });
+      const step = transcript.getByRole("button", { name: /echo one/ });
+      const thinking = transcript.getByRole("button", { name: "thinking" });
+      await step.click();
+      await thinking.click();
+      await expect(transcript.getByText("OUTPUT-MARK").first()).toBeVisible();
+      await expect(transcript.getByText("THOUGHT-MARK")).toBeVisible();
+
+      await transcript.hover();
+      await expect(async () => {
+        await page.mouse.wheel(0, -1_500);
+        await expect(thinking).toHaveCount(0, { timeout: 200 });
+      }).toPass({ timeout: 30_000 });
+      await page.getByRole("button", { name: "Jump to latest" }).click();
+      await expect(end).toBeInViewport({ timeout: 10_000 });
+      await expect(step).toHaveAttribute("aria-expanded", "true");
+      await expect(thinking).toHaveAttribute("aria-expanded", "true");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+});

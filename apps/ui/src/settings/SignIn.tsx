@@ -1,3 +1,4 @@
+import { signInWarning } from "@omp-app/contracts";
 import type {
   LoginProvider,
   ProviderAccount,
@@ -24,6 +25,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ChatController } from "../chat/controller";
+import { useSignInEnds } from "../chat/signInSoon";
+import { timeWords } from "../chat/taskTime";
 import { ownLastSeen } from "../lastSeen";
 import { SignInProgress } from "./SignInProgress";
 
@@ -82,6 +85,7 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
   const [choice, setChoice] = useState<string | null>(null);
   /** Counts the sign-ins and sign-outs, so each signed-in provider reads its accounts again after one. */
   const [changes, setChanges] = useState(0);
+  const ends = useSignInEnds(controller.client);
   // Until the read answers, the list shown last; a read that fails keeps it, and says so.
   const read = useCallback(
     () =>
@@ -133,6 +137,7 @@ function Providers({ controller }: { readonly controller: ChatController }): Rea
             provider={provider}
             controller={controller}
             changes={changes}
+            endsAt={ends.find((each) => each.provider === provider.id)?.endsAt}
             onAdd={busy === null ? () => login(provider) : null}
             onChanged={changed}
           />
@@ -203,6 +208,7 @@ function ProviderAccountsRow({
   provider,
   controller,
   changes,
+  endsAt,
   onAdd,
   onChanged,
 }: {
@@ -210,7 +216,9 @@ function ProviderAccountsRow({
   readonly controller: ChatController;
   /** Bumped after every sign-in and sign-out: the accounts are read again. */
   readonly changes: number;
-  /** Signs in to another account of this provider; null while a sign-in runs. */
+  /** When its sign-in ends, when the provider says so: signed in again before then, no chat stops. */
+  readonly endsAt: number | undefined;
+  /** Signs in to another account of this provider, or to the same one again; null while a sign-in runs. */
   readonly onAdd: (() => void) | null;
   /** A sign-out happened: the provider list is read again. */
   readonly onChanged: () => void;
@@ -258,10 +266,11 @@ function ProviderAccountsRow({
       .finally(() => setSigningOut(false));
   };
 
+  const soon = endsAt !== undefined && signInWarning(endsAt, Date.now()) !== null;
   return (
     <li className="border-b border-l1 py-2.5" aria-label={provider.name}>
       <div className="flex items-center justify-between gap-4 text-sm">
-        <span className="min-w-0 truncate font-medium text-t1">{provider.name}</span>
+        <span className="min-w-0 font-medium text-pretty text-t1">{provider.name}</span>
         <Button
           size="sm"
           variant="ghost"
@@ -269,9 +278,15 @@ function ProviderAccountsRow({
           onClick={() => onAdd?.()}
           data-tour="provider-add-account"
         >
-          Add another account
+          {soon ? "Sign in again" : "Add another account"}
         </Button>
       </div>
+      {endsAt !== undefined && (
+        <p className={`mt-0.5 text-xs text-pretty ${soon ? "text-warn-ink" : "text-t3"}`}>
+          {`Signed in until ${timeWords(endsAt)}.`}
+          {soon && " Its chats stop then."}
+        </p>
+      )}
       {accounts === null && problem === null && (
         <p className="mt-1 text-xs text-t3">Reading its accounts…</p>
       )}

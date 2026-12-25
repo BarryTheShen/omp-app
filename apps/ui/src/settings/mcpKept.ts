@@ -3,12 +3,15 @@
  * it shows, for a page that has not read them yet, with nothing an argument, an address or a header may hold a key in.
  */
 import { type FolderPath, McpConfigListResult, type McpConfigServer } from "@omp-app/contracts";
-import { checkedBy, lastSeen } from "../lastSeen";
+import { checkedBy, FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
 import { reachWords } from "./mcpForm";
 
 const read = new Map<FolderPath, readonly McpConfigServer[]>();
-const rows = (folder: FolderPath) =>
-  lastSeen<McpConfigListResult>(`mcp-rows:${folder}`, checkedBy(McpConfigListResult));
+const rows = lastSeenOf<McpConfigListResult>(
+  "mcp-rows",
+  FOLDERS_KEPT,
+  checkedBy(McpConfigListResult),
+);
 
 /** A server as its row shows it (`reachWords` masks what names a secret, and leaves an address its origin). */
 function rowOf({ config, ...server }: McpConfigServer): McpConfigServer {

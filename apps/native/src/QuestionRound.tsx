@@ -1,0 +1,508 @@
+/**
+ * One question at a time, over the whole screen: everything the agents ask in every chat, one after another, for a
+ * person whom twelve questions at once are too much for. A tap answers and brings the next; for five seconds it can be
+ * taken back, and only then does it go. A question can wait until the end, or until later, or be skipped. The rules are
+ * `round.ts`, what goes to the server and when `roundRun.ts`; here is what one sees.
+ *
+ * It covers everything, on an iPad the columns too, and has pages of its own: a question's thread opens over it, and
+ * closing the thread comes back to the same question.
+ */
+import type { AppClient } from "@omp-app/client";
+import type {
+  FolderPath,
+  ThreadId,
+  WorkspaceRelativePath,
+  WorkThreadSummary,
+} from "@omp-app/contracts";
+import { useFocusEffect } from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import * as Haptics from "expo-haptics";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  SlideInLeft,
+  SlideInRight,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { baseName } from "../../ui/src/panels/files/names";
+import {
+  answerOf,
+  endWords,
+  heldWords,
+  type OmpItem,
+  placeIn,
+  type Round,
+} from "../../ui/src/panels/workbench/round";
+import { RoundRun } from "../../ui/src/panels/workbench/roundRun";
+import { useRoundItems } from "../../ui/src/panels/workbench/waitingQuestions";
+import { useWaitProbe } from "../../ui/src/perf/waits";
+import { Icon } from "./chrome";
+import { FileScreen } from "./FileScreen";
+import { useThreads } from "./inView";
+import { KeyboardArea } from "./KeyboardArea";
+import { useKeyboardRoom, useRoomBelow } from "./keyboard";
+import { LinkPlace } from "./links";
+import { QuestionCard } from "./Questions";
+import { ReminderSheet } from "./ReminderSheet";
+import { Confetti, RoundEnd } from "./RoundEnd";
+import { canAnswer, RoundQuestion } from "./RoundQuestion";
+import { ThreadScreen } from "./ThreadScreen";
+import { colors } from "./theme";
+
+type Pages = {
+  Round: undefined;
+  Thread: {
+    readonly id: WorkThreadSummary["id"];
+    readonly title: string;
+    readonly folder: FolderPath | null;
+  };
+  File: { readonly folder: FolderPath; readonly path: WorkspaceRelativePath };
+};
+const Stack = createNativeStackNavigator<Pages>();
+
+export function QuestionRound({
+  client,
+  onClose,
+  onOpenChat,
+}: {
+  client: AppClient;
+  onClose: () => void;
+  /** Open its chat, in a question's thread: the round is left for it. */
+  onOpenChat: (threadId: ThreadId) => void;
+}) {
+  const [run] = useState(
+    () =>
+      new RoundRun(client, (reason) =>
+        Alert.alert(
+          "Not sent",
+          `An answer did not go through: ${reason}. Its question still waits for you.`,
+        ),
+      ),
+  );
+  useEffect(() => () => run.close(), [run]);
+  useEffect(() => {
+    // iOS may end the app any time from here: what is held goes now.
+    const watch = AppState.addEventListener("change", (state) => {
+      if (state === "background") run.lookAway();
+    });
+    return () => watch.remove();
+  }, [run]);
+  return (
+    <KeyboardArea name="questions" alone style={styles.screen}>
+      <Stack.Navigator>
+        <Stack.Screen name="Round" options={{ headerShown: false }}>
+          {({ navigation }) => (
+            <RoundScreen
+              client={client}
+              run={run}
+              onClose={onClose}
+              onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+              onOpenThread={(thread) => {
+                run.lookAway();
+                navigation.push("Thread", thread);
+              }}
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen
+          name="Thread"
+          options={({ route }) => ({
+            title: route.params.title,
+            headerBackTitle: "Questions",
+            fullScreenGestureEnabled: true,
+          })}
+        >
+          {({ route, navigation }) => (
+            <ThreadScreen
+              client={client}
+              id={route.params.id}
+              chatId={null}
+              folder={route.params.folder}
+              onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+              onOpenThread={({ id, title }) =>
+                navigation.push("Thread", { id, title, folder: route.params.folder })
+              }
+              onOpenChat={onOpenChat}
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen
+          name="File"
+          options={({ route }) => ({
+            title: baseName(route.params.path),
+            fullScreenGestureEnabled: true,
+          })}
+        >
+          {({ route, navigation }) => (
+            <FileScreen
+              client={client}
+              folder={route.params.folder}
+              path={route.params.path}
+              onOpenFile={(folder, path) => navigation.push("File", { folder, path })}
+            />
+          )}
+        </Stack.Screen>
+      </Stack.Navigator>
+    </KeyboardArea>
+  );
+}
+
+function RoundScreen({
+  client,
+  run,
+  onClose,
+  onOpenThread,
+  onOpenFile,
+}: {
+  client: AppClient;
+  run: RoundRun;
+  onClose: () => void;
+  onOpenThread: (thread: Pages["Thread"]) => void;
+  onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const items = useRoundItems(client);
+  useEffect(() => {
+    if (items !== null) run.heard(items);
+  }, [items, run]);
+  useFocusEffect(useCallback(() => run.lookBack(), [run]));
+  const state = useSyncExternalStore(run.subscribe, run.getSnapshot);
+  const { round } = state;
+  const chats = useThreads(client, ({ list }) => list?.chats);
+  const folderOf = (chat: ThreadId | null): FolderPath | null =>
+    chats?.find((each) => each.threadId === chat)?.folder ?? null;
+  const [drawn, setDrawn] = useState(false);
+  useWaitProbe(client, "questions: one at a time", !drawn, "questions");
+  // The keyboard comes up over the foot's keys, and the box rides on it.
+  const room = useRoomBelow(insets.bottom);
+  const keyboardRoom = useKeyboardRoom(insets.bottom, 0, room.below);
+  const item = round?.left[0];
+  /** The question the times are shown for: they go with it. */
+  const [reminding, setReminding] = useState<string | null>(null);
+  if (reminding !== null && reminding !== item?.key) setReminding(null);
+
+  const answerNow = () => {
+    const draft = item === undefined ? undefined : round?.drafts[item.key];
+    const answer = draft === undefined ? null : answerOf(draft);
+    if (answer === null) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    run.answer(answer);
+  };
+  const ended = round !== null && round.endedAt !== null;
+  const last = (round?.left.length ?? 0) < 2;
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.column}>
+        {round !== null && ended ? null : <Top round={round} onClose={onClose} />}
+        <Line round={round} run={run} />
+        <Animated.View
+          ref={room.ref}
+          onLayout={room.onLayout}
+          style={[styles.body, keyboardRoom.screenStyle]}
+        >
+          {round === null ? (
+            <ActivityIndicator style={styles.body} color={colors.muted} />
+          ) : ended ? (
+            <View style={styles.body} onLayout={() => setDrawn(true)}>
+              <RoundEnd key={round.endedAt} round={round} onDone={onClose} />
+            </View>
+          ) : item === undefined ? null : (
+            <Animated.View
+              key={item.key}
+              // The first one is there with the screen.
+              entering={
+                !drawn
+                  ? undefined
+                  : round.way === "back"
+                    ? SlideInLeft.duration(SLIDE_MS)
+                    : SlideInRight.duration(SLIDE_MS)
+              }
+              exiting={FadeOut.duration(120)}
+              style={styles.body}
+            >
+              <LinkPlace client={client} folder={folderOf(item.chat)} onOpenFile={onOpenFile}>
+                {item.kind === "omp" ? (
+                  <OmpQuestion
+                    client={client}
+                    item={item}
+                    run={run}
+                    onLayout={() => setDrawn(true)}
+                  />
+                ) : (
+                  <RoundQuestion
+                    client={client}
+                    run={run}
+                    state={state}
+                    item={item}
+                    below={room.below}
+                    onLayout={() => setDrawn(true)}
+                    onOpenThread={() =>
+                      onOpenThread({
+                        id: item.asked.thread,
+                        title: item.asked.title,
+                        folder: folderOf(item.chat),
+                      })
+                    }
+                  />
+                )}
+              </LinkPlace>
+            </Animated.View>
+          )}
+        </Animated.View>
+        {round === null || ended || item === undefined ? null : (
+          <>
+            {item.kind === "thread" && canAnswer(item.asked.question, round.drafts[item.key]) ? (
+              <Animated.View entering={FadeIn.duration(160)} style={styles.answerRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Answer"
+                  onPress={answerNow}
+                  style={({ pressed }) => [styles.answer, pressed && styles.pressed]}
+                >
+                  <Text style={styles.answerText}>Answer</Text>
+                </Pressable>
+              </Animated.View>
+            ) : null}
+            <View style={styles.foot}>
+              {last ? null : <Key label="At the end" onPress={() => run.toTheEnd()} />}
+              {item.kind === "omp" ? null : (
+                <>
+                  <Key label="Remind me" onPress={() => setReminding(item.key)} />
+                  <Key label="Skip" onPress={() => run.skip()} />
+                </>
+              )}
+            </View>
+          </>
+        )}
+        <View style={{ height: insets.bottom }} />
+      </View>
+      {reminding === null ? null : (
+        <ReminderSheet
+          bottom={insets.bottom}
+          onClose={() => setReminding(null)}
+          onPick={(until) => {
+            setReminding(null);
+            run.putAway(until);
+          }}
+        />
+      )}
+      {round !== null && ended && endWords(round).cheer ? <Confetti key={round.endedAt} /> : null}
+    </View>
+  );
+}
+
+/** × to leave, how far the round is, and which question of how many this one is. */
+function Top({ round, onClose }: { round: Round | null; onClose: () => void }) {
+  const place = round === null ? null : placeIn(round);
+  const part = place === null || place.of === 0 ? 0 : place.done / place.of;
+  const filled = useSharedValue(part);
+  useEffect(() => {
+    filled.value = withTiming(part, { duration: SLIDE_MS });
+  }, [part, filled]);
+  const fill = useAnimatedStyle(() => ({ width: `${filled.value * 100}%` }));
+  return (
+    <View style={styles.top}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        onPress={onClose}
+        style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+      >
+        <Icon name="xmark" size={18} color={colors.text} />
+      </Pressable>
+      <View style={styles.track}>
+        <Animated.View style={[styles.fill, fill]} />
+      </View>
+      {place === null ? null : (
+        <Text style={styles.count} maxFontSizeMultiplier={1.6}>
+          {place.at} of {place.of}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** The one line under the bar: what was just answered, and the way back. Its room is always there, so nothing moves. */
+function Line({ round, run }: { round: Round | null; run: RoundRun }) {
+  const held = round?.held ?? null;
+  return (
+    <View style={styles.lineRoom}>
+      {held !== null ? (
+        <Animated.View
+          key={held.item.key}
+          entering={FadeIn.duration(200)}
+          exiting={FadeOut.duration(200)}
+          style={styles.line}
+        >
+          <Text style={styles.lineText} numberOfLines={1} maxFontSizeMultiplier={1.4}>
+            {heldWords(held, Date.now())}
+          </Text>
+          {held.given.kind === "answer" &&
+          held.given.answer.picked.length > 0 &&
+          held.given.answer.note === undefined ? (
+            <LineKey label="Add a note" onPress={() => run.takeBack(true)} />
+          ) : null}
+          <LineKey label="Take back" onPress={() => run.takeBack()} />
+        </Animated.View>
+      ) : round?.elsewhere === true ? (
+        <Animated.View
+          key="elsewhere"
+          entering={FadeIn.duration(200)}
+          exiting={FadeOut.duration(200)}
+          style={styles.line}
+        >
+          <Text
+            style={styles.lineText}
+            accessibilityLiveRegion="polite"
+            maxFontSizeMultiplier={1.4}
+          >
+            Answered in another place
+          </Text>
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+}
+
+function LineKey({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      style={({ pressed }) => [styles.lineKey, pressed && styles.pressed]}
+    >
+      <Text style={styles.lineKeyText} maxFontSizeMultiplier={1.4}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** omp's own question that stops its chat, on the card it has everywhere. */
+function OmpQuestion({
+  client,
+  item,
+  run,
+  onLayout,
+}: {
+  client: AppClient;
+  item: OmpItem;
+  run: RoundRun;
+  onLayout: () => void;
+}): ReactNode {
+  return (
+    <View style={styles.body} onLayout={onLayout}>
+      <Text style={styles.from} numberOfLines={1}>
+        {item.title ?? "A new chat"} waits for this
+      </Text>
+      <QuestionCard
+        client={client}
+        chat={item.chat}
+        request={item.request}
+        onAnswer={(id, answer) => run.answerOmp(item, id, answer)}
+      />
+    </View>
+  );
+}
+
+/** The second tap of a double one was meant for the question before: it does nothing to the next. */
+const DOUBLE_TAP_MS = 400;
+
+function Key({ label, onPress }: { label: string; onPress: () => void }) {
+  const pressedAt = useRef(0);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => {
+        const now = Date.now();
+        if (now - pressedAt.current < DOUBLE_TAP_MS) return;
+        pressedAt.current = now;
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      style={({ pressed }) => [styles.key, pressed && styles.pressed]}
+    >
+      <Text
+        style={styles.keyText}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        maxFontSizeMultiplier={1.6}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** A question comes in, and the bar fills, in this time. */
+const SLIDE_MS = 260;
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  /** On an iPad the questions stand in the middle. */
+  column: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" },
+  body: { flex: 1 },
+  top: { flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 8, paddingRight: 20 },
+  close: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  track: {
+    flex: 1,
+    height: 5,
+    borderRadius: 3,
+    overflow: "hidden",
+    backgroundColor: colors.surface,
+  },
+  fill: { height: 5, borderRadius: 3, backgroundColor: colors.accent },
+  count: { color: colors.muted, fontSize: 14, fontVariant: ["tabular-nums"] },
+  lineRoom: { height: 48, paddingHorizontal: 20, justifyContent: "center" },
+  line: { flexDirection: "row", alignItems: "center", gap: 16 },
+  lineText: { flex: 1, color: colors.muted, fontSize: 15 },
+  lineKey: { minHeight: 44, justifyContent: "center" },
+  lineKeyText: { color: colors.accent, fontSize: 15, fontWeight: "600" },
+  from: { color: colors.muted, fontSize: 14, paddingHorizontal: 20, paddingVertical: 13 },
+  answerRow: { paddingHorizontal: 20, paddingTop: 8 },
+  answer: {
+    minHeight: 56,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.accent,
+  },
+  answerText: { color: colors.onAccent, fontSize: 18, fontWeight: "700" },
+  foot: { flexDirection: "row", gap: 8, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 6 },
+  key: {
+    flex: 1,
+    minHeight: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+  },
+  keyText: { color: colors.text, fontSize: 15, fontWeight: "500" },
+  pressed: { opacity: 0.5 },
+});

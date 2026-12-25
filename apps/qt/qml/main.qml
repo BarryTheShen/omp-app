@@ -69,8 +69,11 @@ ApplicationWindow {
         value: Look.styleOf(Look.readLook(session.look), Theme.styles)
     }
 
+    /** Made beside the first window (`Windows.make`): it keeps no workspaces, and begins with an empty one. */
+    property bool another: false
     Session {
         id: session
+        another: root.another
         // After the theme and the style have taken it.
         onLookChanged: Qt.callLater(() => { Theme.lookShown = true })
         // Links in Markdown text in the theme's accent, as the web's (set before the first text is drawn).
@@ -266,6 +269,23 @@ ApplicationWindow {
             session.splitPane("right")
             session.setPaneChat(paneArea.focusedId, id, file)
         } else session.openInWorkspace(id, file, false)
+    }
+
+    // "Go there" of a recording that another box has: that box, in its chat.
+    Connections {
+        target: Recording
+        function onWanted(place, from) {
+            if (from !== root) return
+            const id = place.slice(place.indexOf(":") + 1)
+            const thread = place.startsWith("reply:")
+            if (thread || place.startsWith("compose:")) {
+                const one = thread ? workbench.all.find((each) => each.id === id) : undefined
+                root.openChat(thread ? one?.owner ?? workbench.list?.mainChat ?? root.chatSession.chatId : id, "")
+                root.panel = "workbench"
+                // Once the panel is that chat's.
+                Qt.callLater(() => thread ? workbench.openThread(id) : workbench.back())
+            } else root.openChat(place, "")
+        }
     }
 
     // omp's notifications while the window is in the background, as the web app's desktop window raises them
@@ -564,6 +584,9 @@ ApplicationWindow {
     /** A picture as large as the window allows (`PictureViewer`): `{url, label}`, a figure with its `width` and `height`. */
     function showPicture(picture) { pictureViewer.show(picture) }
     PictureViewer { id: pictureViewer; session: root.appSession }
+    /** A sign-in's page, live from the app's own browser. */
+    readonly property alias signInHere: signInHereDialog
+    SignInHere { id: signInHereDialog; session: root.appSession }
     WhatsNewDialog {
         id: whatsNewDialog
         parent: Overlay.overlay
@@ -693,7 +716,7 @@ ApplicationWindow {
         function onOpened() {
             const chat = root.chatSession
             if (chat.chatId === "") return
-            if (chat.commands === "") chat.readCommands()
+            if (chat.commands === "") chat.readCommands(false)
             chat.openModelMenu()
         }
     }
@@ -1919,7 +1942,9 @@ ApplicationWindow {
                         if (firstPane !== null && !firstPane.dashboard) {
                             const own = session.newChatIn
                             const again = paneArea.newChats[firstPane.id] === true
-                            if (own !== "" && own !== firstPane.id) paneArea.newChats[own] = true
+                            // One a message went in is that pane's own chat once it has its id (`Session::give_pane_chat`): it is
+                            // not made anew there.
+                            if (own !== "" && own !== firstPane.id && PaneKeep.keptChat("sent", session.transcript) === null) paneArea.newChats[own] = true
                             delete paneArea.newChats[firstPane.id]
                             if (firstPane.threadId) {
                                 if (firstPane.threadId !== session.chatId) session.openChat(firstPane.threadId, firstPane.sessionFile || "")
@@ -2050,6 +2075,8 @@ ApplicationWindow {
                         sourceComponent: DashboardView {
                             appSession: session
                             folder: root.chatFolder
+                            readonly property bool open: JSON.parse(session.workspaces || "[]").some((each) => each.dashboard === true)
+                            onOpenChanged: if (!open) fresh = true
                             onWorkbenchWanted: root.panel = "workbench"
                             onSaid: (text) => chatView.say(text)
                             Component.onDestruction: if (root.dashboardView === this) root.dashboardView = null

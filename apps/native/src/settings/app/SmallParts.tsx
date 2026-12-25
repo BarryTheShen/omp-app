@@ -2,20 +2,23 @@
  * App page's short parts, as the web app's: Quick prompts (`QuickPromptsSection.tsx`), the server this iPhone is
  * paired with (Forget), Sharing (`SharingSection.tsx`) and Debug log (`DebugLog.tsx`, here shared through iOS's sheet).
  */
+
 import type { AppClient } from "@omp-app/client";
 import { AppPort, SharesPort, type SharesSettings } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { Keyboard, Switch, Text, TextInput, View } from "react-native";
+import { Keyboard, Text, TextInput, View } from "react-native";
 import { promptsFrom, STARTING_PROMPTS } from "../../../../ui/src/chat/quickPrompts";
 import { debugLogFailureText } from "../../../../ui/src/debugLogWords";
+import { AppSwitch } from "../../AppSwitch";
 import { setBoxJumpsOn, useBoxJumpsOn } from "../../boxJumpsSwitch";
 import { Button, kit } from "../../dashboard/kit";
-import { shareBytes } from "../../fileTransfer";
+import { shareBase64 } from "../../fileTransfer";
 import { setQuickPrompts, useQuickPrompts } from "../../quickPrompts";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
-import { encodeUtf8 } from "../../utf8";
+import { encodeUtf8, toBase64 } from "../../utf8";
 import { failureWords, Line } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 /** The prompts ⚡ offers above the keyboard, one a line, kept on this phone. */
 export function QuickPromptsPart() {
@@ -83,11 +86,12 @@ export function ServerPart({ origin, onForget }: { origin: string; onForget: () 
   );
 }
 
-/** Whether a service a chat starts is shared with the paired devices by itself; not shown by an older server. */
+/** Whether a service a chat starts is shared with the paired devices by itself. */
 export function SharingPart({ client }: { client: AppClient }) {
-  const [settings, setSettings] = useState<SharesSettings | null>(null);
+  const [settings, setSettings] = useKept<SharesSettings>("sharing");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  useReading(client, "sharing", settings === null && problem === null);
   useEffect(() => {
     let alive = true;
     client
@@ -95,13 +99,19 @@ export function SharingPart({ client }: { client: AppClient }) {
       .settings({})
       .then(
         (read) => alive && setSettings(read),
-        () => undefined,
+        (failure: unknown) =>
+          alive && setProblem(`What is shared could not be read: ${failureWords(failure)}`),
       );
     return () => {
       alive = false;
     };
-  }, [client]);
-  if (settings === null) return null;
+  }, [client, setSettings]);
+  if (settings === null)
+    return (
+      <Section title="Sharing">
+        <Text style={problem === null ? kit.muted : kit.problem}>{problem ?? "Reading…"}</Text>
+      </Section>
+    );
   const save = (autoShare: boolean): void => {
     setSaving(true);
     setProblem(null);
@@ -119,11 +129,10 @@ export function SharingPart({ client }: { client: AppClient }) {
         title="Share services that chats start"
         detail="A service a chat starts on a port it chose, such as a development server, is shared with your paired devices once it has run for 5 seconds. Turned off, it is only listed in the Ports panel, where it can still be shared by hand. Services shared already stay shared."
       >
-        <Switch
+        <AppSwitch
           accessibilityLabel="Share services that chats start"
           value={settings.autoShare}
           disabled={saving}
-          trackColor={{ true: colors.accent }}
           onValueChange={save}
         />
       </Line>
@@ -146,7 +155,7 @@ export function DebugPart({ client }: { client: AppClient }) {
     client
       .port(AppPort)
       .debugReport({})
-      .then((report) => shareBytes(report.fileName, encodeUtf8(report.text)))
+      .then((report) => shareBase64(report.fileName, toBase64(encodeUtf8(report.text))))
       .then(
         () => setSaving({ kind: "idle" }),
         (failure: unknown) =>
@@ -174,7 +183,7 @@ export function DebugPart({ client }: { client: AppClient }) {
         title="Watch the message box for jumps"
         detail="Each time a message box moves by itself (not with the keyboard or a panel in its place), a line goes to the server's log, so a box that jumps is found and fixed. On unless you turn it off."
       >
-        <Switch
+        <AppSwitch
           accessibilityLabel="Watch the message box for jumps"
           value={jumps}
           onValueChange={setBoxJumpsOn}

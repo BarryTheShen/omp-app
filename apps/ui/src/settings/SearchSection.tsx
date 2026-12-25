@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { Line } from "./Line";
 import { indexWords, testWords } from "./searchWords";
 
 const words = (failure: unknown): string =>
@@ -115,15 +116,10 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
       <h3 className="mt-6 text-xs font-medium text-t3">Search by meaning</h3>
       {settings !== undefined && state !== null && (
         <>
-          <div className="flex items-center gap-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-t1">Search chats by meaning</p>
-              <p className="mt-0.5 text-xs text-t3">
-                The sidebar's Search and the palette also find the chats whose talk is closest to
-                your words, not only their titles. What you and omp wrote in each chat is sent to
-                the embedding service below; tool output is not.
-              </p>
-            </div>
+          <Line
+            title="Search chats by meaning"
+            words="The sidebar's Search and the palette also find the chats whose talk is closest to your words, not only their titles. What you and omp wrote in each chat is sent to the embedding service below; tool output is not."
+          >
             <Switch
               aria-label="Search chats by meaning"
               checked={settings.enabled}
@@ -132,7 +128,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
               }
               onCheckedChange={(enabled) => save({ enabled }, "The switch was not saved")}
             />
-          </div>
+          </Line>
           <form
             className="grid gap-2 py-2"
             onSubmit={(event) => {
@@ -182,7 +178,7 @@ export function SearchSection({ client }: { readonly client: AppClient }): React
               onChange={(event) => setKey(event.target.value)}
             />
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button type="submit" size="sm" variant="secondary" disabled={saving || !changed}>
+              <Button type="submit" size="sm" variant="outline" disabled={saving || !changed}>
                 Save
               </Button>
               <Button

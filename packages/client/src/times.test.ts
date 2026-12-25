@@ -167,6 +167,57 @@ describe("what a device tells of its use", () => {
     expect(steps).toEqual([...Array(10).fill(40), undefined, undefined]);
   });
 
+  test("a report the link lost goes again with the next one; one the server refused does not", async () => {
+    const failure = { appError: { code: "unavailable", message: "closed", retryable: true } };
+    let answers = 0;
+    const { times, sentEvents, pass } = setup(undefined, () => {
+      answers += 1;
+      return answers === 1 ? Promise.reject(failure) : Promise.resolve(null);
+    });
+    const slow = { type: "wait", name: "chat: newest", ms: 9_000, at: 1 } as const;
+    const next = { type: "wait", name: "chat: newest", ms: 1_200, at: 2 } as const;
+    const trace = { marks: { live_ms: 9_000 }, gaps: [], supported: ["chat-open"] };
+    times.event(slow);
+    times.trace(trace);
+    times.used(5_000);
+    await pass(60_000);
+    times.event(next);
+    times.used(1_000);
+    await pass(60_000);
+    expect(sentEvents.map((report) => [report.events, report.traces, report.useMs])).toEqual([
+      [[slow], [trace], 5_000],
+      [[slow, next], [trace], 6_000],
+    ]);
+    await pass(600_000);
+    expect(sentEvents).toHaveLength(2);
+
+    const refused = setup(undefined, () =>
+      Promise.reject({ appError: { code: "invalid_args", message: "no", retryable: false } }),
+    );
+    refused.times.event(slow);
+    await refused.pass(600_000);
+    expect(refused.sentEvents).toHaveLength(1);
+  });
+
+  test("a link that keeps losing the reports leaves the newest five minutes of them", async () => {
+    const failure = { appError: { code: "unavailable", message: "closed", retryable: true } };
+    let down = true;
+    const { times, sentEvents, pass } = setup(undefined, () =>
+      down ? Promise.reject(failure) : Promise.resolve(null),
+    );
+    for (let minute = 0; minute < 12; minute += 1) {
+      for (let one = 0; one < 60; one += 1)
+        times.event({ type: "wait", name: "list", ms: 2_000, at: minute * 60 + one });
+      await pass(60_000);
+    }
+    down = false;
+    sentEvents.length = 0;
+    await pass(600_000);
+    const told = sentEvents.flatMap((report) => report.events.map((event) => event.at));
+    expect(sentEvents.every((report) => report.events.length <= 60)).toBe(true);
+    expect(told).toEqual(Array.from({ length: 300 }, (_, one) => 7 * 60 + one));
+  });
+
   test("a server from before the recordings gets its events as it knows them, and nothing it would refuse", async () => {
     const { times, sentEvents, pass } = setup(undefined, undefined, false);
     times.used(60_000);

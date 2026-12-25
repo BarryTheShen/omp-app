@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UsageLimitsResult } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { READINGS_KEEP_MS, UsageReadings } from "./readings";
 
 const MIN = 60_000;
@@ -11,7 +12,7 @@ const RESET = new Date(START + 4 * 60 * MIN).toISOString();
 
 let folder: string | null = null;
 afterEach(async () => {
-  if (folder !== null) await rm(folder, { recursive: true, force: true });
+  if (folder !== null) await removeTree(folder);
   folder = null;
 });
 

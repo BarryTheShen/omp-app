@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UsageLimitsResult } from "@omp-app/contracts";
@@ -8,14 +8,13 @@ import {
   runsFileOf,
   writeFakeProgram,
 } from "../../../test-fixtures/fake-program";
+import { removeTree } from "../fs/remove-tree";
 import { UsageLimitStoreService } from "./usage-limits";
 
 const directories: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(
-    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(directories.splice(0).map((directory) => removeTree(directory)));
 });
 
 /** A stand-in for omp, doing `does` in place of `omp usage`; the command that starts it. */
@@ -207,6 +206,40 @@ describe("the provider usage limits omp reports", () => {
     expect(
       result.state === "ready" ? result.providers[0]?.accounts?.map((each) => each.label) : null,
     ).toEqual(["acct-9", "Account 2", "sam@example.com", "sam@example.com (2)"]);
+  });
+
+  test("a provider refused for a moment has no limit to show; one refused for longer has, with its other accounts", async () => {
+    const refused = (provider: string, resetsAt?: number) => ({
+      provider,
+      limits: [
+        {
+          window: { id: "retry-after", label: "Retry-after", ...(resetsAt && { resetsAt }) },
+          amount: { usedFraction: resetsAt === undefined ? 0 : 1 },
+        },
+      ],
+    });
+    const now = 1_000_000;
+    const service = new UsageLimitStoreService({
+      command: await fakeOmp({
+        stdout: JSON.stringify({
+          reports: [
+            refused("parallel", now + 60_000),
+            refused("exa", now - 1_000),
+            refused("openrouter", now + 3 * 3_600_000),
+            refused("openrouter"),
+          ],
+        }),
+      }),
+      env: { PATH },
+      now: () => now,
+    });
+    const result = await service.read();
+    expect(result.state === "ready" ? result.providers : null).toMatchObject([
+      {
+        providerId: "openrouter",
+        windows: [{ label: "Retry-after", usedPercent: 100, accounts: 2, usedAccounts: 1 }],
+      },
+    ]);
   });
 
   test("says why when omp does not answer within the deadline, and stops it", async () => {

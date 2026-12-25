@@ -1,9 +1,10 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AppFailure, ThreadId } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { ProviderAccountStoreService } from "./provider-account-store";
 
 const temporaryDirectories: string[] = [];
@@ -91,11 +92,7 @@ async function expectAppFailure(promise: Promise<unknown>): Promise<AppFailure> 
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("ProviderAccountStoreService", () => {

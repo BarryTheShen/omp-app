@@ -1,7 +1,7 @@
 import type { AppClient, ConnectionState } from "@omp-app/client";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, AppState, StyleSheet } from "react-native";
+import { ActivityIndicator, Alert, Appearance, AppState, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { deliverUnsent } from "../ui/src/chat/deliverUnsent";
@@ -16,6 +16,7 @@ import { PairScreen } from "./src/PairScreen";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
 import { smoothTap } from "./src/smoothness";
 import { colors, themeMode } from "./src/theme";
+import { touchedElement } from "./src/touched";
 import { useThemeSync } from "./src/useThemeSync";
 
 export default function App() {
@@ -48,13 +49,18 @@ export default function App() {
     forgetServer().finally(() => setServer(null));
   }, []);
 
+  // What iOS draws itself goes with the theme: the app is built dark (`userInterfaceStyle`), and in a light one the clock
+  // and the battery at the top stood white on white, as iOS no longer takes their colour from `StatusBar`.
+  useEffect(() => Appearance.setColorScheme(themeMode()), []);
+
   return (
     // The drawer's swipe runs on react-native-gesture-handler, which needs its root view.
     // Every finger going down, for the rage-tap count (`smoothTap`); the capture answers no, so the touch goes on as before.
     <GestureHandlerRootView
       style={styles.app}
-      onStartShouldSetResponderCapture={({ nativeEvent }) => {
-        smoothTap(nativeEvent.pageX, nativeEvent.pageY);
+      onStartShouldSetResponderCapture={(event) => {
+        const { pageX, pageY } = event.nativeEvent;
+        smoothTap(pageX, pageY, touchedElement(event));
         return false;
       }}
     >
@@ -148,7 +154,7 @@ function Connected({
                 client,
                 "threadId" in left
                   ? { kind: "existing", threadId: left.threadId, folder: null }
-                  : { kind: "new", folder: left.folder },
+                  : { kind: "new", folder: left.folder, home: left.key },
               ),
           ),
     [client],

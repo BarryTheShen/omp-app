@@ -18,7 +18,8 @@ const SCAN_CHUNK_BYTES = 1024 * 1024;
 const HEAD_FINGERPRINT_BYTES = 256;
 /** Bytes kept from just before an index's end: a rewrite that moved anything before them changes them. */
 const TAIL_FINGERPRINT_BYTES = 256;
-const CACHED_FILES = 4;
+/** The entries of the indexes kept, all files together: a chat of months holds 300,000. */
+const CACHED_ENTRIES = 1_000_000;
 const NEWLINE = 10;
 const CLOSE_BRACE = 0x7d;
 /**
@@ -66,7 +67,11 @@ export interface FileIndex {
   readonly scannedTo: number;
   /** The bytes just before `scannedTo` when it was indexed. */
   readonly tail: Buffer;
-  readonly records: ReadonlyMap<EntryId, EntryRecord>;
+  /**
+   * Grows with the file: the next index of a file that was only appended to has the same map. A copy of a long chat's for
+   * each opening held the server for a tenth of a second.
+   */
+  readonly records: Map<EntryId, EntryRecord>;
   readonly fileLastId: EntryId | null;
   /** Where the chat goes on, by its last entry (`leafAfter`). */
   readonly leafId: EntryId | null;
@@ -84,7 +89,7 @@ export interface WindowRequest {
   readonly detailsCut?: boolean;
   /** Entries as their closed rows show them (`lightEntry`), those no row draws left out. */
   readonly light?: boolean;
-  /** Also count the branch's entries older than a window read before an entry (`olderEntries`). */
+  /** Also count the branch's entries older than a window read before an entry (`olderEntries`), once they are known. */
   readonly countOlder?: boolean;
   /** The reader may scroll up from this window: the file's index is built meanwhile, so the earlier windows are ready. */
   readonly prepareOlder?: boolean;
@@ -106,7 +111,31 @@ export interface WindowResult {
   readonly since?: "found" | "missing";
 }
 
+/** The index of each file, the least recently read first. */
 const cache = new Map<string, FileIndex>();
+
+function keepIndex(file: string, index: FileIndex): FileIndex {
+  cache.delete(file);
+  cache.set(file, index);
+  let entries = 0;
+  for (const { records } of cache.values()) entries += records.size;
+  for (const [oldest, { records }] of cache) {
+    if (entries <= CACHED_ENTRIES || oldest === file) break;
+    cache.delete(oldest);
+    entries -= records.size;
+  }
+  return index;
+}
+
+/**
+ * The last branch a window was read along, by the entries it is in: a reader paging up reads along one branch, and walking
+ * a long chat's again for each window, and each time it had grown, took a tenth of a second.
+ */
+interface WalkedBranch {
+  readonly leafId: EntryId;
+  readonly path: EntryId[];
+}
+const branches = new WeakMap<ReadonlyMap<EntryId, EntryRecord>, WalkedBranch>();
 
 function notFound(message: string): AppFailure {
   return new AppFailure({ code: "not_found", message, retryable: false });
@@ -290,8 +319,12 @@ async function scanRange(
       const shaped = indexShape(lineHead, lineTail);
       const indexed = shaped === WHOLE_LINE ? await indexWhole(handle, lineStart, length) : shaped;
       if (indexed !== undefined) {
-        records.set(indexed.id, { parentId: indexed.parentId, offset: lineStart, length });
-        lastId = indexed.id;
+        const { id, parentId } = indexed;
+        const before = records.get(id);
+        // The same entry again, elsewhere in the chat: the branch walked may go another way now.
+        if (before !== undefined && before.parentId !== parentId) branches.delete(records);
+        records.set(id, { parentId, offset: lineStart, length });
+        lastId = id;
       }
       lineStart = position + newline + 1;
       head = NO_BYTES;
@@ -367,7 +400,7 @@ async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
     const { size, mtimeMs } = await handle.stat();
     const previous = fresh ? undefined : cache.get(file);
     if (previous !== undefined && previous.size === size && previous.mtimeMs === mtimeMs) {
-      return previous;
+      return keepIndex(file, previous);
     }
     const head = await readBytes(handle, 0, HEAD_FINGERPRINT_BYTES);
     const extend =
@@ -377,10 +410,10 @@ async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
       (
         await readBytes(handle, previous.scannedTo - previous.tail.length, previous.tail.length)
       ).equals(previous.tail);
-    const records = extend ? new Map(previous.records) : new Map<EntryId, EntryRecord>();
+    const records = extend ? previous.records : new Map<EntryId, EntryRecord>();
     const scan = await scanRange(handle, extend ? previous.scannedTo : 0, size, records);
     const tailLength = Math.min(TAIL_FINGERPRINT_BYTES, scan.scannedTo);
-    const index: FileIndex = {
+    return keepIndex(file, {
       size,
       mtimeMs,
       head,
@@ -394,15 +427,7 @@ async function buildIndex(file: string, fresh: boolean): Promise<FileIndex> {
           : extend
             ? previous.leafId
             : null,
-    };
-    cache.delete(file);
-    cache.set(file, index);
-    while (cache.size > CACHED_FILES) {
-      const oldest = cache.keys().next();
-      if (oldest.done) break;
-      cache.delete(oldest.value);
-    }
-    return index;
+    });
   } finally {
     await handle.close();
   }
@@ -430,16 +455,21 @@ async function leafOf(
   return null;
 }
 
-/** The branch from `leafId` back to its root, newest first. Undefined when the leaf is not in the file. */
+/**
+ * The branch from `leafId` back to its root, newest first. Undefined when the leaf is not in the file. One that leads to
+ * the end of the branch `walked` before goes on as that did.
+ */
 export function branchPath(
   records: ReadonlyMap<EntryId, EntryRecord>,
   leafId: EntryId,
+  walked?: WalkedBranch,
 ): EntryId[] | undefined {
   if (!records.has(leafId)) return undefined;
   const path: EntryId[] = [];
   const seen = new Set<EntryId>();
   let current: EntryId | null = leafId;
   while (current !== null && !seen.has(current)) {
+    if (current === walked?.leafId) return path.concat(walked.path);
     const record = records.get(current);
     if (record === undefined) break;
     seen.add(current);
@@ -449,18 +479,11 @@ export function branchPath(
   return path;
 }
 
-/**
- * The last branch a window was read along, kept with its index: a reader paging up reads along one branch, and walking a
- * long chat's branch again for each window took tens of milliseconds. An index is current only while its file is
- * unchanged, so its branches are too.
- */
-const branches = new WeakMap<FileIndex, { readonly leafId: EntryId; readonly path: EntryId[] }>();
-
-function branchOf(index: FileIndex, leafId: EntryId): EntryId[] | undefined {
-  const kept = branches.get(index);
-  if (kept?.leafId === leafId) return kept.path;
-  const path = branchPath(index.records, leafId);
-  if (path !== undefined) branches.set(index, { leafId, path });
+function branchOf({ records }: FileIndex, leafId: EntryId): EntryId[] | undefined {
+  const walked = branches.get(records);
+  if (walked?.leafId === leafId) return walked.path;
+  const path = branchPath(records, leafId, walked);
+  if (path !== undefined) branches.set(records, { leafId, path });
   return path;
 }
 
@@ -713,12 +736,12 @@ export function leaveOutUnread(entry: Record<string, unknown>): Record<string, u
 }
 
 /**
- * A tool's `details` as a window carries them; undefined when nothing changes. Its unread fields are left out; an eval
+ * A tool's `details` as a window or a running job's update carries them; undefined when nothing changes. Its unread fields are left out; an eval
  * cell's `statusEvents` too (each browser step with its whole script: 488 KB a step, 3 MB in one result, Nov 28); and a
  * bash run's command cards (`toolCommands`) are kept with any text in them over the output cut shortened as output is
  * (a card's nested result held 531 KB, Dec 17).
  */
-function withoutUnreadDetails(
+export function withoutUnreadDetails(
   toolName: string,
   details: unknown,
 ): Record<string, unknown> | undefined {
@@ -809,12 +832,63 @@ async function readImageBlob(blobsDir: string, hex: string): Promise<Buffer | un
   }
 }
 
-/** Reads the newest entries of one branch that fit the byte budget, oldest first. */
-async function readEntryWindowFromEnd(file: string, request: WindowRequest): Promise<WindowResult> {
+/**
+ * Of the files read last, where the entries of their last windows are. The window before one of them is read back from
+ * its line, as the newest window is from the file's end, and one of them whole at its place. Found through the index, the
+ * first scroll up in a chat of 1.9 GB waited 3 to 8 s, until all of its file had been read: after each start of the
+ * server, and again once four other chats had been opened (Dec 23).
+ */
+const served = new Map<string, Map<EntryId, EntryRecord>>();
+const SERVED_FILES = 16;
+const SERVED_OF_A_FILE = 4_000;
+
+function keepServed(file: string, entries: ReadonlyMap<EntryId, EntryRecord>): void {
+  const all = served.get(file) ?? new Map<EntryId, EntryRecord>();
+  for (const [id, record] of entries) {
+    all.delete(id);
+    all.set(id, record);
+  }
+  for (const oldest of all.keys()) {
+    if (all.size <= SERVED_OF_A_FILE) break;
+    all.delete(oldest);
+  }
+  served.delete(file);
+  served.set(file, all);
+  for (const oldest of served.keys()) {
+    if (served.size <= SERVED_FILES) break;
+    served.delete(oldest);
+  }
+}
+
+/** An entry of a window read lately with where it is, when it still is there: omp rewrites a file in place at times. */
+async function readServed(
+  file: string,
+  id: EntryId,
+): Promise<{ record: EntryRecord; entry: Record<string, unknown> } | undefined> {
+  const record = served.get(file)?.get(id);
+  if (record === undefined) return undefined;
+  try {
+    return { record, entry: await readEntry(file, id, record) };
+  } catch (failure) {
+    if (!(failure instanceof StaleIndex)) throw failure;
+    served.delete(file);
+    return undefined;
+  }
+}
+
+/**
+ * Reads the newest entries of one branch that fit the byte budget, oldest first; or those before `request.before`,
+ * undefined when it is not known where that one is (`served`).
+ */
+async function readEntryWindowFromEnd(
+  file: string,
+  request: WindowRequest,
+): Promise<WindowResult | undefined> {
   const budget = request.byteBudget ?? DEFAULT_WINDOW_BYTES;
   const chosen: Record<string, unknown>[] = [];
   let used = 0;
   let oldestId: EntryId | null = null;
+  const places = new Map<EntryId, EntryRecord>();
   let fileLastId: EntryId | null = null;
   let leafId: EntryId | null = request.leafId ?? null;
   let leafFound = false;
@@ -825,7 +899,19 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
   const handle = await open(file, "r");
   try {
     const { size } = await handle.stat();
-    for await (const line of readLinesBackwards(handle, size)) {
+    let end = size;
+    if (request.before !== undefined) {
+      const before = await readServed(file, request.before);
+      if (before === undefined) return undefined;
+      const last = await readFileEnd(handle, size);
+      fileLastId = last.fileLastId;
+      leafId ??= last.leafId;
+      if (leafId === null) return undefined;
+      leafFound = true;
+      nextParent = before.record.parentId;
+      end = nextParent === null ? 0 : before.record.offset;
+    }
+    for await (const line of readLinesBackwards(handle, end)) {
       const parsed = parseEntryLine(line.line, line.offset, line.length);
       if (parsed === undefined) continue;
       if (fileLastId === null) {
@@ -843,7 +929,7 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       }
 
       // The reader's newest kept entry: what it has from here back stays, only the entries after it come.
-      if (request.since !== undefined && parsed.id === request.since) {
+      if (request.before === undefined && parsed.id === request.since) {
         sinceFound = true;
         hasOlder = true;
         break;
@@ -865,8 +951,12 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       chosen.push(entry);
       used += size;
       oldestId = parsed.id;
+      places.set(parsed.id, parsed.record);
       if (nextParent === null) break;
     }
+    // The branch broke off before its start: the file was rewritten since that window.
+    if (request.before !== undefined && !hasOlder && nextParent !== null) return undefined;
+    keepServed(file, places);
 
     if (leafId === null) {
       return {
@@ -887,6 +977,10 @@ async function readEntryWindowFromEnd(file: string, request: WindowRequest): Pro
       entries: chosen.reverse(),
       oldestId,
       hasOlder,
+      // How many are older takes the index; that there are none does not.
+      ...(request.before !== undefined && request.countOlder === true && !hasOlder
+        ? { olderEntries: 0 }
+        : {}),
       ...(request.since === undefined ? {} : { since: sinceFound ? "found" : "missing" }),
     };
   } finally {
@@ -921,6 +1015,7 @@ async function readEntryWindowFromIndex(
     const chosen: Record<string, unknown>[] = [];
     let used = 0;
     let oldestId: EntryId | null = null;
+    const places = new Map<EntryId, EntryRecord>();
     /** Entries of the branch from `from` through the oldest one kept, those left out among them. */
     let walked = 0;
     for (let next = from; next < path.length; next += 1) {
@@ -938,8 +1033,10 @@ async function readEntryWindowFromIndex(
       chosen.push(entry);
       used += size;
       oldestId = id;
+      places.set(id, record);
       walked = next - from + 1;
     }
+    keepServed(file, places);
     const olderEntries = path.length - (from + walked);
     return {
       leafId,
@@ -954,27 +1051,40 @@ async function readEntryWindowFromIndex(
   });
 }
 
-/** Where the chat goes on, by the last entry of its file alone. */
+/** The last entry of a chat's file, and where the chat goes on by it alone. */
+async function readFileEnd(
+  handle: FileHandle,
+  size: number,
+): Promise<{ readonly fileLastId: EntryId | null; readonly leafId: EntryId | null }> {
+  for await (const line of readLinesBackwards(handle, size)) {
+    const parsed = parseEntryLine(line.line, line.offset, line.length);
+    if (parsed !== undefined)
+      return { fileLastId: parsed.id, leafId: leafAfter(parsed.id, parsed.entry) };
+  }
+  return { fileLastId: null, leafId: null };
+}
+
 async function readFileLeaf(file: string): Promise<EntryId | null> {
   const handle = await open(file, "r");
   try {
-    const { size } = await handle.stat();
-    for await (const line of readLinesBackwards(handle, size)) {
-      const parsed = parseEntryLine(line.line, line.offset, line.length);
-      if (parsed !== undefined) return leafAfter(parsed.id, parsed.entry);
-    }
-    return null;
+    return (await readFileEnd(handle, (await handle.stat()).size)).leafId;
   } finally {
     await handle.close();
   }
 }
 
 export async function readEntryWindow(file: string, request: WindowRequest): Promise<WindowResult> {
-  if (request.before !== undefined) return readEntryWindowFromIndex(file, request);
+  if (request.before !== undefined) {
+    // The index, once it is made: it also counts what is older. Until then nobody waits for it.
+    const window = cache.has(file) ? undefined : await readEntryWindowFromEnd(file, request);
+    return window ?? readEntryWindowFromIndex(file, request);
+  }
   if (request.leafId !== undefined && (await readFileLeaf(file)) !== request.leafId) {
     return readEntryWindowFromIndex(file, request);
   }
-  const window = await readEntryWindowFromEnd(file, request);
+  const window =
+    (await readEntryWindowFromEnd(file, request)) ??
+    (await readEntryWindowFromIndex(file, request));
   // The first window comes from the file's end; the earlier ones need the file's index and the branch walked in it,
   // which a long chat takes a moment to build: asked for, they are made now, so scrolling up finds them ready.
   if (request.prepareOlder === true && window.hasOlder && window.leafId !== null) {
@@ -1023,6 +1133,8 @@ export async function readEntryOutput(
   entryId: EntryId,
   blobsDir?: string,
 ): Promise<Record<string, unknown>> {
+  const shown = await readServed(file, entryId);
+  if (shown !== undefined) return withImageBlobs(shown.entry, blobsDir);
   return withIndex(file, async (index) => {
     const record = index.records.get(entryId);
     if (record === undefined) throw notFound("That entry is not in this session file");

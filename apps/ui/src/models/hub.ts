@@ -12,6 +12,11 @@ export function assignLevel(role: HubRole, model: HubModel): string {
   return model.thinkingLevels.includes(kept) ? kept : "inherit";
 }
 
+/** omp's short name of a role, unless it says the name again ("VISION" of Vision). */
+export function roleTag(role: HubRole): string | null {
+  return role.tag !== null && role.tag.toLowerCase() !== role.name.toLowerCase() ? role.tag : null;
+}
+
 /** A role's model as omp's Roles view writes it: `provider/id`, `auto → provider/id`, or `—` when none fits. */
 export function roleValueText(role: HubRole): string {
   if (role.model === null) return "—";

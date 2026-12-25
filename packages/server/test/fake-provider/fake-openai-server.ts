@@ -1307,6 +1307,19 @@ function reply(request: Request): Reply {
         `| https://example.com/${"a1b2c3d4e5".repeat(20)} | a long address |`,
       ].join("\n"),
     };
+  // Two pictures of the chat's folder on lines of their own, and one at the address the prompt names.
+  const elsewhere = /picture_probe (\S+)/.exec(prompt)?.[1];
+  if (elsewhere !== undefined)
+    return {
+      text: [
+        "Two pictures:",
+        "",
+        "![A small picture](shots/small.png)",
+        "![A larger picture](shots/larger.png)",
+        "",
+        `One elsewhere: ![A map](${elsewhere})`,
+      ].join("\n"),
+    };
   return { text: "pong", thinking: "I will answer pong." };
 }
 

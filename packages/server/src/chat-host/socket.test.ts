@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { type HostSocket, openHostSocket } from "./socket";
 
 /** A server connecting to the host: what it received, and how to write to it or leave. */
@@ -40,7 +41,7 @@ let host: HostSocket | undefined;
 afterEach(async () => {
   await host?.close();
   host = undefined;
-  if (folder !== "") await rm(folder, { recursive: true, force: true });
+  if (folder !== "") await removeTree(folder);
 });
 
 async function open(): Promise<{ path: string; host: HostSocket }> {

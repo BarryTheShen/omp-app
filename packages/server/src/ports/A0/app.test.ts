@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { FolderPath, RequestId } from "@omp-app/contracts";
 import { type Alert, AlertWatch } from "../../alerts";
 import type { Logger } from "../../logging";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import { Moments } from "../../moments";
 import { NetLog } from "../../netlog";
 import { OmpProcessRegistry } from "../../process";
@@ -70,7 +71,7 @@ function keepingLogger(): {
       warn: (event, fields) => events.push({ level: "warn", event, fields: { ...fields } }),
       error: (event, fields) => events.push({ level: "error", event, fields: { ...fields } }),
       addSecret: () => undefined,
-      tail: () => "",
+      flush: () => Promise.resolve(),
     },
   };
 }
@@ -175,7 +176,7 @@ describe("AppPort", () => {
         ),
       ).toBe("unavailable");
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -208,7 +209,8 @@ describe("AppPort", () => {
       dir: "/m",
       write: async (_file, text) => void written.push(text),
     });
-    const netLog = new NetLog({ dir: "/n", write: async () => undefined });
+    // Its clock stands still: the answer below took the server no time, however busy this computer is.
+    const netLog = new NetLog({ dir: "/n", write: async () => undefined, now: () => 1_000 });
     const alerts: Alert[] = [];
     const watch = new AlertWatch({ logged: (alert) => alerts.push(alert) });
     const handlers = appHandlers({ logger, moments, netLog, alerts: watch });
@@ -262,6 +264,28 @@ describe("AppPort", () => {
     expect(events.map((event) => event.event)).toEqual(["trace"]);
   });
 
+  test("a report that comes again, its first answer lost with the link, counts once", async () => {
+    const written: string[] = [];
+    const moments = new Moments({
+      dir: "/m",
+      write: async (_file, text) => void written.push(text),
+    });
+    const handlers = appHandlers({ moments });
+    const wait = (at: number) => ({ type: "wait", name: "chat: newest", ms: 9_000, at }) as const;
+    const tell = (events: readonly ReturnType<typeof wait>[]) =>
+      handler(handlers, "reportEvents")(
+        { device: "iphone", app: "7d32953", useMs: 0, events },
+        call(),
+      );
+    await tell([wait(1), wait(2)]);
+    await tell([wait(1), wait(2), wait(3)]);
+    await moments.written();
+    const told = written.join("").trim().split("\n");
+    expect(told.map((line) => JSON.parse(line).t)).toEqual(
+      [1, 2, 3].map((at) => new Date(at).toISOString()),
+    );
+  });
+
   test("the desktop app's log raises alarms only while it does not tell its moments itself", async () => {
     const dir = await mkdtemp(join(tmpdir(), "omp-app-desktop-log-"));
     try {
@@ -296,7 +320,7 @@ describe("AppPort", () => {
       await send();
       expect(alerts).toHaveLength(2);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -377,7 +401,7 @@ describe("AppPort", () => {
         schedule: { everyNights: 3, installHour: 3 },
       });
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -416,7 +440,7 @@ describe("AppPort", () => {
         schedule: { everyNights: 3, installHour: 3 },
       });
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 
@@ -445,7 +469,7 @@ describe("AppPort", () => {
       ).toBeNull();
       expect(((await press()) as { request: unknown }).request).not.toEqual(first.request);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await removeTree(dir);
     }
   });
 

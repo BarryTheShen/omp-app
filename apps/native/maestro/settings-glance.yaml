@@ -1,0 +1,74 @@
+# Settings at a glance, in whatever size of text or light the check set: its list, two of omp's pages, App's list and
+# two of its parts (screenshots ${NAME}-*).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+# A theme that just changed reloads the app once more, which closes the drawer just opened (as in m11-theme).
+- waitForAnimationToEnd:
+    timeout: 12000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: "Chats"
+      - extendedWaitUntil:
+          visible: "Settings"
+          timeout: 5000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "Appearance(, .*)?"
+    timeout: 20000
+- takeScreenshot: ${NAME}-list
+- evalScript: ${output.tabs = ["Appearance(, .*)?", "Interaction(, .*)?"]; output.t = 0}
+- repeat:
+    times: 2
+    commands:
+      - scrollUntilVisible:
+          element: "${output.tabs[output.t]}"
+          direction: DOWN
+          timeout: 20000
+      - tapOn: "${output.tabs[output.t]}"
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - takeScreenshot: ${NAME}-tab-${output.t + 1}
+      - swipe:
+          start: "97%,80%"
+          end: "97%,22%"
+          duration: 700
+      - takeScreenshot: ${NAME}-tab-${output.t + 1}-further
+      - tapOn: "Settings"
+      - evalScript: ${output.t = output.t + 1}
+# To the very top: a row that lies under the screen's head counts as visible, and a tap on it does nothing.
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: "97%,30%"
+          end: "97%,85%"
+          duration: 300
+# A tap while the list still rolls only stops it.
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "App"
+- extendedWaitUntil:
+    visible: "Look"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: ${NAME}-app
+- tapOn: "Look"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: ${NAME}-look
+- tapOn: "App"
+- scrollUntilVisible:
+    element: "Voice input"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Voice input"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: ${NAME}-voice

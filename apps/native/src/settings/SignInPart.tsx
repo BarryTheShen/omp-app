@@ -4,21 +4,27 @@
  * open in Safari or copy, omp's question answered here, and Cancel sign-in. omp signs in inside a chat: this goes
  * through the chat on screen.
  */
-import type {
-  HostDialogRequest,
-  InputDialog,
-  LoginProvider,
-  ProviderAccount,
-  ProviderAccounts,
-  ProviderAuthSource,
+
+import { signInWarning } from "@omp-app/contracts";
+import {
+  type HostDialogRequest,
+  type InputDialog,
+  type LoginProvider,
+  type ProviderAccount,
+  type ProviderAccounts,
+  type ProviderAuthSource,
+  signInWord,
 } from "@omp-app/contracts/chat-host";
-import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ActionSheetIOS, Alert, Linking, Text, View } from "react-native";
-import { signInHref } from "../../../ui/src/chat/signInHref";
+import { Alert, StyleSheet, Text, View } from "react-native";
+import { useSignInEnds } from "../../../ui/src/chat/signInSoon";
+import { timeWords } from "../../../ui/src/chat/taskTime";
+import { showSheet } from "../actionSheet";
 import type { NativeChat } from "../chat";
 import { Button, kit } from "../dashboard/kit";
 import { useFocusedChat } from "../focusedChat";
+import { SignInPage } from "../SignInPage";
+import { colors } from "../theme";
 import { Section } from "../UsageTab";
 import { Field, failureWords } from "./app/kit";
 
@@ -55,6 +61,7 @@ function Providers({ chat }: { chat: NativeChat }) {
   const [ended, setEnded] = useState<string | null>(null);
   const [busy, setBusy] = useState<LoginProvider | null>(null);
   const [changes, setChanges] = useState(0);
+  const ends = useSignInEnds(chat.client);
   const read = useCallback(
     () =>
       chat.loginProviders().then(setProviders, (failure: unknown) => {
@@ -89,7 +96,7 @@ function Providers({ chat }: { chat: NativeChat }) {
   const signedIn = providers.filter((provider) => provider.authenticated);
   const choices = providers.filter((provider) => provider.available);
   const choose = (): void =>
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Sign in to a provider",
         options: [...choices.map((provider) => provider.name), "Cancel"],
@@ -108,6 +115,7 @@ function Providers({ chat }: { chat: NativeChat }) {
           chat={chat}
           provider={provider}
           changes={changes}
+          endsAt={ends.find((each) => each.provider === provider.id)?.endsAt}
           onAdd={busy === null ? () => login(provider) : null}
           onChanged={changed}
         />
@@ -132,12 +140,15 @@ function AccountsRow({
   chat,
   provider,
   changes,
+  endsAt,
   onAdd,
   onChanged,
 }: {
   chat: NativeChat;
   provider: LoginProvider;
   changes: number;
+  /** When its sign-in ends, when the provider says so. */
+  endsAt: number | undefined;
   onAdd: (() => void) | null;
   onChanged: () => void;
 }) {
@@ -185,12 +196,22 @@ function AccountsRow({
         { text: "Sign out", style: "destructive", onPress: () => signOut(account) },
       ],
     );
+  const soon = endsAt !== undefined && signInWarning(endsAt, Date.now()) !== null;
   return (
     <View style={kit.card} accessibilityLabel={provider.name}>
       <View style={kit.row}>
         <Text style={[kit.text, kit.grow]}>{provider.name}</Text>
-        <Button label="Add another account" disabled={onAdd === null} onPress={() => onAdd?.()} />
+        <Button
+          label={soon ? "Sign in again" : "Add another account"}
+          disabled={onAdd === null}
+          onPress={() => onAdd?.()}
+        />
       </View>
+      {endsAt === undefined ? null : (
+        <Text style={soon ? styles.soon : kit.muted}>
+          {`Signed in until ${timeWords(endsAt)}.${soon ? " Its chats stop then." : ""}`}
+        </Text>
+      )}
       {accounts === null ? null : (
         <>
           {accounts.accounts.map((account) => (
@@ -239,44 +260,28 @@ export function SignInProgress({ chat, name }: { chat: NativeChat; name: string 
   const { signIn, requests } = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
   const question = requests.find(isSignInQuestion);
   const [cancelling, setCancelling] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const href = signIn === null ? null : signInHref(signIn.url);
   return (
     <View style={kit.card}>
       {signIn === null ? (
         <Text style={kit.muted}>Starting the sign-in to {name}…</Text>
       ) : (
         <>
-          {signIn.instructions === undefined ? null : (
-            <Text style={kit.muted}>{signIn.instructions}</Text>
-          )}
-          {href === null ? (
-            <Text selectable style={kit.muted}>
-              {name}'s sign-in address is not a web page the app opens: {signIn.url}
-            </Text>
-          ) : null}
-          <View style={kit.row}>
-            {href === null ? null : (
-              <Button
-                label={`Open ${name}'s sign-in page`}
-                primary
-                onPress={() => void Linking.openURL(href)}
-              />
+          <Text style={styles.name}>Sign in to {signInWord(name)}</Text>
+          <SignInPage
+            key={signIn.url}
+            client={chat.client}
+            link={{ url: signIn.url, name }}
+            instructions={signIn.instructions}
+            Press={Button}
+          >
+            {question === undefined ? null : (
+              <SignInAnswer key={question.id} chat={chat} question={question} />
             )}
-            <Button
-              label={copied ? "Copied" : "Copy link"}
-              onPress={() => {
-                void Clipboard.setStringAsync(signIn.url).then(() => setCopied(true));
-              }}
-            />
-          </View>
+          </SignInPage>
         </>
       )}
-      {question === undefined ? null : (
-        <SignInAnswer key={question.id} chat={chat} question={question} />
-      )}
-      <View style={kit.row}>
+      <View style={styles.buttons}>
         <Button
           label="Cancel sign-in"
           disabled={cancelling}
@@ -307,7 +312,7 @@ function SignInAnswer({ chat, question }: { chat: NativeChat; question: SignInQu
         placeholder={question.params.placeholder}
         onChangeText={setText}
       />
-      <View style={kit.row}>
+      <View style={styles.buttons}>
         <Button
           label="Finish sign-in"
           primary
@@ -326,3 +331,9 @@ function SignInAnswer({ chat, question }: { chat: NativeChat; question: SignInQu
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  soon: { color: colors.warning, fontSize: 14, lineHeight: 20 },
+  name: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+});

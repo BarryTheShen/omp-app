@@ -11,6 +11,8 @@ function world() {
   let waitingListener: () => void = () => {};
   let turnListener: (id: ThreadId) => void = () => {};
   let completion = true;
+  let newest = 0;
+  let shown = 0;
   const timers: { run: () => void; at: number }[] = [];
   let now = 0;
   const stop = watchForPush({
@@ -28,6 +30,8 @@ function world() {
       return () => {};
     },
     watchers: (id) => watchers.get(id) ?? 0,
+    newest: () => newest,
+    shown: () => shown,
     titleOf: async (id) => (id === "t-1" ? "Fix the build" : null),
     completionOn: async () => completion,
     graceMs: 8_000,
@@ -66,6 +70,12 @@ function world() {
       await Bun.sleep(5);
     },
     watch: (id: string, count: number) => watchers.set(id, count),
+    says: (event: number) => {
+      newest = event;
+    },
+    shows: (event: number) => {
+      shown = event;
+    },
     completionOff: () => {
       completion = false;
     },
@@ -103,4 +113,37 @@ test("a turn's end is pushed as omp's Complete unless completion.notify is off; 
   await w.endTurn("t-1");
   await w.advance(8_000);
   expect(w.sent).toHaveLength(1);
+});
+
+test("a turn's end is pushed when the page that had the chat open never showed it: its link was gone without a word", async () => {
+  const { sent, advance, endTurn, watch, says, shows } = world();
+  watch("t-1", 1);
+  says(40);
+  shows(31);
+  await endTurn("t-1");
+  await advance(8_000);
+  expect(sent).toEqual([]);
+  // The link's silence shows by the second look.
+  watch("t-1", 0);
+  await advance(22_000);
+  expect(sent.map((each) => each.body)).toEqual(["Complete"]);
+});
+
+test("a turn's end that was on a screen is not pushed, also when that page is left right after", async () => {
+  const { sent, advance, endTurn, watch, says, shows } = world();
+  watch("t-1", 1);
+  says(40);
+  await endTurn("t-1");
+  shows(41);
+  watch("t-1", 0);
+  await advance(8_000);
+  // Shown between the two looks.
+  watch("t-1", 1);
+  says(60);
+  await endTurn("t-1");
+  await advance(8_000);
+  shows(60);
+  watch("t-1", 0);
+  await advance(22_000);
+  expect(sent).toEqual([]);
 });

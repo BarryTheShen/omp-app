@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { ConfigStoreService } from "./config-store";
 import {
   type OmpEnvironmentSources,
@@ -23,11 +24,7 @@ async function writeText(path: string, content: string): Promise<void> {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 /** Sources whose home, config and agent folders all sit inside `root`, so no real `.env` is read. */

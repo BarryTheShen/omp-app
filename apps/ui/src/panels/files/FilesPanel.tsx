@@ -55,10 +55,11 @@ import { Input } from "@/components/ui/input";
 import type { ChatController } from "../../chat/controller";
 import { writeClipboard } from "../../clipboard";
 import { downloads } from "../../downloads/store";
-import { lastSeen } from "../../lastSeen";
+import { uploads } from "../../downloads/uploads";
+import { checkedBy, FOLDERS_KEPT, lastSeenOf } from "../../lastSeen";
 import { usePhone } from "../../phone";
 import { codeEditor, type DiskChange, FileViewer } from "./FileViewer";
-import { baseName, childPath, keepBothName, parentOf } from "./names";
+import { baseName, childPath, parentOf } from "./names";
 import { PageShare } from "./PageShare";
 import { failureCode, uploadBytes } from "./transfer";
 import { watchHub } from "./watchHub";
@@ -66,7 +67,6 @@ import { watchHub } from "./watchHub";
 /** Expanded directories per folder, kept in the browser (a database of its own, as the viewer's unsaved edits). */
 const expandedStore = createStore("omp-app-files-expanded", "expanded");
 const PREVIEW_HEIGHT = "omp-app.files.previewHeight";
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 const MOVE_TYPE = "application/x-omp-app-file";
 
 /** A git badge for a changed file: modified, added, untracked or deleted. */
@@ -101,11 +101,9 @@ interface FolderNote {
 const shownListings = new Map<string, ReadonlyMap<string, Listing>>();
 const listingsKey = (folder: string, showIgnored: boolean) =>
   `${showIgnored ? "all" : "shown"}:${folder}`;
+const keptTops = lastSeenOf<Listing>("files", FOLDERS_KEPT, checkedBy(WorkspaceListResult));
 const keptTop = (folder: string, showIgnored: boolean) =>
-  lastSeen<Listing>(`files:${listingsKey(folder, showIgnored)}`, (stored) => {
-    const parsed = WorkspaceListResult.safeParse(stored);
-    return parsed.success ? parsed.data : undefined;
-  });
+  keptTops(listingsKey(folder, showIgnored));
 
 function lastListings(folder: string, showIgnored: boolean): ReadonlyMap<string, Listing> {
   const shown = shownListings.get(listingsKey(folder, showIgnored));
@@ -133,14 +131,6 @@ interface Row {
   readonly path: WorkspaceRelativePath;
   readonly entry: WorkspaceEntry;
   readonly depth: number;
-}
-
-interface UploadRow {
-  readonly id: number;
-  readonly name: string;
-  readonly total: number;
-  readonly sent: number;
-  readonly abort: AbortController;
 }
 
 type Naming =
@@ -188,14 +178,8 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
     readonly text: string;
     readonly undo?: () => void;
   } | null>(null);
-  const [uploads, setUploads] = useState<readonly UploadRow[]>([]);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [nameText, setNameText] = useState("");
-  const [collision, setCollision] = useState<{
-    readonly file: File;
-    readonly directory: string;
-    readonly resolve: (choice: "replace" | "keep" | "skip") => void;
-  } | null>(null);
   const [git, setGit] = useState<ReadonlyMap<string, string>>(new Map());
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [previewHeight, setPreviewHeight] = useState(
@@ -205,7 +189,6 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
   const uploadInto = useRef("");
   const treeRef = useRef<HTMLDivElement | null>(null);
   const typed = useRef({ text: "", at: 0 });
-  const nextUpload = useRef(0);
   const hub = useMemo(() => watchHub(client, folder), [client, folder]);
 
   const list = useCallback(
@@ -294,25 +277,23 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
   useEffect(() => () => hub.want(hub, []), [hub]);
 
   // A change on disk refreshes the directory it is in, and the open file's viewer hears its own.
-  const refreshes = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const changed = useRef(new Set<string>());
+  const refresh = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef({ expanded, open, list, readGit });
   latest.current = { expanded, open, list, readGit };
   useEffect(
     () =>
       hub.listen((event: WorkspaceFileChanged) => {
         const now = latest.current;
-        const directory = parentOf(event.path);
-        if (directory === "" || now.expanded.has(directory)) {
-          const pending = refreshes.current.get(directory);
-          if (pending !== undefined) clearTimeout(pending);
-          refreshes.current.set(
-            directory,
-            setTimeout(() => {
-              refreshes.current.delete(directory);
-              void now.list(directory);
-              void now.readGit();
-            }, 150),
-          );
+        for (const directory of new Set([parentOf(event.path), event.path])) {
+          if (directory !== "" && !now.expanded.has(directory)) continue;
+          changed.current.add(directory);
+          clearTimeout(refresh.current);
+          refresh.current = setTimeout(() => {
+            for (const each of changed.current) void latest.current.list(each);
+            changed.current.clear();
+            void latest.current.readGit();
+          }, 150);
         }
         if (event.path === now.open) setChange({ change: event.change, at: Date.now() });
       }),
@@ -435,62 +416,22 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
     }
   };
 
-  const download = (path: WorkspaceRelativePath) => downloads.start(files, folder, path);
+  const download = (path: WorkspaceRelativePath) => downloads.start(client, folder, path);
 
-  /** Asks Replace, Keep both or Skip for a name already in `directory`. */
-  const askCollision = (file: File, directory: string) =>
-    new Promise<"replace" | "keep" | "skip">((resolve) =>
-      setCollision({ file, directory, resolve }),
+  const upload = (picked: readonly File[], directory: string): void =>
+    void uploads.start(
+      {
+        client,
+        folder,
+        directory,
+        taken: new Set((listings.get(directory)?.entries ?? []).map((entry) => entry.name)),
+        // The panel may show another folder by then.
+        onSaved: () => {
+          if (latest.current.list === list) void list(directory);
+        },
+      },
+      picked,
     );
-
-  const upload = async (picked: readonly File[], directory: string) => {
-    for (const file of picked) {
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setStatus({ text: `${file.name} is larger than 100 MB, so it was not uploaded.` });
-        continue;
-      }
-      const taken = new Set((listings.get(directory)?.entries ?? []).map((entry) => entry.name));
-      let name = file.name;
-      let overwrite = false;
-      if (taken.has(name)) {
-        const choice = await askCollision(file, directory);
-        if (choice === "skip") continue;
-        if (choice === "keep") name = keepBothName(name, taken);
-        else overwrite = true;
-      }
-      nextUpload.current += 1;
-      const id = nextUpload.current;
-      const abort = new AbortController();
-      setUploads((now) => [...now, { id, name, total: file.size, sent: 0, abort }]);
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        await uploadBytes(
-          files,
-          folder,
-          childPath(directory, name) as WorkspaceRelativePath,
-          bytes,
-          {
-            ...(overwrite ? {} : { expectedHash: null }),
-            signal: abort.signal,
-            onProgress: (sent) =>
-              setUploads((now) => now.map((row) => (row.id === id ? { ...row, sent } : row))),
-          },
-        );
-      } catch (error) {
-        if (!abort.signal.aborted) {
-          setStatus({
-            text:
-              failureCode(error) === "conflict"
-                ? `${name} appeared there meanwhile: not uploaded.`
-                : `Could not upload ${name}: ${errorText(error)}`,
-          });
-        }
-      } finally {
-        setUploads((now) => now.filter((row) => row.id !== id));
-        void list(directory);
-      }
-    }
-  };
 
   const startNaming = (next: Naming) => {
     setNaming(next);
@@ -599,8 +540,7 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
         );
         return;
       }
-      if (event.dataTransfer.files.length > 0)
-        void upload([...event.dataTransfer.files], directory);
+      if (event.dataTransfer.files.length > 0) upload([...event.dataTransfer.files], directory);
     },
   });
 
@@ -657,7 +597,7 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
     open === null ? null : (
       <FileViewer
         key={open}
-        files={files}
+        client={client}
         folder={folder}
         path={open}
         change={change}
@@ -777,7 +717,7 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
           onChange={(event) => {
             const picked = [...(event.currentTarget.files ?? [])];
             event.currentTarget.value = "";
-            void upload(picked, uploadInto.current);
+            upload(picked, uploadInto.current);
           }}
         />
       </div>
@@ -881,31 +821,6 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
           )}
         </div>
       </div>
-      {uploads.length > 0 && (
-        <ul aria-label="Uploads" className="shrink-0 border-t border-l2 px-2 py-1 text-xs">
-          {uploads.map((row) => (
-            <li key={row.id} className="flex items-center gap-2 py-0.5">
-              <span className="min-w-0 flex-1 truncate text-t2">{row.name}</span>
-              <div
-                role="progressbar"
-                aria-label={`Uploading ${row.name}`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round((100 * row.sent) / Math.max(1, row.total))}
-                className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-l2"
-              >
-                <div
-                  className="h-full rounded-full bg-accent-ink"
-                  style={{ width: `${(100 * row.sent) / Math.max(1, row.total)}%` }}
-                />
-              </div>
-              <Button variant="ghost" size="sm" onClick={() => row.abort.abort()}>
-                Cancel
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
       {status !== null && (
         <div
           role="status"
@@ -1008,35 +923,6 @@ export function FilesPanel({ client, folder, chat, openFileTab }: FilesPanelProp
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={collision !== null}
-        onOpenChange={(value) => {
-          if (value || collision === null) return;
-          collision.resolve("skip");
-          setCollision(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{collision?.file.name} is already there</DialogTitle>
-            <DialogDescription>In {collision?.directory || "the folder"}.</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            {(["skip", "keep", "replace"] as const).map((choice) => (
-              <Button
-                key={choice}
-                variant={choice === "replace" ? "destructive" : "ghost"}
-                onClick={() => {
-                  collision?.resolve(choice);
-                  setCollision(null);
-                }}
-              >
-                {choice === "skip" ? "Skip" : choice === "keep" ? "Keep both" : "Replace"}
-              </Button>
-            ))}
-          </DialogFooter>
         </DialogContent>
       </Dialog>
       {closeDialog()}

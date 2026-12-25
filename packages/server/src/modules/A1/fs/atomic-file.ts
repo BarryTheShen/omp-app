@@ -17,6 +17,7 @@ import {
 import type { FileHandle } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { type AppError, AppFailure } from "@omp-app/contracts";
+import { replaceFile } from "./replace-file";
 
 const ATOMIC_TEMP_FILE_PATTERN = /^\.omp-atomic-[a-f0-9]{32}\.tmp$/;
 const ATOMIC_LOCK_FILE_PATTERN = /^\.omp-atomic-lock-[a-f0-9]{32}\.lock$/;
@@ -26,8 +27,20 @@ export function isAtomicWriteArtifact(name: string): boolean {
   return ATOMIC_TEMP_FILE_PATTERN.test(name) || ATOMIC_LOCK_FILE_PATTERN.test(name);
 }
 const SELF_WRITE_RETENTION_MS = 5_000;
-const LOCK_STALE_MS = 30_000;
+/** A lock file its writer never got to write its number into (it ended just then, or the computer lost its power). */
+const LOCK_STALE_MS = 5_000;
 const LOCK_WAIT_TIMEOUT_MS = 15_000;
+/**
+ * Which start of the computer this is, beside a lock's process number: after a loss of power another program gets that
+ * number, and the lock of a writer long gone refused every save of its file. Empty where the system does not say.
+ */
+const BOOT_ID = ((): string => {
+  try {
+    return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  } catch {
+    return "";
+  }
+})();
 /** Attempts to remove a lock file at release; a file that stays is stale to this process (see `lockOwnerIsStale`). */
 const LOCK_RELEASE_ATTEMPTS = 3;
 /**
@@ -60,6 +73,15 @@ export interface AtomicWriteResult {
 export interface AtomicWriteOptions {
   /** Omit for an unconditional write; null means create only when no file exists. */
   readonly expectedHash?: ExpectedFileHash;
+  /** The file's rights; without it the app's own files' (0600), a person's own file among them until Dec 23 2026: a
+   *  script saved in the Files panel could no longer be run. */
+  readonly mode?: number;
+  /**
+   * Not waited for on the disk. While another program wrote a lot, that wait held such a write for seconds, and all that
+   * stood behind it (a draft 5.7 s, a mark that a thread was read 10.6 s, 2026-12-24). When the computer loses its power
+   * the last seconds of it may be gone: only for what is no loss, a mark or a draft its app keeps too.
+   */
+  readonly unflushed?: true;
   /** Fault-injection seam used by crash-recovery tests, called after fsync and before rename. */
   readonly beforeRename?: () => void | Promise<void>;
 }
@@ -127,11 +149,16 @@ function processIsAlive(pid: number): boolean {
 }
 
 /**
- * Whether the process that wrote a lock file has gone. This process's own lock is held only while an operation of
- * this process holds it, so one it still names after that operation has released it is stale. Another process's
- * lock is held for as long as that process runs.
+ * Whether the process that wrote a lock file (`<pid> <boot id>`, only the first from an older server) has gone;
+ * undefined when the file does not say who did. This process's own lock is held only while an operation of this process
+ * holds it, so one it still names after that operation has released it is stale. Another process's lock is held for as
+ * long as that process runs.
  */
-function lockOwnerIsStale(lockPath: string, pid: number): boolean {
+function lockOwnerIsStale(lockPath: string, contents: string): boolean | undefined {
+  const [number = "", boot = ""] = contents.trim().split(" ");
+  const pid = Number.parseInt(number, 10);
+  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+  if (boot !== "" && BOOT_ID !== "" && boot !== BOOT_ID) return true;
   if (pid === process.pid) return !lockFilesInUse.has(lockPath);
   return !processIsAlive(pid);
 }
@@ -144,8 +171,8 @@ async function lockIsStale(lockPath: string): Promise<boolean> {
     if (hasErrorCode(error, "ENOENT")) return true;
     throw error;
   }
-  const pid = Number.parseInt(contents.trim(), 10);
-  if (Number.isInteger(pid) && pid > 0) return lockOwnerIsStale(lockPath, pid);
+  const stale = lockOwnerIsStale(lockPath, contents);
+  if (stale !== undefined) return stale;
   try {
     const metadata = await fs.stat(lockPath);
     return Date.now() - metadata.mtimeMs > LOCK_STALE_MS;
@@ -184,8 +211,8 @@ async function acquireFileLock(filePath: string): Promise<FileLock> {
     lockFilesInUse.add(lockPath);
     try {
       try {
-        await handle.writeFile(`${process.pid}\n`);
-        await handle.sync();
+        // Not synced: after a loss of power a lock means nothing, and the disk took as long for it as for the file itself.
+        await handle.writeFile(`${process.pid} ${BOOT_ID}\n`);
       } finally {
         await handle.close();
       }
@@ -334,6 +361,8 @@ interface TemporaryFile {
 async function writeTempFile(
   directory: string,
   content: AtomicFileContent,
+  mode = 0o600,
+  unflushed = false,
 ): Promise<TemporaryFile> {
   let handle: FileHandle;
   let path: string;
@@ -351,8 +380,8 @@ async function writeTempFile(
   temporaryFilesInUse.add(name);
   try {
     await handle.writeFile(content);
-    await handle.chmod(0o600);
-    await handle.sync();
+    await handle.chmod(mode);
+    if (!unflushed) await handle.sync();
     return { path, handle };
   } catch (error) {
     try {
@@ -411,7 +440,8 @@ export async function writeFileAtomic(
         }
       }
 
-      const temporary = await writeTempFile(directory, content);
+      const { mode, unflushed } = options;
+      const temporary = await writeTempFile(directory, content, mode, unflushed);
       let closed = false;
       try {
         await temporary.handle.close();
@@ -419,9 +449,9 @@ export async function writeFileAtomic(
         if (options.beforeRename) {
           await options.beforeRename();
         }
-        await fs.rename(temporary.path, path);
+        await replaceFile(temporary.path, path);
         rememberSelfWrite(path, hash);
-        await syncDirectory(directory);
+        if (unflushed !== true) await syncDirectory(directory);
         return { path, hash };
       } catch (error) {
         if (!closed) {
@@ -459,8 +489,8 @@ function lockIsStaleSync(lockPath: string): boolean {
     if (hasErrorCode(error, "ENOENT")) return true;
     throw error;
   }
-  const pid = Number.parseInt(contents.trim(), 10);
-  if (Number.isInteger(pid) && pid > 0) return lockOwnerIsStale(lockPath, pid);
+  const stale = lockOwnerIsStale(lockPath, contents);
+  if (stale !== undefined) return stale;
   try {
     return Date.now() - statSync(lockPath).mtimeMs > LOCK_STALE_MS;
   } catch (error) {

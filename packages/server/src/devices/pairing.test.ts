@@ -15,8 +15,8 @@ function deskAt(start = 1_000_000) {
 }
 
 describe("pairing by a paired device's answer", () => {
-  test("a request waits, is listed with its 6 digits, and once allowed gives the asking device its name and kind, once", () => {
-    const { desk } = deskAt();
+  test("a request waits, is listed with its 6 digits, and once allowed gives the asking device its name and kind, for as long as it lasts", () => {
+    const { desk, advance } = deskAt();
     const asked = desk.ask("iPhone · Home Screen app", "home-screen-app");
     if (asked === "busy") throw new Error("busy");
     expect(asked.code).toMatch(/^\d{6}$/);
@@ -28,13 +28,16 @@ describe("pairing by a paired device's answer", () => {
 
     expect(desk.allow(listed?.id ?? "")).toBe(true);
     expect(desk.waiting()).toEqual([]);
-    expect(desk.claim(asked.requestId)).toEqual({
-      status: "allowed",
+    const allowed = {
+      status: "allowed" as const,
       name: "iPhone · Home Screen app",
-      kind: "home-screen-app",
+      kind: "home-screen-app" as const,
       framing: {},
-    });
-    // Collected once: the same secret gets nothing more.
+    };
+    expect(desk.claim(asked.requestId)).toEqual(allowed);
+    // Asked again, as the answer was lost.
+    expect(desk.claim(asked.requestId)).toEqual(allowed);
+    advance(PAIRING_REQUEST_MS);
     expect(desk.claim(asked.requestId)).toEqual({ status: "expired" });
   });
 

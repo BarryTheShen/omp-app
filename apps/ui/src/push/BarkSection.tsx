@@ -10,7 +10,7 @@ const words = (failure: unknown): string =>
 
 /**
  * Settings → App → Notifications → Bark: the Bark server every notification also goes to, for an iPhone app with no
- * notifications of its own (the omp RN app). Its device and encryption keys go to the server and never come back.
+ * notifications of its own (the omp app, signed with a free Apple ID). Its device and encryption keys go to the server and never come back.
  */
 export function BarkSection({ client }: { readonly client: AppClient }): ReactNode {
   const ids = { server: useId(), device: useId(), key: useId() };

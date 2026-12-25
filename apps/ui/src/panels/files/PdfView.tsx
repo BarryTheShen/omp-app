@@ -8,6 +8,7 @@ import {
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { scrollParentOf } from "../../scrollParent";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -41,15 +42,6 @@ const RANGE_CHUNK = 64 * 1024;
 export interface PdfSource {
   readonly size: number;
   readonly read: (begin: number, end: number) => Promise<Uint8Array>;
-}
-
-/** The element that scrolls the pages: the viewer's own scrolling area, or the page itself. */
-function scrollParentOf(element: HTMLElement): HTMLElement | null {
-  for (let at = element.parentElement; at !== null; at = at.parentElement) {
-    const overflow = getComputedStyle(at).overflowY;
-    if (overflow === "auto" || overflow === "scroll") return at;
-  }
-  return null;
 }
 
 /**

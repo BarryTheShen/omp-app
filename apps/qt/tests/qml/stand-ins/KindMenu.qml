@@ -5,5 +5,7 @@ Item {
     property string kind: ""
     property var bench: null
     signal picked(string kind)
+    signal aboutToShow
+    signal closed
     function under(button, right) {}
 }

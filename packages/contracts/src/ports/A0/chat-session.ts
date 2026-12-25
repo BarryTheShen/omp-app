@@ -321,6 +321,13 @@ export const SetUsagePauseArgs = z.strictObject({
 });
 export type SetUsagePauseArgs = z.infer<typeof SetUsagePauseArgs>;
 
+/** A closed notice, by the numbers its events have on the chat's stream: the same words said again and again show once. */
+export const CloseNoticeArgs = z.strictObject({
+  threadId: ThreadId,
+  seqs: z.array(z.number().int().positive()).min(1).max(256),
+});
+export type CloseNoticeArgs = z.infer<typeof CloseNoticeArgs>;
+
 /** A time of day, `HH:MM` on a 24-hour clock, in the server's time zone. */
 export const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export type ClockTime = z.infer<typeof ClockTime>;
@@ -384,8 +391,8 @@ export const UsageRulesResult = z.strictObject({
 export type UsageRulesResult = z.infer<typeof UsageRulesResult>;
 
 /**
- * The held chats in the queue's order (#2836): each with its hold and, once no condition holds it any more, when it
- * continues (epoch ms; chats continue one at a time, a few minutes apart, so a reset window is not spent at once).
+ * The held chats (#2836), each with its hold. They go on together once no condition holds them; until December 2026 they
+ * did one at a time, three minutes apart, and `continuesAt` said when: it is null now.
  */
 export const UsageQueueResult = z.strictObject({
   chats: z
@@ -406,7 +413,7 @@ export const UsageActivityResult = z.strictObject({
 });
 export type UsageActivityResult = z.infer<typeof UsageActivityResult>;
 
-/** The held chats in a new order: the first continues first; held chats left out keep their order after them. */
+/** An order for the held chats: apps from before they went on together still send one, which changes nothing. */
 export const OrderUsageQueueArgs = z.strictObject({ threadIds: z.array(ThreadId).max(500) });
 export type OrderUsageQueueArgs = z.infer<typeof OrderUsageQueueArgs>;
 
@@ -550,6 +557,8 @@ export const ChatSessionPort = definePort({
     chatHosts: { args: z.strictObject({}), result: ChatHostsResult },
     /** "Don't continue": the app does not continue the chat after its usage limit (#2781). */
     cancelContinue: { args: ThreadRef, result: z.null() },
+    /** A command's words or omp's notice was closed: no page that opens the chat is brought it again. */
+    closeNotice: { args: CloseNoticeArgs, result: z.null() },
     /** Marks a chat to pause at its own share of its provider's 5-hour limit, or unmarks it (#2781). */
     setUsagePause: { args: SetUsagePauseArgs, result: z.null() },
     /** The usage rules and the chats each holds (#2836). */
@@ -558,11 +567,11 @@ export const ChatSessionPort = definePort({
     setUsageRule: { args: UsageRule, result: z.null() },
     /** Removes a usage rule: the chats it held continue, unless another rule holds them (#2836). */
     removeUsageRule: { args: RemoveUsageRuleArgs, result: z.null() },
-    /** The held chats in the queue's order, and when each continues (#2836). */
+    /** The held chats (#2836). */
     usageQueue: { args: z.strictObject({}), result: UsageQueueResult },
-    /** Puts the held chats in a new order (#2836). */
+    /** Changes nothing any more (`OrderUsageQueueArgs`). */
     orderUsageQueue: { args: OrderUsageQueueArgs, result: z.null() },
-    /** Continues a held chat now, out of its turn; the conditions that held it wait until they next start (#2836). */
+    /** Continues a held chat now; the conditions that held it wait until they next start (#2836). */
     continueHeld: { args: ThreadRef, result: z.null() },
     /** Skips a held chat's continuing: it stays paused, and the rules let it be until it is resumed by hand (#2836). */
     skipHeld: { args: ThreadRef, result: z.null() },

@@ -1,5 +1,3 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import {
   type AddTaskArgs,
   AppFailure,
@@ -8,6 +6,7 @@ import {
   type StreamKey,
   splitAppNotice,
   streamKey,
+  TASK_TEXT_MAX,
   TASKS_KEPT,
   type TaskId,
   type TaskRef,
@@ -16,7 +15,10 @@ import {
   type ThreadId,
   type UpdateTaskArgs,
 } from "@omp-app/contracts";
+import type { ChatHostImage } from "@omp-app/contracts/chat-host";
+import { z } from "zod";
 import type { Logger } from "../../logging/logger";
+import { readKept, writeKept } from "../../modules/A1/fs";
 import type { ProcessTimer } from "../../process/omp-process";
 import type { PortRegistration } from "../../registry/ports";
 
@@ -26,6 +28,10 @@ export const TASKS_TICK_MS = 30_000;
 export const TASK_RESET_GRACE_MS = 60_000;
 /** After a task is sent, its chat gets no other until its turn ends, or this long at most (a turn that never said). */
 export const TASK_TURN_MS = 15 * 60_000;
+/** A chat that could not be opened is tried again at the next look, then after twice as long each time, up to this. */
+const TASK_SHUT_MOST_MS = 15 * 60_000;
+/** A task whose chat could not be opened for this long has failed. */
+export const TASK_SHUT_FAILS_MS = 60 * 60_000;
 
 /** The global timer, which does not keep the server running by itself. */
 const GLOBAL_TIMER: ProcessTimer = {
@@ -37,11 +43,14 @@ const GLOBAL_TIMER: ProcessTimer = {
   clearTimeout: (handle) => globalThis.clearTimeout(handle as number | Timer),
 };
 
-/** What sending a task's message found (#14): sent, the chat not free yet, or gone with the reason. */
+/**
+ * What sending a task's message found (#14): sent, the chat not free yet (`shut`: it could not be opened, or its omp did not
+ * start, which may pass), or gone with the reason.
+ */
 export type TaskDelivery =
   | { readonly outcome: "sent"; readonly threadId: ThreadId }
   | { readonly outcome: "busy" | "paused" | "held" }
-  | { readonly outcome: "gone"; readonly problem: string };
+  | { readonly outcome: "shut" | "gone"; readonly problem: string };
 
 export interface TaskQueueDeps {
   readonly now: () => number;
@@ -53,7 +62,12 @@ export interface TaskQueueDeps {
    * Sends the message, into the chat (opened again from its file if need be) or a new chat of the folder. With `steer`,
    * also into a running turn, as the person's message while the chat works.
    */
-  readonly deliver: (target: TaskTarget, text: string, steer: boolean) => Promise<TaskDelivery>;
+  readonly deliver: (
+    target: TaskTarget,
+    text: string,
+    steer: boolean,
+    images: readonly ChatHostImage[],
+  ) => Promise<TaskDelivery>;
   /** When the 5-hour window of the chat's provider next resets (epoch ms), from the last reading; null: not known. */
   readonly resetOf: (threadId: ThreadId) => Promise<number | null>;
   /** Hears each change of the list. */
@@ -62,9 +76,21 @@ export interface TaskQueueDeps {
   readonly logger?: Logger;
 }
 
+/** What goes with a notice while this server runs: its images (its words name their files too), and who hears it failed. */
+export interface NoticeExtras {
+  readonly images?: readonly ChatHostImage[];
+  readonly onFailed?: (problem: string) => void;
+}
+
+/** A task as the queue keeps it: a thread's notice may be longer than what a page may queue. */
+const KeptTask = QueuedTask.extend({ text: z.string().min(1) });
+
 /** One chat's tasks go one at a time: new chats are each their own. */
 const lineOf = (task: QueuedTask): string =>
   task.target.kind === "chat" ? `chat:${task.target.threadId}` : `new:${task.id}`;
+
+/** What is looked at together, one after the other: a chat's tasks, and all new chats (each starts an omp). */
+const groupOf = (task: QueuedTask): string => (task.target.kind === "chat" ? lineOf(task) : "new");
 
 /**
  * The queue of messages for chats (#14): kept on disk, sent in the queue's order as each comes due and its chat is free
@@ -77,10 +103,16 @@ export class TaskQueue {
   #tasks: QueuedTask[] = [];
   /** Chats sent a task whose turn has not ended yet, and when it was sent. */
   readonly #inFlight = new Map<string, number>();
+  /** Chats that could not be opened: how often in a row, and when to try again. */
+  readonly #shut = new Map<string, { readonly tries: number; readonly next: number }>();
+  /** Tasks whose chat could not be opened, and since when. */
+  readonly #shutSince = new Map<TaskId, number>();
+  readonly #extras = new Map<TaskId, NoticeExtras>();
   readonly #clock: ProcessTimer;
   #timer: unknown = null;
-  #pumping = false;
-  #again = false;
+  /** The groups being looked at now, and those to look at once more when that is done. */
+  readonly #pumping = new Set<string>();
+  readonly #again = new Set<string>();
   #saving: Promise<void> = Promise.resolve();
   #closed = false;
 
@@ -97,18 +129,24 @@ export class TaskQueue {
         return [];
       })),
     ];
-    void this.#pump();
+    this.#pump();
   }
 
-  /** The waiting tasks in the queue's order, then the done ones, newest first. */
+  /** The waiting tasks in the queue's order, then the done ones, newest first; as much as a page's list may hold. */
   list(): readonly QueuedTask[] {
     const done = this.#tasks
       .filter((task) => task.state !== "waiting")
       .sort((a, b) => (b.sentAt ?? b.createdAt) - (a.sentAt ?? a.createdAt));
-    return [...this.#waiting(), ...done];
+    return [...this.#waiting(), ...done]
+      .slice(0, TASKS_KEPT)
+      .map((task) =>
+        task.text.length <= TASK_TEXT_MAX
+          ? task
+          : { ...task, text: task.text.slice(0, TASK_TEXT_MAX) },
+      );
   }
 
-  async add(args: AddTaskArgs): Promise<TaskRef> {
+  async add(args: AddTaskArgs, extras?: NoticeExtras): Promise<TaskRef> {
     let after: number | null = null;
     if (args.when.kind === "reset") {
       if (args.target.kind !== "chat") {
@@ -121,7 +159,7 @@ export class TaskQueue {
         );
       }
     }
-    const task = QueuedTask.parse({
+    const task = KeptTask.parse({
       id: this.#deps.newId?.() ?? crypto.randomUUID(),
       text: args.text,
       target: args.target,
@@ -135,9 +173,12 @@ export class TaskQueue {
       problem: null,
     });
     this.#tasks.push(task);
+    if (extras !== undefined) this.#extras.set(task.id, extras);
     this.#trim();
     this.#changed();
-    void this.#pump();
+    this.#pump();
+    // Kept once it is on disk: a server that stops now finds it at its start.
+    await this.#saving;
     return { id: task.id };
   }
 
@@ -158,12 +199,14 @@ export class TaskQueue {
       after: args.when === undefined || args.when.kind === "reset" ? after : null,
     });
     this.#changed();
-    void this.#pump();
+    this.#pump();
   }
 
   remove(args: TaskRef): void {
     const before = this.#tasks.length;
     this.#tasks = this.#tasks.filter((task) => task.id !== args.id);
+    this.#shutSince.delete(args.id);
+    this.#extras.delete(args.id);
     if (this.#tasks.length !== before) this.#changed();
   }
 
@@ -181,20 +224,33 @@ export class TaskQueue {
     }
     this.#tasks = rest;
     this.#changed();
-    void this.#pump();
+    this.#pump();
   }
 
   /** Lets a waiting task go as soon as its chat is free, whatever its `when` said. */
   sendNow(args: TaskRef): void {
     const task = this.#waitingTask(args.id);
     this.#replace({ ...task, when: { kind: "free" }, after: null });
+    this.#shut.delete(lineOf(task));
     this.#changed();
-    void this.#pump();
+    this.#pump();
   }
 
   /** A chat's turn ended: its next task may go. */
   onTurnEnd(threadId: ThreadId): void {
-    if (this.#inFlight.delete(`chat:${threadId}`) || this.#waiting().length > 0) void this.#pump();
+    if (this.#inFlight.delete(`chat:${threadId}`) || this.#waiting().length > 0) this.#pump();
+  }
+
+  /**
+   * Hands a chat a notice (a Workbench thread's, a wake-up's): on disk once this returns, and sent as soon as the chat takes
+   * it, after those before it, also when it has to be started first or cannot be just now. It leaves the list once sent.
+   */
+  async tell(threadId: ThreadId, text: string, extras: NoticeExtras = {}): Promise<void> {
+    const { id } = await this.add(
+      { text, target: { kind: "chat", threadId }, label: "Workbench", when: { kind: "free" } },
+      extras,
+    );
+    this.#deps.logger?.info("tasks.notice_kept", { task: id, threadId });
   }
 
   /** Whether a task waits to go into this chat (a task that makes a new chat names no chat yet). */
@@ -242,61 +298,99 @@ export class TaskQueue {
     }
   }
 
-  async #pump(): Promise<void> {
+  /** Looks at every chat something waits for, each by itself: one whose omp stands still holds up no other. */
+  #pump(): void {
     if (this.#closed) return;
-    if (this.#pumping) {
-      this.#again = true;
+    for (const group of new Set(this.#waiting().map(groupOf))) void this.#look(group);
+    this.#schedule();
+  }
+
+  async #look(group: string): Promise<void> {
+    if (this.#pumping.has(group)) {
+      this.#again.add(group);
       return;
     }
-    this.#pumping = true;
+    this.#pumping.add(group);
     try {
       do {
-        this.#again = false;
-        const now = this.#deps.now();
-        for (const [line, at] of this.#inFlight)
-          if (now - at >= TASK_TURN_MS) this.#inFlight.delete(line);
-        const looked = new Set<string>();
-        for (const task of this.#waiting()) {
-          const line = lineOf(task);
-          // A notice (a thread's message, an access answer, a wake-up) goes into the chat as soon as it can take one,
-          // also during a turn, as it would have gone at first: it starts no turn of its own, so it holds no chat's line
-          // and waits for none. Waiting for a free chat lost Workbench's messages to a chat that worked on for hours
-          // (2026-12-01: queued while it compacted, never sent). Anything else waits for the chat to be free.
-          const notice = splitAppNotice(task.text) !== null;
-          if (!notice) {
-            // A chat's first waiting task goes first; one in flight lets none of them go.
-            if (looked.has(line) || this.#inFlight.has(line)) continue;
-            looked.add(line);
-          }
-          if (!this.#due(task, now)) continue;
-          const delivery = await this.#deps.deliver(task.target, task.text, notice).catch(
-            (failure: unknown): TaskDelivery => ({
-              outcome: "gone",
-              problem: failure instanceof Error ? failure.message : String(failure),
-            }),
-          );
-          if (this.#closed) return;
-          if (delivery.outcome === "sent") {
-            if (!notice) this.#inFlight.set(`chat:${delivery.threadId}`, this.#deps.now());
-            this.#replace({
-              ...task,
-              state: "sent",
-              sentAt: this.#deps.now(),
-              sentTo: delivery.threadId,
-            });
-            this.#deps.logger?.info("tasks.sent", { task: task.id, threadId: delivery.threadId });
-            this.#changed();
-          } else if (delivery.outcome === "gone") {
-            this.#replace({ ...task, state: "failed", problem: delivery.problem.slice(0, 512) });
-            this.#deps.logger?.warn("tasks.failed", { task: task.id, problem: delivery.problem });
-            this.#changed();
-          }
-        }
-      } while (this.#again && !this.#closed);
+        this.#again.delete(group);
+        await this.#sendDue(group);
+      } while (this.#again.has(group) && !this.#closed);
     } finally {
-      this.#pumping = false;
+      this.#pumping.delete(group);
     }
     this.#schedule();
+  }
+
+  /** Sends what is due in a group and can go now, in the queue's order. */
+  async #sendDue(group: string): Promise<void> {
+    const looked = new Set<string>();
+    for (const { id } of this.#waiting().filter((task) => groupOf(task) === group)) {
+      // As it is now: one taken away or changed while an earlier one went is not sent as it was.
+      const task = this.#tasks.find((each) => each.id === id);
+      if (task === undefined || task.state !== "waiting") continue;
+      const now = this.#deps.now();
+      const line = lineOf(task);
+      const sentAt = this.#inFlight.get(line);
+      if (sentAt !== undefined && now - sentAt >= TASK_TURN_MS) this.#inFlight.delete(line);
+      // A notice (a thread's message, an access answer, a wake-up) goes into the chat as soon as it can take one,
+      // also during a turn, as it would have gone at first: it starts no turn of its own, so it holds no chat's line
+      // and waits for none. Waiting for a free chat lost Workbench's messages to a chat that worked on for hours
+      // (2026-12-01: queued while it compacted, never sent). Anything else waits for the chat to be free.
+      const notice = splitAppNotice(task.text) !== null;
+      if (!notice) {
+        // A chat's first waiting task goes first; one in flight lets none of them go.
+        if (looked.has(line) || this.#inFlight.has(line)) continue;
+        looked.add(line);
+      }
+      if (!this.#due(task, now) || (this.#shut.get(line)?.next ?? 0) > now) continue;
+      const images = this.#extras.get(id)?.images ?? [];
+      const delivery = await this.#deps.deliver(task.target, task.text, notice, images).catch(
+        (failure: unknown): TaskDelivery => ({
+          outcome: "gone",
+          problem: failure instanceof Error ? failure.message : String(failure),
+        }),
+      );
+      if (this.#closed) return;
+      this.#took(task, line, notice, delivery);
+    }
+  }
+
+  /** What came of one: sent, tried again later, or failed. */
+  #took(task: QueuedTask, line: string, notice: boolean, delivery: TaskDelivery): void {
+    const now = this.#deps.now();
+    if (delivery.outcome === "shut") {
+      const tries = (this.#shut.get(line)?.tries ?? 0) + 1;
+      const wait = Math.min(TASKS_TICK_MS * 2 ** (tries - 1), TASK_SHUT_MOST_MS);
+      this.#shut.set(line, { tries, next: now + wait });
+      const since = this.#shutSince.get(task.id) ?? now;
+      this.#shutSince.set(task.id, since);
+      this.#deps.logger?.warn("tasks.chat_shut", {
+        task: task.id,
+        tries,
+        problem: delivery.problem,
+      });
+      if (now - since < TASK_SHUT_FAILS_MS) return;
+    } else {
+      this.#shut.delete(line);
+      if (delivery.outcome !== "sent" && delivery.outcome !== "gone") return;
+    }
+    const extras = this.#extras.get(task.id);
+    this.#extras.delete(task.id);
+    this.#shutSince.delete(task.id);
+    if (delivery.outcome === "sent") {
+      if (notice) this.#tasks = this.#tasks.filter((each) => each.id !== task.id);
+      else {
+        this.#inFlight.set(`chat:${delivery.threadId}`, now);
+        this.#replace({ ...task, state: "sent", sentAt: now, sentTo: delivery.threadId });
+      }
+      this.#deps.logger?.info("tasks.sent", { task: task.id, threadId: delivery.threadId });
+    } else {
+      this.#replace({ ...task, state: "failed", problem: delivery.problem.slice(0, 512) });
+      this.#deps.logger?.warn("tasks.failed", { task: task.id, problem: delivery.problem });
+      extras?.onFailed?.(delivery.problem);
+    }
+    this.#changed();
   }
 
   /** The next look: at the soonest time or reset of a waiting task, or the tick, while any waits. */
@@ -318,7 +412,7 @@ export class TaskQueue {
     }
     this.#timer = this.#clock.setTimeout(() => {
       this.#timer = null;
-      void this.#pump();
+      this.#pump();
     }, next - now);
   }
 
@@ -354,29 +448,16 @@ function refused(message: string): AppFailure {
 /** The tasks kept in `path`: `{ "version": 1, "tasks": [...] }` (none when it is missing). */
 export function tasksFile(path: string): Pick<TaskQueueDeps, "load" | "save"> {
   return {
-    load: async () => {
-      let text: string;
-      try {
-        text = await readFile(path, "utf8");
-      } catch (failure) {
-        if ((failure as NodeJS.ErrnoException).code === "ENOENT") return [];
-        throw failure;
-      }
-      const saved = JSON.parse(text) as { readonly version?: unknown; readonly tasks?: unknown };
-      if (saved.version !== 1 || !Array.isArray(saved.tasks)) return [];
-      return saved.tasks.flatMap((task: unknown) => {
-        const parsed = QueuedTask.safeParse(task);
-        return parsed.success ? [parsed.data] : [];
-      });
-    },
-    save: async (tasks) => {
-      await mkdir(dirname(path), { recursive: true });
-      const temporary = `${path}.${process.pid}.tmp`;
-      await writeFile(temporary, `${JSON.stringify({ version: 1, tasks }, null, 2)}\n`, {
-        mode: 0o600,
-      });
-      await rename(temporary, path);
-    },
+    load: () =>
+      readKept<QueuedTask[]>(path, [], (kept) => {
+        const saved = kept as { readonly version?: unknown; readonly tasks?: unknown };
+        if (saved.version !== 1 || !Array.isArray(saved.tasks)) return [];
+        return saved.tasks.flatMap((task: unknown) => {
+          const parsed = KeptTask.safeParse(task);
+          return parsed.success ? [parsed.data] : [];
+        });
+      }),
+    save: (tasks) => writeKept(path, { version: 1, tasks }),
   };
 }
 

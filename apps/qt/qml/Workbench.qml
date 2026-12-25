@@ -11,7 +11,7 @@ import "wbkeys.mjs" as WbKeys
 // one per piece of work like a repository's issues, in two tabs (Open, what waits on you first; Closed) with New thread
 // at the row's end; the search with its filters; what stops the chat; each thread's row; and the message box at the
 // foot, whose text opens a thread of its own that the chat takes up. A thread opens in its place (`ThreadView`), New
-// thread shows its form. Each chat's place (the list, a thread, the form) comes back when you return to it. What the
+// thread shows its form. Each chat's place (the list as it was left, a thread, the form) comes back when you return to it. What the
 // boxes hold is kept on this computer until sent (the app closed with a reply half written lost it).
 FocusScope {
     id: wb
@@ -57,11 +57,11 @@ FocusScope {
     readonly property var list: shared.list
     readonly property var all: shared.all
     readonly property var knownIds: shared.knownIds
-    readonly property var own: all.filter((thread) => thread.owner === here)
+    readonly property var own: all.filter((thread) => T.isOf(thread, here, shared.shares))
     readonly property var chatAsks: shared.chatAsks
     /** What of this chat waits on you (Workbench's button counts it), and its threads with news. */
-    readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, shared.stops, all)
-    readonly property int newCount: T.newIn(here === "" ? null : here, all)
+    readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, shared.stops, all, shared.shares)
+    readonly property int newCount: T.newIn(here === "" ? null : here, all, shared.shares)
 
     // Where you are in each chat's Workbench, kept while the app runs.
     property var places: ({})
@@ -75,7 +75,11 @@ FocusScope {
     readonly property var tabThreads: visible && view.kind === "list" ? own.filter((thread) => T.matchesQuery(thread, query, shared.foundIn(query.words))) : null
     readonly property var nextThreads: tabThreads === null ? null : T.nested(T.filtered(tabThreads, filter))
     property var shownThreads: []
-    onNextThreadsChanged: if (nextThreads !== null) shownThreads = nextThreads
+    onNextThreadsChanged: {
+        if (nextThreads === null) return
+        shownThreads = nextThreads
+        if (backTo >= 0) Qt.callLater(putBack)
+    }
     // The app starts with open threads and recent closed ones: the Closed tab or a search reads every thread, once.
     onFilterChanged: if (filter === "Closed") session.needAllThreads()
     onSearchingChanged: if (searching) session.needAllThreads()
@@ -85,7 +89,32 @@ FocusScope {
     property bool newBusy: false
     property string newProblem: ""
 
+    // Each chat's list as it was left: its tab, what was searched for, how far it was scrolled.
+    property var lists: ({})
+    property string listOf: ""
+    property real listTop: 0
+    /** How far the list of the chat come back to was scrolled, until its rows are in; -1 for none. */
+    property real backTo: -1
+    function keepList() {
+        if (listOf !== "") lists[listOf] = { filter: filter, search: searchText, top: backTo >= 0 ? backTo : listTop }
+        listOf = here
+        const left = lists[here] ?? { filter: "Open", search: "", top: 0 }
+        filter = left.filter
+        searchText = left.search
+        backTo = left.top
+        Qt.callLater(putBack)
+    }
+    function putBack() {
+        if (backTo < 0 || nextThreads === null) return
+        threadList.forceLayout()
+        threadList.atTop = backTo < 1
+        threadList.contentY = threadList.originY + Math.min(backTo, Math.max(0, threadList.contentHeight - threadList.height))
+        listTop = backTo
+        backTo = -1
+    }
+
     onHereChanged: {
+        keepList()
         setShown(places[here] ?? { kind: "list" })
         shared.rowProblem = ""
     }
@@ -271,6 +300,7 @@ FocusScope {
                     // stood empty over the first thread until the list was scrolled.
                     property bool atTop: true
                     onMovementEnded: atTop = atYBeginning
+                    onContentYChanged: if (wb.backTo < 0 && wb.listOf === wb.here && visible) wb.listTop = contentY - originY
                     header: Item {
                         id: overList
                         width: threadList.width
@@ -334,6 +364,7 @@ FocusScope {
                             under: place.modelData.under
                             subs: shared.subs[thread.id] ?? null
                             partOf: T.titleOf(wb.all, thread.parent) ?? ""
+                            sharedWith: T.sharedWith(thread, shared.shares, wb.here).map(shared.nameOf)
                             onOpened: wb.openThread(thread.id)
                         }
                     }

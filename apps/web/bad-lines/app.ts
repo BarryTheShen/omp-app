@@ -139,6 +139,8 @@ function listen(page: Page): () => string {
  * its first use on.
  */
 export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
+  // What breaks on the way says so in the browser's console.
+  realApp.allowProblem(/^console error: (?:WebSocket connection|Failed to load resource)/);
   const near = await realApp.open({ path: "/" });
   const port = Number(new URL(near.url()).port);
   const line = await BadLine.start({
@@ -173,6 +175,9 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
     undefined,
     { timeout: 60_000 },
   );
+  // And its worker holds the build whole, as from ten seconds after the first load ever on: a reload before that asks the
+  // server for the page.
+  await expect.poll(() => page.evaluate(keptWhole), { timeout: 60_000 }).toBe(true);
 
   const busy = await realApp.open({ path: "/" });
   await newChat(busy, "busy");
@@ -191,6 +196,15 @@ export async function overLine(realApp: RealApp, name: LineName): Promise<App> {
   await page.waitForTimeout(2_000);
   line.become(LINES[name]);
   return { page, line, name, near, heard };
+}
+
+/** In the page: whether its worker keeps the page and every file it names (`public/sw.js`). */
+async function keptWhole(): Promise<boolean> {
+  const page = await (await caches.open("omp-app-pages-v1")).match(new URL("/", location.origin));
+  const names = (await page?.text())?.match(/\/assets\/[\w.-]+\.(?:js|css)/g) ?? [];
+  const files = await caches.open("omp-app-files-v1");
+  const kept = await Promise.all(names.map((name) => files.match(new URL(name, location.origin))));
+  return names.length > 0 && kept.every((file) => file !== undefined);
 }
 
 /** What a part of the page says while its content is on its way: a line of its own that ends with "…". */

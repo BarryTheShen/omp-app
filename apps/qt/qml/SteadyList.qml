@@ -47,10 +47,16 @@ Flickable {
     property int start: 0
     property int counted: 0
 
+    /** The reader moved the view. */
+    signal moved()
+
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     contentHeight: column.height
-    ScrollBar.vertical: AppScrollBar { id: bar; onPressedChanged: list.atEnd = !pressed && list.atYEnd }
+    ScrollBar.vertical: AppScrollBar { id: bar; onPressedChanged: {
+        list.atEnd = !pressed && list.atYEnd
+        if (pressed) list.moved()
+    } }
 
     Column {
         id: column
@@ -69,11 +75,12 @@ Flickable {
         onPositioningComplete: list.hold()
     }
 
-    /** Shows a list of new rows: from row `index` on, or its end when that is none. */
-    function show(index) {
+    /** Shows a list of new rows: from row `index` on, `under` px under the view's top, or its end when that is none. */
+    function show(index, under) {
         // Made in a part of the window that is still being put together, a little at a time: its rows come with it.
         if (count > 0 && rows.itemAt(count - 1) === null) {
             later.index = index
+            later.under = under ?? lead
             later.restart()
             return
         }
@@ -82,14 +89,14 @@ Flickable {
         counted = count
         atEnd = index < 0 || index >= count
         // Its first row under the room asked for over it, not the list's own top.
-        atStart = index === 0 && !atEnd && lead === 0
+        atStart = index === 0 && !atEnd && (under ?? lead) === 0
         // In this order: none is wanted in between. A few entries may have room in the view, which they then fill from its
         // top; more are built from the end up.
         start = index
         first = !atEnd ? index : count > 6 ? count : 0
         last = first
         anchor = null
-        past = -lead
+        past = -(under ?? lead)
         tall = 0
         making = null
         wanted = 0
@@ -131,8 +138,23 @@ Flickable {
     Timer {
         id: later
         property int index: -1
+        property real under: 0
         interval: 16
-        onTriggered: list.show(index)
+        onTriggered: list.show(index, under)
+    }
+    /** The first row in view and how far under the view's top it is, to `show` it so again; null at the end. */
+    function place() {
+        // A row that came in above is not in the layout yet.
+        body.forceLayout()
+        column.forceLayout()
+        hold()
+        if (atEnd || (last === count && most() - contentY < 48)) return null
+        for (let index = first; index < last; index++) {
+            const row = rows.itemAt(index)
+            const top = row === null ? 0 : body.y + row.y - contentY
+            if (row !== null && row.visible && top + row.height > 0) return { index: index, under: top }
+        }
+        return null
     }
     /** Lets the rows go, for others in their place. */
     function clear() {
@@ -154,6 +176,8 @@ Flickable {
         take()
     }
     function toEnd() {
+        // A scroll still on its way ends here: as it came to rest over what was just written, the end was no longer kept.
+        smooth.mode = ""
         atEnd = true
         hold()
     }
@@ -231,7 +255,10 @@ Flickable {
         anchors.fill: parent
         z: 10
         flickable: list
-        onMoved: (up) => { if (up) list.atEnd = false }
+        onMoved: (up) => {
+            if (up) list.atEnd = false
+            list.moved()
+        }
         onSettled: list.atEnd = list.atYEnd
     }
 }

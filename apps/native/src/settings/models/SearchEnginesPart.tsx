@@ -4,6 +4,7 @@
  * grouped by whether omp can search with it, each saying where its key comes from, with Save a key (kept in omp's own
  * store through the chat's omp; the phone keeps no copy), Remove the key and a real Test search.
  */
+
 import type {
   HubModel,
   HubRole,
@@ -22,8 +23,9 @@ import {
 } from "../../../../ui/src/models/search";
 import type { NativeChat } from "../../chat";
 import { Button, kit } from "../../dashboard/kit";
+import { SearchField } from "../../SearchField";
 import { Section } from "../../UsageTab";
-import { Field, failureWords } from "../app/kit";
+import { failureWords } from "../app/kit";
 
 export function SearchEnginesPart({
   chat,
@@ -130,7 +132,7 @@ export function SearchEnginesPart({
           </View>
         ))}
       </Section>
-      <Field label="Find an engine" value={query} onChangeText={setQuery} />
+      <SearchField words="Find an engine" style={{ marginHorizontal: 16 }} onQuery={setQuery} />
       {engineGroups(engines, query).map((group) => (
         <Section key={group.standing} title={group.title}>
           {group.engines.map((engine) => {

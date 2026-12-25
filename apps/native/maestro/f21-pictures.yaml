@@ -1,0 +1,44 @@
+# A reply's pictures (the owner, Dec 25: a grey box stood where one should be). Two of the chat's folder show in the text,
+# a tap opens one's file, and a swipe back is the chat as it was; one from elsewhere (ELSEWHERE, a server of
+# sim-check.ts, which counts who asks it) is a link. The flow ends on the chat: sim-check.ts looks for the colours there.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "New chat"
+    timeout: 30000
+- tapOn: "New chat"
+- tapOn:
+    id: "message-box"
+- eraseText: 200
+- inputText: "picture_probe ${ELSEWHERE}"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Copy reply"
+    timeout: 90000
+# "…, loading" until it is there.
+- extendedWaitUntil:
+    visible: "A small picture"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "A larger picture"
+    timeout: 30000
+- assertVisible: ".*Image: A map.*"
+- waitForAnimationToEnd
+- takeScreenshot: f21-pictures
+- tapOn: "A larger picture"
+- extendedWaitUntil:
+    visible: "Share"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f21-opened
+- swipe:
+    start: "1%,50%"
+    end: "90%,50%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "A larger picture"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f21-back

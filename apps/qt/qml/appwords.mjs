@@ -1,5 +1,6 @@
 // Settings → App's words for search by meaning and the devices, as the web app's `SearchSection.tsx`, `Devices.tsx`
 // and their helpers, held to the web's words by `tools/appwords.test.ts`. ES2016, as QML runs it.
+import { clockText, dayText } from "./threads.mjs";
 
 /** How far the index of every chat's talk is (`A0.chatSearch` state's `status`). */
 export function indexWords(status) {
@@ -103,9 +104,36 @@ export function seenWords(device, nowMs) {
     : "Last seen " + relTime(Date.parse(device.lastSeenAt), nowMs);
 }
 
+/** When an update of the phone's app was published, as "Dec 24, 12:30 PM". */
+const published = (at) => dayText(at) + ", " + clockText(at);
+
+/** What brings the newer one, as its person does it (the web's `pairing/runs.ts`). */
+const BRINGS = {
+  reload: "reload it",
+  reopen: "close and open the app",
+  update: "press Update in it",
+  install: "install the app again",
+};
+
+/** What a paired device runs: "omp-app 0.3.2503, the newest", or what it runs, what is out, and what brings it. */
+export function runsWords(device) {
+  const runs = device.runs;
+  const newer = device.newer;
+  const has =
+    runs === null
+      ? "An older omp-app"
+      : typeof runs === "number"
+        ? "Update of " + published(runs)
+        : "omp-app " + (runs === "0.0.0" ? "dev" : runs);
+  if (newer === null) return has + ", the newest";
+  const out =
+    typeof newer.edition === "number" ? "the one of " + published(newer.edition) : newer.edition;
+  return has + "; " + out + " is out: " + BRINGS[newer.by];
+}
+
 /** What Settings says of Bark (the web's `push/barkWords.ts`). */
 export const BARK_INTRO =
-  "For an iPhone app that cannot get notifications of its own (the omp RN app, signed with a free Apple ID): every notification the app sends also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in the omp RN app. Bark's server and device key are in the Bark app.";
+  "For the omp app on an iPhone when it is signed with a free Apple ID, which gives it no notifications of its own: every notification also goes to Bark, an iPhone app that takes pushes from a server. Tapping one opens the chat in the omp app. Bark's server and device key are in the Bark app.";
 
 /** The Bark server set, in words. */
 export function barkSetWords(settings) {

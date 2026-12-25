@@ -1,7 +1,11 @@
 import type { BtwRecordEvent, ChatEvent, ChatHostCommand } from "@omp-app/contracts/chat-host";
+import { ownLastSeenOf } from "../lastSeen";
 
 /** A side question's topic as omp keeps it: its first question and answer, and its follow-ups. */
 export type BtwRecord = BtwRecordEvent["record"];
+
+/** A chat's side questions as they were shown last: shown at once while omp's are read (#2785). */
+export const keptBtw = ownLastSeenOf<readonly BtwRecord[]>("btw", 20);
 /** One question of a topic and its answer (omp's `BtwHistoryTurn`). */
 export type BtwTurn = Pick<
   BtwRecord,

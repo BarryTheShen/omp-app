@@ -63,6 +63,8 @@ describe("the Models dialog's logic, as the web's", () => {
   test("the level an assignment keeps, and a role's model in words", () => {
     for (const each of roles) {
       expect(qt.roleValueText(each)).toBe(web.roleValueText(each));
+      for (const tag of [each.tag, each.name.toUpperCase()])
+        expect(qt.roleTag({ ...each, tag })).toBe(web.roleTag({ ...each, tag }));
       for (const target of models)
         expect(qt.assignLevel(each, target)).toBe(web.assignLevel(each, target));
     }

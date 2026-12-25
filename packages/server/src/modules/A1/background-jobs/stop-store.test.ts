@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { BackgroundJobStopStoreService } from "./stop-store";
 
 const roots: string[] = [];
 
 afterEach(async () => {
-  while (roots.length > 0) await rm(roots.pop() ?? "", { recursive: true, force: true });
+  while (roots.length > 0) await removeTree(roots.pop() ?? "");
 });
 
 /** A store whose clock moves one millisecond per recorded stop, so each stop's time is known: the first is 1001. */

@@ -12,9 +12,9 @@ export interface NativeTheme {
   readonly mode: ThemeMode;
   readonly colors: Colors;
   /**
-   * The theme's colours for the app's web views (a tool step's view): CSS custom properties by the names their
-   * stylesheets read (`--fg`, `--err`, the code colours `--syn-*`, …), as the theme writes them. Missing in a theme kept
-   * before they were; the views then take `colors`.
+   * The theme's colours for the app's web views (a tool step's view, a figure): CSS custom properties by the names their
+   * stylesheets read (`--fg`, `--err`, the code colours `--syn-*`, …), as the theme writes them. A theme an older app
+   * kept has fewer, or none (`webWhole`).
    */
   readonly web?: Readonly<Record<string, string>>;
 }
@@ -56,6 +56,10 @@ const WEB_TOKENS: readonly (readonly [string, readonly string[]])[] = [
   ["--live", ["--live"]],
   ...SYNTAX.map((kind) => [`--syn-${kind}`, [`--syn-${kind}`]] as const),
 ];
+
+/** Whether a theme has every colour the web views read now: one an older app kept lacks the names added since. */
+export const webWhole = (web: Readonly<Record<string, string>>): boolean =>
+  WEB_TOKENS.every(([name]) => web[name] !== undefined);
 
 function webTokens(tokens: Record<string, string>): Record<string, string> {
   const web: Record<string, string> = {};
@@ -163,7 +167,22 @@ export function chosenTheme(look: AppLookValues, scheme: ThemeMode): string {
   return mode === "light" ? (look.themeLight ?? "tern-light") : (look.themeDark ?? "tern-dark");
 }
 
-/** The stylesheet the web app's page links (`/assets/index-….css`), from that page's HTML; null when it links none. */
-export function stylesheetPath(html: string): string | null {
-  return /href="(\/?assets\/[^"]+\.css)"/.exec(html)?.[1] ?? null;
+/**
+ * The block of theme `id` out of the stylesheets the web app's page on the server links; null when none has it. The last
+ * one is read first: the app's own comes after its packages' (one that took the first found no theme from the day those
+ * got a stylesheet of their own, and no change of the look reached the phone).
+ */
+export async function themeTokens(
+  origin: string,
+  id: string,
+): Promise<Record<string, string> | null> {
+  const text = async (path: string) => (await fetch(new URL(path, `${origin}/`).toString())).text();
+  const page = await text("/");
+  const sheets = [...page.matchAll(/href="(\/?assets\/[^"]+\.css)"/g)].map(([, path]) => path);
+  if (sheets.length === 0) throw new Error("The server's page links no stylesheet.");
+  for (const path of sheets.reverse()) {
+    const tokens = themeTokensIn(await text(path as string), id);
+    if (tokens !== null) return tokens;
+  }
+  return null;
 }

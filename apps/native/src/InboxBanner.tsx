@@ -112,7 +112,11 @@ export function InboxBanner({
 
 const styles = StyleSheet.create({
   wrap: { position: "absolute", left: 10, right: 10, zIndex: 50 },
+  // No wider than a large phone's: in the middle of a wide window.
   banner: {
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
     flexDirection: "row",
     alignItems: "center",
     gap: 10,

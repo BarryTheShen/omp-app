@@ -4,13 +4,13 @@
  */
 import { BlurView } from "expo-blur";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { colors, themeMode } from "./theme";
 
 export type IconName = SymbolViewProps["name"];
 
-export function Icon({
+export const Icon = memo(function Icon({
   name,
   size = 20,
   color = colors.text,
@@ -20,7 +20,7 @@ export function Icon({
   color?: string;
 }) {
   return <SymbolView name={name} size={size} tintColor={color} />;
-}
+});
 
 /** A frosted surface: what is under it shows through, blurred. */
 export function Glass({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -44,7 +44,7 @@ const FADE_EACH = 7;
  * edge and thins out downward, with no line where it ends, as iOS's own bars. Weak blurs are stacked, each shorter than
  * the one before, so every step down drops one weak layer (a blur behind a gradient mask stops working on iOS).
  */
-export function TopFade({ height }: { height: number }) {
+export const TopFade = memo(function TopFade({ height }: { height: number }) {
   return (
     <View pointerEvents="none" style={[styles.fade, { height }]}>
       {Array.from({ length: FADE_LAYERS }, (_, at) => (
@@ -58,13 +58,13 @@ export function TopFade({ height }: { height: number }) {
       ))}
     </View>
   );
-}
+});
 
 /**
  * A 40 pt round frosted button holding one symbol; with `badge`, what waits behind it: an amber count of what waits on
  * you, or an accent dot for something new (the web's lit panel buttons, `litOf`).
  */
-export function RoundButton({
+export const RoundButton = memo(function RoundButton({
   icon,
   label,
   onPress,
@@ -101,7 +101,7 @@ export function RoundButton({
       )}
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   glass: { overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },

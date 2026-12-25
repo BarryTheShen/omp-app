@@ -101,6 +101,7 @@ ColumnLayout {
         AppMenuLine {}
         FolderItem {
             shape: "folder-open"
+            objectName: "open-a-folder"
             text: "Open a folder…"
             onTriggered: Qt.callLater(openFolder.open)
         }
@@ -145,82 +146,10 @@ ColumnLayout {
         }
     }
 
-    AppDialog {
+    OpenFolder {
         id: openFolder
-        property string problem: ""
-        property bool checking: false
-        property int attempt: 0
-        title: "Open a folder"
-        description: "Its chats show in the sidebar, and New chat starts one there."
-        footerGap: 12
-        onOpened: pathField.forceActiveFocus()
-        onAboutToHide: ++attempt
-        onClosed: {
-            pathField.clear()
-            checking = false
-            problem = ""
-        }
-
-        function submit() {
-            if (!openButton.enabled) return
-            const parsed = Folder.typedFolder(pathField.text, picker.home)
-            if (!parsed.ok) {
-                problem = parsed.message
-                return
-            }
-            const request = ++attempt
-            checking = true
-            problem = ""
-            picker.calls.call("A1.hostMetadata", "read", { folder: parsed.folder }, () => {
-                if (request !== openFolder.attempt) return
-                session.chooseFolder(parsed.folder)
-                openFolder.close()
-            }, (why) => {
-                if (request !== openFolder.attempt) return
-                openFolder.problem = why
-                openFolder.checking = false
-            })
-        }
-
-        // The label over its field (`flex-col gap-1 text-sm text-t2`), the field in mono 13 px.
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 4
-            Label { text: "Folder path"; color: Theme.t2; font.pixelSize: Theme.body }
-            AppField {
-                line: Theme.l2
-                id: pathField
-                Layout.fillWidth: true
-                Accessible.name: "Folder path"
-                placeholderText: picker.home === null ? "/path/to/project" : "~/path/to/project"
-                font.family: Theme.mono
-                inputMethodHints: Qt.ImhNoPredictiveText
-                onTextChanged: openFolder.problem = ""
-                onAccepted: openFolder.submit()
-            }
-        }
-        Label {
-            visible: text !== ""
-            Layout.fillWidth: true
-            text: openFolder.problem
-            textFormat: Text.PlainText
-            color: Theme.bad
-            font.pixelSize: Theme.small
-            wrapMode: Text.Wrap
-            Accessible.role: Accessible.AlertMessage
-        }
-        footer: [
-            AppButton {
-                variant: "outline"
-                text: "Cancel"
-                onClicked: openFolder.close()
-            },
-            AppButton {
-                id: openButton
-                text: "Open"
-                enabled: !openFolder.checking && pathField.text.trim() !== ""
-                onClicked: openFolder.submit()
-            }
-        ]
+        home: picker.home
+        start: session.folder
+        onChosen: (folder) => session.chooseFolder(folder)
     }
 }

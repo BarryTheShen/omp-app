@@ -61,6 +61,20 @@ fn running_chats_come_first_each_part_in_the_servers_order() {
 }
 
 #[test]
+fn a_pin_pressed_shows_before_the_server_has_it() {
+    let mut chats = list(vec![session("a", "A", false), session("b", "B", false)]);
+    chats.read_pins(&json!({ "pins": [{ "sessionId": "b" }], "revision": "r1" }));
+    let presses = chats.presses();
+    presses.lock().unwrap().press("a", true, "pins");
+    presses.lock().unwrap().press("b", false, "pins");
+    assert_eq!(shape(&chats), vec![("Pinned".to_owned(), strs(&["a"])), ("Chats".to_owned(), strs(&["b"]))]);
+    presses.lock().unwrap().press("a", false, "pins");
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["a", "b"]))]);
+    // What the server has is as it was.
+    assert_eq!(chats.pin_revision(), Some("r1"));
+}
+
+#[test]
 fn pinned_and_waiting_chats_get_their_sections_and_waiting_beats_pinned() {
     let mut chats = list(vec![session("a", "A", false), session("b", "B", false), session("c", "C", false)]);
     chats.read_pins(&json!({ "pins": [{ "sessionId": "b" }, { "sessionId": "c" }], "revision": "r1" }));
@@ -191,6 +205,59 @@ fn a_search_shows_the_older_chats_it_read_after_the_first_page_and_lets_them_go_
     assert_eq!(shape(&chats), vec![("Chats".to_owned(), vec!["new".to_owned()])]);
     chats.read_sessions(&json!({ "sessions": [session("new", "New one", false)], "nextCursor": null }));
     assert_eq!(chats.first_cursor(), None);
+}
+
+/// A chat last written at this minute.
+fn written(id: &str, minute: u32) -> Value {
+    let mut chat = session(id, &format!("{id} title"), false);
+    chat["updatedAt"] = json!(format!("2026-12-25T00:{minute:02}:00.000Z"));
+    chat
+}
+
+#[test]
+fn a_pinned_chat_older_than_the_page_stands_in_pinned_and_can_be_opened_renamed_and_deleted() {
+    let mut chats = ChatList::new(FOLDER);
+    chats.read_sessions(&json!({ "sessions": [written("a", 9), written("b", 8)], "pinned": [written("old", 1)], "nextCursor": "a.1.x.b" }));
+    chats.read_pins(&json!({ "pins": [{ "sessionId": "b" }, { "sessionId": "old" }], "revision": "r1" }));
+    assert_eq!(shape(&chats), vec![("Pinned".to_owned(), strs(&["b", "old"])), ("Chats".to_owned(), strs(&["a"]))]);
+    let file = format!("{FOLDER}/.omp/old.jsonl");
+    assert_eq!(chats.chat_file("old"), Some(file.as_str()));
+    assert_eq!(chats.saved_file("old"), Some((file.as_str(), FOLDER)));
+    // Its copy is not kept current here: the page's are.
+    assert_eq!(chats.to_keep(8).into_iter().map(|chat| chat.id).collect::<Vec<_>>(), strs(&["b", "a"]));
+    chats.renamed("old", "Another name");
+    assert_eq!(row(&chats, "old")["title"], "Another name");
+    // A search reads it among the older ones too: one row.
+    chats.set_searching(true);
+    chats.add_older(&json!({ "sessions": [written("older", 2), written("old", 1)] }));
+    assert_eq!(shape(&chats)[0].1, strs(&["b", "old"]));
+    assert_eq!(shape(&chats)[1].1, strs(&["a", "older"]));
+    // Unpinned, it is one of the older chats.
+    chats.pinned("old", &json!({ "pinned": false, "revision": "r2" }));
+    assert_eq!(shape(&chats), vec![("Pinned".to_owned(), strs(&["b"])), ("Chats".to_owned(), strs(&["a", "older", "old"]))]);
+    chats.removed("old");
+    assert_eq!(shape(&chats)[1].1, strs(&["a", "older"]));
+}
+
+#[test]
+fn a_search_still_finds_a_chat_that_newer_ones_push_over_the_pages_end() {
+    let mut chats = ChatList::new(FOLDER);
+    let page = |sessions: Value| json!({ "sessions": sessions, "nextCursor": "a.1.x.y" });
+    chats.read_sessions(&page(json!([written("c", 7), written("gone", 6), written("b", 5), written("a", 4)])));
+    chats.set_searching(true);
+    chats.add_older(&json!({ "sessions": [written("old", 1)] }));
+    // Two new chats: "a" is over the end now, and "gone" was deleted.
+    chats.read_sessions(&page(json!([written("e", 9), written("d", 8), written("c", 7), written("b", 5)])));
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["e", "d", "c", "b", "a", "old"]))]);
+    assert_eq!(chats.saved_file("a").map(|(file, _)| file.to_owned()), Some(format!("{FOLDER}/.omp/a.jsonl")));
+    // Written again, it is the page's: one row.
+    chats.read_sessions(&page(json!([written("a", 10), written("e", 9), written("d", 8), written("c", 7)])));
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["a", "e", "d", "c", "b", "old"]))]);
+    // A list that is all on one page has no chat over its end.
+    chats.read_sessions(&json!({ "sessions": [written("a", 10)], "nextCursor": null }));
+    assert_eq!(chats.first_cursor(), None);
+    chats.set_searching(false);
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["a"]))]);
 }
 
 #[test]

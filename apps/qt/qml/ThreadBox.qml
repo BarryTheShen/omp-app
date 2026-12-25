@@ -63,11 +63,18 @@ MessageBox {
         })))
         return true
     }
-    function pictureBytes() { return pictures.reduce((sum, picture) => sum + picture.bytes, 0) }
+    function pictureBytes() { return pictures.reduce((sum, picture) => sum + session.pictureWeight(picture.kept ?? "", picture.bytes), 0) }
     readonly property string filesTo: takesFiles ? to : ""
-    onAttached: (paths) => { if (paths.length > 0) took(session.attachToBox(filesTo, JSON.stringify(paths), pictures.length, pictureBytes())) }
-    takeCopied: () => took(session.pasteToBox(filesTo, pictures.length, pictureBytes()))
-    onPictureOut: (index) => Boxes.attach(keptKey, { pictures: pictures.filter((_, at) => at !== index) })
+    onAttached: (paths) => { if (paths.length > 0) took(session.attachToBox(keptKey, filesTo, JSON.stringify(paths), pictures.length, pictureBytes())) }
+    takeCopied: () => took(session.pasteToBox(keptKey, filesTo, pictures.length, pictureBytes()))
+    Connections {
+        target: threadBox.session
+        function onPictureReady(key, path) { if (key !== "" && key === threadBox.keptKey) threadBox.attached([path]) }
+    }
+    onPictureOut: (index) => {
+        session.dropBoxPicture(pictures[index].data)
+        Boxes.attach(keptKey, { pictures: pictures.filter((_, at) => at !== index) })
+    }
     onFileOut: (index) => {
         const file = files[index]
         Boxes.attach(keptKey, { files: files.filter((_, at) => at !== index) })
@@ -75,22 +82,29 @@ MessageBox {
         const by = file.progress === null ? session : file.by
         by.dropBoxFile(file.id, file.folder, file.name)
     }
-    Connections {
-        target: Boxes
-        function onNotUp(key, words) { if (key === threadBox.keptKey) threadBox.said = words }
+    onFileAgain: (index) => {
+        const file = files[index]
+        session.sendBoxFileAgain(file.id, filesTo, file.path)
+        Boxes.fileMoved(file.id, { progress: 0, failed: "", again: false, by: session })
     }
 
     onSend: go()
     function go() {
         if (!filled) return
+        said = Attach.notUploaded(files)
+        if (said !== "") {
+            waits = false
+            return
+        }
         if (uploading) {
             waits = true
             return
         }
         waits = false
-        said = ""
         const typed = text
         const kept = Attach.compactImageMarkers(typed, pictures.length)
+        // One whose marker was deleted does not go.
+        pictures.forEach((picture, at) => { if (!kept.keep.includes(at)) session.dropBoxPicture(picture.data) })
         const images = kept.keep.map((place) => ({ data: pictures[place].data, mimeType: pictures[place].mimeType }))
         const named = files.map((file) => ({ name: file.name, size: file.size }))
         going(Attach.withAttached(pointers.expanded(kept.text).trim(), named), images, typed)

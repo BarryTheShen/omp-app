@@ -3,46 +3,42 @@
  * are valid UTF-8, as the web viewer's `decodeText` does, and the first part of a long file may end inside a character.
  */
 
+/** How many characters at the end of `binary` (a byte each) begin a UTF-8 character that is not all there. */
+function cutShort(binary: string): number {
+  for (let back = 1; back <= Math.min(3, binary.length); back++) {
+    const byte = binary.charCodeAt(binary.length - back);
+    if ((byte & 0xc0) === 0x80) continue;
+    const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    return length > back ? back : 0;
+  }
+  return 0;
+}
+
 /**
- * The text of `bytes`, or null when they are not valid UTF-8 (a binary file). With `cut`, bytes that end inside a
- * character (the first part of a longer file) are dropped rather than refused.
+ * The text of a file's bytes, given as the server sent them (base64, piece by piece), or null when they are not valid
+ * UTF-8 (a binary file). With `cut`, bytes that end inside a character (the first part of a longer file) are dropped
+ * rather than refused. The engine's own `atob` and `decodeURIComponent` do the work: a loop over every byte in
+ * JavaScript, which Hermes only interprets, held the app for 0.2 s with half a megabyte.
  */
-export function decodeUtf8(bytes: Uint8Array, cut = false): string | null {
-  const parts: string[] = [];
-  const codes: number[] = [];
-  let at = 0;
-  while (at < bytes.length) {
-    const lead = bytes[at] as number;
-    let code: number;
-    let more: number;
-    let least: number;
-    if (lead < 0x80) [code, more, least] = [lead, 0, 0];
-    else if (lead >= 0xc2 && lead < 0xe0) [code, more, least] = [lead & 0x1f, 1, 0x80];
-    else if (lead >= 0xe0 && lead < 0xf0) [code, more, least] = [lead & 0x0f, 2, 0x800];
-    else if (lead >= 0xf0 && lead < 0xf5) [code, more, least] = [lead & 0x07, 3, 0x10000];
-    else return null;
-    if (at + more >= bytes.length && more > 0) {
-      if (!cut) return null;
-      // A character cut at the end: whatever of it is there must still be continuation bytes.
-      for (let next = at + 1; next < bytes.length; next++)
-        if (((bytes[next] as number) & 0xc0) !== 0x80) return null;
-      break;
-    }
-    for (let next = 1; next <= more; next++) {
-      const byte = bytes[at + next] as number;
-      if ((byte & 0xc0) !== 0x80) return null;
-      code = (code << 6) | (byte & 0x3f);
-    }
-    if (code < least || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null;
-    codes.push(code);
-    at += more + 1;
-    if (codes.length >= 8192) {
-      parts.push(String.fromCodePoint(...codes));
-      codes.length = 0;
+export function decodeText(pieces: readonly string[], cut = false): string | null {
+  const texts: string[] = [];
+  let rest = "";
+  for (const piece of pieces) {
+    const binary = rest + atob(piece);
+    const short = cutShort(binary);
+    rest = short === 0 ? "" : binary.slice(-short);
+    const whole = short === 0 ? binary : binary.slice(0, -short);
+    if (!/[\x80-\xff]/.test(whole)) texts.push(whole);
+    else {
+      try {
+        // It refuses what is not UTF-8: overlong forms, lone surrogates, bytes out of place.
+        texts.push(decodeURIComponent(escape(whole)));
+      } catch {
+        return null;
+      }
     }
   }
-  parts.push(String.fromCodePoint(...codes));
-  return parts.join("");
+  return rest !== "" && !cut ? null : texts.join("");
 }
 
 /** The UTF-8 bytes of `text`. */

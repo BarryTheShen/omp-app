@@ -252,6 +252,12 @@ function refreshBinding(context: A1PortContext): A1EventBinding {
   };
 }
 
+/** The pinned chats' ids; none when the pins cannot be read, which their own list says: the chats are listed all the same. */
+async function pinnedIds(context: A1PortContext): Promise<ReadonlySet<string>> {
+  const listed = await context.sessionPinStore.list().catch(() => undefined);
+  return new Set(listed?.pins.map((pin) => pin.sessionId));
+}
+
 export function createSessionFileStoreRegistration(context: A1PortContext): PortRegistration {
   const removals = new Set<(payload: unknown) => void>();
   return createA1PortRegistration(
@@ -259,22 +265,28 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
     {
       listSessions: async (args, handlerContext) => {
         assertNotAborted(handlerContext);
-        const result = await context.sessionFileStore.listSessions(args);
-        const sessions: ContractSessionFile[] = [];
+        const { withPinned, withoutSubagents, ...page } = args;
+        const result = await context.sessionFileStore.listSessions({
+          ...page,
+          ...(withPinned === true ? { also: await pinnedIds(context) } : {}),
+        });
         let skipped = 0;
         let firstProblem: string | undefined;
-        for (const file of result.sessions) {
-          // One chat that does not fit the contract must not empty the whole list.
-          const mapped = SessionFile.safeParse(mapSession(file));
-          if (mapped.success) {
-            sessions.push(mapped.data);
-          } else {
+        const fitting = (files: readonly InternalSessionFile[]): ContractSessionFile[] =>
+          files.flatMap((file) => {
+            // One chat that does not fit the contract must not empty the whole list.
+            const mapped = SessionFile.safeParse(
+              mapSession(withoutSubagents === true ? { ...file, subagents: [] } : file),
+            );
+            if (mapped.success) return [mapped.data];
             skipped += 1;
             const issue = mapped.error.issues[0];
             firstProblem ??=
               issue === undefined ? "invalid" : `${issue.path.join(".")}: ${issue.message}`;
-          }
-        }
+            return [];
+          });
+        const sessions = fitting(result.sessions);
+        const pinned = fitting(result.also);
         if (skipped > 0) {
           context.logger?.warn("sessions.skipped", { count: skipped, first_problem: firstProblem });
         }
@@ -282,6 +294,7 @@ export function createSessionFileStoreRegistration(context: A1PortContext): Port
           sessions,
           nextCursor: result.nextCursor,
           running: result.running.map((id) => ({ id: ThreadId.parse(id), folder: args.folder })),
+          ...(withPinned === true ? { pinned } : {}),
         };
       },
       listFolders: async (args, handlerContext) => {

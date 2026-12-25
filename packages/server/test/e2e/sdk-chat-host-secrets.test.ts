@@ -7,10 +7,11 @@
  * fake provider logs every request it gets (`requests.jsonl`). Runs from source and compiled (`sdk-chat-host-harness.ts`).
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { YAML } from "bun";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { chatHostChats, lastReply, PROGRAMS, realTest, resultOf } from "./sdk-chat-host-harness";
 
 const chats = chatHostChats();
@@ -55,7 +56,7 @@ ${script}
     if ((await running.exited) !== 0) throw new Error("the secrets store failed");
     return written;
   } finally {
-    await rm(scratch, { recursive: true, force: true });
+    await removeTree(scratch);
   }
 }
 

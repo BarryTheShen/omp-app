@@ -3,7 +3,8 @@
  * keyboard's place under the box, not a sheet over the chat. First a row that scrolls sideways: the camera, then the
  * newest photos, each with a circle; a tap attaches the photo at once (its number shows in the circle) and a second
  * tap takes it off again. Under it, rows with an icon, a name and what they do: Photos (the iOS picker, for any photo),
- * Files, a secret, Recent recordings while voice input is on, and this chat's settings.
+ * Files where the message has a chat's folder to put them in, a secret, Recent recordings while voice input is on, and in
+ * a chat's box this chat's settings.
  *
  * omp is asked once to see the photo library; with limited access the row holds the photos chosen for omp and ends
  * with Choose more, and refused it offers Settings. The photos stay available through the Photos row either way.
@@ -23,6 +24,7 @@ import {
 } from "react-native";
 import { type PickedImage, shrunk } from "./attachments";
 import { Icon, type IconName } from "./chrome";
+import { SidewaysScroll } from "./sideSwipeScroll";
 import { colors } from "./theme";
 
 /** Photos read per page of the row. */
@@ -52,11 +54,10 @@ export function AttachPanel({
   onRemove,
   onCamera,
   onLibrary,
-  onFiles,
+  files,
   onSecret,
   onRecent,
   onSettings,
-  closed,
 }: {
   /** The keys of what is in the box now: a photo taken off there is no longer chosen here. */
   attachedKeys: ReadonlySet<string>;
@@ -65,13 +66,13 @@ export function AttachPanel({
   onRemove: (key: string) => void;
   onCamera: () => void;
   onLibrary: () => void;
-  onFiles: () => void;
+  /** Files, and where they go; absent when the box has no folder for them. */
+  files?: { readonly detail: string; readonly onPick: () => void };
   onSecret: () => void;
   /** Recent recordings; absent while voice input is off. */
   onRecent?: () => void;
-  onSettings: () => void;
-  /** The chat could not be opened: nothing can be attached. */
-  closed: boolean;
+  /** The chat's settings; absent in a box that is not a chat's. */
+  onSettings?: () => void;
 }) {
   const [access, setAccess] = useState<Access>("asking");
   const [assets, setAssets] = useState<MediaLibrary.Asset[]>([]);
@@ -139,7 +140,7 @@ export function AttachPanel({
       setChosen(live.filter((each) => each.id !== asset.id));
       return;
     }
-    if (live.length >= MOST || adding !== null || closed) return;
+    if (live.length >= MOST || adding !== null) return;
     setAdding(asset.id);
     setProblem(null);
     try {
@@ -172,6 +173,7 @@ export function AttachPanel({
       <View style={styles.grabber} />
       <FlatList
         horizontal
+        renderScrollComponent={(props) => <SidewaysScroll {...props} />}
         data={tiles}
         style={styles.strip}
         contentContainerStyle={styles.stripInner}
@@ -185,7 +187,6 @@ export function AttachPanel({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Take a photo"
-                disabled={closed}
                 onPress={onCamera}
                 style={({ pressed }) => [styles.tile, styles.plain, pressed && styles.pressed]}
               >
@@ -258,20 +259,10 @@ export function AttachPanel({
       />
       {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       <ScrollView style={styles.rows} contentContainerStyle={styles.rowsInner}>
-        <Row
-          icon="photo"
-          title="Photos"
-          detail="Choose from your library"
-          disabled={closed}
-          onPress={onLibrary}
-        />
-        <Row
-          icon="paperclip"
-          title="Files"
-          detail="Put a file in this chat's folder for omp"
-          disabled={closed}
-          onPress={onFiles}
-        />
+        <Row icon="photo" title="Photos" detail="Choose from your library" onPress={onLibrary} />
+        {files === undefined ? null : (
+          <Row icon="paperclip" title="Files" detail={files.detail} onPress={files.onPick} />
+        )}
         <Row
           icon="key"
           title="Secret"
@@ -286,12 +277,14 @@ export function AttachPanel({
             onPress={onRecent}
           />
         )}
-        <Row
-          icon="slider.horizontal.3"
-          title="This chat"
-          detail="Model, roles and plan mode"
-          onPress={onSettings}
-        />
+        {onSettings === undefined ? null : (
+          <Row
+            icon="slider.horizontal.3"
+            title="This chat"
+            detail="Model, roles and plan mode"
+            onPress={onSettings}
+          />
+        )}
       </ScrollView>
     </View>
   );
@@ -302,23 +295,19 @@ function Row({
   title,
   detail,
   onPress,
-  disabled = false,
 }: {
   icon: IconName;
   title: string;
   detail: string;
   onPress: () => void;
-  disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityHint={detail}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, disabled && styles.off, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={styles.rowIcon}>
         <Icon name={icon} size={20} color={colors.text} />
@@ -344,7 +333,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 12,
   },
-  strip: { flexGrow: 0 },
+  strip: { flexGrow: 0, flexShrink: 0 },
   stripInner: { gap: 8, paddingHorizontal: 16 },
   tile: {
     width: TILE,
@@ -395,6 +384,5 @@ const styles = StyleSheet.create({
   rowWords: { flex: 1, minWidth: 0, gap: 2 },
   rowTitle: { color: colors.text, fontSize: 17 },
   rowDetail: { color: colors.muted, fontSize: 15 },
-  off: { opacity: 0.4 },
   pressed: { opacity: 0.6 },
 });

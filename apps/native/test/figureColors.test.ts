@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { chartSvg, type TableChart, WEB_CHART_COLORS } from "@omp-app/visuals";
 import { contrast, over, parseHex, type Rgb } from "../../ui/src/theme/derive";
-import { nativeTheme, themeTokensIn } from "../src/themeCss";
+import { applyTheme, colors, webLook } from "../src/theme";
+import { nativeTheme, themeTokensIn, webWhole } from "../src/themeCss";
 
 // The web app's themes as written, without comments as the build leaves them (the phone reads the same blocks from the
 // stylesheet the server serves).
@@ -49,10 +50,31 @@ describe("the chart under a table, in the phone's web view", () => {
       // An unset colour draws in black (the SVG's default fill): unreadable on a dark chat (2026-12-20).
       const unset = chartVars().filter((name) => name !== "--sans" && web[name] === undefined);
       expect(unset).toEqual([]);
+      // Nothing left to read again at each start.
+      expect(webWhole(web)).toBe(true);
       const background = rgb(web["--panel"]);
       // Labels (series names) as body text; the axis numbers as large or secondary text.
       expect(contrast(rgb(web["--t1"], background), background)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(rgb(web["--t3"], background), background)).toBeGreaterThanOrEqual(3);
     });
   }
+
+  test("a theme an older app kept, without the names added since, takes the phone's colours for them and is read again", () => {
+    const theme = nativeTheme(themeTokensIn(THEMES_CSS, "tern-dark"));
+    if (theme?.web === undefined) throw new Error("The theme has no colours for the web views.");
+    const added = ["--t1", "--t2", "--t3", "--l2", "--l3", "--live"];
+    const older = Object.fromEntries(
+      Object.entries(theme.web).filter(([name]) => !added.includes(name)),
+    );
+    for (const web of [older, undefined]) {
+      applyTheme({ mode: theme.mode, colors: theme.colors, ...(web === undefined ? {} : { web }) });
+      expect(
+        chartVars().filter((name) => name !== "--sans" && webLook()[name] === undefined),
+      ).toEqual([]);
+      expect(webLook()["--t1"]).toBe(colors.text);
+      expect(webWhole(web ?? {})).toBe(false);
+    }
+    applyTheme(theme);
+    expect(webLook()).toEqual({ ...theme.web });
+  });
 });

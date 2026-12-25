@@ -88,6 +88,22 @@ function stripEmphasis(text: string): string {
   return out;
 }
 
+/**
+ * A cell's words for a chart, which draws no Markdown: a link reads as its text, marked words without their marks, math as
+ * Unicode ("Horizon $r_+$" is "Horizon r₊").
+ */
+function plainWords(cell: string): string {
+  const linked = cell.replace(/!?\[([^\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "$1");
+  return plainMath(stripEmphasis(linked.trim()))
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/~~(.+?)~~/g, "$1")
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]+?)\*(?!\w)/g, "$1$2")
+    .replace(/<br ?\/?>/gi, " ")
+    .trim();
+}
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /** Whether row names read as points in time: years, quarters, months or ISO dates. */
@@ -126,14 +142,13 @@ export function tableChart(
     labelColumn = numeric.shift() ?? 0;
   }
   if (labelColumn === -1 || numeric.length === 0 || numeric.length > CHART_MAX_SERIES) return null;
-  // A chart is an image: math in its names is written as text there ("Horizon $r_+$" reads "Horizon r₊").
-  const labels = rows.map((row) => plainMath(stripEmphasis((row[labelColumn] ?? "").trim())));
+  const labels = rows.map((row) => plainWords(row[labelColumn] ?? ""));
   const series = numeric.map((column): ChartSeries => {
     const read = rows.map((row) => readNumber(row[column] ?? ""));
     const units = new Set(read.flatMap((cell) => (cell?.unit === undefined ? [] : [cell.unit])));
     const unit = units.size === 1 ? [...units][0] : undefined;
     return {
-      name: plainMath(stripEmphasis((header[column] ?? "").trim())),
+      name: plainWords(header[column] ?? ""),
       values: read.map((cell) => cell?.value ?? null),
       ...(unit === undefined ? {} : { unit }),
     };

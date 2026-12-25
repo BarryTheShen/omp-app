@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type FolderPath, MCP_SECRET_MASK } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { McpConfigService } from "./service";
 
 let root: string | null = null;
 afterEach(async () => {
-  if (root !== null) await rm(root, { recursive: true, force: true });
+  if (root !== null) await removeTree(root);
   root = null;
 });
 

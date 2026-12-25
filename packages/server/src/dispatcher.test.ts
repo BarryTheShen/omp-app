@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerFrame } from "@omp-app/contracts";
 import {
@@ -14,13 +14,14 @@ import {
 import { z } from "zod";
 import { Dispatcher, type DispatcherSocket } from "./dispatcher";
 import { createLogger, readLogTail } from "./logging";
+import { removeTree } from "./modules/A1/fs/remove-tree";
 import { createPortRegistry } from "./registry/ports";
 import { EventReplayHub } from "./replay";
 
 const DATA = join(import.meta.dir, "../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 async function tempDir(): Promise<string> {
   await mkdir(DATA, { recursive: true });
@@ -111,6 +112,7 @@ async function callBoth(
   }
   await done;
   dispatcher.close(session);
+  await logger.flush();
   return { frames: socket.frames };
 }
 async function callSlow(dir: string): Promise<void> {
@@ -161,6 +163,7 @@ async function callSlow(dir: string): Promise<void> {
   );
   await done;
   dispatcher.close(session);
+  await logger.flush();
 }
 
 describe("the dispatcher's fallback for an unexpected error", () => {
@@ -255,6 +258,7 @@ describe("the dispatcher's fallback for an unexpected error", () => {
 describe("a connection whose socket closed without the server hearing of it", () => {
   test("a sweep ends it once, its ports let go of what it held, and the log names the client", async () => {
     const dir = await tempDir();
+    const logger = createLogger({ dir });
     const released: string[] = [];
     const registry = createPortRegistry([
       {
@@ -280,7 +284,7 @@ describe("a connection whose socket closed without the server hearing of it", ()
         omp: null,
         capabilities: CapabilityMap.parse({}),
       }),
-      logger: createLogger({ dir }),
+      logger,
     });
     let open = true;
     const socket = (id: string, isOpen: () => boolean): DispatcherSocket => ({
@@ -304,6 +308,7 @@ describe("a connection whose socket closed without the server hearing of it", ()
     await Promise.resolve();
     expect(released).toEqual(["gone0000-0000-0000-0000-000000000000"]);
 
+    await logger.flush();
     const text = readLogTail(dir, 20);
     expect(text).toContain("connection.open id=gone0000 total=1 client=");
     expect(text).toContain("TestBrowser/1.0 (phone)");

@@ -18,6 +18,8 @@ Item {
     property bool commands: false
     /** Whether the box is the one that has the keys. */
     property bool listening: true
+    /** The text is to go as it is: Enter on what turned out to be no command, or pressed twice on one still being read. */
+    signal sends(bool followUp)
 
     readonly property var found: {
         if (!listening) return null
@@ -48,6 +50,34 @@ Item {
         } catch (error) {
             return []
         }
+    }
+    /** The commands were never listed in this folder and are still on their way: Enter waits for the one they bring. */
+    readonly property bool reading: wanted && trigger.kind === "command" && commandList === null
+    /** The command waited for: the text it was typed as, and what Enter does with it once it is there. */
+    property var coming: null
+    function takeWhenRead(mode) {
+        if (coming !== null && coming.text === box.text) {
+            coming = Object.assign({}, coming, { again: mode })
+            return
+        }
+        coming = { text: box.text, unknown: mode, again: null }
+        if (session.commands === "") session.readCommands(false)
+    }
+    onCommandListChanged: if (commandList !== null && coming !== null) Qt.callLater(menu.commandsCame)
+    function commandsCame() {
+        const meant = coming
+        coming = null
+        if (meant === null || meant.text !== box.text) return
+        const row = trigger === null || trigger.kind !== "command" ? undefined : Triggers.menuRows(trigger, commandList, [], [])[0]
+        if (row !== undefined) put(Triggers.takeRow(box.text, trigger, row))
+        const mode = row === undefined ? meant.unknown : meant.again
+        if (mode !== null) menu.sends(mode)
+    }
+    // Read once the chat has stood for a while, so the first `/` in a folder new to this computer has them.
+    Timer {
+        interval: 3000
+        running: menu.commands && menu.session !== null && menu.session.state === "connected" && menu.session.commands === ""
+        onTriggered: menu.session.readCommands(true)
     }
     /** The folder's files found (`{start, query, found}`), and the extensions' rows (`{start, asked, box, rows}`). */
     property var files: null
@@ -99,7 +129,7 @@ Item {
     onWantedChanged: {
         if (!wanted) return
         if (trigger.kind === "file") kept = JSON.parse(session.keptFiles())
-        else if (session.commands === "") session.readCommands()
+        else if (session.commands === "" || session.commands === "[]") session.readCommands(false)
     }
     onFilesAskChanged: pause.restart()
     onRowsAskChanged: pause.restart()
@@ -138,6 +168,7 @@ Item {
         function onChatSwitched() {
             menu.files = null
             menu.extension = null
+            menu.coming = null
         }
         function onFoundFilesChanged() { menu.filesCame() }
         function onExtensionRows(answer) {

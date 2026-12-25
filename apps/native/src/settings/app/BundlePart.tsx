@@ -4,10 +4,12 @@
  * app looks for an update at launch and when it comes back to the front (`bundleUpdates.ts`); one found is offered
  * (`UpdateBanner`) unless the switch here is on, and runs from the next start.
  */
+
 import * as Updates from "expo-updates";
 import { useState } from "react";
-import { Switch, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { UpdateSource } from "../../../modules/update-source";
+import { AppSwitch } from "../../AppSwitch";
 import { fetchBundleUpdate, restartIntoUpdate } from "../../bundleUpdates";
 import { Button, kit } from "../../dashboard/kit";
 import { Section } from "../../UsageTab";
@@ -61,7 +63,7 @@ export function BundlePart() {
               : "An update found is offered first: Download or Later."
           }
         >
-          <Switch
+          <AppSwitch
             accessibilityLabel="Download updates automatically"
             value={autoDownload}
             onValueChange={setAutoDownloadUpdates}
@@ -84,6 +86,11 @@ export function BundlePart() {
             </>
           ) : (
             <>
+              <Button
+                label="Check for updates"
+                disabled={isChecking || isDownloading}
+                onPress={check}
+              />
               <Text style={[kit.muted, kit.grow]}>
                 {isChecking
                   ? "Looking for an update…"
@@ -91,11 +98,6 @@ export function BundlePart() {
                     ? "Downloading an update…"
                     : (note ?? " ")}
               </Text>
-              <Button
-                label="Check for updates"
-                disabled={isChecking || isDownloading}
-                onPress={check}
-              />
             </>
           )}
         </View>

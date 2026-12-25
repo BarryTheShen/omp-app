@@ -6,7 +6,10 @@ import QtQuick
 QtObject {
     function build(item, ms) {}
     function room(item, ms) { return ms }
-    function settle(item) {}
+    function settle(item) {
+        for (const child of item.children) settle(child)
+        if (item.forceLayout) item.forceLayout()
+    }
     function keptLook() { return "" }
     function addFace(file) {}
     function addText(text, more, all) {}

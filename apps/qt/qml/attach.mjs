@@ -86,6 +86,12 @@ export function splitAttached(message) {
     return { text: at === 0 ? "" : message.slice(0, at - 2), files: files }
 }
 
+/** Why a message does not go with these files: the first that is not up; "" when all are (`useMessageBox.ts`). */
+export function notUploaded(files) {
+    const missing = files.find((file) => (file.failed ?? "") !== "")
+    return missing === undefined ? "" : `${missing.name} is not uploaded: ${missing.failed}`
+}
+
 const MARKER_SOURCE = "\\[Image #([1-9]\\d*)(?:,[^\\]\\n]*)?\\]"
 
 /** The marker for the `n`th picture: with its size (`{width, height}`) when known, as omp writes it. */
@@ -116,11 +122,16 @@ export function renumberImageMarkers(text, to) {
     })
 }
 
+/** A marker the app wrote, with its picture's size; one without may be a person's own words. */
+const WRITTEN_MARKER = / ?\[Image #([1-9]\d*),[^\]\n]*\]/g
+
 /**
  * What a message sends: when its text names any of its `count` pictures, only the named ones go, numbered 1..K in
- * their order; a text that names none sends every picture. `keep` holds the pictures' places.
+ * their order; a text that names none sends every picture. `keep` holds the pictures' places. The app's marker for a
+ * picture that is not here (it was added on another device, whose text came to this one) is taken out.
  */
-export function compactImageMarkers(text, count) {
+export function compactImageMarkers(typed, count) {
+    const text = typed.replace(WRITTEN_MARKER, (whole, n) => (Number(n) > count ? "" : whole)).trim()
     const named = markedImages(text).filter((n) => n <= count)
     const all = Array.from({ length: count }, (_, index) => index)
     if (named.length === 0) return { text: text, keep: all }
@@ -140,11 +151,26 @@ const pasteLines = (value) =>
         .map((line) => line.trim())
         .filter((line) => line !== "" && !line.startsWith("#"))
 
-/** Whether a paste holds files a file manager copied: their `file://` addresses, or their paths as its only text. */
+/**
+ * Text longer than this goes in as a file (`BoxField.tsx` `LONG_PASTE`): in the message it is read again with everything
+ * written later, and the box itself slows down under it.
+ */
+const LONG_PASTE = 50_000
+
+/**
+ * Whether a paste holds files a file manager copied: their `file://` addresses, or their paths as its only text. A long
+ * text of paths is a listing, not files to attach.
+ */
 export function pastesCopiedFiles(uriList, text) {
     if (pasteLines(uriList).some((line) => line.startsWith("file://"))) return true
+    if (text.length > LONG_PASTE) return false
     const paths = pasteLines(text)
     return paths.length > 0 && paths.every((line) => line.startsWith("file://") || line.startsWith("/"))
+}
+
+/** Whether pasted `text` goes in as a file, into a box that takes files and holds `pictures`: not the box's own words. */
+export function pastesAsFile(text, pictures) {
+    return text.length > LONG_PASTE && (pictures === 0 || markedImages(text).length === 0)
 }
 
 /** The paths of the files such a paste names (its addresses, else its text's lines), decoded. */

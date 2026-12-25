@@ -89,16 +89,9 @@ export function MessageActions({
     <>
       {children}
       <div className="tr-row tr-row--actions">
+        {/* Aligned right, so Edit comes and goes at Copy's left: at its right it came where Copy had just been, and the
+            click meant for Copy took the message back out of the chat. */}
         <div className="tr-body opacity-0 transition-opacity group-focus-within/msg:opacity-100 group-hover/msg:opacity-100 [@media(hover:none)]:opacity-100">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="text-t3 hover:text-t1 tablet:size-11"
-            aria-label={copied ? "Copied" : "Copy this message"}
-            onClick={copy}
-          >
-            {copied ? <Check /> : <Copy />}
-          </Button>
           {onEdit !== null && (
             <Button
               variant="ghost"
@@ -110,6 +103,15 @@ export function MessageActions({
               <Pencil />
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-t3 hover:text-t1 tablet:size-11"
+            aria-label={copied ? "Copied" : "Copy this message"}
+            onClick={copy}
+          >
+            {copied ? <Check /> : <Copy />}
+          </Button>
         </div>
       </div>
     </>

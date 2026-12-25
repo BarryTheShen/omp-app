@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFile, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { SessionFileStore } from "./index";
 import { CHUNK_BYTES, readSessionHeader, summarizeSessionFile } from "./summary";
 
 const DATA = path.resolve(import.meta.dir, "../../../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 async function tempRoot(): Promise<string> {
   await mkdir(DATA, { recursive: true });

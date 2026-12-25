@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { appendFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, open, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { EntryId, SessionFilePath } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { isJsonObject } from "./parser";
 import { SessionFileStore } from "./store";
 import {
@@ -123,7 +124,7 @@ describe("session entry windows", () => {
       expect(branch.hasOlder).toBe(false);
       expect(branch.oldestId).toBe(EntryId.parse("r1"));
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -169,7 +170,7 @@ describe("session entry windows", () => {
       await write(cost("c3", "gone"));
       expect(ids((await readEntryWindow(file, {})).entries)).toEqual(["u1", "a1"]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -194,7 +195,7 @@ describe("session entry windows", () => {
       expect(ids(page.entries)).toEqual(["u1", "a2", "c3", "u4"]);
       expect(page.hasOlder).toBe(false);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -213,7 +214,7 @@ describe("session entry windows", () => {
       expect(ids(page.entries)).toEqual(["u1"]);
       expect(textOf(page.entries[0])).toBe(text);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -249,7 +250,7 @@ describe("session entry windows", () => {
       expect(pages[0]).toEqual(["e7", "e8", "e9"]);
       expect(pages.reverse().flat()).toEqual(names);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -271,7 +272,7 @@ describe("session entry windows", () => {
 
       expect((await readEntryWindow(file, {})).since).toBeUndefined();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -297,7 +298,7 @@ describe("session entry windows", () => {
       expect(offBranch.since).toBe("missing");
       expect(ids(offBranch.entries)).toEqual(["e0", "e1", "e2", "e3", "e4", "side"]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -332,7 +333,68 @@ describe("session entry windows", () => {
       expect(last.olderEntries).toBe(0);
       expect(last.hasOlder).toBe(false);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
+    }
+  });
+
+  test("reads the window before one just read from where that one ended, before the file is indexed", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "edge.jsonl");
+      const text = "x".repeat(1000);
+      const names = Array.from({ length: 10 }, (_, index) => `e${index}`);
+      const lines = [header("edge")];
+      names.forEach((name, index) => {
+        lines.push(message(name, index === 0 ? null : (names[index - 1] ?? null), text));
+        // A branch left behind, between the lines of the one read.
+        if (index === 5) lines.push(message("other", "e2", text), message("other2", "other", text));
+      });
+      await writeFile(file, `${lines.join("\n")}\n`, "utf8");
+
+      const newest = await readEntryWindow(file, { byteBudget: 3500 });
+      expect(ids(newest.entries)).toEqual(["e7", "e8", "e9"]);
+      // What came since moves nothing before it, and the answer names where the chat goes on now.
+      await appendFile(file, `${message("e10", "e9", text)}\n`);
+      const before = newest.oldestId ?? undefined;
+      const older = await readEntryWindow(file, { byteBudget: 3500, before, countOlder: true });
+      expect(ids(older.entries)).toEqual(["e4", "e5", "e6"]);
+      expect([older.leafId, older.fileLastId, older.oldestId, older.hasOlder]).toEqual([
+        EntryId.parse("e10"),
+        EntryId.parse("e10"),
+        EntryId.parse("e4"),
+        true,
+      ]);
+      // Counting what is older takes the index, which nothing has made yet; once it is there, the same window has it.
+      expect(older).not.toHaveProperty("olderEntries");
+      await indexSessionFile(file);
+      const counted = await readEntryWindow(file, { byteBudget: 3500, before, countOlder: true });
+      expect(counted).toEqual({ ...older, olderEntries: 4 });
+    } finally {
+      await removeTree(root);
+    }
+  });
+
+  test("finds the window before one just read after omp rewrote the file in place", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "moved.jsonl");
+      const texts = Array.from({ length: 10 }, () => "x".repeat(1000));
+      await writeFile(file, chain(texts), "utf8");
+      const newest = await readEntryWindow(file, { byteBudget: 3500 });
+      expect(ids(newest.entries)).toEqual(["u8", "u9", "u10"]);
+      // Every line after the first entry's moves.
+      await writeFile(file, chain(["longer than before", ...texts.slice(1), "new"]), "utf8");
+      expect(textOf(await readEntryOutput(file, EntryId.parse("u9")))).toBe(texts[8] ?? "");
+      const older = await readEntryWindow(file, {
+        byteBudget: 3500,
+        before: newest.oldestId ?? undefined,
+      });
+      expect(ids(older.entries)).toEqual(["u5", "u6", "u7"]);
+      const first = await readEntryWindow(file, { before: older.oldestId ?? undefined });
+      expect(ids(first.entries)).toEqual(["u1", "u2", "u3", "u4"]);
+      expect(first.hasOlder).toBe(false);
+    } finally {
+      await removeTree(root);
     }
   });
 
@@ -386,7 +448,7 @@ describe("session entry windows", () => {
       // o4, omp's own record, stays out of the windows (no client draws it); the walk still goes through it to o3.
       expect(seen).toEqual(["o1", "o2", "o3", "o5"]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -415,7 +477,7 @@ describe("session entry windows", () => {
       expect(page.oldestId).toBe(EntryId.parse("e0"));
       expect(page.hasOlder).toBe(false);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -436,7 +498,7 @@ describe("session entry windows", () => {
       expect(ids(page.entries)).toEqual(["u2"]);
       expect(page.hasOlder).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -488,7 +550,7 @@ describe("session entry windows", () => {
       expect(textOf(full)).toBe(longOutput);
       expect(messageField(full, "outputCut")).toBeUndefined();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -534,7 +596,7 @@ describe("session entry windows", () => {
       const read = await readEntryOutput(file, EntryId.parse("a1"));
       expect(parts([read], "a1")[0]).toEqual({ type: "thinking", thinking: long });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -593,7 +655,7 @@ describe("session entry windows", () => {
       const read = await readEntryOutput(file, EntryId.parse("r1"));
       expect(messageField(read, "details")).toEqual({ phases });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -670,7 +732,7 @@ describe("session entry windows", () => {
       const whole = await readEntryOutput(file, EntryId.parse("r1"));
       expect(textOf(whole)).toBe(output);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -699,7 +761,7 @@ describe("session entry windows", () => {
       expect(shortened.endsWith("-TAIL")).toBe(true);
       expect(shortened.length).toBeLessThan(2048 + 128);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -888,7 +950,7 @@ describe("session entry windows", () => {
         wallTimeMs: 3,
       });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -917,7 +979,7 @@ describe("session entry windows", () => {
       expect(ids(second.entries)).toEqual(["u1", "u2", "u3"]);
       expect(textOf(await readEntryOutput(file, EntryId.parse("u3")))).toBe("three");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -939,7 +1001,7 @@ describe("session entry windows", () => {
       );
       expect(ids((await readEntryWindow(file, {})).entries)).toEqual(["x1"]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -959,7 +1021,7 @@ describe("session entry windows", () => {
       expect(branch.entries.map(textOf)).toEqual(["one", grown, "three", "four", "five"]);
       expect(textOf(await readEntryOutput(file, EntryId.parse("u4")))).toBe("four");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -978,7 +1040,7 @@ describe("session entry windows", () => {
       expect(branch.entries.map(textOf)).toEqual(["one", "2222", "3", ...kept]);
       expect(textOf(await readEntryOutput(file, EntryId.parse("u3")))).toBe("3");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -1019,7 +1081,57 @@ describe("session entry windows", () => {
       expect(index.records.has(EntryId.parse("w2"))).toBe(false);
       expect(index.fileLastId).toBe(EntryId.parse("u6"));
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
+    }
+  });
+
+  test("a branch read before is right after the chat grew, went back to an earlier message, or names an entry again", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "grown.jsonl");
+      await writeFile(file, chain(["one", "two", "three", "four", "five"]), "utf8");
+      /** All that is above the chat's end, through the index: the end, and the entries before it. */
+      const above = async (): Promise<unknown[]> => {
+        const { leafId } = await indexSessionFile(file);
+        if (leafId === null) throw new Error("The chat has no end.");
+        const window = await readEntryWindow(file, { before: leafId, countOlder: true });
+        expect(window.olderEntries).toBe(0);
+        return [...ids(window.entries), leafId];
+      };
+      expect(await above()).toEqual(["u1", "u2", "u3", "u4", "u5"]);
+      const { records } = await indexSessionFile(file);
+      await appendFile(file, `${message("u6", "u5", "six")}\n${message("u7", "u6", "seven")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "u4", "u5", "u6", "u7"]);
+      // Edited back at the third.
+      await appendFile(file, `${message("w4", "u3", "other")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "w4"]);
+      await appendFile(file, `${message("w5", "w4", "five")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "w4", "w5"]);
+      // An entry written again, under another one.
+      await appendFile(file, `${message("w4", "u1", "moved")}\n${message("w6", "w5", "six")}\n`);
+      expect(await above()).toEqual(["u1", "w4", "w5", "w6"]);
+      // The same entries all the way, never a copy of them.
+      expect((await indexSessionFile(file)).records).toBe(records);
+    } finally {
+      await removeTree(root);
+    }
+  });
+
+  test("the indexes of many short chats stay, so that going around them reads none again", async () => {
+    const root = await makeTempRoot();
+    try {
+      const files = Array.from({ length: 12 }, (_, index) => path.join(root, `chat${index}.jsonl`));
+      const readAll = async () => {
+        const indexes = [];
+        for (const file of files) indexes.push(await indexSessionFile(file));
+        return indexes;
+      };
+      for (const file of files) await writeFile(file, chain(["one", "two"]), "utf8");
+      const first = await readAll();
+      const again = await readAll();
+      expect(again.map((index, at) => index === first[at])).toEqual(files.map(() => true));
+    } finally {
+      await removeTree(root);
     }
   });
 
@@ -1047,7 +1159,7 @@ describe("session entry windows", () => {
         appError: { code: "not_found" },
       });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -1086,7 +1198,7 @@ describe("session entry windows", () => {
         }),
       ).rejects.toMatchObject({ appError: { code: "not_found" } });
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 });
@@ -1131,7 +1243,7 @@ describe("session entry pictures", () => {
       const opened = await readEntryOutput(file, EntryId.parse("p1"), blobs);
       expect(pictureData(opened)).toBe(saved.toString("base64"));
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 });

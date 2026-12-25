@@ -4,15 +4,17 @@
  * takes, searchable, a tap giving it that model at the level omp's hub would keep (`assignLevel`). The web search role
  * also shows its engines (`SearchEnginesPart`).
  */
+
 import type { AssignModelRoleParams, HubModel } from "@omp-app/contracts/chat-host";
 import { useState } from "react";
-import { ActionSheetIOS, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { assignLevel, modelsFor, roleValueText, windowText } from "../../../../ui/src/models/hub";
+import { showSheet } from "../../actionSheet";
 import { Icon } from "../../chrome";
 import { Button, kit } from "../../dashboard/kit";
+import { SearchField } from "../../SearchField";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
-import { Field } from "../app/kit";
 import { SearchEnginesPart } from "./SearchEnginesPart";
 import { useHub } from "./useHub";
 
@@ -60,7 +62,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
   const pickLevel = (): void => {
     if (current === undefined) return;
     const levels = current.thinkingLevels;
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       { title: "Thinking level", options: [...levels, "Cancel"], cancelButtonIndex: levels.length },
       (index) => {
         const level = levels[index];
@@ -77,7 +79,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
-      <Section title={role.name}>
+      <Section title="Model in use">
         <Text style={kit.text}>{roleValueText(role)}</Text>
         <Text style={kit.note}>
           {role.value === null ? "No setting of its own" : `Set in ${role.provenance}`}
@@ -144,7 +146,7 @@ export function RoleScreen({ roleId }: { roleId: string }) {
         </Section>
       )}
       <Section title={addingFallback ? "Add a fallback" : "Models"}>
-        <Field label="Find a model" value={query} onChangeText={setQuery} />
+        <SearchField words="Find a model" onQuery={setQuery} />
         {listed.slice(0, SHOWN).map((model) => {
           const chosen =
             role.model !== null &&
@@ -184,15 +186,16 @@ export function RoleScreen({ roleId }: { roleId: string }) {
           <Text style={kit.note}>{listed.length - SHOWN} more: type to narrow the list.</Text>
         ) : null}
       </Section>
-      {said === null ? null : <Text style={kit.muted}>{said}</Text>}
-      {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
+      {said === null ? null : <Text style={styles.words}>{said}</Text>}
+      {problem === null ? null : <Text style={[kit.problem, styles.pad]}>{problem}</Text>}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { gap: 6, padding: 16, paddingBottom: 48 },
+  content: { gap: 6, paddingTop: 8, paddingBottom: 48 },
+  words: { color: colors.muted, fontSize: 14, lineHeight: 20, paddingHorizontal: 16 },
   pad: { padding: 16 },
   row: {
     flexDirection: "row",

@@ -13,6 +13,8 @@ Button {
     property string variant: "default"
     property string size: "default"
     property string shape: ""
+    /** How far the icon is turned: a chevron turned down while what it opens is open. */
+    property real shapeTurn: 0
     /** The icon's size, the web's for each size of button; alone in a small one it is the larger. */
     property int iconSize: size === "xs" ? 12 : size === "sm" && text !== "" ? 14 : 16
     property int weight: Font.Medium
@@ -38,6 +40,7 @@ Button {
                 visible: button.shape !== ""
                 shape: button.shape
                 size: button.iconSize
+                rotation: button.shapeTurn
                 color: button.ink
             }
             Label {

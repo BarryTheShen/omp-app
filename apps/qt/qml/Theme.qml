@@ -10,10 +10,7 @@ QtObject {
     id: root
     readonly property var keptLook: Look.readLook(Pace.keptLook())
     property string themeId: Look.themeOf(keptLook, Qt.styleHints.colorScheme === Qt.ColorScheme.Light, ThemeData.themes)
-    /** A theme the pointer is on in Settings' gallery: the app shows in it until the pointer leaves ("point at one to
-     *  see the app in it"). */
-    property string previewId: ""
-    readonly property var theme: ThemeData.themes[previewId] || ThemeData.themes[themeId] || ThemeData.themes["tern-dark"]
+    readonly property var theme: ThemeData.themes[themeId] || ThemeData.themes["tern-dark"]
     readonly property var c: theme.colors
     readonly property bool dark: theme.mode === "dark"
 

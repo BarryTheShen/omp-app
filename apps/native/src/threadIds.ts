@@ -4,55 +4,24 @@
  * threads the app knows: any other word of letters and digits stays text. Code blocks, and the words of links already
  * there, are left as they are.
  */
-import type { AppClient } from "@omp-app/client";
 import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
-import { createContext, useCallback, useEffect, useMemo, useState } from "react";
-import { sharedListOf } from "../../ui/src/panels/workbench/threads";
+import { createContext } from "react";
+import { threadIdsOf } from "../../ui/src/panels/workbench/knownThreads";
+import { keepSameSet } from "../../ui/src/same";
 
 /** The ids of the threads the app knows, for the texts inside; null: no ids are linked. */
 export const KnownThreadsContext = createContext<ReadonlySet<string> | null>(null);
 
-/**
- * Thread ids in a reply or a thread's entries: the ids the list knows (`known`), those of threads closed long ago too,
- * which the app's start list names by id alone; `open` opens one from its summary, and for one named by id alone reads
- * every thread first, then opens it.
- */
-export function useThreadLinks(
-  client: AppClient,
-  list: WorkThreadList | null,
-  onOpenThread: (thread: WorkThreadSummary) => void,
-): { readonly known: ReadonlySet<string>; readonly open: (id: string) => void } {
-  const known = useMemo(
-    () =>
-      new Set<string>([
-        ...(list?.threads ?? []).map((thread) => thread.id),
-        ...(list?.left ?? []).flatMap((group) => group.ids),
-      ]),
-    [list],
-  );
-  // A thread named by id alone, opened once every thread has been read.
-  const [waiting, setWaiting] = useState<string | null>(null);
-  useEffect(() => {
-    if (waiting === null) return;
-    const thread = list?.threads.find((one) => one.id === waiting);
-    if (thread === undefined) return;
-    setWaiting(null);
-    onOpenThread(thread);
-  }, [list, waiting, onOpenThread]);
-  const open = useCallback(
-    (id: string) => {
-      const thread = list?.threads.find((one) => one.id === id);
-      if (thread !== undefined) {
-        onOpenThread(thread);
-        return;
-      }
-      if (!(list?.left ?? []).some((group) => group.ids.some((one) => one === id))) return;
-      setWaiting(id);
-      sharedListOf(client).needAll();
-    },
-    [client, list, onOpenThread],
-  );
-  return { known, open };
+/** The ids of the threads the list knows, the same set for as long as they are the same (`keepSameSet`). */
+export function knownIds(): (list: WorkThreadList | null) => ReadonlySet<string> {
+  let read: WorkThreadList | null | undefined;
+  let known: ReadonlySet<string> = new Set();
+  return (list) => {
+    if (list === read) return known;
+    known = keepSameSet(known, threadIdsOf(list));
+    read = list;
+    return known;
+  };
 }
 
 /** A fenced code block, kept whole. */
@@ -81,4 +50,39 @@ export function linkThreadIds(text: string, known: ReadonlySet<string> | null): 
     at = fence.index + fence[0].length;
   }
   return out + linkInline(text.slice(at), known);
+}
+
+/** What the server writes in a thread that was split, over the titles of its pieces, one in a line. */
+const SPLIT = "Split into sub-threads:\n";
+/** The pieces are opened one after the other, right before that is written. */
+const SPLIT_WITHIN_MS = 60_000;
+
+/**
+ * An entry's words with each piece of a split thread as a link to it: a list of names that look like something to tap,
+ * and were plain text. By their order, as a piece may have another name by now; by name once some are not in the list.
+ */
+export function linkPieces(
+  entry: { readonly text: string; readonly at: number },
+  threadId: string,
+  threads: readonly Pick<WorkThreadSummary, "id" | "title" | "parent" | "createdAt">[],
+): string {
+  if (!entry.text.startsWith(SPLIT)) return entry.text;
+  const lines = entry.text.slice(SPLIT.length).split("\n");
+  const pieces = threads
+    .filter(
+      (one) =>
+        one.parent === threadId &&
+        one.createdAt <= entry.at &&
+        one.createdAt > entry.at - SPLIT_WITHIN_MS,
+    )
+    .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  const linked = lines.map((line, at) => {
+    const title = line.replace(/^- /, "");
+    const piece =
+      pieces.length === lines.length ? pieces[at] : pieces.find((one) => one.title === title);
+    return piece === undefined
+      ? line
+      : `- [${title.replace(/[\\[\]]/g, "\\$&")}](omp-thread:${piece.id})`;
+  });
+  return SPLIT + linked.join("\n");
 }

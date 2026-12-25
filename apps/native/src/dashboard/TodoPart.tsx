@@ -5,6 +5,7 @@
  * who made it, with Undo; All changes lists the rest; Copy as Markdown copies the list as it shows. Copy in SiYuan keeps
  * a copy at the end of a SiYuan page.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
@@ -20,10 +21,12 @@ import {
 } from "@omp-app/contracts";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useAddTodo } from "../../../ui/src/dashboard/addTodo";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
   authorWords,
+  changedFields,
   changeWords,
   copyWords,
   dayWords,
@@ -33,9 +36,12 @@ import {
   type Show,
   shows,
   TODOS_LATER,
+  type TodoFields,
   todoTime,
   useTodos,
 } from "../../../ui/src/dashboard/todos";
+import { showSheet } from "../actionSheet";
+import { SearchField } from "../SearchField";
 import { colors } from "../theme";
 import { Button, Heading, kit } from "./kit";
 
@@ -43,7 +49,7 @@ type Fields = Partial<Pick<TodoItem, "title" | "notes" | "list" | "due" | "state
 
 /** Picks a list: one in use, or another typed. */
 function pickList(lists: readonly string[], title: string, onPick: (list: string) => void): void {
-  ActionSheetIOS.showActionSheetWithOptions(
+  showSheet(
     { title, options: [...lists, "Another list…", "Cancel"], cancelButtonIndex: lists.length + 1 },
     (index) => {
       const chosen = lists[index];
@@ -78,6 +84,7 @@ export function TodoPart({
     const timer = setTimeout(() => setCopied(false), 2_000);
     return () => clearTimeout(timer);
   }, [copied]);
+  const { adding, add: addTodo, again, drop } = useAddTodo(client);
   const todos = client.port(TodosPort);
   const attempt = useCallback((work: Promise<unknown>, action: string): void => {
     setFailed(null);
@@ -97,14 +104,8 @@ export function TodoPart({
   const newest = changes[0];
 
   const add = (): void => {
-    const text = title.trim();
-    if (text === "") return;
-    attempt(
-      todos
-        .add({ title: text, list: list.trim() === "" ? TODO_DEFAULT_LIST : list.trim() })
-        .then(() => setTitle("")),
-      "add it",
-    );
+    addTodo(title, list);
+    setTitle("");
   };
   /** Moves an item one place up or down among the items its list shows now. */
   const move = (item: TodoItem, inList: readonly TodoItem[], step: -1 | 1): void => {
@@ -143,6 +144,19 @@ export function TodoPart({
           <Button label="Add" primary disabled={title.trim() === ""} onPress={add} />
         </View>
       </View>
+      {adding.map((todo) => (
+        <View key={todo.key} style={kit.row}>
+          <Text style={[todo.problem === null ? kit.muted : kit.problem, kit.grow]}>
+            {todo.title}: {todo.problem ?? "adding…"}
+          </Text>
+          {todo.problem === null ? null : (
+            <>
+              <Button label="Add again" onPress={() => again(todo)} />
+              <Button label="Drop" onPress={() => drop(todo)} />
+            </>
+          )}
+        </View>
+      ))}
       <View style={kit.row} accessibilityLabel="Show">
         {SHOWS.map((each) => (
           <Pressable
@@ -158,16 +172,7 @@ export function TodoPart({
         <View style={kit.grow} />
         <Text style={kit.note}>{openCount} to do</Text>
       </View>
-      <TextInput
-        style={styles.search}
-        // Uncontrolled: a field given back its own text while the list re-filters lost letters typed fast.
-        onChangeText={setSearch}
-        placeholder="Search"
-        accessibilityLabel="Search the list"
-        placeholderTextColor={colors.muted}
-        clearButtonMode="while-editing"
-        autoCorrect={false}
-      />
+      <SearchField words="Search the list" onQuery={setSearch} />
       {problem === null ? null : <Text style={kit.problem}>{problem}</Text>}
       {failed === null ? null : <Text style={kit.problem}>{failed}</Text>}
       {board !== null && shown.length === 0 ? (
@@ -301,7 +306,7 @@ function TodoRow({
       { label: "Edit", act: onEdit },
       { label: "Remove", act: onRemove, destructive: true },
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: item.title,
         options: [...options.map((option) => option.label), "Cancel"],
@@ -377,15 +382,11 @@ function TodoEditor({
 }: {
   item: TodoItem;
   lists: readonly string[];
-  onSave: (fields: {
-    title: string;
-    notes: string;
-    list: string;
-    due: string | null;
-    state: TodoState;
-  }) => void;
+  /** What was changed here alone: the rest may have been changed by a chat meanwhile. */
+  onSave: (fields: Partial<TodoFields>) => void;
   onCancel: () => void;
 }) {
+  const [opened] = useState(item);
   const [title, setTitle] = useState(item.title);
   const [notes, setNotes] = useState(item.notes);
   const [list, setList] = useState(item.list);
@@ -448,13 +449,15 @@ function TodoEditor({
           primary
           disabled={title.trim() === "" || !dueOk}
           onPress={() =>
-            onSave({
-              title: title.trim(),
-              notes,
-              list: list.trim() === "" ? TODO_DEFAULT_LIST : list.trim(),
-              due: due.trim() === "" ? null : due.trim(),
-              state,
-            })
+            onSave(
+              changedFields(opened, {
+                title: title.trim(),
+                notes,
+                list: list.trim() === "" ? TODO_DEFAULT_LIST : list.trim(),
+                due: due.trim() === "" ? null : due.trim(),
+                state,
+              }),
+            )
           }
         />
         <Button label="Cancel" onPress={onCancel} />
@@ -607,14 +610,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   notes: { minHeight: 72, textAlignVertical: "top" },
-  search: {
-    color: colors.text,
-    fontSize: 15,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: colors.surface,
-  },
   toggle: {
     paddingHorizontal: 12,
     paddingVertical: 6,

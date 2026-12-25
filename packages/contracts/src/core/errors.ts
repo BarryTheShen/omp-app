@@ -51,8 +51,11 @@ export type StartupReason = z.infer<typeof StartupReason>;
 /** Why a `conflict` has a reason of its own: `held_elsewhere` is another omp (a terminal's) holding the chat's lease. */
 const ConflictReason = z.enum(["held_elsewhere"]);
 
-/** Why a `not_found` has a reason of its own: `chat_gone` is no running chat and no session file under the id. */
-const NotFoundReason = z.enum(["chat_gone"]);
+/**
+ * Why a `not_found` has a reason of its own: `chat_gone` is no running chat and no session file under the id,
+ * `picture_gone` a picture the message names that the server does not keep any more (`A0.pictures`).
+ */
+const NotFoundReason = z.enum(["chat_gone", "picture_gone"]);
 
 export const AppError = z.object({
   code: AppErrorCode,

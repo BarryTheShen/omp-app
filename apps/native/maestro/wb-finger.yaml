@@ -1,0 +1,13 @@
+# A slow finger near the end of the thread that is open: the text goes with it, down and back, and nothing else moves it.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- swipe:
+    start: "50%,45%"
+    end: "50%,60%"
+    duration: 3000
+- swipe:
+    start: "50%,60%"
+    end: "50%,42%"
+    duration: 3000

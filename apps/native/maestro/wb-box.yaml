@@ -1,0 +1,66 @@
+# A thread's box is the chat's: ＋ opens its panel in the keyboard's place (no "This chat" there) and a photo of its row
+# becomes a chip, which goes with the message; ⚡ shows the prompts and what was sent in this thread.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "Native check.*"
+    timeout: 20000
+- tapOn: "Native check.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 20000
+- tapOn: "Attach"
+- tapOn:
+    text: "Allow Full Access"
+    optional: true
+- extendedWaitUntil:
+    visible: "Take a photo"
+    timeout: 15000
+- assertVisible: "Files"
+- assertNotVisible: "This chat"
+- waitForAnimationToEnd
+- takeScreenshot: thread-box-attach
+- extendedWaitUntil:
+    visible: "Photo"
+    timeout: 30000
+- tapOn:
+    text: "Photo"
+    index: 0
+- extendedWaitUntil:
+    visible: "Image 1"
+    timeout: 45000
+- assertVisible: "Photo, attached 1"
+- takeScreenshot: thread-box-photo
+- tapOn: "Quick prompts"
+- extendedWaitUntil:
+    visible: "Continue"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: thread-box-prompts
+- tapOn: "Sent"
+- assertVisible: "Tap to put it in the box"
+- takeScreenshot: thread-box-sent
+- tapOn:
+    id: "thread-reply"
+- inputText: "with a picture from the thread"
+- waitForAnimationToEnd
+- takeScreenshot: thread-box-typed
+- tapOn: "Send reply"
+- extendedWaitUntil:
+    notVisible: "Remove image"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "(?s).*with a picture from the thread.*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: thread-box-went

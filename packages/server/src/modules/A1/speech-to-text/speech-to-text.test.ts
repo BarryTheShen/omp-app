@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SpeechRecording } from "@omp-app/contracts";
 import type { ProcessTimer } from "../../../process/omp-process";
+import { removeTree } from "../fs/remove-tree";
 import { SpeechRecordings } from "./recordings";
 import { SpeechSettingsStore } from "./settings";
 import { cleanAsrText, joinPieceTexts, silentWav } from "./transcribe";
@@ -102,7 +103,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   for (const stop of stops) stop();
-  await rm(dir, { recursive: true, force: true });
+  await removeTree(dir);
 });
 
 async function useServers(
@@ -394,6 +395,26 @@ describe("recordings", () => {
       "第一段 first piece",
     );
     expect((await store.audio("rec-1", undefined, 0)).size).toBe(whole.length);
+  });
+
+  test("a part sent again after the line dropped stands once in the piece, and in its text", async () => {
+    const store = recordings();
+    const wav = toneWav(2000);
+    const part = (offset: number) => ({
+      recordingId: "rec-again",
+      startedAt: timer.now,
+      index: 0,
+      offset,
+      data: Buffer.from(wav.subarray(offset, offset + 40_000)).toString("base64"),
+      size: wav.length,
+    });
+    await store.putPiece(part(0));
+    // The answer was lost: the app starts the piece again.
+    await store.putPiece(part(0));
+    expect((await store.putPiece(part(40_000))).complete).toBe(true);
+    const kept = await store.audio("rec-again", 0, 0);
+    expect(kept.size).toBe(wav.length);
+    expect(Buffer.from(kept.data, "base64").equals(Buffer.from(wav))).toBe(true);
   });
 
   test("a server that fails is tried again after waits, then the next server; a piece every server failed keeps its audio and Retry transcribes it", async () => {

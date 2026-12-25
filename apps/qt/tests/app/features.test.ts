@@ -1,9 +1,9 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
-import { menuOf, saidOnServer } from "./line";
+import { chatFiles, menuOf, saidOnServer, USUAL } from "./line";
 import { until } from "./server";
 import { world } from "./world";
 
@@ -121,6 +121,13 @@ check(
   },
 );
 
+check("a click in the message box is written down as the box's", async ({ app }) => {
+  await app.press(await app.box());
+  await until("its line", () =>
+    /omp\.probe: click .*"name":"Message"/.test(app.log().slice(-2_000)),
+  );
+});
+
 check(
   "a message's Copy and a code block's Copy put exactly that on the clipboard",
   async ({ app }) => {
@@ -130,6 +137,8 @@ check(
     await until("the message on the clipboard", () => clipboard() === "the right words", 5_000);
     await app.newChat();
     await app.say("stream_code");
+    // Written whole: the last piece of a reply makes its block, and the button on it, anew.
+    await app.one({ text: /sum\(\[1, 2, 3\]\)/ }, 40_000);
     await app.one(SEND, 40_000);
     await app.settle();
     const block = await app.still({ kind: "CodeBlock", in: await app.transcript(), at: 0 });
@@ -160,6 +169,39 @@ check(
 );
 
 check(
+  "what a command printed three times is one row, and closed it stays closed when the chat opens again",
+  async ({ app }) => {
+    await chatOf(app, "a chat with a command");
+    const said = { text: /nothing to retry/i };
+    for (let time = 0; time < 3; time += 1) {
+      await app.press(await app.box());
+      app.type("/retry");
+      await until("the words", async () => (await app.box()).text === "/retry");
+      // The first Enter takes it from the menu.
+      app.key("Return", "Return");
+      await app.one(said, 20_000);
+      await app.settle();
+    }
+    expect(await app.all(said)).toHaveLength(1);
+    // It comes back while nobody closed it.
+    await app.quit();
+    await app.start();
+    await app.one(said, 20_000);
+    await app.settle();
+    expect(await app.all(said)).toHaveLength(1);
+    await app.press({ name: "Dismiss" });
+    await app.gone(said);
+    await Bun.sleep(500);
+    await app.quit();
+    await app.start();
+    await app.one({ kind: "Rich", text: "pong" }, 20_000);
+    await Bun.sleep(2_000);
+    expect(await app.all(said)).toEqual([]);
+  },
+  120_000,
+);
+
+check(
   "a picture in a chat opens large; Escape and a click beside it close it",
   async ({ app, server }) => {
     await app.newChat();
@@ -185,6 +227,211 @@ check(
     }
   },
 );
+
+check(
+  "text of more than 50,000 characters pasted into the box goes as a file, a character less stays words",
+  async ({ app, server }) => {
+    await app.newChat();
+    await app.press(await app.box());
+    const long = "a line of a long log\n".repeat(2_381);
+    app.copyText(long.slice(0, 50_000));
+    app.key("ctrl+v");
+    await until("the words", async () => (await app.box()).text === long.slice(0, 50_000));
+    expect(await app.all({ name: "Attachments" })).toEqual([]);
+    app.key("ctrl+a", "BackSpace");
+    app.copyText(long.slice(0, 50_001));
+    app.key("ctrl+v");
+    await app.one({ text: /^pasted-text\.txt/ });
+    expect((await app.box()).text).toBe("");
+    app.type("what went wrong here");
+    app.key("Return");
+    await app.one(await inChat(app, "pong"), 40_000);
+    await until("it to arrive", () => saidOnServer(server, "what went wrong here") === 1);
+    expect(saidOnServer(server, "pasted-text.txt")).toBe(1);
+    expect(saidOnServer(server, "a line of a long log")).toBe(0);
+  },
+  90_000,
+);
+
+check(
+  "a paste of 12 MB goes in as a file, and the window does not stand still for it",
+  async ({ app }) => {
+    await app.newChat();
+    app.copyText("a line of a long log\n".repeat(600_000));
+    await app.press(await app.box());
+    const stood = await app.pause(async () => {
+      app.key("ctrl+v");
+      await app.one({ text: /^pasted-text\.txt/ }, 30_000);
+    });
+    expect(stood).toBeLessThan(200);
+    await app.press({ name: /^Remove pasted-text/ });
+  },
+  90_000,
+);
+
+check(
+  "a heavy photo goes as a light copy, and its marker says the copy's size",
+  async ({ app, server }) => {
+    await app.newChat();
+    const photo = join(server.root, "wide.jpg");
+    spawnSync("convert", ["-size", "3200x1800", "plasma:fractal", "-quality", "97", photo]);
+    app.copyFile(photo);
+    await app.press(await app.box());
+    app.key("ctrl+v");
+    await app.one({ name: /^Remove Image 1/ }, 20_000);
+    app.key("ctrl+End");
+    app.type("a wide one");
+    app.key("Return");
+    await app.one(await inChat(app, "pong"), 40_000);
+    await until("omp's copy", () => saidOnServer(server, "[Image #1, 2560x1440] a wide one") === 1);
+    // It is there once: the message on its way gave its place to omp's.
+    expect((await app.all(await inChat(app, /a wide one/))).length).toBe(1);
+  },
+  90_000,
+);
+
+check(
+  "what stands in a chat's box is there after the app was killed: a picture, a file and words, and they go together",
+  async ({ app, server }) => {
+    await chatOf(app, "a chat to come back to");
+    await app.press(await app.box());
+    app.copyFile(`${server.folder}/README.md`);
+    app.key("ctrl+v");
+    await app.one({ text: /^\d+ B$/ });
+    await app.copyPicture(server.root);
+    app.key("ctrl+v");
+    await app.one({ name: "Remove Image 1" }, 20_000);
+    app.type("with all three");
+    await until("the words", async () => /with all three$/.test((await app.box()).text ?? ""));
+    await Bun.sleep(1_000);
+    await app.quit("SIGKILL");
+    // Another file while the app is away: this one was not up when it is killed again.
+    const big = join(server.root, "big.log");
+    // On a slow line a smaller one is not up either, and goes up within the test.
+    const size = USUAL.bytesPerSecond < 1e7 ? 2 : 95;
+    spawnSync("truncate", ["-s", `${size}M`, big]);
+    await app.start();
+    await app.one({ name: "Remove Image 1" });
+    await app.one({ name: "Remove README.md" });
+    await app.press(await app.box());
+    app.copyFile(big);
+    app.key("ctrl+v");
+    await app.one({ name: "Remove big.log" });
+    await app.quit("SIGKILL");
+    await app.start();
+    await app.one({ text: "Not uploaded" });
+    app.picture("box-back");
+    await app.press(await app.box());
+    app.key("Return");
+    await app.one({
+      text: /^big\.log is not uploaded: It was not uploaded yet when the app closed/,
+    });
+    await app.press({ says: "Try again" });
+    await app.gone({ text: "Not uploaded" });
+    await app.one({ text: `${size}.0 MB` }, 60_000);
+    await app.press({ name: "Remove big.log" });
+    await app.press(await app.box());
+    app.key("Return");
+    await app.gone({ name: "Attachments" });
+    await until("it to arrive", () => saidOnServer(server, "with all three") === 1, 40_000);
+    const said = chatFiles(server)
+      .flatMap(({ text }) => text.split("\n"))
+      .find((line) => line.includes("with all three") && line.includes('"role":"user"'));
+    expect(said).toContain('"type":"image"');
+    expect(said).toContain("local://README.md");
+    // Sent, nothing of it is kept.
+    await app.quit();
+    await app.start();
+    await app.one(SEND, 20_000);
+    expect(await app.all({ name: "Attachments" })).toEqual([]);
+    expect(existsSync(join(app.root, "home/.local/state/omp-desktop/boxes/boxes.json"))).toBe(
+      false,
+    );
+  },
+  180_000,
+);
+
+/** A second of a tone as a WAV file; one whose app was killed says no length. */
+function sound(whole: boolean): Buffer {
+  const words = Buffer.alloc(32_000);
+  for (let at = 0; at < 16_000; at += 1)
+    words.writeInt16LE(Math.round(8_000 * Math.sin(at / 6)), at * 2);
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(whole ? 32_036 : 0, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(16_000, 24);
+  head.writeUInt32LE(32_000, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(whole ? 32_000 : 0, 40);
+  return Buffer.concat([head, words]);
+}
+
+check(
+  "a recording the app was killed in goes to the server at the next start, the part being recorded too",
+  async ({ app, server }) => {
+    await app.quit();
+    // As a killed app leaves it: one part not sent, and one the microphone was still writing.
+    const voice = join(app.root, "home/.local/state/omp-desktop/voice");
+    mkdirSync(voice, { recursive: true });
+    const [first, second] = ["omp-voice-1-1.wav", "omp-voice-1-2.wav"].map((name) =>
+      join(voice, name),
+    ) as [string, string];
+    writeFileSync(first, sound(true));
+    writeFileSync(second, sound(false));
+    writeFileSync(join(voice, "omp-voice-1-3.wav"), sound(true));
+    const recording = "qt-killed-1";
+    const startedAt = Date.now() - 60_000;
+    const name = server.origin.replace(/[^A-Za-z0-9.]/g, "_");
+    writeFileSync(
+      join(voice, `${name}.json`),
+      JSON.stringify({
+        jobs: [{ recording, startedAt, index: 0, url: `file://${first}` }],
+        now: {
+          recording,
+          startedAt,
+          place: "reply:t1",
+          index: 1,
+          url: `file://${second}`,
+          over: false,
+          cancelled: false,
+          send: false,
+        },
+      }),
+    );
+    await app.start();
+    const kept = join(server.root, "data/voice", recording);
+    await until("the whole recording", () => existsSync(join(kept, "audio.wav")), 30_000);
+    // Both parts, a second each.
+    expect(Bun.file(join(kept, "1.wav")).size).toBe(32_044);
+    expect(readFileSync(join(kept, "1.wav")).readUInt32LE(40)).toBe(32_000);
+    await until("nothing left here", () => readdirSync(voice).length === 0, 10_000);
+  },
+  90_000,
+);
+
+check("a picture over 10 MB goes with the message as its light copy", async ({ app, server }) => {
+  await chatOf(app, "a chat for a big picture");
+  await app.copyPicture(server.root, "3400x2200");
+  expect(Bun.file(join(server.root, "copied.png")).size).toBeGreaterThan(10 * 1024 * 1024);
+  await app.press(await app.box());
+  app.key("ctrl+v");
+  await app.one({ name: "Remove Image 1" }, 20_000);
+  await until("its marker", async () => /\[Image #1/.test((await app.box()).text ?? ""));
+  app.key("ctrl+End");
+  app.type("how does it look");
+  app.key("Return");
+  await until("it to arrive", () => saidOnServer(server, "how does it look") === 1, 40_000);
+  const said = chatFiles(server)
+    .flatMap(({ text }) => text.split("\n"))
+    .find((line) => line.includes("how does it look") && line.includes('"role":"user"'));
+  expect(said).toContain('"mimeType":"image/webp"');
+});
 
 check("/pause holds a chat: what is sent waits, and Resume lets it go", async ({ app, server }) => {
   await chatOf(app, "before the pause");
@@ -268,7 +515,9 @@ check(
     await app.one(SEND, 90_000);
     await app.settle();
     const agent = { name: /^Open the agent IntentProbe/ };
-    if ((await app.all(agent)).length === 0) await app.press({ kind: "Head", name: /^task / });
+    // The provider gives each call the same id, so the step may be open from the check before, its text on the way.
+    const open = [...(await app.all(agent)), ...(await app.all({ text: "Reading…" }))];
+    if (open.length === 0) await app.press({ kind: "Head", name: /^task / });
     await app.press(agent);
     const panel = await app.one({ id: "side-panel" });
     await app.one({ text: /intent-child-done/, in: panel }, 30_000);
@@ -299,7 +548,7 @@ check(
     app.copyFile(`${server.folder}/README.md`);
     app.key("ctrl+v");
     await app.one({ name: "Attachments" });
-    await app.one({ text: /README\.md/, in: await app.one({ id: "message-box" }) });
+    await app.one({ name: /^Remove README/ });
     app.type("read_attached_file");
     app.key("Return");
     await app.one(await inChat(app, /README\.md/), 20_000);

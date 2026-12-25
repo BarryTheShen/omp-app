@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { attachment, DOWNLOAD_LINK_MS, WorkspaceDownloads } from "./downloads";
 
 let scratch: string;
@@ -48,7 +49,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(scratch, { recursive: true, force: true });
+  await removeTree(scratch);
 });
 
 describe("download links", () => {

@@ -7,18 +7,24 @@
  *   bun apps/native/scripts/sim-check.ts <simulator udid> <output folder>
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { homedir, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { type Line, reportsTold, startLine, type Wait, waitsTold, waitTable } from "./over-line";
+import { pictureOf, plainPng, type Rgb, shareOf } from "./picture";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const FLOWS = join(ROOT, "apps/native/maestro");
 const SERVER_SCRIPT = join(ROOT, "packages/server/scripts/dev.ts");
 const LOGGING = join(ROOT, "packages/server/src/logging/index.ts");
 const SESSION_PATHS = join(ROOT, "packages/server/src/modules/A1/sessions/paths.ts");
+const APP_UPDATES = join(ROOT, "packages/server/src/ports/A0/app-updates.ts");
 const FAKE_PROVIDER = join(ROOT, "packages/server/test/fake-provider/fake-openai-server.ts");
+const STAND_IN = join(ROOT, "packages/server/test/fake-provider/stand-in-sign-in.ts");
+/** The build Mac's Chrome, for the app's own browser: only the sign-in's check starts it. */
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [udid, outArg] = process.argv.slice(2);
 if (udid === undefined || outArg === undefined) {
   console.error("usage: sim-check.ts <simulator udid> <output folder>");
@@ -100,7 +106,12 @@ const result = (toolCallId: string, toolName: string, output: string): Message =
   isError: false,
 });
 
-async function seed(title: string, hoursAgo: number, messages: readonly Message[]): Promise<void> {
+async function seed(
+  title: string,
+  hoursAgo: number,
+  messages: readonly Message[],
+  model?: string,
+): Promise<void> {
   const id = crypto.randomUUID();
   const start = Date.now() - hoursAgo * 3_600_000;
   const at = new Date(start + messages.length * 1000);
@@ -116,6 +127,16 @@ async function seed(title: string, hoursAgo: number, messages: readonly Message[
     },
   ];
   let parentId: string | null = null;
+  if (model !== undefined) {
+    parentId = `${id.slice(0, 8)}m`;
+    lines.push({
+      type: "model_change",
+      id: parentId,
+      parentId: null,
+      timestamp: new Date(start).toISOString(),
+      model,
+    });
+  }
   messages.forEach((message, index) => {
     const entryId = `${id.slice(0, 8)}${String(index).padStart(4, "0")}`;
     const time = start + (index + 1) * 1000;
@@ -185,6 +206,8 @@ const env: Record<string, string> = {
   OMP_APP_DATA_DIR: dirs.data,
   ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
   PI_NO_TITLE: "1",
+  // The build Mac has no Tailscale address: shared pages open on the Mac itself, which the simulator reaches.
+  OMP_APP_SHARE_ADDRESS: "127.0.0.1",
 };
 const provider = spawn("bun", [FAKE_PROVIDER, dirs.agent], {
   cwd: dirs.agent,
@@ -194,20 +217,71 @@ const provider = spawn("bun", [FAKE_PROVIDER, dirs.agent], {
 await waitForLine(provider, (line) => line.startsWith("READY "), 60_000);
 log("fake model ready");
 
+/**
+ * The release the server runs and the newer one it offers, for the check of its own update: written by that step, read by
+ * the server as it starts. The build Mac has no package to install, so the server only says the steps: the download, for
+ * a time a flow can look at, then the install, until the step stops the server and starts it on the new release.
+ */
+const releaseFile = join(root, "release.json");
+const DOWNLOAD_MS = 90_000;
+
 const serverFile = join(root, "server.ts");
 await writeFile(
   serverFile,
   `import { createCompositionServer } from ${JSON.stringify(SERVER_SCRIPT)};
 import { createLogger } from ${JSON.stringify(LOGGING)};
+import { AppUpdater } from ${JSON.stringify(APP_UPDATES)};
+import { existsSync, readFileSync } from "node:fs";
+const release = existsSync(${JSON.stringify(releaseFile)})
+  ? JSON.parse(readFileSync(${JSON.stringify(releaseFile)}, "utf8"))
+  : null;
+if (release !== null) {
+  const at = new Date().toISOString();
+  let begun = null;
+  const job = () =>
+    begun === null
+      ? null
+      : {
+          version: release.latest,
+          step: Date.now() - begun < ${DOWNLOAD_MS} ? "downloading" : "installing",
+          at: new Date(begun).toISOString(),
+        };
+  const total = 60_000_000;
+  Object.assign(AppUpdater.prototype, {
+    read: async () => ({
+      installed: release.installed,
+      latest: { version: release.latest, at },
+      checkedAt: at,
+      install: { possible: true },
+      job: job(),
+      last: release.last ?? null,
+    }),
+    progress: () => {
+      const now = job();
+      if (now === null) return null;
+      const share = Math.min(1, (Date.now() - begun) / ${DOWNLOAD_MS});
+      return { version: now.version, step: now.step, received: Math.round(share * total), total };
+    },
+    update: async function () {
+      begun = Date.now();
+      return this.read();
+    },
+  });
+}
 const server = await createCompositionServer({
   // The same port after a restart (the break-it checks restart the server): the app is paired with its address.
   port: Number(process.env.SIM_PORT ?? 0),
   cwd: ${JSON.stringify(dirs.workspace)},
+  ...(release === null ? {} : { serverVersion: release.installed }),
   env: process.env,
   homeDir: ${JSON.stringify(dirs.home)},
   agentDir: ${JSON.stringify(dirs.agent)},
   appDataDir: ${JSON.stringify(dirs.data)},
-  ompArgs: ["--model", "fake/fake-model"],
+  // The sign-in's check runs a provider of its own, once it wrote it, and its chat opens on that one's model.
+  ompArgs:
+    process.env.SIM_EXTENSION === undefined
+      ? ["--model", "fake/fake-model"]
+      : ["--extension", process.env.SIM_EXTENSION],
   // Each chat's omp holds hundreds of MB, and every flow starts new chats: kept for the default day, a dozen of them
   // filled the runner's memory (load over 300, a chat taking 51 s to open, taps hanging). A flow comes back to a chat
   // within a minute; one left longer starts again from its file.
@@ -290,15 +364,22 @@ const port = (name: string): Port =>
     },
   });
 
-/** Stops the server and starts it again on the same port, as `omp-app` restarting after an update. */
-async function restartServer(): Promise<void> {
+async function stopServer(): Promise<void> {
   serverClient.dispose();
   const stopped = new Promise((done) => child.once("exit", done));
   child.kill("SIGTERM");
   await stopped;
+}
+/** Starts the stopped server again, on the same port. */
+async function startAgain(): Promise<void> {
   ({ child, ...ready } = await startServer(Number(new URL(ready.url).port)));
   serverClient = connectServerClient();
   log("server restarted at", ready.url);
+}
+/** Stops the server and starts it again on the same port, as `omp-app` restarting after an update. */
+async function restartServer(): Promise<void> {
+  await stopServer();
+  await startAgain();
 }
 
 /** A chat's entries as its file holds them, found by its first message; "" until omp wrote it. */
@@ -343,11 +424,243 @@ function lastStepWords(name: string): string | null {
   return shot === null ? null : `Take screenshot ${shot[1]}`;
 }
 
-/** A flow's time limit: five minutes, and one more for each time it starts the app again (`break-hard`: four times). */
+/**
+ * A flow's time limit: five minutes, one more for each time it starts the app again (`break-hard`: four times), and four
+ * seconds for each step past forty: `break-burst`, of nearly sixty, takes 250 to 320 s on a busy runner (four runs of
+ * 2026-12-22 and 23) and was stopped at the five minutes with nothing wrong. A step that may take three minutes (a whole
+ * long reply) gives one minute more: `f15-inbox` was stopped at the five minutes with its every step completed (run
+ * 51340192563).
+ */
 function flowLimitMs(name: string): number {
-  const starts = readFileSync(join(FLOWS, `${name}.yaml`), "utf8").match(/^- launchApp/gm) ?? [];
-  return 300_000 + 60_000 * Math.max(0, starts.length - 1);
+  const text = readFileSync(join(FLOWS, `${name}.yaml`), "utf8");
+  const steps = text.match(/^- .*/gm) ?? [];
+  const longWaits = text.match(/^\s+timeout: 180000$/gm) ?? [];
+  // What a loop does counts as often as it goes round.
+  const loops = [...text.matchAll(/^- repeat:\n +times: (\d+)\n +commands:\n((?: {6}.*\n)+)/gm)];
+  const looped = loops.reduce(
+    (sum, [, times, body]) => sum + Number(times) * (body?.match(/^ {6}- /gm)?.length ?? 0),
+    0,
+  );
+  const starts = steps.filter((step) => step.startsWith("- launchApp")).length;
+  const minutesMore = Math.max(0, starts - 1) + longWaits.length;
+  return 300_000 + 60_000 * minutesMore + 4_000 * Math.max(0, steps.length + looped - 40);
 }
+
+/** `notes` in the chats' folder: a Markdown file, a text file and an HTML page. Gives what the text file holds now. */
+async function writeNotes(): Promise<() => Promise<string>> {
+  const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+  const notes = join(info.launchFolder, "notes");
+  await mkdir(notes, { recursive: true });
+  await writeFile(
+    join(notes, "plan.md"),
+    "# Plan for the phone\n\nSee [the other file](other.txt).\n",
+  );
+  await writeFile(join(notes, "other.txt"), "hello");
+  await writeFile(
+    join(notes, "page.html"),
+    `<!doctype html>
+<meta name="viewport" content="width=device-width">
+<title>The phone's page</title>
+<h1>The phone's page</h1>
+<p>Shared from the folder of a chat.</p>
+`,
+  );
+  return () => readFile(join(notes, "other.txt"), "utf8");
+}
+
+type Share = { id: string; kind: string; path: string | null; openedBy: string[] };
+async function sharesNow(): Promise<Share[]> {
+  const list = (await port("SharesPort").list?.({})) as { shares: Share[] };
+  return list.shares;
+}
+
+const { encodeWav, RATE } = (await import(join(ROOT, "apps/ui/src/voice/wav.ts"))) as {
+  encodeWav: (samples: Int16Array) => Uint8Array;
+  RATE: number;
+};
+
+/** A voice recording as another device leaves it on the server, in these parts. */
+async function recordElsewhere(parts: readonly Int16Array[]): Promise<void> {
+  const recordingId = crypto.randomUUID();
+  const startedAt = Date.now() - 60_000;
+  for (const [index, samples] of parts.entries()) {
+    const wav = encodeWav(samples);
+    await port("SpeechToTextPort").putPiece?.({
+      recordingId,
+      startedAt,
+      index,
+      offset: 0,
+      data: Buffer.from(wav).toString("base64"),
+      size: wav.length,
+    });
+  }
+  await port("SpeechToTextPort").finish?.({ recordingId, pieceCount: parts.length });
+}
+
+/** Eight seconds of a tone. */
+const tone = (pitch: number): Int16Array =>
+  Int16Array.from({ length: 8 * RATE }, (_, at) =>
+    Math.round(8_000 * Math.sin((2 * Math.PI * pitch * at) / RATE)),
+  );
+
+/** A Mac's own voice saying `words`: the server hears no voice in a tone, and writes nothing out for it. */
+async function spoken(words: string): Promise<Int16Array> {
+  const file = join(root, "said.wav");
+  const said = spawnSync("say", ["-o", file, `--data-format=LEI16@${RATE}`, words], {
+    encoding: "utf8",
+  });
+  if (said.status !== 0) throw new Error(`say: ${said.stderr}`);
+  const wav = await readFile(file);
+  // The samples are in the chunk named "data", after a few others.
+  let at = 12;
+  while (at + 8 < wav.length && wav.toString("latin1", at, at + 4) !== "data")
+    at += 8 + wav.readUInt32LE(at + 4) + (wav.readUInt32LE(at + 4) % 2);
+  const length = Math.min(wav.readUInt32LE(at + 4), wav.length - at - 8);
+  return Int16Array.from({ length: Math.floor(length / 2) }, (_, index) =>
+    wav.readInt16LE(at + 8 + index * 2),
+  );
+}
+
+/** Voice input turned on for `run`, with a transcription server that hears `words` in whatever it gets. */
+async function withVoice<T>(words: string, run: () => Promise<T>): Promise<T> {
+  const asr = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => Response.json({ text: words }),
+  });
+  const store = port("SpeechToTextPort");
+  type Read = { settings: Record<string, unknown>; revision: unknown };
+  const set = async (change: Record<string, unknown>) => {
+    const now = (await store.settings?.({})) as Read;
+    await store.setSettings?.({
+      settings: { ...now.settings, ...change },
+      expectedRevision: now.revision,
+    });
+  };
+  const servers = [
+    {
+      id: "sim",
+      name: "sim",
+      url: `http://127.0.0.1:${asr.port}/v1`,
+      api: "transcriptions",
+      model: "",
+    },
+  ];
+  await set({ enabled: true, servers });
+  try {
+    return await run();
+  } finally {
+    await set({ enabled: false, servers: [] });
+    await asr.stop(true);
+  }
+}
+
+/** Puts a file where the simulator's Files app keeps "On My iPhone": the app group of that name, by its own papers. */
+async function putInFiles(name: string, words: string): Promise<void> {
+  const groups = join(
+    homedir(),
+    "Library/Developer/CoreSimulator/Devices",
+    udid as string,
+    "data/Containers/Shared/AppGroup",
+  );
+  const own = readdirSync(groups).find((each) => {
+    const papers = join(groups, each, ".com.apple.mobile_container_manager.metadata.plist");
+    const asked = ["-extract", "MCMMetadataIdentifier", "raw", "-o", "-", papers];
+    const read = spawnSync("plutil", asked, { encoding: "utf8" });
+    return read.stdout?.trim() === "group.com.apple.FileProvider.LocalStorage";
+  });
+  if (own === undefined) throw new Error("no place for the Files app's files");
+  const folder = join(groups, own, "File Provider Storage");
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, name), words);
+}
+
+type SentEntry = { type: string; text?: string; images?: unknown[] };
+/** The thread the Workbench step made, with its entries. */
+async function madeThread(): Promise<{ owner: string; entries: SentEntry[] }> {
+  const list = (await port("WorkThreadsPort").list?.({})) as {
+    threads: { id: string; title: string; owner: string }[];
+  };
+  const made = list.threads.find((each) => each.title === "Native check");
+  if (made === undefined) throw new Error("the Workbench step's thread is not there");
+  const read = (await port("WorkThreadsPort").read?.({ id: made.id })) as { entries: SentEntry[] };
+  return { owner: made.owner, entries: read.entries };
+}
+
+type Waiting = { title: string; ask: string; question: { id: string }; until?: number };
+/** The questions that wait in the threads named `title`, and those put away. */
+async function waitingIn(title: string): Promise<Waiting[]> {
+  const read = (await port("WorkThreadsPort").waiting?.({})) as { questions: Waiting[] };
+  return read.questions.filter((each) => each.title === title);
+}
+
+/** A chat of its own that opens the thread `title` and asks each of `questions` in it, one ask after another. */
+async function threadThatAsks(
+  title: string,
+  questions: readonly Record<string, unknown>[],
+): Promise<string> {
+  const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+  const chat = (await port("ChatSessionPort").open?.({
+    folderPath: info.launchFolder,
+    start: "new",
+  })) as { threadId: string };
+  const say = (tool: string, args: unknown) =>
+    port("ChatSessionPort").request?.({
+      threadId: chat.threadId,
+      method: "prompt",
+      // Behind the turn before it: on a busy Mac that one still ends as its thread or question is there already.
+      params: {
+        text: `call_tool ${tool} ${JSON.stringify(args)}`,
+        streamingBehavior: "followUp",
+      },
+    });
+  const until = async <T>(read: () => Promise<T | undefined>): Promise<T> => {
+    const end = Date.now() + 60_000;
+    while (Date.now() < end) {
+      const found = await read();
+      if (found !== undefined) return found;
+      await sleep(500);
+    }
+    throw new Error(`the chat of "${title}" did not get to its questions`);
+  };
+  await say("thread_open", { title, kind: "task", text: "Four things to decide" });
+  const id = await until(async () => {
+    const list = (await port("WorkThreadsPort").list?.({})) as {
+      threads: { id: string; title: string }[];
+    };
+    return list.threads.find((each) => each.title === title)?.id;
+  });
+  for (const [at, question] of questions.entries()) {
+    await say("thread_ask", { id, questions: [question] });
+    await until(async () => ((await waitingIn(title)).length > at ? true : undefined));
+  }
+  return id;
+}
+
+/** Where the app keeps each chat as it was read last (`readingPlaces.ts`), written as it is left; the newest last. */
+function placesRead(): [string, { key: string; into: number }][] {
+  const app = ["simctl", "get_app_container", udid as string, "app.ompapp.native", "data"];
+  const data = spawnSync("xcrun", app, { encoding: "utf8" }).stdout.trim();
+  return JSON.parse(readFileSync(join(data, "Documents/reading-places.json"), "utf8"));
+}
+
+/** What the app told by itself of things that moved. */
+function jumpsTold(): { t: string; name: string; px: number; why?: string }[] {
+  const folder = join(dirs.logs, "moments");
+  const days = existsSync(folder) ? readdirSync(folder) : [];
+  return days.flatMap((day) =>
+    readFileSync(join(folder, day), "utf8")
+      .split("\n")
+      .filter((line) => line.includes('"type":"jump"'))
+      .map((line) => JSON.parse(line)),
+  );
+}
+
+/** What moved under someone who did not touch it, for whoever reads the report. */
+const movedByItself = (): string[] =>
+  jumpsTold()
+    .filter(({ px }) => px >= 100)
+    .map(({ t, name, px, why }) => `- ${t.slice(11, 19)} ${name}: ${px} points (${why ?? ""})`);
 
 /** A build Mac (3 cores) busier than this misses touches and takes a minute to start a chat. */
 const SWAMPED_LOAD = 100;
@@ -363,7 +676,7 @@ function calmDown(): void {
  * (2026-12-22: a long press that opened nothing at load 277, a chat that took 81 s to start at 331), once it calmed down:
  * a fault of the app's own fails again. Each stays in the report. One that hangs after its last step completed, none
  * failed (Maestro not exiting, seen in run 46826536840), passed. */
-function flow(name: string, env: Record<string, string> = {}): string {
+function flow(name: string, env: Record<string, string> = {}, tries = 2): string {
   const limit = flowLimitMs(name);
   const args = ["--device", udid as string, "test", join(FLOWS, `${name}.yaml`)];
   for (const [key, value] of Object.entries(env)) args.push("-e", `${key}=${value}`);
@@ -383,18 +696,18 @@ function flow(name: string, env: Record<string, string> = {}): string {
       lastLine.endsWith("COMPLETED")
     )
       return `${hung}Maestro did not exit after flow ${name} ended; its every step completed. `;
-    if (timedOut && attempt === 1) {
+    if (timedOut && attempt < tries) {
       hung = `flow ${name} hung for ${limit / 1000} s at: ${lastLine}; retried. `;
       continue;
     }
     const crashed =
       run.status !== 0 && !/\.\.\. FAILED/.test(output) && /\n\s+at maestro\./.test(output);
-    if (crashed && attempt === 1) {
+    if (crashed && attempt < tries) {
       hung = `Maestro crashed in flow ${name}; retried. `;
       continue;
     }
     const load = loadavg()[0] ?? 0;
-    if (run.status !== 0 && attempt === 1 && load > SWAMPED_LOAD) {
+    if (run.status !== 0 && attempt < tries && load > SWAMPED_LOAD) {
       const failed = output.split("\n").find((line) => line.includes("... FAILED")) ?? lastLine;
       hung = `flow ${name} failed at load ${Math.round(load)} (${failed.trim()}); retried. `;
       calmDown();
@@ -409,7 +722,10 @@ function flow(name: string, env: Record<string, string> = {}): string {
  * `SIM_PART=2/4` runs the second of the four blocks of steps below, so four simulators share the checks (about 25
  * minutes each instead of near two hours on one); unset, every step runs. Each block is a run of steps in their order,
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
- * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070.
+ * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
+ * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
+ * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words (or some of them, `these|those`),
+ * after the pairing: a check that was mended, run again without the rest of its part.
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -417,9 +733,11 @@ const PART_STARTS = [
   "F16: ",
   "the server restarts mid-reply",
 ];
+const onIpad = process.env.SIM_PART === "ipad";
+const onLine = process.env.SIM_PART === "line";
 const part = (() => {
   const asked = process.env.SIM_PART;
-  if (asked === undefined || asked === "") return null;
+  if (asked === undefined || asked === "" || onIpad || onLine) return null;
   const [mine, of] = asked.split("/").map(Number);
   if (of !== PART_STARTS.length || mine === undefined || !(mine >= 1 && mine <= of)) {
     console.error(`SIM_PART=${asked}: give n/${PART_STARTS.length}`);
@@ -427,16 +745,21 @@ const part = (() => {
   }
   return mine;
 })();
+const only = process.env.SIM_ONLY ?? "";
 let block = 1;
 
 const results: { name: string; ok: boolean; note: string }[] = [];
 /** Set when this run's pairing failed: every step after it needs the app paired, so they are not run. */
 let unpaired = false;
 async function step(name: string, run: () => Promise<string | undefined>): Promise<void> {
+  // The iPad's own steps on an iPad and those over a bad line in their own part, the others on an iPhone.
+  if (name.startsWith("iPad: ") !== onIpad || name.startsWith("Line: ") !== onLine) return;
   const starts = PART_STARTS.findIndex((first) => name.startsWith(first));
   if (starts > 0) block = starts + 1;
   // Pairing comes first in every block: each runs on its own server and simulator.
   if (part !== null && starts !== 0 && block !== part) return;
+  const pairs = starts === 0 || ((onIpad || onLine) && results.length === 0);
+  if (!pairs && !only.split("|").some((words) => name.includes(words))) return;
   if (unpaired) {
     results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
     return;
@@ -450,7 +773,7 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
     const note = error instanceof Error ? error.message : String(error);
     results.push({ name, ok: false, note });
     log("  FAILED", note);
-    if (starts === 0) unpaired = true;
+    if (starts === 0 || ((onIpad || onLine) && results.length === 1)) unpaired = true;
     spawnSync("xcrun", [
       "simctl",
       "io",
@@ -459,6 +782,41 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
       join(OUT, `failed-${results.length}.png`),
     ]);
   }
+}
+
+/**
+ * Runs a flow after the look changed and looks at the page it ends on: `right` says whether its background is the new
+ * theme's. The app shows a theme it hears just after its start at once, and one it hears later (a swamped Mac) from the
+ * next start, so the flow may run once more. Its last page's name alone said nothing: the look named a theme that was
+ * not shown. The clock at the top has to stand out from the page: it was white on a light one's.
+ */
+async function inTheme(run: () => string, right: (page: Rgb) => boolean): Promise<string> {
+  let said = "";
+  for (let again = 0; ; again++) {
+    said += run();
+    const file = join(root, `theme-${Date.now()}.png`);
+    spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", file]);
+    const at = await pictureOf(file);
+    // The page's left edge, clear of its cards; a line between two rows may lie on one of the three.
+    const [, page] = [0.35, 0.5, 0.65].map((y) => at(0.01, y)).sort(([a], [b]) => a - b);
+    const words = `the page's background is rgb(${page})`;
+    if (page !== undefined && right(page)) {
+      if (!clockShows(at, page))
+        throw new Error(`${said}${words}, and the clock is not to be read on it`);
+      return `${said}${words}`;
+    }
+    if (again === 1) throw new Error(`${said}not in the theme chosen: ${words}`);
+    said += `not in it at first (${words}). `;
+  }
+}
+
+/** Whether iOS's clock, at the top left, stands out from the page behind it. */
+function clockShows(at: (x: number, y: number) => Rgb, page: Rgb): boolean {
+  for (let y = 0.03; y < 0.047; y += 0.001)
+    for (let x = 0.13; x < 0.24; x += 0.002)
+      if (at(x, y).some((value, channel) => Math.abs(value - (page[channel] ?? 0)) > 120))
+        return true;
+  return false;
 }
 
 /** Runs a break-it check with a video of the simulator's screen (`video-<name>.mp4`), to see jumps, not only results. */
@@ -487,13 +845,26 @@ async function recorded(name: string, run: () => Promise<string>): Promise<strin
 }
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** Pairs, each try with a code of its own: a code works once, and a swamped app can use it and not get to its chats. */
+async function pairWith(server: string): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    const { code } = (await own("/pair/new-code", {})) as { code: string };
+    try {
+      const hung = flow("pair", { SERVER: server, CODE: code }, 1);
+      return attempt === 1 ? hung : `paired at the second try. ${hung}`;
+    } catch (failure) {
+      if (attempt === 2 || (loadavg()[0] ?? 0) <= SWAMPED_LOAD) throw failure;
+      calmDown();
+    }
+  }
+}
+
 await step("pairs with a one-time code and connects with its key", async () => {
-  const made = (await own("/pair/new-code", {})) as { code: string };
-  const hung = flow("pair", { SERVER: ready.url, CODE: made.code });
+  const hung = await pairWith(ready.url);
   const list = (await own("/pair/devices")) as { devices: { id: string; kind: string }[] };
   const paired = list.devices.filter((device) => device.kind === "iphone-app");
-  if (paired.length !== 1) throw new Error(`${hung}${paired.length} iPhone devices listed`);
-  return `${hung}device ${paired[0]?.id}`;
+  if (paired.length === 0) throw new Error(`${hung}no iPhone device listed`);
+  return `${hung}device ${paired.at(-1)?.id}`;
 });
 
 await step("lists the chats newest first, opens one and swipes back", async () => {
@@ -529,6 +900,20 @@ await step(
     };
     const thread = list.threads.find((each) => each.title === "Native check");
     if (thread === undefined) throw new Error("the chat's thread was not opened");
+    // The page's bar has all a thread can have: waiting, a kind, how far it is, more tags than fit (`thread-question`).
+    const far = {
+      id: thread.id,
+      progress: { done: 4, total: 6 },
+      tags: ["phone", "pictures", "workbench"],
+    };
+    await port("ChatSessionPort").request?.({
+      threadId: (await madeThread()).owner,
+      method: "prompt",
+      params: {
+        text: `call_tool thread_update ${JSON.stringify(far)}`,
+        streamingBehavior: "followUp",
+      },
+    });
     const ask = {
       id: thread.id,
       questions: [
@@ -542,14 +927,132 @@ await step(
     };
     const hungAnswer = flow("wb-answer", { ASK: `call_tool thread_ask ${JSON.stringify(ask)}` });
     const read = (await port("WorkThreadsPort").read?.({ id: thread.id })) as {
-      entries: { type: string; text?: string; answer?: { picked: string[] } }[];
+      entries: { type: string; text?: string; answer?: { picked: string[]; typed?: string } }[];
     };
-    const answered = read.entries.some((entry) => entry.answer?.picked.includes("Right") === true);
+    // Written in Other… after a choice was picked: the words alone.
+    const answered = read.entries.some(
+      ({ answer }) => answer?.typed === "Straight on" && answer.picked.length === 0,
+    );
     const replied = read.entries.some(
       (entry) => entry.type === "message" && entry.text === "Looks good from the phone",
     );
     if (!answered || !replied) throw new Error(`thread holds answer ${answered}, reply ${replied}`);
     return `${hungOpen}${hungAnswer}thread ${thread.id}`;
+  },
+);
+
+await step(
+  "Workbench: a thread's box: ＋ with a photo that goes with the message, ⚡ with what was sent there",
+  async () => {
+    const hung = flow("wb-box");
+    const sent = (await madeThread()).entries.find(
+      (entry) => entry.text?.includes("with a picture from the thread") === true,
+    );
+    if (sent?.images?.length !== 1)
+      throw new Error(`${hung}the message holds ${sent?.images?.length ?? "no"} pictures`);
+    return `${hung}the picture is in the thread`;
+  },
+);
+
+await step(
+  "Workbench: a file sent in a thread is in its chat's own folder, named in the message, and opens from there",
+  async () => {
+    await putInFiles("sim-note.txt", "A note from the phone");
+    const hung = flow("wb-file");
+    const { owner, entries } = await madeThread();
+    const sent = entries.find((entry) => entry.text?.startsWith("read this file") === true);
+    if (sent?.text?.includes("local://sim-note.txt") !== true)
+      throw new Error(`${hung}the message does not name the file: ${sent?.text}`);
+    const own = (await port("PasteFileStore").folder?.({ threadId: owner })) as { folder: string };
+    const held = await readFile(join(own.folder, "sim-note.txt"), "utf8");
+    if (held !== "A note from the phone") throw new Error(`${hung}the folder holds "${held}"`);
+    return `${hung}in the chat's folder`;
+  },
+);
+
+await step(
+  "Workbench: the mic of a thread's box opens the big voice display; a recording's words land in the box",
+  () =>
+    withVoice("said on another device", async () => {
+      spawnSync("xcrun", [
+        "simctl",
+        "privacy",
+        udid as string,
+        "grant",
+        "microphone",
+        "app.ompapp.native",
+      ]);
+      await recordElsewhere([await spoken("These words were said on another device.")]);
+      // A flow holds this process while it runs, and the stand-in server with it: the words are written out before.
+      for (const end = Date.now() + 60_000; ; await sleep(200)) {
+        const list = (await port("SpeechToTextPort").list?.({})) as {
+          recordings: { text: string }[];
+        };
+        if (list.recordings.some((each) => each.text === "said on another device")) break;
+        if (Date.now() > end) throw new Error("the recording's words did not come in 60 s");
+      }
+      return flow("wb-voice");
+    }),
+);
+
+await step(
+  "Workbench: every question that waits, one at a time: picked, written, skipped, put away, and the end",
+  async () => {
+    const title = "One at a time";
+    const id = await threadThatAsks(title, [
+      {
+        id: "way",
+        question: "Which way first?",
+        context:
+          "Both ways lead to the same place. **Left** is shorter and has the steps; **right** goes around and is flat.",
+        options: [
+          { label: "Left", description: "Shorter, with steps" },
+          { label: "Right", description: "Longer and flat" },
+        ],
+        multi: false,
+        recommended: 0,
+      },
+      {
+        id: "which",
+        question: "Which of them?",
+        options: [{ label: "One" }, { label: "Two" }, { label: "Three" }],
+        multi: true,
+      },
+      { id: "name", question: "What should it be called?", options: [], multi: false },
+      {
+        id: "ship",
+        question: "Ship it today?",
+        options: [{ label: "Yes" }, { label: "No" }],
+        multi: false,
+      },
+    ]);
+    const hung = flow("wb-round");
+    const read = (await port("WorkThreadsPort").read?.({ id })) as {
+      entries: {
+        type: string;
+        questionId?: string;
+        answer?: { picked: string[]; typed?: string; skipped: boolean };
+      }[];
+    };
+    const got = Object.fromEntries(
+      read.entries.flatMap(({ questionId, answer }) =>
+        questionId === undefined || answer === undefined ? [] : [[questionId, answer]],
+      ),
+    );
+    const wrong = [
+      got.way?.picked.join() === "Right" ? "" : "the choice",
+      got.which?.picked.join() === "One,Three" && got.which.typed === "Four" ? "" : "the picks",
+      got.name?.skipped === true ? "" : "the skip",
+      got.ship === undefined ? "" : "the one put away",
+    ].filter((each) => each !== "");
+    if (wrong.length > 0)
+      throw new Error(
+        `${hung}the thread does not hold ${wrong.join(", ")}: ${JSON.stringify(got)}`,
+      );
+    const [away, ...others] = await waitingIn(title);
+    if (away?.question.id !== "ship" || others.length > 0 || !((away.until ?? 0) > Date.now()))
+      throw new Error(`${hung}waiting: ${JSON.stringify([away, ...others])}`);
+    return `${hung}put away until ${new Date(away.until ?? 0).toISOString()}`;
   },
 );
 
@@ -612,7 +1115,8 @@ await step(
 
 await step(
   "M11: the details slide in from the right (a swipe left, the button) and out (a swipe right, ✕); a swipe right still opens the chats",
-  async () => flow("m11-right-panel"),
+  // On video: with the keyboard gone and the panel in, the chat's text was told to go back and forth (Dec 24).
+  () => recorded("details", async () => flow("m11-right-panel")),
 );
 
 await step(
@@ -623,19 +1127,40 @@ await step(
 await step(
   "F11: Files: a folder, a Markdown file rendered and as source, a text file edited and saved, a delete taken back",
   async () => {
-    const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
-    const notes = join(info.launchFolder, "notes");
-    await mkdir(notes, { recursive: true });
-    await writeFile(
-      join(notes, "plan.md"),
-      "# Plan for the phone\n\nSee [the other file](other.txt).\n",
-    );
-    await writeFile(join(notes, "other.txt"), "hello");
+    const written = await writeNotes();
     const output = flow("f11-files");
-    const saved = await readFile(join(notes, "other.txt"), "utf8");
+    const saved = await written();
     if (!saved.includes("edited from the phone"))
       throw new Error(`other.txt holds "${saved}" after the save`);
     return output;
+  },
+);
+
+await step(
+  "F19: an HTML file is shared as a page from the file itself, opens in Safari, and is stopped there",
+  async () => {
+    await writeNotes();
+    const hung = flow("f19-share");
+    let openedBy: string[] = [];
+    for (const until = Date.now() + 30_000; openedBy.length === 0 && Date.now() < until; ) {
+      await sleep(1_000);
+      openedBy =
+        (await sharesNow()).find((share) => share.path === "notes/page.html")?.openedBy ?? [];
+    }
+    if (openedBy.length === 0) throw new Error("Safari did not open the shared page");
+    const stopped = flow("f19-share-stop");
+    if ((await sharesNow()).some((share) => share.kind === "page"))
+      throw new Error("the page is shared still after Stop sharing");
+    return `${hung}${stopped}opened on ${openedBy.join(", ")}`;
+  },
+);
+
+await step(
+  "F19: omp's own statistics page is started from the dashboard, or says why not",
+  async () => {
+    const hung = flow("f19-statistics");
+    const started = (await sharesNow()).some((share) => share.kind === "service");
+    return `${hung}${started ? "shared" : "not started here: see f19-statistics.png for the reason"}`;
   },
 );
 
@@ -647,6 +1172,59 @@ await step(
     await mkdir(second, { recursive: true });
     return flow("f12-folders", { FOLDER: second });
   },
+);
+
+await step(
+  "Workbench: a thread is shared with another chat from its details, and stands in that chat's Workbench too",
+  async () => {
+    const title = "Shared from the phone";
+    const id = await threadThatAsks(title, []);
+    const hung = flow("wb-share", { THREAD: title });
+    const read = (await port("StatusPort").read?.({ scope: "threads" })) as {
+      sections: Record<string, Record<string, { with: string[] }>>;
+    };
+    const shared = read.sections["thread-shares"]?.[id]?.with ?? [];
+    if (shared.length !== 1) throw new Error(`${hung}shared with ${shared.length} chats`);
+    return `${hung}shared with ${shared[0]}`;
+  },
+);
+
+await step(
+  "Workbench: a slow finger near a thread's end: the text goes with it, whatever comes and goes over the box",
+  () =>
+    recorded("finger", async () => {
+      const title = "Read with a slow finger";
+      const id = await threadThatAsks(title, [
+        {
+          id: "when",
+          question: "When should it go out?",
+          context:
+            "Both parts are ready. The second one still waits for its test over a slow line.",
+          options: [{ label: "Tonight" }, { label: "Tomorrow" }, { label: "On Monday" }],
+        },
+      ]);
+      let hung = flow("wb-finger-open", { THREAD: title });
+      // Each message moves the question further up: past the place where a pull brings it back into view, and the line
+      // over the box that leads to it goes.
+      for (let more = 1; more <= 9; more += 1) {
+        await port("WorkThreadsPort").message?.({
+          id,
+          text: `Message ${more}, which takes two lines on a phone so that the question goes further up.`,
+        });
+        await sleep(1_500);
+        hung += flow("wb-finger");
+      }
+      // Another app in front: ours tells at once what it saw.
+      spawnSync("xcrun", ["simctl", "launch", udid as string, "com.apple.Preferences"]);
+      await sleep(5_000);
+      // Of the thread's list: the chat's own is told of in the report, by "Moved by itself".
+      const flung = jumpsTold().filter(({ name }) => name.startsWith("thread: the text went back"));
+      if (flung.length > 0)
+        throw new Error(
+          `${hung}the text went back and forth under the finger: ${flung.map(({ px }) => `${px} points`).join(", ")}`,
+        );
+      return `${hung}pulled with nine messages under the question`;
+    }),
 );
 
 await step(
@@ -675,7 +1253,7 @@ await step(
 );
 
 await step(
-  "F14: Settings → App: the server's version, quick prompts saved, omp's updates, a pairing code, the debug log",
+  "F14: Settings → App's pages: the server's version, quick prompts saved, omp, a pairing code, Bark, the debug log",
   async () => flow("f14-app"),
 );
 
@@ -688,7 +1266,11 @@ await step(
       look: { ...now.look, themeMode: "dark", themeDark: "catppuccin-mocha" },
       expectedRevision: now.revision,
     });
-    return flow("m11-theme");
+    // Mocha's page is #1e1e2e, a blue; Tern's #0f1115.
+    return inTheme(
+      () => flow("m11-theme"),
+      ([red, , blue]) => red > 24 && red < 60 && blue - red > 8,
+    );
   },
 );
 
@@ -706,6 +1288,58 @@ await step(
   "F18: a reply that ends in another chat shows a banner at the top; a tap goes back to that chat",
   // On video: the banner stays six seconds, and a slow runner's look at the screen can fall on either side of them.
   () => recorded("banner", async () => flow("f18-banner")),
+);
+
+await step(
+  "F20: Recent recordings plays a recording made on another device, both its parts",
+  async () => {
+    await recordElsewhere([tone(440), tone(660)]);
+    return flow("f20-recordings");
+  },
+);
+
+await step(
+  "F21: a reply shows its chat's pictures, a tap opens one; one from elsewhere is a link and is not fetched",
+  async () => {
+    // The small one comes with the answer about its file, the larger one (360 KB) over a link of its own.
+    const pictures: readonly [string, Rgb, boolean][] = [
+      ["small", [40, 90, 200], true],
+      ["larger", [200, 60, 90], false],
+    ];
+    await mkdir(join(dirs.workspace, "shots"), { recursive: true });
+    for (const [name, colour, packed] of pictures)
+      await writeFile(
+        join(dirs.workspace, `shots/${name}.png`),
+        plainPng(600, 200, colour, packed),
+      );
+    let fetched = 0;
+    const elsewhere = Bun.serve({
+      port: 0,
+      fetch() {
+        fetched++;
+        return new Response("", { status: 404 });
+      },
+    });
+    try {
+      const hung = flow("f21-pictures", {
+        ELSEWHERE: `http://127.0.0.1:${elsewhere.port}/map.png`,
+      });
+      const file = join(root, "pictures.png");
+      spawnSync("xcrun", ["simctl", "io", udid as string, "screenshot", file]);
+      const at = await pictureOf(file);
+      const shares = pictures.map(([name, colour]) => [name, shareOf(at, colour)] as const);
+      const words = shares.map(([name, share]) => `${name} ${Math.round(share * 100)} %`).join();
+      // Each is about an eighth of the screen.
+      if (shares.some(([, share]) => share < 0.08))
+        throw new Error(`${hung}not drawn: of the screen ${words}`);
+      // A request made while the flow held this process is heard now.
+      await sleep(1_000);
+      if (fetched > 0) throw new Error(`${hung}the picture elsewhere was fetched ${fetched} times`);
+      return `${hung}${words}`;
+    } finally {
+      await elsewhere.stop(true);
+    }
+  },
 );
 
 // ---- Break it: what breaks phone apps, checked without a phone ---------------------------------------------------
@@ -744,6 +1378,96 @@ await step("left mid-reply the app stays connected, and the reply is there in fu
   }),
 );
 
+// Every page of Settings and the menus no other step opens, each opened and kept as a picture: the parts of the app
+// nobody looks at for weeks (screenshots look-*).
+await step(
+  "Every menu: Settings → App's list and the page of each of its parts, What's new, a theme behind its fold",
+  async () => flow("settings-app"),
+);
+await step(
+  "Every menu: Settings' pages Appearance, Model, Interaction, Context and Memory, and what only the terminal reads",
+  async () => flow("settings-pages-1"),
+);
+await step("Every menu: Settings in a light theme (screenshots light-*)", async () => {
+  const store = port("AppLookStore");
+  type Look = { look: Record<string, unknown>; revision: unknown };
+  const set = async (themeMode: unknown) => {
+    const now = (await store.read?.({})) as Look;
+    await store.set?.({ look: { ...now.look, themeMode }, expectedRevision: now.revision });
+    return now.look.themeMode;
+  };
+  const before = await set("light");
+  try {
+    return await inTheme(
+      () => flow("settings-glance", { NAME: "light" }),
+      (page) => Math.min(...page) > 200,
+    );
+  } finally {
+    await set(before ?? "dark");
+  }
+});
+await step("Every menu: Settings' pages Files, Shell, Tools, Tasks and Providers", async () =>
+  flow("settings-pages-2"),
+);
+await step(
+  "Every menu: a chat's ＋ panel, This chat, its model's menu, its name's menu and a goal",
+  async () => flow("chat-menus"),
+);
+
+// A chat that stopped as its provider was signed out: it says so, and the sign-in's page opens live in the app, from the
+// browser on the server's computer (screenshots sign-in-*). The last of its block: the server runs its Chrome from here.
+await step(
+  "Signed out: the chat says so, Sign in here shows the page live, and the turn goes on",
+  () =>
+    recorded("sign-in", async () => {
+      const { SIGNED_OUT_TURN, STAND_IN_EXTENSION, withStandIn } = (await import(STAND_IN)) as {
+        SIGNED_OUT_TURN: { model: string; error: string };
+        STAND_IN_EXTENSION: string;
+        withStandIn: (models: string) => string;
+      };
+      const models = join(dirs.agent, "models.yml");
+      await writeFile(models, withStandIn(await readFile(models, "utf8")));
+      env.SIM_EXTENSION = join(root, "stand-in.ts");
+      await writeFile(env.SIM_EXTENSION, STAND_IN_EXTENSION);
+      env.OMP_APP_CHROME = join(root, "chrome.sh");
+      const says = join(OUT, "chrome.log");
+      await writeFile(
+        env.OMP_APP_CHROME,
+        `#!/bin/bash\nexec "${CHROME}" "$@" 2> >(tee -a "${says}" >&2)\n`,
+        { mode: 0o755 },
+      );
+      env.OMP_APP_BROWSER_PORT = "0";
+      const stopped = {
+        ...reply([]),
+        stopReason: "error",
+        errorMessage: SIGNED_OUT_TURN.error,
+        api: "openai-completions",
+        provider: "stand-in",
+        model: "fake-model",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      };
+      const said = [{ role: "user", content: "Say hello" }, stopped];
+      await seed("Signed out", 0, said, SIGNED_OUT_TURN.model);
+      // The Mac looks all of Chrome over as it first starts: at a load of 224 longer than the server waits for it.
+      const warm = [`--user-data-dir=${join(root, "chrome-warm")}`, "--dump-dom", "about:blank"];
+      spawnSync(CHROME, ["--headless=new", ...warm], { stdio: "ignore", timeout: 180_000 });
+      await restartServer();
+      try {
+        return flow("sign-in-here");
+      } finally {
+        delete env.SIM_EXTENSION;
+        delete env.OMP_APP_CHROME;
+      }
+    }),
+);
+
 await step("the server restarts mid-reply: the app reconnects by itself and sends again", () =>
   recorded("restart", async () => {
     const hung = flow("break-restart-1");
@@ -752,6 +1476,22 @@ await step("the server restarts mid-reply: the app reconnects by itself and send
     await chatHolds("stream_steady restart test", "hello after restart");
     return `${hung}${after}the message after the restart reached omp`;
   }),
+);
+
+await step(
+  "the server updates: its download with its share, the server gone, and back on the new release",
+  () =>
+    recorded("server-update", async () => {
+      await writeFile(releaseFile, JSON.stringify({ installed: "0.4.0", latest: "0.4.1" }));
+      await restartServer();
+      const begun = flow("f14-server-update-1");
+      await stopServer();
+      const gone = flow("f14-server-update-2");
+      const last = { from: "0.4.0", to: "0.4.1", at: new Date().toISOString() };
+      await writeFile(releaseFile, JSON.stringify({ installed: "0.4.1", latest: "0.4.1", last }));
+      await startAgain();
+      return `${begun}${gone}${flow("f14-server-update-3")}`;
+    }),
 );
 
 await step("ten messages queued fast while omp answers all reach omp", () =>
@@ -781,17 +1521,19 @@ await step("landscape and back: the chat, the box and the drawer", () =>
   recorded("rotate", async () => flow("break-rotate")),
 );
 
-await step("the largest text size: the chat, the drawer and the box (screenshots bigtext-*)", () =>
-  recorded("bigtext", async () => {
-    const size = (value: string) =>
-      spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
-    size("accessibility-extra-extra-extra-large");
-    try {
-      return flow("break-bigtext");
-    } finally {
-      size("large");
-    }
-  }),
+await step(
+  "the largest text size: the chat, the drawer, the box and Settings (screenshots bigtext-*)",
+  () =>
+    recorded("bigtext", async () => {
+      const size = (value: string) =>
+        spawnSync("xcrun", ["simctl", "ui", udid as string, "content_size", value]);
+      size("accessibility-extra-extra-extra-large");
+      try {
+        return `${flow("break-bigtext")}${flow("settings-glance", { NAME: "bigtext-settings" })}`;
+      } finally {
+        size("large");
+      }
+    }),
 );
 
 await step("the keyboard over the message box and the drawer's search", () =>
@@ -814,7 +1556,244 @@ await step("goes back to pairing when the server removes this iPhone", async () 
   return flow("removed");
 });
 
+// ---- The iPad: columns, and chats side by side (SIM_PART=ipad, screenshots ipad-*) -------------------------------
+
+await step("iPad: pairs; the chat list is a column beside the chat", async () => {
+  const made = (await own("/pair/new-code", {})) as { code: string };
+  return flow("ipad-pair", { SERVER: ready.url, CODE: made.code });
+});
+
+await step(
+  "iPad: on its side, list, chat and panel; the panel's edge dragged; the list hidden and shown; Settings over the chats",
+  async () => flow("ipad-columns"),
+);
+
+await step(
+  "iPad: Open beside puts two, then three chats side by side; the line between two is dragged; the panel follows the one in front",
+  async () => flow("ipad-beside"),
+);
+
+await step(
+  "iPad: started again with two chats; each sends its own message, and each answers",
+  async () => {
+    const hung = flow("ipad-answers");
+    await chatHolds("Why does the build fail?", "hello from the left chat");
+    await chatHolds("Plan a weekend trip", "hello from the right chat");
+    for (const [chat, other] of [
+      ["Why does the build fail?", "hello from the right chat"],
+      ["Plan a weekend trip", "hello from the left chat"],
+    ] as const)
+      if ((await chatText(chat)).includes(other)) throw new Error(`"${chat}" got "${other}"`);
+    return `${hung}each message reached its own chat`;
+  },
+);
+
+await step(
+  "iPad: one chat scrolls while the other answers, and only the one answering is drawn",
+  () =>
+    recorded("ipad-stream", async () => {
+      const from = new Date().toISOString();
+      const hung = flow("ipad-stream");
+      const logged = async () =>
+        (await readFile(join(dirs.logs, "omp-app.log"), "utf8")).split("\n");
+      const mark = (line: string | undefined, name: string) =>
+        Number(new RegExp(`mark_${name}=(\\d+)`).exec(line ?? "")?.[1]);
+      let drawn: string | undefined;
+      // The reply streams for a minute and more on a busy runner, and the app sends its reports once a minute.
+      for (const until = Date.now() + 240_000; drawn === undefined && Date.now() < until; ) {
+        await sleep(2_000);
+        // The short answers before it are reported late too, with 6 to 22 draws; the long reply takes about a thousand.
+        drawn = (await logged()).findLast(
+          (line) => line > from && /supported=\S*pane-draws/.test(line) && mark(line, "own") > 100,
+        );
+      }
+      if (drawn === undefined) throw new Error("no report of what was drawn during the long reply");
+      const [own, beside] = [mark(drawn, "own"), mark(drawn, "beside")];
+      // A handful for what is the quiet chat's own (its scroll button, its place in the list), never one for each word.
+      if (beside > Math.max(12, own / 10))
+        throw new Error(
+          `the quiet chat was drawn ${beside} times during ${own} draws of the other`,
+        );
+      return `${hung}drawn ${own} times where it answered, ${beside} beside it`;
+    }),
+);
+
+await step("iPad: turned upright and back; what does not fit comes back with the room", async () =>
+  flow("ipad-turn"),
+);
+
+await step(
+  "iPad: closed and opened again, the same chats and columns are there, each chat where it was read",
+  async () => {
+    const left = placesRead();
+    const hung = flow("ipad-again");
+    const back = new Map(placesRead());
+    if (left.length === 0) throw new Error("no chat was left away from its end");
+    for (const [chat, was] of left) {
+      const is = back.get(chat);
+      if (is?.key !== was.key || Math.abs(is.into - was.into) > 24)
+        throw new Error(
+          `${hung}left ${was.into} points into ${was.key}, back ${is?.into} points into ${is?.key}`,
+        );
+    }
+    return `${hung}${left.length} left away from the end, back at the same line`;
+  },
+);
+
+await step(
+  "iPad: New chat takes the window in front; a thread written in the side panel opens over the chats, the panel beside it",
+  async () => {
+    const hung = flow("ipad-panel");
+    await chatHolds("hello in a new chat", "pong");
+    return `${hung}the new chat answered`;
+  },
+);
+
+await step(
+  "iPad: a file opens under its folder's list in the side panel, is edited and saved there, and goes over the whole window",
+  async () => {
+    const written = await writeNotes();
+    const hung = flow("ipad-files");
+    const saved = await written();
+    if (!saved.includes("edited beside the chat"))
+      throw new Error(`other.txt holds "${saved}" after the save`);
+    return `${hung}saved from the panel`;
+  },
+);
+
+await step(
+  "iPad: an HTML file in the side panel is shared as a page, and stopped, beside the chats",
+  async () => {
+    await writeNotes();
+    return flow("ipad-share");
+  },
+);
+
+await step(
+  "iPad: the chat list's search finds a tab of the side panel and a page of the settings, and goes there",
+  async () => flow("ipad-search"),
+);
+
+await step(
+  "iPad: Settings has its sections at the left and the chosen one at the right: App, a tab, the roles and back, a search, turned upright and back",
+  async () => flow("ipad-settings"),
+);
+
+// ---- Over a bad line: every place opened twice, and what is sent (SIM_PART=line, screenshots line-*) --------------
+
+const lineName = process.env.SIM_LINE ?? "evening";
+let line: Line | undefined;
+/** What the app waited for as each place was opened the first time, and once more. */
+const waited: [Wait[], Wait[]] = [[], []];
+
+/**
+ * What the server itself takes, the line has no part in: omp's start for each chat (17 s on a busy build Mac) and omp's
+ * answer about the accounts (8 s). Both are had before the app asks; the chats stay open here, so their omp stays.
+ */
+async function hadBefore(): Promise<void> {
+  const info = (await port("AppPort").serverInfo?.({})) as { launchFolder: string };
+  const listed = (await port("SessionFileStore").listSessions?.({
+    folder: info.launchFolder,
+    limit: 50,
+  })) as { sessions: { id: string }[] };
+  for (const { id } of listed.sessions) await port("ChatSessionPort").open?.({ threadId: id });
+  await port("UsageLimitStore").read?.({});
+}
+
+await step("Line: pairs, and all the phone asks and hears goes over the line", async () => {
+  const address = new URL(ready.url);
+  line = await startLine(Number(address.port));
+  await threadThatAsks("A thread to read", []);
+  await writeNotes();
+  await hadBefore();
+  const hung = await pairWith(`http://localhost:${address.port}`);
+  const came = await line.become(lineName);
+  if (came < 20_000) throw new Error(`only ${came} bytes came over the line: it goes another way`);
+  return `${hung}${Math.round(came / 1024)} KB came down it; from here on it is "${lineName}"`;
+});
+
+for (const [round, times] of (["the first time", "once more"] as const).entries())
+  for (const [name, what] of [
+    ["line-chats", "the chats, an older part of a long one, the models"],
+    ["line-details", "every tab of a chat's details, a folder and a file"],
+    ["line-dashboard", "every tab of the dashboard, and a thread"],
+    ["line-settings", "the settings' pages"],
+  ] as const)
+    await step(`Line: ${what}, ${times}`, async () => {
+      const [waits, reports] = [waitsTold(dirs.logs).length, reportsTold(dirs.logs)];
+      const hung = flow(name, { ROUND: String(round + 1) });
+      // The flow's last step puts the app away, and it tells its waits then. Without them a long wait would read as none.
+      for (const until = Date.now() + 30_000; reportsTold(dirs.logs) === reports; ) {
+        if (Date.now() > until) throw new Error(`${hung}the app did not tell what it waited for`);
+        await sleep(500);
+      }
+      await sleep(3_000);
+      const these = waitsTold(dirs.logs).slice(waits);
+      waited[round as 0 | 1].push(...these);
+      const longest = these.toSorted((one, other) => other.ms - one.ms)[0];
+      return `${hung}${these.length} waits${longest === undefined ? "" : `, the longest ${longest.name}, ${longest.ms} ms`}`;
+    });
+
+await step("Line: nothing was waited for longer than it may take on this line", async () => {
+  const { over } = waitTable(waited);
+  if (over.length > 0) throw new Error(over.join("; "));
+  return undefined;
+});
+
+/** How often the person said `words` in the chat that began with `firstPrompt`, once omp has answered. */
+async function saidIn(firstPrompt: string, words: string): Promise<number> {
+  await chatHolds(firstPrompt, words, 120_000);
+  await sleep(5_000);
+  return (await chatText(firstPrompt)).split(`"${words}"`).length - 1;
+}
+
+await step(
+  "Line: two messages and a post in a thread show at once, and each comes once",
+  async () => {
+    const hung = flow("line-send");
+    for (const words of ["first over the line", "second over the line"]) {
+      const times = await saidIn("first over the line", words);
+      if (times !== 1) throw new Error(`"${words}" came ${times} times`);
+    }
+    const posts = async () => {
+      const list = (await port("WorkThreadsPort").list?.({})) as {
+        threads: { id: string; title: string }[];
+      };
+      const id = list.threads.find((each) => each.title === "A thread to read")?.id;
+      const read = (await port("WorkThreadsPort").read?.({ id })) as { entries: SentEntry[] };
+      return read.entries.filter((entry) => entry.text === "third over the line").length;
+    };
+    for (const until = Date.now() + 60_000; (await posts()) === 0 && Date.now() < until; )
+      await sleep(1_000);
+    await sleep(5_000);
+    const times = await posts();
+    if (times !== 1) throw new Error(`"third over the line" came ${times} times`);
+    return hung;
+  },
+);
+
+await step(
+  "Line: gone without a word, the app starts and reads what it kept; what is written then goes once it is back",
+  async () => {
+    await line?.become("dead");
+    const hung = flow("line-gone");
+    await line?.become("back");
+    const back = flow("line-back");
+    const times = await saidIn("Why does the build fail?", "written while the line was gone");
+    if (times !== 1) throw new Error(`what was written meanwhile came ${times} times`);
+    return `${hung}${back}`;
+  },
+);
+line?.close();
+
 serverClient.dispose();
+if (only !== "" && results.length < 2)
+  results.push({
+    name: `SIM_ONLY=${only}`,
+    ok: false,
+    note: "no step of this part holds these words",
+  });
+
 child.kill("SIGTERM");
 provider.kill("SIGTERM");
 // The server's own log is in the output already (`dirs.logs`), there even when the job is stopped at its time limit.
@@ -826,11 +1805,16 @@ spawnSync("bash", [
   `mkdir -p "${join(OUT, "crashes")}" && cp ~/Library/Logs/DiagnosticReports/*omp* "${join(OUT, "crashes")}/" 2>/dev/null || true`,
 ]);
 const report = [
-  `# React Native app in the simulator${part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
+  `# React Native app in the simulator${onIpad ? " (iPad)" : onLine ? ` (over a bad line: ${lineName})` : part === null ? "" : ` (part ${part} of ${PART_STARTS.length})`}`,
   "",
   ...results.map(
     (each) => `- ${each.ok ? "ok" : "FAILED"} ${each.name}${each.note ? `: ${each.note}` : ""}`,
   ),
+  "",
+  ...(onLine ? [...waitTable(waited).table, ""] : []),
+  "## Moved by itself",
+  "",
+  ...movedByItself(),
   "",
 ].join("\n");
 await writeFile(join(OUT, "report.md"), report);

@@ -21,12 +21,10 @@ import {
   type SessionFilePath,
   SessionFileStore,
   SharesPort,
-  TasksPort,
   type TaskWhen,
   type ThreadId,
   type UsageBudgetsResult,
   type UsageSharesResult,
-  WorkspaceFilesPort,
   WorkspaceRelativePath,
   withHostContext,
 } from "@omp-app/contracts";
@@ -59,24 +57,23 @@ import {
   type SearchEngine,
   type SearchEngines,
   type SearchTest,
+  type SignedOut,
   type SubagentSnapshot,
   ThinkingLevelParams,
   type ToolCallAnswer,
 } from "@omp-app/contracts/chat-host";
 import { endedAgent } from "../agents/endedAgent";
 import { AgentHubState } from "../agents/hub-state";
-import { type BtwRecord, BtwStore, withBtwCommand } from "../btw/btw";
+import { type BtwRecord, BtwStore, keptBtw, withBtwCommand } from "../btw/btw";
+import { addTask } from "../dashboard/addTask";
 import { downloads } from "../downloads/store";
 import { follow } from "../follow";
 import { type Attention, AttentionTracker } from "../inbox/attention";
-import { ownLastSeenOf } from "../lastSeen";
 import { whenLinkQuiet } from "../linkQuiet";
 import { embed } from "../lite/embed";
 import { isLiteView, pageHost } from "../lite/lite";
 import { ModelHubToggle } from "../models/hub";
 import { type ModelPreferencesStore, modelPreferencesFor } from "../models/preferences";
-import { keepBothName } from "../panels/files/names";
-import { uploadBlob } from "../panels/files/transfer";
 import { clientTags, frameMarks, watchFrames } from "../perf/frames";
 import { type OpenWatch, watchOpen } from "../perf/openWatch";
 import { timedSend } from "../perf/sends";
@@ -95,8 +92,9 @@ import {
   openFailureText,
 } from "./openFailure";
 import { MessageSender, OpensAgain, stopReply } from "./sender";
-import { sendOnce } from "./sendOnce";
+import { askOnce } from "./sendOnce";
 import { ShownSaid } from "./shownReport";
+import { signBackIn, stillSignedOut } from "./signBackIn";
 import {
   type ChatModel,
   type ChatSnapshot,
@@ -141,13 +139,16 @@ export function firstWindowBytes(
     : FIRST_WINDOW_BYTES;
 }
 
-/** A chat's side questions as the panel showed them last: shown at once while omp's are read (#2785). */
-const keptBtw = ownLastSeenOf<readonly BtwRecord[]>("btw", 20);
 /** An older window, read as the reader nears the top: a phone's as small as its first, for the same reason (#2768). */
 const OLDER_WINDOW_BYTES = 1024 * 1024;
 /** The same as light (`windowCuts`): a few hundred entries, as many as 1 MB held before. */
 const LIGHT_OLDER_WINDOW_BYTES = 256 * 1024;
 const PHONE_OLDER_WINDOW_BYTES = 128 * 1024;
+/**
+ * How many windows are read by themselves between what is shown and the chat's end, after a time away in which more came
+ * than one window holds: some 1,500 entries.
+ */
+const GAP_WINDOWS = 5;
 
 /** A chat's usage for the side panel: omp's session statistics (its `/session` numbers) and the last reply's speed. */
 export interface ChatUsage {
@@ -190,7 +191,7 @@ interface OpenLive {
   readonly threadId: ThreadId;
   readonly subscribing: Promise<AppClientSubscription<ChatSessionEvent>>;
   readonly setup: Promise<unknown>;
-  held: ChatSessionEvent[] | null;
+  held: [payload: ChatSessionEvent, seq: number][] | null;
   dropped: boolean;
 }
 
@@ -271,6 +272,8 @@ export class ChatController {
    * is left unused.
    */
   #ahead: { readonly before: string; readonly read: Promise<SessionEntryWindow> } | null = null;
+  /** The reader reads further up in the chat, not its end (`noteFollows`). */
+  #readerAbove = false;
   #stopFirstAhead: (() => void) | undefined;
   /** Whole entries read for opened parts that came cut (`wholeEntry`), by entry id. */
   readonly #wholeEntries = new Map<string, Promise<Record<string, unknown> | undefined>>();
@@ -297,6 +300,8 @@ export class ChatController {
   #viewTaken = false;
   /** The server instance the view was taken on: a link back to it joins the chat again at once (`#holdAcrossLinks`). */
   #viewInstance: string | undefined;
+  /** Another number for each link that came and went: what was asked on one says nothing of the view on the next. */
+  #link = 0;
   /** The open's own `open` call has answered: from then on a view let go is taken back with a call of its own. */
   #openAnswered = false;
   /** The page keeps this chat while no pane shows it, holding no view (see `park`). */
@@ -428,7 +433,10 @@ export class ChatController {
     this.#stopRelink = this.#holdAcrossLinks();
   }
 
-  /** Events of this chat were missed: its newest messages, its state and its agents are read again. */
+  /**
+   * Events of this chat were missed: its newest messages, its state, its agents and what omp asks are read again. A
+   * question asked meanwhile showed nowhere while omp waited for it, and one answered on another device stayed.
+   */
   #readAgain(instanceChanged: boolean): void {
     this.#catchUpLive();
     this.#refreshWindow("resync");
@@ -436,8 +444,10 @@ export class ChatController {
       async () => {
         if (instanceChanged) await this.#holdAgain();
         const threadId = this.#threadId;
-        if (threadId !== null && !this.#disposed)
-          await this.#followAgents(threadId).catch(() => undefined);
+        if (threadId === null || this.#disposed) return;
+        this.#readRequests(threadId).catch(() => undefined);
+        this.#readModes().catch(() => undefined);
+        await this.#followAgents(threadId).catch(() => undefined);
       },
       async (failure: unknown) => {
         if (this.#disposed || !notOpenOnServer(failure)) return;
@@ -459,6 +469,11 @@ export class ChatController {
   /** What the view drew last, and what this chat says of it to the server (`shownReport.ts`). */
   #drawn: ChatSnapshot | null = null;
   readonly shown: ShownSaid;
+
+  /** The view follows the chat's end, or its reader is further up. */
+  readonly noteFollows = (follows: boolean): void => {
+    this.#readerAbove = !follows;
+  };
 
   /** The view has `snapshot` on the screen. */
   readonly noteShown = (snapshot: ChatSnapshot): void => {
@@ -550,6 +565,12 @@ export class ChatController {
   /** Try again on a chat that could not open: the pane opens it afresh, with a new controller. */
   reopen(): void {
     this.#askPane({ kind: "reopen", by: "person" });
+  }
+
+  /** The pane opened this chat afresh by itself often enough (`LinkReopens`): the chat says so, with Try again. */
+  notReopened(): void {
+    if (this.store.getSnapshot().notices.some((notice) => notice.action === "reopen")) return;
+    this.store.addNotice("This chat stopped, and could not be opened again.", "error", "reopen");
   }
 
   /** New chat in place of a chat that could not open; `draft`: the text typed in this one, for the new chat's box. */
@@ -680,7 +701,7 @@ export class ChatController {
       // The window is in the store: the events heard meanwhile follow it, in order, and the next ones go straight on.
       const held = early.held ?? [];
       early.held = null;
-      for (const payload of held) this.#onEvent(payload);
+      for (const [payload, seq] of held) this.#onEvent(payload, seq);
       this.#marks.early_events = held.length;
     }
     this.#subscription = await subscribing;
@@ -738,12 +759,9 @@ export class ChatController {
     };
     // The dialogs the server still holds open, read once the subscription holds, so one opened since comes as an event
     // (a replayed history cannot tell open dialogs from answered ones). They come beside the box, not before it (#2768).
-    onTheLink(() => chat.openRequests({ threadId: opened.threadId }))
-      .then((open) => {
-        if (!this.#disposed)
-          this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest));
-      })
-      .catch(unshown("The questions waiting in this chat are not shown"));
+    onTheLink(() => this.#readRequests(opened.threadId)).catch(
+      unshown("The questions waiting in this chat are not shown"),
+    );
     // What the chat's extensions show beside the box (#2842): the server keeps the latest of each, and a change since the
     // read comes as an event, as the dialogs' do.
     onTheLink(() => chat.uiState({ threadId: opened.threadId }))
@@ -793,7 +811,15 @@ export class ChatController {
     this.#shareLinks.get(shareId)?.used();
   }
 
-  /** omp's plan mode and the chat's goal, as they are when the chat opens. */
+  /** The questions omp waits on now, in place of the ones shown. */
+  async #readRequests(threadId: ThreadId): Promise<void> {
+    const shown = this.store.getSnapshot().requests;
+    const open = await this.client.port(ChatSessionPort).openRequests({ threadId });
+    if (this.#disposed) return;
+    this.store.restoreRequests(open.map((item) => item.request).filter(isHostDialogRequest), shown);
+  }
+
+  /** omp's plan mode and the chat's goal, as they are when the chat opens and after events were missed. */
   async #readModes(): Promise<void> {
     const switches = this.#planSwitches;
     const [plan, goal] = await Promise.all([
@@ -871,6 +897,16 @@ export class ChatController {
       .catch(() => undefined);
   }
 
+  /** × on a notice: it goes, and the server brings it to no page that opens the chat again (an older one still does). */
+  closeNotice(id: number): void {
+    const seqs = this.store.dismissNotice(id);
+    if (this.#threadId === null || seqs.length === 0) return;
+    this.client
+      .port(ChatSessionPort)
+      .closeNotice({ threadId: this.#threadId, seqs: [...seqs] })
+      .catch(() => undefined);
+  }
+
   /** "Don't continue": the app leaves this chat stopped after its usage limit (#2781). */
   async cancelContinue(): Promise<void> {
     const threadId = this.#threadId;
@@ -915,7 +951,7 @@ export class ChatController {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("Send a first message, then queue more for later.");
     try {
-      await this.client.port(TasksPort).add({ text, target: { kind: "chat", threadId }, when });
+      await addTask(this.client, { text, target: { kind: "chat", threadId }, when });
     } catch (failure) {
       throw olderServer(failure, "queue messages for later");
     }
@@ -946,17 +982,17 @@ export class ChatController {
     const chat = this.client.port(ChatSessionPort);
     // Events wait while `held` is a list (sent beside the open, before the window is in the store); a subscription let go
     // (`dropped`) hears nothing more.
-    const heard: { held: ChatSessionEvent[] | null; dropped: boolean } = {
+    const heard: { held: [payload: ChatSessionEvent, seq: number][] | null; dropped: boolean } = {
       held: hold ? [] : null,
       dropped: false,
     };
     const subscribing = this.client.subscribe(ChatSessionPort, "event", {
       scope: threadId,
       afterSeq: 0,
-      onEvent: (payload) => {
+      onEvent: (payload, seq) => {
         if (heard.dropped) return;
-        if (heard.held === null) this.#onEvent(payload);
-        else heard.held.push(payload);
+        if (heard.held === null) this.#onEvent(payload, seq);
+        else heard.held.push([payload, seq]);
       },
     });
     const marked = <T>(mark: string, step: Promise<T>): Promise<T> =>
@@ -1119,14 +1155,33 @@ export class ChatController {
     if (!this.#disposed && switches === this.#planSwitches) this.store.setPlanMode(status);
   }
 
+  /** The read of the agents under way; `link` is the one the server tells of them on, null while it is still asked to. */
+  #agentsRead: { link: number | null; done: Promise<void> } | null = null;
+
+  /**
+   * As `#readAgents`. As a link comes back, what was lost with the last one and the chat joining again both ask: the
+   * second gets the first one's read, unless that has its news over a link that is gone.
+   */
+  #followAgents(threadId: ThreadId): Promise<void> {
+    const going = this.#agentsRead;
+    if (going !== null && (going.link === null || going.link === this.#link)) return going.done;
+    const read = { link: null as number | null, done: Promise.resolve() };
+    read.done = this.#readAgents(threadId, read).finally(() => {
+      if (this.#agentsRead === read) this.#agentsRead = null;
+    });
+    this.#agentsRead = read;
+    return read.done;
+  }
+
   /**
    * omp's roster of this chat's subagents, kept current by its lifecycle and progress events, with the ones that ended
    * before: omp's roster forgets them when the chat's omp starts again, but their transcripts stay beside its file.
    */
-  async #followAgents(threadId: ThreadId): Promise<void> {
+  async #readAgents(threadId: ThreadId, read: { link: number | null }): Promise<void> {
     await this.client
       .port(ChatSessionPort)
       .setSubagentSubscription({ threadId, level: "progress" });
+    read.link = this.#link;
     const [{ subagents }, ended] = await Promise.all([
       this.#request("get_subagents", {}),
       this.#endedAgents(),
@@ -1167,6 +1222,16 @@ export class ChatController {
   /** Where what this chat has on its way is kept. */
   get #home(): UnsentHome {
     return this.#threadId === null ? newChatHome(this.#paneChat) : threadHome(this.#threadId);
+  }
+
+  /** What the message box's pictures and files are kept under (`keptBoxes`): a new chat's pane too, until it is begun. */
+  get boxNames(): readonly string[] {
+    return [
+      ...(this.#threadId === null ? [] : [threadHome(this.#threadId)]),
+      ...(this.target.kind === "new" && !this.store.hasMessages
+        ? [newChatHome(this.#paneChat)]
+        : []),
+    ];
   }
 
   /**
@@ -1273,7 +1338,11 @@ export class ChatController {
       supported: ["stop", ...clientTags()],
     });
     embed?.letGo(this);
-    return stopReply(this.client, this.store, this.#threadId);
+    const taken = await stopReply(this.client, this.store, this.#threadId, (messages) => {
+      for (const { text, images = [] } of [...this.#sender.afterStop(messages)].reverse())
+        this.store.giveBack({ text, images }, "Stop had taken it out of the queue.");
+    });
+    return this.#sender.afterStop(taken);
   }
 
   /**
@@ -1334,53 +1403,10 @@ export class ChatController {
     return folder;
   }
 
-  /**
-   * Uploads a file attached to a message into the chat's folder, under its own name, or `name (n).ext` when the folder or
-   * `reserved()` (the box's other files, read as the name is chosen) holds that name; `onName` hears it at once, so two
-   * files picked together never take one name. Returns the name.
-   */
-  async uploadAttachment(
-    file: File,
-    options: {
-      readonly reserved: () => ReadonlySet<string>;
-      readonly signal: AbortSignal;
-      readonly onName: (name: string) => void;
-      readonly onProgress: (sent: number) => void;
-    },
-  ): Promise<string> {
-    const folder = await this.localFolder();
-    const files = this.client.port(WorkspaceFilesPort);
-    const listed = await files.list({ folder, showIgnored: true });
-    const taken = new Set([...listed.entries.map((entry) => entry.name), ...options.reserved()]);
-    const wanted = file.name === "" ? "file" : file.name;
-    const name = taken.has(wanted) ? keepBothName(wanted, taken) : wanted;
-    options.onName(name);
-    // Read a chunk at a time as it goes (a phone never holds a big file whole), never over a file already there: one
-    // that appeared meanwhile fails the upload instead.
-    await uploadBlob(files, folder, WorkspaceRelativePath.parse(name), file, {
-      expectedHash: null,
-      signal: options.signal,
-      onProgress: options.onProgress,
-    });
-    return name;
-  }
-
-  /** Takes a file this page uploaded, then took out of the box before sending, out of the chat's folder (to the trash). */
-  async removeAttachment(name: string): Promise<void> {
-    const folder = await this.localFolder();
-    await this.client
-      .port(WorkspaceFilesPort)
-      .trash({ folder, path: WorkspaceRelativePath.parse(name) });
-  }
-
   /** Saves a file of the chat's folder (one a sent message names) to this device; its row shows how it goes. */
   async downloadAttachment(name: string): Promise<void> {
     const folder = await this.localFolder();
-    await downloads.start(
-      this.client.port(WorkspaceFilesPort),
-      folder,
-      WorkspaceRelativePath.parse(name),
-    );
+    await downloads.start(this.client, folder, WorkspaceRelativePath.parse(name));
   }
 
   /**
@@ -1445,6 +1471,16 @@ export class ChatController {
     } finally {
       this.store.clearSignIn();
     }
+  }
+
+  /** Signs in again to a provider a row says is signed out, by its name there (`signBackIn`). */
+  signBackIn(name: string): Promise<boolean> {
+    return signBackIn(this, name);
+  }
+
+  /** Whether the sign-in a row says is missing still is (`stillSignedOut`). */
+  isSignInMissing(what: SignedOut): Promise<boolean> {
+    return stillSignedOut(this, what);
   }
 
   /** Stops the sign-in running in this chat, a provider's or an MCP server's (#2784); answers whether one ran. */
@@ -1766,7 +1802,10 @@ export class ChatController {
     }
   }
 
-  /** Answers a dialog omp waits on (an approval, a question). */
+  /**
+   * Answers a dialog omp waits on (an approval, a question). One that waits no longer (answered on another device, or its
+   * chat started again) goes as well, and the chat says so.
+   */
   async answer(id: string, answer: HostDialogAnswer): Promise<void> {
     const threadId = this.#threadId;
     if (threadId === null) throw new Error("The chat is not open yet.");
@@ -1774,7 +1813,10 @@ export class ChatController {
       this.client,
       "chat answer",
       this.client.port(ChatSessionPort).answer({ threadId, id, answer }),
-    );
+    ).catch((failure: unknown) => {
+      if (!notOpenOnServer(failure)) throw failure;
+      this.store.toast("That question no longer waits for an answer.", "info");
+    });
     this.store.removeRequest(id);
   }
 
@@ -2083,8 +2125,14 @@ export class ChatController {
       const window = await (ahead ?? this.#readOlder(sessionFile, before));
       this.#loadingOlder = false;
       if (this.#disposed) return;
-      this.store.prependWindow(window.entries as unknown as SessionEntry[], window.hasOlder);
-      this.#readAhead();
+      if (
+        this.store.prependWindow(
+          before,
+          window.entries as unknown as SessionEntry[],
+          window.hasOlder,
+        )
+      )
+        this.#readAhead();
     } catch (failure) {
       this.#loadingOlder = false;
       if (this.#disposed) return;
@@ -2097,14 +2145,16 @@ export class ChatController {
     return this.client.port(SessionFileStore).readEntryWindow({
       sessionFile,
       before: before as EntryId,
-      byteBudget:
-        smallWindows() || slowLink(this.client)
-          ? PHONE_OLDER_WINDOW_BYTES
-          : this.client.hasCapability("host.window-light")
-            ? LIGHT_OLDER_WINDOW_BYTES
-            : OLDER_WINDOW_BYTES,
+      byteBudget: this.#olderBytes(),
       ...windowCuts(this.client),
     });
+  }
+
+  #olderBytes(): number {
+    if (smallWindows() || slowLink(this.client)) return PHONE_OLDER_WINDOW_BYTES;
+    return this.client.hasCapability("host.window-light")
+      ? LIGHT_OLDER_WINDOW_BYTES
+      : OLDER_WINDOW_BYTES;
   }
 
   /**
@@ -2166,14 +2216,10 @@ export class ChatController {
     if (threadId === null) return Promise.reject(new Error("The chat is not open yet."));
     // The port's generic client types `request` as unknown; `ChatSessionClient` types it by method.
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
-    if (method !== "prompt") return chat.request({ threadId, method, params });
-    // A message: sent again with its id after a link lost before the answer, taken once (`sendOnce`).
-    return sendOnce(
+    return askOnce(
       this.client,
-      (once) =>
-        chat.request({ threadId, method, params, ...(once === undefined ? {} : { sendId: once }) }),
-      Date.now,
-      "host.send-once",
+      method,
+      (once) => chat.request({ threadId, method, params, ...once }),
       sendId,
     );
   }
@@ -2216,7 +2262,7 @@ export class ChatController {
     this.#refreshWindow("leaf");
   }
 
-  #onEvent(payload: ChatSessionEvent): void {
+  #onEvent(payload: ChatSessionEvent, seq: number): void {
     if (!this.#live) {
       this.#replayEvents += 1;
       this.#replayBytes += JSON.stringify(payload).length;
@@ -2236,7 +2282,7 @@ export class ChatController {
     // A side question's answer redraws its sheet only, not the chat.
     if (payload.kind === "event" && this.btw.apply(payload.event)) return;
     // The server's replay at the open is drawn together, at the next frame.
-    this.store.apply(payload, !this.#live);
+    this.store.apply(payload, !this.#live, seq);
     // The server's replay of the chat's history is not news.
     if (this.#live) {
       const attention = this.#attention.take(payload);
@@ -2258,7 +2304,10 @@ export class ChatController {
     // A new turn is written on from the branch's end, which makes it the file's last entry again. A replayed one is
     // history: where omp continues is what its state says at the open. A replayed turn's start moved the view back to the
     // file's end after an Edit, and the reloaded window showed the messages the Edit took back (mxws39o4drx5fu).
-    if (this.#live && payload.event.type === "agent_start") this.#leaf = undefined;
+    if (this.#live && payload.event.type === "agent_start") {
+      this.#leaf = undefined;
+      this.#sender.replyBegan();
+    }
     if (payload.event.type === "available_commands")
       this.#commands = Promise.resolve(withBtwCommand(payload.event.commands));
     // The server's replay at the open is history: the open reads the file's window before it, and omp's state, role and
@@ -2344,6 +2393,35 @@ export class ChatController {
     });
   }
 
+  /**
+   * The file's entries after `since`, when its newest window `newest` does not reach back to it; null when they are more
+   * than a few windows, or another branch's. For a reader further up in the chat: without them the newest window took the
+   * place of all that was shown, the message being read among it (773 rows went on Dec 22). A reader at the end has the
+   * newest window at once, and what is before it as they scroll up.
+   */
+  async #readGap(
+    sessionFile: SessionFilePath,
+    since: string,
+    newest: SessionEntry[],
+  ): Promise<SessionEntry[] | null> {
+    let entries = newest;
+    for (let read = 0; read < GAP_WINDOWS; read += 1) {
+      const leafId = entries[0]?.parentId ?? null;
+      if (leafId === null || this.#disposed) return null;
+      const window = await this.client.port(SessionFileStore).readEntryWindow({
+        sessionFile,
+        leafId: leafId as EntryId,
+        since: since as EntryId,
+        byteBudget: this.#olderBytes(),
+        ...windowCuts(this.client),
+      });
+      entries = [...(window.entries as unknown as SessionEntry[]), ...entries];
+      if (window.since === "found") return entries;
+      if (!window.hasOlder) return null;
+    }
+    return null;
+  }
+
   async #reloadWindow(cause = "open"): Promise<void> {
     const sessionFile = this.#sessionFile;
     if (sessionFile === null) return;
@@ -2358,6 +2436,7 @@ export class ChatController {
       this.#leaf === undefined && this.client.hasCapability("host.window-since")
         ? this.store.newestFileId
         : null;
+    const isNewest = this.store.windowAsked();
     let window: SessionEntryWindow;
     try {
       window = await this.client.port(SessionFileStore).readEntryWindow({
@@ -2374,7 +2453,7 @@ export class ChatController {
       // restarting while it replies) it has no entries yet, and what is live comes with its events; a chat that is gone
       // is said by its open.
       if (!(failure instanceof AppFailure && failure.appError.code === "not_found")) throw failure;
-      if (this.#disposed) return;
+      if (this.#disposed || !isNewest()) return;
       // Nothing written yet: what came by events stays.
       this.#windowCause = `${cause}-not-found`;
       this.store.setWindow([], false, true);
@@ -2382,8 +2461,18 @@ export class ChatController {
       this.#windowFile = sessionFile;
       return;
     }
-    if (this.#disposed) return;
-    const entries = window.entries as unknown as SessionEntry[];
+    if (this.#disposed || !isNewest()) return;
+    let entries = window.entries as unknown as SessionEntry[];
+    if (since !== null && window.since === "missing" && this.#readerAbove) {
+      const joined = await this.#readGap(sessionFile, since, entries);
+      if (this.#disposed) return;
+      // Read again meanwhile, by a turn's end: what the file has after that is asked for once more.
+      if (this.store.newestFileId !== since) return this.#reloadWindow(cause);
+      if (joined !== null) {
+        entries = joined;
+        window = { ...window, since: "found" };
+      }
+    }
     this.#windowCause = cause;
     const extended =
       since !== null && window.since === "found" && this.store.extendWindow(since, entries);
@@ -2463,10 +2552,12 @@ export class ChatController {
   async #takeViewBack(threadId: ThreadId): Promise<boolean> {
     // Taken before the call answers, so a park meanwhile lets it go again (its close follows this open).
     this.#viewTaken = true;
+    const link = this.#link;
     try {
       await this.client.port(ChatSessionPort).open({ threadId });
     } catch {
-      this.#viewTaken = false;
+      // The next link's own view, when this link went before the answer.
+      if (link === this.#link) this.#viewTaken = false;
       return false;
     }
     if (this.#disposed || this.#parked) {
@@ -2484,31 +2575,44 @@ export class ChatController {
    * again). A server that restarted is first asked whether it still has the chat (the resync's state read), so an open
    * here never starts a chat whose omp ended with the old server: that one the pane opens afresh. A kept chat takes its
    * view back when it is shown (`unpark`); a chat whose first open is still under way takes its view with that open.
+   *
+   * A spare that takes a silent link's place at once shows no drop: the page went on as if it held its chats, a side
+   * panel's chat had lost the tools of the app around it, and a new chat was stopped after half a minute (until
+   * 2026-12-24). So each new link is heard, not the state alone.
    */
   #holdAcrossLinks(): () => void {
-    let away = false;
-    return this.client.onConnectionState((event) => {
-      if (event.state !== "open") {
-        if (this.#openAnswered) this.#viewTaken = false;
-        this.#held = false;
-        away = true;
-        return;
-      }
-      if (!away) return;
-      away = false;
+    const lost = (): void => {
+      this.#link += 1;
+      if (this.#openAnswered) this.#viewTaken = false;
+      this.#held = false;
+    };
+    const stopState = this.client.onConnectionState(({ state }) => {
+      if (state !== "open") lost();
+    });
+    const stopLinks = this.client.onNewLink(() => {
+      lost();
       if (this.client.instanceId === this.#viewInstance) void this.#holdAgain();
     });
+    return () => {
+      stopState();
+      stopLinks();
+    };
   }
 
   async #holdAgain(): Promise<void> {
     const threadId = this.#threadId;
     if (!this.#openAnswered || threadId === null || this.#parked || this.#disposed) return;
     if (this.#viewTaken) return;
+    const link = this.#link;
     if (!(await this.#takeViewBack(threadId))) {
-      // Gone from the server while the link was down: a new chat with nothing in it yet starts again in its place.
-      await this.#renewEmpty().catch(() => false);
+      // Gone from the server while the link was down: a new chat with nothing in it yet starts again in its place. When
+      // this link went too, the next one asks.
+      if (link === this.#link) await this.#renewEmpty().catch(() => false);
       return;
     }
+    // What it heard of its subagents went with the view: after a dropped line, ones that had ended ran on in the list, and
+    // new ones never showed (until 2026-12-24).
+    void this.#followAgents(threadId).catch(() => undefined);
     const chat = this.client.port(ChatSessionPort) as ChatSessionClient;
     await chat.setEventOptions({ threadId, messageUpdates: "delta" }).catch(() => undefined);
     if (this.#disposed || this.#parked) return;
@@ -2574,7 +2678,7 @@ export class ChatController {
     this.#subscription = await this.client.subscribe(ChatSessionPort, "event", {
       scope: opened.threadId,
       afterSeq: 0,
-      onEvent: (payload) => this.#onEvent(payload),
+      onEvent: (payload, seq) => this.#onEvent(payload, seq),
     });
     this.#live = true;
     await stream?.unsubscribe().catch(() => undefined);

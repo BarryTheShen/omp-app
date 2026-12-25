@@ -16,6 +16,8 @@ const DESKTOP_ASKS: Readonly<Record<string, readonly [file: string, words: strin
   "A0.devices.rename": ["qml/DevicesSection.qml", 'devices.act("rename"'],
   "A0.shares.share": ["src/session.rs", 'share_act(connection, qt, "share"'],
   "A0.shares.stop": ["src/session.rs", 'share_act(connection, qt, "stop"'],
+  "A0.todos.move": ["qml/DashboardView.qml", 'editTodoNow("move"'],
+  "A0.todos.remove": ["qml/DashboardView.qml", 'editTodoNow("remove"'],
   "A1.configStore.write": ["core/src/config.rs", '"write"'],
   "A1.mcpConfig.remove": ["qml/McpServers.qml", '"remove", { scope: gone.scope'],
   "A1.secretStore.remove": ["qml/SavedSecrets.qml", 'secrets.act("remove"'],
@@ -29,13 +31,12 @@ const OWN_NOTICES =
 const EMBEDDED =
   "Only a page inside another app (an editor, a notes app) has tools of that app to offer.";
 const RESTS = "Only a page or a phone put away rests its link; a window out of view keeps its own.";
+const ONE_AT_A_TIME =
+  "The iPhone goes through the questions one at a time; here every thread's stand in the Workbench.";
 const LIGHT = "The light window it asks for has no thinking in it at all.";
 
 /** Why a client does without something another has. */
 const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
-  "A0.app.appUpdateProgress": {
-    phone: "Not built: the server's update shows as waiting, then done, without its progress.",
-  },
   "A0.app.reportClientLog": {
     web: "A page has no log file; what it sees goes as events and traces.",
     phone: "What it sees goes as events and traces.",
@@ -44,6 +45,8 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "It sends its own log's probe lines instead, which the server reads the same way.",
   },
   "A0.app.restLink": { desktop: RESTS },
+  "A0.threads.putAway": { web: ONE_AT_A_TIME, desktop: ONE_AT_A_TIME },
+  "A0.threads.waiting": { web: ONE_AT_A_TIME, desktop: ONE_AT_A_TIME },
   "A0.push.devices": { phone: "The web lists every device; the phone has its own switches only." },
   "A0.push.key": {
     phone: "Its notifications come through Bark and Apple, not the browser's push.",
@@ -54,22 +57,12 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: OWN_NOTICES,
   },
   "A0.push.test": { desktop: OWN_NOTICES },
-  "A0.shares.sharePage": {
-    phone: "Not built: a page in the chat's folder is shared from a computer.",
-  },
-  "A0.shares.shareStats": { phone: "Not built: the statistics page is shared from a computer." },
   "A1.draftStore.get": {
     web: "A page reads its drafts with the chat's open.",
     phone: "It reads its drafts with the chat's open.",
   },
   "A1.sessionFileStore.listPaused": {
     phone: "The chat list's status says which are paused.",
-  },
-  "A1.sessionFileStore.readSessionRow": {
-    phone: "It names an older chat from the search that found it.",
-  },
-  "A1.speechToText.audio": {
-    phone: "Not built: a recording made on another device cannot be played back there.",
   },
   "A1.workspaceFiles.read": {
     web: "A page downloads a file over plain HTTP.",
@@ -80,6 +73,7 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "It follows one scope's changes, one setting at a time.",
   },
   "host.link-rest": { desktop: RESTS },
+  "host.threads-waiting": { web: ONE_AT_A_TIME, desktop: ONE_AT_A_TIME },
   "host.window-thinking-cut": { desktop: LIGHT },
 };
 

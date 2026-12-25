@@ -26,7 +26,7 @@ const UNREACHED_RETRY_MS = 20_000;
 const UNREACHED_TRIES = 6;
 /** iOS's words for a server it cannot reach yet, as Expo passes them on. */
 const UNREACHED =
-  /hostname could not be found|appears to be offline|network connection was lost|could not connect to the server|request timed out/i;
+  /hostname could not be found|appears to be offline|network connection was lost|could not connect to the server|request timed out|bad url/i;
 
 let unreachedTries = 0;
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   OMP_UPDATE_HOURS,
@@ -11,6 +11,7 @@ import {
   type SetOmpUpdatesArgs,
 } from "@omp-app/contracts";
 import { z } from "zod";
+import { replaceFile } from "../../modules/A1/fs";
 
 /**
  * The files of a job that updates omp beside the app, in the app's data folder, one writer each so neither undoes the
@@ -130,7 +131,7 @@ async function writeWhole(path: string, value: object): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  await rename(temporary, path);
+  await replaceFile(temporary, path);
 }
 
 /** Changes the settings named; the others keep what they read as now. The file is written whole, every field in it. */

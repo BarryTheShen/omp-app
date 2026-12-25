@@ -7,6 +7,7 @@
 //! subagents and plan are not here: other parts follow them.
 
 use crate::rows::{self, partial_text, ActiveTool, Snapshot};
+use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -104,6 +105,8 @@ pub struct ChatState {
     /// The page a sign-in asks to open (omp's `ui_open_url`: `{url, instructions?}`), until the sign-in ends.
     sign_in: Option<Value>,
     toast_seq: i64,
+    /// The number on the chat's stream of the event being applied (`hear`).
+    seq: Option<u64>,
     now: Box<dyn Fn() -> i64 + Send>,
 }
 
@@ -198,12 +201,17 @@ fn is_cut(entry: &Value) -> bool {
             .any(|block| block["argsCut"] == true || block["thinkingCut"] == true)
 }
 
-/// A message's role and time, which stay the same when the file's copy replaces one shown from its events.
+/// A message's role and time, which stay the same when the file's copy replaces one shown from its events. A tool's result
+/// goes by its call: of two that ended in the same millisecond one was taken for the other, and its step showed no output
+/// until the whole turn was over.
 fn message_key(entry: &Value) -> Option<String> {
     if !is_message(entry) {
         return None;
     }
     let message = &entry["message"];
+    if let Some(call) = str_of(message, "toolCallId") {
+        return Some(format!("call:{call}"));
+    }
     let time = js_number(message.get("timestamp")?)?;
     Some(format!("{}:{time}", str_of(message, "role").unwrap_or("undefined")))
 }
@@ -304,6 +312,7 @@ impl ChatState {
             toast: None,
             sign_in: None,
             toast_seq: 0,
+            seq: None,
             now: Box::new(now),
         }
     }
@@ -569,7 +578,7 @@ impl ChatState {
                 let live = str_of(entry, "id").is_some_and(|id| id.starts_with(LIVE_ID));
                 let key = message_key(entry);
                 live && key.is_some_and(|key| !held.contains(&key))
-                    && time_of(entry).unwrap_or(f64::NEG_INFINITY) > newest
+                    && time_of(entry).unwrap_or(f64::NEG_INFINITY) >= newest
             })
             .cloned()
             .collect()
@@ -582,23 +591,18 @@ impl ChatState {
         if !entries.iter().any(is_cut) {
             return;
         }
-        // The file's copy of a message shown from its events has another id: a result is known by its call, a reply by its
-        // time.
-        let name = |entry: &Value| match entry["message"]["toolCallId"].as_str() {
-            Some(call) => Some(format!("call {call}")),
-            None => message_key(entry),
-        };
+        // The file's copy of a message shown from its events has another id.
         let (mut by_id, mut by_name) = (HashMap::new(), HashMap::new());
         for entry in self.entries.iter().filter(|entry| !is_cut(entry)) {
             let Some(id) = str_of(entry, "id") else { continue };
             if !id.starts_with(LIVE_ID) {
                 by_id.insert(id, entry);
-            } else if let Some(name) = name(entry) {
+            } else if let Some(name) = message_key(entry) {
                 by_name.insert(name, entry);
             }
         }
         for entry in entries.iter_mut().filter(|entry| is_cut(entry)) {
-            let shown = str_of(entry, "id").and_then(|id| by_id.get(id)).or_else(|| by_name.get(&name(entry)?));
+            let shown = str_of(entry, "id").and_then(|id| by_id.get(id)).or_else(|| by_name.get(&message_key(entry)?));
             if let Some(whole) = shown.map(|shown| (*shown).clone()) {
                 let id = entry["id"].take();
                 *entry = whole;
@@ -643,13 +647,14 @@ impl ChatState {
         }
     }
 
-    /// Whether omp's copy of a message of the person's is shown that came after `after` (ms, a message's time): its words,
+    /// The time of omp's copy of a message of the person's that came after `after` (ms, a message's time), the first of
+    /// them when the same words were sent again; none while it is not shown. It has the message's words,
     /// with nothing behind them but what the app and omp add (a picture's marker, a tagged block), or its `images`
     /// pictures when it has no words. One that only begins with the same words is another message: "hi", written while
     /// the link was down, was taken for the "hi there" another device had sent meanwhile, and never went (2026-12-24).
-    pub fn holds_message(&self, text: &str, images: usize, after: f64) -> bool {
+    pub fn copy_of(&self, text: &str, images: usize, after: f64) -> Option<f64> {
         let text = text.trim();
-        self.entries.iter().rev().take(200).any(|entry| {
+        let copies = self.entries.iter().rev().take(200).filter(|entry| {
             let message = &entry["message"];
             is_message(entry)
                 && (str_of(message, "role") == Some("user") || str_of(message, "attribution") == Some("user"))
@@ -659,7 +664,8 @@ impl ChatState {
                     rest.is_empty() || rest.starts_with('<') || rest.starts_with("[Image #")
                 })
                 && (!text.is_empty() || pictures(message) == images)
-        })
+        });
+        copies.last().and_then(time_of)
     }
 
     /// The newest message's time (ms, the server's clock).
@@ -669,10 +675,7 @@ impl ChatState {
 
     /// An error of the chat's own as a row under everything, until it is put away: it says how the chat is now.
     pub fn say_error(&mut self, text: String) {
-        self.notify(text, "error");
-        if let Some(said) = self.notices.last_mut() {
-            said.after = None;
-        }
+        self.notify_after(None, text, "error");
     }
 
     fn stop_working(&mut self) {
@@ -684,9 +687,20 @@ impl ChatState {
     }
 
     fn notify(&mut self, text: String, level: &str) {
+        self.notify_after(Some(self.newest()), text, level);
+    }
+
+    fn notify_after(&mut self, after: Option<String>, text: String, level: &str) {
+        // Said again with nothing between (a `/retry` pressed four times): one row, which one press closes.
+        if let Some(last) = self.notices.last_mut() {
+            if last.text == text && last.level == level && last.after == after && last.share.is_none() {
+                last.seqs.extend(self.seq);
+                return;
+            }
+        }
         let id = self.notices.last().map_or(0, |last| last.id) + 1;
-        let after = Some(self.newest());
-        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, share: None });
+        let seqs = self.seq.into_iter().collect();
+        self.notices.push(rows::Notice { id, text, level: level.to_owned(), after, share: None, seqs });
     }
 
     /// A service this chat started is shared (`A0.shares`' `sharedForChat`): a row that says so, with Open; one for each
@@ -719,6 +733,15 @@ impl ChatState {
         }
         self.toast_seq += 1;
         self.toast = Some(Toast { id: self.toast_seq, text, tone: tone.to_owned() });
+    }
+
+    /// A missing sign-in stays as a row, which offers it (`SignedOutRow.qml`); whether the text says one is missing.
+    fn kept_signed_out(&mut self, text: &str) -> bool {
+        let missing = signed_out_of(text).is_some();
+        if missing {
+            self.notify(text.to_owned(), "warning");
+        }
+        missing
     }
 
     fn set_compacting(&mut self, compacting: bool) {
@@ -792,9 +815,20 @@ impl ChatState {
         self.expecting = false;
     }
 
-    /// The notice's row goes (its ×).
-    pub fn dismiss_notice(&mut self, id: i64) {
-        self.notices.retain(|notice| notice.id != id);
+    /// The notice's row goes (its ×). Its events' numbers come back: the server is told, or the next opening brings it
+    /// again.
+    pub fn dismiss_notice(&mut self, id: i64) -> Vec<u64> {
+        let at = self.notices.iter().position(|notice| notice.id == id);
+        at.map(|at| self.notices.remove(at).seqs).unwrap_or_default()
+    }
+
+    /// Signed in again to the provider rows call by `name`: the notices that said it was missing go, and the toast says
+    /// so. Their events' numbers come back, as `dismiss_notice`'s.
+    pub fn signed_in(&mut self, name: &str) -> Vec<u64> {
+        let said = |notice: &rows::Notice| signed_out_of(&notice.text).is_some_and(|out| out.name == name);
+        let gone: Vec<rows::Notice> = self.notices.extract_if(.., |notice| said(notice)).collect();
+        self.show_toast(format!("Signed in to {name}."), "success");
+        gone.into_iter().flat_map(|notice| notice.seqs).collect()
     }
 
     /// A `!!` command or `$$` code sent from here: once omp runs it, its row says it is kept out of the model's context
@@ -830,6 +864,13 @@ impl ChatState {
             Some(known) => *known = tool,
             None => self.active_tools.push(tool),
         }
+    }
+
+    /// Applies an event of the chat's stream, `seq` its number there (0 for one the link made itself).
+    pub fn hear(&mut self, payload: &Value, seq: u64) {
+        self.seq = (seq > 0).then_some(seq);
+        self.apply(payload);
+        self.seq = None;
     }
 
     /// Applies one payload of the chat's event stream (`ChatSessionEvent`): an event of omp's, the process's status, or a
@@ -1012,14 +1053,20 @@ impl ChatState {
             }
             // An extension's or omp's notification: a toast (a long one stays as a row).
             "ui_notify" => {
-                let tone = str_of(event, "notifyType").unwrap_or("info").to_owned();
-                self.show_toast(str_of(event, "message").unwrap_or_default().to_owned(), &tone);
+                let message = str_of(event, "message").unwrap_or_default();
+                if !self.kept_signed_out(message) {
+                    let tone = str_of(event, "notifyType").unwrap_or("info").to_owned();
+                    self.show_toast(message.to_owned(), &tone);
+                }
             }
             "command_output" => self.notify(str_of(event, "text").unwrap_or_default().to_owned(), "output"),
             // omp's out-of-band notices: an error stays in the transcript until dismissed; anything else is a toast,
             // unless it is too long for one.
             "notice" => {
                 let message = str_of(event, "message").unwrap_or_default();
+                if self.kept_signed_out(message) {
+                    return;
+                }
                 let text = match str_of(event, "source").filter(|source| !source.is_empty()) {
                     Some(source) => format!("{source}: {message}"),
                     None => message.to_owned(),

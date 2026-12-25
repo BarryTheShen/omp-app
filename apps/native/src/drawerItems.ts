@@ -15,20 +15,26 @@ export type DrawerItem =
   /** Words in place of this folder's chats: none yet, or none matching the search. */
   | { readonly kind: "note"; readonly key: string; readonly text: string };
 
+/** Words in place of the chats: none in the folder, none matching, or not known yet while the older ones are read. */
+export function noChats(words: string, readingOlder: boolean): string {
+  if (words.trim() === "") return "No chats in this folder yet.";
+  return readingOlder ? "Looking through older chats…" : "No chats match.";
+}
+
 /**
- * A chat waiting for you heads the list, even when pinned; a search keeps the rows whose title holds its words. A
- * folder with no chats of its own (or none matching) says so above the other folders' running chats; with nothing at
- * all the list is empty and the drawer says it. A folded section shows only its header, except while searching (as the
- * web list's).
+ * A chat waiting for you heads the list, even when pinned; a search keeps the rows whose title holds its words, among
+ * the folder's older chats too. A folder with no chats of its own (or none matching) says so above the other folders'
+ * running chats; with nothing at all the list is empty and the drawer says it. A folded section shows only its header,
+ * except while searching (as the web list's).
  */
 export function drawerItems(
-  list: Pick<ChatList, "rows" | "elsewhere">,
+  list: Pick<ChatList, "rows" | "elsewhere" | "older" | "readingOlder">,
   words: string,
   folded: ReadonlySet<string> = new Set(),
 ): DrawerItem[] {
   const wanted = words.trim().toLowerCase();
   const keep = (row: ChatRow) => wanted === "" || row.title.toLowerCase().includes(wanted);
-  const rows = list.rows.filter(keep);
+  const rows = (wanted === "" ? list.rows : [...list.rows, ...list.older]).filter(keep);
   const sections: [string, ChatRow[]][] = [
     ["Needs you", rows.filter((row) => row.mark === "waiting")],
     ["Pinned", rows.filter((row) => row.pinned && row.mark !== "waiting")],
@@ -52,6 +58,5 @@ export function drawerItems(
     ];
   });
   if (rows.length > 0 || items.length === 0) return items;
-  const text = wanted === "" ? "No chats in this folder yet." : "No chats match.";
-  return [{ kind: "note", key: "note", text }, ...items];
+  return [{ kind: "note", key: "note", text: noChats(words, list.readingOlder) }, ...items];
 }

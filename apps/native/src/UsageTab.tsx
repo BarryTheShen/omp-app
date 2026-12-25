@@ -4,6 +4,7 @@
  * budget, and your accounts' limits (each provider's windows, with Pause chats and Continue chats; the dashboard shows
  * them too).
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   ChatSessionPort,
@@ -13,8 +14,8 @@ import {
   type UsageLimitWindow,
   type UsageSharesResult,
 } from "@omp-app/contracts";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { budgetHold, holdLimitWords, holdResumeWords } from "../../ui/src/chat/usagePause";
 import { useLimits } from "../../ui/src/dashboard/limits";
 import { percentOf } from "../../ui/src/dashboard/usageControl";
@@ -28,7 +29,9 @@ import {
 } from "../../ui/src/panels/usage/usage-words";
 import { useWaitProbe } from "../../ui/src/perf/waits";
 import { useStatusSection } from "../../ui/src/status/useStatus";
+import { AppSwitch } from "./AppSwitch";
 import type { NativeChat } from "./chat";
+import { useChatPart, useInSight } from "./inView";
 import { statusKeep } from "./statusKeep";
 import { colors } from "./theme";
 import { keepUsage, keptUsage } from "./usageCache";
@@ -69,10 +72,14 @@ export function UsageTab({ chat }: { chat: NativeChat }) {
   );
 }
 
+/** What the header over a page says already: a section of that name does not say it again. */
+export const PageTitleContext = createContext<string | null>(null);
+
 export function Section({ title, children }: { title: string; children: ReactNode }) {
+  const said = useContext(PageTitleContext) === title;
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      {said ? null : <Text style={styles.sectionTitle}>{title}</Text>}
       {children}
     </View>
   );
@@ -119,10 +126,13 @@ export function Bar({ percent, tone }: { percent: number; tone: "normal" | "warn
  * every 10 s while a turn runs, and when the turn ends or the model changes.
  */
 function ChatUsageSection({ chat }: { chat: NativeChat }) {
-  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
-  const live = snapshot.phase === "live";
-  const working = snapshot.working;
-  const model = snapshot.model === null ? "" : `${snapshot.model.provider}/${snapshot.model.id}`;
+  // Out of view nothing is read; the numbers are read again as it is shown.
+  const inView = useInSight();
+  const live = useChatPart(chat.store, ({ phase }) => phase === "live") && inView;
+  const working = useChatPart(chat.store, ({ working }) => working);
+  const model = useChatPart(chat.store, ({ model }) =>
+    model === null ? "" : `${model.provider}/${model.id}`,
+  );
   // The numbers kept from the last read show at once; omp's answer replaces them.
   const [usage, setUsage] = useState<ChatUsage | null>(() =>
     chat.threadId === null ? null : keptUsage<ChatUsage>(chat.threadId),
@@ -252,11 +262,12 @@ function useWholeChat(
   file: string | undefined,
   working: boolean,
 ): WholeChat | undefined {
+  const inView = useInSight();
   const [read, setRead] = useState<{ readonly file: string; readonly whole: WholeChat } | null>(
     null,
   );
   useEffect(() => {
-    if (file === undefined || file === "") return;
+    if (!inView || file === undefined || file === "") return;
     let alive = true;
     let reading = false;
     let again: ReturnType<typeof setTimeout> | undefined;
@@ -287,7 +298,7 @@ function useWholeChat(
       clearInterval(timer);
       clearTimeout(again);
     };
-  }, [chat, file, working]);
+  }, [chat, file, working, inView]);
   return read !== null && read.file === file ? read.whole : undefined;
 }
 
@@ -343,12 +354,11 @@ function PercentSetting({
     <>
       <View style={styles.figure}>
         <Text style={[styles.text, styles.grow]}>{label}</Text>
-        <Switch
+        <AppSwitch
           value={on}
           disabled={disabled}
           onValueChange={onSwitch}
           accessibilityLabel={label}
-          trackColor={{ true: colors.accent, false: colors.border }}
         />
       </View>
       <View style={styles.percentRow}>
@@ -371,10 +381,7 @@ function PercentSetting({
 }
 
 function UsagePauseSection({ chat }: { chat: NativeChat }) {
-  const usagePause = useSyncExternalStore(
-    chat.store.subscribe,
-    () => chat.store.getSnapshot().usagePause,
-  );
+  const usagePause = useChatPart(chat.store, ({ usagePause }) => usagePause);
   const saved = chat.threadId !== null;
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -437,10 +444,9 @@ function UsagePauseSection({ chat }: { chat: NativeChat }) {
 }
 
 function UsageBudgetSection({ chat }: { chat: NativeChat }) {
-  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
   const saved = chat.threadId !== null;
-  const provider = snapshot.model?.provider ?? null;
-  const hold = snapshot.usagePause?.hold ?? null;
+  const provider = useChatPart(chat.store, ({ model }) => model?.provider ?? null);
+  const hold = useChatPart(chat.store, ({ usagePause }) => usagePause?.hold ?? null);
   const [shares, setShares] = useState<UsageSharesResult | null>(null);
   const [budget, setBudget] = useState<number | null | undefined>(undefined);
   const [draft, setDraft] = useState<string | null>(null);

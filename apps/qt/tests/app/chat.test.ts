@@ -135,6 +135,9 @@ for (const [words, shown] of [
 check("over wide code the wheel moves the chat, and Shift with it the code", async ({ app }) => {
   await app.newChat();
   await app.say("stream_long_code");
+  // The reply's last line: the button says "Send" too while the message is only on its way, and the code typed next went
+  // up with the reply still coming.
+  await app.one({ kind: "TextEdit", text: /value47: number/ }, 30_000);
   await app.one({ id: "send-button", name: "Send" }, 30_000);
   await app.press(await app.box());
   app.type("```");
@@ -158,6 +161,19 @@ check("over wide code the wheel moves the chat, and Shift with it the code", asy
   const across = await app.one(code);
   expect(across.x).toBeLessThan(up.x - 50);
   expect(across.y).toBe(up.y);
+});
+
+check("a click in the box long after a double click is one click", async ({ app }) => {
+  await app.newChat();
+  app.type("words to keep");
+  await until("the words", async () => (await app.box()).text === "words to keep");
+  await app.press(await app.box(), { times: 2 });
+  await Bun.sleep(1_500);
+  await app.press(await app.box());
+  app.type("!");
+  await until("the letter", async () => ((await app.box()).text ?? "").includes("!"));
+  expect((await app.box()).text).toBe("words to keep!");
+  app.key("ctrl+a", "BackSpace");
 });
 
 check("a table wraps its cells into a narrow window's column", async ({ app }) => {
@@ -207,6 +223,18 @@ check("a command's output is in the chat, a failed one says so", async ({ app })
   app.picture("run-failing-bash");
 });
 
+check(
+  "a command typed and entered twice at once in a new chat runs, and is not sent as words",
+  async ({ app }) => {
+    await app.newChat();
+    app.type("/pause");
+    app.key("Return", "Return");
+    await until("the empty box", async () => ((await app.box()).text ?? "") === "", 20_000);
+    expect(await app.all({ text: "/pause", in: await app.transcript() })).toEqual([]);
+  },
+  60_000,
+);
+
 check("a slash opens the list of commands, and Escape puts it away", async ({ app }) => {
   await app.newChat();
   app.type("/");
@@ -242,9 +270,12 @@ check("the model's menu lists the models, the thinking menu its levels", async (
   expect((await app.all({ says: /Fake/ })).length).toBeGreaterThan(1);
   app.key("Escape");
   await app.press({ id: "thinking" });
+  await until(
+    "its levels",
+    async () => (await app.all({ says: /^(low|medium|high)$/i })).length > 1,
+  );
   await app.settle();
   app.picture("thinking-menu");
-  expect((await app.all({ says: /^(low|medium|high)$/i })).length).toBeGreaterThan(1);
   app.key("Escape");
 });
 

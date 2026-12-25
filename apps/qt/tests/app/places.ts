@@ -9,10 +9,12 @@ import { WAITING } from "./words";
 
 /** The hand that goes through `screens.ts` in this app, and keeps each screen in OMP_TEST_OUT/places. */
 const OUT = join(process.env.OMP_TEST_OUT ?? ".", "places");
-/** OMP_PLACES_SIZE=2560x1440, OMP_PLACES_LIGHT=1: the window's size, and the light theme. */
+/** OMP_PLACES_SIZE=2560x1440, OMP_PLACES_SCALE=1.5, OMP_PLACES_LIGHT=1: the window's size in the screen's own pixels, its
+ *  scale, and the light theme. */
 const [W = 1600, H = 900] = (process.env.OMP_PLACES_SIZE ?? "1600x900").split("x").map(Number);
 /** The hours are told as where the web's tests run. */
 process.env.TZ = process.env.OMP_PLACES_TZ ?? "America/Chicago";
+const SCALE = Number(process.env.OMP_PLACES_SCALE ?? "1");
 const LIGHT = process.env.OMP_PLACES_LIGHT === "1";
 
 /** The chats the web's tests start with (`seedSessions`, `seedLongTurn`), there before the server is. */
@@ -117,23 +119,23 @@ export async function going(files: Readonly<Record<string, string>>): Promise<Go
       ANTHROPIC_API_KEY: ["sk", "ant", "k".repeat(30)].join("-"),
     },
   });
-  const app = await Desktop.open(server, { size: [W, H] });
+  const app = await Desktop.open(server, { size: [W, H], scale: SCALE });
   const area = (items: readonly Item[], part: Where["in"]): Rect => {
     const list = items.find((item) => item.id === "chat-list");
-    const left = list === undefined ? 0 : list.x + list.w + 8;
+    const left = list === undefined ? 0 : list.x + list.w + 8 * SCALE;
     const side = items.find((item) => item.id === "side-panel");
-    const right = side === undefined ? W - 40 : side.x;
+    const right = side === undefined ? W - 40 * SCALE : side.x;
     switch (part) {
       case "list":
         return { x: 0, y: 0, w: left, h: H };
       case "rail":
-        return { x: W - 44, y: 0, w: 44, h: H };
+        return { x: W - 44 * SCALE, y: 0, w: 44 * SCALE, h: H };
       case "panel":
         return side === undefined ? { x: -9, y: -9, w: 1, h: 1 } : { x: side.x, y: 0, w: side.w, h: H };
       case "main":
         return { x: left, y: 0, w: right - left, h: H };
       case "box":
-        return { x: left, y: H - 150, w: right - left, h: 150 };
+        return { x: left, y: H - 150 * SCALE, w: right - left, h: 150 * SCALE };
       default:
         return { x: 0, y: 0, w: W, h: H };
     }

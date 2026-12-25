@@ -8,7 +8,7 @@ import app.omp.desktop
 
 // The message box as it is drawn everywhere, in a chat, in a Workbench thread and at the foot of a chat's Workbench (the
 // web's `MessageBox.tsx`): the text with its references kept whole, the pictures and files that go with it, the `@` (and a
-// chat's `/`) menu, voice input with its recorder in the text's place, and secrets. Enter sends, Shift+Enter or Alt+Enter
+// chat's `/`) menu, voice input with the recording in the text's place, and secrets. Enter sends, Shift+Enter or Alt+Enter
 // starts a line. What only one kind of box has comes in from its owner: a chat's settings, its Stop and queue, its keys.
 ColumnLayout {
     id: shell
@@ -34,13 +34,12 @@ ColumnLayout {
     property string place: ""
     /** Its parts carry their names for a tour's steps: the chat's box alone. */
     property bool tour: false
-    /** The recorder is there from the start: it sends what an earlier run still had of a recording. */
-    property bool keepsRecorder: false
 
     // —— What goes with the text: the owner's, by these ——
     /** `{name, thumb}` each: the Nth is "[Image #N]" in the text. */
     property var pictures: []
-    /** `{name, size, progress}` each: `progress` is null once it is there. */
+    /** `{name, size, progress}` each: `progress` is null once it is there, or `failed` says why it is not; `again`: this
+     *  computer still has it. */
     property var files: []
     /** Files go along too, not pictures alone. */
     property bool takesFiles: true
@@ -49,6 +48,8 @@ ColumnLayout {
     /** A picture or a file taken out again (`×`); the picture's marker is out of the text already. */
     signal pictureOut(int index)
     signal fileOut(int index)
+    /** Try again on a file that did not get up. */
+    signal fileAgain(int index)
     /** Takes the picture copied to the clipboard; whether there was one. */
     property var takeCopied: () => false
 
@@ -107,11 +108,19 @@ ColumnLayout {
         area.text = Attach.renumberImageMarkers(area.text, (n) => (n === gone ? null : n > gone ? n - 1 : n))
         pictureOut(index)
     }
-    // A paste: the files a file manager copied, else text as text, else a copied picture (QML pastes only text).
+    // A paste: the files a file manager copied, else text as text (a very long one as a file), else a copied picture (QML
+    // pastes only text).
     function paste() {
-        const copied = JSON.parse(session.clipboardFiles())
+        // Its first 200,000 characters tell how it goes in: the page's own language crashed on the lines of 12 MB.
+        const copied = JSON.parse(session.clipboardFiles(200000))
         if (Attach.pastesCopiedFiles(copied.uriList, copied.text)) {
             attached(Attach.copiedPaths(copied.uriList, copied.text))
+            return true
+        }
+        if (takesFiles && Attach.pastesAsFile(copied.text, pictures.length)) {
+            const path = session.pastedTextFile()
+            if (path === "") return false
+            attached([path])
             return true
         }
         return copied.text === "" && takeCopied()
@@ -166,14 +175,32 @@ ColumnLayout {
     readonly property var voiceSettings: session.speechSettings === "" ? null : JSON.parse(session.speechSettings).settings
     readonly property bool voiceReady: voiceSettings !== null && voiceSettings !== undefined && voiceSettings.enabled
         && voiceSettings.servers.length > 0
-    readonly property bool recording: recorder.item !== null && recorder.item.phase !== "idle"
+    /** The app's one recording is in this box, in the text's place. */
+    readonly property bool recording: Recording.voice.home === shell && Recording.voice.phase !== "idle"
+    readonly property alias slot: slot
+    /** The microphone was pressed while another box has the recording. */
+    property bool elsewhere: false
     function record() {
-        recorder.active = true
-        recorder.item.start()
+        elsewhere = Recording.taken && !recording
+        if (!elsewhere) Recording.begin(shell)
     }
     function openRecent() {
-        recorder.active = true
-        recorder.item.openRecent()
+        recent.active = true
+        recent.item.open()
+    }
+    function stands() {
+        if (visible) Recording.came(shell)
+        else Recording.went(shell)
+    }
+    onVisibleChanged: stands()
+    onPlaceChanged: Qt.callLater(Recording.look)
+    Component.onCompleted: stands()
+    Component.onDestruction: Recording.went(shell)
+    Loader {
+        id: recent
+        active: false
+        visible: false
+        sourceComponent: RecentRecordings { session: shell.session; box: shell }
     }
     Shortcut {
         sequences: KeyTable.qtSequences(KeyTable.binding("voice").hotkey)
@@ -196,7 +223,10 @@ ColumnLayout {
         if (menu.open && !(press.ctrl && !press.enter)) {
             if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) return menu.move(event.key === Qt.Key_Down ? 1 : -1)
             if (event.key === Qt.Key_Escape) return menu.dismiss()
-            if (menu.rows.length > 0 && !press.shift && (press.enter || event.key === Qt.Key_Tab)) return menu.take(menu.active)
+            if (!press.shift && (press.enter || event.key === Qt.Key_Tab)) {
+                if (menu.reading) return menu.takeWhenRead(press.enter ? press.ctrl : null)
+                if (menu.rows.length > 0) return menu.take(menu.active)
+            }
         }
         if (ownKey(event, press)) return
         if (event.matches(StandardKey.Paste)) {
@@ -223,6 +253,7 @@ ColumnLayout {
         name: shell.name
         commands: shell.commands
         listening: shell.menuOf !== null && shell.listens
+        onSends: (followUp) => shell.send(followUp)
     }
 
     Label {
@@ -237,6 +268,12 @@ ColumnLayout {
         color: Theme.bad
         font.pixelSize: Theme.px(12)
         wrapMode: Text.Wrap
+    }
+
+    RecordingElsewhere {
+        visible: shell.elsewhere && Recording.taken && !shell.recording
+        Layout.fillWidth: true
+        onClosed: shell.elsewhere = false
     }
 
     Rectangle {
@@ -311,25 +348,20 @@ ColumnLayout {
                         required property int index
                         readonly property var file: shell.files[index] ?? null
                         words: file === null ? "" : file.name
+                        failed: file?.failed ?? ""
+                        again: failed !== "" && file.again === true
                         detail: file === null ? "" : file.progress === null ? file.size : Math.floor(file.progress * 100) + "%"
+                        onAgainAsked: shell.fileAgain(index)
                         onTakenOut: shell.fileOut(index)
                     }
                 }
             }
 
-            Loader {
-                id: recorder
+            Item {
+                id: slot
                 Layout.fillWidth: true
-                active: shell.keepsRecorder
-                visible: item !== null && item.implicitHeight > 0
-                sourceComponent: VoiceRecorder {
-                    session: shell.session
-                    box: area
-                    place: shell.place
-                    takesAudio: shell.takesFiles
-                    sendText: (text) => shell.spoken(text)
-                    onAttached: (path) => shell.attached([path])
-                }
+                visible: shell.recording
+                implicitHeight: shell.recording ? Recording.voice.implicitHeight : 0
             }
             ScrollView {
                 visible: !shell.recording
@@ -414,6 +446,7 @@ ColumnLayout {
                 }
                 Label {
                     Layout.fillWidth: true
+                    Layout.rightMargin: 4
                     horizontalAlignment: Text.AlignRight
                     text: shell.waiting !== "" ? shell.waiting : shell.hint
                     color: Theme.t3
@@ -428,7 +461,7 @@ ColumnLayout {
                 // Voice input sits just left of Send, while it is on and a server is named (followed live): the two ways to
                 // say something, side by side.
                 FootKey {
-                    objectName: shell.tour ? "voice-button" : ""
+                    objectName: shell.tour ? "voice-input" : ""
                     visible: shell.voiceReady
                     shape: "mic"
                     label: "Voice input"
@@ -472,7 +505,11 @@ ColumnLayout {
         property string tip: ""
         /** The picture's own, small; a file has its icon. */
         property string thumb: ""
+        /** Why it is not there, and whether it can go again. */
+        property string failed: ""
+        property bool again: false
         signal takenOut()
+        signal againAsked()
         width: chipRow.implicitWidth + 10
         height: 36
         radius: Theme.radius(6)
@@ -510,7 +547,27 @@ ColumnLayout {
                 font.pixelSize: Theme.px(12)
             }
             Label {
-                visible: chip.detail !== ""
+                id: notUp
+                visible: chip.failed !== ""
+                text: "Not uploaded"
+                color: Theme.bad
+                font.pixelSize: Theme.px(12)
+                Accessible.description: chip.failed
+                HoverHandler { id: overNotUp }
+                ToolTip.visible: overNotUp.hovered
+                ToolTip.delay: Theme.tipDelay
+                ToolTip.text: chip.failed
+            }
+            AppButton {
+                visible: chip.again
+                size: "xs"
+                variant: "ghost"
+                text: "Try again"
+                Accessible.name: "Try again: " + chip.words
+                onClicked: chip.againAsked()
+            }
+            Label {
+                visible: chip.detail !== "" && chip.failed === ""
                 text: chip.detail
                 color: Theme.t3
                 font.pixelSize: Theme.px(12)

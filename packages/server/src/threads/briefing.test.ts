@@ -1,14 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { ThreadId, type WorkThreadAuthor } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { nextBriefingAt, writeBriefing } from "./briefing";
+import { PutAway } from "./put-away";
 import { WorkThreadStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 const CHAT: WorkThreadAuthor = {
@@ -126,6 +128,57 @@ describe("the daily briefing", () => {
     expect(doneLine).toEndWith("and 2 more");
     expect(doneLine).toMatch(/^\[Fix &#91;\d&#93;\]\(omp-thread:/);
     expect(written?.text).toContain(`- [Native app](omp-thread:${steps.id}) · omp-app · 1/3 Spike`);
+  });
+
+  test("names the threads whose questions were set aside in a line of their own, not under what needs you", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const root = await mkdtemp(join(DATA, "briefing-"));
+    roots.push(root);
+    const store = await WorkThreadStore.open(root, { now: () => at(20, 12) });
+    const asks = async (title: string) => {
+      const thread = await store.open({ title, kind: "task", text: "plan", owner: OWNER }, CHAT);
+      const questions = [{ id: "go", question: "Approve?", options: [], multi: false }];
+      await store.post(thread.id, { type: "question", questions }, CHAT);
+      return thread.id;
+    };
+    const old = await asks("Old plan");
+    const wanted = await asks("New plan");
+    const written = await writeBriefing(store, at(27, 9), titleOf, async () => new Set([old]));
+    const [needs = "", aside = ""] = written?.text.split("**Set aside:**") ?? [];
+    expect(needs).toContain("1 question for you");
+    expect(needs).toContain(`[New plan](omp-thread:${wanted})`);
+    expect(needs).not.toContain("Old plan");
+    expect(aside).toStartWith(" 1 question with nothing new");
+    expect(aside).toContain(`[Old plan](omp-thread:${old})`);
+  });
+
+  test("leaves out the questions the person put away until later", async () => {
+    await Bun.write(join(DATA, ".keep"), "");
+    const root = await mkdtemp(join(DATA, "briefing-"));
+    roots.push(root);
+    const store = await WorkThreadStore.open(root, { now: () => at(26, 12) });
+    const away = await PutAway.open(store, () => at(27, 9));
+    const asks = async (title: string) => {
+      const thread = await store.open({ title, kind: "task", text: "plan", owner: OWNER }, CHAT);
+      const questions = ["Now", "Later"].map((header) => ({
+        id: header,
+        header,
+        question: `${header}?`,
+        options: [],
+        multi: false,
+      }));
+      await store.post(thread.id, { type: "question", questions }, CHAT);
+      return thread.id;
+    };
+    const both = await asks("Both put away");
+    for (const question of ["Now", "Later"]) await away.set(both, "e2", question, at(29, 9));
+    await away.set(await asks("One put away"), "e2", "Later", at(29, 9));
+    const written = await writeBriefing(store, at(27, 9), titleOf, undefined, away);
+    away.close();
+    expect(written?.text).toContain("1 question for you · 1 in progress");
+    const needs = written?.text.split("**In progress**")[0] ?? "";
+    expect(needs).toMatch(/One put away.* — Now$/m);
+    expect(needs).not.toContain("Both put away");
   });
 
   test("comes at the next 09:00 of the server's own time", () => {

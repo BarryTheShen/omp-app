@@ -5,6 +5,7 @@
  * screen; a touch-and-hold on a row has Rename, Delete (with Undo), Copy path, Mention in chat, Share, and Upload here
  * for a folder. Find narrows the folder by name on the server. The folder is watched, so what an agent writes shows.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
@@ -18,13 +19,11 @@ import { FlashList } from "@shopify/flash-list";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -32,10 +31,13 @@ import {
 import { baseName, childPath, keepBothName, parentOf } from "../../ui/src/panels/files/names";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { AppSwitch } from "./AppSwitch";
+import { showSheet } from "./actionSheet";
 import { type PickedFile, pickFiles, sizeText } from "./attachments";
 import { Icon, type IconName } from "./chrome";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
 import { failureText, sendFile, writeBytes } from "./fileTransfer";
+import { keepList, keptList } from "./keptFiles";
 import { mentionInChat } from "./mention";
 import { colors } from "./theme";
 
@@ -76,7 +78,7 @@ const conflictOf = (failure: unknown): boolean =>
 /** Asks what to do with a file whose name is taken: Keep both, Replace, or Skip. */
 const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
   new Promise((answer) =>
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: `${name} is already there`,
         options: ["Keep both", "Replace", "Skip"],
@@ -88,11 +90,14 @@ const askTaken = (name: string): Promise<"both" | "replace" | "skip"> =>
   );
 
 let showIgnoredNow = false;
+/** How long after a letter in Find in Files the server is asked. */
+const TYPED_MS = 150;
 
 export function FilesScreen({
   client,
   folder,
   dir,
+  opened = null,
   onOpenFile,
   onOpenDir,
 }: {
@@ -100,13 +105,17 @@ export function FilesScreen({
   folder: FolderPath;
   /** The folder on screen, in the chat's folder; "" for the chat's folder itself. */
   dir: string;
+  /** The file open under the list (`FilePane`): its row is marked. */
+  opened?: WorkspaceRelativePath | null;
   onOpenFile: (path: WorkspaceRelativePath) => void;
   onOpenDir: (dir: string) => void;
 }) {
-  const [entries, setEntries] = useState<readonly WorkspaceEntry[] | null>(null);
+  // As this phone showed it last, until the server's list is here.
+  const [before] = useState(() => keptList(folder, dir, showIgnoredNow));
+  const [entries, setEntries] = useState<readonly WorkspaceEntry[] | null>(before?.entries ?? null);
   const [counts, setCounts] = useState<{ truncated: boolean; total: number }>({
-    truncated: false,
-    total: 0,
+    truncated: before?.truncated ?? false,
+    total: before?.total ?? 0,
   });
   const [problem, setProblem] = useState<string | null>(null);
   useWaitProbe(client, "files: a folder", entries === null && problem === null, "files");
@@ -123,7 +132,11 @@ export function FilesScreen({
   const where = dir === "" ? "the folder" : dir;
   const typed = match.trim();
 
+  // Answers may come out of order: only the newest question's shows (the search for a first letter finds the most and
+  // may take the longest).
+  const asked = useRef(0);
   const read = useCallback(async (): Promise<void> => {
+    const mine = ++asked.current;
     try {
       const dirPath = dir === "" ? null : pathOf(dir);
       const listed = await client.port(WorkspaceFilesPort).list({
@@ -132,18 +145,23 @@ export function FilesScreen({
         showIgnored,
         ...(typed === "" ? {} : { match: typed }),
       });
+      if (typed === "") keepList(folder, dir, showIgnored, listed);
+      if (mine !== asked.current) return;
       setEntries(listed.entries);
       setCounts({ truncated: listed.truncated, total: listed.total });
       setProblem(null);
     } catch (failure) {
+      if (mine !== asked.current) return;
       setProblem(`Could not list ${dir || "the folder"}: ${failureText(failure)}`);
     }
     gitMarks(client, folder).then(setGit, () => setGit(new Map()));
   }, [client, folder, dir, showIgnored, typed]);
 
+  // While a word is typed, once: a moment after its last letter.
   useEffect(() => {
-    void read();
-  }, [read]);
+    const timer = setTimeout(() => void read(), typed === "" ? 0 : TYPED_MS);
+    return () => clearTimeout(timer);
+  }, [read, typed]);
 
   // What changes in this folder (an agent writes, another device uploads) shows a moment later.
   const readNow = useRef(read);
@@ -331,7 +349,7 @@ export function FilesScreen({
             ),
       },
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: entry.name,
         options: [...options.map((option) => option.label), "Cancel"],
@@ -363,7 +381,7 @@ export function FilesScreen({
         <Tool icon="square.and.arrow.up" label="Upload" onPress={() => void upload(dir)} />
         <View style={styles.grow} />
         <Text style={styles.toggleLabel}>Show ignored</Text>
-        <Switch
+        <AppSwitch
           accessibilityLabel="Show ignored"
           value={showIgnored}
           onValueChange={(next) => {
@@ -437,6 +455,7 @@ export function FilesScreen({
                 accessibilityRole="button"
                 accessibilityLabel={item.name}
                 accessibilityHint={badge === undefined ? undefined : "Changed in git"}
+                accessibilityState={{ selected: path === opened }}
                 onPress={() => {
                   if (isDir) onOpenDir(path);
                   else if (
@@ -450,6 +469,7 @@ export function FilesScreen({
                 onLongPress={() => openMenu(item)}
                 style={({ pressed }) => [
                   styles.row,
+                  path === opened && styles.opened,
                   item.ignored && styles.ignored,
                   pressed && styles.pressed,
                 ]}
@@ -520,17 +540,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 8,
+    // The first mark (18 in a 40 wide target) and the switch end on the page's margin.
+    paddingLeft: 5,
+    paddingRight: 16,
     paddingTop: 6,
   },
   tool: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 10 },
   grow: { flex: 1 },
-  toggleLabel: { color: colors.muted, fontSize: 13 },
+  toggleLabel: { color: colors.muted, fontSize: 13, marginRight: 4 },
   find: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginHorizontal: 12,
+    marginHorizontal: 16,
     marginVertical: 8,
     paddingHorizontal: 10,
     borderRadius: 10,
@@ -546,6 +568,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  opened: { backgroundColor: colors.surface },
   ignored: { opacity: 0.6 },
   pressed: { backgroundColor: colors.surface },
   name: { flex: 1, color: colors.text, fontSize: 16 },

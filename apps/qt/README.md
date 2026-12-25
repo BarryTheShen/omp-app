@@ -12,7 +12,7 @@ starts that server and pairs with it by itself.
 | `core/` | `omp-core`, the Rust library with no Qt in it: the connection, pairing, the ports' calls and the chat's rows. |
 | `src/` | The Qt side: `session.rs` exposes the core to QML; drafts, attachments, the clipboard and agent access. |
 | `qml/` | The window. The `.mjs` files hold the logic the QML calls, kept apart so it can be tested without Qt. |
-| `cpp/` | The clipboard, in C++. |
+| `cpp/` | What only Qt's C++ does: the clipboard, a picture's light copy, formulas, the log and the tests' eyes. |
 | `packaging/` | `build-deb.sh` and the desktop entry. |
 
 ## Building
@@ -50,11 +50,24 @@ The version given is the package's; the app compares it with a newer release's t
   was sent, Shift+Tab steps the thinking level, Alt+R runs omp's `/retry`, and a message starting `!` or `$` runs as
   omp's shell or Python prefix (`!!`, `$$` keep it out of the model's context), marked with a badge.
 
+- **Files:** any other file goes up into the chat's folder, and the message names it. Text of more than 50,000 characters
+  pasted into a box that takes files goes as one, `pasted-text.txt`. One that did not get there stays in the box, **Not
+  uploaded**, with **Try again** while this computer has it. A file goes on over
+  the next link when the line drops, here and in the Files panel, and begins anew at a server that was replaced.
+- **Boxes after a quit:** what stands beside a box's text, its pictures and files, is kept on this computer as the text is
+  (`core/src/kept_boxes.rs`), until it is sent or taken out: at most 64 MB of pictures, the box touched longest ago gives
+  up its own first. What of a recording the server had not got is kept too (`core/src/voice.rs`), and goes at the next start.
+- **Pictures:** one starts its way to the server the moment it is in a box, the chat's or Workbench's, so Send does not wait
+  for all of it on a slow line (`core/src/pictures_ahead.rs`, by the rules of the web's `packages/client/src/pictures.ts`;
+  shown by the server's `host.pictures-ahead`). A PNG or JPEG over 300 KB goes as a WebP that looks the same, at most 2,560
+  points on its longer side, written by Qt (`src/light_copy.rs`); that copy counts for the 10 MB a message's pictures take.
 - **Voice input:** the mic in the message box or **Alt+V** starts recording; **Pause** and **Resume** keep the same
   recording. Every 30 seconds a 16 kHz mono PCM WAV part goes to the server's speech-to-text port, and the words come
   back into the box as they are transcribed. **Done** puts the words in the box, **Send now** sends them, and **Cancel**
   keeps the audio in **Recent recordings**. Settings → App → Voice input holds transcription servers, language, words
-  to recognise and how long the server keeps recordings. `VoiceRecorder.qml` and `VoiceSettings.qml` use Qt Multimedia.
+  to recognise and how long the server keeps recordings. The app has one recording at a time, in the box it was begun in:
+  while that box is not on the screen it is paused, the microphone off, and the microphone of any other box says where it
+  is, with **Go there** and **Stop it**. `Recording.qml`, `VoiceRecorder.qml` and `VoiceSettings.qml` use Qt Multimedia.
 - **The queue:** while omp works, Enter steers the reply and Ctrl+Enter queues the message behind it as a follow-up.
   The queued messages show above the box as Steer or Follow-up, each with ✎ to take it back into the box (Alt+Up takes
   the last one). Esc never stops omp; the Stop button does.
@@ -62,7 +75,7 @@ The version given is the package's; the app compares it with a newer release's t
   code colours (Sublime grammars through syntect, with bat's extra ones: `core/src/highlight.rs`) with **Copy** while
   the pointer is over it. A link does what the web app's does (`qml/links.mjs`): a Workbench thread's id opens that
   thread; `#section` scrolls to that heading; a file of the chat's folder opens beside the chat, read over the app's
-  connection (Markdown as Markdown, text and code in colour, a picture as itself, anything else with **Open with the
+  connection, a small one in one answer and those the last reply links to before the click (Markdown as Markdown, text and code in colour, a picture as itself, anything else with **Open with the
   system's app**, which keeps a copy under `~/.cache/omp-desktop/files`; `core/src/files.rs`, `FileViewer.qml`); a link
   out of the folder says why it does not open; a SiYuan block, a page or mail goes to the system. Links take the
   theme's accent. The viewer is read-only: editing a file is the Files panel's.
@@ -79,7 +92,12 @@ The version given is the package's; the app compares it with a newer release's t
   the empty box resume too. A chat stopped by its usage limit says when it goes on. Short notes of omp's pass by as a
   toast over the box; longer ones and command output stay in the transcript with × to dismiss them. A failed request
   shows its error with **Retry**, **Copy error**, **Switch model**, and while it waits for its limit, when it continues,
-  with **Continue now** and **Don't continue**. Away from the end of a chat, **Jump to latest** goes back
+  with **Continue now** and **Don't continue**. A sign-in that is missing is a card with **Sign in again**: the
+  sign-in's page opens live in the window from the app's own browser on the server's computer (`SignInHere.qml`), or in this
+  computer's browser with the last page's address to paste, and the chat goes on after it (`SignedOutRow.qml`,
+  `SignBack.qml`, `qml/signin.mjs`, held to the web's by `tools/signin.test.ts`; `core/src/signed_out.rs`). Three days before a sign-in
+  ends, and once more the day before, its chats say so over their message box, with **Sign in again** and **Later**, and
+  Settings → Providers says until when it lasts (`SignIns.qml`, `SignInSoon.qml`; the status hub's `sign-ins`). Away from the end of a chat, **Jump to latest** goes back
   (`core/src/chat.rs` status, `qml/working.mjs`, `WorkingLine.qml`, `Toast.qml`, `FailureRow.qml`).
 - **Side panels:** the rail along the window's right edge opens, as the web's: **Usage** (the chat's context, its
   whole history from omp's statistics and omp's /session counts; **Pause this chat at its usage limit** and **Pause
@@ -114,6 +132,11 @@ The version given is the package's; the app compares it with a newer release's t
   `qml/usage.mjs`, `qml/btw.mjs`, `qml/filetree.mjs`, `qml/merge.mjs`, `qml/ports.mjs`, `UsagePanel.qml`,
   `AgentsPanel.qml`, `ProgressPanel.qml`, `JobsPanel.qml`, `QuestionsPanel.qml`, `FilesPanel.qml`, `FileViewer.qml`,
   `PortsPanel.qml`).
+- **Workbench:** threads two chats share stand in the Workbench of each: the row says **with** the other chat, and at the
+  thread's head stand their names (a click opens that chat, × takes it off) and **Share**, which adds one (`ThreadChats.qml`;
+  shown when the server has `host.threads-shared`). A thread and each chat's list open where they were left. A thread read
+  before asks only for its entries since, and the newest ones are read ahead (`core/src/threads.rs`, `qml/threads.mjs`, held
+  to the web's by `tools/threads.test.ts`).
 - **Resizing:** the chat list's right edge and the side panel's left edge drag to resize them, as the web's splitters;
   the arrow keys move a focused edge, a double click gives the layout's own width back, and the widths (the file
   viewer's apart) are kept for the next start (`Edge.qml`, `core/src/kept.rs`).
@@ -127,9 +150,11 @@ The version given is the package's; the app compares it with a newer release's t
   to it; run it again after lucide-react changes, or to add one (its list, then `build.rs`).
 - **Settings** (**Ctrl+,**, the gear by the server's row, or the palette): omp's settings by its tabs, each with how many
   this scope's file changes, the tab's lead and sections, a search over every tab, and **Every folder** / **This
-  folder** for where changes go. Each row's control follows its type (switch, choice, menu, number, text, secret, list,
-  JSON); a change is written at once, and a changed row has a dot and **Reset** (`SettingsSheet.qml`,
-  `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The Providers tab opens, as the web's, with sign-in to
+  folder** for where changes go. What only omp's terminal reads is behind one line at its page's end, closed until it is
+  pressed (`FoldLine.qml`). Each row's control follows its type (switch, choice, menu, number, text, secret, list,
+  JSON, and rows for a table such as which tool may do what: **Add**, a field or choice for each part, ×, **Save**,
+  `TableControl.qml`, `qml/tables.mjs`); a change is written at once, and a changed row has a dot and **Reset**
+  (`SettingsSheet.qml`, `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The Providers tab opens, as the web's, with sign-in to
   omp's providers (through the open chat, `SignInSection.qml`) and omp's saved secrets: each by name with the
   placeholder a chat sees, **Copy**, **Show**, **Copy placeholder**, **Remove**, and **Add a secret** (`SavedSecrets.qml`;
   a value comes from the server only when asked, one at a time). The Tools tab opens with omp's MCP servers: yours
@@ -142,14 +167,15 @@ The version given is the package's; the app compares it with a newer release's t
 - **Settings → App**, the first tab (the web's App page): **omp-app** (the server's release and this app's, a newer
   release with **Update server** after a question, its download and install, **Go back**, **Look for a newer
   release**, this app's own update), **Look** (every device's look, kept by the server, or **This device**'s own,
-  kept on this computer; light, dark or the system's; the style; Group tool calls; the themes as cards in their own
-  colours), **Voice input** (transcription servers, language, words to recognise, and the server's kept recordings),
+  kept on this computer; light, dark or the system's; the style; the dark and the light themes, each behind a line
+  that names the one in use, as cards in their own colours; Group tool calls), **Voice input** (transcription servers, language, words to recognise, and the server's kept recordings),
   **Notifications** (this app's own, the devices the server sends pushes to, and Bark), **Server** (the one it is
   connected to, this computer's own, another by address and code), **omp** (the release the chats run on; where a job
   updates omp at night, its switch, how often, the install hour on a clock, **Update now** and what the job
   did), **Search by meaning** (on or off, the embedding service, **Test**, how far the index is), **Devices**
-  (requests to Allow or Deny, the devices paired with Rename and Remove, **Pair a new device** with its code and QR
-  code), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,
+  (requests to Allow or Deny, the devices paired, each with the omp-app it runs and what brings the newest, Rename
+  and Remove, **Pair a new device** with its code and QR code), **Sharing**, **Debug log** (saved to Downloads) and the **Keys** (`AppVersionSection.qml`, `LookSection.qml`,
+  `ThemesSection.qml`, `GroupToolsSection.qml`,
   `NotificationsSection.qml`, `ServerSection.qml`, `OmpSection.qml`, `MeaningSection.qml`, `DevicesSection.qml`,
   `SharingSection.qml`, `DebugLogSection.qml`, `KeyList.qml`; their words in `qml/omp.mjs`, `qml/appwords.mjs` and
   `qml/look.mjs`, held to the web's by `tools/omp.test.ts`, `tools/appwords.test.ts` and `tools/look.test.ts`; the

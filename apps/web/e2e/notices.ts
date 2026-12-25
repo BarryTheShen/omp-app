@@ -10,13 +10,16 @@ export async function expectInNotices(
   expected: string,
   timeout = 60_000,
 ): Promise<void> {
+  const folded = transcript.locator('.tr-note-toggle[aria-expanded="false"]');
   await expect
     .poll(
       async () => {
-        for (const folded of await transcript
-          .locator('.tr-note-toggle[aria-expanded="false"]')
-          .all())
-          await folded.click().catch(() => undefined);
+        // The first one each time: one opened is folded no more, and the next takes its place.
+        for (let left = await folded.count(); left > 0; left -= 1)
+          await folded
+            .first()
+            .click({ timeout: 2_000 })
+            .catch(() => undefined);
         return (await transcript.textContent()) ?? "";
       },
       { timeout },

@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Desktop, Item } from "./desktop";
+import type { Desktop, Item, Which } from "./desktop";
 import { railButton } from "./line";
 import { until } from "./server";
 import { world } from "./world";
@@ -217,10 +217,11 @@ check(
     app.key("ctrl+o");
     await app.one({ text: "What are we working on?" });
     await app.say("a chat of the reports");
-    await app.one({ kind: "Rich", text: "pong", at: -1 }, 20_000);
-    await app.settle();
-    // The box in front is the one it was written in.
+    // The box in front is the one it was written in, and its answer stands over it, not in the windows beside.
     const own = async () => (await app.all({ name: "Message", kind: "TextArea" })).at(-1);
+    const { x, y, w } = await app.box();
+    await app.one({ kind: "Rich", text: "pong", in: { x, y: 0, w, h: y } }, 20_000);
+    await app.settle();
     await until("its box in front", async () => (await own())?.focus === true);
     app.type("@rep");
     await app.one({ text: /report\.md/, top: true });
@@ -242,4 +243,41 @@ check(
     app.key("Escape", "ctrl+a", "BackSpace");
   },
   120_000,
+);
+
+check(
+  "Open a folder shows the folders to go through, and takes part of a name",
+  async ({ app, server }) => {
+    const now = async (): Promise<string> => (await app.one({ id: "folder" })).name ?? "";
+    await app.press({ id: "folder" });
+    await app.press({ says: /^Open a folder/, top: true });
+    await app.press({ name: "Folder path" });
+    app.key("ctrl+a");
+    app.type(`${server.folder}/reports`);
+    app.key("Return");
+    await app.gone({ id: "open-folder" });
+    await app.press({ id: "folder" });
+    await app.press({ says: /^Open a folder/, top: true });
+    const dialog: Which = { in: await app.still({ id: "open-folder" }) };
+    const folders = { ...dialog, kind: "FolderRow" } as const;
+    await app.one({ text: "No folders in it." });
+    await app.press({ ...dialog, name: "The folder above" });
+    await app.one({ ...folders, name: "reports" });
+    await app.press({ ...dialog, name: "The folder above" });
+    await app.press({ ...folders, name: "workspace" });
+    await app.one({ ...folders, name: "reports" });
+    app.picture("open-folder");
+    app.type("EPO");
+    await app.one({ name: "Open reports" });
+    app.key("Return");
+    await app.gone({ id: "open-folder" });
+    expect(await now()).toEndWith("/reports");
+    // The way there is walked back by its names.
+    await app.press({ id: "folder" });
+    await app.press({ says: /^Open a folder/, top: true });
+    await app.one({ text: "No folders in it." });
+    await app.press({ in: await app.still({ id: "open-folder" }), name: "workspace" });
+    await app.press({ name: "Open workspace" });
+    await until("the folder", async () => (await now()).endsWith("/workspace"));
+  },
 );

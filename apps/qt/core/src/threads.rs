@@ -6,13 +6,46 @@
 
 use std::cmp::Ordering;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::client::{CallError, Connection};
+use crate::pressed::Press;
 
 /// The port, and the stream every device hears a thread change on.
 pub const PORT: &str = "A0.threads";
 pub const CHANGED: &str = "A0.threads/changed";
+
+/// What a call makes of the thread it names, as the person's own changes to one do (the web's `threadEdits`): the fields of
+/// its summary as they will be, `pinnedAt` null for no pin. None for any other call.
+pub fn edit_of(method: &str, args: &Value, now: u64) -> Option<Value> {
+    let field = |name: &str| Some(json!({ name: args[name] }));
+    match method {
+        "setPinned" => Some(json!({ "pinnedAt": (args["pinned"] == true).then_some(now) })),
+        "setTitle" => field("title"),
+        "setKind" => field("kind"),
+        "setState" => field("state"),
+        "setTags" => field("tags"),
+        _ => None,
+    }
+}
+
+/// A thread's summary with what was pressed on it since (the web's `withEdits`).
+pub fn with_edits(summary: &mut Value, edits: &[Press<Value>]) {
+    let Some(summary) = summary.as_object_mut() else { return };
+    for edit in edits {
+        if summary.get("id").and_then(Value::as_str) != Some(&edit.on) {
+            continue;
+        }
+        let Some(fields) = edit.makes.as_object() else { continue };
+        for (field, value) in fields {
+            if value.is_null() {
+                summary.remove(field);
+            } else {
+                summary.insert(field.clone(), value.clone());
+            }
+        }
+    }
+}
 
 /// The list with a changed thread as the change has it, in the server's order (latest entry first); `None` when the list
 /// must be read again instead: the main chat changed, the server sent no summary, or the thread's chat is one the list
@@ -105,16 +138,69 @@ pub fn asked(held: Option<&Value>, all: bool, says_changes: bool) -> Value {
     args
 }
 
-/// One thread: its summary and every entry.
-pub async fn read(connection: &Connection, id: &str) -> Result<Value, CallError> {
-    connection.call(PORT, "read", serde_json::json!({ "id": id })).await
+/// A server that sends only the entries after the ones a reader holds.
+const TAILS: &str = "host.thread-tails";
+/// About what one piece of the threads read ahead brings, before compression: half a second of a slow line.
+const AHEAD_PIECE: usize = 16 * 1024;
+
+/// How many of a read thread's entries are as the server has them, for it to send only those after them: none of one opened
+/// here, whose first entry is this app's own making until the thread is read once (the web's `entriesHeld`).
+pub fn held(read: &Value) -> usize {
+    let entries = read["entries"].as_array().map_or(&[][..], Vec::as_slice);
+    entries.first().filter(|first| first["at"] == read["summary"]["createdAt"]).map_or(0, |_| entries.len())
 }
 
-/// One chat's open threads in full (`{threads: [{summary, entries}]}`), read once the chat opened so any of them shows at
-/// once; `have` (thread id → entry count) names those this computer holds already, which the server leaves out when
-/// their count is the same (the web's `preloadOpenThreads`).
+/// A thread from what came of it: its `entries`, after the first `from` of the ones held when it says so.
+pub fn joined(held: Option<&Value>, mut came: Value) -> Value {
+    let from = came["from"].as_u64().and_then(|from| usize::try_from(from).ok()).unwrap_or(0);
+    if let Some(came) = came.as_object_mut() {
+        came.remove("from");
+    }
+    let Some(before) = held.and_then(|held| held["entries"].as_array()).filter(|_| from > 0) else { return came };
+    if let Some(rest) = came["entries"].as_array_mut() {
+        rest.splice(0..0, before.iter().take(from).cloned());
+    }
+    came
+}
+
+/// One thread: its summary and every entry; of one `kept` here, only the entries after its own come over the link.
+pub async fn read(connection: &Connection, id: &str, kept: Option<Value>) -> Result<Value, CallError> {
+    let have = kept.as_ref().filter(|_| connection.has_capability(TAILS)).map_or(0, held);
+    let mut args = serde_json::json!({ "id": id });
+    if have > 0 {
+        args["have"] = have.into();
+    }
+    Ok(joined(kept.as_ref(), connection.call(PORT, "read", args).await?))
+}
+
+/// One chat's open threads (`{threads: [{summary, entries, from?}], more?}`, each for `joined`), read once the chat opened so
+/// any of them shows at once; `have` (thread id → entry count) names those this computer holds already: the server leaves
+/// one out when its count is the same, and sends of the others what comes after (the web's `preloadOpenThreads`).
 pub async fn read_open(connection: &Connection, owner: &str, have: &serde_json::Map<String, Value>) -> Result<Value, CallError> {
-    connection.call(PORT, "readOpen", serde_json::json!({ "owner": owner, "have": have })).await
+    let mut args = serde_json::json!({ "owner": owner, "have": have });
+    if connection.has_capability(TAILS) {
+        args["tails"] = true.into();
+        args["piece"] = AHEAD_PIECE.into();
+    }
+    connection.call(PORT, "readOpen", args).await
+}
+
+/// Whether a thread stands in a chat's Workbench: its own, or one shared with it (`thread-shares`; `threads.mjs` `isOf`).
+pub fn is_of(summary: &Value, chat: &str, shares: &Value) -> bool {
+    summary["owner"] == chat || shared_chats(summary, shares).any(|with| with == chat)
+}
+
+/// The chats a thread is shared with, beside the one that owns it.
+pub fn shared_chats<'a>(summary: &Value, shares: &'a Value) -> impl Iterator<Item = &'a str> {
+    let shared = summary["id"].as_str().and_then(|id| shares.get(id));
+    shared.and_then(|shared| shared["with"].as_array()).into_iter().flatten().filter_map(Value::as_str)
+}
+
+/// Whether the list names every chat that shares a thread; one it does not name is read with the list.
+pub fn names_all(list: &Value, shares: &Value) -> bool {
+    let named = |chat: &Value| list["chats"].as_array().is_none_or(|chats| chats.iter().any(|one| one["threadId"] == *chat));
+    let each = shares.as_object().into_iter().flat_map(|shares| shares.values());
+    each.filter_map(|shared| shared["with"].as_array()).flatten().all(named)
 }
 
 /// Every thread's id in the list, for the ids named in texts (`threads.mjs` `knownIds`): sorted, so the string stays the same
@@ -138,6 +224,63 @@ pub fn waiting(list: &Value) -> i32 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn what_was_pressed_on_a_thread_shows_in_it() {
+        let mut presses = crate::pressed::Pressed::default();
+        let mut press = |id: &str, method: &str, args: Value| {
+            presses.press(id, edit_of(method, &args, 5).unwrap(), id);
+        };
+        press("a", "setPinned", json!({ "id": "a", "pinned": true }));
+        press("a", "setTitle", json!({ "id": "a", "title": "Second" }));
+        press("a", "setState", json!({ "id": "a", "state": "closed" }));
+        press("b", "setPinned", json!({ "id": "b", "pinned": false }));
+        press("b", "setTags", json!({ "id": "b", "tags": ["x"] }));
+        let shown = |mut summary: Value| {
+            with_edits(&mut summary, presses.now());
+            summary
+        };
+        assert_eq!(
+            shown(json!({ "id": "a", "title": "First", "state": "open", "tags": [] })),
+            json!({ "id": "a", "title": "Second", "state": "closed", "tags": [], "pinnedAt": 5 })
+        );
+        assert_eq!(shown(json!({ "id": "b", "pinnedAt": 3, "tags": [] })), json!({ "id": "b", "tags": ["x"] }));
+        let other = json!({ "id": "c", "pinnedAt": 3 });
+        assert_eq!(shown(other.clone()), other);
+        assert_eq!(edit_of("message", &json!({ "id": "a", "text": "x" }), 5), None);
+    }
+
+    #[test]
+    fn a_threads_later_entries_go_after_the_ones_held() {
+        let entries = |ids: &[&str]| json!(ids.iter().enumerate().map(|(at, id)| json!({ "id": id, "at": at })).collect::<Vec<_>>());
+        let kept = json!({ "summary": { "createdAt": 0, "entries": 2 }, "entries": entries(&["a", "b"]) });
+        assert_eq!(held(&kept), 2);
+        // One opened here has an entry of the app's own making, with the time it was sent.
+        assert_eq!(held(&json!({ "summary": { "createdAt": 5 }, "entries": entries(&["e1"]) })), 0);
+        let summary = json!({ "createdAt": 0, "entries": 3 });
+        let next = joined(Some(&kept), json!({ "summary": summary, "entries": [{ "id": "c", "at": 9 }], "from": 2 }));
+        assert_eq!(next["summary"]["entries"], 3);
+        assert_eq!(next["entries"].as_array().unwrap().iter().map(|entry| entry["id"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert_eq!(next.get("from"), None);
+        // Read from its start, it is what came: the thread was put back, or an older server answered.
+        assert_eq!(joined(Some(&kept), json!({ "entries": [], "from": 0 }))["entries"], json!([]));
+        assert_eq!(joined(Some(&kept), json!({ "entries": entries(&["x"]) }))["entries"][0]["id"], "x");
+    }
+
+    #[test]
+    fn a_shared_thread_is_of_each_of_its_chats() {
+        let shares = json!({ "t1": { "with": ["b", "c"] } });
+        let shared = json!({ "id": "t1", "owner": "a" });
+        assert!(["a", "b", "c"].iter().all(|chat| is_of(&shared, chat, &shares)));
+        assert!(!is_of(&shared, "d", &shares));
+        assert!(!is_of(&json!({ "id": "t2", "owner": "a" }), "b", &shares));
+        // An older server shares nothing.
+        assert!(!is_of(&shared, "b", &Value::Null));
+        let list = json!({ "chats": [{ "threadId": "a" }, { "threadId": "b" }] });
+        assert!(!names_all(&list, &shares));
+        assert!(names_all(&list, &json!({ "t1": { "with": ["b"] } })));
+        assert!(names_all(&list, &Value::Null));
+    }
 
     #[test]
     fn a_change_from_a_chat_the_list_does_not_name_reads_the_list_again() {

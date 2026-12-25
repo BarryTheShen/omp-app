@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import {
@@ -8,6 +8,7 @@ import {
   SHARE_TICKET_MS,
 } from "@omp-app/contracts";
 import type { Server, ServerWebSocket } from "bun";
+import { closeCode, HTTP_IDLE_SECONDS } from "../../../connection-rules";
 import type { Logger } from "../../../logging";
 import { typedBody } from "./sniff";
 
@@ -37,7 +38,22 @@ export interface GateOptions {
   readonly logger?: Logger;
   /** A device opened the share for the first time: the list of devices it was opened on changed. */
   readonly onOpened?: () => void;
+  /** Who is signed in changed (`Gate.signedIn`). */
+  readonly onSigned?: () => void;
+  /** As the share was before the server was started again: who was signed in, who had opened it, and its last use. */
+  readonly before?: {
+    readonly signedIn: readonly KeptSession[];
+    readonly openedBy: readonly string[];
+    readonly usedAt: number;
+  };
   readonly now?: () => number;
+}
+
+/** A device signed in to a share, as it is kept on disk: by its cookie's hash, never by the cookie. */
+export interface KeptSession {
+  readonly hash: string;
+  readonly deviceId: string | null;
+  readonly deviceName: string;
 }
 
 /** One share's own address (#2788): only devices signed in through a ticket from the app get past it. */
@@ -48,6 +64,7 @@ export interface Gate {
   ticket(deviceId: string | null, deviceName: string): string;
   /** Ends a device's sessions: it was removed from the paired devices. */
   forget(deviceId: string): void;
+  signedIn(): readonly KeptSession[];
   lastUsedAt(): number;
   openedBy(): readonly string[];
   stop(): void;
@@ -58,11 +75,17 @@ interface Signed {
   readonly deviceName: string;
 }
 
+interface Session extends Signed {
+  /** Ends what the device has open here, when it is removed. */
+  readonly ended: AbortController;
+}
+
 interface Ticket extends Signed {
   readonly expiresAt: number;
 }
 
 interface SocketData {
+  readonly session: Session;
   readonly path: string;
   readonly headers: Headers;
   readonly protocols: readonly string[];
@@ -71,6 +94,7 @@ interface SocketData {
 }
 
 const token = (): string => randomBytes(32).toString("base64url");
+const hashOf = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 const escapeHtml = (text: string): string =>
   text.replace(/[&<>"]/g, (character) => `&#${character.charCodeAt(0)};`);
@@ -121,9 +145,16 @@ export async function openGate(options: GateOptions): Promise<Gate> {
   const { shareId, target } = options;
   const cookieName = `${SHARE_COOKIE_PREFIX}${shareId}`;
   const tickets = new Map<string, Ticket>();
-  const sessions = new Map<string, Signed>();
-  const opened = new Set<string>();
-  let used = now();
+  /** By the hash of the cookie that names them. */
+  const sessions = new Map<string, Session>(
+    options.before?.signedIn.map(({ hash, deviceId, deviceName }) => [
+      hash,
+      { deviceId, deviceName, ended: new AbortController() },
+    ]),
+  );
+  const sockets = new Set<ServerWebSocket<SocketData>>();
+  const opened = new Set<string>(options.before?.openedBy);
+  let used = options.before?.usedAt ?? now();
   let lastRefusalLog = Number.NEGATIVE_INFINITY;
   const pageRoot = target.kind === "page" ? await realpath(target.root) : null;
   const upstreamHost =
@@ -137,11 +168,11 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     options.logger?.warn("share.refused", { share: shareId, reason });
   };
 
-  const sessionOf = (request: Request): Signed | null => {
+  const sessionOf = (request: Request): Session | null => {
     const value = cookiesOf(request.headers.get("cookie")).find(
       ([name]) => name === cookieName,
     )?.[1];
-    return value === undefined ? null : (sessions.get(value) ?? null);
+    return value === undefined ? null : (sessions.get(hashOf(value)) ?? null);
   };
 
   const isReserved = (name: string): boolean =>
@@ -217,7 +248,12 @@ export async function openGate(options: GateOptions): Promise<Gate> {
     return origin !== null && origin !== own && !reading;
   };
 
-  const proxy = async (request: Request, url: URL): Promise<Response> => {
+  const proxy = async (
+    request: Request,
+    url: URL,
+    session: Session,
+    server: Server<SocketData>,
+  ): Promise<Response> => {
     if (target.kind !== "service")
       return page(500, "Not a service", "This share holds no service.");
     let response: Response;
@@ -230,8 +266,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         decompress: false,
         // The browser leaving (a closed page, a broken link) ends the request to the service too: a stream that never
         // ends by itself (omp's statistics page's) otherwise held its connection for good, until the server's 256 were
-        // all taken and every request it made timed out (Dec 20).
-        signal: request.signal,
+        // all taken and every request it made timed out (Dec 20). So does the device being removed.
+        signal: AbortSignal.any([request.signal, session.ended.signal]),
       } as RequestInit);
     } catch {
       return page(
@@ -241,6 +277,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       );
     }
     const headers = new Headers(response.headers);
+    // A stream of events may say nothing for hours.
+    if (headers.get("content-type")?.startsWith("text/event-stream")) server.timeout(request, 0);
     headers.delete("set-cookie");
     for (const cookie of response.headers.getSetCookie()) {
       const name = cookie.slice(0, cookie.indexOf("=")).trim();
@@ -301,11 +339,13 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         );
       }
       const value = token();
-      sessions.set(value, { deviceId: ticket.deviceId, deviceName: ticket.deviceName });
+      const { deviceId, deviceName } = ticket;
+      sessions.set(hashOf(value), { deviceId, deviceName, ended: new AbortController() });
       const known = opened.size;
       opened.add(ticket.deviceName);
       if (opened.size > known) options.onOpened?.();
       used = now();
+      options.onSigned?.();
       options.logger?.info("share.opened", { share: shareId, device: ticket.deviceName });
       const first = target.kind === "page" ? `/${encodeURI(target.entry)}` : "/";
       return new Response(null, {
@@ -326,7 +366,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         "Another page asked for this share. Open it from the app's Ports panel, or the link in the chat.",
       );
     }
-    if (sessionOf(request) === null) {
+    const session = sessionOf(request);
+    if (session === null) {
       refused("not signed in");
       return page(
         403,
@@ -352,6 +393,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       ])
         headers.delete(name);
       const data: SocketData = {
+        session,
         path: `${url.pathname}${url.search}`,
         headers,
         protocols,
@@ -365,16 +407,20 @@ export async function openGate(options: GateOptions): Promise<Gate> {
         "The request asked for a WebSocket the gate could not open.",
       );
     }
-    return proxy(request, url);
+    return proxy(request, url, session, server);
   };
 
   const serveOn = (port: number) =>
     Bun.serve<SocketData, never>({
       hostname: options.address,
       port,
+      // Bun ends a request after 10 s without a word, and a browser may then send it again: a slow page or a report of
+      // the service takes longer than that.
+      idleTimeout: HTTP_IDLE_SECONDS,
       fetch: handle,
       websocket: {
         open(socket: ServerWebSocket<SocketData>) {
+          sockets.add(socket);
           const upstream = new WebSocket(`ws://${upstreamBase}${socket.data.path}`, {
             headers: Object.fromEntries(socket.data.headers),
             protocols: [...socket.data.protocols],
@@ -392,8 +438,7 @@ export async function openGate(options: GateOptions): Promise<Gate> {
                 : new Uint8Array(event.data as ArrayBuffer),
             );
           };
-          upstream.onclose = (event) =>
-            socket.close(event.code === 1005 ? 1000 : event.code, event.reason);
+          upstream.onclose = (event) => socket.close(closeCode(event.code), event.reason);
           upstream.onerror = () => socket.close(1011, "The service closed the connection.");
         },
         message(socket: ServerWebSocket<SocketData>, message: string | Buffer) {
@@ -404,7 +449,8 @@ export async function openGate(options: GateOptions): Promise<Gate> {
           else socket.data.waiting.push(data);
         },
         close(socket: ServerWebSocket<SocketData>, code: number, reason: string) {
-          socket.data.upstream?.close(code === 1005 ? 1000 : code, reason);
+          sockets.delete(socket);
+          socket.data.upstream?.close(closeCode(code), reason);
         },
       },
     });
@@ -434,10 +480,18 @@ export async function openGate(options: GateOptions): Promise<Gate> {
       return `${url.slice(0, -1)}${SHARE_ENTER_PATH}?ticket=${id}`;
     },
     forget(deviceId) {
-      for (const [value, session] of sessions)
-        if (session.deviceId === deviceId) sessions.delete(value);
+      for (const [value, session] of sessions) {
+        if (session.deviceId !== deviceId) continue;
+        sessions.delete(value);
+        session.ended.abort();
+      }
+      for (const socket of [...sockets])
+        if (socket.data.session.deviceId === deviceId)
+          socket.close(4401, "This device was removed from the app.");
       for (const [id, ticket] of tickets) if (ticket.deviceId === deviceId) tickets.delete(id);
     },
+    signedIn: () =>
+      [...sessions].map(([hash, { deviceId, deviceName }]) => ({ hash, deviceId, deviceName })),
     lastUsedAt: () => used,
     openedBy: () => [...opened],
     stop() {

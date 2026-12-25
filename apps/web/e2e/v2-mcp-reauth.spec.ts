@@ -176,7 +176,7 @@ realTest.describe("new UI: signing in to an MCP server again", () => {
         await row.getByRole("button", { name: "Sign in again" }).click();
 
         // The page to open is the server's own sign-in address, for any device's browser.
-        const link = servers(page).getByRole("link", { name: "fixture-oauth's sign-in page" });
+        const link = servers(page).getByRole("link", { name: "Open the sign-in page" });
         await expect(link).toBeVisible({ timeout: 60_000 });
         const authorize = new URL((await link.getAttribute("href")) ?? "");
         expect(`${authorize.origin}${authorize.pathname}`).toBe(

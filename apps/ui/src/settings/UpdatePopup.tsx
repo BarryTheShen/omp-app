@@ -111,10 +111,10 @@ export function UpdatePopup({ client }: { readonly client: AppClient }): ReactNo
 
   if (state.kind === "none" && desktopNewer === null) return null;
   return (
-    // Above the message box, whose Send and microphone are in that corner.
+    // Above the message box, whose Send and microphone are in that corner; under a dialog (z-50), whose Submit it covered.
     <section
       aria-label="omp-app update"
-      className="fixed right-4 bottom-28 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-l2 bg-card p-3 text-sm text-t1 shadow-lg max-sm:top-[calc(env(safe-area-inset-top)+3.75rem)] max-sm:bottom-auto"
+      className="fixed right-4 bottom-28 z-40 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-l2 bg-card p-3 text-sm text-t1 shadow-lg max-sm:top-[calc(env(safe-area-inset-top)+3.75rem)] max-sm:bottom-auto"
     >
       {state.kind === "offer" && (
         <>

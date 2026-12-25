@@ -4,6 +4,7 @@
  * split among the chats; the pace; the rules that pause chats while a condition holds (on or off, edit, remove, new);
  * the queue of held chats (move, Continue now, Skip); and what the rules did.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   ChatSessionPort,
@@ -16,7 +17,7 @@ import {
   type UsageRulesResult,
 } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
-import { ActionSheetIOS, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useHistory, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
@@ -25,12 +26,12 @@ import {
   cacheWords,
   chatName,
   conditionWords,
+  HELD_LATER,
   holdWords,
   LISTED_CHATS,
   NEW_RULE,
   paceWords,
   percentOf,
-  QUEUE_LATER,
   REASON_WORDS,
   RULES_LATER,
   scopeWords,
@@ -39,6 +40,8 @@ import {
   whenWords,
 } from "../../../ui/src/dashboard/usageControl";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
+import { AppSwitch } from "../AppSwitch";
+import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
 import { AccountsSection } from "../UsageTab";
 import { Button, Heading, kit, seriesColor } from "./kit";
@@ -97,8 +100,11 @@ export function UsagePart({
           reload={control.reload}
         />
       </Part>
-      <Part title="Queue" hint="The chats the rules hold, in the order they continue.">
-        <Queue client={client} running={running} control={control} />
+      <Part
+        title="Held chats"
+        hint="The chats the rules hold. They go on together, once nothing holds them."
+      >
+        <Held client={client} running={running} control={control} />
       </Part>
       <Part title="Activity" hint="What the rules did, newest first.">
         <Activity running={running} control={control} />
@@ -353,7 +359,7 @@ function Rules({
           <View key={rule.id} style={kit.card} accessibilityLabel={rule.name}>
             <View style={kit.row}>
               <Text style={[kit.text, kit.grow]}>{rule.name}</Text>
-              <Switch
+              <AppSwitch
                 accessibilityLabel={`${rule.name} on`}
                 value={rule.enabled}
                 onValueChange={(enabled) => act(session.setUsageRule({ ...rule, enabled }))}
@@ -415,7 +421,7 @@ function Condition({
 }) {
   return (
     <View style={styles.condition}>
-      <Switch accessibilityLabel={label} value={on} onValueChange={onOn} />
+      <AppSwitch accessibilityLabel={label} value={on} onValueChange={onOn} />
       <Text style={kit.text}>{label}</Text>
       {on ? children : null}
     </View>
@@ -487,7 +493,7 @@ function RuleEditor({
   ];
 
   const pickProvider = () =>
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Running a model of",
         options: ["any provider", ...providerChoices, "Cancel"],
@@ -642,8 +648,8 @@ function RuleEditor({
 
 type Control = ReturnType<typeof useUsageControl>;
 
-/** The held chats in the order they continue: why each waits, when it continues, and the reader's say over it. */
-function Queue({
+/** The held chats: why each waits and until when, and the reader's say over it. */
+function Held({
   client,
   running,
   control,
@@ -653,35 +659,25 @@ function Queue({
   control: Control;
 }) {
   const [failure, setFailure] = useState<string | null>(null);
-  const { queue, rules, queueProblem: problem, reload } = control;
+  const { held, rules, heldProblem: problem, reload } = control;
   const session = client.port(ChatSessionPort);
   const act = (work: Promise<unknown>): void => {
     setFailure(null);
     work
       .then(reload)
-      .catch((caught: unknown) =>
-        setFailure(problemWords(caught, QUEUE_LATER, "change the queue")),
-      );
+      .catch((caught: unknown) => setFailure(problemWords(caught, HELD_LATER, "change that")));
   };
   if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;
-  if (queue === null) return <Text style={kit.muted}>Reading…</Text>;
-  if (queue.chats.length === 0)
+  if (held === null) return <Text style={kit.muted}>Reading…</Text>;
+  if (held.chats.length === 0)
     return (
       <Text style={kit.muted}>No chat is held: every chat a rule lists runs as you left it.</Text>
     );
   const now = Date.now();
-  const ids = queue.chats.map((chat) => chat.id);
   const ruleList = rules?.rules.map((each) => each.rule) ?? [];
-  const move = (index: number, by: -1 | 1): void => {
-    const order = [...ids];
-    const [taken] = order.splice(index, 1);
-    if (taken === undefined) return;
-    order.splice(index + by, 0, taken);
-    act(session.orderUsageQueue({ threadIds: order }));
-  };
   return (
     <>
-      {queue.chats.map((chat, index) => {
+      {held.chats.map((chat) => {
         const name = chatName(chat.id, running);
         return (
           <View key={chat.id} style={kit.card} accessibilityLabel={name}>
@@ -692,22 +688,7 @@ function Queue({
             {chat.hold.since === undefined ? null : (
               <Text style={kit.note}>{cacheWords(chat.hold.since, now)}</Text>
             )}
-            {chat.continuesAt === null ? null : (
-              <Text style={kit.muted}>Continues at {whenWords(chat.continuesAt, now)}</Text>
-            )}
             <View style={styles.buttons}>
-              <Button
-                label="↑"
-                accessibilityLabel={`Move ${name} up`}
-                disabled={index === 0}
-                onPress={() => move(index, -1)}
-              />
-              <Button
-                label="↓"
-                accessibilityLabel={`Move ${name} down`}
-                disabled={index === queue.chats.length - 1}
-                onPress={() => move(index, 1)}
-              />
               <Button
                 label="Continue now"
                 onPress={() => act(session.continueHeld({ threadId: chat.id }))}
@@ -717,10 +698,7 @@ function Queue({
           </View>
         );
       })}
-      <Text style={kit.note}>
-        Chats continue in this order, one at a time, three minutes apart. Skip leaves a chat paused
-        for you to resume.
-      </Text>
+      <Text style={kit.note}>Skip leaves a chat paused for you to resume.</Text>
       {failure === null ? null : <Text style={kit.problem}>{failure}</Text>}
     </>
   );

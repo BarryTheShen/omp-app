@@ -14,13 +14,15 @@ The first sentence is the app's reason. It is one of "omp was not found.", "omp 
 
 In a new chat with no model at all, the chat opens; a message you send is answered with "No model is set up yet. Sign in to a provider under Settings → Providers → Sign-in (or set an API key there), choose a model in the message box, then send the message again."
 
+A chat whose provider is signed out opens too, on its own model, and says "Claude is signed out" with **Sign in** and **Switch model**. A message you send meanwhile is answered with the same. Sign in from any one of them, and every chat that stopped for it goes on by itself some seconds later; one you stopped yourself does not. A sign-in to Claude ends about a month after it was made, however much you use it: the app says so three days before, in its chats and in a notification, and **Sign in again** there keeps them from stopping.
+
 In a chat that cannot open, the page says "Could not open this chat:" and one of these:
 
 - "its model is not set up. Sign in to a provider under Settings → Providers → Sign-in, choose a model in the message box, then start a new chat."
 - "omp cannot sign in to its model. Sign in again under Settings → Providers → Sign-in, then start a new chat."
 - "omp stopped as it started. Open a terminal and run “omp-app tui” to see why, then start a new chat."
 
-**Why.** Every chat runs on the omp the package holds, started without its terminal. A chat with no model opens, so that you can sign in from the app (omp signs in inside a chat); a chat whose chosen model is missing, or whose provider refuses the sign-in, stops. Any other reason, such as a damaged install or a computer that is too busy to start omp in time, appears in the app's log.
+**Why.** Every chat runs on the omp the package holds, started without its terminal. A chat with no model opens, so that you can sign in from the app (omp signs in inside a chat); a chat whose model omp does not know any more, or whose provider refuses the sign-in, stops. Any other reason, such as a damaged install or a computer that is too busy to start omp in time, appears in the app's log.
 
 **What to do.**
 
@@ -150,6 +152,13 @@ The window can also say "omp app could not reach" a computer, or "omp app did no
 - "That code no longer works. Make a new one in Settings → App → Devices on a paired device, or with `omp-app pair` on the app's computer." A code works once, for 10 minutes, and a newer code replaces it.
 - `omp-app pair` or `omp-app devices` says "the app is not running, and only the running app can pair or list devices. Start it first (systemctl --user start omp-app when it runs as the service, or omp-app)." Start the app first.
 - `omp-app devices remove <device>` says `no paired device is named "<device>". omp-app devices lists them.`, or `several paired devices match "<device>": give more of the id.` Use the id or name that `omp-app devices` lists.
+
+## The app is slow, or a message does not go out
+
+1. **Look at the dashboard's Speed** (Ctrl+Shift+D, then **Speed**). It lists the slow moments you could notice, each with its reason in words and whose it was: the network's, the server's or the app's ([Using the app](using.md#the-dashboard)).
+2. **The network's:** the page keeps working from this device's copies, and a message says "Sending" until the server has it; nothing you sent is lost. Over Tailscale, `tailscale status` on the server's computer says whether the device is reached directly or through a relay, which is slower. The day's file in [`netlog/`](configuration.md#the-state-folder) has each round trip.
+3. **A message that says "Not sent"** gives the reason: no connection, no answer, or what the server refused. The debug log has the same as a `send-failed` line.
+4. **The server's or the app's:** save the debug log (below) and attach it to an issue with the time it happened.
 
 ## How do I save the debug log?
 

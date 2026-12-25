@@ -27,11 +27,12 @@ export function PlusMenu({
   pause,
   queueLater,
   voice,
+  tour,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  /** The box's setting chips, as the box draws them on a desktop. */
-  readonly settings: ReactNode;
+  /** The chat's setting chips, as its box draws them on a desktop; none in a thread's box. */
+  readonly settings?: ReactNode;
   /** The chat could not be opened: nothing can be attached. */
   readonly closed: boolean;
   /** Opens the device's picker; within the tap, as iOS asks. */
@@ -46,6 +47,8 @@ export function PlusMenu({
   readonly queueLater?: ReactNode;
   /** Voice input's rows, when it is on: start a recording, or open the recent ones. */
   readonly voice?: { readonly onStart: () => void; readonly onRecent: () => void };
+  /** The rows carry their names for a tour's steps: the chat's box alone, as a page has one of each. */
+  readonly tour: boolean;
 }): ReactNode {
   /** A row's action closes the sheet first: what it opens takes the screen. */
   const act = (run: () => void) => () => {
@@ -62,13 +65,18 @@ export function PlusMenu({
             size="icon"
             className={`${PHONE_BOX_KEY} text-t2`}
             aria-label="More"
-            data-tour="plus"
+            data-tour={tour ? "plus" : undefined}
           />
         }
       >
         <Plus />
       </PopoverTrigger>
-      <PopoverContent data-tour="plus-sheet" side="top" align="start" className="gap-0 p-1.5">
+      <PopoverContent
+        data-tour={tour ? "plus-sheet" : undefined}
+        side="top"
+        align="start"
+        className="gap-0 p-1.5"
+      >
         {pause !== undefined && (
           <Row
             label={pause.paused ? "Resume" : "Pause"}
@@ -79,30 +87,37 @@ export function PlusMenu({
         <Row
           label="Photo or file"
           icon={<Paperclip />}
-          tour="attach-files"
+          tour={tour ? "attach-files" : undefined}
           disabled={closed}
           onPress={act(onAttach)}
         />
-        <Row label="Secret" icon={<KeyRound />} tour="add-secret" onPress={act(onAddSecret)} />
+        <Row
+          label="Secret"
+          icon={<KeyRound />}
+          tour={tour ? "add-secret" : undefined}
+          onPress={act(onAddSecret)}
+        />
         <Row label="Quick prompts" icon={<Zap />} onPress={act(onQuickPrompts)} />
         {voice !== undefined && (
           <>
             <Row
               label="Voice input"
               icon={<Mic />}
-              tour="voice-input"
+              tour={tour ? "voice-input" : undefined}
               onPress={act(voice.onStart)}
             />
             <Row label="Recent recordings" icon={<History />} onPress={act(voice.onRecent)} />
           </>
         )}
         {queueLater}
-        <fieldset
-          aria-label="This chat"
-          className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 border-t border-l2 px-1 pt-2 [&_button]:min-h-11"
-        >
-          {settings}
-        </fieldset>
+        {settings !== undefined && (
+          <fieldset
+            aria-label="This chat"
+            className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5 border-t border-l2 px-1 pt-2 [&_button]:min-h-11"
+          >
+            {settings}
+          </fieldset>
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -118,7 +133,7 @@ function Row({
   readonly label: string;
   readonly icon: ReactNode;
   /** The row's name for a tour step. */
-  readonly tour?: string;
+  readonly tour?: string | undefined;
   readonly disabled?: boolean;
   readonly onPress: () => void;
 }): ReactNode {

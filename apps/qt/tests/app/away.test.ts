@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Desktop, type Item, keep, type Which } from "./desktop";
 import { boxOf, first } from "./features";
 import { NAME_AT } from "./front";
-import { chatFiles, chatRow, close, type OverLine, overLine, saidOnServer } from "./line";
-import { type Server, until } from "./server";
+import { chatFiles, chatRow, close, type OverLine, overLine, saidOnServer, USUAL } from "./line";
+import { PATIENCE, type Server, until } from "./server";
 
 /**
  * What is pressed and written while the line is away, or in the middle of something else, is neither lost nor done to
@@ -34,14 +36,13 @@ const check = (name: string, run: (world: OverLine) => Promise<void>, withinMs =
         throw failure;
       } finally {
         line.recover();
-        line.become(CLEAR);
+        line.become(USUAL);
       }
     },
-    withinMs,
+    withinMs * PATIENCE,
   );
 };
 
-const CLEAR = { delayMs: 0, bytesPerSecond: 1e9 };
 const OFF = { name: /Connection: (?:Reconnecting|Disconnected)/ };
 const CONNECTED = { name: /Connection: Connected/ };
 const BOXES = { name: "Message", kind: "TextArea" };
@@ -67,7 +68,16 @@ async function write(app: Desktop, words: string): Promise<void> {
   await until(`"${words}" in the box`, async () => ((await boxOf(app)).text ?? "").endsWith(words));
 }
 async function open(app: Desktop, name: string, words: string): Promise<void> {
+  // The chats of the checks before stand over the old ones: it may be further down.
+  const list = await app.one({ id: "chat-list" });
+  await until(`${name} in the list`, async () => {
+    if ((await app.all(chatRow(name))).length > 0) return true;
+    app.wheel(list, 1);
+    await app.settle();
+    return false;
+  });
   await app.press(chatRow(name));
+  app.wheel(list, -30);
   await app.one({ kind: "Rich", text: words }, 20_000);
 }
 async function emptyBox(app: Desktop): Promise<void> {
@@ -88,6 +98,29 @@ function links(server: Server): number {
     .map((line) => line.trim().split(/\s+/))
     .filter((parts) => parts[2] === far && parts[3] === "01").length;
 }
+
+check("a step opened as the line goes shows its text once it is back", async (world) => {
+  const { app, server, line } = world;
+  const agents = join(server.root, "workspace/.omp/agents");
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(
+    join(agents, "fgprobe.md"),
+    "---\nname: fgprobe\ndescription: Runs one step.\nblocking: true\n---\nDo the assignment.\n",
+  );
+  await first(app);
+  await app.newChat();
+  await send(app, "spawn_foreground_intent 1");
+  await app.one({ text: /tool said: intent-child-done/ }, 60_000);
+  await app.settle();
+  // The app has not noticed yet: it asks for the step over a line that takes it nowhere.
+  line.die();
+  await app.press({ kind: "Head", name: /^task / });
+  await app.one({ text: "Reading…" });
+  line.cut();
+  await app.one(OFF, 40_000);
+  await back(world);
+  await app.one({ name: /^Open the agent IntentProbe/ }, 20_000);
+});
 
 check("a command typed while the line is away runs once it is back", async (world) => {
   const { app } = world;
@@ -178,22 +211,32 @@ for (const { also, into, meanwhile } of ORDERS)
     },
   );
 
-check("a window that closed lets its link to the server go", async ({ app, server }) => {
-  await first(app);
-  await until("the first links", () => links(server) > 0);
-  await Bun.sleep(2_000);
-  const before = links(server);
-  // Chats no workspace shows yet: one that is open comes to the front instead.
-  for (const name of ["Seeded chat 28", "Run the long job"]) {
-    app.key("ctrl+shift+o");
-    await app.one({ text: /^Start a new chat, or open one/ });
-    await open(app, name, name);
-    await until("two windows", async () => (await app.windows()).length === 2);
-    app.key("ctrl+shift+w");
-    await until("one window", async () => (await app.windows()).length < 2);
-  }
-  await until("their links gone", () => links(server) <= before, 15_000);
-});
+check(
+  "a window that closed lets its link to the server go",
+  async ({ app, server }) => {
+    await first(app);
+    // The chats of the tests before this one come back one after another once the line is there: 15 s at most between two
+    // tries (`backoff.rs`).
+    let before = 0;
+    for (let same = 0; same < 20; same++) {
+      const now = links(server);
+      if (now === 0 || now !== before) same = 0;
+      before = now;
+      await Bun.sleep(1_000);
+    }
+    // Chats no workspace shows yet: one that is open comes to the front instead.
+    for (const name of ["Seeded chat 28", "Run the long job"]) {
+      app.key("ctrl+shift+o");
+      await app.one({ text: /^Start a new chat, or open one/ });
+      await open(app, name, name);
+      await until("two windows", async () => (await app.windows()).length === 2);
+      app.key("ctrl+shift+w");
+      await until("one window", async () => (await app.windows()).length < 2);
+    }
+    await until(`their links gone, ${before} before them`, () => links(server) <= before, 15_000);
+  },
+  180_000,
+);
 
 /** Somewhere else to type while a new chat is on its way, and the way out of it. */
 const ELSEWHERE: { where: string; field: Which; into?: (app: Desktop) => Promise<void> }[] = [
@@ -259,7 +302,7 @@ check(
       },
       40_000,
     );
-    line.become(CLEAR);
+    line.become(USUAL);
     await emptyBox(app);
   },
 );
@@ -319,3 +362,39 @@ check("a picture in the box stays with its chat", async ({ app, server }) => {
   await app.press(chip);
   await emptyBox(app);
 });
+
+check(
+  "a file on its way up goes on after the line dropped, and begins anew at a server that was replaced",
+  async (world) => {
+    const { app, server, line } = world;
+    await first(app);
+    const words = Buffer.alloc(8 * 1024 * 1024, "words of a long log\n");
+    const file = join(server.root, "long.log");
+    writeFileSync(file, words);
+    line.become({ delayMs: 50, bytesPerSecond: 1_000_000 });
+    const before = line.bytes.up;
+    await app.press(await boxOf(app));
+    app.copyFile(file);
+    app.key("ctrl+v");
+    const gone = (bytes: number): Promise<unknown> =>
+      until("a part of the file", () => line.bytes.up > before + bytes, 60_000);
+    await gone(2_500_000);
+    await away(world);
+    expect(await app.all({ text: "Not uploaded" })).toEqual([]);
+    await back(world);
+    await gone(5_000_000);
+    await server.halt("SIGKILL");
+    await server.run();
+    await app.one({ text: "8.0 MB" }, 90_000);
+    await app.press(await boxOf(app));
+    app.type("read the log");
+    app.key("Return");
+    await until("the message", () => saidOnServer(server, "read the log") === 1, 30_000);
+    const there = spawnSync("find", [server.root, "-path", "*local*", "-name", "long*.log"], {
+      encoding: "utf8",
+    }).stdout.trim();
+    expect(there.split("\n")).toHaveLength(1);
+    expect(readFileSync(there).equals(words)).toBe(true);
+  },
+  240_000,
+);

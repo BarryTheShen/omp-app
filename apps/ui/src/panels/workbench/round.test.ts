@@ -1,0 +1,256 @@
+import type { OpenQuestionsChat, WaitingQuestion } from "@omp-app/contracts";
+import { describe, expect, test } from "vitest";
+import {
+  answerOf,
+  beginRound,
+  EMPTY_DRAFT,
+  endWords,
+  follow,
+  type Given,
+  give,
+  heldWords,
+  itemsOf,
+  offerWords,
+  ompAnswered,
+  placeIn,
+  type Round,
+  refuse,
+  reminderDays,
+  reminders,
+  sent,
+  setDraft,
+  takeBack,
+  toTheEnd,
+} from "./round";
+
+const asked = (id: string, more: Partial<WaitingQuestion> = {}, multi = false): WaitingQuestion =>
+  ({
+    thread: `t-${id}`,
+    title: `Thread ${id}`,
+    chat: "chat-a",
+    chatTitle: "A chat",
+    ask: "e2",
+    askedAt: 1,
+    question: { id, question: `${id}?`, options: [{ label: "Left" }, { label: "Right" }], multi },
+    ...more,
+  }) as WaitingQuestion;
+const stopped = {
+  threadId: "chat-b",
+  folder: null,
+  title: "Stopped",
+  requests: [{ id: "7", method: "ui.confirm", params: { title: "Go?", message: "" } }],
+} as unknown as OpenQuestionsChat;
+
+const NOW = new Date(2026, 11, 24, 15, 30).getTime();
+const items = (...ids: string[]) =>
+  itemsOf(
+    [],
+    ids.map((id) => asked(id)),
+    NOW,
+  );
+const picked = (label: string): Given => ({
+  kind: "answer",
+  answer: { picked: [label], skipped: false },
+});
+const names = (round: Round) => round.left.map(({ key }) => key.split(":").at(-1));
+const NOBODY = new Set<string>();
+
+describe("the order", () => {
+  test("what stops a chat comes first, then the server's order; what is put away waits for its time", () => {
+    const list = itemsOf(
+      [stopped],
+      [asked("b"), asked("away", { until: NOW + 1 }), asked("back", { until: NOW - 1 })],
+      NOW,
+    );
+    expect(list.map(({ key }) => key)).toEqual(["omp:chat-b:7", "t-b:e2:b", "t-back:e2:back"]);
+    expect(offerWords(list)).toEqual({ title: "Answer 3 questions", from: "from 2 chats" });
+    expect(offerWords(list.slice(0, 1))).toEqual({
+      title: "Answer 1 question",
+      from: "from 1 chat",
+    });
+  });
+
+  test("at the end: behind the last one, and still as many", () => {
+    let round = give(beginRound(items("a", "b", "c"), NOW), picked("Left"), NOW);
+    expect(placeIn(round)).toEqual({ at: 2, of: 3, done: 1 });
+    round = toTheEnd(round);
+    expect(names(round)).toEqual(["c", "b"]);
+    expect(placeIn(round)).toEqual({ at: 2, of: 3, done: 1 });
+    const last = give(round, picked("Left"), NOW);
+    expect(toTheEnd(last)).toBe(last);
+  });
+});
+
+describe("taking back", () => {
+  test("a tap by mistake comes back with nothing chosen; for a note the choice stays", () => {
+    const round = give(beginRound(items("a", "b"), NOW), picked("Left"), NOW);
+    const back = takeBack(round);
+    expect(names(back)).toEqual(["a", "b"]);
+    expect(back).toMatchObject({ way: "back", held: null, done: [], drafts: {} });
+    expect(takeBack(round, true).drafts["t-a:e2:a"]).toMatchObject({ picked: ["Left"], note: "" });
+  });
+
+  test("words and several picks come back as they were", () => {
+    const written: Given = {
+      kind: "answer",
+      answer: { picked: [], typed: "Up", skipped: false },
+    };
+    expect(
+      takeBack(give(beginRound(items("a"), NOW), written, NOW)).drafts["t-a:e2:a"],
+    ).toMatchObject({ typed: "Up" });
+    const several = beginRound(itemsOf([], [asked("m", {}, true)], NOW), NOW);
+    expect(takeBack(give(several, picked("Left"), NOW)).drafts["t-m:e2:m"]).toMatchObject({
+      picked: ["Left"],
+    });
+  });
+
+  test("half an answer that a tap, a skip or a wait took the place of is there again", () => {
+    const half = { ...EMPTY_DRAFT, typed: "Hal" };
+    const round = setDraft(beginRound(items("a", "b"), NOW), "t-a:e2:a", half);
+    const skipped: Given = { kind: "answer", answer: { picked: [], skipped: true } };
+    for (const given of [picked("Left"), skipped, { kind: "away", until: NOW + 1 } as const])
+      expect(takeBack(give(round, given, NOW)).drafts["t-a:e2:a"]).toBe(half);
+  });
+
+  test("from the end the round goes on; what is sent cannot be taken back", () => {
+    const ended = give(beginRound(items("a"), NOW), picked("Left"), NOW);
+    expect(ended.endedAt).toBe(NOW);
+    expect(takeBack(ended)).toMatchObject({ endedAt: null });
+    const gone = sent(ended);
+    expect(takeBack(gone)).toBe(gone);
+  });
+
+  test("a refused answer is on the screen again with the choice and why, before the one that was there", () => {
+    const round = give(beginRound(items("a", "b"), NOW), picked("Left"), NOW);
+    if (round.held === null) throw new Error("nothing held");
+    const back = refuse(sent(round), round.held, "No room");
+    expect(names(back)).toEqual(["a", "b"]);
+    expect(back.drafts["t-a:e2:a"]).toMatchObject({ picked: ["Left"] });
+    expect(back.refused).toEqual({ key: "t-a:e2:a", reason: "No room" });
+  });
+});
+
+describe("what changes meanwhile", () => {
+  test("a new question goes behind the last one, and one done does not come again", () => {
+    const round = give(beginRound(items("a", "b"), NOW), picked("Left"), NOW);
+    const next = follow(round, items("new", "a", "b"), NOBODY, NOW);
+    expect(names(next)).toEqual(["b", "new"]);
+    expect(placeIn(next)).toEqual({ at: 2, of: 3, done: 1 });
+    expect(next.elsewhere).toBe(false);
+    expect(next.held).toBe(round.held);
+  });
+
+  test("one answered elsewhere leaves without a word, unless it is the one on the screen", () => {
+    const round = beginRound(items("a", "b", "c"), NOW);
+    expect(follow(round, items("a", "c"), NOBODY, NOW)).toMatchObject({ elsewhere: false });
+    const next = follow(round, items("b", "c"), NOBODY, NOW);
+    expect(names(next)).toEqual(["b", "c"]);
+    expect(next.elsewhere).toBe(true);
+    expect(follow(round, round.left, NOBODY, NOW)).toBe(round);
+  });
+
+  test("an answer held for one that is gone by then is not sent", () => {
+    const round = give(beginRound(items("a", "b"), NOW), picked("Left"), NOW);
+    expect(follow(round, items("b"), NOBODY, NOW).held).toBeNull();
+  });
+
+  test("omp's question stays while its card sends the answer", () => {
+    const round = beginRound(itemsOf([stopped], [asked("a")], NOW), NOW);
+    expect(names(follow(round, items("a"), new Set(["omp:chat-b:7"]), NOW))).toEqual(["7", "a"]);
+    expect(names(ompAnswered(round, "omp:chat-b:7", NOW))).toEqual(["a"]);
+  });
+
+  test("the end stays the end", () => {
+    const ended = give(beginRound(items("a"), NOW), picked("Left"), NOW);
+    expect(follow(ended, items("b"), NOBODY, NOW)).toBe(ended);
+  });
+});
+
+describe("what the end says", () => {
+  const tomorrow = new Date(2026, 11, 25, 9).getTime();
+  test("how many were answered, a skip too, from how many chats, and what comes back", () => {
+    let round = beginRound(items("a", "b", "c", "d"), NOW);
+    round = give(round, picked("Left"), NOW);
+    round = give(round, { kind: "answer", answer: { picked: [], skipped: true } }, NOW);
+    round = give(round, { kind: "away", until: tomorrow }, NOW);
+    round = give(round, { kind: "away", until: tomorrow }, NOW + 6 * 60_000);
+    expect(endWords(round)).toEqual({
+      cheer: true,
+      title: "All done",
+      line: "2 questions from 1 chat, in 6 minutes",
+      away: "2 come back tomorrow at 09:00",
+    });
+  });
+
+  test("only put away: no cheer, and the first that comes back", () => {
+    let round = beginRound(items("a", "b"), NOW);
+    round = give(round, { kind: "away", until: tomorrow }, NOW);
+    round = give(round, { kind: "away", until: new Date(2026, 11, 24, 20).getTime() }, NOW);
+    expect(endWords(round)).toEqual({
+      cheer: false,
+      title: "Nothing left for now",
+      line: null,
+      away: "2 come back, the first tonight at 20:00",
+    });
+  });
+
+  test("a quick one", () => {
+    expect(endWords(give(beginRound(items("a"), NOW), picked("Left"), NOW + 5_000)).line).toBe(
+      "1 question from 1 chat, in under a minute",
+    );
+  });
+});
+
+describe("the times to put a question away until", () => {
+  test("in the afternoon", () => {
+    expect(reminders(NOW).map(({ label, when }) => `${label}: ${when}`)).toEqual([
+      "Tonight: Today 20:00",
+      "In a day: Tomorrow 15:30",
+      "Tomorrow morning: Tomorrow 09:00",
+      "In 3 days: Sun 27 Dec 15:30",
+      "In a week: Thu 31 Dec 15:30",
+    ]);
+  });
+
+  test("from 19:00 on tonight is over", () => {
+    const late = new Date(2026, 11, 24, 22, 10).getTime();
+    expect(reminders(late)[0]).toEqual({
+      label: "In 3 hours",
+      when: "Tomorrow 01:10",
+      until: late + 3 * 3_600_000,
+    });
+  });
+
+  test("the next 14 days, from tomorrow, at 09:00", () => {
+    const days = reminderDays(NOW);
+    expect(days).toHaveLength(14);
+    expect(days[0]).toEqual({
+      label: "Fri",
+      when: "25 Dec",
+      until: new Date(2026, 11, 25, 9).getTime(),
+    });
+    expect(days[13]?.when).toBe("7 Jan");
+  });
+
+  test("the line that offers to take it back says when it is back", () => {
+    const away = (until: number) => {
+      const { held } = give(beginRound(items("a"), NOW), { kind: "away", until }, NOW);
+      return held === null ? "" : heldWords(held, NOW);
+    };
+    expect(away(new Date(2026, 11, 27, 9).getTime())).toBe("Back on Sunday at 09:00");
+    expect(away(new Date(2027, 0, 3, 9).getTime())).toBe("Back on 3 Jan at 09:00");
+  });
+});
+
+test("a draft is an answer once something is picked or written", () => {
+  expect(answerOf(EMPTY_DRAFT)).toBeNull();
+  expect(answerOf({ ...EMPTY_DRAFT, typed: "  ", note: "why" })).toBeNull();
+  expect(answerOf({ ...EMPTY_DRAFT, picked: ["Left"], note: " why " })).toEqual({
+    picked: ["Left"],
+    note: "why",
+    skipped: false,
+  });
+  const round = setDraft(beginRound(items("a"), NOW), "t-a:e2:a", { ...EMPTY_DRAFT, typed: "x" });
+  // Answered, its draft is gone with it.
+  expect(give(round, picked("Left"), NOW).drafts).toEqual({});
+});

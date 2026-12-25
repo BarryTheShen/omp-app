@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ThreadId, type TodoAuthor, type TodoBoard } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { TodoRefused, TodoStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 async function folder(): Promise<string> {

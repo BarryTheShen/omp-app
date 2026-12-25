@@ -5,20 +5,24 @@
  * runs of tool calls are grouped. A tap takes it, written to the look every device shares (`AppLookStore`). A style or
  * the grouping shows at once (`lookPrefs.ts`); a theme reloads the app in it and opens this page again (`useThemeSync`).
  */
+
 import type { AppClient } from "@omp-app/client";
 import { type AppLook, AppLookStore, type AppLookValues } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { follow } from "../../../../ui/src/follow";
 import { PALETTES } from "../../../../ui/src/theme/palettes";
 import { STYLES } from "../../../../ui/src/theme/style";
 import { THEMES, type ThemeInfo } from "../../../../ui/src/theme/themes";
+import { AppSwitch } from "../../AppSwitch";
 import { Icon } from "../../chrome";
+import { Fold } from "../../Fold";
 import { styleLook } from "../../styleLook";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { lookChangeAsked } from "../../useThemeSync";
 import { failureWords, Line, Segments } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 const MODES = [
   { value: "system", label: "iPhone" },
@@ -68,8 +72,9 @@ function swatchOf(id: string): Swatch {
 }
 
 export function LookPart({ client }: { client: AppClient }) {
-  const [look, setLook] = useState<AppLook | null>(null);
+  const [look, setLook] = useKept<AppLook>("look");
   const [problem, setProblem] = useState<string | null>(null);
+  useReading(client, "look", look === null && problem === null);
   useEffect(() => {
     const stop = follow(client.subscribe(AppLookStore, "changed"), setLook);
     client
@@ -77,12 +82,16 @@ export function LookPart({ client }: { client: AppClient }) {
       .read({})
       .then(setLook, (failure: unknown) => setProblem(failureWords(failure)));
     return stop;
-  }, [client]);
+  }, [client, setLook]);
 
   /** Writes the look with `change`, read again once if another device changed it meanwhile. */
   const change = async (patch: Partial<AppLookValues>): Promise<void> => {
     setProblem(null);
-    lookChangeAsked();
+    lookChangeAsked(() =>
+      setProblem(
+        "Saved, but the server did not give the theme's colours. The app asks again when it opens next.",
+      ),
+    );
     const write = (from: AppLook) =>
       client
         .port(AppLookStore)
@@ -145,8 +154,11 @@ export function LookPart({ client }: { client: AppClient }) {
       </View>
 
       {(["dark", "light"] as const).map((themeMode) => (
-        <View key={themeMode}>
-          <Text style={styles.label}>{themeMode === "dark" ? "Dark themes" : "Light themes"}</Text>
+        <Fold
+          key={themeMode}
+          title={themeMode === "dark" ? "Dark themes" : "Light themes"}
+          aside={THEMES.find((theme) => theme.id === chosen[themeMode])?.name ?? ""}
+        >
           <View style={styles.grid}>
             {THEMES.filter((theme) => theme.mode === themeMode).map((theme) => (
               <ThemeCard
@@ -162,14 +174,14 @@ export function LookPart({ client }: { client: AppClient }) {
               />
             ))}
           </View>
-        </View>
+        </Fold>
       ))}
 
       <Line
         title="Group tool calls"
         detail="Two or more tool calls in a row show as one card, with omp's short lines between them. Tap it to see each call."
       >
-        <Switch
+        <AppSwitch
           accessibilityLabel="Group tool calls"
           value={values.groupTools ?? true}
           disabled={!ready}
@@ -308,7 +320,7 @@ const styles = StyleSheet.create({
   sampleDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#6fbf86" },
   sampleCardName: { color: colors.muted, fontFamily: "Menlo" },
   themeCard: {
-    width: "30%",
+    width: "47%",
     flexGrow: 1,
     gap: 6,
     padding: 6,

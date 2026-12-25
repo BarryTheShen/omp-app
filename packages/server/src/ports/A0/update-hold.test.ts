@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
 import { UpdateHold, updateHoldFile } from "./update-hold";
 
@@ -37,7 +38,7 @@ class FakeTimer implements ProcessTimer {
 
 const folders: string[] = [];
 afterEach(async () => {
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
+  for (const folder of folders.splice(0)) await removeTree(folder);
 });
 
 async function holdFile(): Promise<string> {

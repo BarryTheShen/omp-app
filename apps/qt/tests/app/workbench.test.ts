@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import type { Desktop, Item, Which } from "./desktop";
-import { saidOnServer, writtenOnServer } from "./line";
+import { chatFiles, menuOf, saidOnServer, writtenOnServer } from "./line";
 import { serverHas, until } from "./server";
 import { world } from "./world";
 
@@ -136,7 +136,14 @@ check(
     await shows(/Waiting on you · 1 question/);
     await app.gone(waits);
 
-    // All read by now, and you wrote since it asked: it opens at its end.
+    // All read by now: it opens where it was left, and at its end once it was left there.
+    await app.press(BACK);
+    await app.press(row("New config"));
+    await shows(/Waiting on you · 1 question/);
+    expect(await seen(/Line 30 of news/)).toEqual([]);
+    app.wheel(await app.one({ id: "thread-entries" }), 200);
+    await shows(/Line 30 of news/);
+    await app.settle();
     await app.press(BACK);
     await app.press(row("New config"));
     await shows(/Line 30 of news/);
@@ -277,6 +284,143 @@ check(
   90_000,
 );
 
+check(
+  "a thread's kind is changed from its row, whose menu stays while the pointer goes down it",
+  async ({ app }) => {
+    await app.newChat();
+    await tool(app, "thread_open", { title: "Rows with a kind", kind: "bug", text: "It is one" });
+    await list(app);
+    const kind = { name: /^Kind of Rows with a kind/ };
+    const pointAt = async (): Promise<void> => {
+      const at = await app.still(row("Rows with a kind"));
+      app.move(at.x + at.w / 2, at.y + at.h / 2);
+    };
+    await pointAt();
+    await app.press(kind);
+    const feature = await app.one({ kind: "AppMenuItem", text: "Feature" });
+    await app.settle();
+    await app.press(feature);
+    await pointAt();
+    await app.one({ name: "Kind of Rows with a kind: Feature" });
+    // omp is told of it, and its answer puts the chat first in the list once more.
+    await app.one({ kind: "Rich", text: "pong", in: await app.transcript() }, 30_000);
+  },
+  60_000,
+);
+
+check(
+  "a thread two chats share stands in both Workbenches with the other's name, and is one chat's again when it is taken off",
+  async ({ app, server }) => {
+    if (!serverHas("host.threads-shared")) return;
+    const [ours, theirs] = ["Ship the release", "Measure the speed"];
+    const chat = async (name: string): Promise<void> => {
+      const its: Which = { kind: "ChatListRow", name: new RegExp(`^${name}`) };
+      const open = async (): Promise<boolean> => (await app.all(its))[0]?.selected === true;
+      await app.press(its);
+      await app.settle(2_000);
+      // The rows change places as the chats answer: the press may have met another one.
+      if (!(await open())) await app.press(its);
+      await until(name, open);
+      await app.settle();
+      await list(app);
+    };
+    // The fake model gives every chat the same title: each gets the name it is known by here.
+    const begin = async (name: string): Promise<void> => {
+      await app.newChat();
+      await app.say(name);
+      // Its row stands where it stays once its answer is there, and keeps a name given after the model's title.
+      await app.one({ kind: "Rich", text: "pong", in: await app.transcript() }, 30_000);
+      const own = (): Promise<Item> =>
+        until(
+          "its row",
+          async () =>
+            (await app.all({ kind: "ChatListRow", name: /^Fake chat title marker/ })).find(
+              (each) => each.selected,
+            ),
+          30_000,
+        );
+      await own();
+      await app.settle();
+      const { x, y, w, h } = await own();
+      const there = { x: x - 1, y: y - 1, w: w + 2, h: h + 2 };
+      await menuOf(app, { kind: "ChatListRow", in: there });
+      await app.press({ says: "Rename", top: true });
+      const field: Which = { name: "Rename", kind: /Field|TextInput/ };
+      await until("its field", async () => (await app.all(field))[0]?.focus === true);
+      app.key("ctrl+a");
+      app.type(name);
+      app.key("Return");
+      await app.one({ kind: "ChatListRow", name: new RegExp(`^${name}`) }, 30_000);
+    };
+    await begin(ours);
+    const opened = await tool(app, "thread_open", {
+      title: "Release day",
+      kind: "task",
+      text: "Numbers and notes",
+    });
+    const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+    await begin(theirs);
+    await list(app);
+    await app.gone(row("Release day"));
+
+    // Shared from the thread's head, with a chat found by a word of its name.
+    await chat(ours);
+    await app.press(row("Release day"));
+    const panel = (): Promise<Item> => app.one(PANEL);
+    await app.press({ name: "Share with a chat", in: await panel() });
+    await app.one({ name: "Chat", kind: "AppField" });
+    app.type("measure");
+    await app.gone({ text: "Reading the chats…" });
+    app.key("Return");
+    await app.one({ name: `Stop sharing with ${theirs}`, in: await panel() });
+    await app.one({ text: /Shared with the chat/, in: await panel() });
+    app.picture("shared-thread");
+
+    // The other chat has it, by both names, and posts in it.
+    await chat(theirs);
+    await app.one({
+      kind: "ThreadRow",
+      name: new RegExp(`^Release day, Open.*shared with ${ours}`),
+    });
+    app.picture("shared-list");
+    await app.press(row("Release day"));
+    await app.one({ name: "Stop sharing with this chat", in: await panel() });
+    await tool(app, "thread_update", { id, text: "It opens in 0.8 s now" });
+    await app.one({ text: /It opens in 0.8 s now/, in: await panel() });
+    expect((await app.all({ text: "This chat", in: await panel() })).length).toBeGreaterThan(1);
+    await app.one({ text: ours, in: await panel(), at: 0 });
+
+    // One its agent shares itself comes to the first chat, and what is taken off there goes.
+    const line = (text: string, has: string): string =>
+      text.split("\n").find((one) => one.includes(has)) ?? "";
+    const first = chatFiles(server).find(({ text }) => line(text, '"role":"user"').includes(ours));
+    const known = /"id":"([^"]+)"/.exec(line(first?.text ?? "", '"type":"session"'))?.[1];
+    expect(known).toBeDefined();
+    await tool(app, "thread_open", {
+      title: "Speed notes",
+      kind: "task",
+      text: "What was measured",
+      share_with: known,
+    });
+    await chat(ours);
+    await app.press({
+      kind: "ThreadRow",
+      name: new RegExp(`^Speed notes, .*shared with ${theirs}`),
+    });
+    await app.press({ name: "Stop sharing with this chat", in: await panel() });
+    await app.press(BACK);
+    await app.gone(row("Speed notes"));
+    await app.press(row("Release day"));
+    await app.press({ name: `Stop sharing with ${theirs}`, in: await panel() });
+    await app.one({ text: /No longer shared with the chat/, in: await panel() });
+    await chat(theirs);
+    if (await there(app, REPLY)) await app.press(BACK);
+    await app.gone(row("Release day"));
+    await app.one(row("Speed notes"));
+  },
+  150_000,
+);
+
 /** The chips over a box's text: its pictures and files. */
 const HELD: Which = { name: "Attachments" };
 /** A file's chip in the box; the chat's folder numbers a name it has already ("README (1).md"). */
@@ -310,11 +454,20 @@ check(
     await app.press(REPLY);
     app.copyFile(`${server.folder}/README.md`);
     app.key("ctrl+v");
-    await app.press({ ...README, in: await panel() });
+    // Its cross moves as the folder gives the name another number.
+    await app.press({ name: /^Remove README \(1\)/, in: await panel() });
     await app.gone(HELD);
     await app.press(REPLY);
     app.key("ctrl+v");
+    await app.one({ text: /^\d+ B$/, in: await app.one(HELD) });
+    // The app killed, the file is in the thread's box all the same.
+    await Bun.sleep(1_000);
+    await app.quit("SIGKILL");
+    await app.start();
+    await list(app);
+    await app.press(row("Look at both of these"));
     await app.one({ ...README, in: await panel() });
+    await app.press(REPLY);
     app.key("Return");
     await app.gone(HELD);
     await until(

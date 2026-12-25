@@ -10,8 +10,8 @@ ColumnLayout {
     property string label: ""
     property int value: 0
     property int focusHour: value
-    property int least: 0
-    property int most: 23
+    /** Which hours may be picked; the others are greyed. */
+    property var allowed: () => true
     property int length: 0
     signal chosen(int hour)
     spacing: 6
@@ -19,7 +19,7 @@ ColumnLayout {
     onActiveFocusChanged: if (activeFocus) dial.forceActiveFocus()
 
     function choose(hour) {
-        if (hour < least || hour > most) return
+        if (!allowed(hour)) return
         focusHour = hour
         chosen(hour)
     }
@@ -36,7 +36,8 @@ ColumnLayout {
             const step = event.key === Qt.Key_Right || event.key === Qt.Key_Down ? 1
                        : event.key === Qt.Key_Left || event.key === Qt.Key_Up ? -1 : 0
             if (step !== 0) {
-                face.focusHour = Math.min(face.most, Math.max(face.least, face.focusHour + step))
+                const next = Omp.nextHour(face.focusHour, step, face.allowed)
+                if (next !== undefined) face.focusHour = next
                 event.accepted = true
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
                 face.choose(face.focusHour)
@@ -78,7 +79,7 @@ ColumnLayout {
                 id: hourButton
                 required property int index
                 readonly property var at: Omp.dialPoint(index)
-                readonly property bool allowed: index >= face.least && index <= face.most
+                readonly property bool allowed: face.allowed(index)
                 readonly property bool lit: index === face.focusHour
                 x: at.x - width / 2
                 y: at.y - height / 2

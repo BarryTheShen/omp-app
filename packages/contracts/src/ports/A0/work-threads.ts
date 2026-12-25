@@ -214,9 +214,9 @@ export const WorkThreadSortedKind = WorkThreadKind.exclude(["new", "briefing"]);
 export type WorkThreadSortedKind = z.infer<typeof WorkThreadSortedKind>;
 
 /**
- * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --kind … --title … --close`): the step
- * it finished (by its name, or its number from 1), words to post, the kind it is, its name, whether the thread is done.
- * At least one of them.
+ * What a job tells a thread when it ends (`omp-app thread <id> --step … --text … --kind … --title … --eta … --close`): the
+ * step it finished (by its name, or its number from 1), words to post, the kind it is, its name, when its work is there,
+ * whether the thread is done. At least one of them.
  */
 export const WorkThreadHook = z
   .strictObject({
@@ -227,6 +227,8 @@ export const WorkThreadHook = z
     text: z.string().trim().min(1).max(WORK_THREAD_TEXT_MAX).optional(),
     kind: WorkThreadSortedKind.optional(),
     title: Title.optional(),
+    /** As a chat writes it: `+90m`, an ISO time with its zone, `none` (`readEta`). */
+    eta: z.string().trim().min(1).max(60).optional(),
     close: z.boolean().optional(),
   })
   .refine(
@@ -235,8 +237,9 @@ export const WorkThreadHook = z
       hook.text !== undefined ||
       hook.kind !== undefined ||
       hook.title !== undefined ||
+      hook.eta !== undefined ||
       hook.close === true,
-    "Say what happened: a step, words, a kind, a title, or close.",
+    "Say what happened: a step, words, a kind, a title, an eta, or close.",
   );
 export type WorkThreadHook = z.infer<typeof WorkThreadHook>;
 
@@ -423,8 +426,8 @@ export const WorkThreadList = z.strictObject({
   threads: z.array(WorkThreadSummary),
   mainChat: ThreadId.nullable(),
   /**
-   * Each owning chat's name as the chat list shows it (null before omp named it), and its folder (where a thread's file
-   * links start; null when not known); absent from an older server.
+   * The name of each chat that owns a thread or shares one, as the chat list shows it (null before omp named it), and its
+   * folder (where a thread's file links start; null when not known); absent from an older server.
    */
   chats: z
     .array(
@@ -469,6 +472,64 @@ export const WorkThreadGlance = z.strictObject({
 });
 export type WorkThreadGlance = z.infer<typeof WorkThreadGlance>;
 
+/** How much of a chat's words a waiting question carries. */
+export const WAITING_WORDS_MAX = 2_000;
+
+/**
+ * A question of an open thread that waits on the person, with what it takes to answer it without opening the thread: the
+ * phone shows them one at a time (`waiting`).
+ */
+export const WaitingQuestion = z.strictObject({
+  thread: WorkThreadId,
+  title: Title,
+  /** The chat that asks (the main chat for a thread no chat owns), and its name as the chat list shows it. */
+  chat: ThreadId.nullable(),
+  chatTitle: z.string().max(WORK_THREAD_TITLE_MAX).nullable(),
+  /** The `question` entry it was asked in, and when. */
+  ask: z.string().min(1).max(64),
+  askedAt: z.number(),
+  question: WorkThreadQuestion,
+  /**
+   * The start of what its chat wrote in the thread together with a question that has no `context` of its own; absent:
+   * nothing.
+   */
+  words: z.string().max(WAITING_WORDS_MAX).optional(),
+  /** The person put it away until then (`putAway`): before, it does not count as waiting. */
+  until: z.number().optional(),
+});
+export type WaitingQuestion = z.infer<typeof WaitingQuestion>;
+export const WaitingQuestions = z.strictObject({ questions: z.array(WaitingQuestion) });
+export type WaitingQuestions = z.infer<typeof WaitingQuestions>;
+
+/**
+ * When the person will have each open thread's work, by thread id: a section of the status hub's scopes `threads` and
+ * `app` (for the apps from before the other), as a field of its own on a thread would make every app from before refuse
+ * it. `was`: the time first promised, once it moved.
+ */
+export const WORK_THREAD_ETAS_SECTION = "thread-etas";
+export const WorkThreadEtas = z.record(
+  z.string(),
+  z.object({ at: z.number(), was: z.number().optional() }),
+);
+export type WorkThreadEtas = z.infer<typeof WorkThreadEtas>;
+
+/** The most chats a thread is shared with, the one that owns it aside. */
+export const WORK_THREAD_SHARES_MAX = 3;
+/**
+ * The chats each shared thread is shared with (`with`, the one that owns it aside), and whose a step is, by its name: a
+ * section of the status hub's scope `threads`, as `WORK_THREAD_ETAS_SECTION`. A shared thread stands in the Workbench of
+ * each of its chats, each may post, ask and close there, and what one of them or the person writes reaches the others.
+ */
+export const WORK_THREAD_SHARES_SECTION = "thread-shares";
+export const WorkThreadShares = z.record(
+  z.string(),
+  z.object({
+    with: z.array(ThreadId),
+    steps: z.record(z.string(), ThreadId).optional(),
+  }),
+);
+export type WorkThreadShares = z.infer<typeof WorkThreadShares>;
+
 /**
  * How long a closed thread stays in a `closed: "recent"` list after its last activity: a page's start reads open threads
  * and these, and the rest only when a view shows closed threads (303 closed threads were 208 KB of a 255 KB list).
@@ -485,8 +546,8 @@ export const WorkThreadsPort = definePort({
   name: "A0.threads",
   methods: {
     /**
-     * The list; with `owner`, only that chat's threads, its name, and no briefing (the lite view's questions: every
-     * chat's threads were a quarter of what a lite panel downloaded at start, on a slow link).
+     * The list; with `owner`, only that chat's threads (those shared with it too), its name, and no briefing (the lite
+     * view's questions: every chat's threads were a quarter of what a lite panel downloaded at start, on a slow link).
      */
     list: {
       args: z.strictObject({
@@ -507,26 +568,44 @@ export const WorkThreadsPort = definePort({
       result: WorkThreadList,
     },
     read: {
-      args: z.strictObject(ById),
-      result: z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
+      args: z.strictObject({
+        ...ById,
+        /** How many of its entries the page holds (`host.thread-tails`): only those after them come, `from` that many. */
+        have: z.int().min(0).optional(),
+      }),
+      result: z.strictObject({
+        summary: WorkThreadSummary,
+        entries: z.array(WorkThreadEntry),
+        from: z.int().min(0).optional(),
+      }),
     },
     /** The widget's and watch's view of every chat's Workbench (`WorkThreadGlance`). */
     glance: { args: z.strictObject({}), result: WorkThreadGlance },
     /**
-     * One chat's open threads in full, read once after the chat opened so any of them opens at once (a page keeps them
+     * One chat's open threads in full (those shared with it too), read once after the chat opened so any of them opens at
+     * once (a page keeps them
      * current from `changed`). `have`: the entry count of each thread the page kept already; a thread with that count is
      * left out (its entries did not change; the list carries its summary). Answered in pieces, newest first (about
      * 48 KB, at least one thread): `more` says some are left, asked for with the ones received added to `have`, so the
-     * chat's own requests are not held behind one big answer on a slow link.
+     * chat's own requests are not held behind one big answer on a slow link. With `tails` (`host.thread-tails`) a
+     * thread brings only the entries after the ones in `have`, `from` that many, and one too long for a piece of `piece`
+     * bytes goes on in the next: one new entry in a long thread brought all of it, and a tapped file waited 4 s behind
+     * that (the owner, from China, Dec 24).
      */
     readOpen: {
       args: z.strictObject({
         owner: ThreadId,
         have: z.record(WorkThreadId, z.int().min(0)).optional(),
+        tails: z.boolean().optional(),
+        piece: z.int().min(1_024).max(1_048_576).optional(),
       }),
       result: z.strictObject({
         threads: z.array(
-          z.strictObject({ summary: WorkThreadSummary, entries: z.array(WorkThreadEntry) }),
+          z.strictObject({
+            summary: WorkThreadSummary,
+            entries: z.array(WorkThreadEntry),
+            from: z.int().min(0).optional(),
+          }),
         ),
         more: z.boolean().optional(),
       }),
@@ -573,6 +652,30 @@ export const WorkThreadsPort = definePort({
       }),
       result: WorkThreadSummary,
     },
+    /**
+     * Every question that waits on the person, in every chat's threads, and those they put away: the thread asked in last
+     * first, each thread's own in the order they were asked. The threads' other entries stay on the server.
+     */
+    waiting: {
+      args: z.strictObject({}),
+      result: WaitingQuestions,
+      capability: "host.threads-waiting",
+    },
+    /**
+     * The person puts a question away until a time (null: it waits again now), on every device: until then it does not
+     * count as waiting (`unanswered`), and it can still be answered. Then the person is told that it is back. Its chat
+     * is not told.
+     */
+    putAway: {
+      args: z.strictObject({
+        ...ById,
+        ask: z.string().min(1).max(64),
+        questionId: z.string().min(1).max(64),
+        until: z.number().nullable(),
+      }),
+      result: WorkThreadSummary,
+      capability: "host.threads-waiting",
+    },
     /** Sends the ask's answers ready so far, without waiting for the rest. */
     sendAnswers: {
       args: z.strictObject({ ...ById, ask: z.string().min(1).max(64) }),
@@ -609,6 +712,12 @@ export const WorkThreadsPort = definePort({
     setOwner: {
       args: z.strictObject({ ...ById, owner: ThreadId.nullable() }),
       result: WorkThreadSummary,
+    },
+    /** Shares the thread with one more chat (`on`), or takes that chat off it again (`WorkThreadShares`); it is told. */
+    share: {
+      args: z.strictObject({ ...ById, chat: ThreadId, on: z.boolean() }),
+      result: WorkThreadSummary,
+      capability: "host.threads-shared",
     },
     /**
      * The person read the thread up to `at` (the newest entry their page showed): it is no longer new to them, on any

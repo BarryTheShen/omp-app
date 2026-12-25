@@ -137,6 +137,38 @@ realTest.describe("new UI: the dashboard's to-do list", () => {
   );
 
   realTest(
+    "an item changed or removed elsewhere while its editor is open keeps that change, and what was typed here",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      const list = await openList(page);
+      await add(page, "Send the report");
+      const other = await realApp.open({ path: "/" });
+      const there = await openList(other);
+      const edit = list.getByRole("button", { name: "Edit Send the report" });
+      const editor = list.getByRole("form", { name: "Edit Send the report" });
+      await edit.click();
+      await there.getByRole("checkbox", { name: "Done: Send the report" }).click();
+      await expect(list.getByRole("checkbox", { name: "Done: Send the report" })).toBeChecked();
+      await editor.getByLabel("Notes").fill("With the figures");
+      await editor.getByRole("button", { name: "Save" }).click();
+      await expect(editor).toHaveCount(0);
+      const showDone = { name: "Done", exact: true };
+      await list.getByRole("group", { name: "Show" }).getByRole("button", showDone).click();
+      const item = list.getByRole("listitem", { name: "Send the report" });
+      await expect(item).toContainText("Notes");
+
+      await edit.click();
+      await editor.getByLabel("Notes").fill("With all the figures");
+      await there.getByRole("group", { name: "Show" }).getByRole("button", showDone).click();
+      await there.getByRole("button", { name: "Remove Send the report" }).click();
+      await expect(editor.getByText("This item was removed meanwhile.")).toBeVisible();
+      await expect(editor.getByLabel("Notes")).toHaveValue("With all the figures");
+      await editor.getByRole("button", { name: "Add it again" }).click();
+      await expect(there.getByRole("listitem", { name: "Send the report" })).toContainText("Notes");
+    },
+  );
+
+  realTest(
     "a copy in SiYuan, set from the dashboard: written at the page's end with the token, rewritten after a change; the token is not shown again",
     async ({ realApp }) => {
       // A stand-in for SiYuan's API: it keeps each block's Markdown and the token each call brings.

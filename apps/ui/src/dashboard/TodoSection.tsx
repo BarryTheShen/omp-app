@@ -11,7 +11,15 @@ import {
 } from "@omp-app/contracts";
 import { cn } from "cn";
 import { ArrowDown, ArrowUp, Ellipsis, Pencil, Play, Square, Trash2 } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -26,9 +34,11 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ChatTarget } from "../chat/controller";
 import { writeClipboard } from "../clipboard";
 import { usePhone } from "../phone";
+import { useAddTodo } from "./addTodo";
 import { problemWords } from "./problems";
 import {
   authorWords,
+  changedFields,
   changeWords,
   copyWords,
   dayWords,
@@ -38,26 +48,27 @@ import {
   SHOWS,
   type Show,
   shows,
+  type TodoFields,
   todoTime as time,
   useTodos,
+  withEdited,
 } from "./todos";
 
 /** The editor of one item: title, notes, list, due day and where it stands. */
 function TodoEditor({
   item,
+  gone,
   lists,
   onSave,
   onCancel,
 }: {
+  /** The item as it was when the editor opened. */
   readonly item: TodoItem;
+  /** It was removed since: what is written here can only be added again. */
+  readonly gone: boolean;
   readonly lists: readonly string[];
-  readonly onSave: (fields: {
-    title: string;
-    notes: string;
-    list: string;
-    due: string | null;
-    state: TodoState;
-  }) => void;
+  /** Answers once the server has it; the editor stays as it is until then. */
+  readonly onSave: (fields: TodoFields) => Promise<unknown>;
   readonly onCancel: () => void;
 }): ReactNode {
   const [title, setTitle] = useState(item.title);
@@ -65,16 +76,23 @@ function TodoEditor({
   const [list, setList] = useState(item.list);
   const [due, setDue] = useState(item.due ?? "");
   const [state, setState] = useState<TodoState>(item.state);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    if (title.trim() === "") return;
+    if (title.trim() === "" || saving) return;
+    setSaving(true);
+    setProblem(null);
     onSave({
       title: title.trim(),
       notes,
       list: list.trim() === "" ? TODO_DEFAULT_LIST : list.trim(),
       due: due === "" ? null : due,
       state,
+    }).then(onCancel, (failure: unknown) => {
+      setSaving(false);
+      setProblem(problemWords(failure, LATER, "save it"));
     });
   };
   return (
@@ -166,9 +184,20 @@ function TodoEditor({
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
+      {gone && <p className="text-xs text-warn-ink">This item was removed meanwhile.</p>}
+      {problem !== null && (
+        <p role="alert" className="text-xs text-bad-ink">
+          {problem}
+        </p>
+      )}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" className="max-sm:h-11" disabled={title.trim() === ""}>
-          Save
+        <Button
+          type="submit"
+          size="sm"
+          className="max-sm:h-11"
+          disabled={title.trim() === "" || saving}
+        >
+          {gone ? "Add it again" : saving ? "Saving…" : "Save"}
         </Button>
         <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={onCancel}>
           Cancel
@@ -183,9 +212,11 @@ function TodoRow({
   item,
   first,
   last,
-  editing,
+  edited,
+  gone,
   lists,
   onChange,
+  onSave,
   onMove,
   onRemove,
   onEdit,
@@ -194,16 +225,19 @@ function TodoRow({
   readonly item: TodoItem;
   readonly first: boolean;
   readonly last: boolean;
-  readonly editing: boolean;
+  /** The item as its editor opened with it; null while it is not edited. */
+  readonly edited: TodoItem | null;
+  /** It is not in the list any more, and stands here only for its editor. */
+  readonly gone: boolean;
   readonly lists: readonly string[];
-  readonly onChange: (
-    fields: Partial<Pick<TodoItem, "title" | "notes" | "list" | "due" | "state">>,
-  ) => void;
+  readonly onChange: (fields: Partial<TodoFields>) => void;
+  readonly onSave: (fields: TodoFields) => Promise<unknown>;
   readonly onMove: (step: -1 | 1) => void;
   readonly onRemove: () => void;
   readonly onEdit: (editing: boolean) => void;
   readonly onOpenChat?: (target: ChatTarget) => void;
 }): ReactNode {
+  const editing = edited !== null;
   const done = item.state === "done";
   const dropped = item.state === "dropped";
   const byChat = item.createdBy.kind === "chat" ? item.createdBy : null;
@@ -351,14 +385,12 @@ function TodoRow({
           </span>
         )}
       </div>
-      {editing && (
+      {edited !== null && (
         <TodoEditor
-          item={item}
+          item={edited}
+          gone={gone}
           lists={lists}
-          onSave={(fields) => {
-            onChange(fields);
-            onEdit(false);
-          }}
+          onSave={onSave}
           onCancel={() => onEdit(false)}
         />
       )}
@@ -382,7 +414,8 @@ export function TodoSection({
   const [search, setSearch] = useState("");
   const [title, setTitle] = useState("");
   const [list, setList] = useState(TODO_DEFAULT_LIST);
-  const [editing, setEditing] = useState<string | null>(null);
+  /** The item whose editor is open, as it was then. */
+  const [editing, setEditing] = useState<TodoItem | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   /** "Copied" shows for a moment after the list is copied. */
@@ -393,6 +426,7 @@ export function TodoSection({
     return () => clearTimeout(timer);
   }, [copied]);
   const id = useId();
+  const { adding, add: addTodo, again, drop } = useAddTodo(client);
   const todos = client.port(TodosPort);
   const attempt = useCallback((work: Promise<unknown>, action: string): void => {
     setFailed(null);
@@ -407,19 +441,25 @@ export function TodoSection({
     item.title.toLowerCase().includes(needle) ||
     item.notes.toLowerCase().includes(needle) ||
     item.list.toLowerCase().includes(needle);
-  const shown = items.filter((item) => shows(show, item.state) && matches(item));
+  const shown = withEdited(items, editing).filter(
+    (item) => item.id === editing?.id || (shows(show, item.state) && matches(item)),
+  );
   const openCount = items.filter((item) => item.state === "open" || item.state === "doing").length;
   const newest = changes[0];
 
   const add = (event: FormEvent): void => {
     event.preventDefault();
-    const text = title.trim();
-    if (text === "") return;
-    const name = list.trim() === "" ? TODO_DEFAULT_LIST : list.trim();
-    attempt(
-      todos.add({ title: text, list: name }).then(() => setTitle("")),
-      "add it",
-    );
+    addTodo(title, list);
+    setTitle("");
+  };
+  const save = (item: TodoItem, typed: TodoFields): Promise<unknown> => {
+    if (!items.some(({ id }) => id === item.id)) {
+      return todos.add({ ...typed, chat: item.chat });
+    }
+    const fields = changedFields(editing ?? item, typed);
+    return Object.keys(fields).length === 0
+      ? Promise.resolve()
+      : todos.update({ id: item.id, ...fields });
   };
   /** Moves an item one place up or down among the items its list shows now. */
   const move = (item: TodoItem, inList: readonly TodoItem[], step: -1 | 1): void => {
@@ -459,6 +499,23 @@ export function TodoSection({
           Add
         </Button>
       </form>
+      {adding.map((todo) => (
+        <div key={todo.key} className="flex items-center gap-2 text-sm">
+          <span className={`min-w-0 flex-1 ${todo.problem === null ? "text-t3" : "text-bad-ink"}`}>
+            {todo.title}: {todo.problem ?? "adding…"}
+          </span>
+          {todo.problem !== null && (
+            <>
+              <Button type="button" size="sm" variant="outline" onClick={() => again(todo)}>
+                Add again
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => drop(todo)}>
+                Drop
+              </Button>
+            </>
+          )}
+        </div>
+      ))}
       <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup
           aria-label="Show"
@@ -509,7 +566,7 @@ export function TodoSection({
               : "Nothing to do. Add what's next above; your chats can add to it too."}
         </p>
       )}
-      {lists.map((name) => {
+      {[...new Set([...lists, ...shown.map((item) => item.list)])].map((name) => {
         const inList = shown.filter((item) => item.list === name);
         if (inList.length === 0) return null;
         return (
@@ -522,14 +579,16 @@ export function TodoSection({
                   item={item}
                   first={index === 0}
                   last={index === inList.length - 1}
-                  editing={editing === item.id}
+                  edited={editing?.id === item.id ? editing : null}
+                  gone={!items.some(({ id }) => id === item.id)}
                   lists={lists}
                   onChange={(fields) =>
                     attempt(todos.update({ id: item.id, ...fields }), "change it")
                   }
+                  onSave={(fields) => save(item, fields)}
                   onMove={(step) => move(item, inList, step)}
                   onRemove={() => attempt(todos.remove({ id: item.id }), "remove it")}
-                  onEdit={(open) => setEditing(open ? item.id : null)}
+                  onEdit={(open) => setEditing(open ? item : null)}
                   {...(onOpenChat === undefined ? {} : { onOpenChat })}
                 />
               ))}
@@ -606,6 +665,8 @@ export function TodoSection({
   );
 }
 
+const SIYUAN_HERE = "http://127.0.0.1:6806";
+
 /**
  * The list's copy in SiYuan (D7): one block at the end of a page, rewritten after each change, its ticks read back. The
  * API token is sent to the server once and never shown again.
@@ -620,9 +681,10 @@ function SiyuanCopy({
   const todos = client.port(TodosPort);
   const [mirror, setMirror] = useState<TodoMirror | null>(null);
   const [open, setOpen] = useState(false);
-  const [address, setAddress] = useState("http://127.0.0.1:6806");
+  const [address, setAddress] = useState(SIYUAN_HERE);
   const [token, setToken] = useState("");
   const [target, setTarget] = useState("");
+  const known = useRef({ address: SIYUAN_HERE, target: "" });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
@@ -634,8 +696,12 @@ function SiyuanCopy({
         (state) => {
           if (!active) return;
           setMirror(state);
-          if (state.address !== null) setAddress(state.address);
-          if (state.target !== null) setTarget(state.target);
+          // A field being written stays as it is: only what an earlier read put there gives way.
+          const { address: oldAddress, target: oldTarget } = known.current;
+          const { address = null, target = null } = state;
+          if (address !== null) setAddress((now) => (now === oldAddress ? address : now));
+          if (target !== null) setTarget((now) => (now === oldTarget ? target : now));
+          known.current = { address: address ?? oldAddress, target: target ?? oldTarget };
         },
         () => undefined,
       );

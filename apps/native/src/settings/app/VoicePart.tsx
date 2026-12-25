@@ -3,10 +3,11 @@
  * tested with a second of silence), the languages spoken, the words to expect, and how long recordings are kept. Kept
  * on the server, the same for every device; the mic shows in the boxes once it is on.
  */
+
 import type { AppClient } from "@omp-app/client";
 import { type SpeechSettings, type SpeechTestResult, SpeechToTextPort } from "@omp-app/contracts";
 import { useState } from "react";
-import { ActionSheetIOS, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import {
   APIS,
   type Draft,
@@ -18,63 +19,31 @@ import {
   SERVERS_MAX,
 } from "../../../../ui/src/voice/serverDrafts";
 import { useVoiceSettings } from "../../../../ui/src/voice/settings";
-import { Button } from "../../dashboard/kit";
+import { AppSwitch } from "../../AppSwitch";
+import { Button, kit } from "../../dashboard/kit";
 import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
 import { RecentRecordings } from "../../VoiceControls";
-import { Field, failureWords, Line } from "./kit";
+import { Field, failureWords, Line, Picker } from "./kit";
+import { useReading } from "./useKept";
 
 /** A new server's id (Hermes has no `crypto.randomUUID`): letters and digits, as the server takes them. */
 const newId = (): string =>
   `${Date.now().toString(36).slice(-4)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** A choice from a short list, in an action sheet. */
-function Choice<T extends string>({
-  label,
-  value,
-  choices,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  choices: readonly { value: T; label: string }[];
-  onChange: (next: T) => void;
-}) {
-  const shown = choices.find((choice) => choice.value === value)?.label ?? value;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${shown}`}
-      hitSlop={6}
-      onPress={() =>
-        ActionSheetIOS.showActionSheetWithOptions(
-          {
-            title: label,
-            options: [
-              ...choices.map((choice) => `${choice.value === value ? "✓ " : ""}${choice.label}`),
-              "Cancel",
-            ],
-            cancelButtonIndex: choices.length,
-          },
-          (index) => {
-            const picked = choices[index];
-            if (picked !== undefined && picked.value !== value) onChange(picked.value);
-          },
-        )
-      }
-    >
-      <Text style={styles.choice}>{shown} ›</Text>
-    </Pressable>
-  );
-}
-
 export function VoicePart({ client }: { client: AppClient }) {
   const read = useVoiceSettings(client);
+  useReading(client, "voice settings", read === null);
   const [recentOpen, setRecentOpen] = useState(false);
   const [drafts, setDrafts] = useState<readonly Draft[] | null>(null);
   const [tests, setTests] = useState<Readonly<Record<string, SpeechTestResult | "testing">>>({});
   const [error, setError] = useState<string | null>(null);
-  if (read === null) return null;
+  if (read === null)
+    return (
+      <Section title="Voice input">
+        <Text style={kit.muted}>Reading…</Text>
+      </Section>
+    );
   const settings = read.settings;
   const servers = drafts ?? settings.servers.map(draftOf);
   const editing = drafts !== null;
@@ -124,7 +93,7 @@ export function VoicePart({ client }: { client: AppClient }) {
         title="Voice input"
         detail="A microphone in the message box: what you say goes to your own transcription server, and the text comes back into the box. Each part is kept until its text is in, so a failure loses nothing."
       >
-        <Switch
+        <AppSwitch
           accessibilityLabel="Voice input"
           value={settings.enabled}
           disabled={!settings.enabled && settings.servers.length === 0}
@@ -153,11 +122,11 @@ export function VoicePart({ client }: { client: AppClient }) {
               onChangeText={(url) => edit(server.id, { url })}
             />
             <Line title="API">
-              <Choice
+              <Picker
                 label="API"
-                value={server.api}
+                chosen={server.api}
                 choices={APIS}
-                onChange={(api) => edit(server.id, { api })}
+                onPick={(api) => edit(server.id, { api })}
               />
             </Line>
             <Field
@@ -219,11 +188,11 @@ export function VoicePart({ client }: { client: AppClient }) {
         title="Language"
         detail="The languages you speak. Text the model hears in another language is taken for sounds (a cough, a sigh) and left out; Any language keeps all of it."
       >
-        <Choice
+        <Picker
           label="Language"
-          value={settings.language}
+          chosen={settings.language}
           choices={LANGUAGES}
-          onChange={(language) => void save({ language })}
+          onPick={(language) => void save({ language })}
         />
       </Line>
       <Field
@@ -237,11 +206,11 @@ export function VoicePart({ client }: { client: AppClient }) {
         }}
       />
       <Line title="Keep recordings for" detail="Each recording's audio and text, on the server.">
-        <Choice
+        <Picker
           label="Keep recordings for"
-          value={String(settings.keepDays)}
+          chosen={String(settings.keepDays)}
           choices={KEEP}
-          onChange={(days) => void save({ keepDays: Number(days) })}
+          onPick={(days) => void save({ keepDays: Number(days) })}
         />
       </Line>
       {error === null ? null : <Text style={styles.bad}>{error}</Text>}
@@ -258,7 +227,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  choice: { color: colors.accent, fontSize: 15 },
   ok: { color: colors.accent, fontSize: 13 },
   bad: { color: colors.danger, fontSize: 13 },
 });

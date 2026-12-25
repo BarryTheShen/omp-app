@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { AppFailure, FolderPath } from "@omp-app/contracts";
 import { fakeProgramFile, fakeScriptFile } from "../../../test-fixtures/fake-program";
+import { removeTree } from "../fs/remove-tree";
 import { GithubRefsService } from "./github-refs";
 
 const temporaryDirectories: string[] = [];
@@ -63,11 +64,7 @@ async function expectAppFailure(promise: Promise<unknown>): Promise<AppFailure> 
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("GithubRefsService", () => {

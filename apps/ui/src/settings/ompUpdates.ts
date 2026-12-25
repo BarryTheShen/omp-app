@@ -3,6 +3,8 @@
  * by the web app's section and the iPhone app's. No React, no DOM.
  */
 
+import { OMP_UPDATE_HOURS } from "@omp-app/contracts";
+
 /** "Nov 13": the day a night's run began, in this device's time. */
 export const dayOf = (at: string): string =>
   new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -18,14 +20,65 @@ export function hourWords(hour: number): string {
   return hour < 12 ? `${hour} a.m.` : `${hour - 12} p.m.`;
 }
 
-/** The install's two hours in words, as the job says them: "between 3 and 5 a.m.", "between 11 a.m. and 1 p.m.". */
-export function windowWords(installHour: number): string {
-  const end = installHour + 2;
-  const to = hourWords(end);
-  if (installHour >= 1 && end < 12) return `between ${installHour} and ${to}`;
-  if (installHour >= 13 && end < 24) return `between ${installHour - 12} and ${to}`;
-  return `between ${hourWords(installHour)} and ${to}`;
+/**
+ * By how many hours this device's clock is ahead of the server's (`zone`), whose clock the job goes by: one in Chicago
+ * that installs at 13:00 does so at 3 a.m. in China. Null where that is no whole number of hours, or `zone` is not known
+ * here: the hours are then the server's, and are said to be.
+ */
+export function hoursAhead(
+  zone: string | null,
+  now: Date = new Date(),
+  minutesHere: number = -now.getTimezoneOffset(),
+): number | null {
+  if (zone === null) return null;
+  let there: string;
+  try {
+    there = now.toLocaleString("en-US", {
+      timeZone: zone,
+      hour12: false,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+    });
+  } catch {
+    return null;
+  }
+  const [month = 0, day = 0, year = 0, hour = 0, minute = 0] = (there.match(/\d+/g) ?? []).map(
+    Number,
+  );
+  // (Midnight is 24 to some.)
+  const minutesThere =
+    Date.UTC(year, month - 1, day, hour % 24, minute) / 60_000 - Math.floor(now.getTime() / 60_000);
+  const ahead = (minutesHere - minutesThere) / 60;
+  return Number.isInteger(ahead) ? ahead : null;
 }
+
+/** An hour of the server's clock on this device's. */
+export const hourHere = (hour: number, ahead: number | null): number =>
+  (((hour + (ahead ?? 0)) % 24) + 24) % 24;
+
+/**
+ * The install's two hours in words, on this device's clock: "between 3 and 5 a.m.", "between 11 a.m. and 1 p.m.". The
+ * job itself says them the same way, on the server's clock.
+ */
+export function windowWords(installHour: number, ahead: number | null = 0): string {
+  const from = hourHere(installHour, ahead);
+  const end = from + 2;
+  const to = hourWords(end % 24);
+  const whose = ahead === null ? " on the server's clock" : "";
+  if (from >= 1 && end < 12) return `between ${from} and ${to}${whose}`;
+  if (from >= 13 && end < 24) return `between ${from - 12} and ${to}${whose}`;
+  return `between ${hourWords(from)} and ${to}${whose}`;
+}
+
+/** The hours the move may start at, in the day's order here. */
+export const installHours = (ahead: number | null): { value: number; label: string }[] =>
+  Array.from({ length: OMP_UPDATE_HOURS.most - OMP_UPDATE_HOURS.least + 1 }, (_, at) => at)
+    .map((at) => OMP_UPDATE_HOURS.least + at)
+    .sort((one, other) => hourHere(one, ahead) - hourHere(other, ahead))
+    .map((value) => ({ value, label: windowWords(value, ahead) }));
 
 const ORDINALS = ["", "", "second", "third"] as const;
 

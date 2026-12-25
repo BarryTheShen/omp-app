@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerFrame } from "@omp-app/contracts";
 import {
@@ -11,6 +11,7 @@ import {
 } from "@omp-app/contracts";
 import { z } from "zod";
 import { Dispatcher, type DispatcherSocket } from "../dispatcher";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { createPortRegistry } from "../registry/ports";
 import { EventReplayHub } from "../replay";
 import { createAppServer } from "../server";
@@ -19,7 +20,7 @@ import { createLogger, readLogTail } from "./index";
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 async function tempDir(): Promise<string> {
   await mkdir(DATA, { recursive: true });
@@ -93,6 +94,7 @@ describe("the debug log and the dispatcher", () => {
     await Bun.sleep(30);
     dispatcher.close(session);
 
+    await logger.flush();
     const text = readLogTail(dir, 20);
     expect(text).toContain("INFO  connection.open id=abcdef12 total=1");
     expect(text).toContain("WARN  port.error call=A0.logtest.fail code=permission message=blocked");
@@ -126,6 +128,7 @@ describe("the debug log and the server", () => {
         };
       });
       expect(closed).toBe(4401);
+      await logger.flush();
       const text = readLogTail(dir, 10);
       expect(text).toContain('WARN  connection.rejected reason="invalid token"');
       expect(text).not.toContain(tried);
@@ -149,6 +152,7 @@ describe("the debug log and the server", () => {
       await Bun.sleep(80);
       good.close();
       await Bun.sleep(150);
+      await logger.flush();
       const after = readLogTail(dir, 10);
       expect(after).toContain("INFO  connection.open");
       expect(after).toContain("INFO  connection.close");

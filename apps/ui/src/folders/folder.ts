@@ -107,7 +107,8 @@ export function typedFolder(typed: string, home: FolderPath | null): TypedFolder
 /** The folder's name in the sidebar: its last part, and `~` for the home folder. */
 export function folderName(folder: FolderPath, home: FolderPath | null): string {
   if (folder === home) return "~";
-  return folder.slice(folder.lastIndexOf("/") + 1) || folder;
+  const part = folder.startsWith("/") ? "/" : "\\";
+  return folder.slice(folder.lastIndexOf(part) + 1) || folder;
 }
 
 /** The folder as the app shows it: from `~` when it is inside the home folder, otherwise in full. */

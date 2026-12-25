@@ -193,13 +193,15 @@ Popup {
                         anchors.rightMargin: 8
                         spacing: 8
                         Label {
-                            Layout.maximumWidth: parent.width * 0.6
+                            // Cut only when the words beside it need the room.
+                            Layout.maximumWidth: Math.max(parent.width * 0.6, parent.width - Math.ceil(detail.implicitWidth) - (keysLabel.text === "" ? 8 : keysLabel.implicitWidth + 24))
                             text: line.isRow ? line.said.text : ""
                             color: Theme.t1
                             font.pixelSize: Theme.px(13)
                             elide: Text.ElideRight
                         }
                         Label {
+                            id: detail
                             Layout.fillWidth: true
                             text: line.said.detail ?? ""
                             color: line.lit ? Theme.t2 : Theme.t3

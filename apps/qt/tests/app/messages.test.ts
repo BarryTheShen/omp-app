@@ -1,7 +1,16 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { join } from "node:path";
 import { type Desktop, keep } from "./desktop";
-import { boxOf } from "./features";
-import { chatRow, close, type OverLine, overLine, saidOnServer } from "./line";
+import { attach, boxOf, STOP } from "./features";
+import {
+  chatFiles,
+  chatRow,
+  close,
+  type LineName,
+  type OverLine,
+  overLine,
+  saidOnServer,
+} from "./line";
 import { until } from "./server";
 
 /**
@@ -10,7 +19,7 @@ import { until } from "./server";
  */
 let world: OverLine | undefined;
 beforeAll(async () => {
-  world = await overLine("evening");
+  world = await overLine((process.env.OMP_TEST_LINE as LineName | undefined) ?? "evening");
 }, 240_000);
 afterAll(async () => {
   if (world !== undefined) await close(world);
@@ -101,3 +110,60 @@ arrives(
     await server.run();
   },
 );
+
+test("a Stop right after a message whose picture is still on its way stops the reply to it", async () => {
+  if (world === undefined) throw new Error("the app did not open");
+  const { app, server } = world;
+  try {
+    await newChat(app);
+    await send(app, "a chat to stop in");
+    await app.one({ kind: "Rich", text: "pong" }, 60_000);
+    // 300 KB, 10 s on this line.
+    await attach(world, "416x240");
+    app.key("ctrl+End");
+    app.type("stream_steady");
+    app.key("Return");
+    await app.press(STOP, { withinMs: 5_000 });
+    expect(saidOnServer(server, "stream_steady")).toBe(0);
+    await until("it to arrive", () => saidOnServer(server, "stream_steady") > 0, 90_000);
+    await app.gone(STOP, 30_000);
+    await Bun.sleep(4_000);
+    expect(await app.all(STOP)).toEqual([]);
+    expect(saidOnServer(server, "stream_steady")).toBe(1);
+  } catch (failure) {
+    await keep(app, "stop behind a picture");
+    throw failure;
+  }
+}, 240_000);
+
+test("a message arrives with its picture, once, when the server that had the picture was replaced", async () => {
+  if (world === undefined) throw new Error("the app did not open");
+  const { app, server, line } = world;
+  try {
+    await newChat(app);
+    await send(app, "a chat with a picture");
+    await app.one({ kind: "Rich", text: "pong" }, 60_000);
+    const before = line.bytes.up;
+    await attach(world);
+    const all = (Bun.file(join(server.root, "copied.png")).size * 4) / 3;
+    await until("the picture's way up", () => line.bytes.up > before + all, 60_000);
+    await Bun.sleep(3_000);
+    await server.halt("SIGKILL");
+    await server.run();
+    app.key("ctrl+End");
+    app.type("the picture is with it");
+    app.key("Return");
+    const said = (): string[] =>
+      chatFiles(server)
+        .flatMap(({ text }) => text.split("\n"))
+        .filter((one) => one.includes("the picture is with it") && one.includes('"role":"user"'));
+    await until("it to arrive", () => said().length > 0, 90_000);
+    await Bun.sleep(4_000);
+    expect(said()).toHaveLength(1);
+    expect(said()[0]).toContain('"type":"image"');
+    expect(said()[0]).not.toContain('"ahead:');
+  } catch (failure) {
+    await keep(app, "a replaced server");
+    throw failure;
+  }
+}, 240_000);

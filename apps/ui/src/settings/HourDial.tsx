@@ -40,26 +40,23 @@ function hourArc(dial: Dial, hour: number): string {
 
 /**
  * The day's 24 hours on a clock, a.m. on the outer ring and p.m. on the inner: a click (or Enter on the hour the arrow
- * keys moved to) chooses one. With `length`, the window from the chosen hour is drawn as an arc; hours outside `least`
- * to `most` are greyed. Shown in a popup by `HourDial`, or as it is inside a form.
+ * keys moved to) chooses one. With `length`, the window from the chosen hour is drawn as an arc; hours not `allowed` are
+ * greyed. Shown in a popup by `HourDial`, or as it is inside a form.
  */
 export function HourFace(props: {
   readonly label: string;
   readonly value: number;
-  readonly least?: number;
-  readonly most?: number;
+  readonly allowed?: (hour: number) => boolean;
   /** How many hours the window from the chosen hour lasts; 0 draws none. */
   readonly length?: number;
   readonly onChoose: (hour: number) => void;
 }): ReactNode {
   const dial = usePhone() ? PHONE : DESK;
-  const least = props.least ?? 0;
-  const most = props.most ?? 23;
   /** The hour the keys have moved to, before it is chosen. */
   const [focus, setFocus] = useState(props.value);
   // A value changed from outside (a quick pick beside the dial) moves the highlight with it.
   useEffect(() => setFocus(props.value), [props.value]);
-  const allowed = (hour: number): boolean => hour >= least && hour <= most;
+  const allowed = props.allowed ?? (() => true);
   const choose = (hour: number): void => {
     if (!allowed(hour)) return;
     setFocus(hour);
@@ -75,7 +72,9 @@ export function HourFace(props: {
           : 0;
     if (step !== 0) {
       event.preventDefault();
-      const next = Math.min(most, Math.max(least, focus + step));
+      // Around the clock, over the hours that are greyed.
+      const next = HOURS.map((away) => (focus + step * (away + 1) + 48) % 24).find(allowed);
+      if (next === undefined) return;
       setFocus(next);
       (event.currentTarget.querySelector(`[data-hour="${next}"]`) as HTMLElement | null)?.focus();
     }
@@ -153,13 +152,12 @@ export function HourFace(props: {
 
 /**
  * The install hour on a clock: a button reading the hour ("03:00") opens `HourFace`, with the window from the chosen
- * hour (`length` hours) drawn as an arc. Hours past `most` are greyed (the window must end by 11 p.m.).
+ * hour (`length` hours) drawn as an arc. Hours not `allowed` are greyed.
  */
 export function HourDial(props: {
   readonly label: string;
   readonly value: number;
-  readonly least: number;
-  readonly most: number;
+  readonly allowed: (hour: number) => boolean;
   /** How many hours the window from the chosen hour lasts. */
   readonly length: number;
   readonly disabled: boolean;
@@ -187,8 +185,7 @@ export function HourDial(props: {
         <HourFace
           label={props.label}
           value={props.value}
-          least={props.least}
-          most={props.most}
+          allowed={props.allowed}
           length={props.length}
           onChoose={(hour) => {
             setOpen(false);

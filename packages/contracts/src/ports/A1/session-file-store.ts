@@ -86,6 +86,10 @@ export const SessionListArgs = z.strictObject({
   folder: FolderPath,
   cursor: Cursor.optional(),
   limit: z.int().min(1).max(100).optional(),
+  /** Each chat's `subagents` come empty (`host.sessions-without-subagents`): a list shows none of them. */
+  withoutSubagents: z.boolean().optional(),
+  /** With a folder's first page, its pinned chats that are older than the page (`pinned`; `host.sessions-with-pinned`). */
+  withPinned: z.boolean().optional(),
 });
 export type SessionListArgs = z.infer<typeof SessionListArgs>;
 
@@ -98,6 +102,8 @@ export const SessionListResult = z.strictObject({
   nextCursor: Cursor.nullable(),
   /** The chats running now that have no session file yet; only a folder's first page names them (later pages hold none). */
   running: z.array(RunningSession).optional(),
+  /** The pinned chats older than this page, latest first, when they were asked for (`withPinned`). */
+  pinned: z.array(SessionFile).optional(),
 });
 export type SessionListResult = z.infer<typeof SessionListResult>;
 
@@ -336,8 +342,9 @@ export const UsagePauseHold = z.strictObject({
 export type UsagePauseHold = z.infer<typeof UsagePauseHold>;
 
 /**
- * What the usage pause did with a chat (#2836), for the dashboard's activity: it paused it, continued it, held it again
- * before its turn, or a person resumed it by hand, continued it out of its turn, or skipped its continuing.
+ * What the usage pause did with a chat (#2836), for the dashboard's activity: it paused it or continued it, or a person
+ * resumed it by hand, continued it before its hold ended, or skipped its continuing. `held_again` stands only in
+ * activity from when chats continued one at a time (until December 2026): held once more before its turn came.
  */
 export const UsageActivityAction = z.enum([
   "paused",

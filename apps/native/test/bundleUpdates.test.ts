@@ -6,6 +6,8 @@ const DNS =
   "Failed to check for update: Unknown error: A server with the specified hostname could not be found.";
 /** What a look made while the tunnel wakes again gets (the iPhone's report, 2026-12-09). */
 const TIMEOUT = "Failed to check for update: Unknown error: The request timed out.";
+/** And what iOS once said of the same address that worked before and after (the iPhone, 2026-12-24). */
+const BAD_URL = "Failed to check for update: Unknown error: bad URL";
 const checks: Array<() => Promise<{ isAvailable: boolean }>> = [];
 let checkCalls = 0;
 let logEntries: Array<{ timestamp: number; level: string; code: string; message: string }> = [];
@@ -64,7 +66,7 @@ afterEach(() => {
 });
 
 test("a server not reached at launch is retried quietly until it answers", async () => {
-  checks.push(failing(DNS), failing(TIMEOUT), failing(DNS));
+  checks.push(failing(DNS), failing(TIMEOUT), failing(BAD_URL));
   lookForBundleUpdate(nextLookTime());
   for (let i = 0; i < 4; i++) {
     await settle();

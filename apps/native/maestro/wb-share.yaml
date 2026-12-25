@@ -1,0 +1,60 @@
+# A thread shared with another chat from its details: that chat stands there by name, the list says it, and the thread is
+# in the other chat's Workbench too. THREAD is its title.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*"
+    timeout: 20000
+- tapOn: "${THREAD}.*"
+- tapOn: "${THREAD}: details"
+- extendedWaitUntil:
+    visible: "Share with a chat"
+    timeout: 20000
+- tapOn: "Share with a chat"
+- extendedWaitUntil:
+    visible: "Plan the trip"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: thread-share-choice
+- tapOn: "Search chats"
+- inputText: "trip"
+- tapOn: "Plan the trip"
+- extendedWaitUntil:
+    visible: "Stop sharing with Plan the trip"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: thread-share-head
+- tapOn: "Done"
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "${THREAD}.*, shared with Plan the trip"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: thread-share-list
+# The other chat has it in its own Workbench.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Plan the trip, .*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*, shared with call_tool thread_open.*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: thread-share-other

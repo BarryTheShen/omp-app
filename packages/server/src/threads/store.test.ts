@@ -7,13 +7,15 @@ import {
   type WorkThreadAuthor,
   WorkThreadId,
   type WorkThreadPost,
+  withAttached,
 } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { WorkThreadRefused, WorkThreadStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 async function folder(): Promise<string> {
@@ -230,6 +232,25 @@ describe("Workbench threads", () => {
     expect(
       third.read(thread.id)?.entries.map((entry) => entry.type === "message" && entry.text),
     ).toEqual([false, "second", "third"]);
+  });
+
+  test("take a post that did not get to the disk whole out again, and never give an entry's id twice", async () => {
+    const root = await folder();
+    const store = await open(root);
+    const thread = await store.open(
+      { title: "Full disk", kind: "task", text: "first", owner: null },
+      YOU,
+    );
+    await store.post(thread.id, { type: "message", text: "second" }, YOU);
+    const path = join(store.folder, `${thread.id}.jsonl`);
+    const whole = await readFile(path, "utf8");
+    // A kind of entry a newer server wrote: this one skips it, and leaves its number alone.
+    await appendFile(path, `${JSON.stringify({ id: "e3", at: 5, by: YOU, type: "from-later" })}\n`);
+    const reopened = await open(root);
+    const { entry } = await reopened.post(thread.id, { type: "message", text: "fourth" }, YOU);
+    expect(entry.id).toBe("e4");
+    expect(reopened.read(thread.id)?.entries.map((each) => each.id)).toEqual(["e1", "e2", "e4"]);
+    expect((await readFile(path, "utf8")).startsWith(whole)).toBe(true);
   });
 
   test("skip a line they cannot read and a file that does not start with its opening", async () => {
@@ -485,6 +506,10 @@ describe("Workbench threads", () => {
       AGENT,
     );
     expect(posted.summary.last?.text).toBe("Done thread_open and snake_case names stay x * y * z");
+    const files = [{ name: "notes.txt", size: "2 KB" }];
+    const message = { type: "message", text: withAttached("Read **these**", files) } as const;
+    const sent = await store.post(thread.id, message, { kind: "person" });
+    expect(sent.summary.last?.text).toBe("Read these (+ notes.txt)");
   });
 
   test("read complete once closed: steps a chat left unticked show done, also after a restart", async () => {

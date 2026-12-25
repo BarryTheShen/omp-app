@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import * as web from "../../ui/src/folders/browse";
+import * as qt from "../qml/folder.mjs";
 import { folderName, homeOf, shownFolder, typedFolder } from "../qml/folder.mjs";
 
 const home = "/home/me";
@@ -50,5 +52,38 @@ describe("folders", () => {
     expect(homeOf("/home/me", "~")).toBe("/home/me");
     expect(homeOf("/srv/app", "/srv/app")).toBeNull();
     expect(homeOf("/data/me/code", "~/elsewhere")).toBeNull();
+  });
+});
+
+describe("walking to a folder, as the web's", () => {
+  const folders = ["/", "/srv", "/srv/app", home, "/home/me/code", "C:\\", "C:\\work", "C:\\work\\app"];
+
+  test("in, up and the way there", () => {
+    for (const folder of folders)
+      for (const its of [home, "C:\\work", null]) {
+        expect(qt.inside(folder, "a b")).toBe(web.inside(folder as never, "a b"));
+        expect(qt.above(folder)).toBe(web.above(folder as never) as never);
+        expect(qt.wayTo(folder, its)).toEqual(web.wayTo(folder as never, its as never) as never);
+      }
+  });
+
+  test("what is typed: a path's folder so far, or part of a name, and what Open opens", () => {
+    const names = ["app", "app-web", "docs"];
+    const typed = ["", " we", "~", "~/co", "/srv/", "/sr", "C:\\work\\a", "DO", "app", "~/other/", "a", "code/app"];
+    for (const text of typed)
+      for (const its of [home, null]) {
+        const at = "/home/me/code" as never;
+        expect(qt.readTyped(text, at, its)).toEqual(web.readTyped(text, at, its as never) as never);
+        expect(qt.opened(text, at, its, names)).toEqual(web.opened(text, at, its as never, names) as never);
+      }
+  });
+
+  test("only folders are listed, those that begin with a dot last", () => {
+    const entries = [".omp", "app", "a.txt"].map((name) => ({
+      name,
+      kind: name === "a.txt" ? "file" : "directory",
+    }));
+    expect(qt.folderNames(entries)).toEqual(["app", ".omp"]);
+    expect(qt.fitting(["App", "web"], "ap")).toEqual(["App"]);
   });
 });

@@ -87,7 +87,7 @@ fn put_on_disk(path: &Path, text: Option<&str>) {
 }
 
 /// The text kept in `path`: what it is about to hold, else what is on the disk.
-fn text_of(path: &Path) -> Option<String> {
+pub fn text(path: &Path) -> Option<String> {
     // The disk is read with the lock let go: the window's thread takes it to give a file to be written.
     let coming = WRITER.next.lock().unwrap().files.get(path).map(|(_, text)| text.clone());
     coming.unwrap_or_else(|| std::fs::read_to_string(path).ok())
@@ -95,7 +95,7 @@ fn text_of(path: &Path) -> Option<String> {
 
 /// The JSON kept in `path`; null when it is missing or not JSON.
 pub fn read(path: &Path) -> Value {
-    text_of(path).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+    text(path).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
 }
 
 /// Keeps `value` in `path`.
@@ -124,6 +124,9 @@ pub fn settle() {
     let next = WRITER.next.lock().unwrap();
     let _ = WRITER.done.wait_timeout_while(next, Duration::from_secs(2), |next| !next.files.is_empty());
 }
+
+/// Answers half given to omp's questions (`asks.mjs`).
+pub const ANSWERS: &str = "half-answers.json";
 
 /// The box's model line as each chat last showed it whole: `{thread: {model, thinking, role}}`.
 pub const MODEL_LINES: &str = "model-lines.json";
@@ -412,6 +415,19 @@ fn setup_record_is_kept_until_cleared() {
     assert_eq!(setup_record(&path), None);
     settle();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The warnings of a sign-in's end put off on this computer.
+pub const SIGN_INS: &str = "sign-ins.json";
+
+/// Them, by provider: the end each was about and how long before it (`signin.mjs` `signInWarning`).
+pub fn sign_ins_put_off(path: &Path) -> Value {
+    let value = read(path);
+    if value.is_object() { value } else { json!({}) }
+}
+
+pub fn keep_sign_ins_put_off(path: &Path, value: &Value) {
+    write(path, value);
 }
 
 /// The window's zoom kept last time; none before the first change (which level is allowed is the window's: `zoom.mjs`).

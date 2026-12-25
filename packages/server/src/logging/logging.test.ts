@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
   buildDebugReport,
   createLogger,
-  createNullLogger,
   debugReportFileName,
   LOG_FILE_NAME,
   readLogTail,
@@ -16,7 +16,7 @@ import {
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 async function tempDir(): Promise<string> {
   await mkdir(DATA, { recursive: true });
@@ -128,6 +128,7 @@ describe("createLogger", () => {
       message: `denied launch-token-1234567 ${fakeKey()}`,
       ignored: undefined,
     });
+    await logger.flush();
     const text = readLogTail(dir, 10);
     expect(text.split("\n")).toEqual([
       '2026-10-07T06:00:00.000Z INFO  omp.process status=running pid=4242 note="has spaces"',
@@ -142,6 +143,7 @@ describe("createLogger", () => {
     const logger = createLogger({ dir, now: () => new Date("2026-10-07T06:00:00.000Z") });
     const token = Buffer.from(["alice", "hunter2pass"].join(":")).toString("base64");
     logger.error("request.failed", { message: `Authorization: Basic ${token} was refused` });
+    await logger.flush();
     const text = readLogTail(dir, 5);
     expect(text).toContain("Authorization: Basic [redacted] was refused");
     expect(text).not.toContain(token);
@@ -155,6 +157,7 @@ describe("createLogger", () => {
       message: "m".repeat(1000),
       stack: `Error: boom\n  at a (x.ts:1:1)\n${"y".repeat(5000)}`,
     });
+    await logger.flush();
     const [line, ...rest] = readLogTail(dir, 5).split("\n");
     expect(rest).toEqual([]);
     expect(line).toContain("Error: boom\\n  at a (x.ts:1:1)");
@@ -169,12 +172,13 @@ describe("createLogger", () => {
     for (let index = 0; index < 200; index += 1) {
       logger.info("tick", { n: index, padding: "p".repeat(30) });
     }
+    await logger.flush();
     const files = (await readdir(dir)).sort();
     expect(files).toEqual([LOG_FILE_NAME, `${LOG_FILE_NAME}.1`]);
     const total =
       (await stat(join(dir, files[0] ?? ""))).size + (await stat(join(dir, files[1] ?? ""))).size;
     expect(total).toBeLessThanOrEqual(4_000 + 200);
-    const tail = logger.tail(30).split("\n");
+    const tail = readLogTail(dir, 30).split("\n");
     expect(tail).toHaveLength(30);
     expect(tail.at(-1)).toContain("n=199");
     // The newest lines come in order, even across the rotation.
@@ -185,15 +189,43 @@ describe("createLogger", () => {
   test("a log already past its half limit is rotated when the app starts", async () => {
     const dir = await tempDir();
     await writeFile(join(dir, LOG_FILE_NAME), `${"old line\n".repeat(500)}`);
-    createLogger({ dir, maxBytes: 2_000 }).info("fresh");
+    const logger = createLogger({ dir, maxBytes: 2_000 });
+    logger.info("fresh");
+    await logger.flush();
     expect((await readdir(dir)).sort()).toEqual([LOG_FILE_NAME, `${LOG_FILE_NAME}.1`]);
     expect(readLogTail(dir, 3).split("\n").at(-1)).toContain("fresh");
   });
 
-  test("the null logger is silent", () => {
-    const logger = createNullLogger();
-    logger.info("anything", { a: 1 });
-    expect(logger.tail(5)).toBe("");
+  test("a process that ends at once leaves every line it said, each once and in order", async () => {
+    const dir = await tempDir();
+    const script = `
+      import { createLogger } from ${JSON.stringify(join(import.meta.dir, "index.ts"))};
+      const logger = createLogger({ dir: ${JSON.stringify(dir)} });
+      for (let n = 0; n < 50; n += 1) logger.info("tick", { n });
+      logger.error("uncaught_exception", { message: "boom" });
+      process.exit(1);
+    `;
+    expect(await Bun.spawn([process.execPath, "-e", script]).exited).toBe(1);
+    const lines = readLogTail(dir, 100).split("\n");
+    expect(lines.map((line) => line.split(" ").at(-1))).toEqual([
+      ...Array.from({ length: 50 }, (_, n) => `n=${n}`),
+      "message=boom",
+    ]);
+  });
+
+  test("lines said while the ones before are on their way to the disk follow them in order", async () => {
+    const dir = await tempDir();
+    const logger = createLogger({ dir });
+    logger.info("first");
+    logger.info("second");
+    const flushed = logger.flush();
+    logger.info("third");
+    await flushed;
+    expect(
+      readLogTail(dir, 5)
+        .split("\n")
+        .map((line) => line.split(" ").at(-1)),
+    ).toEqual(["first", "second", "third"]);
   });
 });
 
@@ -219,6 +251,7 @@ describe("stats sampler", () => {
     await Bun.sleep(60);
     sampler.sample();
     sampler.stop();
+    await logger.flush();
     const line = readLogTail(dir, 1);
     expect(line).toContain(" INFO  stats ");
     expect(line).toContain("omp_count=3");
@@ -235,6 +268,7 @@ describe("debug report", () => {
     const dir = await tempDir();
     const logger = createLogger({ dir, now: () => new Date("2026-10-07T06:00:00.000Z") });
     for (let index = 0; index < 50; index += 1) logger.info("tick", { n: index });
+    await logger.flush();
     // A line written by an older build (or by hand) that the scrubber would have caught today.
     await writeFile(
       join(dir, LOG_FILE_NAME),

@@ -10,26 +10,26 @@ import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 import { StyleSheet } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { colors } from "./theme";
-import type { ThumbPlace } from "./thumbPlace";
+import { type ThumbPlace, thumbJumped } from "./thumbPlace";
 
 /** The thumb's shortest length, as iOS's. */
 const MIN_THUMB = 36;
 /** How long the thumb stays after the list comes to rest. */
 const SHOWN_MS = 900;
-/** A move of the thumb this much of its track in one scroll event, while the list moved under half a screen, is a jump. */
-const JUMP = 0.08;
 const REPORT_GAP_MS = 2000;
 const MOST_REPORTS = 40;
 
 export interface ChatThumbHandle {
   /**
-   * The list scrolled (by the reader or the app): the thumb shows at this place, `moved` points from the last one;
+   * The list scrolled (by the reader or the app): the thumb shows at this place, `moved` points from the last one, of
+   * the `room` the list can scroll;
    * `inputs` (what the place was worked out from) go with a jump's report.
    */
   readonly place: (
     place: ThumbPlace,
     moved: number,
     view: number,
+    room: number,
     inputs: Readonly<Record<string, number>>,
   ) => void;
 }
@@ -90,7 +90,7 @@ export const ChatThumb = forwardRef<ChatThumbHandle, Props>(function ChatThumb(
   useImperativeHandle(
     ref,
     () => ({
-      place: (place, moved, view, inputs) => {
+      place: (place, moved, view, room, inputs) => {
         // Everything on screen: no thumb, as iOS shows none.
         if (place.size >= 1) {
           last.current = null;
@@ -99,7 +99,11 @@ export const ChatThumb = forwardRef<ChatThumbHandle, Props>(function ChatThumb(
         const was = last.current;
         const now = { place, inputs };
         last.current = now;
-        if (was !== null && Math.abs(place.at - was.place.at) > JUMP && Math.abs(moved) < view / 2)
+        if (
+          was !== null &&
+          Math.abs(moved) < view / 2 &&
+          thumbJumped(was.place, place, moved, room)
+        )
           report(was, now, moved);
         at.value = place.at;
         size.value = place.size;
@@ -107,6 +111,9 @@ export const ChatThumb = forwardRef<ChatThumbHandle, Props>(function ChatThumb(
         if (hide.current !== null) clearTimeout(hide.current);
         hide.current = setTimeout(() => {
           opacity.value = withTiming(0, { duration: 250 });
+          // Out of sight it goes where it likes: it shows again where the chat stands by then (Dec 24: 30 entries more
+          // while the app was away, a row opened, each told as a jump of 80 to 110 pt).
+          last.current = null;
         }, SHOWN_MS);
       },
     }),

@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
-import { appendFile, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, symlink, utimes, writeFile } from "node:fs/promises";
 import * as path from "node:path";
-import { AppFailure } from "@omp-app/contracts";
+import { AppFailure, SessionFilePath } from "@omp-app/contracts";
 import { sessionLeaseProbe } from "../../../process";
+import { removeTree } from "../fs/remove-tree";
 import {
   parseSessionContent,
   parseTitleSlotLine,
@@ -63,7 +64,7 @@ async function writeSession(
 }
 
 async function removeRoot(root: string): Promise<void> {
-  await rm(root, { recursive: true, force: true });
+  await removeTree(root);
 }
 
 describe("omp session bucket rule", () => {
@@ -333,6 +334,41 @@ describe("SessionFileStore", () => {
     }
   });
 
+  test("reads a window only of a file the listing shows", async () => {
+    const root = await makeTempRoot();
+    try {
+      const sessionsRoot = path.join(root, "sessions");
+      const bucket = path.join(sessionsRoot, "-workspace");
+      const cwd = path.join(root, "workspace");
+      const chat = path.join(bucket, "chat.jsonl");
+      const refused = [
+        path.join(root, "elsewhere", "chat.jsonl"),
+        path.join(sessionsRoot, "chat.jsonl"),
+        path.join(bucket, "chat", "0-Agent.jsonl"),
+        path.join(bucket, "chat.bak-1.jsonl"),
+      ];
+      for (const file of [chat, ...refused])
+        await writeSession(file, { id: "chat", cwd, timestamp: "2026-10-04T12:00:00.000Z" });
+      const linked = path.join(bucket, "linked.jsonl");
+      await symlink(refused[0] as string, linked);
+      await symlink(path.join(root, "elsewhere"), path.join(sessionsRoot, "-linked"));
+      const store = new SessionFileStore({ sessionsRoot, home: root });
+      const window = (file: string) =>
+        store.readEntryWindow({ sessionFile: SessionFilePath.parse(file) });
+      expect(await window(chat)).toMatchObject({ sessionFile: chat });
+      expect(await window(`${bucket}/../-workspace/chat.jsonl`)).toBeDefined();
+      for (const file of [
+        ...refused,
+        linked,
+        path.join(sessionsRoot, "-linked", "chat.jsonl"),
+        path.join(bucket, "gone.jsonl"),
+      ])
+        await expect(window(file)).rejects.toMatchObject({ appError: { code: "not_found" } });
+    } finally {
+      await removeRoot(root);
+    }
+  });
+
   test("uses the lease bridge when available and reports local ownership separately", async () => {
     const root = await makeTempRoot();
     try {
@@ -540,6 +576,53 @@ describe("SessionFileStore", () => {
       message: { role: "user", content: [{ type: "text", text }] },
     };
   }
+
+  test("chats asked for by id come with a folder's first page when they are older than it", async () => {
+    const root = await makeTempRoot();
+    try {
+      const home = path.join(root, "home");
+      const sessionsRoot = path.join(root, "sessions");
+      const cwd = path.join(home, "project");
+      const bucket = path.join(sessionsRoot, "-project");
+      await mkdir(cwd, { recursive: true });
+      // omp's own file names, but for the oldest: its id is known once it was read.
+      const chats = [
+        { id: "oldest", day: "01", name: "imported.jsonl" },
+        { id: "old", day: "02", name: "2026-10-02T10-00-00-000Z_old.jsonl" },
+        { id: "mid", day: "03", name: "2026-10-03T10-00-00-000Z_mid.jsonl" },
+        { id: "new", day: "04", name: "2026-10-04T10-00-00-000Z_new.jsonl" },
+      ];
+      for (const chat of chats) {
+        const at = `2026-10-${chat.day}T10:00:00.000Z`;
+        const file = path.join(bucket, chat.name);
+        await writeSession(file, {
+          id: chat.id,
+          cwd,
+          timestamp: at,
+          records: [messageRecord(`m-${chat.id}`, at, `hello ${chat.id}`)],
+        });
+        await utimes(file, new Date(at), new Date(at));
+      }
+      const store = new SessionFileStore({ sessionsRoot, home, tempRoot: path.join(root, "tmp") });
+      const ids = (listed: readonly { readonly id: string }[]) => listed.map((chat) => chat.id);
+      await store.listSessions({ folder: cwd });
+      const also = new Set(["oldest", "old", "new", "deleted"]);
+      const first = await store.listSessions({ folder: cwd, limit: 2, also });
+      expect(ids(first.sessions)).toEqual(["new", "mid"]);
+      expect(ids(first.also)).toEqual(["old", "oldest"]);
+      // They are in their own place too, for who reads on; a later page does not bring them again.
+      const second = await store.listSessions({
+        folder: cwd,
+        limit: 1,
+        also,
+        cursor: first.nextCursor ?? undefined,
+      });
+      expect([ids(second.sessions), ids(second.also)]).toEqual([["old"], []]);
+      expect(ids((await store.listSessions({ folder: cwd, limit: 2 })).also)).toEqual([]);
+    } finally {
+      await removeRoot(root);
+    }
+  });
 
   test("a rename keeps a chat's place in the list, and a new message moves the chat to the top", async () => {
     const root = await makeTempRoot();

@@ -1,0 +1,25 @@
+# The thread THREAD from its chat's Workbench, at its end: for the slow finger that follows (`wb-finger.yaml`).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "call_tool thread_open.*${THREAD}.*"
+- tapOn: "Details.*"
+- tapOn: "Workbench"
+- extendedWaitUntil:
+    visible: "${THREAD}.*"
+    timeout: 20000
+- tapOn: "${THREAD}.*"
+- extendedWaitUntil:
+    visible:
+      id: "thread-reply"
+    timeout: 20000
+- swipe:
+    start: "50%,60%"
+    end: "50%,20%"
+    duration: 200
+- waitForAnimationToEnd

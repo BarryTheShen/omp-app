@@ -8,7 +8,6 @@ import {
   readdir,
   readFile,
   rename,
-  rm,
   stat,
   utimes,
   writeFile,
@@ -29,6 +28,7 @@ import {
   watchFile,
   writeFileAtomic,
 } from "./index";
+import { removeTree } from "./remove-tree";
 
 const temporaryDirectories: string[] = [];
 
@@ -70,11 +70,7 @@ async function replaceFile(path: string, content: string): Promise<void> {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("app data directory", () => {
@@ -114,6 +110,19 @@ describe("atomic files", () => {
 
     expect(values).toContain(await readFile(path, "utf8"));
   }, 30_000);
+
+  test("a file that is read all the while is saved over each time", async () => {
+    const path = join(await makeTemporaryDirectory(), "read.json");
+    await writeFileAtomic(path, "0");
+    let saving = true;
+    const readers = Array.from({ length: 4 }, async () => {
+      while (saving) await readFile(path, "utf8");
+    });
+    for (let round = 1; round <= 100; round += 1) await writeFileAtomic(path, String(round));
+    saving = false;
+    await Promise.all(readers);
+    expect(await readFile(path, "utf8")).toBe("100");
+  }, 60_000);
 
   test("detects stale and create-only compare-and-swap writes", async () => {
     const directory = await makeTemporaryDirectory();
@@ -363,7 +372,12 @@ describe("atomic file locks", () => {
     const script = [
       `import { writeFileAtomic } from ${JSON.stringify(moduleUrl)};`,
       `await writeFileAtomic(${JSON.stringify(path)}, "held", {`,
-      `  beforeRename: () => { console.log("held"); return Promise.withResolvers().promise; },`,
+      `  beforeRename: () => {`,
+      // Bun ends a program that waits for nothing but a promise.
+      `    setInterval(() => {}, 1_000);`,
+      `    console.log("held");`,
+      `    return Promise.withResolvers().promise;`,
+      `  },`,
       "});",
     ].join("\n");
     const holder = Bun.spawn(["bun", "-e", script], { stderr: "pipe", stdout: "pipe" });
@@ -386,6 +400,30 @@ describe("atomic file locks", () => {
       await holder.exited;
     }
   });
+
+  // Only Linux says which start of the computer this is.
+  test.skipIf(process.platform !== "linux")(
+    "a lock of a writer from before the computer started again, or one that says nobody, holds up no save",
+    async () => {
+      const directory = await makeTemporaryDirectory();
+      const path = join(directory, "draft.json");
+      let lock = "";
+      await writeFileAtomic(path, "first", {
+        beforeRename: async () => {
+          [lock = ""] = await lockFileNames(directory);
+        },
+      });
+      // Another program has the number by now: this test's parent, which runs.
+      await writeFile(join(directory, lock), `${process.ppid} an-earlier-start\n`);
+      await writeFileAtomic(path, "second");
+      await writeFile(join(directory, lock), "");
+      const past = new Date(Date.now() - 6_000);
+      await utimes(join(directory, lock), past, past);
+      await writeFileAtomic(path, "third");
+      expect(await readFile(path, "utf8")).toBe("third");
+      expect(await lockFileNames(directory)).toEqual([]);
+    },
+  );
 
   test("a sweep during this process's own save keeps the lock that save holds", async () => {
     const directory = await makeTemporaryDirectory();

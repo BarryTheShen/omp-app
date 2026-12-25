@@ -7,10 +7,13 @@
 [Unit]
 Description=omp app server
 Documentation=https://github.com/BarryTheShen/omp-app
+# Tried again for as long as it takes: after five quick failures (its port still taken, say) systemd gave up for good.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/bin/omp-app --no-open %h
 Restart=on-failure
+RestartSec=2
 
 [Install]
 WantedBy=default.target

@@ -4,6 +4,7 @@
  * Each waiting one moves up or down, goes now, changes or goes away; New task adds one; the sent and failed ones fold
  * below with Open chat.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
@@ -17,16 +18,7 @@ import {
   withAppNotice,
 } from "@omp-app/contracts";
 import { useState } from "react";
-import {
-  ActionSheetIOS,
-  Alert,
-  Keyboard,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import {
   fromLocalInput,
   inAnHour,
@@ -44,6 +36,7 @@ import {
   useTasks,
   whenWords,
 } from "../../../ui/src/dashboard/tasks";
+import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
 import { Button, kit } from "./kit";
 
@@ -250,7 +243,10 @@ function TaskForm({
   // A notice is edited as its text; saving puts it back in its block, so it still reaches the chat as a notice.
   const notice = task === undefined ? null : taskWords(task.text);
   const [text, setText] = useState(notice?.text ?? "");
-  const [picked, setPicked] = useState(choices[0]?.value ?? "");
+  const [picked, setPicked] = useState("");
+  // The first one to begin with, also where the form is open before the chats are read.
+  const first = choices[0]?.value;
+  if (picked === "" && first !== undefined) setPicked(first);
   const [goes, setGoes] = useState<Goes>(
     task === undefined
       ? { kind: "free" }
@@ -265,7 +261,7 @@ function TaskForm({
   const newChat = target?.kind === "new";
 
   const pickChat = () =>
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "For",
         options: [...choices.map((each) => each.label), "Cancel"],
@@ -279,7 +275,7 @@ function TaskForm({
 
   const pickTime = () => {
     const quick = quickTimes(Date.now());
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "At a time",
         options: [...quick.map((each) => each.label), "Another time…", "Cancel"],

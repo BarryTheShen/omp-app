@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
+  Keyboard,
   type LayoutChangeEvent,
   PanResponder,
   Pressable,
@@ -24,8 +25,10 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { InputLine } from "../../ui/src/panels/browser/inputLine";
 import { Icon, type IconName } from "./chrome";
 import { Button, kit } from "./dashboard/kit";
+import { useWatched } from "./inView";
 import { isUnknownPort, sayFailure, useReadOnChange } from "./panelReads";
 import { colors } from "./theme";
 
@@ -117,7 +120,12 @@ export function BrowserTab({ client }: { client: AppClient }) {
               onPress={() => each.id !== target && choose(each.id)}
               style={[styles.segment, each.id === target && styles.segmentOn]}
             >
-              <Text style={[styles.segmentText, each.id === target && styles.segmentTextOn]}>
+              <Text
+                style={[styles.segmentText, each.id === target && styles.segmentTextOn]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
                 {each.title}
               </Text>
             </Pressable>
@@ -166,6 +174,7 @@ export function BrowserTab({ client }: { client: AppClient }) {
             automaticallyAdjustsScrollIndicatorInsets={false}
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             style={styles.pagesBar}
             contentContainerStyle={styles.pages}
             accessibilityRole="tablist"
@@ -315,29 +324,50 @@ const ENTER_UP: BrowserInput = {
   modifiers: 0,
 };
 
-/** The page in front, live: drawn at the tab's size, a tap clicks it, a drag scrolls it, the field types into it. */
-function LiveView({
+/**
+ * The page in front, live: drawn at the tab's size, a tap clicks it, a drag scrolls it, the field types into it. While
+ * the keyboard is up the page keeps its size, and the part of it tapped last stays in view.
+ */
+export function LiveView({
   client,
   id,
   title,
   onFail,
+  below = 8,
 }: {
   client: AppClient;
   id: string;
   title: string;
   onFail: (failure: unknown) => void;
+  /** The room under the field while the keyboard is down: the home indicator's, on a whole screen. */
+  below?: number;
 }) {
   const [frame, setFrame] = useState<BrowserFrame | null>(null);
   const [typing, setTyping] = useState("");
-  const box = useRef({ width: 0, height: 0 });
+  /** The room the page has here, and the page's own size: the keyboard takes of the one, never of the other. */
+  const room = useRef({ width: 0, height: 0 });
+  const box = useRef(room.current);
+  const [page, setPage] = useState(box.current);
+  const keyboardUp = useRef(Keyboard.isVisible());
+  const [covered, setCovered] = useState(keyboardUp.current);
+  /** How much of the page's height shows, and where it was tapped last. */
+  const [seen, setSeen] = useState(0);
+  const [tapped, setTapped] = useState(0);
+  const up = Math.max(0, Math.min(tapped - seen / 2, page.height - seen));
+  const upNow = useRef(up);
+  upNow.current = up;
   const frameRef = useRef(frame);
   frameRef.current = frame;
-  const send = useCallback(
-    (input: BrowserInput) => void client.port(BrowserPort).input({ id, input }).catch(onFail),
+  // A finger's moves add up while the line is slow, as the web's do.
+  const inputs = useMemo(
+    () => new InputLine((input) => client.port(BrowserPort).input({ id, input }).catch(onFail)),
     [client, id, onFail],
   );
-  // Its frames, while the tab shows it.
+  const send = useCallback((input: BrowserInput) => inputs.add(input), [inputs]);
+  // Its frames, while it is looked at; the last one stays meanwhile.
+  const watched = useWatched();
   useEffect(() => {
+    if (!watched) return;
     let live = true;
     let stop: (() => void) | null = null;
     client
@@ -351,13 +381,16 @@ function LiveView({
       live = false;
       stop?.();
     };
-  }, [client, id]);
+  }, [client, id, watched]);
   // The page is drawn at the view's size (the server takes 200 points at least).
   const sizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(sizeTimer.current), []);
-  const onLayout = (event: LayoutChangeEvent): void => {
-    const { width, height } = event.nativeEvent.layout;
-    box.current = { width, height };
+  const fit = useCallback(() => {
+    const { width, height } = room.current;
+    const now = box.current;
+    if (width === now.width && (keyboardUp.current || height === now.height)) return;
+    box.current = room.current;
+    setPage(box.current);
     clearTimeout(sizeTimer.current);
     sizeTimer.current = setTimeout(() => {
       void client
@@ -369,7 +402,29 @@ function LiveView({
         })
         .catch(() => undefined);
     }, 150);
+  }, [client, id]);
+  const onLayout = (event: LayoutChangeEvent): void => {
+    const { width, height } = event.nativeEvent.layout;
+    room.current = { width, height };
+    setSeen(height);
+    fit();
   };
+  useEffect(() => {
+    const heard = [
+      Keyboard.addListener("keyboardWillShow", () => {
+        keyboardUp.current = true;
+        setCovered(true);
+      }),
+      Keyboard.addListener("keyboardWillHide", () => setCovered(false)),
+      Keyboard.addListener("keyboardDidHide", () => {
+        keyboardUp.current = false;
+        fit();
+      }),
+    ];
+    return () => {
+      for (const each of heard) each.remove();
+    };
+  }, [fit]);
   const last = useRef({ x: 0, y: 0 });
   const gestures = useMemo(
     () =>
@@ -387,13 +442,15 @@ function LiveView({
           const deltaX = last.current.x - locationX;
           const deltaY = last.current.y - locationY;
           last.current = { x: locationX, y: locationY };
-          const at = pageAt(frameRef.current, box.current, locationX, locationY);
+          const at = pageAt(frameRef.current, box.current, locationX, locationY + upNow.current);
           send({ kind: "wheel", ...at, deltaX, deltaY, modifiers: 0 });
         },
         onPanResponderRelease: (event, state) => {
           if (Math.hypot(state.dx, state.dy) >= 8) return;
           const { locationX, locationY } = event.nativeEvent;
-          const at = pageAt(frameRef.current, box.current, locationX, locationY);
+          const y = locationY + upNow.current;
+          setTapped(y);
+          const at = pageAt(frameRef.current, box.current, locationX, y);
           const click = { button: "left", clickCount: 1, modifiers: 0, ...at } as const;
           send({ kind: "mouse", type: "mousePressed", ...click });
           send({ kind: "mouse", type: "mouseReleased", ...click });
@@ -401,8 +458,12 @@ function LiveView({
       }),
     [send],
   );
+  const type = (): void => {
+    if (typing !== "") send({ kind: "text", text: typing });
+    setTyping("");
+  };
   return (
-    <View style={styles.live}>
+    <View style={[styles.live, { paddingBottom: covered ? 8 : Math.max(below, 8) }]}>
       <View
         style={styles.screen}
         onLayout={onLayout}
@@ -412,31 +473,47 @@ function LiveView({
         {frame === null ? (
           <Text style={[kit.note, styles.pad]}>Drawing the page…</Text>
         ) : (
-          <Image
-            source={{ uri: `data:image/jpeg;base64,${frame.data}` }}
-            style={styles.picture}
-            resizeMode="stretch"
-            fadeDuration={0}
-          />
+          // Not to be touched itself: a touch's place is told in the view it landed on.
+          <View pointerEvents="none" style={[styles.picture, { top: -up, height: page.height }]}>
+            <Image
+              source={{ uri: `data:image/jpeg;base64,${frame.data}` }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="stretch"
+              fadeDuration={0}
+            />
+          </View>
         )}
       </View>
-      <TextInput
-        accessibilityLabel="Type into the page"
-        value={typing}
-        placeholder="Type into the page, then Return"
-        placeholderTextColor={colors.muted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="send"
-        onChangeText={setTyping}
-        onSubmitEditing={() => {
-          if (typing !== "") send({ kind: "text", text: typing });
-          send(ENTER_DOWN);
-          send(ENTER_UP);
-          setTyping("");
-        }}
-        style={[styles.field, styles.typeField]}
-      />
+      <View style={styles.typeRow}>
+        <TextInput
+          accessibilityLabel="Type into the page"
+          value={typing}
+          placeholder="Type into the page, then Return"
+          placeholderTextColor={colors.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="send"
+          onChangeText={setTyping}
+          onSubmitEditing={() => {
+            type();
+            send(ENTER_DOWN);
+            send(ENTER_UP);
+          }}
+          style={styles.field}
+        />
+        {/* Into the page without Return: a name and a password on one page, each in its field. */}
+        {typing === "" ? null : <Button label="Type" onPress={type} />}
+        {covered ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hide keyboard"
+            onPress={Keyboard.dismiss}
+            hitSlop={8}
+          >
+            <Icon name="keyboard.chevron.compact.down" size={20} color={colors.muted} />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -495,7 +572,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 13,
   },
-  live: { flex: 1, gap: 6, paddingBottom: 8 },
+  live: { flex: 1, gap: 6 },
   screen: {
     flex: 1,
     marginHorizontal: 12,
@@ -503,6 +580,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: "#ffffff",
   },
-  picture: { width: "100%", height: "100%" },
-  typeField: { flex: 0, marginHorizontal: 12 },
+  picture: { position: "absolute", left: 0, right: 0 },
+  typeRow: { flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 12 },
 });

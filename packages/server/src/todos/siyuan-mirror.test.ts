@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { copyMarkdown, SiyuanMirror, ticksIn } from "./siyuan-mirror";
 import { TodoStore } from "./store";
 
@@ -9,7 +10,7 @@ const roots: string[] = [];
 const mirrors: SiyuanMirror[] = [];
 afterEach(async () => {
   for (const mirror of mirrors.splice(0)) mirror.stop();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 const PAGE = "20240101120000-abcdefg";
@@ -21,12 +22,15 @@ function fakeSiyuan() {
   const calls: { path: string; body: Record<string, unknown>; auth: string | null }[] = [];
   let next = 1;
   let status = 200;
+  let slow = false;
   const fetcher = (async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname;
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     const auth = new Headers(init.headers).get("authorization");
     calls.push({ path, body, auth });
     if (status !== 200) return new Response("no", { status });
+    if (slow && path === "/api/block/updateBlock")
+      throw new DOMException("timed out", "TimeoutError");
     if (path === "/api/block/appendBlock") {
       const id = `2026110900000${next}-abcdefg`;
       next += 1;
@@ -54,6 +58,9 @@ function fakeSiyuan() {
     fetcher,
     refuse: (code: number) => {
       status = code;
+    },
+    slow: (on: boolean) => {
+      slow = on;
     },
   };
 }
@@ -154,6 +161,60 @@ describe("the to-do list's copy in SiYuan", () => {
     await Bun.sleep(30);
     expect(siyuan.calls.length).toBe(calls);
     expect(await readFile(join(root, "siyuan-copy.json"), "utf8").catch(() => null)).toBeNull();
+  });
+
+  test("a tick made in SiYuan just before the app's list changes stays, also one made while the app was not running", async () => {
+    const { root, store, siyuan, mirror } = await setUp();
+    const { id } = await store.add({ title: "Water the plants" }, YOU);
+    const other = await store.add({ title: "Call the bank" }, YOU);
+    await mirror.set({ address: "http://siyuan.test", target: PAGE, token: "t" });
+    const block = [...siyuan.blocks.keys()][0] ?? "";
+    const tick = (title: string) =>
+      siyuan.blocks.set(
+        block,
+        (siyuan.blocks.get(block) ?? "")
+          .split("\n")
+          .map((line) => (line.includes(title) ? line.replace("[ ]", "[x]") : line))
+          .join("\n"),
+      );
+    const stateOf = (item: string) => store.board().items.find((each) => each.id === item)?.state;
+    tick("Water the plants");
+    // An agent adds something before the copy is looked at.
+    await store.add({ title: "Something new" }, YOU);
+    await Bun.sleep(40);
+    await mirror.settled();
+    expect(stateOf(id)).toBe("done");
+    expect(siyuan.blocks.get(block)).toContain("Something new");
+
+    mirror.stop();
+    tick("Call the bank");
+    const again = await SiyuanMirror.open(root, store, {
+      fetch: siyuan.fetcher,
+      writeDelayMs: 5,
+      readEveryMs: 3_600_000,
+    });
+    mirrors.push(again);
+    await Bun.sleep(40);
+    await again.settled();
+    expect(stateOf(other.id)).toBe("done");
+  });
+
+  test("a SiYuan that answers too late gets no second copy; one whose block was deleted does", async () => {
+    const { store, siyuan, mirror } = await setUp();
+    await store.add({ title: "Water the plants" }, YOU);
+    await mirror.set({ address: "http://siyuan.test", target: PAGE, token: "t" });
+    siyuan.slow(true);
+    await store.add({ title: "Call the bank" }, YOU);
+    await Bun.sleep(40);
+    await mirror.settled();
+    expect(mirror.state().lastWrite?.ok).toBe(false);
+    expect(siyuan.blocks.size).toBe(1);
+    siyuan.slow(false);
+    siyuan.blocks.clear();
+    await store.add({ title: "Buy bread" }, YOU);
+    await Bun.sleep(40);
+    await mirror.settled();
+    expect([...siyuan.blocks.values()]).toEqual([expect.stringContaining("Buy bread")]);
   });
 
   test("a refused token says so, and the copy says how its last write went", async () => {

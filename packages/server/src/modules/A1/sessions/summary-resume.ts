@@ -73,6 +73,11 @@ async function tailWindow(handle: fs.FileHandle, offset: number): Promise<Buffer
   return previous === -1 ? window : window.subarray(previous + 1);
 }
 
+/** The tail hash for `offset`: while it holds, the file still has the bytes a read went through up to there. */
+export async function tailHashAt(handle: fs.FileHandle, offset: number): Promise<string> {
+  return hashOf(await tailWindow(handle, offset));
+}
+
 /**
  * Carries the summary on from `prior` when the file still holds the bytes it was read from: the header and title slot, and
  * the last complete line before the offset. Undefined when a check fails, so the caller summarizes the file whole.
@@ -87,7 +92,7 @@ async function resumeFrom(
   const prefixLength = Math.min(PREFIX_HASH_BYTES, prior.offset);
   if (head.length < prefixLength) return undefined;
   if (hashOf(head.subarray(0, prefixLength)) !== prior.prefixHash) return undefined;
-  if (hashOf(await tailWindow(handle, prior.offset)) !== prior.tailHash) return undefined;
+  if ((await tailHashAt(handle, prior.offset)) !== prior.tailHash) return undefined;
   const fold = summaryFoldFrom(sessionFile, prior.fold);
   const read = await foldSessionFile(sessionFile, fold, prior.offset, size);
   return finishRead(handle, fold, read, head, true);
@@ -115,7 +120,7 @@ async function finishRead(
   const resume: ResumeState = {
     offset: read.offset,
     prefixHash: hashOf(headNow),
-    tailHash: hashOf(await tailWindow(handle, read.offset)),
+    tailHash: await tailHashAt(handle, read.offset),
     fold: fold.state(),
   };
   return { summary, resume, resumed };

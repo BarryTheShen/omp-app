@@ -29,6 +29,10 @@ const LATEST = "https://api.github.com/repos/BarryTheShen/omp-app/releases/lates
 /** A look for the newest release older than this is made again when Settings asks. */
 const CHECK_EVERY_MS = 60 * 60_000;
 const CHECK_TIMEOUT_MS = 15_000;
+/** Settings waits this long for such a look, then shows what is known; the look goes on. */
+const CHECK_WAIT_MS = 1_500;
+/** What this computer can install is asked of it again after this long: each time takes a third of a second. */
+const INSTALL_KEPT_MS = 5 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 /** The installed app's user service: the unit whose restart moves the server to the new release. */
 const SERVICE = "omp-app.service";
@@ -48,6 +52,8 @@ export interface AppUpdaterOptions {
   readonly fetch?: (url: string, init?: RequestInit) => Promise<Response>;
   /** Runs a command to its end (`dpkg-query`, `sudo -n true`, `systemd-run`), replaced in tests. */
   readonly run?: (command: string, args: readonly string[]) => Promise<RunResult>;
+  /** How often an install under way is looked at; default 2 s. */
+  readonly lookMs?: number;
   /** This process's control groups (`/proc/self/cgroup`), replaced in tests. */
   readonly cgroup?: () => Promise<string>;
   readonly now?: () => Date;
@@ -96,6 +102,10 @@ async function readJson(path: string): Promise<unknown> {
   }
 }
 
+/** How an install's log ends; empty without one. */
+const lastLines = async (log: string): Promise<string> =>
+  (await readFile(log, "utf8").catch(() => "")).trim().split("\n").slice(-3).join(" ");
+
 /**
  * How long an install waits for the package system's lock (held while the system or someone else installs): long enough
  * for the system's own updates, which hold it a few minutes. A lock held past it is named in Settings (`busyDetail`).
@@ -120,6 +130,7 @@ export class AppUpdater {
   #checkedAt: Date | null = null;
   #checkProblem: string | null = null;
   #checking: Promise<void> | null = null;
+  #canInstall: { readonly at: number; readonly answer: Promise<Install> } | null = null;
   #job: Job | null = null;
   /** The package's bytes received so far by the update under way, and how many it has (null: the download did not say). */
   #received = 0;
@@ -145,11 +156,7 @@ export class AppUpdater {
     const failed = FailedFile.safeParse(await readJson(join(dir, "failed.json")));
     if (failed.success && failed.data.to !== installed) {
       const log = join(dir, `install-${failed.data.to}.log`);
-      const tail = (await readFile(log, "utf8").catch(() => ""))
-        .trim()
-        .split("\n")
-        .slice(-3)
-        .join(" ");
+      const tail = await lastLines(log);
       this.#job = {
         version: failed.data.to,
         step: "failed",
@@ -185,13 +192,17 @@ export class AppUpdater {
     return `${waited}: \`${command}\` (process ${pid}), running since ${since}. If it has hung, end it with \`sudo kill ${pid}\`, then press Update again.`;
   }
 
-  /** The updates as Settings shows them; looks for the newest release first when asked or an hour after the last look. */
+  /**
+   * The updates as Settings shows them. The newest release is looked for when that is asked, and an hour after the last
+   * look; an hourly look that takes long is not waited for (it held Settings for up to 15 s).
+   */
   async read(options: { readonly check?: boolean } = {}): Promise<AppUpdates> {
     await this.#ready;
     const stale =
       this.#checkedAt === null ||
       this.#now().getTime() - this.#checkedAt.getTime() >= CHECK_EVERY_MS;
-    if (options.check === true || stale) await this.#check();
+    if (options.check === true) await this.#check();
+    else if (stale) await Promise.race([this.#check(), Bun.sleep(CHECK_WAIT_MS)]);
     return await this.#snapshot();
   }
 
@@ -230,6 +241,8 @@ export class AppUpdater {
         const release = Latest.parse(await answer.json());
         const version = AppVersion.safeParse(release.tag_name.replace(/^v/, ""));
         if (!version.success) throw new Error(`the newest release is named ${release.tag_name}`);
+        // The command for doing it by hand names the release.
+        if (this.#latest?.version !== version.data) this.#canInstall = null;
         this.#latest = { version: version.data, at: release.published_at };
         this.#checkProblem = null;
       } catch (failure) {
@@ -242,8 +255,15 @@ export class AppUpdater {
     return this.#checking;
   }
 
+  #install(): Promise<Install> {
+    const at = this.#now().getTime();
+    if (this.#canInstall === null || at - this.#canInstall.at >= INSTALL_KEPT_MS)
+      this.#canInstall = { at, answer: this.#askInstall() };
+    return this.#canInstall.answer;
+  }
+
   /** Whether this server can install a release itself; when not, why, and what to run instead. */
-  async #install(): Promise<Install> {
+  async #askInstall(): Promise<Install> {
     const { installed } = this.#options;
     const byHand = (version: string): string =>
       `wget ${APP_RELEASES}/download/v${version}/omp-app_${version}_amd64.deb && sudo apt install ./omp-app_${version}_amd64.deb && systemctl --user restart ${SERVICE}`;
@@ -315,13 +335,18 @@ export class AppUpdater {
         retryable: false,
       });
     }
-    const install = await this.#install();
-    if (!install.possible) {
-      throw new AppFailure({ code: "permission", message: install.reason, retryable: false });
-    }
+    // Noted before the look at what this computer can install, which takes a moment: a second press meanwhile (on another
+    // device) installed twice and restarted the server twice.
+    const failedBefore = this.#job;
     this.#job = { version, step: "downloading", at: this.#now().toISOString() };
     this.#received = 0;
     this.#total = null;
+    this.#canInstall = null;
+    const install = await this.#install();
+    if (!install.possible) {
+      this.#job = failedBefore;
+      throw new AppFailure({ code: "permission", message: install.reason, retryable: false });
+    }
     void this.#installRelease(version).catch((failure: unknown) => {
       this.#job = {
         version,
@@ -389,9 +414,10 @@ export class AppUpdater {
       `${JSON.stringify({ version: 1, from: installed, to: version, at: this.#now().toISOString() })}\n`,
     );
     this.#job = { version, step: "installing", at: this.#now().toISOString() };
+    const unit = `omp-app-update-${version.replaceAll(".", "-")}-${this.#now().getTime()}`;
     const started = await this.#run("systemd-run", [
       "--user",
-      `--unit=omp-app-update-${version.replaceAll(".", "-")}-${this.#now().getTime()}`,
+      `--unit=${unit}`,
       "--collect",
       "sh",
       "-c",
@@ -404,19 +430,31 @@ export class AppUpdater {
     ]);
     if (started.code !== 0)
       throw new Error(`The install could not start: ${started.output.trim()}`);
-    // The unit installs and restarts the service: this process ends with it. When apt fails it writes failed.json.
-    void this.#watchFailure(version);
+    // The unit installs and restarts the service: this process ends with it, unless the install failed.
+    void this.#watchInstall(version, unit);
   }
 
-  /** While this server still runs, an install that failed shows as failed. */
-  async #watchFailure(version: string): Promise<void> {
-    for (let i = 0; i < 120; i += 1) {
-      await new Promise((done) => setTimeout(done, 2_000));
-      const failed = FailedFile.safeParse(await readJson(join(this.#options.dir, "failed.json")));
-      if (failed.success && failed.data.to === version) {
-        await this.#readFiles();
-        return;
-      }
+  /**
+   * Looks until the install's unit has ended, however long the package system made it wait. This server running on then
+   * means that it failed: by `failed.json` when apt did, else with what its log ends in (the restart failed, or the unit
+   * was ended). It used to look for four minutes, then showed "installing" for good and refused every update.
+   */
+  async #watchInstall(version: string, unit: string): Promise<void> {
+    // One "not active" may be a moment's trouble with the service manager.
+    for (let ended = 0; ended < 2; ) {
+      await Bun.sleep(this.#options.lookMs ?? 2_000);
+      const { code } = await this.#run("systemctl", ["--user", "is-active", `${unit}.service`]);
+      ended = code === 0 ? 0 : ended + 1;
     }
+    await this.#readFiles();
+    if (this.#job?.step !== "installing") return;
+    const log = join(this.#options.dir, `install-${version}.log`);
+    const tail = await lastLines(log);
+    this.#job = {
+      version,
+      step: "failed",
+      at: this.#now().toISOString(),
+      detail: `The install ended, but this server was not started again${tail === "" ? "" : `: ${tail}`} (${log}).`,
+    };
   }
 }

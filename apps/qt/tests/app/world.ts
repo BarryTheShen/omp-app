@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Desktop, keep } from "./desktop";
-import { Server, type ServerOptions } from "./server";
+import { lineTo, type OverLine, USUAL } from "./line";
+import { PATIENCE, Server, type ServerOptions } from "./server";
 
 export interface World {
   readonly server: Server;
@@ -9,7 +10,7 @@ export interface World {
 
 /**
  * One server and one open app for a file's checks, which use them one after another as a person's day goes. A check that
- * fails leaves a picture and the list of what was on screen (`OMP_TEST_OUT`).
+ * fails leaves a picture and the list of what was on screen (`OMP_TEST_OUT`). `OMP_TEST_LINE` puts them on a bad line.
  */
 export function world(options: {
   readonly server?: ServerOptions;
@@ -18,12 +19,17 @@ export function world(options: {
 }): (name: string, check: (world: World) => Promise<void>, withinMs?: number) => void {
   let server: Server | undefined;
   let app: Desktop | undefined;
+  let line: OverLine["line"] | undefined;
   beforeAll(async () => {
-    server = await Server.start(options.server);
+    const bad = process.env.OMP_TEST_LINE !== undefined;
+    server = await Server.start({ ...options.server, line: bad });
+    if (bad) line = await lineTo(server);
     app = await Desktop.open(server, options);
+    line?.become(USUAL);
   }, 120_000);
   afterAll(async () => {
     await app?.quit();
+    await line?.close();
     await server?.stop();
   }, 30_000);
   return (name, check, withinMs = 60_000) =>
@@ -44,6 +50,6 @@ export function world(options: {
           throw failure;
         }
       },
-      withinMs,
+      withinMs * PATIENCE,
     );
 }

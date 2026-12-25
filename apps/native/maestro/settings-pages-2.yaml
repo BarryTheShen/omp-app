@@ -1,0 +1,25 @@
+# The other five of omp's pages in Settings, each from its top to its end (screenshots look-*).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Files", SAYS: "Edit Mode", TIMES: "3" }
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Shell", SAYS: "Allow Compound Commands", TIMES: "2" }
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Tools", SAYS: "Add a server", TIMES: "5" }
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Tasks", SAYS: "Plan Mode", TIMES: "4" }
+- runFlow:
+    file: settings-page.yaml
+    env: { PAGE: "Providers", SAYS: "Search engines and their keys", TIMES: "4" }

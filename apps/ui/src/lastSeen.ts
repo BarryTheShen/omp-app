@@ -78,18 +78,40 @@ export function ownLastSeen<T>(key: string): LastSeen<T> {
   return { get: () => kept.get()?.value, set: (value) => kept.set({ by: version, value }) };
 }
 
+/** How many of the values kept by folder a device keeps, those of the folders shown last. */
+export const FOLDERS_KEPT = 20;
+
 /**
- * One such value for each of many (every chat's, say): the device keeps those of the `most` shown last, so that they do
- * not fill its storage.
+ * One value for each of many (every chat's, every folder's): the device keeps those of the `most` shown last, so that
+ * they do not fill its storage.
  */
-export function ownLastSeenOf<T>(family: string, most: number): (id: string) => LastSeen<T> {
-  const order = lastSeen<readonly string[]>(`${family}*`, (stored) =>
+export const lastSeenOf = <T>(
+  family: string,
+  most: number,
+  check: (stored: unknown) => T | undefined,
+): ((id: string) => LastSeen<T>) =>
+  fewOf(family, most, (id) => lastSeen<T>(`${family}:${id}`, check));
+
+/** The same for values that only this version of the app reads back. */
+export const ownLastSeenOf = <T>(family: string, most: number): ((id: string) => LastSeen<T>) =>
+  fewOf(family, most, (id) => ownLastSeen<T>(`${family}:${id}`));
+
+/** The ids of a family's values, the one shown last first. */
+const orderOf = (family: string) =>
+  lastSeen<readonly string[]>(`${family}*`, (stored) =>
     Array.isArray(stored) && stored.every((id) => typeof id === "string")
       ? (stored as readonly string[])
       : undefined,
   );
+
+function fewOf<T>(
+  family: string,
+  most: number,
+  keptOf: (id: string) => LastSeen<T>,
+): (id: string) => LastSeen<T> {
+  const order = orderOf(family);
   return (id) => {
-    const kept = ownLastSeen<T>(`${family}:${id}`);
+    const kept = keptOf(id);
     return {
       get: kept.get,
       set: (value) => {
@@ -102,6 +124,42 @@ export function ownLastSeenOf<T>(family: string, most: number): (id: string) => 
       },
     };
   };
+}
+
+/**
+ * Writes what a page cannot do without into `place`: when that is full, the copies kept here go, one after another,
+ * until it fits, those shown longest ago first: the server has them all.
+ */
+export function writeOverCopies(place: Storage, key: string, value: string): void {
+  let copies: string[] | null = null;
+  for (;;) {
+    try {
+      place.setItem(key, value);
+      return;
+    } catch {
+      copies ??= copiesIn(place);
+      const gone = copies.pop();
+      // Blocked, or full of something else: the page goes on without.
+      if (gone === undefined) return;
+      place.removeItem(gone);
+    }
+  }
+}
+
+/** The copies in `place`, the first to go last: before the lists each page shows, a chat's or a folder's, oldest first. */
+function copiesIn(place: Storage): string[] {
+  const age = (key: string): number => {
+    const [family = "", ...id] = key.slice(STORAGE_PREFIX.length).split(":");
+    if (id.length === 0) return -1;
+    const at = (orderOf(family).get() ?? []).indexOf(id.join(":"));
+    // Kept before its family had an order.
+    return at === -1 ? Number.POSITIVE_INFINITY : at;
+  };
+  return Object.keys(place)
+    .filter((key) => key.startsWith(STORAGE_PREFIX))
+    .map((key) => ({ key, age: age(key) }))
+    .sort((a, b) => (a.age === b.age ? 0 : a.age - b.age))
+    .map(({ key }) => key);
 }
 
 function forget(key: string): void {

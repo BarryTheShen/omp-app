@@ -2,6 +2,8 @@
 // force, what is changed in the scope's own file, which settings omp shows now, their sections, their choices, and
 // what a search finds. `tools/settings.test.ts` holds each to the web's. Entries are the config store's, by key.
 
+import { rowsOf, tableOf } from "./tables.mjs";
+
 /** A setting's value in force: what a settings file, a variable or omp's default gives it. A secret's is never sent. */
 export function inForce(def, entries) {
     const entry = entries[def.key];
@@ -73,7 +75,8 @@ export function valueText(def, value) {
     if (typeof value === "boolean") return value ? "on" : "off";
     if (Array.isArray(value)) return value.length === 0 ? "none" : value.map(String).join(", ");
     if (typeof value === "object") return JSON.stringify(value);
-    const choice = (def.choices || []).find((one) => one.value === String(value));
+    const now = choiceNow(def, value);
+    const choice = choicesOf(def).find((one) => one.value === now);
     return choice === undefined ? String(value) : choice.label;
 }
 
@@ -91,10 +94,71 @@ export function sections(tab, defs) {
         .filter((section) => section.defs.length > 0);
 }
 
+/** A value omp gives no label, as words: `one-at-a-time` reads "One at a time". */
+function inWords(value) {
+    const words = value.replace(/[-_]/g, " ");
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** What a setting picks from: omp's list for it, an enum's values, or the only entries a list takes. */
 export function choicesOf(def) {
     if (def.choices !== undefined) return def.choices;
-    return (def.values || def.items || []).map((value) => ({ value: value, label: value }));
+    return (def.values || def.items || []).map((value) => ({ value: value, label: inWords(value) }));
+}
+
+/** What omp's choice "Default" of a number stands for (`compaction.thresholdPercent`). */
+const OMPS_OWN = -1;
+
+/** The choice a value is, as its list has it: a number's choices carry it as text, and omp's own -1 is "default". */
+export function choiceNow(def, value) {
+    if (value === undefined || value === null) return "";
+    if (def.type === "number" && Number(value) === OMPS_OWN && (def.choices || []).some((choice) => choice.value === "default"))
+        return "default";
+    return String(value);
+}
+
+/** The value a choice is saved as. */
+export function choiceValue(def, chosen) {
+    if (def.type !== "number") return chosen;
+    return chosen === "default" ? OMPS_OWN : Number(chosen);
+}
+
+/** One of omp's settings that is `on` or `off` in words: a switch, as one that is true or false. */
+export function onOff(def) {
+    const values = def.values || [];
+    return values.length === 2 && values.includes("on") && values.includes("off");
+}
+
+/** A page's settings, those only omp's terminal reads apart: they change nothing in this app. */
+export function forTerminal(defs) {
+    return { here: defs.filter((def) => def.terminalOnly !== true), terminal: defs.filter((def) => def.terminalOnly === true) };
+}
+
+/** The fold over those: its title and what it says of them. */
+export const TERMINAL_FOLD = {
+    title: "Only in omp's terminal",
+    words: "How omp looks and works when you run it in a terminal. Chats in this app do not use these.",
+};
+
+/** omp's description in parts: what it puts between backticks is code, and is shown as such without them. */
+export function codeParts(text) {
+    const parts = [], codes = /(^|[^`])`([^`]+)`(?!`)/g;
+    let at = 0;
+    for (let match = codes.exec(text); match !== null; match = codes.exec(text)) {
+        const from = match.index + match[1].length;
+        if (from > at) parts.push({ text: text.slice(at, from), code: false });
+        parts.push({ text: match[2], code: true });
+        at = match.index + match[0].length;
+    }
+    if (at < text.length) parts.push({ text: text.slice(at), code: false });
+    return parts;
+}
+
+/** Those parts as rich text, the code in `face` and `ink` on `fill`. */
+export function partsHtml(parts, face, ink, fill) {
+    return parts.map((part) => part.code
+        ? '<span style="font-family:\'' + face + "'; color:" + ink + "; background-color:" + fill + ';">&nbsp;' + escapeHtml(part.text) + "&nbsp;</span>"
+        : escapeHtml(part.text)).join("");
 }
 
 /** A choice shown as a segmented switch (a few short choices) rather than a menu. */
@@ -103,22 +167,36 @@ export function segmented(choices) {
 }
 
 /**
- * The control a setting gets, as the web page's `SettingControl`: "secret", "switch", "choice", "number", "text",
- * "members" (a list of known entries), "lines" (a list, one per line) or "json".
+ * A control with no room beside its label in a narrow page: a text, a secret, or choices side by side that are long
+ * together. There it stands under the words.
  */
-export function controlOf(def) {
+export function roomy(def) {
+    const control = controlOf(def);
+    if (control === "secret" || control === "text") return true;
+    if (control !== "choice") return false;
+    const choices = choicesOf(def);
+    return segmented(choices) && choices.reduce((sum, choice) => sum + choice.label.length, 0) > 16;
+}
+
+/**
+ * The control a setting gets, as the web page's `SettingControl`: "secret", "switch", "choice", "number", "text",
+ * "members" (a list of known entries), "lines" (a list, one per line), "table" (`tables.mjs`) or "json". `value`: the one in force.
+ */
+export function controlOf(def, value) {
     if (def.secret) return "secret";
+    const table = tableOf(def.key);
+    if (table !== undefined && rowsOf(table, value) !== null) return "table";
     switch (def.type) {
         case "boolean":
             return "switch";
         case "enum":
-            return "choice";
+            return onOff(def) ? "switch" : "choice";
         case "number":
         case "string":
             return choicesOf(def).length > 0 ? "choice" : def.type === "number" ? "number" : "text";
         case "array":
-            if (def.json === true) return "json";
-            return choicesOf(def).length > 0 ? "members" : "lines";
+            if (choicesOf(def).length > 0) return "members";
+            return allText(value) ? "lines" : "json";
         default:
             return "json";
     }
@@ -162,6 +240,11 @@ export function linesText(value) {
     return Array.isArray(value) ? value.map(String).join("\n") : "";
 }
 
+/** A list a line can stand for each entry of; one that holds anything but texts is JSON. */
+function allText(value) {
+    return !Array.isArray(value) || value.every((each) => typeof each === "string" || typeof each === "number");
+}
+
 /** A value edited as JSON, as its text. */
 export function jsonText(value) {
     return value === undefined || value === null ? "" : JSON.stringify(value, null, 2);
@@ -203,12 +286,14 @@ export function textWrite(draft, current, numeric) {
     return isFinite(number) ? { value: number } : { wrong: "Type a number." };
 }
 
-/** The value a choice picks (a number's choices carry the number as text), or `{same}` when it is the one in force. */
+/** The value a choice picks, or `{same}` when it is the one in force. */
 export function choiceWrite(def, next, value) {
-    const current = fieldText(value);
-    if (next === current) return { same: true };
-    return { value: def.type === "number" ? Number(next) : next };
+    return next === choiceNow(def, value) ? { same: true } : { value: choiceValue(def, next) };
 }
+
+/** What a switch is for a value, and the value it saves. */
+export const switchedOn = (value) => value === true || value === "on";
+export const switchValue = (def, on) => (onOff(def) ? (on ? "on" : "off") : on);
 
 /** Where a provider's sign-in comes from when it is no stored account, and where to sign out of it (`SignIn.tsx`). */
 export function sourceWords(source) {

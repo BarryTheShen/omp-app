@@ -21,6 +21,7 @@
   },
   "patchedDependencies": {
     "@expo/dom-webview@58.0.2": "patches/@expo%2Fdom-webview@58.0.2.patch",
+    "@oh-my-pi/pi-coding-agent@19.8.9": "patches/@oh-my-pi%2Fpi-coding-agent@19.8.9.patch",
     "react-native-enriched-markdown@1.2.0": "patches/react-native-enriched-markdown@1.2.0.patch",
     "expo-updates@58.0.23": "patches/expo-updates@58.0.23.patch",
     "@expo/metro-config@58.0.24": "patches/@expo%2Fmetro-config@58.0.24.patch",

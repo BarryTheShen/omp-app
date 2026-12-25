@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEVICE_COOKIE, SHARE_COOKIE_PREFIX } from "@omp-app/contracts";
+import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import { type Gate, openGate } from "./gate";
 
 const stops: (() => void)[] = [];
 const folders: string[] = [];
 afterEach(async () => {
   for (const stop of stops.splice(0)) stop();
-  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
+  for (const folder of folders.splice(0)) await removeTree(folder);
 });
 
 /** A service on this machine, by its port: it echoes what it was sent, sets cookies, redirects to itself, and echoes
@@ -136,6 +137,52 @@ describe("a share's gate (#2788)", () => {
     const cookie = await signIn(gate);
     gate.forget("device-1");
     expect((await fetch(gate.url, { headers: { cookie } })).status).toBe(403);
+  });
+
+  test("removing a device ends what it has open too: its WebSocket and a reply still running", async () => {
+    let ended = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request, self) {
+        if (new URL(request.url).pathname === "/ws")
+          return self.upgrade(request) ? undefined : new Response(null, { status: 400 });
+        request.signal.addEventListener("abort", () => {
+          ended += 1;
+        });
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("data: first\n\n"));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+      websocket: { message: (socket, message) => void socket.send(message) },
+    });
+    stops.push(() => server.stop(true));
+    const gate = await gateFor({ kind: "service", port: server.port ?? 0, address: "127.0.0.1" });
+    const cookie = await signIn(gate);
+    const open = async (address: string): Promise<WebSocket> => {
+      const socket = new WebSocket(address, { headers: { cookie } } as unknown as string[]);
+      await new Promise((done, failed) => {
+        socket.onopen = done;
+        socket.onerror = failed;
+      });
+      return socket;
+    };
+    const socket = await open(`${gate.url.replace("http", "ws")}ws`);
+    const closed = new Promise<number>((done) => {
+      socket.onclose = (event) => done(event.code);
+    });
+    const stream = (await fetch(`${gate.url}events`, { headers: { cookie } })).body?.getReader();
+    expect(new TextDecoder().decode((await stream?.read())?.value)).toContain("first");
+    gate.forget("device-1");
+    expect(await closed).toBe(4401);
+    await stream?.read().catch(() => undefined);
+    for (let waited = 0; ended === 0 && waited < 2_000; waited += 10) await Bun.sleep(10);
+    expect(ended).toBe(1);
   });
 
   test("a page's files come from its folder only: not above it, not through a link, and none of its hidden files", async () => {

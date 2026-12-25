@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { WORK_THREAD_SHARES_MAX } from "../../../packages/contracts/src/ports/A0/work-threads";
+import * as box from "../../ui/src/chat/restored";
 import * as card from "../../ui/src/panels/btw/QuestionCard";
 import * as kept from "../../ui/src/panels/workbench/keptForms";
 import * as search from "../../ui/src/panels/workbench/search";
+import * as shared from "../../ui/src/panels/workbench/shares";
 import * as web from "../../ui/src/panels/workbench/threads";
 import * as words from "../../ui/src/panels/workbench/words";
 import * as qt from "../qml/threads.mjs";
@@ -84,6 +87,10 @@ const QUERIES = [
   "  menu   qt  ",
 ];
 
+/** What the web's page knows of Workbench, with these threads and who shares them. */
+const state = (threads: unknown, shares: unknown = {}) =>
+  ({ list: threads === null ? null : { threads }, missing: false, shares }) as never;
+
 describe("Workbench's list as the web app's", () => {
   test("each tab's order, its rows under their parents, the tab's name and the sub-thread counts", () => {
     for (const threads of LISTS)
@@ -99,6 +106,17 @@ describe("Workbench's list as the web app's", () => {
         expect(qt.subsOf(threads, thread.id)).toEqual(web.subsOf(threads, thread.id));
   });
 
+  test("the thread the dashboard shows by itself stays while the list has it", () => {
+    for (const threads of LISTS) {
+      const groups = qt.byChat(qt.filtered(threads, "Open"));
+      const last = groups.at(-1)?.threads.at(-1)?.id;
+      for (const shown of [last, "gone", ""])
+        expect(qt.stillFirst(shown ?? "", groups)).toBe(
+          web.stillFirst((shown || null) as never, groups) ?? "",
+        );
+    }
+  });
+
   test("what waits on you, what is new, how it lights up", () => {
     for (const threads of LISTS) {
       for (const thread of threads) {
@@ -107,9 +125,9 @@ describe("Workbench's list as the web app's", () => {
         expect(qt.isOpen(thread)).toBe(web.isOpen(thread));
       }
       for (const here of ["chat-a", "chat-b", null])
-        expect(qt.newIn(here, threads)).toBe(web.newIn(here, threads));
+        expect(qt.newIn(here, threads, {})).toBe(web.newIn(here, state(threads)));
     }
-    expect(qt.newIn("chat-a", null)).toBe(web.newIn("chat-a", null));
+    expect(qt.newIn("chat-a", null, {})).toBe(web.newIn("chat-a", state(null)));
     for (const waiting of [true, false])
       for (const fresh of [true, false])
         expect(qt.litOf(waiting, fresh)).toBe(web.litOf(waiting, fresh));
@@ -193,7 +211,65 @@ describe("Workbench's list as the web app's", () => {
       ["changed", "hello"],
       ["", "hello"],
     ] as const)
-      expect(qt.afterSend(now, sent)).toBe(web.afterSend(now, sent));
+      expect(qt.afterSend(now, sent)).toBe(box.afterSend(now, sent));
+  });
+});
+
+describe("a thread chats share, as the web app's", () => {
+  /** Every third thread of a list is shared with one chat more, every ninth with two. */
+  const sharesOf = (threads: readonly { id: string }[]) =>
+    Object.fromEntries(
+      threads
+        .filter((_, at) => at % 3 === 0)
+        .map(({ id }, at) => [id, { with: at % 3 === 0 ? ["chat-b", "chat-c"] : ["chat-c"] }]),
+    );
+
+  test("stands in the Workbench of each of its chats, counts there, and names the others", () => {
+    for (const threads of LISTS) {
+      const shares = sharesOf(threads);
+      for (const here of ["chat-a", "chat-b", "chat-c", null]) {
+        for (const thread of threads) {
+          expect(qt.isOf(thread, here, shares)).toBe(shared.isOf(thread, here, shares as never));
+          expect(qt.sharedWith(thread, shares, here)).toEqual(
+            shared.sharedWith(thread, shares as never, here) as string[],
+          );
+        }
+        expect(qt.newIn(here, threads, shares)).toBe(web.newIn(here, state(threads, shares)));
+        expect(qt.workbenchWaiting(here, 0, threads, shares)).toBe(
+          web.waitsIn(here, state(threads, shares)),
+        );
+      }
+    }
+    expect(qt.SHARES_MAX).toBe(WORK_THREAD_SHARES_MAX);
+  });
+
+  test("the names, who is This chat, and the chats to pick from", () => {
+    const list = {
+      chats: [
+        { threadId: "chat-b", title: "Research" },
+        { threadId: "chat-a", title: "omp app" },
+        { threadId: "chat-c", title: "Mail" },
+        { threadId: "chat-d", title: null },
+      ],
+    };
+    for (const chat of ["chat-a", "chat-d", "gone"])
+      for (const known of [list, {}, null])
+        expect(qt.chatName(known, chat)).toBe(shared.chatName(known as never, chat));
+    for (const names of [["Research"], ["omp app", "Research"], ["omp app", "Research", "Mail"]])
+      expect(qt.withWords(names)).toBe(shared.withWords(names));
+    for (const others of [[], ["chat-b"]])
+      expect(qt.hereOf("chat-a", others, "chat-b")).toBe(
+        shared.hereOf("chat-a" as never, others as never, "chat-b" as never) as string,
+      );
+    const newest = [
+      { id: "chat-n", name: "Plan the trip" },
+      { id: "chat-a", name: "omp app" },
+    ];
+    for (const without of [[], ["chat-a"], ["chat-b", "chat-n"]])
+      expect(qt.chatsToShare(newest, list, without)).toEqual(
+        shared.chatsToShare(newest as never, list as never, without as never) as never,
+      );
+    expect(qt.chatsToShare([], null, [])).toEqual([]);
   });
 });
 
@@ -390,6 +466,24 @@ describe("Workbench's words as the web app's", () => {
       expect(opens(thread(update, ask("one"), message, update), 3)).toBe("e4");
       expect(opens(thread(ask("one"), update, sent("e1", "one"), update), 0)).toBeUndefined();
     });
+
+    test("it opens where it was left, unless there are new words or that entry is gone", () => {
+      const entries = qt.readingOrder(thread(update, message, update));
+      const left = { entry: "e2", under: -40 };
+      for (const [seenAt, place] of [
+        [5 * 60_000, left],
+        [5 * 60_000, undefined],
+        [5 * 60_000, { entry: "gone", under: 0 }],
+        [0, left],
+      ] as const)
+        expect(qt.opensWhereLeft(entries, seenAt, place)).toBe(
+          words.opensWhereLeft(entries as never, seenAt, place),
+        );
+      qt.leave("t", left);
+      expect(qt.leftAt("t")).toEqual(left);
+      qt.leave("t", null);
+      expect(qt.leftAt("t")).toBeUndefined();
+    });
   });
 });
 
@@ -439,7 +533,7 @@ describe("a thread's question card as the web app's", () => {
         expect(qt.decided(draft)).toBe(card.decided(draft));
       }
     for (const label of ["Other", "other…", "Other:", " OTHER. ", "Others", "Another"])
-      expect(qt.isOtherLabel(label)).toBe(card.isOtherLabel(label));
+      expect(qt.isOtherLabel(label)).toBe(kept.isOtherLabel(label));
   });
 
   test("what Send sends", () => {
@@ -575,6 +669,12 @@ describe("what Workbench keeps as JSON, read back on the desktop as on the web",
       expect(qt.keptAnswers(value)).toEqual(kept.keptDrafts(value) ?? kept.NO_DRAFTS);
   });
 
+  test("once some are sent, the other questions' answers stay", () => {
+    const draft = { picked: ["a"], note: null, skipped: false };
+    const drafts = { one: draft, two: draft };
+    for (const sent of [[], ["one"], ["one", "two"], ["gone"]])
+      expect(qt.withoutAnswers(drafts, sent)).toEqual(kept.withoutAnswers(drafts as never, sent));
+  });
   test("the New thread form, or an empty one", () => {
     const form = { title: "A bug", kind: "bug", text: "It breaks" };
     for (const value of [

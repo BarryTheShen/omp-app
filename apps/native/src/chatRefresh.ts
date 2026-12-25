@@ -18,6 +18,7 @@ import {
   REFRESH_CHATS,
   refreshListed,
 } from "../../ui/src/chat/keepCurrent";
+import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
 import { type ChatCache, KEPT_BYTES } from "./chatCache";
 import { openChats } from "./openChats";
 
@@ -40,7 +41,12 @@ export function phoneCopies(client: AppClient, cache: ChatCache): Copies {
       }
       const kept = cache.window(id)?.window;
       if (kept === undefined) return;
-      cache.keepShown(id, { ...kept, entries: [...kept.entries, ...window.entries] }, version);
+      // Another read of the chat, or the chat itself on screen for a moment, may have kept some of it meanwhile: only
+      // what comes after the last entry held already joins the copy.
+      const held = new Set(kept.entries.map((entry) => entry.id));
+      const joins = window.entries.findLastIndex((entry) => held.has(entry.id)) + 1;
+      const entries = [...kept.entries, ...window.entries.slice(joins)];
+      cache.keepShown(id, { ...kept, entries }, version);
     },
     onScreen: (id) => [...openChats(client)].some((chat) => chat.threadId === id),
   };
@@ -57,12 +63,14 @@ export async function refreshChats(
   options: { readonly limit?: number; readonly deadline?: number } = {},
 ): Promise<number> {
   const [listed, pinned] = await Promise.all([
-    client.port(SessionFileStore).listSessions({ folder, limit: LIST_LIMIT }),
+    client
+      .port(SessionFileStore)
+      .listSessions({ folder, limit: LIST_LIMIT, ...firstPageArgs(client) }),
     client.port(SessionPinStore).list({}),
   ]);
   const pins = new Set(pinned.pins.map((pin) => pin.sessionId));
   cache.keepList(folder, {
-    sessions: listed.sessions,
+    sessions: chatsOf(listed),
     running: listed.running ?? [],
     pins: [...pins],
   });

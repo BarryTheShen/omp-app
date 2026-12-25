@@ -5,6 +5,7 @@
 
 use crate::{notices, pictures};
 use crate::rows::{ActiveTool, GroupItem, Row};
+use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -344,7 +345,10 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
                 _ => Value::Null,
             }
         }
-        Row::Failure { error, latest, .. } => json!({ "kind": "failure", "key": key, "text": error, "latest": latest }),
+        Row::Failure { error, latest, .. } => json!({
+            "kind": "failure", "key": key, "text": error, "latest": latest,
+            "signedOut": signed_out_of(error).map(|out| out.to_json()),
+        }),
         Row::Stream { message, pending, .. } => {
             with(json!({ "kind": "assistant", "key": key, "pending": pending }), reply_view(message, results, *pending))
         }
@@ -363,7 +367,10 @@ pub fn view_row(row: &Row, results: &Results) -> Value {
             "truncated": run.truncated, "excludeFromContext": run.exclude_from_context, "cutEntry": run.cut_entry,
         }),
         Row::Notice { id, text, level, share, .. } => {
-            json!({ "kind": "notice", "key": key, "id": id, "text": text, "level": level, "share": share })
+            json!({
+                "kind": "notice", "key": key, "id": id, "text": text, "level": level, "share": share,
+                "signedOut": signed_out_of(text).map(|out| out.to_json()),
+            })
         }
         // A run of calls as one card (the web's `ToolGroup`): its items in order (each call as its card, the thinking
         // and the lead-ins between them), and its title, the last lead-in in plain words.

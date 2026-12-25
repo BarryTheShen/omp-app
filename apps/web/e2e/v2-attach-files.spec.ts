@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
+import { anyByte, png } from "./png";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -129,7 +130,7 @@ realTest(
 );
 
 realTest(
-  "a file a file manager copied pastes into the box as a file, not as its path; text with a picture of it stays text (#2833)",
+  "a file a file manager copied pastes into the box as a file, not as its path; text with a picture of it stays text (#2833), and goes as a file when it is as long as one",
   async ({ realApp }, testInfo) => {
     testInfo.setTimeout(240_000);
     const page = await openApp(realApp, { uploads: false });
@@ -170,6 +171,137 @@ realTest(
     });
     await page.waitForTimeout(1000);
     await expect(attached.getByRole("listitem")).toHaveCount(1);
+
+    // As long as a whole file: it goes as one, and the box stays free for what to do with it.
+    await paste({
+      file: { name: "image.png", type: "image/png", text: "not a picture" },
+      uriList: "",
+      text: "a line of a long log\n".repeat(3_000),
+    });
+    await expect(
+      attached.getByRole("listitem").filter({ hasText: "pasted-text.txt" }),
+    ).toContainText("61.5 KB", { timeout: 30_000 });
+    await expect(attached.getByRole("listitem")).toHaveCount(2);
+    await expect(box(page)).toHaveValue("");
+    expect(realApp.problems).toEqual([]);
+  },
+);
+
+/** Pastes a large picture into the message box; the browser makes it, so its reading takes a moment. */
+const pastePicture = (page: Page): Promise<void> =>
+  box(page).evaluate(async (area) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2_400;
+    canvas.height = 1_600;
+    const context = canvas.getContext("2d");
+    const noise = context?.createImageData(canvas.width, canvas.height);
+    if (context === null || noise === undefined) throw new Error("No canvas here");
+    for (let at = 0; at < noise.data.length; at += 1) noise.data[at] = (at * 7919) % 251;
+    context.putImageData(noise, 0, 0);
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.8));
+    if (blob === null) throw new Error("No picture made");
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([blob], "shot.jpg", { type: "image/jpeg" }));
+    area.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
+  });
+
+realTest(
+  "a pasted picture is still in the box after a reload, goes with Enter pressed at once, and is gone from the box then",
+  async ({ realApp }, testInfo) => {
+    testInfo.setTimeout(240_000);
+    const page = await openApp(realApp, { uploads: false });
+    await startNewChat(page);
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+    const attached = page.getByRole("list", { name: "Attachments" });
+    const sent = page.getByRole("list", { name: "Pictures sent with the message" });
+
+    // Enter right after the paste, while the picture is still read.
+    await box(page).fill("first look at this ");
+    await pastePicture(page);
+    await box(page).press("Enter");
+    await expect(sent.getByRole("img")).toHaveCount(1, { timeout: 60_000 });
+    await expect(box(page)).toHaveValue("");
+
+    await box(page).fill("then at this ");
+    await pastePicture(page);
+    await expect(attached.getByRole("listitem")).toHaveCount(1, { timeout: 30_000 });
+    // Kept a moment after the last change.
+    await page.waitForTimeout(1_500);
+    await page.reload();
+    await expect(attached.getByRole("listitem")).toHaveCount(1, { timeout: 60_000 });
+    await expect(box(page)).toHaveValue(/^then at this \[Image #1, 2400x1600\]/);
+    await box(page).press("Enter");
+    await expect(sent.getByRole("img")).toHaveCount(2, { timeout: 60_000 });
+    await expect(attached).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    await page.reload();
+    await expect(sent.getByRole("img")).toHaveCount(2, { timeout: 60_000 });
+    await expect(attached).toHaveCount(0);
+    expect(realApp.problems).toEqual([]);
+  },
+);
+
+realTest(
+  "a wide screenshot goes with the message as a light copy that looks the same",
+  async ({ realApp }, testInfo) => {
+    testInfo.setTimeout(240_000);
+    const page = await openApp(realApp, { uploads: false });
+    await startNewChat(page);
+    await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+
+    // A model that reads pictures: omp drops them for one that does not.
+    await page.getByRole("button", { name: /^Model: / }).click();
+    await page.getByPlaceholder("Find a model").fill("fake vision");
+    await page
+      .getByRole("group", { name: "fake", exact: true })
+      .getByRole("option", { name: /^Fake Vision/ })
+      .click();
+
+    // Three fields of colour under a grain that a PNG cannot pack: about 3 MB.
+    const fields = [
+      [200, 40, 40],
+      [40, 160, 60],
+      [50, 70, 210],
+    ] as const;
+    const grain = (): number => anyByte() % 8;
+    const wide = png(3200, 800, (x) => {
+      const [red, green, blue] = fields[Math.floor((3 * x) / 3200)] ?? [0, 0, 0];
+      return [red + grain(), green + grain(), blue + grain()];
+    });
+    expect(wide.length).toBeGreaterThan(2_000_000);
+    await page
+      .getByLabel("Files to attach")
+      .setInputFiles({ name: "wide.png", mimeType: "image/png", buffer: wide });
+    // Its marker says the size it goes with.
+    await expect(box(page)).toHaveValue("[Image #1, 2560x640] ", { timeout: 30_000 });
+    const chip = page.getByRole("list", { name: "Attachments" }).locator("img");
+    await expect(chip).toHaveAttribute("src", /^data:image\/webp;base64,/);
+    const seen = await chip.evaluate(async (img) => {
+      const picture = img as HTMLImageElement;
+      await picture.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = picture.naturalWidth;
+      canvas.height = picture.naturalHeight;
+      const pen = canvas.getContext("2d");
+      pen?.drawImage(picture, 0, 0);
+      const at = (part: number) =>
+        [
+          ...(pen?.getImageData(Math.round(canvas.width * part), 320, 1, 1).data ?? []).slice(0, 3),
+        ].map(Number);
+      return { bytes: picture.src.length, fields: [at(1 / 6), at(1 / 2), at(5 / 6)] };
+    });
+    expect(seen.bytes).toBeLessThan(wide.length / 3);
+    for (const [index, field] of fields.entries())
+      for (const [part, colour] of field.entries())
+        expect(Math.abs((seen.fields[index]?.[part] ?? 0) - colour - 4)).toBeLessThan(16);
+
+    await box(page).press("Control+End");
+    await box(page).pressSequentially("count_images here");
+    await box(page).press("Enter");
+    const transcript = page.getByRole("region", { name: "Transcript" });
+    await expect(transcript.getByText("images: 1")).toBeVisible({ timeout: 90_000 });
     expect(realApp.problems).toEqual([]);
   },
 );

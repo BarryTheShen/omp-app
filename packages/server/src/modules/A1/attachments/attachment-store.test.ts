@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { AppFailure, type AttachmentRef } from "@omp-app/contracts";
 import { DraftStoreService } from "../drafts/store";
+import { removeTree } from "../fs/remove-tree";
 import { AttachmentStoreService } from "./attachment-store";
 
 const temporaryDirectories: string[] = [];
@@ -39,11 +40,7 @@ async function expectAppFailure(promise: Promise<unknown>): Promise<AppFailure> 
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("AttachmentStoreService", () => {
@@ -260,7 +257,7 @@ describe("AttachmentStoreService", () => {
     const drafts = new DraftStoreService({ appDataDir });
     await mkdir(join(drafts.draftsDir, "threads"), { recursive: true });
     const unreadable = join(drafts.draftsDir, "threads", "unreadable.json");
-    await writeFile(unreadable, "", "utf8");
+    await writeFile(unreadable, "{not-json", "utf8");
     const store = new AttachmentStoreService({
       appDataDir,
       referencedAttachments: () => drafts.referencedAttachments(),
@@ -283,7 +280,7 @@ describe("AttachmentStoreService", () => {
     await store.cleanup({ orphanAgeMs: 24 * 60 * 60 * 1000 });
     const kept = (await store.list()).refs.map((ref) => ref.id).sort();
     expect(kept).toEqual([orphan.ref.id, fresh.ref.id].sort());
-    expect(await readFile(unreadable, "utf8")).toBe("");
+    expect(await readFile(unreadable, "utf8")).toBe("{not-json");
 
     // Once the file is fixed or removed, the old orphan is evicted again.
     await rm(unreadable);
@@ -313,7 +310,7 @@ describe("AttachmentStoreService", () => {
     // The cap is now smaller than what is stored, and a draft cannot be read.
     const drafts = new DraftStoreService({ appDataDir });
     await mkdir(join(drafts.draftsDir, "threads"), { recursive: true });
-    await writeFile(join(drafts.draftsDir, "threads", "unreadable.json"), "", "utf8");
+    await writeFile(join(drafts.draftsDir, "threads", "unreadable.json"), "{not-json", "utf8");
     const store = new AttachmentStoreService({
       appDataDir,
       maxTotalBytes: 4,

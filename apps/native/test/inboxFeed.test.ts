@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { RunningChat, SessionFilePath, ThreadId } from "@omp-app/contracts";
 import { Inbox } from "../../ui/src/inbox/inbox";
-import { feedInbox, type Known } from "../src/inboxFeed";
+import type { Known } from "../src/inboxFeed";
+import "./fakeFiles";
+import "./fakeReactNative";
+
+const { feedInbox } = await import("../src/inboxFeed");
 
 const chat = (
   id: string,

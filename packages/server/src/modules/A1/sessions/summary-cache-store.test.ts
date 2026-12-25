@@ -11,6 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { type SessionBackgroundEvent, SessionFileStore } from "./store";
 import { summarizeSessionFile } from "./summary";
 import { SUMMARY_CACHE_FILE, SUMMARY_SCHEMA } from "./summary-cache";
@@ -277,7 +278,7 @@ describe("SessionFileStore summary cache", () => {
       }
       await restarted.flushSummaries();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -305,7 +306,7 @@ describe("SessionFileStore summary cache", () => {
       expect(listed.sessions[0]?.messageCount).toBe(99);
       await restarted.flushSummaries();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -335,7 +336,7 @@ describe("SessionFileStore summary cache", () => {
       expect(after.sessions[0]?.messageCount).toBe(3);
       await restarted.flushSummaries();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -361,7 +362,7 @@ describe("SessionFileStore summary cache", () => {
       });
       await restarted.flushSummaries();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -390,7 +391,7 @@ describe("SessionFileStore summary cache", () => {
       expect((await restarted.listSessions({ folder: cwd })).sessions[0]?.status).toBe("error");
       await restarted.flushSummaries();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -419,7 +420,7 @@ describe("SessionFileStore summary cache", () => {
       const rebuilt = JSON.parse(await readFile(cacheFile, "utf8")) as { summarySchema: number };
       expect(rebuilt.summarySchema).toBe(SUMMARY_SCHEMA);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -439,7 +440,7 @@ describe("SessionFileStore summary cache", () => {
       await restarted.flushSummaries();
       expect(await storedPaths(cacheFile)).toEqual([await fs.realpath(chat)]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -464,7 +465,7 @@ describe("SessionFileStore summary cache", () => {
       const listed = await store.listSessions({ folder: cwd });
       expect(listed.sessions.map((session) => session.id)).toEqual(["kept"]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -482,7 +483,7 @@ describe("SessionFileStore summary cache", () => {
       expect(listed.sessions[0]?.updatedAt).toBe(at(1, 2));
       await store.flushSummaries();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -504,7 +505,7 @@ describe("SessionFileStore summary cache", () => {
         await fs.realpath(kept),
       ]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -539,7 +540,7 @@ describe("SessionFileStore summary cache", () => {
       expect((await next.listSessions({ folder: cwd })).sessions[0]?.messageCount).toBe(2);
       await next.close();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -577,7 +578,7 @@ describe("SessionFileStore summary cache", () => {
       expect((await after.listSessions({ folder: cwd })).sessions).toEqual([]);
       await after.close();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -614,7 +615,7 @@ describe("SessionFileStore summary cache", () => {
       expect(events).toEqual([]);
       await expect(fs.access(options.appDataDir)).rejects.toThrow();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -645,7 +646,7 @@ describe("SessionFileStore summary cache", () => {
       await next.close();
       expect(await storedPaths(cacheFile)).toEqual([await fs.realpath(kept)]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -699,7 +700,7 @@ describe("SessionFileStore summary cache", () => {
       expect(restarted.priors).toEqual([true]);
       expect(restarted.messageCount).toBe(2);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -723,7 +724,7 @@ describe("SessionFileStore summary cache", () => {
       expect(resumed.priors).toEqual([true]);
       expect(resumed.messageCount).toBe(3);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -760,7 +761,7 @@ describe("SessionFileStore summary cache", () => {
       }
       expect(priors).toEqual([false, true, false]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -806,7 +807,7 @@ describe("SessionFileStore summary cache", () => {
         await store.close();
       }
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -846,7 +847,7 @@ describe("SessionFileStore summary cache", () => {
         await store.close();
       }
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 });

@@ -11,6 +11,7 @@
  * H5.3b adds the host's requests (dialogs, approvals, tools, URIs) and the host registrations; H5.3c the arbitration,
  * `!` and `$` runs, and session switches; H5.3d rename and the reopen after a refused delete.
  */
+import { statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -23,6 +24,7 @@ import {
   type ChatRequestArgs,
   type ChatSessionEvent,
   ChatSessionPort,
+  type CloseNoticeArgs,
   chatSessionEventStream,
   type FirstPromptsArgs,
   type FirstPromptsResult,
@@ -33,7 +35,6 @@ import {
   type ModelChoice,
   type OpenHostRequests,
   type OpenThreadArgs,
-  type OrderUsageQueueArgs,
   type PauseAllArgs,
   type PauseAllResult,
   type PauseProviderArgs,
@@ -66,6 +67,7 @@ import {
   type UsageRuleScopesResult,
   type UsageRulesResult,
   type UsageSharesResult,
+  withAppNotice,
 } from "@omp-app/contracts";
 import {
   type ChatEvent,
@@ -82,12 +84,15 @@ import {
   isHostUriCall,
   isOmpQuestion,
   type OmpQuestionRequest,
+  type PromptParams,
   type PromptResultEvent,
   parseChatHostParams,
+  type QueuedImages,
   type ShellRunResult,
 } from "@omp-app/contracts/chat-host";
 import { z } from "zod";
 import { ChatHostClient, ChatHostRequestError } from "../../chat-host/client";
+import { lightEvent } from "../../chat-host/light-event";
 import { threadToolWire, WORK_THREAD_TOOL_SPECS } from "../../chat-host/work-threads";
 import {
   type CommandPromptFuture,
@@ -101,8 +106,8 @@ import type { OmpProcess, OmpProcessOptions, ProcessTimer } from "../../process"
 import type { PortHandler, PortHandlerContext } from "../../registry/ports";
 import type { ReplayPart } from "../../replay";
 import type { A0PortContext, ThreadBootstrap } from "./context";
-import { lightEvent } from "./light-event";
 import { modelUnavailableFailure, savedModelFromOmpText } from "./model-restore";
+import { SignInResume, signInResumeFile } from "./sign-in-resume";
 import { startupReason } from "./startup-reason";
 import type { TaskDelivery } from "./tasks";
 import { UpdateHold, updateHoldFile } from "./update-hold";
@@ -166,6 +171,12 @@ interface ChatEntry {
   appliedMessageUpdates?: MessageUpdates;
   /** Arbitrations run one after another. */
   arbitration: Promise<void>;
+  /**
+   * Settles once the agent's last call of the app's own tools (Workbench, the to-do list) is answered: they run one after
+   * another, in the order it made them. A text and its question, posted to a thread in one go, were answered side by side,
+   * and the question, less work, stood above the text it belongs to: 64 times in the owner's threads (2026-12-24).
+   */
+  ownCalls: Promise<unknown>;
   /** What the server itself watches on the chat's stream (the A1 gateway's commands): told every payload published. */
   readonly payloadListeners: Set<(payload: ChatSessionEvent) => void>;
   /** The gateway's commands running now: a panel asked for them, and what they print is the panel's (`#publish`). */
@@ -176,6 +187,14 @@ interface ChatEntry {
   takeover?: { readonly restartWhenSettled: boolean };
   /** The first message sent to the chat through this server, cut short: other pages name the chat by it (#2825). */
   firstPrompt?: string;
+  /** What waits in omp's queue, as it last said: omp keeps it in memory only, so the next process gets it (`#takeUp`). */
+  queue?: WaitingQueue;
+  /** A reply is under way (from omp's `agent_start` until it settles). */
+  working?: boolean;
+  /** The process ended by itself in the middle of a reply, for this reason: the next one is told (`#takeUp`). */
+  cutOff?: string;
+  /** When a reply that was cut off was last told to go on. */
+  wentOnAt?: number;
 }
 
 type SubagentLevel = SetSubagentSubscriptionArgs["level"];
@@ -248,6 +267,29 @@ interface Spare {
   /** The timer's handle for the replacement, while it is due. */
   refresh: unknown;
 }
+
+/** What waits in omp's queue: the messages' texts, and their pictures while one has any (`QueuedImages`). */
+interface WaitingQueue {
+  readonly steering: readonly string[];
+  readonly followUp: readonly string[];
+  readonly images?: QueuedImages;
+}
+
+/** This run of the server, before each of its requests' numbers (`ChatHostClient`'s `ids`). */
+const REQUEST_IDS = `${crypto.randomUUID().slice(0, 8)}-`;
+
+/**
+ * A chat whose omp ended by itself (killed for memory, a crash) is started again after this long, then once more after
+ * longer, then no more by itself: a chat that worked on was found dead 80 minutes later (2026-12-23).
+ */
+const RESTART_AFTER_MS = [2_000, 60_000, 5 * 60_000];
+/** A reply cut off by that is told to go on at most this often: what ended it may well end it again. */
+const GO_ON_EVERY_MS = 30 * 60_000;
+/** Where that word comes from (an app notice's source). */
+const RESTART_NOTICE_SOURCE = "restart";
+
+/** The methods that give the chat a message, which its host takes once (`PromptParams.sendId`). */
+const MESSAGE_METHODS: ReadonlySet<ChatHostMethod> = new Set(["prompt", "steer", "follow_up"]);
 
 /** The methods that move the chat to another session; omp's own id for the chat changes with them. */
 const SESSION_SWITCH_METHODS: ReadonlySet<ChatHostMethod> = new Set([
@@ -373,6 +415,12 @@ function modelArgs(model: ModelChoice | undefined): string[] {
   return model === undefined ? [] : ["--model", `${model.provider}/${model.modelId}`];
 }
 
+/** How long ago a chat was used, by its file's last change; 0 without a file (no reply yet). */
+function unusedMs(sessionFile: string): number {
+  const file = statSync(sessionFile, { throwIfNoEntry: false });
+  return file === undefined ? 0 : Math.max(0, Date.now() - file.mtimeMs);
+}
+
 function notFound(message: string): AppFailure {
   return new AppFailure({ code: "not_found", message, retryable: false });
 }
@@ -388,6 +436,31 @@ function chatGone(message: string): AppFailure {
     retryable: false,
     notFoundReason: "chat_gone",
   });
+}
+
+/**
+ * A host's request by a name of its own: the same when the host, which lives through the server's update, asks the next server
+ * what this one could not answer any more. Its number counts from 1 in each host, so the host's process and what is asked
+ * tell it from another's.
+ */
+function callName(entry: ChatEntry, request: HostRequest): string {
+  const asked = Bun.hash(JSON.stringify(request.params)).toString(36);
+  return `${entry.process.pid ?? 0}:${request.id}:${asked}`;
+}
+
+/**
+ * A task or a notice whose chat could not be opened. Only a chat that is nowhere, or a folder that takes none, never takes it;
+ * anything else passes: its omp did not start just now, still ends its last stop, or was left behind by an update. All of it
+ * read as gone, and the answers given in a thread were marked sent and never told (found in review, 2026-12-23).
+ */
+function notOpened(target: TaskTarget, failure: unknown): TaskDelivery {
+  const problem = `The chat could not be opened: ${failure instanceof Error ? failure.message : String(failure)}`;
+  const never =
+    failure instanceof AppFailure &&
+    (target.kind === "new"
+      ? !failure.appError.retryable
+      : failure.appError.notFoundReason === "chat_gone");
+  return { outcome: never ? "gone" : "shut", problem };
 }
 
 function cancelled(message: string): AppFailure {
@@ -502,38 +575,51 @@ function requestFailure(method: string, error: unknown): AppFailure {
 }
 
 /**
- * How a chat event stands in a replay: a streamed message's updates are pieces of the message its end carries whole, so
- * a page that opens the chat after the message ended gets the end without them (its store keeps nothing of them past
- * the end); a tool's updates likewise of the tool's end (a background job's reports after the end stay); the chat's
- * commands only as the newest list (91 KB each, and a chat that ran a while held three: 270 KB of a page's open from
- * China, Dec 19). A turn's messages and tools are its (`turn: "in"`) and `agent_end` ends it, so a page opening the chat
- * gets no finished turn its file holds (`TURN_SETTLED_MS`); a tool's updates are not, as a background job reports after
- * its turn.
+ * How a chat event stands in a replay (`ReplayPart`). omp writes a chat's file from its first reply's end on, and each
+ * message as it ends: at a reply's end the file holds all of the turn up to it, as nothing that runs then began before
+ * it. A tool's updates belong to no turn: a background job reports on its call after the turn. The commands (94 KB) are
+ * asked for by the `/` menu and the palette; pushed at each open they were 1.5 s of a new chat's 2 s from China
+ * (2026-12-23).
  */
-function replayPart(payload: ChatSessionEvent): ReplayPart | undefined {
-  if (payload.kind !== "event") return undefined;
+function replayPart(payload: ChatSessionEvent): ReplayPart {
+  if (payload.kind !== "event") return {};
   const { event } = payload;
-  if (event.type === "message_update" && "messageId" in event)
-    return { key: event.messageId, whole: false, turn: "in" };
-  if (event.type === "message_end" && "messageId" in event)
-    return { key: event.messageId, whole: true, turn: "in" };
-  if (event.type === "tool_execution_update")
-    return { key: `tool:${event.toolCallId}`, whole: false };
-  if (event.type === "tool_execution_end")
-    return { key: `tool:${event.toolCallId}`, whole: true, turn: "in" };
-  if (event.type === "available_commands")
-    return { key: "available_commands", whole: true, latest: true };
-  if (
-    event.type === "agent_start" ||
-    event.type === "turn_start" ||
-    event.type === "turn_end" ||
-    event.type === "message_start" ||
-    event.type === "tool_execution_start"
-  )
-    return { turn: "in" };
-  if (event.type === "agent_end") return { turn: "end" };
-  return undefined;
+  switch (event.type) {
+    case "agent_start":
+      return { turn: "start" };
+    case "agent_end":
+      return { turn: "end" };
+    case "turn_start":
+    case "turn_end":
+    case "message_start":
+    case "tool_execution_start":
+      return { turn: "in" };
+    case "message_update":
+      return "messageId" in event ? { key: event.messageId, turn: "in" } : {};
+    case "message_end":
+      return {
+        ...("messageId" in event ? { key: event.messageId, whole: true } : {}),
+        turn: event.message.role === "assistant" ? "filed" : "in",
+      };
+    case "tool_execution_update":
+      return { key: `tool:${event.toolCallId}`, latest: true };
+    case "tool_execution_end":
+      return { key: `tool:${event.toolCallId}`, whole: true, turn: "in" };
+    case "subagent_progress":
+      return { key: `agent:${event.payload.progress.id}`, latest: true };
+    case "available_commands":
+      return { key: event.type, latest: true, asked: true };
+    case "command_output":
+      return { passing: true };
+    default:
+      return {};
+  }
 }
+
+/** What shows as a notice in the chat, with its × to close it. */
+const NOTICES: ReadonlySet<string> = new Set(["command_output", "notice", "ui_notify"]);
+const isNotice = (payload: ChatSessionEvent): boolean =>
+  payload.kind === "event" && NOTICES.has(payload.event.type);
 
 /** The delta forms already made, one per whole `message_update`: every connection that asked for deltas shares it. */
 const deltaForms = new WeakMap<object, ChatSessionEvent>();
@@ -616,6 +702,8 @@ export class ChatSessionPortRuntime {
   #closed = false;
   /** The app's own continue after a usage limit (#2781); absent without its file. */
   readonly #usageResume: UsageResume | undefined;
+  /** The going on of chats a provider's ended sign-in stopped; absent without its file. */
+  readonly #signInResume: SignInResume | undefined;
   /** The usage pause of the chats marked for it (#2781 part 3); absent without its file. */
   readonly #usagePause: UsagePause | undefined;
   /** An omp update's hold on queued tasks and the app's continues; absent without its file. */
@@ -634,15 +722,23 @@ export class ChatSessionPortRuntime {
             now: context.usageResumeClock?.now ?? Date.now,
             timer: context.usageResumeClock?.timer ?? SPARE_TIMER,
             ...usageResumeFile(context.usageResumeFile),
-            // While an omp update moves the chats to the new omp, a continue waits and is looked at again.
-            resume: async (threadId): Promise<ResumeOutcome> => {
-              await this.#updateHoldRestored;
-              if (this.#updateHold?.held() === true) return "held";
-              return this.#continueAfterLimit(threadId);
-            },
+            resume: (threadId) => this.#continueStopped(threadId),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
           });
     void this.#usageResume?.restore();
+    this.#signInResume =
+      context.signInResume === undefined
+        ? undefined
+        : new SignInResume({
+            now: context.usageResumeClock?.now ?? Date.now,
+            timer: context.usageResumeClock?.timer ?? SPARE_TIMER,
+            ...signInResumeFile(context.signInResume.file),
+            signedInAt: context.signInResume.signedInAt,
+            providerOf: (threadId) => this.#providerOf(threadId),
+            resume: (threadId) => this.#continueStopped(threadId),
+            ...(context.logger === undefined ? {} : { logger: context.logger }),
+          });
+    void this.#signInResume?.restore();
     this.#updateHold =
       context.updateHoldFile === undefined
         ? undefined
@@ -680,7 +776,6 @@ export class ChatSessionPortRuntime {
                 (done) => done === true,
               ),
             isPaused: (threadId) => this.#pausedOrWished(threadId),
-            isBusy: (threadId) => context.processRegistry.busyOf(threadId) === true,
             folderOf: (threadId) => context.processRegistry.folderOf(threadId),
             ...(context.usagePace === undefined ? {} : { pace: context.usagePace }),
             ...(context.logger === undefined ? {} : { logger: context.logger }),
@@ -704,9 +799,12 @@ export class ChatSessionPortRuntime {
       stopProviderHolds();
     };
     context.processRegistry.setIdleHooks({
-      // A chat the app continues after a usage limit keeps its omp until then, watched or not (#2781).
+      // A chat the app continues after a usage limit, or once somebody signed in, keeps its omp until then, watched or
+      // not (#2781).
       isSettled: async (threadId) =>
-        this.#usageResume?.isWaiting(threadId) !== true && (await this.#isSettled(threadId)),
+        this.#usageResume?.isWaiting(threadId) !== true &&
+        this.#signInResume?.isWaiting(threadId) !== true &&
+        (await this.#isSettled(threadId)),
       stopped: (threadId, process, refusedDelete) =>
         this.#forgetStopped(threadId, process, refusedDelete),
     });
@@ -734,12 +832,14 @@ export class ChatSessionPortRuntime {
     setUpdateHold: (args) => this.setUpdateHold(args as SetUpdateHoldArgs),
     chatHosts: () => this.chatHosts(),
     cancelContinue: (args) => this.cancelContinue(args as { threadId: ThreadId }),
+    closeNotice: (args) => this.closeNotice(args as CloseNoticeArgs),
     setUsagePause: (args) => this.setUsagePause(args as SetUsagePauseArgs),
     usageRules: () => this.usageRules(),
     setUsageRule: (args) => this.setUsageRule(args as UsageRule),
     removeUsageRule: (args) => this.removeUsageRule(args as RemoveUsageRuleArgs),
     usageQueue: () => this.usageQueue(),
-    orderUsageQueue: (args) => this.orderUsageQueue(args as OrderUsageQueueArgs),
+    // Apps from before the held chats went on together still offer an order: there is none to keep.
+    orderUsageQueue: async () => null,
     continueHeld: (args) => this.continueHeld(args as { threadId: ThreadId }),
     skipHeld: (args) => this.skipHeld(args as { threadId: ThreadId }),
     usageActivity: () => this.usageActivity(),
@@ -773,6 +873,18 @@ export class ChatSessionPortRuntime {
   /** "Don't continue": the app does not continue the chat after its usage limit (#2781). */
   cancelContinue(args: { threadId: ThreadId }): null {
     this.#usageResume?.cancel(args.threadId);
+    this.#signInResume?.cancel(args.threadId);
+    return null;
+  }
+
+  /** A notice was closed: the chat's stream keeps it no longer, so it does not come back with the next opening. */
+  closeNotice({ threadId, seqs }: CloseNoticeArgs): null {
+    const entry = this.#entryOrUndefined(threadId);
+    if (entry !== undefined)
+      this.#context.replay.forget(
+        entry.stream,
+        ({ seq, payload }) => seqs.includes(seq) && isNotice(payload as ChatSessionEvent),
+      );
     return null;
   }
 
@@ -828,20 +940,13 @@ export class ChatSessionPortRuntime {
     return null;
   }
 
-  /** The held chats in the queue's order, and when each continues (#2836). */
+  /** The held chats (#2836). They go on together, so none has a time of its own. */
   usageQueue(): UsageQueueResult {
-    return { chats: [...this.#usagePauseOrFail().queue()] };
+    const held = this.#usagePauseOrFail().held();
+    return { chats: held.map((chat) => ({ ...chat, continuesAt: null })) };
   }
 
-  /** Puts the held chats in a new order, named by the ids the pages know (#2836). */
-  async orderUsageQueue(args: OrderUsageQueueArgs): Promise<null> {
-    await this.#usagePauseOrFail().setOrder(
-      args.threadIds.map((id) => this.#aliases.get(id) ?? id),
-    );
-    return null;
-  }
-
-  /** Continues a held chat now, out of its turn (#2836). */
+  /** Continues a held chat now (#2836). */
   async continueHeld(args: { threadId: ThreadId }): Promise<null> {
     await this.#usagePauseOrFail().continueNow(this.#aliases.get(args.threadId) ?? args.threadId);
     return null;
@@ -931,7 +1036,9 @@ export class ChatSessionPortRuntime {
     if (entry === undefined || entry.bootstrap.threadId !== threadId || !this.#isRunning(entry)) {
       return null;
     }
-    return (await entry.client.request("get_state", {})).model?.provider ?? null;
+    // One that does not answer must not hold up the rules of every other.
+    const state = await within(entry.client.request("get_state", {}), HOST_ANSWER_MS, this.#timer);
+    return state?.model?.provider ?? null;
   }
 
   /** Pauses or resumes a chat's agents as omp's `/pause` does (`#setPause`); false when the server does not hold the chat. */
@@ -1225,7 +1332,9 @@ export class ChatSessionPortRuntime {
     step("spare_ready");
     const { entry } = spare;
     if (call.signal.aborted && identity !== undefined && entry.process.status === "running") {
-      this.#spares.set(folderPath, spare);
+      // Another "New chat" may have made one ready meanwhile: put over it, this one would leave it running, known to nobody.
+      if (this.#spares.has(folderPath)) void this.#discardSpare(spare);
+      else this.#spares.set(folderPath, spare);
       throw cancelled("Opening the chat was cancelled.");
     }
     if (
@@ -1374,7 +1483,7 @@ export class ChatSessionPortRuntime {
       sessionFile,
       args: ["--resume", sessionFile],
     };
-    registry.adopt(threadId, hello.session.cwd, process);
+    registry.adopt(threadId, hello.session.cwd, process, unusedMs(sessionFile));
     const entry = this.#newEntry(bootstrap, process);
     // Known from its hello now: an omp update reads it while the takeover is still under way.
     entry.ompVersion = hello.ompVersion;
@@ -1440,7 +1549,9 @@ export class ChatSessionPortRuntime {
       });
       return known;
     }
-    const answer = this.#requestNow(args, call);
+    // It does not end with its link: a repeat waits for the same answer, and got "cancelled" when the link dropped while
+    // the chat's omp was starting.
+    const answer = this.#requestNow(args, { ...call, signal: new AbortController().signal });
     this.#sends.set(sendId, answer);
     while (this.#sends.size > REMEMBERED_SENDS) {
       const oldest = this.#sends.keys().next();
@@ -1458,6 +1569,7 @@ export class ChatSessionPortRuntime {
     // that stopped for no visible reason is traced to its page (its connection's `connection.open` line names it).
     if (args.method === "abort" || args.method === "abort_and_restore_queue") {
       this.#usageResume?.cancel(args.threadId);
+      this.#signInResume?.cancel(args.threadId);
       this.#context.logger?.info("chat_session.stop_asked", {
         threadId: args.threadId,
         method: args.method,
@@ -1554,7 +1666,10 @@ export class ChatSessionPortRuntime {
       result = await this.#send(
         entry,
         method,
-        params.value as ChatHostMethodMap[typeof method]["params"],
+        // The host takes a message once by this id: it lives through the server's update, `#sends` does not.
+        (args.sendId !== undefined && MESSAGE_METHODS.has(method)
+          ? { ...(params.value as object), sendId: args.sendId }
+          : params.value) as ChatHostMethodMap[typeof method]["params"],
       );
     } catch (error) {
       unmark();
@@ -1886,7 +2001,11 @@ export class ChatSessionPortRuntime {
     const known = new Map([...this.#aliases].map(([page, own]) => [own, page]));
     const running = [...this.#entries].filter(([, entry]) => this.#isRunning(entry));
     const states = await Promise.all(
-      running.map(([, entry]) => entry.client.request("get_state", {}).catch(() => null)),
+      running.map(([, entry]) =>
+        within(entry.client.request("get_state", {}), HOST_ANSWER_MS, this.#timer).catch(
+          () => null,
+        ),
+      ),
     );
     return {
       chats: running.flatMap(([threadId], index) => {
@@ -2070,6 +2189,7 @@ export class ChatSessionPortRuntime {
     // The new chats kept ready hold no chat: they stop, and no server after this one finds them (D2).
     this.#closed = true;
     this.#usageResume?.close();
+    this.#signInResume?.close();
     this.#stopUsageWatch();
     this.#usagePause?.close();
     this.#updateHold?.close();
@@ -2090,7 +2210,7 @@ export class ChatSessionPortRuntime {
     return {
       bootstrap,
       process,
-      client: new ChatHostClient(process),
+      client: new ChatHostClient(process, { ids: REQUEST_IDS }),
       stream: chatSessionEventStream(bootstrap.threadId),
       unsubscribe: () => undefined,
       viewers: new Map(),
@@ -2107,6 +2227,7 @@ export class ChatSessionPortRuntime {
       formDialogOptedIn: false,
       preferences: new Map(),
       arbitration: Promise.resolve(),
+      ownCalls: Promise.resolve(),
       payloadListeners: new Set(),
       panelCommands: 0,
     };
@@ -2237,9 +2358,19 @@ export class ChatSessionPortRuntime {
     // The events of a process that is stopping, its exit among them, reach no viewer and no replay.
     if (this.#context.processRegistry.isStopping(entry.bootstrap.threadId)) return;
     let payload = received;
+    if (payload.kind === "process" && payload.status === "exited" && entry.rekeyed) {
+      if (entry.working === true) entry.cutOff = payload.error?.message ?? "it ended";
+      entry.working = false;
+      // One that ended while it was being started again is that start's to try once more.
+      if (entry.respawning === undefined) this.#startAgainSoon(entry);
+    }
     if (payload.kind === "event") {
       this.#trackTurn(entry.bootstrap.threadId, payload.event);
-      if (payload.event.type === "pause_changed") entry.pausedAt = payload.event.pausedAt;
+      const { event } = payload;
+      if (event.type === "pause_changed") entry.pausedAt = event.pausedAt;
+      else if (event.type === "queue_update") entry.queue = event;
+      else if (event.type === "agent_start") entry.working = true;
+      else if (event.type === "session_settled") entry.working = false;
       // A run's end goes out without the run's messages, a compaction's end without its result: either can be megabytes.
       payload = { ...payload, event: lightEvent(payload.event) };
     }
@@ -2302,7 +2433,7 @@ export class ChatSessionPortRuntime {
 
   /**
    * A host request waits in the open requests until the browser answers it or the host gives it up. The to-do list's
-   * tool (`app.todos`) is answered here, from the list, and reaches no page. A call of a tool or URI scheme that no open
+   * tool (`app.todos`) and Workbench's (`app.threads`) are answered here (`#ownCall`), and reach no page. A call of a tool or URI scheme that no open
    * page gives fails at once: no page may answer it, and a page that gives it again runs only the calls that come after,
    * so it would wait until you stop the turn.
    */
@@ -2315,8 +2446,7 @@ export class ChatSessionPortRuntime {
           isError: true,
         });
       }
-      const { threadId, folderPath } = entry.bootstrap;
-      return todos.agentCall({ threadId, folder: folderPath }, request.params);
+      return this.#ownCall(entry, request, todos.agentCall);
     }
     if (request.method === "app.threads") {
       const threads = this.#context.threads;
@@ -2326,8 +2456,7 @@ export class ChatSessionPortRuntime {
           isError: true,
         });
       }
-      const { threadId, folderPath } = entry.bootstrap;
-      return threads.agentCall({ threadId, folder: folderPath }, request.params);
+      return this.#ownCall(entry, request, threads.agentCall);
     }
     if (answererOf(entry, request) === undefined) {
       void this.#dropLeftovers(entry, isHostToolCall(request) ? "tools" : "schemes");
@@ -2338,6 +2467,21 @@ export class ChatSessionPortRuntime {
       this.#waitingChanged();
       this.#receive(entry, { kind: "host_request", request });
     });
+  }
+
+  /** Answers a call of one of the app's own tools once those the agent made before it are (`ChatEntry.ownCalls`). */
+  #ownCall(
+    entry: ChatEntry,
+    request: HostRequest,
+    answer: NonNullable<A0PortContext["threads"]>["agentCall"],
+  ): Promise<unknown> {
+    const { threadId, folderPath } = entry.bootstrap;
+    const name = callName(entry, request);
+    const answered = entry.ownCalls.then(() =>
+      answer({ threadId, folder: folderPath }, request.params, name),
+    );
+    entry.ownCalls = answered.catch(() => undefined);
+    return answered;
   }
 
   /** The host gave a request up (omp's abort or timeout, or the process ended): an answer would reach nothing. */
@@ -2361,6 +2505,7 @@ export class ChatSessionPortRuntime {
    */
   #trackTurn(threadId: ThreadId, event: ChatEvent): void {
     this.#usageResume?.onEvent(threadId, event);
+    this.#signInResume?.onEvent(threadId, event);
     this.#context.usageShares?.onEvent(threadId, event);
     if (event.type === "agent_start") {
       const entry = this.#entryOrUndefined(threadId);
@@ -2399,6 +2544,8 @@ export class ChatSessionPortRuntime {
         retryable: false,
       });
     }
+    // What waits already in a chat an earlier server started: omp tells its queue only as it changes.
+    entry.queue = state.queuedMessages;
     return {
       threadId: ThreadId.parse(state.sessionId),
       sessionFile: SessionFilePath.parse(state.sessionFile),
@@ -2576,7 +2723,7 @@ export class ChatSessionPortRuntime {
     entry.appliedMessageUpdates = undefined;
     entry.bootstrap = { ...entry.bootstrap, args };
     entry.process = process;
-    entry.client = new ChatHostClient(process);
+    entry.client = new ChatHostClient(process, { ids: REQUEST_IDS });
     entry.startedAt = Date.now();
     entry.unsubscribe = this.#listen(entry);
     await this.#start(entry);
@@ -2592,6 +2739,88 @@ export class ChatSessionPortRuntime {
     // Only what a viewer asked for is told to the new process; a chat nobody tuned keeps the host's defaults.
     if (entry.preferences.size > 0) await this.#arbitrate(entry);
     if (paused !== undefined) throw paused.error;
+    await this.#takeUp(entry);
+  }
+
+  /**
+   * Gives a chat's new process what the one before it left undone: word of the reply it was cut off in, then the messages
+   * that waited in its queue. One it does not take is kept for the next process.
+   */
+  async #takeUp(entry: ChatEntry): Promise<void> {
+    const { queue, cutOff } = entry;
+    entry.queue = undefined;
+    entry.cutOff = undefined;
+    const { threadId } = entry.bootstrap;
+    const left: PromptParams[] = [];
+    const now = Date.now();
+    if (
+      cutOff !== undefined &&
+      typeof entry.pausedAt !== "number" &&
+      now - (entry.wentOnAt ?? 0) >= GO_ON_EVERY_MS
+    ) {
+      entry.wentOnAt = now;
+      left.push({
+        text: withAppNotice(
+          RESTART_NOTICE_SOURCE,
+          `omp ended in the middle of your reply (${cutOff}) and the app started it again. The step you were at may be half done, and background jobs and subagents ended with it: look at what is there, then go on.`,
+        ),
+        streamingBehavior: "steer",
+      });
+    }
+    for (const [texts, images, streamingBehavior] of [
+      [queue?.steering ?? [], queue?.images?.steering, "steer"],
+      [queue?.followUp ?? [], queue?.images?.followUp, "followUp"],
+    ] as const)
+      for (const [at, text] of texts.entries()) {
+        const sent = images?.[at] ?? [];
+        left.push({ text, ...(sent.length === 0 ? {} : { images: [...sent] }), streamingBehavior });
+      }
+    if (left.length === 0) return;
+    this.#context.logger?.info("chat_session.taken_up", {
+      threadId,
+      waiting: left.length,
+      cutOff: cutOff ?? null,
+    });
+    for (const message of left)
+      try {
+        await entry.client.request("prompt", message);
+      } catch (error) {
+        entry.queue ??= queue;
+        entry.cutOff ??= cutOff;
+        this.#context.logger?.warn("chat_session.take_up_failed", {
+          threadId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return;
+      }
+  }
+
+  /**
+   * A chat's omp ended and nobody stopped it: it is started again by itself, so what it worked on goes on, what waited in
+   * its queue is sent, and a page that opens it does not wait for the whole start. One that did nothing and that nobody
+   * has open stays as it is, until it is asked for.
+   */
+  #startAgainSoon(entry: ChatEntry, tries = 0): void {
+    const wait = RESTART_AFTER_MS[tries];
+    const { threadId } = entry.bootstrap;
+    const waits = (entry.queue?.steering.length ?? 0) + (entry.queue?.followUp.length ?? 0) > 0;
+    const wanted =
+      entry.cutOff !== undefined || waits || this.#context.processRegistry.watched(threadId);
+    if (wait === undefined || !wanted) return;
+    this.#timer.setTimeout(() => {
+      const { status } = entry.process;
+      // Somebody asked for it meanwhile, or closed it.
+      if (this.#closed || this.#entries.get(entry.bootstrap.threadId) !== entry) return;
+      if (entry.respawning !== undefined || (status !== "exited" && status !== "error")) return;
+      this.#startRespawn(entry).catch((error: unknown) => {
+        this.#context.logger?.warn("chat_session.start_again_failed", {
+          threadId,
+          tries: tries + 1,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        this.#startAgainSoon(entry, tries + 1);
+      });
+    }, wait);
   }
 
   /**
@@ -2648,8 +2877,7 @@ export class ChatSessionPortRuntime {
         opened = true;
       }
     } catch (failure) {
-      const why = failure instanceof Error ? failure.message : String(failure);
-      return { outcome: "gone", problem: `The chat could not be opened: ${why}` };
+      return notOpened(target, failure);
     }
     const entry = threadId === null ? undefined : this.#entryOrUndefined(threadId);
     try {
@@ -2658,13 +2886,22 @@ export class ChatSessionPortRuntime {
       }
       if (this.#usagePause?.isHeld(threadId) === true) return { outcome: "held" };
       if (this.#pausedOrWished(entry.bootstrap.threadId)) return { outcome: "paused" };
-      await this.#ensureRunning(entry);
-      const state = await entry.client.request("get_state", {}).catch((failure: unknown) => {
-        // Nothing was sent yet: a chat whose host just ended gets the message at the next look, from a new one.
-        if (failure instanceof ChatHostRequestError && failure.code === "closed") return null;
-        throw failure;
-      });
-      if (state === null || state.isCompacting) return { outcome: "busy" };
+      try {
+        await this.#ensureRunning(entry);
+      } catch (failure) {
+        return notOpened(target, failure);
+      }
+      // Nothing was sent yet: a chat whose host just ended, or stands still, gets the message at a later look.
+      const state = await within(
+        entry.client.request("get_state", {}).catch((failure: unknown) => {
+          if (failure instanceof ChatHostRequestError && failure.code === "closed")
+            return undefined;
+          throw failure;
+        }),
+        HOST_ANSWER_MS,
+        this.#timer,
+      );
+      if (state === undefined || state.isCompacting) return { outcome: "busy" };
       if (state.isStreaming && options.steer !== true) return { outcome: "busy" };
       // Looked at again with nothing awaited before the send: a hold or a pause that came while the chat opened.
       if (this.#updateHold?.held() === true) return { outcome: "held" };
@@ -2702,13 +2939,16 @@ export class ChatSessionPortRuntime {
   }
 
   /**
-   * Runs a chat's turn that a usage limit stopped again, as its Retry does (omp's `/retry`), once the app's continue is
-   * due (#2781). Only a chat this server still serves under that id, with no turn running and not paused, is continued.
+   * Runs a chat's turn again that a usage limit or a missing sign-in stopped, as its Retry does (omp's `/retry`), once
+   * the app's continue is due (#2781). Only a chat this server still serves under that id, with no turn running and not
+   * paused, is continued; while an omp update moves the chats to the new omp it waits and is looked at again.
    * Whether a turn runs is the chat's host's answer now, not the registry's busy mark: that lasts until the session
    * settles, and a background job still running holds that off for as long as it runs (2026-11-01 19:31: a continue
    * read the mark, found the chat busy and was lost).
    */
-  async #continueAfterLimit(threadId: ThreadId): Promise<ResumeOutcome> {
+  async #continueStopped(threadId: ThreadId): Promise<ResumeOutcome> {
+    await this.#updateHoldRestored;
+    if (this.#updateHold?.held() === true) return "held";
     const registry = this.#context.processRegistry;
     const entry = this.#entryOrUndefined(threadId);
     if (
@@ -2795,6 +3035,7 @@ export class ChatSessionPortRuntime {
     entry.unsubscribe();
     entry.client.dispose();
     this.#closeRequests(entry);
+    this.#context.replay.letGo(entry.stream);
     const current = entry.bootstrap.threadId;
     this.#entries.delete(current);
     for (const [alias, target] of this.#aliases) {
@@ -3206,6 +3447,9 @@ export class ChatSessionPortRuntime {
     // The registry's rekey can refuse; it runs first, so a refusal leaves the stream and the process as they were.
     this.#moveProcess(current, identity.threadId);
     this.#usagePause?.move(current, identity.threadId);
+    this.#usageResume?.move(current, identity.threadId);
+    this.#signInResume?.move(current, identity.threadId);
+    this.#context.usageShares?.move(current, identity.threadId);
     this.#publish(entry, {
       kind: "moved",
       threadId: identity.threadId,

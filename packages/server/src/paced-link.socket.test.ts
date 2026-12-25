@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { join, resolve } from "node:path";
 import { chatSessionEventStream, definePort, ThreadId } from "@omp-app/contracts";
 import { z } from "zod";
+import { removeTree } from "./modules/A1/fs/remove-tree";
 import { createPortRegistry } from "./registry/ports";
 import { createAppServer } from "./server";
 
@@ -91,6 +92,6 @@ test("over a real, slow link an answer passes the megabytes a busy chat has wait
   } finally {
     line.close();
     await app.stop();
-    await rm(root, { recursive: true, force: true });
+    await removeTree(root);
   }
 }, 40_000);

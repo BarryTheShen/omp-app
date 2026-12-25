@@ -1,7 +1,8 @@
 /**
  * A reply cut for the phone: runs of Markdown (drawn natively), the figures it writes (` ```mermaid `, ` ```svg `,
- * ` ```ui `, ` ```widget `), and a chart after each table with numbers. Figures and charts are drawn by the web app's own
- * code in a web view (`FigureDom`), so they look and behave as in the web app; the Markdown around them stays native.
+ * ` ```ui `, ` ```widget `), a chart after each table with numbers, and the pictures of the chat's folder that stand on
+ * a line of their own (`PictureView`). Figures and charts are drawn by the web app's own code in a web view
+ * (`FigureDom`), so they look and behave as in the web app; the Markdown around them stays native.
  */
 import {
   figureKey,
@@ -10,9 +11,14 @@ import {
   tableChart,
   type VisualFence,
 } from "@omp-app/visuals";
+import {
+  cutPictures,
+  type TextPicture,
+} from "../../ui/src/vendor/collab-web/components/transcript/pictureText";
 
 export type ReplyPart =
   | { readonly kind: "text"; readonly text: string }
+  | ({ readonly kind: "picture" } & TextPicture)
   | { readonly kind: "figure"; readonly fence: VisualFence }
   | { readonly kind: "chart"; readonly chart: TableChart; readonly key: string };
 
@@ -80,10 +86,11 @@ function withCharts(text: string, streaming: boolean): ReplyPart[] {
 
 /** A reply's parts, in order. */
 export function replyParts(text: string, streaming: boolean): ReplyPart[] {
-  const parts: ReplyPart[] = [];
-  for (const segment of splitFigures(text, streaming)) {
-    if (segment.kind === "figure") parts.push(segment);
-    else parts.push(...withCharts(segment.text, streaming));
-  }
-  return parts;
+  return splitFigures(text, streaming).flatMap((segment): ReplyPart[] => {
+    if (segment.kind === "figure") return [segment];
+    const cut = cutPictures(segment.text);
+    return cut.flatMap((part, at) =>
+      part.kind === "picture" ? [part] : withCharts(part.text, streaming && at === cut.length - 1),
+    );
+  });
 }

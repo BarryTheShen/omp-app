@@ -11,7 +11,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../../chat/controller";
 import { pauseAllChats } from "../../chat/pauseAll";
-import { lastSeen } from "../../lastSeen";
+import { lastSeenOf } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useStatusSection } from "../../status/useStatus";
 import { fmtDuration } from "../../vendor/collab-web/lib/format";
@@ -33,11 +33,10 @@ const NO_JOBS: JobList = { running: [], recent: [] };
  * The chat's jobs as the tab showed them last, also after a reload: shown at once, marked as updating, while the tab
  * reads them again. On a slow, relayed connection that read can wait many seconds behind the chat's history (#2785).
  */
-const keptJobs = (threadId: string) =>
-  lastSeen<JobList>(`jobs:${threadId}`, (stored) => {
-    const parsed = JobListSchema.safeParse(stored);
-    return parsed.success ? parsed.data : undefined;
-  });
+const keptJobs = lastSeenOf<JobList>("jobs", 50, (stored) => {
+  const parsed = JobListSchema.safeParse(stored);
+  return parsed.success ? parsed.data : undefined;
+});
 
 /** omp's word and colour for each of a job's states (its jobs sheet). */
 const STATUS = {

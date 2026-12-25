@@ -10,8 +10,12 @@ import {
   useState,
 } from "react";
 import { FileDialog } from "../panels/files/FileDialog";
-import { FileLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
-import { resolveFileLink } from "./fileLinks";
+import { openedFiles } from "../panels/files/openedFiles";
+import {
+  FileLinkContext,
+  FilesAheadContext,
+} from "../vendor/collab-web/components/transcript/Markdown";
+import { filesOf, resolveFileLink } from "./fileLinks";
 
 /**
  * The app's one way of following links in rendered text (the chat's replies, Workbench, questions, plans, previews,
@@ -22,13 +26,32 @@ import { resolveFileLink } from "./fileLinks";
  * `#section` links scroll their own text (the Markdown engine itself).
  */
 export interface FileOpener {
+  /** The connection the files are read over. */
+  readonly client: AppClient;
   /** Opens a file of a folder: as a pane beside the place, or over the screen; `back` names where its Back returns. */
   readonly open: (folder: FolderPath, path: WorkspaceRelativePath, back: string) => void;
   /** Says why a link was not followed, for a moment. */
   readonly say: (text: string) => void;
+  /** Loads the small ones of the files a text on the screen links to; returns what lets go of them. */
+  readonly ahead: (folder: FolderPath, paths: readonly WorkspaceRelativePath[]) => () => void;
 }
 
 const OpenerContext = createContext<FileOpener | null>(null);
+
+/** A file of the chat's folder that a text names, and the connection it is read over. */
+export interface NamedFile {
+  readonly client: AppClient;
+  readonly folder: FolderPath;
+  readonly path: WorkspaceRelativePath;
+}
+
+const NamedFileContext = createContext<(href: string) => NamedFile | null>(() => null);
+
+/** The file a link here names, for a text that shows it (`TextPicture`); null for one outside the folder. */
+export function useNamedFile(href: string): NamedFile | null {
+  const named = use(NamedFileContext);
+  return useMemo(() => named(href), [named, href]);
+}
 
 /** The place around: its folder and what a file opened from it calls going back to it. */
 const PlaceContext = createContext<{ readonly folder: FolderPath | null; readonly back: string }>({
@@ -82,10 +105,12 @@ export function LinkEngine({
   }, [notice]);
   const opener = useMemo<FileOpener>(
     () => ({
+      client,
       open: (folder, path, back) => setViewing({ folder, path, back }),
       say: (text) => setNotice({ text, at: Date.now() }),
+      ahead: (folder, paths) => openedFiles(client).ahead(folder, paths),
     }),
-    [],
+    [client],
   );
   return (
     <OpenerContext value={opener}>
@@ -124,7 +149,7 @@ export function FileOpenerScope({
 }): ReactNode {
   const around = use(OpenerContext);
   const opener = useMemo<FileOpener | null>(
-    () => (around === null || open === null ? around : { open, say: around.say }),
+    () => (around === null || open === null ? around : { ...around, open }),
     [around, open],
   );
   return <OpenerContext value={opener}>{children}</OpenerContext>;
@@ -155,9 +180,28 @@ export function LinkPlace({
     () => follower(opener, folder, from, backTo),
     [opener, folder, from, backTo],
   );
+  const ahead = useMemo(
+    () =>
+      opener === null || folder === null
+        ? null
+        : (hrefs: readonly string[]) => opener.ahead(folder, filesOf(hrefs, folder, from)),
+    [opener, folder, from],
+  );
+  const named = useCallback(
+    (href: string): NamedFile | null => {
+      const link = folder === null ? null : resolveFileLink(href, folder, from);
+      if (opener === null || folder === null || link?.kind !== "file") return null;
+      return { client: opener.client, folder, path: link.path };
+    },
+    [opener, folder, from],
+  );
   return (
     <PlaceContext value={place}>
-      <FileLinkContext value={follow}>{children}</FileLinkContext>
+      <FileLinkContext value={follow}>
+        <NamedFileContext value={named}>
+          <FilesAheadContext value={ahead}>{children}</FilesAheadContext>
+        </NamedFileContext>
+      </FileLinkContext>
     </PlaceContext>
   );
 }

@@ -1,5 +1,3 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import {
   type ThreadId,
   USAGE_BUDGET_HOLD_RULE,
@@ -14,6 +12,7 @@ import {
   UsageRuleScope,
 } from "@omp-app/contracts";
 import type { Logger } from "../../logging/logger";
+import { readKept, writeKept } from "../../modules/A1/fs";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
   FIVE_HOUR_MS,
@@ -37,11 +36,8 @@ export const USAGE_PAUSE_RESUME_GRACE_MS = RESUME_GRACE_MS;
 export const USAGE_PAUSE_AFTER_START_MS = 30_000;
 /** How often the rules with hours are judged, so their chats pause and continue on the minute (#2836). */
 export const USAGE_RULES_TICK_MS = 60_000;
-/**
- * Held chats no condition holds any more continue one at a time, this far apart, in the queue's order, so a window
- * that resets is not spent in one burst (#2836).
- */
-export const USAGE_CONTINUE_STAGGER_MS = 3 * 60_000;
+/** A held chat whose omp did not take its resume is looked at again after this. */
+export const USAGE_RESUME_AGAIN_MS = 60_000;
 /** A hand resume of a chat held for a reason with no expected end keeps it running this long at most. */
 const OVERRIDE_FALLBACK_MS = FIVE_HOUR_MS;
 
@@ -101,28 +97,18 @@ const NO_EXTRAS: UsagePauseExtras = { budgets: new Map(), scopes: new Map() };
  */
 export type UsagePauseOverrides = ReadonlyMap<ThreadId, ReadonlyMap<UsagePauseReason, number>>;
 
-/** What is kept on disk: the marks, the rules, the holds not ended yet, their order, and the hand resumes still running. */
+/** What is kept on disk: the marks, the rules, the holds not ended yet, and the hand resumes still running. */
 export interface UsagePauseKept {
   readonly marks: ReadonlyMap<ThreadId, UsagePauseMark>;
   readonly holds: ReadonlyMap<ThreadId, UsagePauseHold>;
   readonly rules: readonly UsageRule[];
   readonly overrides: UsagePauseOverrides;
-  /** The held chats in the queue's order (#2836): the first continues first. */
-  readonly order: readonly ThreadId[];
   /** What the usage pause did, oldest first: the last `USAGE_ACTIVITY_KEPT` things (#2836). */
   readonly activity: readonly UsageActivityEntry[];
 }
 
 /** How many things the usage pause did are kept for the dashboard's activity. */
 export const USAGE_ACTIVITY_KEPT = 200;
-
-/** A held chat in the queue (#2836): its hold, and when it is next to continue if no condition holds it any more. */
-export interface UsageQueued {
-  readonly id: ThreadId;
-  readonly hold: UsagePauseHold;
-  /** When it continues (epoch ms), once its turn comes; null while a condition still holds it. */
-  readonly continuesAt: number | null;
-}
 
 export interface UsagePauseDeps {
   readonly now: () => number;
@@ -136,11 +122,6 @@ export interface UsagePauseDeps {
   readonly resume: (threadId: ThreadId) => Promise<boolean>;
   /** Whether the chat is paused now, whoever paused it (the pause the chat's host reports). */
   readonly isPaused: (threadId: ThreadId) => boolean;
-  /**
-   * Whether the chat has work under way: a turn, or background work that will wake it (the process registry's busy
-   * mark). A held chat with none has nothing to continue, so it is let go at once, out of the stagger.
-   */
-  readonly isBusy?: (threadId: ThreadId) => boolean;
   /** The folder of a chat the server runs: a rule's chat has no mark to say it (#2836). */
   readonly folderOf?: (threadId: ThreadId) => string | undefined;
   /** Each window's pace from the server's readings (#2836): a rule's pace condition reads its 5-hour window's. */
@@ -173,7 +154,6 @@ const EMPTY: UsagePauseKept = {
   holds: new Map(),
   rules: [],
   overrides: new Map(),
-  order: [],
   activity: [],
 };
 
@@ -209,14 +189,14 @@ function earliest(holding: readonly RuleHolding[]): number | null {
  * The usage pause (#2781 part 3) and the usage rules (#2836). A chat pauses (omp's `/pause`: its agents hold at their
  * next step) while a condition holds that it is marked or listed for: its own mark (its provider's 5-hour window at the
  * mark's percent, 95% unless set otherwise), or a rule's (the 5-hour or weekly window at a percent, the 5-hour window's
- * pace heading past a percent before its reset, the clock in given hours). The pause keeps a hold on it, which names the
- * condition expected to last longest, and the chat continues once no condition holds: at a reading under the limits, at
- * a window's reset plus `USAGE_PAUSE_RESUME_GRACE_MS` (read or not), at the end of the hours. A reading older than
- * `STALE_READING_MS` continues nothing. A chat that was paused already is left alone; one resumed by anyone else while
- * held ends its hold, and the conditions that held it do not pause it again until they next start (a window's reset, the
- * next day's hours). Unmarking a chat, or taking it out of every rule, continues it. Marks, rules, holds and hand
- * resumes are kept on disk; a resume that fell due while the server was down runs `USAGE_PAUSE_AFTER_START_MS` after it
- * is back.
+ * pace heading past a percent before its reset, the clock in given hours). The pause keeps a hold on it, which names
+ * the condition expected to last longest, and the chat continues once no condition holds: at a reading under the
+ * limits, at a window's reset plus `USAGE_PAUSE_RESUME_GRACE_MS` (read or not), at the end of the hours. A reading
+ * older than `STALE_READING_MS` continues nothing. All chats freed at once go on at once. A chat that was paused
+ * already is left alone; one resumed by anyone else while held ends its hold, and the conditions that held it do not
+ * pause it again until they next start (a window's reset, the next day's hours). Unmarking a chat, or taking it out of
+ * every rule, continues it. Marks, rules, holds and hand resumes are kept on disk; a resume that fell due while the
+ * server was down runs `USAGE_PAUSE_AFTER_START_MS` after it is back.
  */
 export class UsagePause {
   readonly #deps: UsagePauseDeps;
@@ -232,13 +212,8 @@ export class UsagePause {
   readonly #timers = new Map<ThreadId, { readonly handle: unknown; readonly at: number }>();
   readonly #listeners = new Set<UsagePauseListener>();
   readonly #judged = new Set<() => void>();
-  /** The held chats in the queue's order; a new hold joins at the end. */
-  #order: ThreadId[] = [];
-  /** Held chats no condition holds any more, waiting for their turn to continue. */
-  readonly #due = new Set<ThreadId>();
-  /** When the last chat continued in its turn: the next waits `USAGE_CONTINUE_STAGGER_MS` from it. */
-  #lastContinue = Number.NEGATIVE_INFINITY;
-  #dispatch: unknown = null;
+  /** Chats being resumed here now: their resume is not one by hand. */
+  readonly #releasing = new Set<ThreadId>();
   /** What the usage pause did, oldest first. */
   #activity: UsageActivityEntry[] = [];
   /** The last usage read and when the server got it, so a mark or rule set or changed is judged at once. */
@@ -286,10 +261,6 @@ export class UsagePause {
       this.#holds.set(threadId, hold);
       if (hold.until !== null) this.#schedule(threadId, Math.max(hold.until, earliest));
     }
-    this.#order = [
-      ...kept.order.filter((id) => this.#holds.has(id)),
-      ...[...this.#holds.keys()].filter((id) => !kept.order.includes(id)),
-    ];
     this.#activity = kept.activity.slice(-USAGE_ACTIVITY_KEPT);
     this.#ticking();
   }
@@ -448,18 +419,9 @@ export class UsagePause {
     });
   }
 
-  /** The held chats in the queue's order, each with its hold and, once no condition holds it, when it continues. */
-  queue(): readonly UsageQueued[] {
-    const now = this.#deps.now();
-    let turn = Math.max(now, this.#lastContinue + USAGE_CONTINUE_STAGGER_MS);
-    return this.#order.flatMap((id): UsageQueued[] => {
-      const hold = this.#holds.get(id);
-      if (hold === undefined) return [];
-      if (!this.#due.has(id)) return [{ id, hold, continuesAt: null }];
-      const at = turn;
-      turn += USAGE_CONTINUE_STAGGER_MS;
-      return [{ id, hold, continuesAt: at }];
-    });
+  /** The held chats, each with its hold, the one held longest first. */
+  held(): readonly { readonly id: ThreadId; readonly hold: UsagePauseHold }[] {
+    return [...this.#holds].map(([id, hold]) => ({ id, hold }));
   }
 
   /** Whether a mark, a budget or a rule holds the chat now (#14: a queued task waits for it). */
@@ -473,20 +435,9 @@ export class UsagePause {
     return windowOf(this.#usage.result, providerId, FIVE_HOUR_MS)?.resetsAt ?? null;
   }
 
-  /** Puts the held chats in this order; those it leaves out keep theirs after them. */
-  setOrder(threadIds: readonly ThreadId[]): Promise<void> {
-    return this.#queue(async () => {
-      const first = threadIds.filter(
-        (id, index) => this.#holds.has(id) && threadIds.indexOf(id) === index,
-      );
-      this.#order = [...first, ...this.#order.filter((id) => !first.includes(id))];
-      this.#keep();
-    });
-  }
-
   /**
-   * Continues a held chat now, out of its turn: as a hand resume, the conditions that hold it do not pause it again
-   * until they next start.
+   * Continues a held chat now, before its hold ends: as a hand resume, the conditions that hold it do not pause it
+   * again until they next start.
    */
   continueNow(threadId: ThreadId): Promise<void> {
     return this.#queue(async () => {
@@ -547,7 +498,7 @@ export class UsagePause {
    * conditions that held it do not pause it again until they next start.
    */
   onPauseChanged(threadId: ThreadId, pausedAt: number | null): void {
-    if (pausedAt !== null) return;
+    if (pausedAt !== null || this.#releasing.has(threadId)) return;
     const hold = this.#holds.get(threadId);
     if (hold === undefined) return;
     this.#putOff(threadId, hold);
@@ -610,6 +561,14 @@ export class UsagePause {
       if (hold.until !== null) this.#schedule(to, hold.until);
     }
     this.#keep();
+    const budget = this.#budgets.get(from);
+    if (budget !== undefined) {
+      this.#budgets.delete(from);
+      this.#budgets.set(to, budget);
+      void this.#keepExtras().catch((failure: unknown) =>
+        this.#deps.logger?.warn("usage_pause.extras_save_failed", { error: String(failure) }),
+      );
+    }
     const folder = mark?.folder ?? this.#deps.folderOf?.(to);
     if (folder === undefined) return;
     this.#notify(from, folder, null, null);
@@ -642,8 +601,6 @@ export class UsagePause {
     this.#timers.clear();
     if (this.#tick !== null) this.#deps.timer.clearTimeout(this.#tick);
     this.#tick = null;
-    if (this.#dispatch !== null) this.#deps.timer.clearTimeout(this.#dispatch);
-    this.#dispatch = null;
   }
 
   /** Whether an enabled rule pauses the chat (#14): it lists it or is for every chat, and is for any provider or its. */
@@ -776,7 +733,9 @@ export class UsagePause {
     );
   }
 
+  /** Pauses the chats a condition holds for, and lets go together, at the end, every held one that none holds for. */
   async #judge(threadIds: readonly ThreadId[]): Promise<void> {
+    const freed: ThreadId[] = [];
     for (const threadId of threadIds) {
       if (this.#closed) return;
       const now = this.#deps.now();
@@ -787,7 +746,7 @@ export class UsagePause {
       }
       const hold = this.#holds.get(threadId);
       if (hold !== undefined) {
-        // Unmarked, or out of every enabled rule: it continues at once, out of the queue.
+        // Unmarked, or out of every enabled rule.
         if (!this.#watched(threadId)) {
           await this.#release(threadId, "unwatched");
           continue;
@@ -795,14 +754,8 @@ export class UsagePause {
         // Judged on the model it runs now: a chat whose model moved to another provider is held by that one's window.
         const current = await this.#currentHold(threadId, hold);
         const holding = this.#holding(threadId, current.providerId, heldFor(current), now);
-        if (holding.length === 0) {
-          // Its turn comes after this pass, in the queue's order.
-          this.#due.add(threadId);
-          continue;
-        }
-        // Held again before its turn came.
-        if (this.#due.delete(threadId)) this.#log(threadId, "held_again", current);
-        this.#rehold(threadId, current, holding);
+        if (holding.length === 0) freed.push(threadId);
+        else this.#rehold(threadId, current, holding);
         continue;
       }
       if (
@@ -830,7 +783,6 @@ export class UsagePause {
       };
       this.#holds.set(threadId, next);
       this.#log(threadId, "paused", next);
-      if (!this.#order.includes(threadId)) this.#order.push(threadId);
       const at = earliest(holding);
       if (at !== null) this.#schedule(threadId, at);
       this.#deps.logger?.info("usage_pause.held", {
@@ -843,7 +795,8 @@ export class UsagePause {
       this.#keep();
       this.#notifyHold(threadId);
     }
-    await this.#continueNext();
+    // Not one after another: the last of twelve went on half an hour after its window reset (2026-12-25).
+    await Promise.all(freed.map((threadId) => this.#release(threadId, "clear")));
   }
 
   /** A held chat some condition still holds: the hold names the one expected to last longest, judged again at the first end. */
@@ -866,7 +819,11 @@ export class UsagePause {
     this.#notifyHold(threadId);
   }
 
-  /** Ends the chat's hold and resumes it, if the rule holds it and it is still paused; the activity says so. */
+  /**
+   * Resumes the chat, if the rule holds it and it is still paused, and ends its hold; the activity says so. One whose omp
+   * does not take it just then stays held and is looked at again in a while: with the hold ended first it stayed paused,
+   * and nothing would have continued it.
+   */
   async #release(
     threadId: ThreadId,
     reason: string,
@@ -874,89 +831,39 @@ export class UsagePause {
   ): Promise<void> {
     const hold = this.#holds.get(threadId);
     if (hold === undefined) return;
+    if (this.#deps.isPaused(threadId)) {
+      this.#releasing.add(threadId);
+      const resumed = await this.#deps
+        .resume(threadId)
+        .catch((failure: unknown) => {
+          this.#deps.logger?.warn("usage_pause.resume_failed", {
+            threadId,
+            error: String(failure),
+          });
+          return false;
+        })
+        .finally(() => this.#releasing.delete(threadId));
+      this.#deps.logger?.info("usage_pause.resumed", { threadId, reason, resumed });
+      if (!resumed) {
+        this.#schedule(threadId, this.#deps.now() + USAGE_RESUME_AGAIN_MS);
+        return;
+      }
+    }
     this.#log(threadId, action, hold);
     this.#endHold(threadId, reason);
-    if (!this.#deps.isPaused(threadId)) return;
-    const resumed = await this.#deps.resume(threadId).catch((failure: unknown) => {
-      this.#deps.logger?.warn("usage_pause.resume_failed", { threadId, error: String(failure) });
-      return false;
-    });
-    this.#deps.logger?.info("usage_pause.resumed", { threadId, reason, resumed });
   }
 
   #endHold(threadId: ThreadId, reason: string): void {
     if (!this.#holds.delete(threadId)) return;
     this.#clearTimer(threadId);
-    this.#order = this.#order.filter((id) => id !== threadId);
-    this.#due.delete(threadId);
     this.#deps.logger?.info("usage_pause.hold_ended", { threadId, reason });
     this.#keep();
     this.#notifyHold(threadId);
   }
 
   /**
-   * Lets go at once every due chat with nothing under way (idle when it was paused: nothing to continue); then continues
-   * the first due chat in the queue's order that no condition holds any more, if no chat continued in the last
-   * `USAGE_CONTINUE_STAGGER_MS`; the others wait their turn, and one held again meanwhile stays held.
-   */
-  async #continueNext(): Promise<void> {
-    if (this.#due.size === 0) return;
-    const now = this.#deps.now();
-    for (const threadId of [...this.#order]) {
-      if (!this.#due.has(threadId) || this.#deps.isBusy?.(threadId) !== false) continue;
-      const hold = this.#holds.get(threadId);
-      if (hold === undefined) {
-        this.#due.delete(threadId);
-        continue;
-      }
-      const holding = this.#holding(threadId, hold.providerId, heldFor(hold), now);
-      if (holding.length > 0) {
-        this.#due.delete(threadId);
-        this.#log(threadId, "held_again", hold);
-        this.#rehold(threadId, hold, holding);
-        continue;
-      }
-      await this.#release(threadId, "clear");
-    }
-    if (this.#due.size === 0) return;
-    const wait = this.#lastContinue + USAGE_CONTINUE_STAGGER_MS - now;
-    if (wait > 0) {
-      this.#dispatchIn(wait);
-      return;
-    }
-    for (const threadId of [...this.#order]) {
-      if (!this.#due.has(threadId)) continue;
-      const hold = this.#holds.get(threadId);
-      if (hold === undefined) {
-        this.#due.delete(threadId);
-        continue;
-      }
-      const holding = this.#holding(threadId, hold.providerId, heldFor(hold), now);
-      if (holding.length > 0) {
-        this.#due.delete(threadId);
-        this.#log(threadId, "held_again", hold);
-        this.#rehold(threadId, hold, holding);
-        continue;
-      }
-      this.#lastContinue = now;
-      await this.#release(threadId, "clear");
-      break;
-    }
-    if (this.#due.size > 0) this.#dispatchIn(USAGE_CONTINUE_STAGGER_MS);
-  }
-
-  /** Continues the next due chat in `ms`. */
-  #dispatchIn(ms: number): void {
-    if (this.#closed || this.#dispatch !== null) return;
-    this.#dispatch = this.#deps.timer.setTimeout(() => {
-      this.#dispatch = null;
-      void this.#queue(() => this.#continueNext());
-    }, ms);
-  }
-
-  /**
    * Judges the chat again at `at`: a condition expected to end then, or a resume due while the server was down. Chats due
-   * at the same moment (one window's reset) are judged together, so the queue's order decides which continues first.
+   * at the same moment (one window's reset) are judged together, and go on together.
    */
   #schedule(threadId: ThreadId, at: number): void {
     if (this.#closed) return;
@@ -1036,7 +943,6 @@ export class UsagePause {
       holds: new Map(this.#holds),
       rules: [...this.#rules.values()],
       overrides: new Map([...this.#overrides].map(([id, reasons]) => [id, new Map(reasons)])),
-      order: [...this.#order],
       activity: [...this.#activity],
     };
     this.#saving = this.#saving
@@ -1070,71 +976,62 @@ function keptHold(hold: Record<string, unknown>): UsagePauseHold | undefined {
  */
 export function usagePauseFile(path: string): Pick<UsagePauseDeps, "load" | "save"> {
   return {
-    load: async () => {
-      let text: string;
-      try {
-        text = await readFile(path, "utf8");
-      } catch (failure) {
-        if ((failure as NodeJS.ErrnoException).code === "ENOENT") return EMPTY;
-        throw failure;
-      }
-      const saved = JSON.parse(text) as {
-        readonly version?: unknown;
-        readonly marks?: Record<string, { readonly percent?: unknown; readonly folder?: unknown }>;
-        readonly holds?: Record<string, Record<string, unknown>>;
-        readonly rules?: unknown;
-        readonly overrides?: Record<string, Record<string, unknown>>;
-        readonly order?: unknown;
-        readonly activity?: unknown;
-      };
-      if (saved.version !== 1 && saved.version !== 2) return EMPTY;
-      const marks = new Map<ThreadId, UsagePauseMark>();
-      for (const [threadId, mark] of Object.entries(saved.marks ?? {})) {
-        const { percent, folder } = mark;
-        if (
-          typeof percent !== "number" ||
-          !Number.isInteger(percent) ||
-          percent < 1 ||
-          percent > 100
-        )
-          continue;
-        if (typeof folder !== "string" || folder.length === 0) continue;
-        marks.set(threadId as ThreadId, { percent, folder });
-      }
-      const holds = new Map<ThreadId, UsagePauseHold>();
-      for (const [threadId, hold] of Object.entries(saved.holds ?? {})) {
-        const kept = keptHold(hold);
-        if (kept !== undefined) holds.set(threadId as ThreadId, kept);
-      }
-      const rules = (Array.isArray(saved.rules) ? saved.rules : []).flatMap((rule: unknown) => {
-        const parsed = UsageRule.safeParse(rule);
-        return parsed.success ? [parsed.data] : [];
-      });
-      const overrides = new Map<ThreadId, Map<UsagePauseReason, number>>();
-      for (const [threadId, reasons] of Object.entries(saved.overrides ?? {})) {
-        const kept = new Map<UsagePauseReason, number>();
-        for (const [reason, until] of Object.entries(reasons)) {
-          const parsed = UsagePauseReason.safeParse(reason);
-          if (parsed.success && typeof until === "number" && Number.isFinite(until))
-            kept.set(parsed.data, until);
+    load: () =>
+      readKept(path, EMPTY, (file) => {
+        const saved = file as {
+          readonly version?: unknown;
+          readonly marks?: Record<
+            string,
+            { readonly percent?: unknown; readonly folder?: unknown }
+          >;
+          readonly holds?: Record<string, Record<string, unknown>>;
+          readonly rules?: unknown;
+          readonly overrides?: Record<string, Record<string, unknown>>;
+          readonly activity?: unknown;
+        };
+        if (saved.version !== 1 && saved.version !== 2) return EMPTY;
+        const marks = new Map<ThreadId, UsagePauseMark>();
+        for (const [threadId, mark] of Object.entries(saved.marks ?? {})) {
+          const { percent, folder } = mark;
+          if (
+            typeof percent !== "number" ||
+            !Number.isInteger(percent) ||
+            percent < 1 ||
+            percent > 100
+          )
+            continue;
+          if (typeof folder !== "string" || folder.length === 0) continue;
+          marks.set(threadId as ThreadId, { percent, folder });
         }
-        if (kept.size > 0) overrides.set(threadId as ThreadId, kept);
-      }
-      const order = (Array.isArray(saved.order) ? saved.order : []).filter(
-        (id: unknown): id is ThreadId => typeof id === "string" && holds.has(id as ThreadId),
-      );
-      const activity = (Array.isArray(saved.activity) ? saved.activity : []).flatMap(
-        (entry: unknown) => {
-          const parsed = UsageActivityEntry.safeParse(entry);
+        const holds = new Map<ThreadId, UsagePauseHold>();
+        for (const [threadId, hold] of Object.entries(saved.holds ?? {})) {
+          const kept = keptHold(hold);
+          if (kept !== undefined) holds.set(threadId as ThreadId, kept);
+        }
+        const rules = (Array.isArray(saved.rules) ? saved.rules : []).flatMap((rule: unknown) => {
+          const parsed = UsageRule.safeParse(rule);
           return parsed.success ? [parsed.data] : [];
-        },
-      );
-      return { marks, holds, rules, overrides, order, activity };
-    },
+        });
+        const overrides = new Map<ThreadId, Map<UsagePauseReason, number>>();
+        for (const [threadId, reasons] of Object.entries(saved.overrides ?? {})) {
+          const kept = new Map<UsagePauseReason, number>();
+          for (const [reason, until] of Object.entries(reasons)) {
+            const parsed = UsagePauseReason.safeParse(reason);
+            if (parsed.success && typeof until === "number" && Number.isFinite(until))
+              kept.set(parsed.data, until);
+          }
+          if (kept.size > 0) overrides.set(threadId as ThreadId, kept);
+        }
+        const activity = (Array.isArray(saved.activity) ? saved.activity : []).flatMap(
+          (entry: unknown) => {
+            const parsed = UsageActivityEntry.safeParse(entry);
+            return parsed.success ? [parsed.data] : [];
+          },
+        );
+        return { marks, holds, rules, overrides, activity };
+      }),
     save: async (kept) => {
-      await mkdir(dirname(path), { recursive: true });
-      const temporary = `${path}.${process.pid}.tmp`;
-      const file = {
+      await writeKept(path, {
         version: 2,
         marks: Object.fromEntries(kept.marks),
         holds: Object.fromEntries(kept.holds),
@@ -1142,11 +1039,8 @@ export function usagePauseFile(path: string): Pick<UsagePauseDeps, "load" | "sav
         overrides: Object.fromEntries(
           [...kept.overrides].map(([id, reasons]) => [id, Object.fromEntries(reasons)]),
         ),
-        order: kept.order,
         activity: kept.activity,
-      };
-      await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`);
-      await rename(temporary, path);
+      });
     },
   };
 }
@@ -1160,52 +1054,42 @@ export function usagePauseExtrasFile(
   path: string,
 ): Pick<UsagePauseDeps, "loadExtras" | "saveExtras"> {
   return {
-    loadExtras: async () => {
-      let text: string;
-      try {
-        text = await readFile(path, "utf8");
-      } catch (failure) {
-        if ((failure as NodeJS.ErrnoException).code === "ENOENT") return NO_EXTRAS;
-        throw failure;
-      }
-      const saved = JSON.parse(text) as {
-        readonly version?: unknown;
-        readonly budgets?: Record<
-          string,
-          { readonly percent?: unknown; readonly folder?: unknown }
-        >;
-        readonly scopes?: Record<string, unknown>;
-      };
-      if (saved.version !== 1) return NO_EXTRAS;
-      const budgets = new Map<ThreadId, UsageBudget>();
-      for (const [threadId, { percent, folder }] of Object.entries(saved.budgets ?? {})) {
-        if (
-          typeof percent !== "number" ||
-          !Number.isInteger(percent) ||
-          percent < 1 ||
-          percent > 100
-        )
-          continue;
-        if (typeof folder !== "string" || folder.length === 0) continue;
-        budgets.set(threadId as ThreadId, { percent, folder });
-      }
-      const scopes = new Map<string, UsageRuleScope>();
-      for (const [id, scope] of Object.entries(saved.scopes ?? {})) {
-        const parsed = UsageRuleScope.safeParse(scope);
-        if (parsed.success) scopes.set(id, parsed.data);
-      }
-      return { budgets, scopes };
-    },
+    loadExtras: () =>
+      readKept(path, NO_EXTRAS, (file) => {
+        const saved = file as {
+          readonly version?: unknown;
+          readonly budgets?: Record<
+            string,
+            { readonly percent?: unknown; readonly folder?: unknown }
+          >;
+          readonly scopes?: Record<string, unknown>;
+        };
+        if (saved.version !== 1) return NO_EXTRAS;
+        const budgets = new Map<ThreadId, UsageBudget>();
+        for (const [threadId, { percent, folder }] of Object.entries(saved.budgets ?? {})) {
+          if (
+            typeof percent !== "number" ||
+            !Number.isInteger(percent) ||
+            percent < 1 ||
+            percent > 100
+          )
+            continue;
+          if (typeof folder !== "string" || folder.length === 0) continue;
+          budgets.set(threadId as ThreadId, { percent, folder });
+        }
+        const scopes = new Map<string, UsageRuleScope>();
+        for (const [id, scope] of Object.entries(saved.scopes ?? {})) {
+          const parsed = UsageRuleScope.safeParse(scope);
+          if (parsed.success) scopes.set(id, parsed.data);
+        }
+        return { budgets, scopes };
+      }),
     saveExtras: async ({ budgets, scopes }) => {
-      await mkdir(dirname(path), { recursive: true });
-      const temporary = `${path}.${process.pid}.tmp`;
-      const file = {
+      await writeKept(path, {
         version: 1,
         budgets: Object.fromEntries(budgets),
         scopes: Object.fromEntries(scopes),
-      };
-      await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`);
-      await rename(temporary, path);
+      });
     },
   };
 }

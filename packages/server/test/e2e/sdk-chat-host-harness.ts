@@ -5,7 +5,7 @@
  * OMP_APP_REAL_OMP=1.
  */
 import { test } from "bun:test";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FolderPath, ThreadId } from "@omp-app/contracts";
@@ -15,6 +15,7 @@ import {
   type PromptResultEvent,
 } from "@omp-app/contracts/chat-host";
 import { ChatHostClient } from "../../src/chat-host/client";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import { type OmpProcess, spawnOmpProcess } from "../../src/process/omp-process";
 
 const FAKE_PROVIDER = resolve(import.meta.dir, "../fake-provider/fake-openai-server.ts");
@@ -51,7 +52,7 @@ export interface Chat {
 }
 
 export interface ChatOptions {
-  /** omp's launch flags after `--model fake/fake-model`. */
+  /** omp's launch flags after `--model fake/fake-model` (or `--resume` of a `saved` chat). */
   readonly args?: readonly string[];
   /** Files written into the chat's agent folder before it starts (a skill, a setting), by relative path. */
   readonly agentFiles?: Readonly<Record<string, string>>;
@@ -64,6 +65,10 @@ export interface ChatOptions {
   readonly config?: string;
   /** Variables added to the chat's environment (as the server sets them for its chats). */
   readonly env?: Readonly<Record<string, string>>;
+  /** Writes a saved chat into the folders and gives its file: the chat opens that one, on its own model. */
+  readonly saved?: (folders: ChatFolders) => Promise<string>;
+  /** Prepared folders the chat shares with another one; new ones without. */
+  readonly folders?: ChatFolders;
 }
 
 /** A chat's folders, prepared with the fake model provider: for chats a test starts its own way (a process registry). */
@@ -139,13 +144,17 @@ export function chatHostChats() {
     prepare,
 
     async start(command: readonly string[], options: ChatOptions = {}): Promise<Chat> {
-      const { home, folder, env } = await prepare(options);
+      const folders = options.folders ?? (await prepare(options));
+      const { home, folder, env } = folders;
+      const chat = options.saved
+        ? ["--resume", await options.saved(folders)]
+        : ["--model", "fake/fake-model"];
       const chatProcess = spawnOmpProcess({
         threadId: ThreadId.parse("thread-sdk-chat-host"),
         folder: FolderPath.parse(folder),
         homeDir: home,
         chatCommand: [...command, CHAT_HOST_CHAT_ARG],
-        args: ["--model", "fake/fake-model", ...(options.args ?? [])],
+        args: [...chat, ...(options.args ?? [])],
         env: { ...env, ...options.env },
       });
       processes.push(chatProcess);
@@ -188,7 +197,8 @@ export function chatHostChats() {
         provider.kill();
         await provider.exited;
       }
-      await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+      // A chat that was just stopped may write once more as its folder goes.
+      await Promise.all(roots.splice(0).map((root) => removeTree(root)));
     },
   };
 }

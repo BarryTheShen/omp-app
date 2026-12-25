@@ -3,97 +3,86 @@
  * opens in this chat's Workbench, and this chat is told.
  */
 import type { AppClient } from "@omp-app/client";
-import {
-  type ThreadId,
-  type WorkThreadKind,
-  type WorkThreadSummary,
-  WorkThreadsPort,
-} from "@omp-app/contracts";
-import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { postOnce } from "../../ui/src/chat/sendOnce";
+import type { ThreadId, WorkThreadSummary } from "@omp-app/contracts";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { formBack, useKeptValue } from "../../ui/src/panels/workbench/kept";
+import { EMPTY_FORM, keptForm } from "../../ui/src/panels/workbench/keptForms";
+import { OPENS_WITHIN_MS } from "../../ui/src/panels/workbench/outbox";
+import { outboxOf } from "../../ui/src/panels/workbench/threads";
 import { KINDS } from "../../ui/src/panels/workbench/words";
-import { timedSend } from "../../ui/src/perf/sends";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
 import { KindMark } from "./threadMarks";
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
-export function NewThreadSheet({
-  client,
-  chatId,
-  visible,
-  onClose,
-  onOpened,
-}: {
+interface Shown {
   client: AppClient;
   chatId: ThreadId;
-  visible: boolean;
   onClose: () => void;
+  /** The thread is open, a moment after the press. */
   onOpened: (summary: WorkThreadSummary) => void;
-}) {
-  const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<WorkThreadKind>("new");
-  const [details, setDetails] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+}
+
+export function NewThreadSheet({ visible, ...shown }: Shown & { visible: boolean }) {
+  return (
+    <Sheet visible={visible} onClose={shown.onClose}>
+      <Form {...shown} />
+    </Sheet>
+  );
+}
+
+/** The form itself, kept until the thread is on its way, as the web's form is and under its key. */
+function Form({ client, chatId, onClose, onOpened }: Shown) {
+  const box = `new:${chatId}` as const;
+  const [form, keep, forget] = useKeptValue(client, box, EMPTY_FORM, keptForm);
+  const { title, kind, text: details } = form;
+  /**
+   * As the box sends: the thread is in the list from the press on, marked "Sending…", and goes on also after a restart
+   * of the app (`outbox.ts`). It waited here for as long as the line took, and then opened over whatever was on screen.
+   */
   const open = () => {
-    if (title.trim() === "" || busy) return;
-    setBusy(true);
-    setProblem(null);
-    timedSend(
-      client,
-      "workbench thread",
-      postOnce(client, (once) =>
-        client.port(WorkThreadsPort).open({
-          title: title.trim(),
-          kind,
-          text: details.trim(),
-          to: { kind: "chat", threadId: chatId },
-          ...once,
-        }),
-      ),
-    )
+    if (title.trim() === "") return;
+    const post = { title: title.trim(), kind, text: details.trim() };
+    const pressed = Date.now();
+    forget();
+    onClose();
+    outboxOf(client)
+      .send({
+        kind: "thread",
+        chat: chatId,
+        title: post.title,
+        formKind: kind,
+        text: post.text,
+        images: [],
+        box,
+      })
       .then(
         (summary) => {
-          setTitle("");
-          setKind("new");
-          setDetails("");
-          onOpened(summary);
+          if (Date.now() - pressed < OPENS_WITHIN_MS) onOpened(summary);
         },
-        (failure: unknown) => setProblem(say(failure)),
-      )
-      .finally(() => setBusy(false));
+        (failure: unknown) => {
+          void formBack(client, box, post);
+          Alert.alert(
+            "The thread was not opened",
+            `${say(failure)} What you wrote is in the New thread form.`,
+          );
+        },
+      );
   };
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={styles.sheet}>
-        <View style={styles.head}>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10}>
-            <Text style={styles.cancel}>Cancel</Text>
-          </Pressable>
-          <Text style={styles.heading}>New thread</Text>
-          <Pressable
-            accessibilityRole="button"
-            disabled={title.trim() === "" || busy}
-            onPress={open}
-            hitSlop={10}
-          >
-            <Text style={[styles.open, (title.trim() === "" || busy) && styles.off]}>
-              {busy ? "Opening…" : "Open"}
-            </Text>
-          </Pressable>
-        </View>
+    <>
+      <SheetHead
+        title="New thread"
+        left={{ label: "Cancel", onPress: onClose }}
+        right={{ label: "Open", disabled: title.trim() === "", onPress: open }}
+      />
+      <View style={styles.body}>
         <TextInput
           style={styles.title}
           value={title}
-          onChangeText={setTitle}
+          onChangeText={(next) => keep({ ...form, title: next })}
           placeholder="Title"
           placeholderTextColor={colors.muted}
           accessibilityLabel="Title"
@@ -109,7 +98,7 @@ export function NewThreadSheet({
               // Its words alone: the symbol's own name (ladybug, sparkles) is not part of it.
               accessibilityLabel={one.label}
               accessibilityState={{ checked: one.kind === kind }}
-              onPress={() => setKind(one.kind)}
+              onPress={() => keep({ ...form, kind: one.kind })}
               style={[styles.kind, one.kind === kind && styles.kindOn]}
             >
               <KindMark
@@ -126,25 +115,19 @@ export function NewThreadSheet({
         <TextInput
           style={styles.details}
           value={details}
-          onChangeText={setDetails}
+          onChangeText={(next) => keep({ ...form, text: next })}
           placeholder="Details (optional)"
           placeholderTextColor={colors.muted}
           accessibilityLabel="Details (optional)"
           multiline
         />
-        {problem === null ? null : <Text style={styles.problem}>{problem}</Text>}
       </View>
-    </Modal>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.background, padding: 16, gap: 14 },
-  head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  heading: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  cancel: { color: colors.muted, fontSize: 17 },
-  open: { color: colors.accent, fontSize: 17, fontWeight: "600" },
-  off: { opacity: 0.4 },
+  body: { padding: 16, gap: 14 },
   title: {
     color: colors.text,
     fontSize: 17,
@@ -175,5 +158,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     textAlignVertical: "top",
   },
-  problem: { color: colors.danger, fontSize: 13 },
 });

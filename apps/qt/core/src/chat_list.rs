@@ -7,10 +7,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
 use crate::current::Chat;
+use crate::pressed::Pressed;
 
 /// A chat with its file in the folder, as `A1.sessionFileStore.listSessions` gives it.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +23,13 @@ struct Saved {
     cwd: String,
     /// When its file was written and its size, as the list said: another one, and its copy here is behind (`current`).
     version: String,
+}
+
+impl Saved {
+    /// When its file was written, as the server's order goes.
+    fn written(&self) -> &str {
+        self.version.split('|').next().unwrap_or_default()
+    }
 }
 
 /// A chat whose process runs on the server now, from any folder (`A0.runningChats.list`).
@@ -36,8 +45,11 @@ struct Running {
 #[derive(Debug, Default)]
 pub struct ChatList {
     folder: String,
-    /// In the server's order (latest write first).
+    /// The list's first page, in the server's order (latest write first).
     saved: Vec<Saved>,
+    /// The folder's pinned chats older than that page (`withPinned`): two of twelve showed in Pinned without them. Only
+    /// the page's are kept current here (`to_keep`).
+    pinned_older: Vec<Saved>,
     /// Chats whose first reply runs and that have no file yet: their ids, in the order they came.
     starting: Vec<String>,
     /// The first messages of chats whose file omp has not written yet, from the server (`firstPrompts`): their rows' names
@@ -51,6 +63,8 @@ pub struct ChatList {
     usage: HashMap<String, Value>,
     pins: HashSet<String>,
     pin_revision: Option<String>,
+    /// The pins on their way to the server.
+    presses: Arc<Mutex<Pressed<bool>>>,
     on_server: Vec<Running>,
     /// Where `listSessions`' first page ended: a search reads the older chats from there.
     first_cursor: Option<String>,
@@ -94,16 +108,25 @@ impl ChatList {
         &self.folder
     }
 
+    /// Every chat of the folder the list knows: the page's, the pinned ones older than it, and those a search read.
+    fn known(&self) -> impl Iterator<Item = &Saved> {
+        self.saved.iter().chain(&self.pinned_older).chain(&self.older)
+    }
+
+    fn find(&self, id: &str) -> Option<&Saved> {
+        self.known().find(|chat| chat.id == id)
+    }
+
     /// An open chat keeps its own folder even when the sidebar starts listing another one.
     pub fn chat_folder(&self, id: &str) -> Option<&str> {
-        self.saved.iter().find(|chat| chat.id == id).map(|chat| chat.cwd.as_str())
+        self.find(id).map(|chat| chat.cwd.as_str())
             .or_else(|| self.on_server.iter().find(|chat| chat.id == id).map(|chat| chat.folder.as_str()))
     }
 
     /// Every listed chat's folder, by its id.
     pub fn folders(&self) -> impl Iterator<Item = (&str, &str)> {
-        let saved = self.saved.iter().chain(&self.older).map(|chat| (chat.id.as_str(), chat.cwd.as_str()));
-        saved.chain(self.on_server.iter().map(|chat| (chat.id.as_str(), chat.folder.as_str())))
+        let known = self.known().map(|chat| (chat.id.as_str(), chat.cwd.as_str()));
+        known.chain(self.on_server.iter().map(|chat| (chat.id.as_str(), chat.folder.as_str())))
     }
 
     pub fn is_read(&self) -> bool {
@@ -112,7 +135,7 @@ impl ChatList {
 
     /// The file a listed chat is saved in, so its newest window can be read while it opens.
     pub fn chat_file(&self, id: &str) -> Option<&str> {
-        self.saved.iter().find(|chat| chat.id == id).map(|chat| chat.session_file.as_str())
+        self.find(id).map(|chat| chat.session_file.as_str())
             .or_else(|| self.on_server.iter().find(|chat| chat.id == id).and_then(|chat| chat.session_file.as_deref()))
     }
 
@@ -128,7 +151,8 @@ impl ChatList {
     }
 
     /// The chats to keep current here while others are on screen (`current`), `limit` in all: those a turn runs in, in
-    /// any folder, then the pinned, then the newest.
+    /// any folder, then the pinned, then the newest. A pinned chat older than the page is read as it is opened: twelve
+    /// pinned ones would leave no room for the newest.
     pub fn to_keep(&self, limit: usize) -> Vec<Chat> {
         let elsewhere = self
             .on_server
@@ -144,7 +168,7 @@ impl ChatList {
         chats.sort_by_key(|chat| {
             if chat.version.is_none() || self.running.contains(&chat.id) {
                 0
-            } else if self.pins.contains(&chat.id) {
+            } else if self.is_pinned(&chat.id) {
                 1
             } else {
                 2
@@ -157,8 +181,11 @@ impl ChatList {
     /// `listSessions`' answer: the saved chats, the ones starting, and which run a turn.
     pub fn read_sessions(&mut self, listed: &Value) {
         self.read = true;
-        self.saved = listed["sessions"].as_array().into_iter().flatten().filter_map(|session| self.saved_of(session)).collect();
+        let page = self.chats_of(listed, "sessions");
+        let before = std::mem::replace(&mut self.saved, page);
+        self.pinned_older = self.chats_of(listed, "pinned");
         self.first_cursor = listed["nextCursor"].as_str().map(str::to_owned);
+        self.keep_pushed_over(before);
         let starting = ids_of(listed, "running");
         self.starting = listed["running"]
             .as_array()
@@ -166,14 +193,40 @@ impl ChatList {
             .flatten()
             .filter_map(|chat| chat["id"].as_str().map(str::to_owned))
             .collect();
-        self.running = listed["sessions"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        self.running = ["sessions", "pinned"]
+            .iter()
+            .flat_map(|part| listed[*part].as_array().into_iter().flatten())
             .filter(|session| session["turn"] == "running")
             .filter_map(|session| session["id"].as_str().map(str::to_owned))
             .chain(starting)
             .collect();
+    }
+
+    fn chats_of(&self, listed: &Value, part: &str) -> Vec<Saved> {
+        listed[part].as_array().into_iter().flatten().filter_map(|session| self.saved_of(session)).collect()
+    }
+
+    /// The chats of the page before that newer ones pushed over its end, while a search is on: the pages the search read
+    /// begin where that page ended and do not hold them, so the search did not find them (7 times in a night of the
+    /// robot). One that is gone from the middle of the page was deleted.
+    fn keep_pushed_over(&mut self, before: Vec<Saved>) {
+        let Some(end) = self.saved.last().filter(|_| self.searching && self.first_cursor.is_some()) else { return };
+        let over = before.into_iter().filter(|chat| chat.written() < end.written() && !self.older.iter().any(|older| older.id == chat.id));
+        self.older = over.chain(self.older.iter().cloned()).collect();
+    }
+
+    /// A chat was given a name here: its row has it at once. (The page is read again; what a search read is not.)
+    pub fn renamed(&mut self, id: &str, title: &str) {
+        for chat in self.saved.iter_mut().chain(&mut self.pinned_older).chain(&mut self.older).filter(|chat| chat.id == id) {
+            title.clone_into(&mut chat.title);
+        }
+    }
+
+    /// A chat's file is gone: so is its row.
+    pub fn removed(&mut self, id: &str) {
+        for chats in [&mut self.saved, &mut self.pinned_older, &mut self.older] {
+            chats.retain(|chat| chat.id != id);
+        }
     }
 
     /// Where the first page ended, for a search's read of the older chats; None when the first page holds them all.
@@ -192,8 +245,7 @@ impl ChatList {
         if !self.searching {
             return;
         }
-        let pages: Vec<Saved> = listed["sessions"].as_array().into_iter().flatten().filter_map(|session| self.saved_of(session)).collect();
-        for saved in pages {
+        for saved in self.chats_of(listed, "sessions") {
             if !self.older.iter().any(|older| older.id == saved.id) {
                 self.older.push(saved);
             }
@@ -266,8 +318,14 @@ impl ChatList {
         self.pin_revision.as_deref()
     }
 
+    /// Pinned, with what was pressed since (`presses`).
     pub fn is_pinned(&self, id: &str) -> bool {
-        self.pins.contains(id)
+        let pressed = self.presses.lock().unwrap().now().iter().rev().find(|press| press.on == id).map(|press| press.makes);
+        pressed.unwrap_or_else(|| self.pins.contains(id))
+    }
+
+    pub fn presses(&self) -> Arc<Mutex<Pressed<bool>>> {
+        Arc::clone(&self.presses)
     }
 
     /// `sessionPinStore.set`'s answer for `id`.
@@ -348,12 +406,12 @@ impl ChatList {
 
     /// The saved chat with this id: its file and folder, for Delete.
     pub fn saved_file(&self, id: &str) -> Option<(&str, &str)> {
-        self.saved.iter().find(|saved| saved.id == id).map(|saved| (saved.session_file.as_str(), saved.cwd.as_str()))
+        self.find(id).map(|saved| (saved.session_file.as_str(), saved.cwd.as_str()))
     }
 
     /// The saved chat's title as the list shows it, for the inbox.
     pub fn title(&self, id: &str) -> Option<&str> {
-        self.saved.iter().find(|saved| saved.id == id).map(|saved| saved.title.as_str())
+        self.find(id).map(|saved| saved.title.as_str())
     }
 
     fn waiting(&self, id: &str) -> bool {
@@ -389,7 +447,7 @@ impl ChatList {
             "title": saved.title,
             "sessionFile": saved.session_file,
             "mark": self.mark(&saved.id),
-            "pinned": self.pins.contains(&saved.id),
+            "pinned": self.is_pinned(&saved.id),
             "stop": self.stop_of(&saved.id),
             "menu": true,
         })
@@ -404,14 +462,16 @@ impl ChatList {
             .iter()
             .filter(|saved| self.running.contains(&saved.id))
             .chain(self.saved.iter().filter(|saved| !self.running.contains(&saved.id)))
+            // (One just unpinned is among the older chats again.)
+            .chain(self.pinned_older.iter().filter(|saved| self.is_pinned(&saved.id)))
             .collect();
         let needs: Vec<Value> = shown.iter().filter(|saved| self.waiting(&saved.id)).map(|saved| self.saved_row(saved)).collect();
         let pinned: Vec<Value> = shown
             .iter()
-            .filter(|saved| self.pins.contains(&saved.id) && !self.waiting(&saved.id))
+            .filter(|saved| self.is_pinned(&saved.id) && !self.waiting(&saved.id))
             .map(|saved| self.saved_row(saved))
             .collect();
-        let listed: HashSet<&str> = self.saved.iter().map(|saved| saved.id.as_str()).collect();
+        let listed: HashSet<&str> = shown.iter().map(|saved| saved.id.as_str()).collect();
         let starting = self.starting.iter().filter(|id| !listed.contains(id.as_str())).map(|id| {
             json!({
                 "id": id,
@@ -425,7 +485,7 @@ impl ChatList {
         });
         let rest = shown
             .iter()
-            .filter(|saved| !self.pins.contains(&saved.id) && !self.waiting(&saved.id))
+            .filter(|saved| !self.is_pinned(&saved.id) && !self.waiting(&saved.id))
             .map(|saved| self.saved_row(saved));
         // Marked: the sidebar shows them only for its own search, the palette for its words (`chatlist.mjs`).
         let older = self.older.iter().filter(|older| !listed.contains(older.id.as_str())).map(|older| {

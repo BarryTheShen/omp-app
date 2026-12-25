@@ -1,26 +1,28 @@
 /**
  * A Workbench thread's head, kept in reach: a bar pinned above the timeline with what the head says in one line (open
- * or closed, Waiting on you, the kind, the steps as "3/5" with a bar, the first tags), and a tap on it (or on the title
- * in the top bar) opens the whole head in a sheet: rename, kind, tags, steps, links, the parent and sub-threads, Close
- * thread or Reopen. The head scrolled away with the timeline, so a long thread hid it.
+ * or closed, Waiting on you, the kind, the steps as "3/5" with a bar, when its work is there, the tags there is room
+ * for), and a tap on it (or on the title in the top bar) opens the whole head in a sheet: rename, kind, tags, steps,
+ * links, the parent and sub-threads, Close thread or Reopen. The head scrolled away with the timeline, so a long thread
+ * hid it.
  */
 import type { WorkThreadSummary } from "@omp-app/contracts";
 import type { ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { Due } from "../../ui/src/panels/workbench/etas";
 import { isOpen, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import { kindLabel, STATE_LABELS } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors } from "./theme";
-import { KindMark, ProgressLine } from "./threadMarks";
-
-/** How many tags the bar names before "+N". */
-const TAGS_SHOWN = 2;
+import { DueText, KindMark, LARGEST, ProgressLine } from "./threadMarks";
 
 export function ThreadBar({
   summary,
+  due,
   onOpen,
 }: {
   readonly summary: WorkThreadSummary;
+  readonly due: Due | null;
   readonly onOpen: () => void;
 }): ReactNode {
   const tags = summary.tags ?? [];
@@ -35,29 +37,34 @@ export function ThreadBar({
     >
       <View style={styles.row}>
         <View style={[styles.badge, open ? styles.open : styles.closed]}>
-          <Text style={[styles.badgeText, open ? styles.openText : styles.closedText]}>
+          <Text
+            style={[styles.badgeText, open ? styles.openText : styles.closedText]}
+            maxFontSizeMultiplier={LARGEST}
+          >
             {STATE_LABELS[summary.state]}
           </Text>
         </View>
-        {waitsOnYou(summary) ? <Text style={styles.waits}>Waiting on you</Text> : null}
+        {waitsOnYou(summary) ? (
+          <Text style={styles.waits} numberOfLines={1} maxFontSizeMultiplier={LARGEST}>
+            Waiting on you
+          </Text>
+        ) : null}
         <View style={styles.kind}>
           <KindMark kind={summary.kind} size={12} />
-          <Text style={styles.small}>{kindLabel(summary.kind)}</Text>
-        </View>
-        {summary.progress === null ? null : (
-          <View style={styles.progress}>
-            <ProgressLine progress={summary.progress} />
-          </View>
-        )}
-        {tags.slice(0, TAGS_SHOWN).map((tag) => (
-          <Text key={tag} style={styles.tag} numberOfLines={1}>
-            {tag}
+          <Text style={styles.small} numberOfLines={1} maxFontSizeMultiplier={LARGEST}>
+            {kindLabel(summary.kind)}
           </Text>
-        ))}
-        {tags.length > TAGS_SHOWN ? (
-          <Text style={styles.small}>+{tags.length - TAGS_SHOWN}</Text>
-        ) : null}
-        <View style={styles.grow} />
+        </View>
+        {summary.progress === null ? null : <ProgressLine progress={summary.progress} />}
+        <DueText due={due} />
+        {/* A tag there is no room for goes to the next line, which is not seen: a tag is shown whole or not at all. */}
+        <View style={styles.tags}>
+          {tags.map((tag) => (
+            <Text key={tag} style={styles.tag} numberOfLines={1} maxFontSizeMultiplier={LARGEST}>
+              {tag}
+            </Text>
+          ))}
+        </View>
         <Icon name="chevron.down" size={11} color={colors.muted} />
       </View>
     </Pressable>
@@ -75,24 +82,16 @@ export function ThreadHeadSheet({
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <Modal
-      visible={open}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={styles.sheet}>
-        <View style={styles.sheetTop}>
-          <Text style={styles.sheetTitle} accessibilityRole="header">
-            Thread
-          </Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8}>
-            <Text style={styles.done}>Done</Text>
-          </Pressable>
-        </View>
-        <ScrollView automaticallyAdjustsScrollIndicatorInsets={false}>{children}</ScrollView>
-      </View>
-    </Modal>
+    <Sheet visible={open} onClose={onClose}>
+      <SheetHead title="Thread" right={{ label: "Done", onPress: onClose }} />
+      {/* A choice made while the keyboard is up counts at the first tap, also in what opens over it (`ThreadChats`). */}
+      <ScrollView
+        automaticallyAdjustsScrollIndicatorInsets={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {children}
+      </ScrollView>
+    </Sheet>
   );
 }
 
@@ -129,18 +128,25 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   pressed: { opacity: 0.6 },
-  row: { flexDirection: "row", alignItems: "center", gap: 8, overflow: "hidden" },
-  grow: { flex: 1 },
-  badge: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: 9 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  badge: { paddingHorizontal: 7, paddingVertical: 1, borderRadius: 9, flexShrink: 0 },
   open: { backgroundColor: "rgba(111,191,115,0.16)" },
   closed: { backgroundColor: colors.surface },
   badgeText: { fontSize: 11, fontWeight: "600" },
   openText: { color: "#6fbf73" },
   closedText: { color: colors.muted },
-  waits: { color: colors.warning, fontSize: 11, fontWeight: "600" },
-  kind: { flexDirection: "row", alignItems: "center", gap: 4 },
+  waits: { color: colors.warning, fontSize: 11, fontWeight: "600", flexShrink: 0 },
+  kind: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
   small: { color: colors.muted, fontSize: 12 },
-  progress: { width: 74 },
+  tags: {
+    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    height: 20,
+    paddingTop: 2,
+    overflow: "hidden",
+  },
   tag: {
     maxWidth: 80,
     color: colors.text,
@@ -151,17 +157,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: colors.surface,
   },
-  sheet: { flex: 1, backgroundColor: colors.background },
-  sheetTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  sheetTitle: { flex: 1, color: colors.muted, fontSize: 13, fontWeight: "600" },
-  done: { color: colors.accent, fontSize: 17, fontWeight: "600" },
   titleButton: { flexDirection: "row", alignItems: "center", gap: 5, maxWidth: 240 },
   titleText: { color: colors.text, fontSize: 17, fontWeight: "600", flexShrink: 1 },
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { access, chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { removeTree } from "../fs/remove-tree";
 import { SessionFileStore } from "../sessions";
 import type { A1PortContext } from "./context";
 import { createSessionFileStoreRegistration } from "./session-file-store";
@@ -52,7 +53,7 @@ describe("the session file port deletes a chat and publishes it as removed", () 
       ]);
       await expect(access(file)).rejects.toThrow();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 
@@ -108,7 +109,7 @@ describe("the session file port deletes a chat and publishes it as removed", () 
         await expect(access(file)).rejects.toThrow();
       } finally {
         if (locked !== undefined) await chmod(locked, 0o755);
-        await rm(root, { recursive: true, force: true });
+        await removeTree(root);
       }
     },
   );
@@ -167,7 +168,7 @@ describe("the session file port deletes a chat and publishes it as removed", () 
       expect(holds.size).toBe(0);
       await expect(access(file)).rejects.toThrow();
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTree(root);
     }
   });
 });

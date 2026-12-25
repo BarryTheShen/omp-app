@@ -1,0 +1,219 @@
+import type { AppClient } from "@omp-app/client";
+import { WorkspaceFilesPort, WorkspaceRelativePath } from "@omp-app/contracts";
+import { useEffect, useRef, useState } from "react";
+import { sizeText } from "../panels/files/transfer";
+import { type AttachedFile, MAX_FILE_BYTES } from "./attachedFiles";
+import { MAX_IMAGE_BYTES, readImages } from "./attachments";
+import { type BoxFolder, BoxUpload, beginUpload, endUpload, uploadOf } from "./boxUploads";
+import { imageMarker, renumberImageMarkers } from "./imageMarkers";
+import { EMPTY_BOX, joined, type KeptBox, keptBoxes, showBox } from "./keptBoxes";
+import type { BoxText } from "./useBoxText";
+
+const MB = 1024 * 1024;
+
+/** Why a file larger than the server takes is not attached. */
+export const tooLargeText = (name: string, size: number): string =>
+  `${name} is not attached: a file can be up to ${MAX_FILE_BYTES / MB} MB, and this one is ${(size / MB).toFixed(1)} MB.`;
+
+/** What a message box holds beside its text: the pictures and files of the next message. */
+export interface BoxFiles extends KeptBox {
+  /** A picture is still being read, or a file still on its way up: a message sent now waits for it. */
+  readonly busy: boolean;
+  /** What it holds now, for what comes seconds later. */
+  readonly now: () => KeptBox & { readonly reading: boolean };
+  readonly change: (next: (held: KeptBox) => KeptBox) => void;
+  /**
+   * Takes pasted, dropped or picked files: pictures go with the message, each named in the text at the caret by its
+   * marker (`[Image #N, WxH]`, as omp's terminal names a pasted picture), so it can be pointed at; any other file is
+   * uploaded to the folder of the box's chat.
+   */
+  readonly add: (given: readonly File[]) => void;
+  /** Takes the `place`th picture out, and its marker out of the text: the later ones move down by one. */
+  readonly removePicture: (place: number) => void;
+  /** Takes a file out: an upload stops, and a file this box uploaded leaves the chat's folder too. */
+  readonly removeFile: (file: AttachedFile) => void;
+  /** Sends a file that did not get there once more; null when this page does not have it any more. */
+  readonly again: (file: AttachedFile) => (() => void) | null;
+}
+
+export interface BoxFilesOptions {
+  readonly client: AppClient;
+  readonly box: BoxText;
+  /** Which box it is: another one takes what is kept of it from this device. */
+  readonly keptAs: unknown;
+  /** The names it is kept under now (`keptBoxes`). */
+  readonly names: () => readonly string[];
+  /** The folder its files go to; null: it takes pictures only. */
+  readonly folder: BoxFolder | null;
+  /** The most pictures one message takes. */
+  readonly room?: number | undefined;
+  readonly onProblem: (problem: string | null) => void;
+  /** A picture or file did not get in: a message that waits for it is not sent without it. */
+  readonly onStuck: () => void;
+}
+
+/** What is worth keeping of a box: how far an upload got is not. */
+const worth = ({ pictures, files }: KeptBox): string =>
+  JSON.stringify([
+    pictures.map((picture) => picture.id),
+    files.map((file) => ({ ...file, progress: file.progress === null })),
+  ]);
+
+export function useBoxFiles({
+  client,
+  box,
+  keptAs,
+  names,
+  folder,
+  room,
+  onProblem,
+  onStuck,
+}: BoxFilesOptions): BoxFiles {
+  const namesNow = useRef(names);
+  namesNow.current = names;
+  const [shown, setShown] = useState<KeptBox>(EMPTY_BOX);
+  const held = useRef(shown);
+  /** Pictures being read. */
+  const [reading, setReading] = useState(0);
+  const readingNow = useRef(0);
+  const countReads = (by: 1 | -1): void => {
+    readingNow.current += by;
+    setReading(readingNow.current);
+  };
+  /** Done once what was kept of the box is in it again; only then is it written. */
+  const back = useRef<Promise<void>>(Promise.resolve());
+  const isBack = useRef(false);
+
+  const change = (next: (held: KeptBox) => KeptBox): void => {
+    const before = held.current;
+    const after = next(before);
+    if (after === before) return;
+    held.current = after;
+    setShown(after);
+    if (isBack.current && worth(before) !== worth(after))
+      void keptBoxes().keep(namesNow.current(), after);
+  };
+  /** An upload tells this box how far it is. */
+  const follow = (id: string): void => {
+    const upload = uploadOf(id);
+    const take = (): void =>
+      change(({ pictures, files }) => ({
+        pictures,
+        files: files.map((file) =>
+          file.id === id && upload !== undefined ? { ...file, ...upload.state } : file,
+        ),
+      }));
+    upload?.follow(() => {
+      if (upload.state.failed !== undefined) onStuck();
+      take();
+    });
+    // One that went on while the box was away: as far as it is by now.
+    if (upload !== undefined) take();
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for the box, as it shows
+  useEffect(() => {
+    let active = true;
+    back.current = keptBoxes()
+      .load(names())
+      .then((kept) => {
+        if (!active) return;
+        isBack.current = true;
+        if (kept !== undefined) change((now) => joined(now, kept));
+        for (const file of held.current.files) follow(file.id);
+      });
+    const gone = showBox({
+      names: () => namesNow.current(),
+      take: (given) => change((now) => joined(given, now)),
+    });
+    return () => {
+      active = false;
+      gone();
+      for (const file of held.current.files) uploadOf(file.id)?.follow(null);
+    };
+  }, [keptAs]);
+
+  /** Uploads a file to the chat's folder; its chip shows how far it got, then its size. */
+  const upload = (file: File, to: BoxFolder): void => {
+    if (file.size > MAX_FILE_BYTES) {
+      onProblem(tooLargeText(file.name === "" ? "The pasted file" : file.name, file.size));
+      return;
+    }
+    const id = crypto.randomUUID();
+    const goes = new BoxUpload(
+      client,
+      file,
+      to,
+      () => new Set(held.current.files.filter((each) => each.id !== id).map((each) => each.name)),
+    );
+    const chip = { id, size: sizeText(file.size), own: true, ...goes.state };
+    change((now) => ({ ...now, files: [...now.files, chip] }));
+    beginUpload(id, goes);
+    follow(id);
+  };
+
+  const add = (given: readonly File[]): void => {
+    onProblem(null);
+    countReads(1);
+    void (async () => {
+      await back.current;
+      const { pictures } = held.current;
+      const { added, others } = await readImages(
+        given,
+        pictures.reduce((sum, { bytes }) => sum + bytes, 0),
+        room === undefined ? undefined : room - pictures.length,
+      );
+      if (added.length > 0) {
+        const first = held.current.pictures.length + 1;
+        change((now) => ({ ...now, pictures: [...now.pictures, ...added] }));
+        const markers = added.map((picture, index) => imageMarker(first + index, picture.size));
+        const before = box.now().slice(0, box.field.current?.selectionStart ?? 0);
+        box.insert(`${before === "" || /\s$/.test(before) ? "" : " "}${markers.join(" ")} `);
+      }
+      if (folder !== null) for (const file of others) upload(file, folder);
+      else if (others.length > 0)
+        onProblem(
+          `Not added: ${others.map((file) => file.name || "a file").join(", ")} (PNG, JPEG, GIF or WebP, up to ${MAX_IMAGE_BYTES / MB} MB a message).`,
+        );
+    })()
+      .catch((failure: unknown) => {
+        onStuck();
+        onProblem(
+          `Could not read the file: ${failure instanceof Error ? failure.message : String(failure)}`,
+        );
+      })
+      .finally(() => countReads(-1));
+  };
+
+  return {
+    ...shown,
+    busy:
+      reading > 0 ||
+      shown.files.some((file) => file.progress !== null && file.failed === undefined),
+    now: () => ({ ...held.current, reading: readingNow.current > 0 }),
+    change,
+    add,
+    removePicture: (place) => {
+      change((now) => ({ ...now, pictures: now.pictures.filter((_, index) => index !== place) }));
+      const gone = place + 1;
+      box.change(
+        renumberImageMarkers(box.now(), (n) => (n === gone ? null : n > gone ? n - 1 : n)),
+      );
+    },
+    removeFile: (file) => {
+      endUpload(file.id);
+      change((now) => ({ ...now, files: now.files.filter((each) => each.id !== file.id) }));
+      if (file.own && file.progress === null && folder !== null)
+        void folder()
+          .then((from) =>
+            client
+              .port(WorkspaceFilesPort)
+              .trash({ folder: from, path: WorkspaceRelativePath.parse(file.name) }),
+          )
+          .catch(() => undefined);
+    },
+    again: (file) => {
+      const upload = uploadOf(file.id);
+      return upload === undefined ? null : () => upload.start();
+    },
+  };
+}

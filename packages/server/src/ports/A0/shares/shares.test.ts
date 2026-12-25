@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, ListeningService, Share, SharesList, ThreadId } from "@omp-app/contracts";
+import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import type { PortHandlerContext } from "../../../registry/ports";
 import {
   createSharesRuntime,
@@ -48,7 +49,7 @@ const ELSEWHERE = { low: 2_000, high: 2_999 };
 function runtime(
   listed: { services: ListeningService[] },
   clock = { at: 1_000_000 },
-  extra: Pick<SharesPortContext, "stats" | "randomPorts" | "settingsFile"> = {},
+  extra: Pick<SharesPortContext, "stats" | "randomPorts" | "settingsFile" | "keptFile"> = {},
 ) {
   let removed: ((deviceId: string) => void) | null = null;
   const events: { stream: string; payload: unknown }[] = [];
@@ -113,6 +114,59 @@ describe("shares (#2788)", () => {
     expect(await shown.text()).toBe("hello");
     const list = (await call("list", {})) as SharesList;
     expect(list.shares.map((entry) => entry.openedBy)).toEqual([["Phone"]]);
+  });
+
+  test("a start of the server keeps the open shares, at their addresses, for the devices signed in to them", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "shares-kept-"));
+    cleanups.push(() => removeTree(folder));
+    await writeFile(join(folder, "page.html"), "a page");
+    const [asked, other, chats] = [upstream(), upstream(), upstream()];
+    const mine = service(chats, { threadId: T1 });
+    const keptFile = join(folder, "shares.json");
+    const clock = { at: 1_000_000 };
+    const before = runtime({ services: [service(asked), service(other), mine] }, clock, {
+      keptFile,
+    });
+    const share = (await before.call("share", { port: asked })) as Share;
+    const gone = (await before.call("share", { port: other })) as Share;
+    const page = (await before.call("sharePage", { folder, path: "page.html" })) as Share;
+    const { url } = (await before.call("open", { id: share.id })) as { url: string };
+    const { cookie } = await enter(url);
+    // The chat's own, shared by itself and stopped by hand.
+    await before.shares.poll();
+    clock.at += SHARE_AFTER_MS;
+    await before.shares.poll();
+    const own = ((await before.call("list", {})) as SharesList).shares.find(
+      ({ automatic }) => automatic,
+    );
+    await before.call("stop", { id: own?.id });
+    const text = () => readFile(keptFile, "utf8").catch(() => "");
+    while (!(await text()).includes(`"${chats}:1"`)) await Bun.sleep(5);
+    before.shares.stop();
+    expect(await text()).not.toContain(cookie.split("=")[1] ?? "no cookie");
+
+    // The other's port belongs to another process by now.
+    clock.at += 60_000;
+    const after = runtime(
+      { services: [service(asked), service(other, { startedAt: 2 }), mine] },
+      clock,
+      { keptFile },
+    );
+    const { shares } = (await after.call("list", {})) as SharesList;
+    expect(shares.map(({ id, url }) => ({ id, url }))).toEqual(
+      [share, page].map(({ id, url }) => ({ id, url })),
+    );
+    expect(shares[0]?.openedBy).toEqual(["Phone"]);
+    expect(gone.id).not.toBe(shares[1]?.id);
+    const read = (address: string, headers = {}) => fetch(address, { headers });
+    expect(await (await read(share.url, { cookie })).text()).toBe("hello");
+    expect((await read(page.url, { cookie })).status).toBe(403);
+    await after.shares.poll();
+    clock.at += SHARE_AFTER_MS;
+    await after.shares.poll();
+    expect(((await after.call("list", {})) as SharesList).shares).toHaveLength(2);
+    after.remove("d1");
+    expect((await read(share.url, { cookie })).status).toBe(403);
   });
 
   test("omp's statistics page is started when first asked and shared as a service of its own (#2836 D6)", async () => {
@@ -184,7 +238,7 @@ describe("shares (#2788)", () => {
 
   test("with sharing by itself turned off, a chat's service is only listed; the setting is kept and read at the next start", async () => {
     const folder = await mkdtemp(join(tmpdir(), "omp-app-shares-"));
-    cleanups.push(() => rm(folder, { recursive: true, force: true }));
+    cleanups.push(() => removeTree(folder));
     const settingsFile = join(folder, "shares-settings.json");
     const port = upstream();
     const listed = { services: [service(port, { threadId: T1 })] };
@@ -285,8 +339,8 @@ describe("shares (#2788)", () => {
   test("an HTML file opens as a page from its folder; no other file, and none outside the folder, also through a link", async () => {
     const folder = await mkdtemp(join(tmpdir(), "omp-app-share-"));
     const outside = await mkdtemp(join(tmpdir(), "omp-app-share-outside-"));
-    cleanups.push(() => rm(folder, { recursive: true, force: true }));
-    cleanups.push(() => rm(outside, { recursive: true, force: true }));
+    cleanups.push(() => removeTree(folder));
+    cleanups.push(() => removeTree(outside));
     await writeFile(join(folder, "guide.html"), "<p>guide</p>");
     await writeFile(join(folder, "notes.txt"), "notes");
     await mkdir(join(outside, "site"));

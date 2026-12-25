@@ -29,6 +29,7 @@ const AGAIN: &[&str] = &[
     "A0.chatSession.setUpdateHold",
     "A0.chatSession.chatHosts",
     "A0.chatSession.cancelContinue",
+    "A0.chatSession.closeNotice",
     "A0.chatSession.setUsagePause",
     "A0.chatSession.usageRules",
     "A0.chatSession.setUsageRule",
@@ -51,6 +52,7 @@ const AGAIN: &[&str] = &[
     "A0.deviceAccess.history",
     "A0.deviceAccess.off",
     "A0.devices.list",
+    "A0.devices.versions",
     "A0.devices.rename",
     "A0.devices.allow",
     "A0.devices.deny",
@@ -76,11 +78,14 @@ const AGAIN: &[&str] = &[
     "A0.tasks.update",
     "A0.tasks.move",
     "A0.tasks.remove",
+    "A0.pictures.part",
     "A0.threads.list",
     "A0.threads.read",
     "A0.threads.glance",
     "A0.threads.readOpen",
     "A0.threads.image",
+    "A0.threads.waiting",
+    "A0.threads.putAway",
     "A0.threads.answer",
     "A0.threads.setState",
     "A0.threads.setKind",
@@ -88,6 +93,7 @@ const AGAIN: &[&str] = &[
     "A0.threads.setTags",
     "A0.threads.search",
     "A0.threads.setOwner",
+    "A0.threads.share",
     "A0.threads.seen",
     "A0.threads.setPinned",
     "A0.threads.setMainChat",
@@ -168,6 +174,7 @@ const AGAIN: &[&str] = &[
     "A1.workspaceFiles.list",
     "A1.workspaceFiles.stat",
     "A1.workspaceFiles.read",
+    "A1.workspaceFiles.open",
     "A1.workspaceFiles.downloadLink",
     "A1.workspaceFiles.watch",
     "A1.workspaceState.read",
@@ -178,7 +185,7 @@ pub fn asked_again(port: &str, method: &str, asked: Option<&str>) -> bool {
     if port == "A0.chatSession" && method == "request" {
         return asked.is_some_and(|asked| {
             ["get_", "set_", "inspect_", "preview_"].iter().any(|reads| asked.starts_with(reads))
-                || matches!(asked, "extension_completions" | "assign_model_role" | "clear_model_role")
+                || matches!(asked, "extension_completions" | "local_folder" | "assign_model_role" | "clear_model_role")
         });
     }
     AGAIN.iter().any(|call| call.strip_prefix(port).and_then(|rest| rest.strip_prefix('.')) == Some(method))
@@ -200,6 +207,7 @@ mod tests {
         assert!(!asked_again("A0.tasks", "add", None));
         assert!(!asked_again("A0.task", "s.list", None));
         assert!(asked_again("A0.chatSession", "request", Some("get_login_providers")));
+        assert!(asked_again("A0.chatSession", "request", Some("local_folder")));
         assert!(!asked_again("A0.chatSession", "request", Some("prompt")));
         assert!(!asked_again("A0.chatSession", "request", None));
     }

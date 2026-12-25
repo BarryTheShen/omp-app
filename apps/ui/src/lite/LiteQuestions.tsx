@@ -2,6 +2,7 @@ import { Maximize2, Minimize2, Minus } from "lucide-react";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ChatController } from "../chat/controller";
+import { isOf } from "../panels/workbench/shares";
 import { ThreadOpenAsks } from "../panels/workbench/ThreadOpenAsks";
 import { useChatThreadList } from "../panels/workbench/threads";
 import { LiteContext } from "./LiteContext";
@@ -21,10 +22,10 @@ export function LiteQuestions({ controller }: { readonly controller: ChatControl
 }
 
 function ThreadQuestions({ controller }: { readonly controller: ChatController }): ReactNode {
-  const { list } = useChatThreadList(controller.client, controller.threadId);
+  const { threadId } = controller;
+  const { list, shares } = useChatThreadList(controller.client, threadId);
   const mine = (list?.threads ?? []).filter(
-    (thread) =>
-      thread.owner !== null && thread.owner === controller.threadId && thread.unanswered > 0,
+    (thread) => threadId !== null && isOf(thread, threadId, shares) && thread.unanswered > 0,
   );
   const open = mine.reduce((count, thread) => count + thread.unanswered, 0);
   const [size, setSize] = useState<Size>("docked");

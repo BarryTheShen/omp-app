@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
@@ -9,7 +9,7 @@ import {
   type FolderPath,
   type ListeningService,
   SHARE_IDLE_MS,
-  type Share,
+  Share,
   type SharesList,
   SharesPort,
   type SharesSettings,
@@ -17,10 +17,12 @@ import {
   streamKey,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
+import { z } from "zod";
 import type { DevicePairing } from "../../../devices";
 import type { Logger } from "../../../logging";
+import { readKeptList, replaceFile, writeKept } from "../../../modules/A1/fs";
 import type { PortHandlerContext, PortRegistration } from "../../../registry/ports";
-import { type Gate, openGate } from "./gate";
+import { type Gate, type GateTarget, openGate } from "./gate";
 import { listeningSignature } from "./listening";
 import { type ChatHost, listServices } from "./services";
 
@@ -77,7 +79,23 @@ export interface SharesPortContext {
   readonly randomPorts?: { readonly low: number; readonly high: number };
   /** Where the sharing setting is kept (`shares-settings.json` in the app's data folder); absent: on, not kept. */
   readonly settingsFile?: string;
+  /** Where the open shares are kept over a start of the server (`shares.json` there); absent: they end with it. */
+  readonly keptFile?: string;
 }
+
+/** How often a share's last use is kept, while it is used. */
+const KEEP_USE_EVERY_MS = 10 * 60_000;
+
+/** An open share as it is kept over a start of the server: at the same address, for the devices signed in to it. */
+const KeptShare = z.object({
+  share: Share,
+  gatePort: z.number().int(),
+  startedAt: z.number().nullable(),
+  signedIn: z.array(
+    z.object({ hash: z.string(), deviceId: z.string().nullable(), deviceName: z.string() }),
+  ),
+});
+type KeptShare = z.infer<typeof KeptShare>;
 
 /** The machine's Tailscale address: an IPv4 address in 100.64.0.0/10. */
 export function tailnetAddress(): string | null {
@@ -128,7 +146,7 @@ async function writeAutoShare(file: string, autoShare: boolean): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify({ version: 1, autoShare })}\n`);
-  await rename(temporary, file);
+  await replaceFile(temporary, file);
 }
 
 export interface SharesRuntime {
@@ -167,6 +185,35 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
   const changed = streamKey(SharesPort.name, "changed");
   const sharedForChat = streamKey(SharesPort.name, "sharedForChat");
   const announce = () => context.publish(changed, { at: now() });
+  let closed = false;
+  let keptAt = now();
+  let keeping = Promise.resolve();
+  /** Keeps what is open now, and which services were stopped by hand: one write after the other. */
+  const keep = (): void => {
+    const file = context.keptFile;
+    if (file === undefined || closed) return;
+    keptAt = now();
+    keeping = keeping
+      .then(() =>
+        writeKept(file, {
+          version: 1,
+          shares: [...held.values()].map(
+            (entry): KeptShare => ({
+              share: shown(entry),
+              gatePort: entry.gate.port,
+              startedAt: entry.startedAt,
+              signedIn: [...entry.gate.signedIn()],
+            }),
+          ),
+          stopped: [...stoppedByHand],
+        }),
+      )
+      .catch((error: unknown) => {
+        context.logger?.warn("share.not_kept", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+  };
   /** The app's own sockets: its server's port, and each gate's address and port (a gate may take its service's number). */
   const ownSocket = (at: string, port: number): boolean =>
     port === context.appPort() ||
@@ -191,44 +238,142 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
     return at;
   };
 
-  const shareService = async (service: ListeningService, automatic: boolean): Promise<Held> => {
-    const existing = sharedPort(service.port);
-    if (existing !== undefined) return existing;
-    const id = randomUUID();
+  /** What a page's share serves: the file, and its own folder, which must be in the folder it was shared from. */
+  const pageOf = async (
+    folder: string,
+    path: string,
+  ): Promise<Extract<GateTarget, { kind: "page" }>> => {
+    const asked = resolve(resolve(folder), path);
+    if (!asked.startsWith(resolve(folder) + sep))
+      throw failure("invalid_args", "That file is not in the folder.");
+    // Real paths too: a folder link inside the chat's folder must not share a folder outside it.
+    const root = await realpath(resolve(folder)).catch(() => null);
+    const file = root === null ? null : await realpath(asked).catch(() => null);
+    if (root === null || file === null) throw failure("not_found", "That file is not there.");
+    if (!file.startsWith(root + sep))
+      throw failure("invalid_args", "That file is not in the folder.");
+    if (!/\.html?$/i.test(file))
+      throw failure("invalid_args", "Only an HTML file opens as a page.");
+    const found = await stat(file).catch(() => null);
+    if (found === null || !found.isFile()) throw failure("not_found", "That file is not there.");
+    return { kind: "page", root: dirname(file), entry: basename(file) };
+  };
+
+  /** Opens a share's gate and holds it: a new one, or one from before the server was started again (`before`). */
+  const hold = async (
+    asked: Omit<Share, "url" | "lastUsedAt" | "openedBy">,
+    target: GateTarget,
+    port: number,
+    startedAt: number | null,
+    before?: KeptShare,
+  ): Promise<Held> => {
     const at = where();
     const gate = await openGate({
-      shareId: id,
+      shareId: asked.id,
       address: at,
-      port: service.port,
-      target: { kind: "service", port: service.port, address: service.address },
+      port,
+      target,
       reserved: [DEVICE_COOKIE],
       onOpened: announce,
+      onSigned: keep,
+      ...(before === undefined
+        ? {}
+        : {
+            before: {
+              signedIn: before.signedIn,
+              openedBy: before.share.openedBy,
+              usedAt: before.share.lastUsedAt,
+            },
+          }),
       ...(context.logger === undefined ? {} : { logger: context.logger }),
       now,
     });
-    const share: Share = {
-      id,
-      kind: "service",
-      port: service.port,
-      folder: null,
-      path: null,
-      url: gate.url,
-      automatic,
-      threadId: service.threadId,
-      createdAt: now(),
-      lastUsedAt: now(),
-      openedBy: [],
-    };
-    const entry: Held = { share, gate, address: at, startedAt: service.startedAt };
-    held.set(id, entry);
+    const share: Share = { ...asked, url: gate.url, lastUsedAt: now(), openedBy: [] };
+    const entry: Held = { share, gate, address: at, startedAt };
+    held.set(share.id, entry);
+    return entry;
+  };
+
+  /**
+   * The shares that were open as the server ended (an update starts it again) open again, at their addresses and for the
+   * devices signed in to them: a page open on a phone goes on. A service must be the same process as then: another
+   * program on its port was never shared.
+   */
+  const bringBack = async (): Promise<void> => {
+    const file = context.keptFile;
+    if (file === undefined) return;
+    const { entries } = await readKeptList(
+      file,
+      "shares",
+      (entry) => KeptShare.safeParse(entry).data,
+    );
+    const stopped = await readKeptList(file, "stopped", (key) =>
+      typeof key === "string" ? key : undefined,
+    );
+    if (entries.length + stopped.entries.length === 0) return;
+    const listed = await services();
+    for (const { port, startedAt } of listed) {
+      const key = `${port}:${startedAt}`;
+      if (stopped.entries.includes(key)) stoppedByHand.add(key);
+    }
+    if (address() === null) return;
+    const paired = new Set(context.pairing.store.list().map(({ id }) => id));
+    for (const kept of entries) {
+      const { share, startedAt } = kept;
+      if (now() - share.lastUsedAt > SHARE_IDLE_MS) continue;
+      const service = listed.find(
+        (each) => each.port === share.port && each.startedAt === startedAt && !each.neverShare,
+      );
+      const target =
+        share.kind === "page"
+          ? await pageOf(share.folder ?? "", share.path ?? "").catch(() => null)
+          : service === undefined || startedAt === null
+            ? null
+            : ({ kind: "service", port: service.port, address: service.address } as const);
+      if (target === null) continue;
+      const signedIn = kept.signedIn.filter(
+        ({ deviceId }) => deviceId === null || paired.has(deviceId),
+      );
+      const { url: _url, lastUsedAt: _used, openedBy: _by, ...asked } = share;
+      const entry = await hold(asked, target, kept.gatePort, startedAt, { ...kept, signedIn });
+      context.logger?.info("share.brought_back", { share: share.id, at_port: entry.gate.port });
+    }
+    if (held.size > 0) announce();
+    keep();
+  };
+  const broughtBack = bringBack().catch((error: unknown) => {
+    context.logger?.warn("share.not_brought_back", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  });
+
+  const shareService = async (service: ListeningService, automatic: boolean): Promise<Held> => {
+    const existing = sharedPort(service.port);
+    if (existing !== undefined) return existing;
+    const entry = await hold(
+      {
+        id: randomUUID(),
+        kind: "service",
+        port: service.port,
+        folder: null,
+        path: null,
+        automatic,
+        threadId: service.threadId,
+        createdAt: now(),
+      },
+      { kind: "service", port: service.port, address: service.address },
+      service.port,
+      service.startedAt,
+    );
     context.logger?.info("share.created", {
-      share: id,
+      share: entry.share.id,
       port: service.port,
-      at_port: gate.port,
+      at_port: entry.gate.port,
       program: service.program ?? "unknown",
       automatic: automatic ? 1 : 0,
     });
     announce();
+    keep();
     return entry;
   };
 
@@ -240,6 +385,7 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
     held.delete(id);
     context.logger?.info("share.ended", { share: id, reason });
     announce();
+    keep();
     return entry;
   };
 
@@ -250,9 +396,16 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
     polling = true;
     try {
       await settingsRead;
+      await broughtBack;
       for (const entry of [...held.values()])
         if (now() - entry.gate.lastUsedAt() > SHARE_IDLE_MS)
           end(entry.share.id, "unused for 12 hours");
+      // The last use counts over a start of the server too.
+      if (
+        now() - keptAt > KEEP_USE_EVERY_MS &&
+        [...held.values()].some((entry) => entry.gate.lastUsedAt() > keptAt)
+      )
+        keep();
       const next = await (context.signature?.() ?? listeningSignature());
       // The sockets as they were, and nothing waiting on its time: nothing to look at.
       const moved = next !== signature;
@@ -310,15 +463,20 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
   const timer = setInterval(() => void poll(), context.pollMs ?? 2_000);
   const forgetRemoved = context.pairing.store.onRemoved((deviceId) => {
     for (const entry of held.values()) entry.gate.forget(deviceId);
+    keep();
   });
 
   const handlers = {
-    list: async (): Promise<SharesList> => ({
-      services: await services(),
-      shares: [...held.values()].map(shown),
-      address: address(),
-    }),
+    list: async (): Promise<SharesList> => {
+      await broughtBack;
+      return {
+        services: await services(),
+        shares: [...held.values()].map(shown),
+        address: address(),
+      };
+    },
     share: async (args: unknown): Promise<Share> => {
+      await broughtBack;
       const { port } = args as { port: number };
       const service = (await services()).find((candidate) => candidate.port === port);
       if (service === undefined) throw failure("not_found", `Nothing listens on port ${port} now.`);
@@ -333,6 +491,7 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
       const stats = context.stats;
       if (stats === undefined)
         throw failure("unavailable", "This app server does not run omp's statistics page.");
+      await broughtBack;
       const port = await stats.start().catch((error: unknown) => {
         throw failure("unavailable", error instanceof Error ? error.message : String(error));
       });
@@ -359,21 +518,9 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
     },
     sharePage: async (args: unknown): Promise<Share> => {
       const { folder, path } = args as { folder: FolderPath; path: WorkspaceRelativePath };
+      await broughtBack;
+      const target = await pageOf(folder, path);
       const asked = resolve(resolve(folder), path);
-      if (!asked.startsWith(resolve(folder) + sep))
-        throw failure("invalid_args", "That file is not in the folder.");
-      // Real paths too: a folder link inside the chat's folder must not share a folder outside it.
-      const root = await realpath(resolve(folder)).catch(() => null);
-      const file = root === null ? null : await realpath(asked).catch(() => null);
-      if (root === null || file === null) throw failure("not_found", "That file is not there.");
-      if (!file.startsWith(root + sep))
-        throw failure("invalid_args", "That file is not in the folder.");
-      if (!/\.html?$/i.test(file))
-        throw failure("invalid_args", "Only an HTML file opens as a page.");
-      const found = await stat(file).catch(() => null);
-      if (found === null || !found.isFile()) throw failure("not_found", "That file is not there.");
-      const pageRoot = dirname(file);
-      const entryFile = basename(file);
       const existing = [...held.values()].find(
         (entry) =>
           entry.share.kind === "page" &&
@@ -382,39 +529,33 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
           resolve(entry.share.folder, entry.share.path) === asked,
       );
       if (existing !== undefined) return shown(existing);
-      const id = randomUUID();
-      const at = where();
-      const gate = await openGate({
-        shareId: id,
-        address: at,
-        port: 0,
-        target: { kind: "page", root: pageRoot, entry: entryFile },
-        reserved: [DEVICE_COOKIE],
-        onOpened: announce,
-        ...(context.logger === undefined ? {} : { logger: context.logger }),
-        now,
+      const entry = await hold(
+        {
+          id: randomUUID(),
+          kind: "page",
+          port: null,
+          folder,
+          path,
+          automatic: false,
+          threadId: null,
+          createdAt: now(),
+        },
+        target,
+        0,
+        null,
+      );
+      context.logger?.info("share.created", {
+        share: entry.share.id,
+        page: target.entry,
+        at_port: entry.gate.port,
       });
-      const share: Share = {
-        id,
-        kind: "page",
-        port: null,
-        folder,
-        path,
-        url: gate.url,
-        automatic: false,
-        threadId: null,
-        createdAt: now(),
-        lastUsedAt: now(),
-        openedBy: [],
-      };
-      const entry: Held = { share, gate, address: at, startedAt: null };
-      held.set(id, entry);
-      context.logger?.info("share.created", { share: id, page: entryFile, at_port: gate.port });
       announce();
+      keep();
       return shown(entry);
     },
-    open: (args: unknown, call: PortHandlerContext): { url: string } => {
+    open: async (args: unknown, call: PortHandlerContext): Promise<{ url: string }> => {
       const { id } = args as { id: string };
+      await broughtBack;
       const entry = held.get(id);
       if (entry === undefined) throw failure("not_found", "That share has ended.");
       const deviceId = context.pairing.connections.deviceOf(call.connectionId);
@@ -426,11 +567,13 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
             "a paired device");
       return { url: entry.gate.ticket(deviceId, name) };
     },
-    stop: (args: unknown): null => {
+    stop: async (args: unknown): Promise<null> => {
       const { id } = args as { id: string };
+      await broughtBack;
       const entry = end(id, "stopped");
       if (entry === undefined) throw failure("not_found", "That share has ended.");
       if (entry.share.port !== null) stoppedByHand.add(`${entry.share.port}:${entry.startedAt}`);
+      keep();
       return null;
     },
     settings: async (): Promise<SharesSettings> => {
@@ -452,6 +595,8 @@ export function createSharesRuntime(context: SharesPortContext): SharesRuntime {
     registration: { port: SharesPort, context, handlers },
     poll,
     stop() {
+      // What is kept stays as it is: these are open again with the next server.
+      closed = true;
       clearInterval(timer);
       forgetRemoved();
       for (const entry of held.values()) entry.gate.stop();

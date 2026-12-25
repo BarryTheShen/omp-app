@@ -1,0 +1,15 @@
+# Back from Safari: the shared page says that this phone opened it, and Stop sharing brings Share as a page back.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Opened on .*"
+    timeout: 30000
+- takeScreenshot: f19-page-opened
+- tapOn: "Stop sharing"
+- extendedWaitUntil:
+    visible: "Share as a page"
+    timeout: 20000
+- assertNotVisible: "Open in browser"
+- takeScreenshot: f19-page-stopped

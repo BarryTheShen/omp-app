@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { type AddressInfo, connect, createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import {
   ATTACH_POLL_MS,
   ATTACH_WAIT_MS,
@@ -21,7 +22,7 @@ import {
 
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTree(dir)));
 });
 async function tempFile(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "omp-app-launcher-"));

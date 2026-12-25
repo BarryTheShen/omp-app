@@ -13,7 +13,15 @@ import type {
   WorkThreadSummary,
 } from "@omp-app/contracts";
 import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Pressable,
   ScrollView,
@@ -25,6 +33,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
+import { parentOf } from "../../ui/src/panels/files/names";
 import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
 import { AccessTab } from "./AccessTab";
 import { AgentView, agentName } from "./AgentView";
@@ -32,31 +41,39 @@ import { BrowserTab } from "./BrowserTab";
 import type { NativeChat } from "./chat";
 import { Icon, type IconName } from "./chrome";
 import { barOrder, keepBarOrder } from "./detailsTab";
+import { FilePane, FilesSplit } from "./FilePane";
 import { FilesScreen } from "./FilesScreen";
+import { goInFiles, useFilesPlace } from "./filesPlace";
 import { GoalCard } from "./GoalCard";
+import { SightContext, useChatPart } from "./inView";
 import { JobsTab } from "./JobsTab";
 import { PanelTabBar } from "./PanelTabBar";
 import { PortsTab } from "./PortsTab";
 import { type DetailsTab, tabOf } from "./panelTabs";
 import { QuestionsTab } from "./QuestionsTab";
+import { Sight } from "./sight";
 import { colors } from "./theme";
 import { UsageTab } from "./UsageTab";
 import { WorkbenchScreen } from "./WorkbenchScreen";
 
-export function DetailsPanel({
+export const DetailsPanel = memo(function DetailsPanel({
   client,
   chat,
+  threadId,
   folder,
   tab,
   onTab,
   onClose,
   onOpenThread,
   onOpenFile,
+  onOpenWide = null,
   onOpenChat,
   agentAsk = null,
 }: {
   client: AppClient;
   chat: NativeChat;
+  /** The chat's id: a new one gets it while the details are open. */
+  threadId: ThreadId | null;
   /** The chat's folder: the Files tab's. */
   folder: FolderPath | null;
   tab: DetailsTab;
@@ -65,6 +82,8 @@ export function DetailsPanel({
   /** A Workbench thread, opened over the chat. */
   onOpenThread: (thread: WorkThreadSummary) => void;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
+  /** In a wide window a file opens under its folder's list, and this puts it over the whole window; null elsewhere. */
+  onOpenWide?: ((folder: FolderPath, path: WorkspaceRelativePath) => void) | null;
   /** Another chat (one an agent-access command ran from). */
   onOpenChat: (threadId: ThreadId) => void;
   /** A subagent asked to show (a tool step's row): its view opens, once per ask. */
@@ -76,11 +95,9 @@ export function DetailsPanel({
   useEffect(() => {
     if (agentAsk !== null) setAgentId(agentAsk.id);
   }, [agentAsk]);
-  // The folder the Files tab shows, in the chat's folder ("" for the folder itself).
-  const [dir, setDir] = useState("");
-  const agents = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().agents);
+  const { dir, open } = useFilesPlace(folder);
+  const agents = useChatPart(chat.store, ({ agents }) => agents);
   const agent = tab === "agents" ? agents.find((each) => each.id === agentId) : undefined;
-  const threadId = chat.threadId;
   const [order, setOrder] = useState(barOrder);
   // The module open before this one: the title goes back to it. And every module opened, kept drawn.
   const [previous, setPrevious] = useState<DetailsTab | null>(null);
@@ -92,6 +109,19 @@ export function DetailsPanel({
     shown.current = tab;
     setVisited((before) => (before.has(tab) ? before : new Set([...before, tab])));
   }, [tab]);
+  const panelSight = useContext(SightContext);
+  /** Each module's own: out of sight while another one is open, as nothing it follows is then drawn for it. */
+  const sights = useRef(new Map<DetailsTab, Sight>()).current;
+  const sightOf = (id: DetailsTab): Sight => {
+    const made = sights.get(id) ?? new Sight(panelSight);
+    sights.set(id, made);
+    return made;
+  };
+  useLayoutEffect(() => {
+    for (const [id, sight] of sights) sight.hide("another module", id !== tab);
+  }, [tab, sights]);
+  /** Each module as it was drawn last. */
+  const drawn = useRef(new Map<DetailsTab, ReactNode>()).current;
   // The scrolling body of each module that has one, to take it to its top when its tab is tapped again.
   const bodies = useRef(new Map<DetailsTab, ScrollViewInstance | null>()).current;
   const body = (id: DetailsTab, content: ReactNode): ReactNode => (
@@ -100,6 +130,7 @@ export function DetailsPanel({
       ref={(view) => {
         bodies.set(id, view);
       }}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.body}
     >
       {content}
@@ -125,29 +156,53 @@ export function DetailsPanel({
         return folder === null ? (
           <Text style={[styles.empty, styles.pad]}>This chat has no folder.</Text>
         ) : (
-          <View style={styles.fill}>
-            {dir === "" ? null : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Up one folder"
-                onPress={() => setDir(dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "")}
-                style={({ pressed }) => [styles.up, pressed && styles.pressed]}
-              >
-                <Icon name="chevron.left" size={13} color={colors.accent} />
-                <Text style={styles.upText} numberOfLines={1}>
-                  {dir}
-                </Text>
-              </Pressable>
-            )}
-            <FilesScreen
-              key={dir}
-              client={client}
-              folder={folder}
-              dir={dir}
-              onOpenFile={(path) => onOpenFile(folder, path)}
-              onOpenDir={setDir}
-            />
-          </View>
+          <FilesSplit
+            list={
+              <>
+                {dir === "" ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Up one folder"
+                    onPress={() => goInFiles(folder, { dir: parentOf(dir) })}
+                    style={({ pressed }) => [styles.up, pressed && styles.pressed]}
+                  >
+                    <Icon name="chevron.left" size={13} color={colors.accent} />
+                    <Text style={styles.upText} numberOfLines={1}>
+                      {dir}
+                    </Text>
+                  </Pressable>
+                )}
+                <FilesScreen
+                  key={dir}
+                  client={client}
+                  folder={folder}
+                  dir={dir}
+                  opened={onOpenWide === null ? null : open}
+                  onOpenFile={(path) => {
+                    if (onOpenWide === null) onOpenFile(folder, path);
+                    else goInFiles(folder, { open: path });
+                  }}
+                  onOpenDir={(next) => goInFiles(folder, { dir: next })}
+                />
+              </>
+            }
+            file={
+              onOpenWide === null || open === null ? null : (
+                <FilePane
+                  key={open}
+                  client={client}
+                  folder={folder}
+                  path={open}
+                  onOpenFile={onOpenFile}
+                  onWide={() => {
+                    goInFiles(folder, { open: null });
+                    onOpenWide(folder, open);
+                  }}
+                  onClose={() => goInFiles(folder, { open: null })}
+                />
+              )
+            }
+          />
         );
       case "browser":
         return <BrowserTab client={client} />;
@@ -220,11 +275,15 @@ export function DetailsPanel({
         </Pressable>
       </View>
       <View style={styles.fill}>
-        {[...visited].map((id) => (
-          <View key={id} style={id === tab ? styles.fill : styles.hidden}>
-            {module(id)}
-          </View>
-        ))}
+        {[...visited].map((id) => {
+          // One not shown stays as it was, and hears nothing of the reply until it is shown again.
+          if (id === tab || !drawn.has(id)) drawn.set(id, module(id));
+          return (
+            <View key={id} style={id === tab ? styles.fill : styles.hidden}>
+              <SightContext.Provider value={sightOf(id)}>{drawn.get(id)}</SightContext.Provider>
+            </View>
+          );
+        })}
       </View>
       <PanelTabBar
         order={order}
@@ -238,7 +297,7 @@ export function DetailsPanel({
       />
     </View>
   );
-}
+});
 
 function Section({
   title,
@@ -272,12 +331,11 @@ const TODO: Record<
 };
 
 function Progress({ chat }: { chat: NativeChat }) {
-  const snapshot = useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
-  const phases = snapshot.todos;
+  const phases = useChatPart(chat.store, ({ todos }) => todos);
+  const plan = useChatPart(chat.store, ({ planMode }) => planMode);
   const tasks = phases.flatMap((phase) => phase.tasks);
   const done = tasks.filter(finished).length;
   const now = currentTask(phases);
-  const plan = snapshot.planMode;
   return (
     <>
       <Section title="Goal">

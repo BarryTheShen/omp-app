@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { AppFailure, type ConfigChanged } from "@omp-app/contracts";
+import { removeTree } from "../fs/remove-tree";
 import { ConfigStoreService, createConfigStore } from "./config-store";
 
 const temporaryDirectories: string[] = [];
@@ -33,11 +34,7 @@ async function appFailure(promise: Promise<unknown>): Promise<AppFailure> {
 }
 
 afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { recursive: true, force: true })),
-  );
+  await Promise.all(temporaryDirectories.splice(0).map((directory) => removeTree(directory)));
 });
 
 describe("ConfigStoreService", () => {

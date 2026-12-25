@@ -117,12 +117,13 @@ describe("a bad line", () => {
     const outages = { everyMs: 150, forMs: 200 };
     const { port } = await lined({ delayMs: 2, bytesPerSecond: 1_000_000, outages });
     const socket = await joined(port);
-    const took: number[] = [];
-    const until = Date.now() + 1_200;
-    while (Date.now() < until) took.push((await ask(socket, 10)).ms);
-    expect(took.filter((ms) => ms > 100).length).toBeGreaterThanOrEqual(2);
-    // A slow computer fits only a few answers between two drops (Windows' runner: 3).
-    expect(took.filter((ms) => ms < 60).length).toBeGreaterThan(1);
+    let [held, quick] = [0, 0];
+    // Until both came twice: a slow computer fits few answers between two drops (Windows' runner had one in 1.2 s).
+    while (held < 2 || quick < 2) {
+      const { ms } = await ask(socket, 10);
+      if (ms > 100) held += 1;
+      if (ms < 60) quick += 1;
+    }
   });
 
   test("a cut breaks every connection, and the next one works", async () => {

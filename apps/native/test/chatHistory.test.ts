@@ -63,6 +63,7 @@ function fakeServer(count: number) {
     callsWaiting: 0,
     hasCapability: (key: string) => key === "host.window-since",
     onConnectionState: () => () => {},
+    onNewLink: () => () => {},
     onResync: () => () => {},
     noteEvent: () => undefined,
     noteTrace: () => undefined,
@@ -70,6 +71,7 @@ function fakeServer(count: number) {
       if (port === SessionFileStore)
         return {
           readEntryWindow,
+          readSessionRow: async () => ({ cwd: "/work" }),
           listContinuing: async () => ({ chats: [] }),
           listUsagePauses: async () => ({ chats: [] }),
         };

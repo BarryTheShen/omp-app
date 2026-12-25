@@ -1,6 +1,7 @@
 import type { FileSearchCandidate } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
 import { useEffect, useMemo, useState } from "react";
+import { whenLinkQuiet } from "../linkQuiet";
 import type { MenuItem } from "./ComposerMenu";
 import type { ChatController } from "./controller";
 import { keepFiles, keptCommands, keptFiles } from "./keptMenus";
@@ -27,6 +28,11 @@ export interface ComposerMenuState {
   readonly items: readonly MenuItem[];
   readonly active: number;
   readonly empty: string;
+  /**
+   * The folder's commands were never listed on this device and are still on their way: a row picked now is the one they
+   * bring. Enter sent what was typed of a command as a message while they were (2026-12-24).
+   */
+  readonly reading: boolean;
 }
 
 /** The folder's files found for a mention: where the mention starts, and what was searched. */
@@ -40,9 +46,9 @@ interface FileAnswer {
  * The `/` and `@` menu for the text and caret of the message box: omp's commands (read once per chat) or the folder's
  * files and omp's extensions' rows (searched as the mention is typed). A mention of words with spaces (`@lecture 3`)
  * stays open while rows match and ends once nothing does (#2846). `move` steps the highlight; `pick` returns the box
- * with a row put in, or a promise of it when the row must first be found in an answer still coming; `dismiss` closes the
- * menu until the caret leaves this trigger. Without a chat it never opens; with `mentionsOnly` (a Workbench box, whose
- * text is not run as a command) only `@` opens it.
+ * with a row put in, or a promise of it when the row must first be found in an answer still coming (null: it is not
+ * there); `dismiss` closes the menu until the caret leaves this trigger. Without a chat it never opens; with
+ * `mentionsOnly` (a Workbench box, whose text is not run as a command) only `@` opens it.
  */
 export function useComposerMenu(
   controller: ChatController | null,
@@ -91,7 +97,19 @@ export function useComposerMenu(
   const [extension, setExtension] = useState<ExtensionAnswer | null>(null);
   const [active, setActive] = useState(0);
 
-  const wantsCommands = open && trigger.kind === "command" && !read;
+  /** The folder's commands were never listed on this device: read once the link is quiet, so the first `/` has them. */
+  const [ahead, setAhead] = useState(false);
+  const unlisted = commands === null && !mentionsOnly;
+  useEffect(() => {
+    if (!unlisted || controller === null) return;
+    return whenLinkQuiet(controller.client, () => {
+      const kept = keptCommands(controller.folder).get();
+      if (kept === undefined) setAhead(true);
+      else setCommands(kept);
+    });
+  }, [unlisted, controller]);
+
+  const wantsCommands = !read && (ahead || (open && trigger.kind === "command"));
   useEffect(() => {
     if (!wantsCommands || controller === null) return;
     let alive = true;
@@ -242,6 +260,7 @@ export function useComposerMenu(
         : searching
           ? "Searching the folder…"
           : "No file matches.",
+    reading: trigger.kind === "command" && commands === null,
   };
   /** The box with a row put in, on the text as it is now. */
   const take = (item: MenuItem): BoxState | null => {
@@ -275,12 +294,19 @@ export function useComposerMenu(
       ? take(item)
       : null;
   };
+  /** The first row the commands bring for what is typed. */
+  const takeWhenRead = async (): Promise<BoxState | null> => {
+    const list = await controller?.commands().catch(() => undefined);
+    const first = matchCommands(list ?? [], trigger.query)[0];
+    return first === undefined ? null : replaceTrigger(text, trigger, `/${first.name} `);
+  };
   return {
     menu,
     move: (step) => {
       if (items.length > 0) setActive((current) => (current + step + items.length) % items.length);
     },
     pick: (index) => {
+      if (menu.reading) return takeWhenRead();
       const item = items[index];
       if (item === undefined) return null;
       if (mention?.form === "spaced" && !answered) return takeWhenAnswered(item);

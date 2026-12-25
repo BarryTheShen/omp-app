@@ -14,11 +14,18 @@ ColumnLayout {
     property bool last: true
     /** What the editor holds while it is open on this item (`{ title, notes, list, due, state }`), else null. */
     property var draft: null
+    /** It was removed since its editor opened, and stands here only for that: what is written can only be added again. */
+    property bool gone: false
+    /** Its editor's save is on its way, and why the last one failed. */
+    property bool saving: false
+    property string problem: ""
     /** Fields to change (`A0.todos.update`), a step up or down in its list, and the editor's new text (null closes it). */
     signal change(var fields)
     signal move(int step)
     signal remove()
     signal edit(var draft)
+    /** All its editor's fields, to save. */
+    signal saved(var fields)
     signal openChat(string threadId)
 
     readonly property string title: item !== null ? item.title : ""
@@ -27,12 +34,11 @@ ColumnLayout {
     readonly property var chat: item !== null ? item.chat : null
     function type(fields) { edit(Object.assign({}, draft, fields)) }
     function save() {
-        if (draft.title.trim() === "" || !D.dueOk(draft.due)) return
-        change({
+        if (saving || draft.title.trim() === "" || !D.dueOk(draft.due)) return
+        saved({
             title: draft.title.trim(), notes: draft.notes, list: draft.list.trim() === "" ? "To do" : draft.list.trim(),
             due: draft.due.trim() === "" ? null : draft.due.trim(), state: draft.state,
         })
-        edit(null)
     }
     spacing: 0
     Accessible.role: Accessible.ListItem
@@ -73,7 +79,11 @@ ColumnLayout {
             focusPolicy: Qt.TabFocus
             checked: row.state_ === "done"
             Accessible.name: "Done: " + row.title
-            onToggled: row.change({ state: checked ? "done" : "open" })
+            // The row may show another item once this one is done: it shows that one's state.
+            onToggled: {
+                row.change({ state: checked ? "done" : "open" })
+                checked = Qt.binding(() => row.state_ === "done")
+            }
             indicator: CheckMark { ticked: tick.checked; keyed: tick.visualFocus }
             contentItem: Item {}
         }
@@ -223,9 +233,26 @@ ColumnLayout {
                     current: row.draft === null ? "" : row.draft.state
                     onPicked: (id) => row.type({ state: id })
                 }
+                Label {
+                    visible: row.gone
+                    Layout.fillWidth: true
+                    text: "This item was removed meanwhile."
+                    color: Theme.warn
+                    font.pixelSize: Theme.small
+                    wrapMode: Text.Wrap
+                }
+                Label {
+                    visible: row.problem !== ""
+                    Layout.fillWidth: true
+                    text: row.problem
+                    color: Theme.bad
+                    font.pixelSize: Theme.small
+                    wrapMode: Text.Wrap
+                    Accessible.role: Accessible.AlertMessage
+                }
                 RowLayout {
                     spacing: 8
-                    AppButton { size: "sm"; text: "Save"; enabled: row.draft !== null && row.draft.title.trim() !== "" && D.dueOk(row.draft.due); onClicked: row.save() }
+                    AppButton { size: "sm"; text: row.gone ? "Add it again" : row.saving ? "Saving…" : "Save"; enabled: !row.saving && row.draft !== null && row.draft.title.trim() !== "" && D.dueOk(row.draft.due); onClicked: row.save() }
                     AppButton { size: "sm"; variant: "ghost"; text: "Cancel"; onClicked: row.edit(null) }
                 }
             }

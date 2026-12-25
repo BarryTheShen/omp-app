@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import { parseListening, readListening } from "./listening";
 
 const HEADER =
@@ -34,7 +35,7 @@ describe("the sockets listening on this machine (#2788)", () => {
 
   let root: string | null = null;
   afterEach(async () => {
-    if (root !== null) await rm(root, { recursive: true, force: true });
+    if (root !== null) await removeTree(root);
     root = null;
   });
 

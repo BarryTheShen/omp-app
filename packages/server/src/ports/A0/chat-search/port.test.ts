@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeTree } from "../../../modules/A1/fs/remove-tree";
 import { BATCH, embed } from "./embeddings";
 import { createChatSearchRegistration, NO_INDEX } from "./port";
 
@@ -9,7 +10,7 @@ const dirs: string[] = [];
 const servers: { stop(force?: boolean): void }[] = [];
 afterEach(async () => {
   for (const server of servers.splice(0)) server.stop(true);
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(dirs.splice(0).map((dir) => removeTree(dir)));
 });
 
 /** A stand-in embedding service: a vector per text (its length, then 1, 2, 3), the key it was given, its batches. */

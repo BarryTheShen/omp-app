@@ -7,13 +7,14 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAppClient, type WebSocketLike } from "@omp-app/client";
 import { ChatSessionPort, FolderPath, ThreadId } from "@omp-app/contracts";
 import { type CompositionServer, createCompositionServer } from "../../scripts/dev";
 import { runMaintenance } from "../../src/launcher/maintenance-cli";
+import { removeTree } from "../../src/modules/A1/fs/remove-tree";
 import {
   chatFiles,
   closeTerminals,
@@ -37,7 +38,7 @@ afterEach(async () => {
     provider.kill();
     await provider.exited;
   }
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 }, 90_000);
 
 async function startFakeProvider(agentDir: string, env: Record<string, string>): Promise<void> {
@@ -388,17 +389,18 @@ describe("D2: hosts that outlive the server", () => {
       const later = await second.client.subscribe(ChatSessionPort, "event", {
         scope: opened.threadId,
       });
-      const outputs: string[] = [];
+      let results = 0;
       let ended = false;
       later.onEvent((payload) => {
         const event = chatEventOf(payload);
-        if (event?.type === "tool_execution_end") outputs.push(textOf(event.result));
+        if (event?.type === "tool_execution_end") results += 1;
         if (event?.type === "prompt_result") ended = true;
       });
       await until(() => ended, 120_000);
 
-      // The command's result reached the new server, and the chat's file holds it once.
-      expect(outputs.some((output) => output.includes("slow-tool-done"))).toBe(true);
+      // The command's end reached the new server (its output is read from the file, once it is opened), and the chat's file
+      // holds the output once.
+      expect(results).toBe(1);
       const saved = await toolResultsIn(reopened.sessionFile, "bash");
       expect(saved.filter((text) => text.includes("slow-tool-done")).length).toBe(1);
       await again.close({ threadId: opened.threadId });

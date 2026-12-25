@@ -1,6 +1,7 @@
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, stat, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  attachedSummary,
   type OpenWorkThreadArgs,
   ThreadId,
   WORK_THREAD_IMAGE_BYTES_MAX,
@@ -65,10 +66,38 @@ interface Ask {
   readonly sent: Set<string>;
 }
 
+/**
+ * Beside a thread's entries, its file has two kinds of lines that are none: which call an entry came from (`taken`: the
+ * `sendId` of a page, or an agent's tool call), so the same one asked again posts nothing, also after the server was
+ * replaced with its answer on the way; and that the entry's notice was handed to its chat (`told`), so a server that stopped
+ * between the two is made up for. A server from before them skips both, as any line it cannot read.
+ */
+const CallLine = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("taken"),
+    call: z.string().min(1).max(256),
+    entry: z.string().min(1).max(64),
+  }),
+  z.strictObject({ type: z.literal("told"), call: z.string().min(1).max(256) }),
+]);
+type CallLine = z.infer<typeof CallLine>;
+
+/** A call is asked again within a day at most (a page loaded again): older ones are not taken up at a start. */
+const CALLS_KEPT_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** What a call posted: the entry, in which thread, and whether its chat was told. */
+export interface TakenCall {
+  readonly thread: WorkThreadId;
+  readonly entry: string;
+  readonly told: boolean;
+}
+
 interface Kept {
   summary: WorkThreadSummary;
   readonly entries: WorkThreadEntry[];
   readonly asks: Map<string, Ask>;
+  /** The highest number an entry of its file has (`e12`: 12), a skipped line's too: the next one's id is past it. */
+  newest: number;
 }
 
 const defaultId = (): string =>
@@ -107,7 +136,8 @@ function wordsOf(entry: WorkThreadEntry): string | null {
     case "created":
     case "message":
       return entry.text !== ""
-        ? entry.text
+        ? // Files sent with it by their names, not the paragraph that tells the chat where they are.
+          attachedSummary(entry.text)
         : (entry.images?.length ?? 0) > 0
           ? imagesWord(entry.images?.length ?? 0)
           : null;
@@ -259,6 +289,36 @@ function fold(kept: Kept, entry: WorkThreadEntry): void {
   summary.unanswered = unansweredIn(kept.asks);
   summary.entries = kept.entries.length;
   kept.summary = summary;
+  kept.newest = Math.max(kept.newest, numberOf(entry));
+}
+
+/** An entry as its file has it, with the call it came from on a line of its own, written together. */
+function lineOf(line: WorkThreadEntry | CallLine, call?: string): string {
+  const taken =
+    call === undefined || !("id" in line)
+      ? ""
+      : `${JSON.stringify({ type: "taken", call, entry: line.id } satisfies CallLine)}\n`;
+  return `${JSON.stringify(line)}\n${taken}`;
+}
+
+/** The number in an entry's id, 0 when it has none. */
+function numberOf(entry: unknown): number {
+  const id = (entry as { readonly id?: unknown } | null)?.id;
+  return Number(/^e(\d+)$/.exec(typeof id === "string" ? id : "")?.[1] ?? 0);
+}
+
+/**
+ * Adds a line to a file; one that did not get there whole (a full disk) is taken out again. Left there, the next line joined
+ * it, and both were skipped at the next start.
+ */
+async function appendWhole(path: string, line: string): Promise<void> {
+  const { size } = await stat(path);
+  try {
+    await appendFile(path, line, { mode: 0o600 });
+  } catch (failure) {
+    await truncate(path, size).catch(() => undefined);
+    throw failure;
+  }
 }
 
 /**
@@ -300,6 +360,7 @@ function started(id: WorkThreadId, entry: WorkThreadEntry & { type: "created" })
     },
     entries: [],
     asks: new Map(),
+    newest: 0,
   };
   fold(kept, entry);
   return kept;
@@ -323,6 +384,8 @@ export class WorkThreadStore {
   #briefing: WorkBriefing | null = null;
   readonly #seen = new Map<WorkThreadId, number>();
   readonly #pins = new Map<WorkThreadId, number>();
+  /** What was posted, by the call that did (`CallLine`). */
+  readonly #calls = new Map<string, TakenCall>();
 
   private constructor(folder: string, options: WorkThreadStoreOptions) {
     this.folder = folder;
@@ -488,13 +551,35 @@ export class WorkThreadStore {
     };
   }
 
-  /** Opens a thread: its file, with the `created` entry as its first line; images sent with it, beside it. */
+  /** What a call posted, if it did; null for one that is new. */
+  taken(call: string): TakenCall | null {
+    return this.#calls.get(call) ?? null;
+  }
+
+  /** The notice of what a call posted was handed to its chat (sent, or kept for it): not again. */
+  told(call: string): Promise<void> {
+    return this.#serial(async () => {
+      const known = this.#calls.get(call);
+      if (known === undefined || known.told) return;
+      await appendWhole(this.#path(known.thread), lineOf({ type: "told", call }));
+      this.#calls.set(call, { ...known, told: true });
+    });
+  }
+
+  /**
+   * Opens a thread: its file, with the `created` entry as its first line; images sent with it, beside it. `call` opens one
+   * thread, however often it is asked.
+   */
   open(
     args: OpenWorkThreadArgs,
     by: WorkThreadAuthor,
     uploads: readonly WorkThreadImageUpload[] = [],
+    call?: string,
   ): Promise<WorkThreadSummary> {
     return this.#serial(async () => {
+      const known = call === undefined ? undefined : this.#calls.get(call);
+      const there = known === undefined ? undefined : this.#threads.get(known.thread);
+      if (there !== undefined) return there.summary;
       const id = WorkThreadId.parse(this.#newId());
       if (this.#threads.has(id)) throw new WorkThreadRefused(`thread ${id} exists already`);
       if (args.parent !== undefined) this.#checkParent(null, args.parent);
@@ -507,9 +592,10 @@ export class WorkThreadStore {
         by,
         type: "created",
       });
-      await writeFile(this.#path(id), `${JSON.stringify(entry)}\n`, { flag: "wx", mode: 0o600 });
+      await writeFile(this.#path(id), lineOf(entry, call), { flag: "wx", mode: 0o600 });
       const kept = started(id, entry as WorkThreadEntry & { type: "created" });
       this.#threads.set(id, kept);
+      if (call !== undefined) this.#calls.set(call, { thread: id, entry: entry.id, told: false });
       this.#tell(kept.summary, entry);
       return kept.summary;
     });
@@ -517,22 +603,27 @@ export class WorkThreadStore {
 
   /**
    * Adds an entry to a thread, once it is checked against the thread as it is; answers the entry as written. A message's
-   * images are kept beside the thread first, named after the entry.
+   * images are kept beside the thread first, named after the entry. `call` posts one entry, however often it is asked.
    */
   post(
     id: WorkThreadId,
     post: WorkThreadPost,
     by: WorkThreadAuthor,
     uploads: readonly WorkThreadImageUpload[] = [],
+    call?: string,
   ): Promise<{ readonly summary: WorkThreadSummary; readonly entry: WorkThreadEntry }> {
     return this.#serial(async () => {
       const kept = this.#threads.get(id);
       if (kept === undefined) throw new WorkThreadRefused(`there is no thread ${id}`);
+      const known = call === undefined ? undefined : this.#calls.get(call);
+      const before = kept.entries.find((entry) => entry.id === known?.entry);
+      if (known?.thread === id && before !== undefined)
+        return { summary: kept.summary, entry: before };
       check(kept, post);
       if (post.type === "parent") this.#checkParent(id, post.parent);
       if (uploads.length > 0 && post.type !== "message")
         throw new WorkThreadRefused("only a message carries images");
-      const entryId = `e${kept.entries.length + 1}`;
+      const entryId = `e${kept.newest + 1}`;
       const images = await this.#saveImages(id, entryId, uploads);
       const entry = WorkThreadEntry.parse({
         ...post,
@@ -541,8 +632,9 @@ export class WorkThreadStore {
         at: this.#now(),
         by,
       });
-      await appendFile(this.#path(id), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+      await appendWhole(this.#path(id), lineOf(entry, call));
       fold(kept, entry);
+      if (call !== undefined) this.#calls.set(call, { thread: id, entry: entry.id, told: false });
       this.#tell(kept.summary, entry);
       return { summary: kept.summary, entry };
     });
@@ -711,7 +803,20 @@ export class WorkThreadStore {
     await writeFileAtomic(
       join(this.folder, SEEN),
       `${JSON.stringify(Object.fromEntries(this.#seen))}\n`,
+      // A message waits behind it.
+      { unflushed: true },
     );
+  }
+
+  /** Takes up what a call posted, from the line after its entry; one of days ago is asked no more. */
+  #loadCall(id: WorkThreadId, kept: Kept | null, line: CallLine): void {
+    if (kept === null || this.#now() - kept.summary.updatedAt > CALLS_KEPT_MS) return;
+    if (line.type === "taken")
+      this.#calls.set(line.call, { thread: id, entry: line.entry, told: false });
+    else {
+      const known = this.#calls.get(line.call);
+      if (known !== undefined) this.#calls.set(line.call, { ...known, told: true });
+    }
   }
 
   /** A thread's file folded; a last line cut short is dropped from the file; a line it cannot read is skipped. */
@@ -722,25 +827,39 @@ export class WorkThreadStore {
       await writeFileAtomic(path, text);
     }
     let kept: Kept | null = null;
+    // A line skipped keeps its number: the next entry must not take it, or pages take the one for the other.
+    const skipped = (line: unknown): void => {
+      if (kept !== null) kept.newest = Math.max(kept.newest, numberOf(line));
+    };
     for (const line of text.split("\n")) {
       if (line.trim() === "") continue;
-      let parsed: ReturnType<typeof WorkThreadEntry.safeParse>;
+      let read: unknown;
       try {
-        parsed = WorkThreadEntry.safeParse(JSON.parse(line));
+        read = JSON.parse(line);
       } catch {
         continue;
       }
-      if (!parsed.success) continue;
+      const parsed = WorkThreadEntry.safeParse(read);
+      if (!parsed.success) {
+        const call = CallLine.safeParse(read);
+        if (call.success) this.#loadCall(id, kept, call.data);
+        else skipped(read);
+        continue;
+      }
       const entry = parsed.data;
       if (kept === null) {
         if (entry.type !== "created") return null;
         kept = started(id, entry);
         continue;
       }
-      if (entry.type === "created") continue;
+      if (entry.type === "created") {
+        skipped(entry);
+        continue;
+      }
       try {
         check(kept, entry);
       } catch {
+        skipped(entry);
         continue;
       }
       fold(kept, entry);

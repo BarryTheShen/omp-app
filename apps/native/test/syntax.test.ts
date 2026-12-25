@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { codeLines, HIGHLIGHT_MAX_CHARS, languageOf, roleOf } from "../src/syntax";
+import { codeLines, HIGHLIGHT_MAX_CHARS, languageOf, roleOf, textBlocks } from "../src/syntax";
 
 test("a span's classes take the colour role the web's syntax.css gives them", () => {
   expect(roleOf(["hljs-keyword"])).toBe("keyword");
@@ -42,4 +42,23 @@ test("a file's language comes from its extension, or its name for a few", () => 
   expect(languageOf("Dockerfile")).toBe("dockerfile");
   expect(languageOf(".bashrc")).toBe("");
   expect(languageOf("long.txt")).toBe("txt");
+});
+
+test("a long file parts between its functions, not in a comment, and nothing of it is lost", () => {
+  const one = (at: number) => [
+    `/* what ${at} does`,
+    "",
+    "   and why */",
+    `function f${at}() {`,
+    ...Array(20).fill("  work();"),
+    "}",
+    "",
+  ];
+  const text = Array.from({ length: 60 }, (_, at) => one(at).join("\n")).join("\n");
+  const blocks = textBlocks(text);
+  expect(blocks.join("\n")).toBe(text);
+  expect(blocks.length).toBeGreaterThan(5);
+  for (const block of blocks) expect(block.startsWith("/* what")).toBe(true);
+  // One that offers no such place is parted all the same.
+  expect(textBlocks("  x\n".repeat(1_000)).length).toBe(8);
 });

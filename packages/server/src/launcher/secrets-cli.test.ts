@@ -1,16 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getSecretPlaceholderKey } from "@oh-my-pi/pi-coding-agent/secrets/index";
 import { AppFailure } from "@omp-app/contracts";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { SecretStoreService } from "../modules/A1/secrets";
 import { parseLauncherArgs } from "./launcher";
 import { type KeyInput, readSecretValue, runSecretCommand } from "./secrets-cli";
 
 let root: string | null = null;
 afterEach(async () => {
-  if (root !== null) await rm(root, { recursive: true, force: true });
+  if (root !== null) await removeTree(root);
   root = null;
 });
 

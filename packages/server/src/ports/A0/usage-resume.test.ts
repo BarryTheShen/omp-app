@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+
 import { join } from "node:path";
 import type { ThreadId } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../../modules/A1/fs/remove-tree";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
   RESUME_AFTER_START_MS,
@@ -50,7 +51,7 @@ class FakeTimer implements ProcessTimer {
 
 /** `outcome`: what each retry finds, in turn; the last one again after the list ends. */
 function setup(
-  outcome: ResumeOutcome | readonly ResumeOutcome[] = "sent",
+  outcome: ResumeOutcome | readonly (ResumeOutcome | "fails")[] = "sent",
   kept = new Map<ThreadId, number>(),
 ) {
   const timer = new FakeTimer();
@@ -66,7 +67,9 @@ function setup(
     },
     resume: async (threadId) => {
       resumed.push(threadId);
-      return outcomes[Math.min(resumed.length, outcomes.length) - 1] ?? "sent";
+      const outcome = outcomes[Math.min(resumed.length, outcomes.length) - 1] ?? "sent";
+      if (outcome === "fails") throw new Error("The chat host ended.");
+      return outcome;
     },
   });
   return { timer, resume, resumed, saved };
@@ -203,6 +206,38 @@ describe("the app's own retry after a usage limit (#2781)", () => {
     expect(resume.isWaiting(CHAT)).toBe(false);
   });
 
+  test("a chat that got a new id is retried under it", async () => {
+    const { timer, resume, resumed, saved } = setup();
+    const next = "01a18633-f642-75c0-b0bd-000000000002" as ThreadId;
+    resume.onEvent(CHAT, waitStart(HOURS));
+    resume.move(CHAT, next);
+    expect([resume.isWaiting(CHAT), resume.isWaiting(next)]).toEqual([false, true]);
+    await timer.advance(HOURS + RESUME_GRACE_MS);
+    expect(resumed).toEqual([next]);
+    expect([...(saved.at(-1)?.keys() ?? [])]).toEqual([]);
+  });
+
+  test("one that fails (the chat's omp ended as it was asked) is tried again a minute later, three times at most", async () => {
+    const { timer, resume, resumed, saved } = setup(["fails", "sent"]);
+    resume.onEvent(CHAT, waitStart(HOURS));
+    await timer.advance(HOURS + RESUME_GRACE_MS);
+    expect(resumed).toEqual([CHAT]);
+    expect(resume.isWaiting(CHAT)).toBe(true);
+    // On disk it was due all along: a server that stopped as it tried would have tried again.
+    expect(saved.every((schedule) => schedule.has(CHAT))).toBe(true);
+    await timer.advance(RESUME_RECHECK_MS);
+    expect(resumed).toEqual([CHAT, CHAT]);
+    expect(resume.isWaiting(CHAT)).toBe(false);
+    expect(saved.at(-1)?.size).toBe(0);
+
+    const always = setup(["fails"]);
+    always.resume.onEvent(CHAT, waitStart(HOURS));
+    await always.timer.advance(HOURS + RESUME_GRACE_MS + 10 * RESUME_RECHECK_MS);
+    expect(always.resumed).toHaveLength(RESUME_MOST_IN_ROW);
+    expect(always.resume.isWaiting(CHAT)).toBe(false);
+    expect(always.saved.at(-1)?.size).toBe(0);
+  });
+
   test("looks that found a turn running are no tries; that turn ending well drops the retry", async () => {
     const { timer, resume, resumed } = setup("busy");
     resume.onEvent(CHAT, reply("error", "429 {} retry-after-ms=60000"));
@@ -243,7 +278,7 @@ describe("the app's own retry after a usage limit (#2781)", () => {
       await file.save(new Map([[CHAT, 1_790_000_123_456]]));
       expect(await file.load()).toEqual(new Map([[CHAT, 1_790_000_123_456]]));
     } finally {
-      await rm(folder, { recursive: true, force: true });
+      await removeTree(folder);
     }
   });
 });

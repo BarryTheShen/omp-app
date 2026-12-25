@@ -60,16 +60,26 @@ export class ChatHostClient {
   };
   readonly #unsubscribe: (() => void)[];
   readonly #decoder = new TextDecoder();
-  #buffer = "";
+  /** The pieces of a line whose end has not come yet. */
+  #parts: string[] = [];
+  readonly #ids: string;
   #nextId = 0;
   #closed: ChatHostRequestError | undefined;
   #requestHandler: HostRequestHandler | undefined;
 
   constructor(
     duplex: LineDuplex,
-    options: { readonly onInvalidLine?: (reason: string) => void } = {},
+    options: {
+      readonly onInvalidLine?: (reason: string) => void;
+      /**
+       * What this server's request ids begin with. A host outlives its server and answers whoever is connected by the id alone:
+       * counted from 1 by each, a late answer to the server before could be taken for one of this server's.
+       */
+      readonly ids?: string;
+    } = {},
   ) {
     this.#duplex = duplex;
+    this.#ids = options.ids ?? "";
     this.#onInvalidLine = options.onInvalidLine ?? (() => undefined);
     const hello = Promise.withResolvers<ChatHostHello>();
     this.hello = hello.promise;
@@ -94,7 +104,7 @@ export class ChatHostClient {
     method: M,
     params: ChatHostMethodMap[M]["params"],
   ): { readonly id: string; readonly answer: Promise<ChatHostMethodMap[M]["result"]> } {
-    const id = String(++this.#nextId);
+    const id = `${this.#ids}${++this.#nextId}`;
     if (this.#closed) return { id, answer: Promise.reject(this.#closed) };
     const answer = Promise.withResolvers<ChatHostMethodMap[M]["result"]>();
     this.#pending.set(id, {
@@ -131,15 +141,21 @@ export class ChatHostClient {
     this.#end(new ChatHostRequestError("closed", "The chat host client was closed."));
   }
 
+  /**
+   * Looks for a line's end in the new piece only, and puts the line together once: searched from its start again at each
+   * piece, a line of 64 MB took 5.8 s, in which the server did nothing else (measured 2026-12-23).
+   */
   #read(chunk: Uint8Array): void {
-    this.#buffer += this.#decoder.decode(chunk, { stream: true });
-    let newline = this.#buffer.indexOf("\n");
-    while (newline !== -1) {
-      const line = this.#buffer.slice(0, newline);
-      this.#buffer = this.#buffer.slice(newline + 1);
-      newline = this.#buffer.indexOf("\n");
+    const text = this.#decoder.decode(chunk, { stream: true });
+    let from = 0;
+    for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", from)) {
+      this.#parts.push(text.slice(from, end));
+      from = end + 1;
+      const line = this.#parts.join("");
+      this.#parts = [];
       if (line.trim() !== "") this.#handle(line);
     }
+    if (from < text.length) this.#parts.push(text.slice(from));
   }
 
   #handle(line: string): void {

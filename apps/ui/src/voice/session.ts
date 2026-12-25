@@ -11,6 +11,7 @@ import {
   recoverUnfinished,
   unsentCount,
 } from "./local";
+import { placeKey, type VoicePlace } from "./place";
 import { RATE } from "./wav";
 
 /**
@@ -20,7 +21,8 @@ import { RATE } from "./wav";
  * - `paused`: Pause turned the microphone off; what was said is kept, and Resume goes on in the same recording;
  * - `stopped`: the microphone stopped by itself (iOS in the background, a headset unplugged); Resume goes on;
  * - `finishing`: Done or Send was pressed, and the last pieces are on their way or being transcribed;
- * - `review`: every piece is in, and some could not be transcribed: they show with Retry, and Done takes the rest;
+ * - `review`: every piece is in, and Done takes the text: some could not be transcribed and show with Retry, or the box
+ *   was gone when the text came;
  * - `error`: the microphone could not start (refused, missing).
  */
 export type VoicePhase =
@@ -36,8 +38,8 @@ export type VoicePhase =
 export interface VoiceSnapshot {
   readonly phase: VoicePhase;
   readonly recordingId: string | null;
-  /** The message box that started the recording: only it shows the bar (a page can show several chats). */
-  readonly owner: string | null;
+  /** The box the recording belongs to: only it shows the bar (a page can show several chats). */
+  readonly place: VoicePlace | null;
   /** Speech recorded so far, in ms, and when the current stretch of recording started (`performance.now()`). */
   readonly recordedMs: number;
   readonly since: number | null;
@@ -54,7 +56,7 @@ export interface VoiceSnapshot {
 const IDLE: VoiceSnapshot = {
   phase: "idle",
   recordingId: null,
-  owner: null,
+  place: null,
   recordedMs: 0,
   since: null,
   pieces: 0,
@@ -100,6 +102,8 @@ export class VoiceSession {
   /** Pieces being written to this device: Done waits for them. */
   #writes: Promise<unknown> = Promise.resolve();
   readonly #stops: (() => void)[] = [];
+  /** How many boxes of each place are on the page now, by its key. */
+  readonly #boxes = new Map<string, number>();
 
   constructor(client: AppClient) {
     this.#client = client;
@@ -118,10 +122,11 @@ export class VoiceSession {
     document.addEventListener("visibilitychange", visible);
     this.#stops.push(() => document.removeEventListener("visibilitychange", visible));
     // What a page left unfinished (a reload or crash mid-recording) is ended and sent now.
-    void recoverUnfinished(null).then((recovered) => {
-      if (recovered.length > 0) this.#set({ recovered });
+    const found = (ids: readonly string[]): void => {
+      if (ids.length > 0) this.#set({ recovered: [...this.#snapshot.recovered, ...ids] });
       void this.#send();
-    });
+    };
+    void recoverUnfinished((id) => found([id])).then(found);
   }
 
   dispose(): void {
@@ -139,8 +144,37 @@ export class VoiceSession {
 
   readonly getSnapshot = (): VoiceSnapshot => this.#snapshot;
 
-  /** Starts a new recording for the box `owner`, asking for the microphone the first time. */
-  async start(owner: string): Promise<void> {
+  /**
+   * A box of `place` is on the page, until the returned function is called. With the last one of a recording's place gone
+   * the recording pauses: nothing on the page would show that the microphone is on, or could turn it off.
+   */
+  boxAt(place: VoicePlace): () => void {
+    const key = placeKey(place);
+    this.#boxes.set(key, (this.#boxes.get(key) ?? 0) + 1);
+    return () => {
+      const left = (this.#boxes.get(key) ?? 1) - 1;
+      if (left > 0) this.#boxes.set(key, left);
+      else this.#boxes.delete(key);
+      // Once the page is drawn: the box may only have moved, or have its chat's id now (`renamed`).
+      queueMicrotask(() => {
+        if (!this.#boxThere()) this.pause();
+      });
+    };
+  }
+
+  /** The box of `before` is called `now` from here on: a new chat that has its id. */
+  renamed(before: VoicePlace, now: VoicePlace): void {
+    const { place } = this.#snapshot;
+    if (place !== null && placeKey(place) === placeKey(before)) this.#set({ place: now });
+  }
+
+  #boxThere(): boolean {
+    const { place } = this.#snapshot;
+    return place === null || this.#boxes.has(placeKey(place));
+  }
+
+  /** Starts a new recording for the box of `place`, asking for the microphone the first time. */
+  async start(place: VoicePlace): Promise<void> {
     if (this.#snapshot.phase !== "idle" && this.#snapshot.phase !== "error") return;
     const id = crypto.randomUUID();
     this.#startedAt = Date.now();
@@ -151,7 +185,7 @@ export class VoiceSession {
       recovered: this.#snapshot.recovered,
       phase: "starting",
       recordingId: id,
-      owner,
+      place,
     });
     await beginRecording(id, this.#startedAt);
     await this.#openMic();
@@ -183,7 +217,8 @@ export class VoiceSession {
   /**
    * Ends the recording (the first time) and waits for every piece's text. With a piece that could not be transcribed it
    * stops at `review` and gives null, so the failure is seen and can be retried; `anyway` takes the text there is (the
-   * failed piece stays in Recent recordings with its audio).
+   * failed piece stays in Recent recordings with its audio). Null too once the wait was left (`cancel`): the text goes to
+   * no box then, and nothing is sent.
    */
   async done(anyway = false): Promise<string | null> {
     const id = this.#snapshot.recordingId;
@@ -191,8 +226,11 @@ export class VoiceSession {
     this.#set({ phase: "finishing" });
     if (!this.#ended) await this.#end(id);
     const recording = await this.#waitForText(id, this.#nextIndex);
+    // Left meanwhile, and perhaps another recording begun.
+    if (this.#snapshot.recordingId !== id) return null;
     const failed = recording?.pieces.some((piece) => piece.state === "failed") ?? false;
-    if (failed && !anyway) {
+    // With its box gone nobody would take the text: it waits there for Done.
+    if ((failed && !anyway) || !this.#boxThere()) {
       this.#set({ phase: "review" });
       return null;
     }
@@ -200,7 +238,7 @@ export class VoiceSession {
     return recording?.text ?? "";
   }
 
-  /** Ends the recording without its text going anywhere: it stays in Recent recordings. */
+  /** Ends the recording, or the wait for its text, without that going anywhere: it stays in Recent recordings. */
   async cancel(): Promise<void> {
     const id = this.#snapshot.recordingId;
     if (id === null) {
@@ -247,6 +285,11 @@ export class VoiceSession {
       return;
     }
     this.#set({ phase: "recording", since: performance.now(), error: null });
+    // Left while the microphone was being asked for.
+    if (!this.#boxThere()) {
+      this.pause();
+      return;
+    }
     void this.#lockScreen();
     this.#partialTimer = setInterval(() => {
       const samples = this.#capture?.peek();
@@ -298,6 +341,7 @@ export class VoiceSession {
         .list({})
         .then((result) => result.recordings.find((each) => each.id === id) ?? null)
         .catch(() => null);
+      if (this.#snapshot.recordingId !== id) return null;
       if (listed !== null) this.#set({ recording: listed });
       if (settled(listed)) return listed;
       await new Promise((resolve) => setTimeout(resolve, 1000));

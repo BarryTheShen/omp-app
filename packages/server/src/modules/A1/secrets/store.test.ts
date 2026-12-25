@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,13 +8,14 @@ import {
 } from "@oh-my-pi/pi-coding-agent/secrets/index";
 import { AppFailure, type SecretsChanged } from "@omp-app/contracts";
 import { YAML } from "bun";
+import { removeTree } from "../fs/remove-tree";
 import { type HideSecretsSetting, SecretStoreService } from "./store";
 
 let root: string | null = null;
 const stores: SecretStoreService[] = [];
 afterEach(async () => {
   for (const store of stores.splice(0)) store.dispose();
-  if (root !== null) await rm(root, { recursive: true, force: true });
+  if (root !== null) await removeTree(root);
   root = null;
 });
 

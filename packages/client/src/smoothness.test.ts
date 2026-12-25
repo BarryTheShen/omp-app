@@ -65,4 +65,13 @@ describe("a page's smoothness", () => {
     smooth.click(4_000, 102, 99, "Send");
     expect(told.map((event) => [event.type, event.name])).toEqual([["rage-click", "Send"]]);
   });
+
+  test("fingers that go down to scroll, one after another in one spot, are no rage click", () => {
+    const { smooth, told } = watch();
+    for (const at of [0, 250, 500, 750]) {
+      smooth.click(at, 100, 100, "chat");
+      smooth.dragged();
+    }
+    expect(told).toEqual([]);
+  });
 });

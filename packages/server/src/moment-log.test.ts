@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { removeTree } from "./modules/A1/fs/remove-tree";
 import { dayIn, MomentLog } from "./moment-log";
 
 const DATA = resolve(import.meta.dir, "../../../.data");
@@ -48,7 +49,7 @@ async function logOf(
       );
     await run(new MomentLog({ dir, now: () => Date.parse("2026-12-22T14:00:00Z") }), dir);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await removeTree(dir);
   }
 }
 

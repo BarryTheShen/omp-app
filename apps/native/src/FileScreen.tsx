@@ -4,8 +4,10 @@
  * open from its own folder) or as source, pictures to fit or at full size; text up to 2 MB is editable and saved over
  * the version read only, so a file an agent changed meanwhile is never overwritten without asking; a longer text shows
  * its first 2 MB (Load all). Anything else shows its name, size and time, and Share hands it to iOS (Save to Files,
- * another app). The file is watched: a change on disk shows at once, or waits while you edit.
+ * another app). An HTML file is also shared as a page (`pageShares.ts`). The file is watched: a change on disk shows at
+ * once, or waits while you edit.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   AppFailure,
@@ -16,15 +18,13 @@ import {
 } from "@omp-app/contracts";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
-import { FlashList } from "@shopify/flash-list";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -33,21 +33,40 @@ import {
   View,
 } from "react-native";
 import { baseName, childPath, conflictCopyName, parentOf } from "../../ui/src/panels/files/names";
+import { isWhole, openedFiles } from "../../ui/src/panels/files/openedFiles";
 import { chooseViewer, TEXT_EDIT_BYTES, type ViewerChoice } from "../../ui/src/panels/files/viewer";
 import { watchHub } from "../../ui/src/panels/files/watchHub";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { showSheet } from "./actionSheet";
 import { sizeText } from "./attachments";
+import { CodeView } from "./CodeView";
+import { serverOrigin } from "./connection";
 import { DownloadLine, useDownloadToShare } from "./DownloadLine";
-import { failureText, readBytes, writeBytes } from "./fileTransfer";
+import { dropEdit, type FileEdit, keepEdit, keptEdit, markUnsaved } from "./fileEdits";
+import { type FileHere, failureText, readFile, writeBytes } from "./fileTransfer";
+import { keepFile, keptFile } from "./keptFiles";
 import { LinkPlace } from "./links";
 import MergeDom from "./MergeDom";
+import { pageOffer, sharePage, stopShare, useShares } from "./pageShares";
+import { sayFailure } from "./panelReads";
+import { pictureFile } from "./pictures";
 import { Md } from "./Rows";
-import { codeLines, languageOf, type SyntaxRole } from "./syntax";
+import { SharedRow } from "./SharedRow";
+import { Sheet, SheetHead } from "./Sheet";
 import { colors, webLook } from "./theme";
-import { decodeUtf8, encodeUtf8, toBase64 } from "./utf8";
+import { decodeText, encodeUtf8 } from "./utf8";
 
-/** Lines per block of a long text, so a 2 MB file scrolls as a list. */
-const BLOCK_LINES = 200;
+/** How soon after a change to the text it is kept on the phone. */
+const KEEP_AFTER_MS = 600;
+/** A file that is not there any more, whose unsaved changes are. */
+const GONE: WorkspaceStatResult = {
+  kind: "file",
+  size: 0,
+  modifiedMs: 0,
+  hash: null,
+  mediaType: "text/plain",
+};
+const TEXT: ViewerChoice = chooseViewer("text/plain", 0);
 
 type Shown =
   | { readonly kind: "loading" }
@@ -69,20 +88,63 @@ function viewerFor(mediaType: string, size: number): ViewerChoice {
   return chooseViewer(type === "image/svg+xml" ? "application/xml" : mediaType, size);
 }
 
-export function FileScreen({
-  client,
-  folder,
-  path,
-  onOpenFile,
-}: {
+interface FileProps {
   client: AppClient;
   folder: FolderPath;
   path: WorkspaceRelativePath;
   /** A link in a Markdown file: another file of the folder. */
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
-}) {
+}
+
+/** Changes to a file that are not saved: they are kept as it leaves the screen, unless they were given up before. */
+export interface Unsaved {
+  readonly giveUp: () => void;
+}
+
+export function askToClose(name: string, close: () => void): void {
+  Alert.alert("Close without saving?", `Your changes to ${name} are not saved.`, [
+    { text: "Keep editing", style: "cancel" },
+    { text: "Close it", style: "destructive", onPress: close },
+  ]);
+}
+
+/** A file on a screen of its own, its name in the bar over it. */
+export function FileScreen(file: FileProps) {
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
+  const name = baseName(file.path);
+  const [unsaved, setUnsaved] = useState<Unsaved | null>(null);
+  useEffect(() => {
+    navigation.setOptions({ title: unsaved === null ? name : `${name} · edited` });
+  }, [navigation, name, unsaved]);
+  usePreventRemove(unsaved !== null, ({ data }) =>
+    askToClose(name, () => {
+      unsaved?.giveUp();
+      navigation.dispatch(data.action);
+    }),
+  );
+  return (
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
+    >
+      <FileContent {...file} onUnsaved={setUnsaved} />
+    </KeyboardAvoidingView>
+  );
+}
+
+/** What a file shows, and what can be done with it: on its own screen, and under its folder's list (`FilePane`). */
+export function FileContent({
+  client,
+  folder,
+  path,
+  onOpenFile,
+  onUnsaved,
+}: FileProps & {
+  /** There are changes not saved; null once there are none. */
+  onUnsaved: (unsaved: Unsaved | null) => void;
+}) {
   const name = baseName(path);
   const [shown, setShown] = useState<Shown>({ kind: "loading" });
   useWaitProbe(client, "files: a file", shown.kind === "loading", "files");
@@ -97,6 +159,9 @@ export function FileScreen({
   const [fit, setFit] = useState(true);
   const [busy, setBusy] = useState(false);
   const download = useDownloadToShare(client, folder);
+  const kind = shown.kind === "open" ? shown.choice.kind : "other";
+  const [shares, readShares] = useShares(client, kind === "html");
+  const page = pageOffer(shares, kind, folder, path);
   // Compare: the disk's text and the hash a merge is saved against (null: the file is gone), and the merge so far.
   const [merging, setMerging] = useState<{
     readonly disk: string;
@@ -106,55 +171,161 @@ export function FileScreen({
   } | null>(null);
   const text = shown.kind === "open" ? shown.text : null;
   const dirty = draft !== null && draft !== text;
+  const givenUp = useRef(false);
+  useEffect(() => {
+    onUnsaved(
+      dirty
+        ? {
+            giveUp: () => {
+              givenUp.current = true;
+              void dropEdit(folder, path);
+            },
+          }
+        : null,
+    );
+  }, [dirty, folder, path, onUnsaved]);
 
+  /** Changes the app was closed on go on: `onDisk` is the version there is now. */
+  const takeUp = useCallback((kept: FileEdit, onDisk: string | null) => {
+    setDraft(kept.text);
+    setBase(kept.base);
+    setChangedOnDisk(kept.base !== onDisk);
+    setStatus(
+      `Your changes of ${new Date(kept.at).toLocaleString()} are here again, not saved yet.`,
+    );
+  }, []);
   const load = useCallback(
-    async (all = false): Promise<void> => {
-      const files = client.port(WorkspaceFilesPort);
-      try {
-        const stat = await files.stat({ folder, path });
+    async (all = false, first = false): Promise<void> => {
+      const opened = openedFiles(client);
+      const show = async (file: FileHere): Promise<void> => {
+        const { stat } = file;
         if (stat.kind !== "file") {
           setShown({ kind: "failed", message: `${path} is not a file.` });
           return;
         }
         let choice = viewerFor(stat.mediaType, stat.size);
-        let read: string | null = null;
+        let read: string | null = file.text ?? null;
         let image: string | null = null;
         let partial = false;
         if (choice.kind === "text" || choice.kind === "markdown" || choice.kind === "html") {
-          const bytes = await readBytes(
-            client,
-            folder,
-            path,
-            choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
-          );
-          partial = bytes.bytes.length < bytes.size;
-          read = decodeUtf8(bytes.bytes, partial);
+          if (!isWhole(file)) {
+            const parts = await readFile(
+              client,
+              folder,
+              path,
+              choice.partial && !all ? TEXT_EDIT_BYTES : undefined,
+            );
+            partial = parts.read < parts.size;
+            read = decodeText(parts.pieces, partial);
+          }
           if (read === null)
             choice = { kind: "other", editable: false, partial: false, sniff: false };
-        } else if (choice.kind === "image") {
-          const bytes = await readBytes(client, folder, path);
-          image = `data:${stat.mediaType};base64,${toBase64(bytes.bytes)}`;
+        } else {
+          read = null;
+          if (choice.kind === "image") {
+            image =
+              file.uri ??
+              `data:${stat.mediaType};base64,${file.bytes ?? (await readFile(client, folder, path)).pieces.join("")}`;
+          }
         }
+        const kept = read !== null && choice.editable ? await keptEdit(folder, path) : null;
         setShown({ kind: "open", stat, choice, text: read, image, partial });
-        setBase(stat.hash);
         setDeleted(false);
-        setChangedOnDisk(false);
+        if (kept === null || kept.text === read) {
+          setBase(stat.hash);
+          setChangedOnDisk(false);
+        } else takeUp(kept, stat.hash);
+      };
+      // As the phone last had it (a picture as the text shows it), until its folder says whether it still is that.
+      const before = first
+        ? (pictureFile(serverOrigin(), folder, path) ??
+          opened.kept(folder, path) ??
+          keptFile(folder, path))
+        : null;
+      try {
+        if (before !== null) {
+          await show(before);
+          if (await opened.current(folder, path, before)) return;
+          if (now.current.dirty) {
+            setChangedOnDisk(true);
+            return;
+          }
+        }
+        const file = await opened.open(folder, path);
+        keepFile(folder, path, file);
+        await show(file);
       } catch (failure) {
+        const missing = failure instanceof AppFailure && failure.appError.code === "not_found";
+        if (missing) keepFile(folder, path, null);
+        // What is shown stays: the line went before its folder could say whether it changed, or it is gone from there.
+        if (before !== null) {
+          if (missing) setDeleted(true);
+          else setStatus("Shown as it was: could not check whether it changed.");
+          return;
+        }
+        const kept = missing ? await keptEdit(folder, path) : null;
+        if (kept !== null) {
+          // The file is gone, what was changed in it is not: saving puts it back.
+          setShown({
+            kind: "open",
+            stat: GONE,
+            choice: TEXT,
+            text: "",
+            image: null,
+            partial: false,
+          });
+          setDeleted(true);
+          takeUp(kept, kept.base);
+          return;
+        }
         setShown({
           kind: "failed",
-          message:
-            failure instanceof AppFailure && failure.appError.code === "not_found"
-              ? `${path} is not in ${folder}.`
-              : `Could not open it: ${failureText(failure)}`,
+          message: missing
+            ? `${path} is not in ${folder}.`
+            : `Could not open it: ${failureText(failure)}`,
         });
       }
     },
-    [client, folder, path],
+    [client, folder, path, takeUp],
   );
 
   useEffect(() => {
-    void load();
+    void load(false, true);
   }, [load]);
+
+  // What is changed is on the phone a moment later, and at once as the app leaves the front, until it is saved.
+  useEffect(() => {
+    if (draft === null) return;
+    if (!dirty) {
+      void dropEdit(folder, path);
+      return;
+    }
+    const keep = () => void keepEdit(folder, path, { text: draft, base });
+    const timer = setTimeout(keep, KEEP_AFTER_MS);
+    const watch = AppState.addEventListener("change", (state) => {
+      if (state !== "active") keep();
+    });
+    return () => {
+      clearTimeout(timer);
+      watch.remove();
+    };
+  }, [draft, dirty, base, folder, path]);
+  // Off the screen with changes (another file in its place, the panel shut): kept at once, not after the wait above.
+  const typed = useRef<Omit<FileEdit, "at"> | null>(null);
+  typed.current = dirty && draft !== null ? { text: draft, base } : null;
+  useEffect(
+    () => () => {
+      if (typed.current !== null && !givenUp.current) void keepEdit(folder, path, typed.current);
+    },
+    [folder, path],
+  );
+  useEffect(() => (dirty ? markUnsaved({}) : undefined), [dirty]);
+  /** The changes go; the file shows as it is on disk. */
+  async function discard(): Promise<void> {
+    setDraft(null);
+    await dropEdit(folder, path);
+    await load();
+  }
 
   // A change on disk: its own save is no change; with nothing typed it shows at once, while editing it waits.
   const now = useRef({ base, dirty, load });
@@ -189,17 +360,6 @@ export function FileScreen({
     };
   }, [client, folder, path]);
 
-  useEffect(() => {
-    navigation.setOptions({ title: dirty ? `${name} · edited` : name });
-  }, [navigation, name, dirty]);
-
-  usePreventRemove(dirty, ({ data }) =>
-    Alert.alert("Close without saving?", `Your changes to ${name} are not saved.`, [
-      { text: "Keep editing", style: "cancel" },
-      { text: "Close it", style: "destructive", onPress: () => navigation.dispatch(data.action) },
-    ]),
-  );
-
   /** Saves the text: over the version read, as a file again when it was deleted, or over whatever is there. */
   async function write(
     mine: string,
@@ -213,6 +373,7 @@ export function FileScreen({
         conflict(mine);
         return;
       }
+      openedFiles(client).drop(folder, path);
       setBase(written.hash);
       setDeleted(false);
       setChangedOnDisk(false);
@@ -250,7 +411,7 @@ export function FileScreen({
       let hash: string | null = null;
       try {
         hash = (await client.port(WorkspaceFilesPort).stat({ folder, path })).hash;
-        disk = decodeUtf8((await readBytes(client, folder, path)).bytes) ?? "";
+        disk = decodeText((await readFile(client, folder, path)).pieces) ?? "";
       } catch (failure) {
         if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
           throw failure;
@@ -266,7 +427,7 @@ export function FileScreen({
   /** The file changed since it was read: nothing is overwritten unless chosen. */
   function conflict(mine: string): void {
     const options = ["Compare", "Discard mine", "Save as copy", "Overwrite", "Cancel"];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "This file changed since you opened it",
         message: `${name} was changed on disk, by an agent or someone else. Nothing is overwritten unless you choose it.`,
@@ -277,8 +438,7 @@ export function FileScreen({
       (index) => {
         if (index === 0) void compare(mine);
         else if (index === 1) {
-          setDraft(null);
-          void load();
+          void discard();
           setStatus("Your edits were dropped");
         } else if (index === 2) {
           const copy = conflictCopyName(name, new Date());
@@ -287,8 +447,7 @@ export function FileScreen({
             .then((written) => {
               if (written.kind === "conflict") setStatus(`${copy} is already there.`);
               else {
-                setDraft(null);
-                void load();
+                void discard();
                 setStatus(`Saved yours as ${copy}`);
               }
             })
@@ -300,7 +459,28 @@ export function FileScreen({
 
   function share(): void {
     if (shown.kind !== "open") return;
-    void download.start(path, name, setStatus);
+    const { stat, image } = shown;
+    // A picture on the screen is on the phone whole.
+    const here: FileHere | null =
+      image === null
+        ? openedFiles(client).kept(folder, path)
+        : image.startsWith("data:")
+          ? { stat, bytes: image.slice(image.indexOf(",") + 1) }
+          : { stat, uri: image };
+    const whole = changedOnDisk ? null : here;
+    void download.start(path, name, setStatus, whole);
+  }
+
+  /** Shares the page, or stops: the list says how it is then, and what went wrong is told. */
+  function changeShare(work: Promise<unknown>, failed: string): void {
+    setBusy(true);
+    setStatus(null);
+    work
+      .catch((failure: unknown) => setStatus(`${failed}: ${sayFailure(failure)}`))
+      .finally(() => {
+        setBusy(false);
+        readShares();
+      });
   }
 
   if (shown.kind === "loading")
@@ -322,11 +502,7 @@ export function FileScreen({
   const textual = text !== null;
   const editing = draft !== null;
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior="padding"
-      keyboardVerticalOffset={headerHeight}
-    >
+    <View style={styles.screen}>
       <View style={styles.bar}>
         {textual && !(choice.kind === "markdown" && rendered && !editing) ? (
           <Button label="Wrap" on={wrap} onPress={() => setWrap(!wrap)} />
@@ -345,19 +521,32 @@ export function FileScreen({
         ) : null}
         {editing && !dirty ? <Button label="Done" onPress={() => setDraft(null)} /> : null}
         <View style={styles.grow} />
+        {page === "share" ? (
+          <Button
+            label="Share as a page"
+            disabled={busy}
+            onPress={() => changeShare(sharePage(client, folder, path), "Could not share the page")}
+          />
+        ) : null}
         <Button label="Share" disabled={busy} onPress={() => void share()} />
       </View>
+      {typeof page === "string" ? null : (
+        <View style={styles.shared} accessibilityLabel="Shared as a page">
+          <SharedRow
+            key={page.id}
+            client={client}
+            share={page}
+            openLabel="Open in browser"
+            onStop={() => changeShare(stopShare(client, page), "Could not stop sharing")}
+            onEnded={readShares}
+          />
+        </View>
+      )}
       {deleted ? <Text style={styles.banner}>Deleted on disk. Saving puts it back.</Text> : null}
       {changedOnDisk ? (
         <View style={styles.bannerRow}>
           <Text style={[styles.banner, styles.grow]}>Changed on disk while you were editing.</Text>
-          <Button
-            label="Reload"
-            onPress={() => {
-              setDraft(null);
-              void load();
-            }}
-          />
+          <Button label="Reload" onPress={() => void discard()} />
         </View>
       ) : null}
       {shown.partial ? (
@@ -392,7 +581,7 @@ export function FileScreen({
           textAlignVertical="top"
         />
       ) : choice.kind === "markdown" && rendered && text !== null ? (
-        <LinkPlace folder={folder} from={parentOf(path)} onOpenFile={onOpenFile}>
+        <LinkPlace client={client} folder={folder} from={parentOf(path)} onOpenFile={onOpenFile}>
           <ScrollView
             automaticallyAdjustsScrollIndicatorInsets={false}
             contentContainerStyle={styles.page}
@@ -416,29 +605,23 @@ export function FileScreen({
           </Text>
         </View>
       )}
-      <Modal
-        visible={merging !== null}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setMerging(null)}
-      >
+      <Sheet visible={merging !== null} onClose={() => setMerging(null)}>
         {merging === null ? null : (
-          <View style={styles.screen}>
-            <View style={styles.bar}>
-              <Button label="Cancel" onPress={() => setMerging(null)} />
-              <View style={styles.grow} />
-              <Button
-                label="Save merged"
-                primary
-                disabled={busy}
-                onPress={() => {
+          <>
+            <SheetHead
+              title="Merge"
+              left={{ label: "Cancel", onPress: () => setMerging(null) }}
+              right={{
+                label: "Save merged",
+                disabled: busy,
+                onPress: () => {
                   const { merged, hash } = merging;
                   setMerging(null);
                   setDraft(merged);
                   void write(merged, hash, "Saved the merge");
-                }}
-              />
-            </View>
+                },
+              }}
+            />
             <MergeDom
               disk={merging.disk}
               mine={merging.mine}
@@ -449,83 +632,10 @@ export function FileScreen({
               }
               dom={{ containerStyle: { flex: 1 } }}
             />
-          </View>
+          </>
         )}
-      </Modal>
-    </KeyboardAvoidingView>
-  );
-}
-
-/** A run's colour: the theme's code colour for its role, the text's own when the theme has none (an older kept theme). */
-function runColor(role: SyntaxRole | null): string {
-  if (role === null) return colors.text;
-  const name =
-    role === "addition" ? "--ok-ink" : role === "deletion" ? "--bad-ink" : `--syn-${role}`;
-  const value = webLook()[name];
-  return value !== undefined && /^(#|rgb)/.test(value) ? value : colors.text;
-}
-
-/**
- * Text in a fixed-width face, in blocks of lines so a long file scrolls as a list; unwrapped, it scrolls sideways.
- * Code is coloured as in the web app (`syntax.ts`), the whole file at once, so a comment or string over several lines
- * keeps its colour across blocks.
- */
-function CodeView({ text, wrap, name }: { text: string; wrap: boolean; name: string }) {
-  const runs = useMemo(() => codeLines(text, languageOf(name)), [text, name]);
-  const lines = runs ?? text.split("\n");
-  const blocks: { readonly at: number; readonly text: string | null }[] = [];
-  for (let at = 0; at < lines.length; at += BLOCK_LINES)
-    blocks.push({
-      at,
-      text: runs === null ? (lines as string[]).slice(at, at + BLOCK_LINES).join("\n") : null,
-    });
-  const block = (each: { readonly at: number; readonly text: string | null }) => (
-    <Text selectable style={styles.code}>
-      {each.text ??
-        (runs ?? []).slice(each.at, each.at + BLOCK_LINES).map((line, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the lines are the block's in order
-          <Text key={index}>
-            {index > 0 ? "\n" : ""}
-            {line.map((run, at) => (
-              <Text
-                // biome-ignore lint/suspicious/noArrayIndexKey: the runs are the line's in order
-                key={at}
-                style={{
-                  color: runColor(run.role),
-                  fontStyle: run.italic ? "italic" : "normal",
-                  fontWeight: run.bold ? "600" : "normal",
-                }}
-              >
-                {run.text}
-              </Text>
-            ))}
-          </Text>
-        ))}
-    </Text>
-  );
-  if (wrap)
-    return (
-      <FlashList
-        automaticallyAdjustsScrollIndicatorInsets={false}
-        data={blocks}
-        keyExtractor={(each) => String(each.at)}
-        renderItem={({ item }) => block(item)}
-        contentContainerStyle={styles.page}
-      />
-    );
-  return (
-    <ScrollView
-      automaticallyAdjustsScrollIndicatorInsets={false}
-      contentContainerStyle={styles.page}
-    >
-      <ScrollView automaticallyAdjustsScrollIndicatorInsets={false} horizontal>
-        <View>
-          {blocks.map((each) => (
-            <View key={each.at}>{block(each)}</View>
-          ))}
-        </View>
-      </ScrollView>
-    </ScrollView>
+      </Sheet>
+    </View>
   );
 }
 
@@ -626,6 +736,12 @@ const styles = StyleSheet.create({
   buttonLabel: { color: colors.text, fontSize: 14 },
   primaryLabel: { color: colors.onAccent, fontWeight: "600" },
   banner: { color: colors.warning, fontSize: 13, paddingHorizontal: 12, paddingVertical: 6 },
+  shared: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
   bannerRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingRight: 12 },
   status: { color: colors.muted, fontSize: 13, paddingHorizontal: 12, paddingVertical: 4 },
   muted: { color: colors.muted, fontSize: 14, paddingHorizontal: 12 },

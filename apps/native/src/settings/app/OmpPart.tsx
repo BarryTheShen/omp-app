@@ -4,46 +4,52 @@
  * now, its last run, what it does now, a new omp ready, and why updates stopped. The words are the web app's
  * (`ompUpdates.ts`).
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   AppPort,
-  OMP_UPDATE_HOURS,
   OMP_UPDATE_NIGHTS,
   type OmpUpdates,
   type SetOmpUpdatesArgs,
 } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import { ActionSheetIOS, Alert, Switch, Text } from "react-native";
+import { Alert, Text } from "react-native";
 import {
   CUSTOM,
   dayOf,
   ended,
   everyWords,
+  hourHere,
   hourWords,
+  installHours,
   menuChoices,
   NIGHT_PRESETS,
   nightsLabel,
   timeOf,
   windowWords,
 } from "../../../../ui/src/settings/ompUpdates";
+import { useHoursAhead } from "../../../../ui/src/settings/serverClock";
+import { AppSwitch } from "../../AppSwitch";
 import { Button, kit } from "../../dashboard/kit";
-import { colors } from "../../theme";
 import { Section } from "../../UsageTab";
-import { failureWords, Line } from "./kit";
+import { failureWords, Line, Picker } from "./kit";
+import { useKept, useReading } from "./useKept";
 
 /** While an Update now waits or runs, the part reads the job's word again this often. */
 const FOLLOW_MS = 10_000;
 
 export function OmpPart({ client }: { client: AppClient }) {
-  const [version, setVersion] = useState<string | null | undefined>(undefined);
-  const [updates, setUpdates] = useState<OmpUpdates | null>(null);
+  // (An omp the server does not find is a null version.)
+  const [runs, setRuns] = useKept<{ readonly version: string | null }>("omp");
+  const [updates, setUpdates] = useKept<OmpUpdates>("omp-updates");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  useReading(client, "omp updates", runs === null || (updates === null && problem === null));
   useEffect(() => {
     let alive = true;
     const app = client.port(AppPort);
     app.serverInfo({}).then(
-      (info) => alive && setVersion(info.omp?.version ?? null),
+      (info) => alive && setRuns({ version: info.omp?.version ?? null }),
       () => undefined,
     );
     app.ompUpdates({}).then(
@@ -55,7 +61,7 @@ export function OmpPart({ client }: { client: AppClient }) {
     return () => {
       alive = false;
     };
-  }, [client]);
+  }, [client, setRuns, setUpdates]);
   const job = updates?.job ?? null;
   const following = updates !== null && (updates.request !== null || job?.running !== undefined);
   useEffect(() => {
@@ -74,7 +80,7 @@ export function OmpPart({ client }: { client: AppClient }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [client, following]);
+  }, [client, following, setUpdates]);
 
   const save = (change: SetOmpUpdatesArgs, failed: string): void => {
     setSaving(true);
@@ -96,70 +102,39 @@ export function OmpPart({ client }: { client: AppClient }) {
       )
       .finally(() => setSaving(false));
   };
-  const pickNights = (now: number): void => {
-    const choices = menuChoices(NIGHT_PRESETS, now, nightsLabel);
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: "Look for a new omp",
-        options: [...choices.map((c) => c.label), "Cancel"],
-        cancelButtonIndex: choices.length,
+  const askNights = (now: number): void =>
+    Alert.prompt(
+      "Every how many nights?",
+      `From ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most} nights.`,
+      (typed) => {
+        const nights = Number(typed);
+        if (
+          Number.isInteger(nights) &&
+          nights >= OMP_UPDATE_NIGHTS.least &&
+          nights <= OMP_UPDATE_NIGHTS.most
+        )
+          save({ everyNights: nights }, "How often was not saved");
+        else
+          setProblem(
+            `How often takes a whole number of nights from ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most}.`,
+          );
       },
-      (index) => {
-        const choice = choices[index];
-        if (choice === undefined) return;
-        if (choice.value !== CUSTOM) {
-          save({ everyNights: Number(choice.value) }, "How often was not saved");
-          return;
-        }
-        Alert.prompt(
-          "Every how many nights?",
-          `From ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most} nights.`,
-          (typed) => {
-            const nights = Number(typed);
-            if (
-              Number.isInteger(nights) &&
-              nights >= OMP_UPDATE_NIGHTS.least &&
-              nights <= OMP_UPDATE_NIGHTS.most
-            )
-              save({ everyNights: nights }, "How often was not saved");
-            else
-              setProblem(
-                `How often takes a whole number of nights from ${OMP_UPDATE_NIGHTS.least} to ${OMP_UPDATE_NIGHTS.most}.`,
-              );
-          },
-          "plain-text",
-          String(now),
-          "number-pad",
-        );
-      },
+      "plain-text",
+      String(now),
+      "number-pad",
     );
-  };
-  const pickHour = (): void => {
-    const hours: number[] = [];
-    for (let hour = OMP_UPDATE_HOURS.least; hour <= OMP_UPDATE_HOURS.most; hour++) hours.push(hour);
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: "Install from",
-        options: [...hours.map(windowWords), "Cancel"],
-        cancelButtonIndex: hours.length,
-      },
-      (index) => {
-        const installHour = hours[index];
-        if (installHour !== undefined) save({ installHour }, "The install hour was not saved");
-      },
-    );
-  };
 
   const schedule = updates?.schedule;
-  const window = schedule === undefined ? "" : windowWords(schedule.installHour);
+  const ahead = useHoursAhead(client);
+  const window = schedule === undefined ? "" : windowWords(schedule.installHour, ahead);
   return (
     <Section title="omp">
       <Text style={kit.text}>
-        {version === undefined
-          ? " "
-          : version === null
+        {runs === null
+          ? "Reading…"
+          : runs.version === null
             ? "This server found no omp to run."
-            : `Your chats run on omp ${version}.`}
+            : `Your chats run on omp ${runs.version}.`}
       </Text>
       {updates !== null && schedule !== undefined && job !== null ? (
         <>
@@ -169,11 +144,10 @@ export function OmpPart({ client }: { client: AppClient }) {
               `${everyWords(schedule.everyNights)} a newer omp is tested on its own. When it passes, the app moves to it ${window}, with every chat paused across the move`,
             )}
           >
-            <Switch
+            <AppSwitch
               accessibilityLabel="Automatic omp updates"
               value={updates.enabled}
               disabled={saving}
-              trackColor={{ true: colors.accent }}
               onValueChange={(enabled) => save({ enabled }, "The switch was not saved")}
             />
           </Line>
@@ -181,24 +155,31 @@ export function OmpPart({ client }: { client: AppClient }) {
             title="Look for a new omp"
             detail="How often the job looks for a newer omp to test."
           >
-            <Button
-              label={nightsLabel(schedule.everyNights)}
-              accessibilityLabel="Look for a new omp"
+            <Picker
+              label="Look for a new omp"
+              choices={menuChoices(NIGHT_PRESETS, schedule.everyNights, nightsLabel)}
+              chosen={String(schedule.everyNights)}
               disabled={saving}
-              onPress={() => pickNights(schedule.everyNights)}
+              onPick={(nights) =>
+                nights === CUSTOM
+                  ? askNights(schedule.everyNights)
+                  : save({ everyNights: Number(nights) }, "How often was not saved")
+              }
             />
           </Line>
           <Line
             title="Install from"
             detail={ended(
-              `A new omp that passed installs ${window}. Every chat is paused for the move, a reply under way too, and goes on after it`,
+              `${ended(`A new omp that passed installs ${window}`)} Every chat is paused for the move, a reply under way too, and goes on after it`,
             )}
           >
-            <Button
-              label={hourWords(schedule.installHour)}
-              accessibilityLabel="Install from"
+            <Picker
+              label="Install from"
+              choices={installHours(ahead)}
+              chosen={schedule.installHour}
+              face={hourWords(hourHere(schedule.installHour, ahead))}
               disabled={saving}
-              onPress={pickHour}
+              onPick={(installHour) => save({ installHour }, "The install hour was not saved")}
             />
           </Line>
           <Line

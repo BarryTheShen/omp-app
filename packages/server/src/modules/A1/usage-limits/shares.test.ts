@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ThreadId, UsageLimitsResult } from "@omp-app/contracts";
 import type { ChatEvent } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../fs/remove-tree";
 import { UsageShares } from "./shares";
 
 const MIN = 60_000;
@@ -15,8 +16,16 @@ const B = "chat-b" as ThreadId;
 
 let folder: string | null = null;
 afterEach(async () => {
-  if (folder !== null) await rm(folder, { recursive: true, force: true });
-  folder = null;
+  // A save may still be under way, and puts its files into the folder as it goes.
+  for (let tries = 0; folder !== null; tries += 1) {
+    try {
+      await removeTree(folder);
+      folder = null;
+    } catch (error) {
+      if (tries === 100) throw error;
+      await Bun.sleep(10);
+    }
+  }
 });
 
 /** One read: anthropic's 5-hour window at `used` percent, resetting at `resetsAt`; with `accounts`, theirs together. */
@@ -91,6 +100,22 @@ describe("each chat's part of its provider's 5-hour window (#14)", () => {
     expect(shares.snapshot().providers[0]).toMatchObject({ used: 30, outside: 10, since: START });
     expect(shares.shareOf(A, "anthropic")).toBe(15);
     expect(shares.shareOf(B)).toBe(5);
+  });
+
+  test("a chat that got a new id takes its parts and what it spent since the last reading along", async () => {
+    const clock = { at: START };
+    const shares = await open(clock);
+    const next = "chat-a-moved" as ThreadId;
+    shares.onReading(read(10));
+    shares.onEvent(A, reply(3));
+    clock.at += 5 * MIN;
+    shares.onReading(read(20));
+    shares.onEvent(A, reply(1));
+    shares.move(A, next);
+    shares.onEvent(next, reply(1));
+    clock.at += 5 * MIN;
+    shares.onReading(read(30));
+    expect(parts(shares)).toEqual({ [next]: 20 });
   });
 
   test("growth while no chat spent is outside the app; spend on another provider counts there only", async () => {

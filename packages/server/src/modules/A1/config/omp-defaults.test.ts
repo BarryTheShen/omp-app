@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { AppFailure, type ConfigChanged } from "@omp-app/contracts";
 import { writeFakeScript } from "../../../test-fixtures/fake-program";
+import { removeTree } from "../fs/remove-tree";
 import type { ConfigStoreService } from "./config-store";
 import { createConfigStoreWithOmpDefaults } from "./omp-defaults";
 
@@ -86,7 +87,7 @@ async function expectUnavailableDefaults(
 async function removeFolder(directory: string): Promise<void> {
   for (let tries = 0; ; tries += 1) {
     try {
-      return await rm(directory, { recursive: true, force: true });
+      return await removeTree(directory);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (tries >= 50 || !["EACCES", "EBUSY", "EPERM", "ENOTEMPTY"].includes(code ?? ""))
@@ -404,8 +405,12 @@ await Bun.sleep(60_000);`,
       patientTimeoutMs: 60_000,
       patientDeadlineMs: 120_000,
     });
-    await untilOsEvent(async () => (await fileLines(pids)).length === 2);
-    const retryPid = Number((await fileLines(pids))[1]);
+    // The first run is stopped after 50 ms, on a slow computer before it wrote its number: the one that lives is the retry.
+    let retryPid = 0;
+    await untilOsEvent(async () => {
+      retryPid = (await fileLines(pids)).map(Number).find(processAlive) ?? 0;
+      return retryPid !== 0;
+    });
     store.dispose();
     await untilOsEvent(() => !processAlive(retryPid));
   }, 30_000);

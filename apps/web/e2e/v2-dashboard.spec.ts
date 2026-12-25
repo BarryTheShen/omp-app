@@ -4,7 +4,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
 /**
  * The dashboard (#2836) on real omp: it opens from its button and with Ctrl+Shift+D, as a page of its own (a workspace
  * named Dashboard) that its button brings forward again and a reload keeps; a rule made on it pauses the chat it lists
- * while the clock is in the rule's hours (omp's `/pause`), the chat says why, the queue lists it with its prompt cache
+ * while the clock is in the rule's hours (omp's `/pause`), the chat says why, the held chats list it with its prompt cache
  * still warm, Continue now lets it go, and the activity says both, newest first; a removed rule leaves no rules.
  */
 const dashboard = (page: Page) => page.locator('[data-tour="dashboard"]');
@@ -32,7 +32,7 @@ realTest.describe("new UI: the dashboard", () => {
   realTest.setTimeout(240_000);
 
   realTest(
-    "a rule made on the dashboard pauses its chat in its hours, the queue lets it go, and Ctrl+Shift+D opens it",
+    "a rule made on the dashboard pauses its chat in its hours, Continue now lets it go, and Ctrl+Shift+D opens it",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
       await startNewChat(page);
@@ -47,12 +47,12 @@ realTest.describe("new UI: the dashboard", () => {
       // A page of its own: a workspace named after it, in front.
       const own = workspaces(page).getByRole("tab", { name: "Dashboard" });
       await expect(own).toHaveAttribute("aria-selected", "true");
-      for (const name of ["Usage windows", "Pace", "Rules", "Queue", "Activity"])
+      for (const name of ["Usage windows", "Pace", "Rules", "Held chats", "Activity"])
         await expect(dashboard(page).getByRole("region", { name })).toBeVisible();
       const rules = dashboard(page).getByRole("region", { name: "Rules" });
-      const queue = dashboard(page).getByRole("region", { name: "Queue" });
+      const held = dashboard(page).getByRole("region", { name: "Held chats" });
       await expect(rules).toContainText("No rules yet", { timeout: 30_000 });
-      await expect(queue).toContainText("No chat is held");
+      await expect(held).toContainText("No chat is held");
       // Hours that hold now, from two minutes ago to an hour from now, on the server's clock.
       const zoneLine = await rules.getByText(/Hours are the server's time/).textContent();
       const zone = /\((.+)\)/.exec(zoneLine ?? "")?.[1] ?? "UTC";
@@ -76,19 +76,17 @@ realTest.describe("new UI: the dashboard", () => {
       await openDashboard(page);
       await expect(own).toHaveAttribute("aria-selected", "true");
       await expect(workspaces(page).getByRole("tab")).toHaveCount(2);
-      await expect(queue).toContainText("Day hours: inside its hours until", { timeout: 30_000 });
+      await expect(held).toContainText("Day hours: inside its hours until", { timeout: 30_000 });
       // The hold began a moment ago.
-      await expect(queue).toContainText("its prompt cache is likely still warm");
+      await expect(held).toContainText("its prompt cache is likely still warm");
 
-      // Continue now: the chat goes on out of its turn, and the queue is empty.
-      await queue.getByRole("button", { name: "Continue now" }).click();
-      await expect(queue).toContainText("No chat is held", { timeout: 30_000 });
+      // Continue now: the chat goes on, and none is held.
+      await held.getByRole("button", { name: "Continue now" }).click();
+      await expect(held).toContainText("No chat is held", { timeout: 30_000 });
 
       // The activity says what happened, newest first.
       const done = dashboard(page).getByRole("region", { name: "Activity" }).getByRole("listitem");
-      await expect(done.nth(0)).toContainText("Continued now, out of its turn", {
-        timeout: 30_000,
-      });
+      await expect(done.nth(0)).toContainText("Continued now, by you", { timeout: 30_000 });
       await expect(done.nth(0)).toContainText("Day hours: inside its hours");
       await expect(done.nth(1)).toContainText("Paused");
       await expect(done.nth(1)).toContainText("Day hours: inside its hours");

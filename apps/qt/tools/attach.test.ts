@@ -105,6 +105,16 @@ describe("what goes with a message, in the web app's rules", () => {
     expect(qt.markersAt("line\n", ["[Image #1]"])).toBe("[Image #1] ");
   });
 
+  test("a paste longer than 50,000 characters goes as a file, but not the box's own words with their pictures", () => {
+    const long = "x".repeat(50_001);
+    expect(qt.pastesAsFile(long, 0)).toBe(true);
+    expect(qt.pastesAsFile(long.slice(1), 0)).toBe(false);
+    expect(qt.pastesAsFile(long, 1)).toBe(true);
+    expect(qt.pastesAsFile(`[Image #1] ${long}`, 1)).toBe(false);
+    expect(qt.pastesAsFile(`[Image #1] ${long}`, 0)).toBe(true);
+    expect(qt.pastesCopiedFiles("", "/usr/share/doc\n".repeat(4_000))).toBe(false);
+  });
+
   test("a paste of files a file manager copied, and the paths it names", () => {
     const cases: [string, string][] = [
       ["file:///home/me/notes%20one.txt\r\n", ""],

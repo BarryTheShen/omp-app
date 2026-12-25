@@ -1,5 +1,5 @@
 import type { SerializedDockview } from "dockview-react";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   blankTab,
   closeTab,
@@ -7,7 +7,8 @@ import {
   idleTabs,
   initialTabs,
   insertTab,
-  layoutStorage,
+  keepLayout,
+  layoutStorages,
   loadTabs,
   MAX_CLOSED,
   moveTab,
@@ -15,6 +16,7 @@ import {
   nameAfterChat,
   pinTab,
   previewTab,
+  readLayout,
   renameTab,
   reopenTab,
   saveLayout,
@@ -248,24 +250,47 @@ describe("workspace tabs", () => {
 });
 
 describe("where a page keeps its tabs", () => {
-  // The unit tests run without a DOM: each storage is a marker the choice returns.
-  beforeAll(() => {
-    vi.stubGlobal("localStorage", "the first window's storage");
-    vi.stubGlobal("sessionStorage", "the window's own storage");
-  });
-  afterAll(() => vi.unstubAllGlobals());
+  /** A browser's storages: one it shares between its windows, and each window's own. */
+  const storage = (): Storage => {
+    const kept = new Map<string, string>();
+    return {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    } as unknown as Storage;
+  };
+  afterEach(() => vi.unstubAllGlobals());
 
-  test("the first desktop window keeps them for the next start; another desktop window keeps its own", () => {
-    expect(layoutStorage(true, "")).toBe("the first window's storage");
-    expect(layoutStorage(true, "?window=main")).toBe("the first window's storage");
-    expect(layoutStorage(true, "?window=")).toBe("the first window's storage");
-    expect(layoutStorage(true, "?window=window-2")).toBe("the window's own storage");
-    expect(layoutStorage(true, "?folder=%2Ftmp&window=window-12")).toBe("the window's own storage");
+  test("two windows of a browser each get their own back; a new one begins with what was written last", () => {
+    const shared = storage();
+    const [first, second, third] = [storage(), storage(), storage()].map((own) => [own, shared]);
+    keepLayout("the first's", first);
+    keepLayout("the second's", second);
+    expect(readLayout(first)).toBe("the first's");
+    expect(readLayout(second)).toBe("the second's");
+    expect(readLayout(third)).toBe("the second's");
+    expect(readLayout([storage(), storage()])).toBeNull();
   });
 
-  test("a browser tab keeps them for the next start whatever its address says", () => {
-    expect(layoutStorage(false, "")).toBe("the first window's storage");
-    expect(layoutStorage(false, "?window=window-2")).toBe("the first window's storage");
+  test("a storage that is full is no reason to take the page down", () => {
+    const full = {
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    } as unknown as Storage;
+    const own = storage();
+    keepLayout("the page's", [full, own]);
+    expect(readLayout([own])).toBe("the page's");
+  });
+
+  test("a further desktop window's are its own alone; any other page's are there for the next start too", () => {
+    const [shared, own] = [storage(), storage()];
+    vi.stubGlobal("localStorage", shared);
+    vi.stubGlobal("sessionStorage", own);
+    for (const search of ["", "?window=main", "?window="])
+      expect(layoutStorages(true, search)).toEqual([own, shared]);
+    for (const search of ["?window=window-2", "?folder=%2Ftmp&window=window-12"])
+      expect(layoutStorages(true, search)).toEqual([own]);
+    expect(layoutStorages(false, "?window=window-2")).toEqual([own, shared]);
   });
 });
 

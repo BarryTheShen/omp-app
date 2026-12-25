@@ -127,6 +127,9 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | File | What it is |
 |---|---|
 | `omp-app.log`, `omp-app.log.1` | The app's log, and the part before it. Together they never pass 15 MiB. It records the versions and folders, omp's start and checks, every omp process, every browser connection (opened, closed with its code, turned away), every failed call, crashes, the page's errors, the page's measurements (such as how a lost connection came back), each stop of a chat's reply with the connection that asked, and every 30 seconds the server's memory and how long it was blocked at worst. It never holds your prompts, file contents, the access token in the launch link, or API keys, and each line is scrubbed for key and token shapes before it is saved. File paths and error messages can still appear. |
+| `moments/` | The slow moments your apps reported and how long you used them, a file a day, kept 60 days: what the dashboard's **Speed** draws. Never sent anywhere. |
+| `netlog/` | What each device's connection did (round trips, the size and time of each call, bytes sent), a file a day, kept 7 days. It holds no prompts and no file contents, and is never sent anywhere. |
+| `client-logs/` | Logs an app handed to the server, readable by your account only; the newest 20 are kept. |
 | `launch-token` | The secret in the launch link (after `#token=`), 43 characters, readable by your account only. It stays the same from one start to the next, so a saved link keeps working. Delete it and restart the app to get a new link; the old link then says it has expired. |
 | `instance.json` | The record of the running server: its process id, its link (with the token) and its version. The command, the window and `omp-app pair` read it to find the running app. It is removed when the server stops, and readable by your account only. |
 | `relay-keys.json` | On a computer that runs `omp-app relay` (or the desktop window's Use this computer's browser): the key it paired with for each app address. Readable by your account only. |
@@ -154,14 +157,16 @@ Undo: run `systemctl --user edit omp-app` again and delete the lines, or run `sy
 | `server-browser/profile/` | The profile of the app's own browser, with the sign-ins and cookies you made in it. |
 | `omp-app-usage-reset-policy.yml` | A small omp settings file the app adds to every chat it runs (see below). |
 | `tasks.json` | The queue of messages for chats (the Tasks list): scheduled messages and notices from programs, each sent when its chat is free. |
-| `threads/` | Workbench: each thread as `<id>.jsonl` (its entries, oldest first), its pictures in `<id>.files/`, and `briefing.json`, the day's briefing the server writes at 09:00. |
+| `threads/` | Workbench: each thread as `<id>.jsonl` (its entries, oldest first), its pictures in `<id>.files/`; `shared.json`, the chats each shared thread is shared with; and `briefing.json`, the day's briefing the server writes at 09:00. |
 | `shares-settings.json` | Whether services that chats start are shared by themselves (Settings → App → Sharing, "Share services that chats start"); on when the file is absent. |
+| `shares.json` | The pages and services you share, so they open again at the same address after an update of the server; the devices signed in to them only as hashes. |
+| `ui-files/` | The files of the web app's earlier builds, for pages still open on one; a build last served three days ago goes. |
 | `app-updates/` | The iPhone app's updates over the air: each published update in `<runtime version>/<published at>/`, the newest served to paired phones (except one a phone reports failed to start on it: that phone is offered the one before), and `signing/private-key.pem`, the key the update manifests are signed with. The app does not make the key: it is put there with the app's signing certificate, and must be readable by your account only. |
 | `push.json` | This server's notification keys, the devices that turned notifications on and the Bark server notifications also go to, with its keys: readable by your account only. |
 | `updates/`, `update-hold.json` | Releases downloaded by Update server, checked before they install; what an omp update holds back meanwhile. |
 | `omp-update.json`, `omp-update-settings.json`, `omp-update-request.json` | The state, settings and requests of omp's own update job, where one runs. |
 | `usage-shares.json`, `usage-pause-extras.json` | Each chat's estimated part of its provider's usage window, and the chats' budgets and the usage rules' scopes. |
-| `chat-index.sqlite`, `search-settings.json`, `search-key` | Search by meaning: the index of the chats' text, its settings, and the embedding service's key (readable by your account only). |
+| `chat-index.dat`, `search-settings.json`, `search-key` | Search by meaning: the index of the chats' text, its settings, and the embedding service's key (readable by your account only). |
 | `tui-settings.yml` | The omp settings `omp-app tui` adds to omp's own, so omp in the terminal never updates itself apart from the app. |
 | `device-access/` | Agent access: the linked computers and what ran on each. Its `ssh_config` and proxy socket live in `$XDG_RUNTIME_DIR/omp-app-access` (here, under `run/`, only when that variable is unset). |
 | `speech-to-text.json` | Voice input's settings: the transcription servers with their keys (readable by your account only; keys are never sent to a page), the language, the words to recognise and how long recordings are kept. |

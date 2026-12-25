@@ -116,6 +116,14 @@ realTest.describe("new UI: the app's own browser", () => {
         timeout: 15_000,
       });
 
+      // A double click selects a word, which what is typed next replaces.
+      await view.dblclick({ position: { x: 40, y: bounds.height * 0.75 } });
+      await page.keyboard.type("bye");
+      await page.keyboard.press("Enter");
+      await expect(panel(page).getByRole("tab", { name: "typed:bye-secret" })).toBeVisible({
+        timeout: 15_000,
+      });
+
       // A new page takes the typing at once, like a browser's new tab: the press puts the cursor in its empty address,
       // and what is typed there, Enter included, opens in the new page while the first keeps its own.
       await panel(page).getByRole("button", { name: "New page" }).click();
@@ -124,7 +132,7 @@ realTest.describe("new UI: the app's own browser", () => {
       await expect(panel(page).getByRole("tab", { name: "Test page" })).toBeVisible({
         timeout: 30_000,
       });
-      await expect(panel(page).getByRole("tab", { name: "typed:hello" })).toBeVisible();
+      await expect(panel(page).getByRole("tab", { name: "typed:bye-secret" })).toBeVisible();
       await expect(panel(page).getByRole("tab")).toHaveCount(2);
       expect(realApp.problems).toEqual([]);
     },

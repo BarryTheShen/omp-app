@@ -25,21 +25,24 @@ const KINDS = [
 
 /**
  * Workbench's search row (#146): one box for words and typed filters (`kind:bug tag:ios is:waiting`), and a Filter menu
- * that writes the same filters into it, from the kinds, the tags these threads carry, and "Waiting on me".
+ * that writes the same filters into it, from the kinds, the tags these threads carry, and "Waiting on me". `className`:
+ * its room among what stands around it.
  */
 export function WorkbenchSearch({
   text,
   onText,
   threads,
+  className,
 }: {
   readonly text: string;
   readonly onText: (next: string) => void;
   readonly threads: readonly WorkThreadSummary[];
+  readonly className?: string;
 }): ReactNode {
   const tags = tagsInUse(threads);
   const toggle = (token: string): void => onText(toggleFilter(text, token));
   return (
-    <div className="flex shrink-0 items-center gap-1 px-2 pb-1.5">
+    <div className={cn("flex shrink-0 items-center gap-1", className)}>
       <div className="relative flex min-w-0 flex-1 items-center">
         <Search
           aria-hidden="true"

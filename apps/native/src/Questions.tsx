@@ -4,21 +4,21 @@
  * countdown, as the web's card has them), a choice, a yes or no, a text (with its sign-in page for a sign-in's), or a
  * tool's approval with omp's own grants. The rules are the web's (`asks.ts`). The answer goes to omp (`onAnswer`).
  */
-import type {
-  ApproveDialog,
-  AskDialog,
-  FormBlock,
-  FormChoiceField,
-  FormDialog,
-  FormSpan,
-  HostDialogAnswer,
-  HostDialogRequest,
-  SignInLink,
+import type { AppClient } from "@omp-app/client";
+import {
+  type ApproveDialog,
+  type AskDialog,
+  type FormBlock,
+  type FormChoiceField,
+  type FormDialog,
+  type FormSpan,
+  type HostDialogAnswer,
+  type HostDialogRequest,
+  signInWord,
 } from "@omp-app/contracts/chat-host";
-import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import {
   type AskQuestion,
@@ -36,17 +36,48 @@ import {
   reviewLine,
   useSecondsLeft,
 } from "../../ui/src/chat/asks";
-import { signInHref } from "../../ui/src/chat/signInHref";
+import { CardContext, cardName, forgetCard, useCardField } from "./cardState";
 import { useCardCap } from "./keyboard";
 import { Md } from "./Rows";
+import { SignInPage } from "./SignInPage";
 import { colors } from "./theme";
 
 const spansText = (spans: readonly FormSpan[]): string => spans.map((span) => span.text).join("");
 
 export function QuestionCard({
+  client,
+  chat,
   request,
   onAnswer,
 }: {
+  client: AppClient;
+  /** The chat that asks: what is filled in is kept for it (`cardState.ts`). */
+  chat: string;
+  request: HostDialogRequest;
+  /** Sends the answer to the chat's omp. */
+  onAnswer: (id: string, answer: HostDialogAnswer) => Promise<void>;
+}) {
+  const card = cardName(chat, request);
+  return (
+    <CardContext.Provider key={card} value={card}>
+      <Card
+        client={client}
+        request={request}
+        onAnswer={async (id, answer) => {
+          await onAnswer(id, answer);
+          forgetCard(card);
+        }}
+      />
+    </CardContext.Provider>
+  );
+}
+
+function Card({
+  client,
+  request,
+  onAnswer,
+}: {
+  client: AppClient;
   request: HostDialogRequest;
   /** Sends the answer to the chat's omp. */
   onAnswer: (id: string, answer: HostDialogAnswer) => Promise<void>;
@@ -113,24 +144,38 @@ export function QuestionCard({
       );
       break;
     case "ui.input":
-    case "ui.editor":
-      body = (
-        <>
-          {request.method === "ui.input" && request.params.signIn !== undefined ? (
-            <SignInLinks link={request.params.signIn} />
-          ) : null}
-          <TextAnswer
-            title={request.params.title}
-            prefill={request.method === "ui.editor" ? (request.params.prefill ?? "") : ""}
-            placeholder={request.method === "ui.input" ? request.params.placeholder : undefined}
-            multiline={request.method === "ui.editor"}
-            sending={sending}
-            onSubmit={(value) => void answer({ value })}
-            onSkip={skip}
-          />
-        </>
+    case "ui.editor": {
+      const signIn = request.method === "ui.input" ? request.params.signIn : undefined;
+      const box = (
+        <TextAnswer
+          title={request.params.title}
+          prefill={request.method === "ui.editor" ? (request.params.prefill ?? "") : ""}
+          placeholder={request.method === "ui.input" ? request.params.placeholder : undefined}
+          multiline={request.method === "ui.editor"}
+          sending={sending}
+          onSubmit={(value) => void answer({ value })}
+          onSkip={skip}
+        />
       );
+      body =
+        signIn === undefined ? (
+          box
+        ) : (
+          <>
+            <Text style={styles.title}>Sign in to {signInWord(signIn.name)}</Text>
+            <SignInPage
+              key={signIn.url}
+              client={client}
+              link={signIn}
+              Press={SmallButton}
+              onCancel={sending ? undefined : skip}
+            >
+              {box}
+            </SignInPage>
+          </>
+        );
       break;
+    }
     case "ui.approve":
       body = <Approval prompt={request.params.prompt} sending={sending} onAnswer={answer} />;
       break;
@@ -165,18 +210,18 @@ function FormCard({
   onSubmit: (answer: HostDialogAnswer) => void;
   onSkip: () => void;
 }) {
-  const [checked, setChecked] = useState<readonly (readonly number[])[]>(() =>
+  const [checked, setChecked] = useCardField<readonly (readonly number[])[]>("checked", () =>
     form.fields.map((field) =>
       field.kind === "choice"
         ? field.options.flatMap((option, index) => (option.checked ? [index] : []))
         : [],
     ),
   );
-  const [texts, setTexts] = useState<readonly string[]>(() =>
+  const [texts, setTexts] = useCardField<readonly string[]>("texts", () =>
     form.fields.map((field) => (field.kind === "text" ? field.value : "")),
   );
   /** Each card's verdict: its yes side, its no side, or none yet (skipped, sends nothing). */
-  const [verdicts, setVerdicts] = useState<readonly (boolean | null)[]>(() =>
+  const [verdicts, setVerdicts] = useCardField<readonly (boolean | null)[]>("verdicts", () =>
     (form.cards ?? []).map(() => null),
   );
   const cards = form.cards ?? [];
@@ -449,8 +494,9 @@ function AskCard({
   const { questions } = dialog;
   const count = questions.length;
   const reviewTab = count > 1 ? count : null;
-  const [tab, setTab] = useState(0);
-  const [chosen, setChosen] = useState<readonly Chosen[]>(() =>
+  const [tab, showTab] = useCardField("tab", () => 0);
+  const setTab = (next: number) => showTab(() => next);
+  const [chosen, setChosen] = useCardField<readonly Chosen[]>("chosen", () =>
     questions.map(() => NOTHING_CHOSEN),
   );
   // The answer whose preview shows: the recommended one, then the one last tapped.
@@ -499,6 +545,7 @@ function AskCard({
           automaticallyAdjustsScrollIndicatorInsets={false}
           horizontal
           showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.tabs}
         >
           {[...questions.map((question, index) => questionName(question, index)), "Review"].map(
@@ -719,31 +766,6 @@ function Review({
   );
 }
 
-/** A sign-in's page, for omp's question that waits on it: opened in Safari, or copied to open anywhere. */
-function SignInLinks({ link }: { link: SignInLink }) {
-  const [copied, setCopied] = useState(false);
-  const href = signInHref(link.url);
-  return (
-    <View style={styles.field}>
-      {href === null ? (
-        <Text selectable style={styles.muted}>
-          {link.name}'s sign-in address is not a web page the app opens: {link.url}
-        </Text>
-      ) : (
-        <SmallButton
-          label={`Open ${link.name}'s sign-in page`}
-          primary
-          onPress={() => void Linking.openURL(href)}
-        />
-      )}
-      <SmallButton
-        label={copied ? "Copied" : "Copy link"}
-        onPress={() => void Clipboard.setStringAsync(link.url).then(() => setCopied(true))}
-      />
-    </View>
-  );
-}
-
 function SmallButton({
   label,
   primary = false,
@@ -768,7 +790,9 @@ function SmallButton({
         (pressed || disabled) && styles.dim,
       ]}
     >
-      <Text style={primary ? styles.primaryLabel : styles.quietLabel}>{label}</Text>
+      <Text style={[primary ? styles.primaryLabel : styles.quietLabel, styles.centered]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -790,14 +814,15 @@ function TextAnswer({
   onSubmit: (value: string) => void;
   onSkip: () => void;
 }) {
-  const [value, setValue] = useState(prefill);
+  // A line omp asks for may be a key or a sign-in's code; a text in the editor is a text.
+  const [value, setValue] = useCardField("value", () => prefill, !multiline);
   return (
     <>
       <Text style={styles.title}>{title}</Text>
       <TextInput
         style={[styles.input, multiline && styles.inputTall]}
         value={value}
-        onChangeText={setValue}
+        onChangeText={(text) => setValue(() => text)}
         multiline={multiline}
         placeholder={placeholder}
         placeholderTextColor={colors.muted}
@@ -814,7 +839,8 @@ function TextAnswer({
   );
 }
 
-function Choice({
+/** One answer to pick, in a chat's question and in a Workbench thread's alike. */
+export function Choice({
   label,
   description,
   recommended = false,
@@ -995,6 +1021,7 @@ const styles = StyleSheet.create({
   reviewRow: { gap: 2, paddingVertical: 4 },
   small: {
     minHeight: 36,
+    paddingVertical: 6,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
@@ -1017,5 +1044,6 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.5 },
   primaryLabel: { color: colors.onAccent, fontSize: 16, fontWeight: "600" },
   quietLabel: { color: colors.accent, fontSize: 16 },
+  centered: { textAlign: "center" },
   problem: { color: colors.danger, fontSize: 14 },
 });

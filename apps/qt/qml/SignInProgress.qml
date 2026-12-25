@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "settings.mjs" as S
+import "signin.mjs" as SignIn
 
 // A sign-in while it runs, as the web's `SignInProgress.tsx` (a provider's in Settings → Providers, an MCP server's in
 // Settings → Tools): omp signs in inside the open chat, so its page (the chat's `signIn`, from omp's `ui_open_url`) is
@@ -16,6 +17,7 @@ Rectangle {
     signal cancelling()
     readonly property var status: session.chatStatus === "" ? ({}) : JSON.parse(session.chatStatus)
     readonly property var page: status.signIn || null
+    readonly property string pageUrl: page !== null ? page.url : ""
     readonly property var question: S.signInQuestion(session.asks === "" ? [] : JSON.parse(session.asks))
     implicitHeight: progress.implicitHeight + 20
     radius: Theme.radius(8)
@@ -38,70 +40,52 @@ Rectangle {
         Label {
             visible: progressBox.page !== null
             Layout.fillWidth: true
-            text: "Sign in to " + progressBox.subject + " on its page."
+            text: "Sign in to " + SignIn.signInWord(progressBox.subject)
             color: Theme.t1
             font.pixelSize: Theme.body
+            font.weight: Font.Medium
             wrapMode: Text.Wrap
         }
-        Label {
-            visible: progressBox.page !== null && progressBox.page.instructions !== undefined
-            Layout.fillWidth: true
-            text: progressBox.page !== null && progressBox.page.instructions ? progressBox.page.instructions : ""
-            color: Theme.t2
-            font.pixelSize: Theme.small
-            wrapMode: Text.Wrap
-        }
-        RowLayout {
-            visible: progressBox.page !== null
-            spacing: 6
-            SettingRow.Plain {
-                filled: true
-                text: "Open the page"
-                onClicked: Qt.openUrlExternally(progressBox.page.url)
-            }
-            SettingRow.Plain {
-                outlined: true
-                text: copied.running ? "Copied" : "Copy link"
-                onClicked: {
-                    linkCopy.text = progressBox.page.url
-                    linkCopy.selectAll()
-                    linkCopy.copy()
-                    copied.restart()
-                }
-                Timer { id: copied; interval: 1500 }
-                TextEdit { id: linkCopy; visible: false }
-            }
-        }
-        // omp's question (a code, an address), as the chat shows it.
-        ColumnLayout {
-            visible: progressBox.question !== undefined
-            Layout.fillWidth: true
-            spacing: 4
-            Label {
+        // One for each page, anew (not for each word of the chat's status: a press met one that was just gone).
+        Repeater {
+            model: progressBox.pageUrl === "" ? [] : [progressBox.pageUrl]
+            delegate: SignInPage {
+                required property string modelData
                 Layout.fillWidth: true
-                text: progressBox.question !== undefined ? progressBox.question.params.title || "" : ""
-                color: Theme.t1
-                font.pixelSize: Theme.body
-                wrapMode: Text.Wrap
-            }
-            RowLayout {
-                spacing: 6
-                SettingRow.Field {
-                    id: code
-                    Layout.preferredWidth: 260
-                    placeholderText: progressBox.question !== undefined ? progressBox.question.params.placeholder || "" : ""
-                    Accessible.name: progressBox.question !== undefined ? progressBox.question.params.title || "Answer" : "Answer"
-                    onAccepted: finish.clicked()
-                }
-                SettingRow.Plain {
-                    id: finish
-                    filled: true
-                    text: "Finish sign-in"
-                    enabled: code.text.trim() !== ""
-                    onClicked: {
-                        if (progressBox.question === undefined) return
-                        session.answer(progressBox.question.id, JSON.stringify({ value: code.text.trim() }))
-                        code.text = ""
+                link: ({ url: modelData, name: progressBox.subject })
+                instructions: progressBox.page !== null ? progressBox.page.instructions || "" : ""
+                // omp's question (a code, an address), as the chat shows it.
+                ColumnLayout {
+                    visible: progressBox.question !== undefined
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Label {
+                        Layout.fillWidth: true
+                        text: progressBox.question !== undefined ? progressBox.question.params.title || "" : ""
+                        color: Theme.t1
+                        font.pixelSize: Theme.body
+                        wrapMode: Text.Wrap
+                    }
+                    RowLayout {
+                        spacing: 6
+                        SettingRow.Field {
+                            id: code
+                            Layout.preferredWidth: 260
+                            placeholderText: progressBox.question !== undefined ? progressBox.question.params.placeholder || "" : ""
+                            Accessible.name: progressBox.question !== undefined ? progressBox.question.params.title || "Answer" : "Answer"
+                            onAccepted: finish.clicked()
+                        }
+                        SettingRow.Plain {
+                            id: finish
+                            filled: true
+                            text: "Finish sign-in"
+                            enabled: code.text.trim() !== ""
+                            onClicked: {
+                                if (progressBox.question === undefined) return
+                                session.answer(progressBox.question.id, JSON.stringify({ value: code.text.trim() }))
+                                code.text = ""
+                            }
+                        }
                     }
                 }
             }

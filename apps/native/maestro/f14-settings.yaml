@@ -1,5 +1,6 @@
 # Settings (the gear at the foot of the chat list): omp's tabs, one on its own screen; a switch changed shows its dot
-# and Reset, Reset takes it back out of the settings file; the search finds a setting by its words.
+# and Reset, Reset takes it back out of the settings file; the search finds a setting by its words; a table takes a row;
+# a list of many choices is searched for the one to add.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -15,17 +16,17 @@ appId: app.ompapp.native
 - takeScreenshot: f14-settings
 - tapOn: "Appearance.*"
 - extendedWaitUntil:
-    visible: "Color-Blind Mode"
+    visible: "Agent Reactions"
     timeout: 20000
 - tapOn:
-    id: "setting-colorBlindMode"
+    id: "setting-tui.reactions"
 - extendedWaitUntil:
-    visible: "Reset Color-Blind Mode"
+    visible: "Reset Agent Reactions"
     timeout: 20000
 - takeScreenshot: f14-changed
-- tapOn: "Reset Color-Blind Mode"
+- tapOn: "Reset Agent Reactions"
 - extendedWaitUntil:
-    notVisible: "Reset Color-Blind Mode"
+    notVisible: "Reset Agent Reactions"
     timeout: 20000
 - swipe:
     start: "30%,55%"
@@ -37,3 +38,60 @@ appId: app.ompapp.native
     visible: "Show Inline Images"
     timeout: 10000
 - takeScreenshot: f14-search
+# A setting that is a table: a row is added and saved, and Reset takes it out of the file again.
+- eraseText: 30
+- inputText: "tool approval policies"
+- extendedWaitUntil:
+    visible: "Add to Tool Approval Policies"
+    timeout: 10000
+- tapOn: "Add to Tool Approval Policies"
+- tapOn: "Tool, row 1"
+- inputText: "bash"
+- pressKey: Enter
+- tapOn: "bash: What it may do: Allow"
+- tapOn: "Ask"
+- extendedWaitUntil:
+    visible: "bash: What it may do: Ask"
+    timeout: 10000
+- takeScreenshot: f14-table
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Reset Tool Approval Policies"
+    timeout: 20000
+- assertNotVisible: "Save"
+- takeScreenshot: f14-table-saved
+- tapOn: "Reset Tool Approval Policies"
+- extendedWaitUntil:
+    notVisible: "Tool, row 1"
+    timeout: 20000
+# 46 choices to add from: more than iOS's own sheet shows, so they open in one with a search.
+- tapOn: "Search the settings"
+- eraseText: 30
+- inputText: "image url backends"
+- extendedWaitUntil:
+    visible: "Add to Image URL Backends"
+    timeout: 10000
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Add to Image URL Backends"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Add to Image URL Backends"
+- extendedWaitUntil:
+    visible: "Search the choices"
+    timeout: 10000
+- takeScreenshot: f14-choices
+- tapOn: "Search the choices"
+- inputText: "imgu"
+- extendedWaitUntil:
+    notVisible: "ImageShack"
+    timeout: 10000
+- takeScreenshot: f14-choices-found
+- tapOn: "Imgur"
+- extendedWaitUntil:
+    visible: "Take Imgur out"
+    timeout: 20000
+- tapOn: "Reset Image URL Backends"
+- extendedWaitUntil:
+    notVisible: "Take Imgur out"
+    timeout: 20000

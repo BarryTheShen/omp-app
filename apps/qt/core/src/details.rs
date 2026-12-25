@@ -10,12 +10,14 @@ pub struct Details {
     goal: Option<Value>,
     /// The subagents in the order they started; `view` lists them as `in_order` has them.
     agents: Vec<Value>,
+    /// The subagents the chat's events told of since the list of them was asked for; None while it is not on its way.
+    heard: Option<HashSet<String>>,
     now: Box<dyn Fn() -> i64 + Send>,
 }
 
 impl Details {
     pub fn new(now: impl Fn() -> i64 + Send + 'static) -> Self {
-        Self { todos: Vec::new(), goal: None, agents: Vec::new(), now: Box::new(now) }
+        Self { todos: Vec::new(), goal: None, agents: Vec::new(), heard: None, now: Box::new(now) }
     }
 
     /// `get_state`'s todo list, when it gives one.
@@ -30,16 +32,29 @@ impl Details {
         self.goal = (!goal.is_null()).then(|| goal.clone());
     }
 
+    /// The list of subagents is asked for (`set_agents`), beside the chat's events.
+    pub fn asking_agents(&mut self) {
+        self.heard = Some(HashSet::new());
+    }
+
     /// omp's roster (`get_subagents`) after the ended agents its roster forgot (`ended_agents`), as the web's
-    /// `setAgents`.
+    /// `setAgents`. What the events told of one since it was asked for stands.
     pub fn set_agents(&mut self, live: &[Value], ended: &[Value]) {
         let ids: HashSet<&str> = live.iter().filter_map(|agent| agent["id"].as_str()).collect();
         let ended = ended.iter().filter(|agent| !agent["id"].as_str().is_some_and(|id| ids.contains(id)));
         let mut read: Vec<&Value> = ended.chain(live).collect();
         read.sort_by_key(|agent| started(agent));
-        self.agents.clear();
+        let heard = self.heard.take().unwrap_or_default();
+        let newer: Vec<Value> = std::mem::take(&mut self.agents).into_iter()
+            .filter(|agent| agent["id"].as_str().is_some_and(|id| heard.contains(id)))
+            .collect();
         for agent in read {
             self.put(agent.clone());
+        }
+        for agent in newer {
+            let mut whole = self.known(agent["id"].as_str());
+            whole.extend(agent.as_object().cloned().unwrap_or_default());
+            self.put(Value::Object(whole));
         }
     }
 
@@ -85,6 +100,7 @@ impl Details {
                 };
                 set(&mut agent, "status", status.map(Value::from).as_ref());
                 agent.insert("lastUpdate".into(), json!((self.now)()));
+                self.hear(&agent);
                 self.put(Value::Object(agent));
                 true
             }
@@ -110,6 +126,7 @@ impl Details {
                 set(&mut agent, "status", progress.get("status"));
                 agent.insert("progress".into(), progress.clone());
                 agent.insert("lastUpdate".into(), json!((self.now)()));
+                self.hear(&agent);
                 self.put(Value::Object(agent));
                 true
             }
@@ -120,6 +137,12 @@ impl Details {
     /// What the panels draw: `{ todos, goal, agents }`, the agents by their index.
     pub fn view(&self) -> Value {
         json!({ "todos": self.todos, "goal": self.goal, "agents": in_order(&self.agents) })
+    }
+
+    fn hear(&mut self, agent: &Map<String, Value>) {
+        if let (Some(heard), Some(id)) = (&mut self.heard, agent["id"].as_str()) {
+            heard.insert(id.to_owned());
+        }
     }
 
     fn known(&self, id: Option<&str>) -> Map<String, Value> {

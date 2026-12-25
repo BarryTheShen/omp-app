@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { watch } from "node:fs";
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FolderPath, WorkspaceFileChanged, WorkspaceRelativePath } from "@omp-app/contracts";
 import { FileWatchRegistry } from "../fs/file-watch-registry";
+import { removeTree } from "../fs/remove-tree";
 import {
   CHANGE_DEBOUNCE_MS,
   WATCH_POLL_MS,
@@ -27,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => {
   watches?.close();
   watches = null;
-  await rm(scratch, { recursive: true, force: true });
+  await removeTree(scratch);
 });
 
 /** The changes told, as they arrive. */
@@ -61,6 +62,31 @@ describe("the Files panel's watches (#2782)", () => {
     expect(heard).toContainEqual({ folder, path: path("notes/b.md"), change: "deleted" });
     expect(heard.filter((event) => event.path === "notes/a.md")).toHaveLength(1);
   });
+
+  test("a watched file tells each save, though every one puts another file in its place, and one deleted and made again", async () => {
+    const registry = new FileWatchRegistry();
+    watches = new WorkspaceWatches({ registry });
+    const heard = listen(watches);
+    const file = join(folder, "notes", "a.md");
+    await watches.set("connection-1", folder, [path("notes/a.md")]);
+    for (let save = 1; save <= 3; save += 1) {
+      await writeFile(join(scratch, "new"), `save ${save}`.repeat(save));
+      await rename(join(scratch, "new"), file);
+      await until(() => heard.length === save);
+      expect(heard).toHaveLength(save);
+    }
+    await rm(file);
+    await until(() => heard.at(-1)?.change === "deleted");
+    expect(heard).toHaveLength(4);
+    // A file that is gone is not a file that cannot be watched.
+    expect(registry.snapshot()).toEqual({ state: "ok" });
+    await writeFile(file, "back");
+    await until(() => heard.length === 5, WATCH_POLL_MS + 2_000);
+    expect(heard).toHaveLength(5);
+    await appendFile(file, " and changed");
+    await until(() => heard.length === 6);
+    expect(heard).toHaveLength(6);
+  }, 20_000);
 
   test("a watch ends with the last connection that named it", async () => {
     watches = new WorkspaceWatches({ registry: new FileWatchRegistry() });

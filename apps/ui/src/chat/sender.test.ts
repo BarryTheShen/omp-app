@@ -1,5 +1,5 @@
 import { type AppClient, LinkLost } from "@omp-app/client";
-import { AppFailure, type FolderPath, type ThreadId } from "@omp-app/contracts";
+import { AppFailure, type FolderPath, type ThreadId, withAppNotice } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { keepDraftsIn } from "./drafts";
 import { MessageSender, OpensAgain, type SendingChat, stopReply } from "./sender";
@@ -64,6 +64,9 @@ describe("stopping a chat's reply", () => {
   function setUp() {
     const store = new ChatStore();
     store.markWorking();
+    /** The reads of omp's state that wait for the link, and whether a reply runs when they are answered. */
+    const reads: (() => void)[] = [];
+    const streaming = { now: false };
     const asked: {
       sendId?: string;
       signal: AbortSignal;
@@ -73,8 +76,15 @@ describe("stopping a chat's reply", () => {
     const client = {
       hasCapability: () => true,
       port: () => ({
-        request: (args: { sendId?: string }, { signal }: { signal: AbortSignal }) =>
+        request: (
+          args: { sendId?: string; method: string },
+          { signal = new AbortController().signal }: { signal?: AbortSignal } = {},
+        ) =>
           new Promise((resolve, reject) => {
+            if (args.method === "get_state") {
+              reads.push(() => resolve({ isStreaming: streaming.now }));
+              return;
+            }
             signal.addEventListener("abort", () => reject(failure("omp_error")));
             asked.push({
               ...(args.sendId === undefined ? {} : { sendId: args.sendId }),
@@ -86,7 +96,11 @@ describe("stopping a chat's reply", () => {
       }),
     } as unknown as AppClient;
     const label = () => store.getSnapshot().activity?.label;
-    return { store, asked, label, stopped: stopReply(client, store, chatId) };
+    const late: string[] = [];
+    const stopped = stopReply(client, store, chatId, (messages) =>
+      late.push(...messages.map(({ text }) => text)),
+    );
+    return { store, asked, label, stopped, late, reads, streaming };
   }
 
   test("the chat says so from the press on; a lost answer is asked for again as the same Stop", async () => {
@@ -103,6 +117,33 @@ describe("stopping a chat's reply", () => {
     expect(label()).toBe("Stopping");
     store.apply({ kind: "event", event: { type: "agent_end", messages: [] } } as never);
     expect(label()).toBeUndefined();
+  });
+
+  test("a Stop given up gives back what it took out of the queue once the link is back, however late", async () => {
+    vi.useFakeTimers();
+    try {
+      const { stopped, asked, late, reads, streaming } = setUp();
+      const given = expect(stopped).rejects.toThrow("The app's server did not answer.");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await given;
+      expect(reads).toHaveLength(1);
+      // Another reply runs by then: the same Stop again would stop that one, had the first not arrived.
+      streaming.now = true;
+      reads[0]?.();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(asked).toHaveLength(1);
+      streaming.now = false;
+      await vi.advanceTimersByTimeAsync(60_000);
+      reads[1]?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked).toHaveLength(2);
+      expect(asked[1]?.sendId).toBe(asked[0]?.sendId);
+      asked[1]?.answer();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(late).toEqual(["queued"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("a Stop that does not get through for a minute is given up: it would stop a later reply", async () => {
@@ -204,6 +245,41 @@ describe("sending a chat's messages", () => {
       expect(back).toEqual(boxes > 0 ? ["hello"] : []);
       expect(await keptIn(threadHome(chatId))).toEqual(boxes > 0 ? [] : ["hello"]);
     }
+  });
+
+  test("a Stop gives back what you wrote; a notice stays in the queue, also after a restart, and goes into the next reply", async () => {
+    const notice = withAppNotice("thread", "Builder: done");
+    const before = chatOf();
+    const own = before.sender.afterStop([{ text: "mine" }, { text: notice }]);
+    expect(own.map(({ text }) => text)).toEqual(["mine"]);
+    expect(before.store.getSnapshot().queue.followUp).toEqual([notice]);
+    await settle();
+    expect(before.asked).toHaveLength(0);
+
+    const { sender, store, asked, last } = chatOf({
+      dress: (text) => ({ text: `dressed ${text}` }),
+    });
+    sender.resume();
+    await settle();
+    await settle();
+    expect(asked).toHaveLength(0);
+    expect(store.getSnapshot().queue.followUp).toEqual([notice]);
+    store.markWorking();
+    sender.replyBegan();
+    await settle();
+    expect(last()).toMatchObject({ text: notice, streamingBehavior: "steer" });
+    expect(store.getSnapshot().queue.followUp).toEqual([]);
+    // The line drops before the server has it: the reply after this one takes it, as the same message.
+    last().fail(failure("omp_error"));
+    await settle();
+    expect(store.getSnapshot().queue.followUp).toEqual([notice]);
+    sender.replyBegan();
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(last().sendId).toBe(asked[0]?.sendId);
+    last().answer();
+    await settle();
+    expect(await keptIn(threadHome(chatId))).toEqual([]);
   });
 
   test("into a running reply it is a steer, in the queue from the press on; behind the reply, a follow-up", async () => {

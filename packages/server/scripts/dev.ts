@@ -6,11 +6,15 @@ import { VERSION as OMP_VERSION } from "@oh-my-pi/pi-utils/dirs";
 import {
   AppFailure,
   CapabilityMap,
+  chatSessionEventStream,
   FolderPath,
   RunningChatsPort,
   SessionFilePath,
+  SIGN_INS_SECTION,
   streamKey,
   ThreadId,
+  WORK_THREAD_ETAS_SECTION,
+  WORK_THREAD_SHARES_SECTION,
   withAppNotice,
 } from "@omp-app/contracts";
 import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contracts/chat-host";
@@ -35,7 +39,12 @@ import {
   unhealthyAfterFailedChecks,
 } from "../src/capabilities/omp-version";
 import { ACCESS_SSH_CONFIG_ENV } from "../src/chat-host/access-note";
-import { createMachineNames, openDevicePairing, tailscaleWhois } from "../src/devices";
+import {
+  createMachineNames,
+  DeviceVersions,
+  openDevicePairing,
+  tailscaleWhois,
+} from "../src/devices";
 import { chatScopeOf } from "../src/devices/access/paths";
 import { openDeviceAccess } from "../src/devices/access/routes";
 import { readTailnetPaths } from "../src/devices/tailnet-paths";
@@ -53,7 +62,12 @@ import {
   listProcesses,
   startStatsSampler,
 } from "../src/logging";
-import { createProviderAccountStore } from "../src/modules/A1/accounts";
+import {
+  createProviderAccountStore,
+  lastSignIn,
+  readSignInEnds,
+  SignInReminders,
+} from "../src/modules/A1/accounts";
 import { AppLookStoreService } from "../src/modules/A1/app-look";
 import { AttachmentStoreService } from "../src/modules/A1/attachments";
 import { BackgroundJobStopStoreService } from "../src/modules/A1/background-jobs";
@@ -93,6 +107,7 @@ import { MomentLog } from "../src/moment-log";
 import { Moments, momentsReport } from "../src/moments";
 import { NetLog } from "../src/netlog";
 import { chatHostCommand, chatHostProgram, ompCommand } from "../src/omp-host/chat-command";
+import { PicturesAhead } from "../src/pictures/ahead";
 import {
   type A0PortContext,
   AppUpdater,
@@ -154,7 +169,10 @@ import { OpenLinks } from "../src/shown-check";
 import { answerThreadCall, type ThreadRelay } from "../src/threads/agent";
 import { startBriefings } from "../src/threads/briefing";
 import { carryOverQuestions } from "../src/threads/carry-over";
+import { startLateThreads, ThreadEtas } from "../src/threads/etas";
 import { startIdleQuestionCloser } from "../src/threads/idle";
+import { backMessage, PutAway } from "../src/threads/put-away";
+import { SharedThreads } from "../src/threads/shared";
 import { WorkThreadStore } from "../src/threads/store";
 import { answerAgentCall } from "../src/todos/agent";
 import { SiyuanMirror } from "../src/todos/siyuan-mirror";
@@ -190,6 +208,8 @@ export interface CompositionServerOptions {
   readonly newChatsReady?: boolean;
   /** The version shown to the browser; the installed app passes its release version. */
   readonly serverVersion?: string;
+  /** How GitHub is asked for the apps' newest releases; the tests' servers ask nobody. */
+  readonly askReleases?: (url: string, init?: RequestInit) => Promise<Response>;
   /**
    * The launch token, the secret in the app's link. The installed command passes the one it keeps across restarts
    * (`src/launch-token.ts`); without one, every start makes a new one.
@@ -539,6 +559,9 @@ export async function createCompositionServer(
   });
   // Workbench's threads (one per piece of work), kept in the app's data folder.
   const workThreadStore = await WorkThreadStore.open(appDataDir);
+  const threadEtas = await ThreadEtas.open(workThreadStore);
+  const sharedThreads = await SharedThreads.open(workThreadStore);
+  const putAway = await PutAway.open(workThreadStore);
   /** A chat's name as the chat list shows it, for the changes its agent makes to the to-do list. */
   const chatTitle = (threadId: ThreadId): Promise<string | null> =>
     runningChatTitle(threadId, {
@@ -584,13 +607,7 @@ export async function createCompositionServer(
   alertReportTimer.unref?.();
   // One chat's agent opens a thread for another; their posts in it reach each other as notices, now or once free.
   const threadRelay: ThreadRelay = {
-    tell: async (threadId, text) => {
-      const target = { kind: "chat", threadId } as const;
-      const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true });
-      if (delivery.outcome === "sent") return;
-      if (delivery.outcome === "gone") throw new Error(delivery.problem);
-      await taskQueue.add({ text, target, label: "Workbench", when: { kind: "free" } });
-    },
+    tell: (threadId, text) => taskQueue.tell(threadId, text),
     known: async (threadId) =>
       a0Runtime.sessionFileOf(threadId) !== undefined ||
       (await sessionFileStore.findSession(threadId)) !== undefined,
@@ -602,9 +619,14 @@ export async function createCompositionServer(
     alerts,
     ...(netLog === undefined ? {} : { netLog }),
     ...(moments === undefined ? {} : { moments }),
+    appHeard: (connectionId, app) => deviceVersions.heard(connectionId, app),
     resting,
     links,
     usageResumeFile: join(appDataDir, "usage-resume.json"),
+    signInResume: {
+      file: join(appDataDir, "sign-in-resume.json"),
+      signedInAt: (provider) => lastSignIn(providerAccountStore.dbPath, provider),
+    },
     updateHoldFile: join(appDataDir, "update-hold.json"),
     ompUpdates: {
       status: join(appDataDir, "omp-update.json"),
@@ -615,6 +637,7 @@ export async function createCompositionServer(
       dir: join(appDataDir, "updates"),
       installed: serverVersion,
       ompStatus: join(appDataDir, "omp-update.json"),
+      ...(options.askReleases === undefined ? {} : { fetch: options.askReleases }),
     }),
     usagePauseFile: join(appDataDir, "usage-pause.json"),
     usagePauseExtrasFile: join(appDataDir, "usage-pause-extras.json"),
@@ -622,16 +645,16 @@ export async function createCompositionServer(
     usageLimits: usageLimitStore,
     usagePace: () => usageReadings.pace(),
     todos: {
-      agentCall: async (chat, call) =>
-        answerAgentCall(todoStore, { ...chat, title: await chatTitle(chat.threadId) }, call),
+      agentCall: async (chat, call, name) =>
+        answerAgentCall(todoStore, { ...chat, title: await chatTitle(chat.threadId) }, call, name),
     },
     threads: {
-      agentCall: async (chat, call) =>
+      agentCall: async (chat, call, id) =>
         answerThreadCall(
           workThreadStore,
           { ...chat, title: await chatTitle(chat.threadId) },
           call,
-          threadRelay,
+          { relay: threadRelay, call: id, etas: threadEtas, shared: sharedThreads },
         ),
     },
     leaseProbe,
@@ -657,6 +680,7 @@ export async function createCompositionServer(
       : {
           debugReport: async () => {
             const now = new Date();
+            await logger.flush();
             return {
               fileName: debugReportFileName(now),
               text: buildDebugReport({
@@ -684,10 +708,12 @@ export async function createCompositionServer(
     ),
     features: new Set<string>(CHAT_HOST_FEATURES),
   };
+  const closing = new AbortController();
   if (detachedHosts) {
     const found = await adoptRunningHosts({
       hostsDir,
       protocol: CHAT_HOST_PROTOCOL_VERSION,
+      closing: closing.signal,
       adopt: (process, hello) =>
         a0Runtime.adopt(logOmpProcess(process, logger), hello, {
           restartWhenSettled: restartsWhenSettled(hello, own),
@@ -699,7 +725,7 @@ export async function createCompositionServer(
           error: error instanceof Error ? error.message : String(error),
         }),
     });
-    if (found.adopted + found.handedBack > 0) logger.info("omp.hosts_found", found);
+    if (found.adopted + found.handedBack + found.silent > 0) logger.info("omp.hosts_found", found);
   }
   const sessionFileStore = createServerSessionFileStore({
     sessionsRoot: join(agentDir, "sessions"),
@@ -906,6 +932,16 @@ export async function createCompositionServer(
   };
   // Device pairing: each device has a key of its own; the address a new device opens is known once the server listens.
   const devices = await openDevicePairing({ appDataDir, logger });
+  const uiRoot = options.uiRoot ?? resolve(import.meta.dir, "../../..", "apps/ui/dist");
+  const appUpdatesDir = join(appDataDir, "app-updates");
+  const deviceVersions = new DeviceVersions({
+    file: join(appDataDir, "device-versions.json"),
+    release: serverVersion,
+    uiRoot,
+    updatesDir: appUpdatesDir,
+    deviceOf: (connectionId) => devices.connections.deviceOf(connectionId),
+    ...(options.askReleases === undefined ? {} : { fetch: options.askReleases }),
+  });
   // Agent access to enrolled machines (#20): off unless `OMP_APP_DEVICE_ACCESS=1` and the app has its https address,
   // which machines enroll with and sign into their answers. What a chat waits for there (its access, a folder) reaches it
   // as a notice through the queue of messages for chats, set up below.
@@ -968,6 +1004,7 @@ export async function createCompositionServer(
     stats: ompStats,
     // Whether a chat's service is shared by itself (Settings → App → Sharing).
     settingsFile: join(appDataDir, "shares-settings.json"),
+    keptFile: join(appDataDir, "shares.json"),
     logger,
   });
   // The chats that run, from every folder, and an event each time that changes (D1).
@@ -1024,6 +1061,26 @@ export async function createCompositionServer(
         read: async () => todoStore.board(),
         watch: (_threadId, changed) => todoStore.subscribe(() => changed()),
       },
+      ...(["app", "threads"] as const).map((scope) => ({
+        name: WORK_THREAD_ETAS_SECTION,
+        scope,
+        read: async () => threadEtas.all(),
+        watch: (_threadId: string | null, changed: () => void) => threadEtas.subscribe(changed),
+      })),
+      {
+        name: WORK_THREAD_SHARES_SECTION,
+        scope: "threads",
+        read: async () => sharedThreads.all(),
+        watch: (_threadId, changed) => sharedThreads.subscribe(changed),
+      },
+      {
+        // When the providers' sign-ins end, for the chats on them and Settings. omp's file is read again now and then:
+        // a sign-in in one chat takes the warning out of all the others.
+        name: SIGN_INS_SECTION,
+        scope: "threads",
+        read: async () => readSignInEnds(providerAccountStore.dbPath),
+        everyMs: 15_000,
+      },
       {
         name: "jobs",
         scope: "chat",
@@ -1067,7 +1124,8 @@ export async function createCompositionServer(
   const taskQueue = new TaskQueue({
     now: Date.now,
     ...tasksFile(join(appDataDir, "tasks.json")),
-    deliver: (target, text, steer) => a0Runtime.tasks.deliver(target, text, { steer }),
+    deliver: (target, text, steer, images) =>
+      a0Runtime.tasks.deliver(target, text, { steer, images }),
     resetOf: (threadId) => a0Runtime.tasks.resetOf(threadId),
     changed: () => publish(TASKS_CHANGED, { at: Date.now() }),
     logger,
@@ -1096,35 +1154,44 @@ export async function createCompositionServer(
   const tasks = createTasksRuntime({ queue: taskQueue, publish });
   // Workbench's port: what the person writes and answers in a thread reaches its chat at once, also during a turn; a
   // chat that cannot take it now (held, paused, mid-compaction) gets it from the task queue once it is free.
+  const sessionRowOf = async (threadId: ThreadId) => {
+    const known = a0Runtime.sessionFileOf(threadId);
+    if (known !== undefined) return sessionFileStore.readSessionRow(known);
+    return threadId.startsWith("provisional-") ? undefined : sessionFileStore.findSession(threadId);
+  };
   const workThreads = createWorkThreadsRuntime({
     store: workThreadStore,
+    etas: threadEtas,
+    away: putAway,
+    shared: sharedThreads,
     publish,
     titleOf: chatTitle,
     // Where each chat's threads' file links start: its session's working folder.
     folderOf: async (threadId) => {
-      const known = a0Runtime.sessionFileOf(threadId);
-      const file =
-        known !== undefined
-          ? await sessionFileStore.readSessionRow(known)
-          : threadId.startsWith("provisional-")
-            ? undefined
-            : await sessionFileStore.findSession(threadId);
-      const folder = FolderPath.safeParse(file?.cwd);
+      const folder = FolderPath.safeParse((await sessionRowOf(threadId))?.cwd);
       return folder.success ? folder.data : null;
     },
-    deliver: async (target, text, images) => {
+    lastActiveOf: async (threadId) => {
+      const file = await sessionRowOf(threadId);
+      return file === undefined ? null : Date.parse(file.updatedAt);
+    },
+    tell: (threadId, text, extras) => taskQueue.tell(threadId, text, extras),
+    start: async (folder, text, images) => {
+      const target = { kind: "new", folder } as const;
       const delivery = await a0Runtime.tasks.deliver(target, text, { steer: true, images });
-      // A chat that cannot take it now gets the notice later from the queue: its words name where the images are kept.
       if (delivery.outcome === "sent") return delivery.threadId;
       if (delivery.outcome === "gone") throw new Error(delivery.problem);
+      // It starts later, from the queue: its words name where the images are kept.
       await taskQueue.add({ text, target, label: "Workbench", when: { kind: "free" } });
-      return target.kind === "chat" ? target.threadId : null;
+      return null;
     },
   });
   // The daily briefing at 09:00, the server's time, over every chat's threads, for the dashboard.
   const stopBriefings = startBriefings({
     store: workThreadStore,
     titleOf: chatTitle,
+    setAside: () => workThreads.setAside(),
+    away: putAway,
     onWritten: () => workThreads.refreshed(),
     onProblem: (problem) => logger.warn("threads.briefing_failed", { problem }),
   });
@@ -1132,6 +1199,12 @@ export async function createCompositionServer(
   const stopIdleCloser = startIdleQuestionCloser({
     store: workThreadStore,
     onProblem: (problem) => logger.warn("threads.idle_close_failed", { problem }),
+  });
+  // A thread past the time its chat gave: the chat says where it stands before you have to ask.
+  const stopLateThreads = startLateThreads({
+    etas: threadEtas,
+    tell: (threadId, text) => taskQueue.tell(threadId, text),
+    onProblem: (problem) => logger.warn("threads.late_notice_failed", { problem }),
   });
   // omp's questions that stop a chat until you answer, in every chat, for the dashboard and Workbench, and `changed`
   // to every device.
@@ -1212,13 +1285,14 @@ export async function createCompositionServer(
     logger,
   });
   // Search chats by meaning (Settings → App → Search by meaning): its settings and key in the app's data folder, and its
-  // index of every top-level chat's talk (`chat-index.sqlite`), brought up to date in the background while it is on.
+  // index of every top-level chat's talk (`chat-index.dat`), brought up to date in the background while it is on.
   const chatSearchFiles = {
     settings: join(appDataDir, "search-settings.json"),
     key: join(appDataDir, "search-key"),
   };
   const chatIndex = createChatIndex({
-    path: join(appDataDir, "chat-index.sqlite"),
+    path: join(appDataDir, "chat-index.dat"),
+    before: join(appDataDir, "chat-index.sqlite"),
     chats: async () =>
       (await sessionFileStore.listSessions({})).sessions.map(
         (session): IndexedChat => ({
@@ -1251,6 +1325,28 @@ export async function createCompositionServer(
     file: join(appDataDir, "push.json"),
     log: (kind, fields) => logger.info(kind, fields),
   });
+  devices.store.onRemoved((deviceId) => {
+    push
+      .forget(deviceId)
+      .catch((error: unknown) => logger.warn("push.forget_failed", { message: String(error) }));
+  });
+  // Pushed too: a question the person put away whose time came. It counts as waiting again on every device.
+  putAway.start((back) => {
+    workThreads.cameBack(back.map((each) => each.thread));
+    push
+      .send({ ...backMessage(workThreadStore, back), path: "/", tag: "questions-back" })
+      .catch((error: unknown) => logger.warn("push.back_failed", { message: String(error) }));
+  });
+  // Pushed too: a provider's sign-in that ends in three days, and in one.
+  const signInReminders = await SignInReminders.open({
+    file: join(appDataDir, "sign-ins.json"),
+    read: () => readSignInEnds(providerAccountStore.dbPath),
+    send: async (message) => {
+      const { sent, failed } = await push.send(message);
+      if (sent === 0 && failed > 0) throw new Error("no device was reached");
+    },
+  });
+  signInReminders.start((error) => logger.warn("push.sign_in_failed", { message: String(error) }));
   // Pushed: a chat that starts waiting for you, or a turn that ends, while no page shows that chat.
   watchForPush({
     send: (message) => push.send(message),
@@ -1258,8 +1354,11 @@ export async function createCompositionServer(
     waitingFor: (threadId) => a0Runtime.waiting.waitingFor(threadId),
     onWaitingChange: (listener) => a0Runtime.waiting.onWaitingChange(listener),
     onTurnEnd: (listener) => a0Runtime.tasks.onTurnEnd(listener),
-    // An app that goes on behind others shows the chat to nobody.
-    watchers: (threadId) => a0Runtime.views.watcherCount(threadId, (id) => resting.has(id)),
+    // An app that goes on behind others, or whose link is gone without a word, shows the chat to nobody.
+    watchers: (threadId) =>
+      a0Runtime.views.watcherCount(threadId, (id) => resting.has(id) || links.silent(id)),
+    newest: (threadId) => replay.latestSeq(chatSessionEventStream(threadId)),
+    shown: (threadId) => links.shownOf(threadId),
     titleOf: (threadId) =>
       runningChatTitle(threadId, {
         sessionFileOf: (id) => a0Runtime.sessionFileOf(id),
@@ -1275,10 +1374,12 @@ export async function createCompositionServer(
       return entry === null || entry.secret || entry.value !== "off";
     },
   });
+  const pictures = new PicturesAhead();
   const registry: PortRegistry = createPortRegistry([
     ...a0Runtime.registrations,
     createDevicesPortRegistration({
       pairing: devices,
+      versions: deviceVersions,
       publish,
       address: () => appAddress,
       logger,
@@ -1295,6 +1396,7 @@ export async function createCompositionServer(
     questions.registration,
     // omp's statistics in brief for the dashboard, read from the page the shares run (#2836 D6).
     createStatsRegistration({ stats: ompStats }),
+    pictures.registration,
     // How smoothly the person's apps ran for them, from the lines `moments` writes.
     ...(options.logger === undefined
       ? []
@@ -1303,12 +1405,11 @@ export async function createCompositionServer(
             new MomentLog({ dir: join(dirname(options.logger.path), "moments") }),
           ),
         ]),
-    createPushRegistration(push),
+    createPushRegistration(push, (connectionId) => devices.connections.deviceOf(connectionId)),
     browserRuntime.registration,
     chatSearch,
     ...createA1PortRegistrations(a1Context),
   ]);
-  const uiRoot = options.uiRoot ?? resolve(import.meta.dir, "../../..", "apps/ui/dist");
   const launchHistory = openLaunchHistory(appDataDir, logger);
   const server = createAppServer({
     ...(options.token === undefined ? {} : { token: options.token }),
@@ -1325,13 +1426,15 @@ export async function createCompositionServer(
     ...(netLog === undefined ? {} : { netLog }),
     resting,
     links,
-    answersAfter: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
+    answerOrder: chatAnswersInOrder((threadId) => a0Runtime.sessionFileOf(threadId)),
+    filled: (args) => pictures.filled(args),
     timed: (kind, ms) => alerts.calls("server", [{ kind, n: 1, totalMs: ms, maxMs: ms }]),
+    greeted: (connectionId, client) => deviceVersions.heard(connectionId, client.version),
     earlierLaunchTokens: launchHistory.earlier,
     ...(remote === undefined ? {} : { remote }),
     ...(frameAncestors.length === 0 ? {} : { frameAncestors }),
     devices,
-    appUpdates: { dir: join(appDataDir, "app-updates") },
+    appUpdates: { dir: appUpdatesDir },
     downloads: workspaceFiles.downloads,
     ...(deviceAccess === undefined ? {} : { deviceAccess }),
     // `omp-app thread`: a job ends and ticks its thread's step, posts to it or closes it.
@@ -1371,6 +1474,7 @@ export async function createCompositionServer(
     remoteUrl: remote?.origin,
     async stop() {
       clearTimeout(statsEarly);
+      closing.abort();
       try {
         stats.stop();
         taskQueue.close();
@@ -1408,6 +1512,11 @@ export async function createCompositionServer(
           status.stop();
           stopBriefings();
           stopIdleCloser();
+          stopLateThreads();
+          threadEtas.close();
+          sharedThreads.close();
+          putAway.close();
+          signInReminders.stop();
           workThreads.stop();
           await workThreadStore.settled();
           siyuanCopy.stop();

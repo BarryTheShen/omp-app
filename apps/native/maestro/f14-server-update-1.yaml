@@ -1,0 +1,67 @@
+# The server's update (1/3), with a made-up release (sim-check.ts): Settings → App says it is out, its page offers it and
+# shows the download with its share; App's list tells the share in its row, and a banner over the chat, which leaves the
+# chat list free; then the install.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- tapOn: "Settings"
+- tapOn: "App"
+- extendedWaitUntil:
+    visible: "Version and updates, 0.4.1 is out"
+    timeout: 20000
+- takeScreenshot: f14-server-list
+- tapOn: "Version and updates, 0.4.1 is out"
+- extendedWaitUntil:
+    visible: "omp-app 0.4.1 is out.*"
+    timeout: 20000
+- tapOn: "Update server"
+- tapOn: "Install omp-app 0.4.1"
+- extendedWaitUntil:
+    visible: "Downloading omp-app 0.4.1 .*%.*"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: f14-server-downloading
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    notVisible: "This server runs .*"
+    timeout: 10000
+- assertVisible: "Version and updates, Downloading .*%"
+- takeScreenshot: f14-server-row
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Search the settings"
+    timeout: 10000
+- swipe:
+    start: "30%,55%"
+    end: "95%,55%"
+    duration: 300
+- extendedWaitUntil:
+    visible: "Downloading omp-app 0.4.1 .*%.*"
+    timeout: 10000
+- takeScreenshot: f14-server-banner
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Search chats"
+    timeout: 10000
+- assertNotVisible: "Downloading omp-app.*"
+- tapOn: "Settings"
+- tapOn: "App"
+- tapOn: "Version and updates(, .*)?"
+- extendedWaitUntil:
+    visible: "This server runs .*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Installing omp-app 0.4.1: .*"
+    timeout: 150000
+- takeScreenshot: f14-server-installing

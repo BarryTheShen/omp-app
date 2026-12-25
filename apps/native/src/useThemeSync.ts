@@ -1,40 +1,40 @@
 /**
- * Keeps the phone's theme in step with the look every device shares: the look's theme for the system's light or dark,
- * its colours read from the web app's stylesheet on the server. A theme other than the one shown is kept, then shown by
- * reloading the app: at once when it is heard just after launch or the person picked it on this phone (Settings → App
- * → Look, which opens again after the reload), else the next time the app comes back to the front (a reload mid-use
- * would lose the reading place).
+ * Keeps the phone's theme in step with the look every device shares: the look's theme for its light or dark, its
+ * colours read from the web app's stylesheet on the server. A theme other than the one shown is kept, then shown by
+ * reloading the app: at once when it is heard just after launch or the person picked it on this phone (Settings → App →
+ * Look, which opens again after the reload), else the next time the app comes back to the front (a reload mid-use would
+ * lose the reading place), and never while a file has unsaved changes.
  */
 import type { AppClient } from "@omp-app/client";
 import { AppLookStore, type AppLookValues } from "@omp-app/contracts";
 import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
-import { Appearance, AppState } from "react-native";
+import { AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
+import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
-import { hasWebLook, takeWebLook } from "./theme";
+import { takeWebLook, themeWeb } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
-import { chosenTheme, nativeTheme, stylesheetPath, themeTokensIn } from "./themeCss";
+import { chosenTheme, nativeTheme, themeTokens, webWhole } from "./themeCss";
 
 /** A theme heard this soon after launch is shown at once: the person has hardly started reading. */
 const AT_LAUNCH_MS = 8_000;
 
+/**
+ * The iPhone's own light or dark, for a look that follows it: the app is built dark (`userInterfaceStyle` in app.json), so
+ * iOS tells it no other, and what `Appearance` says is what the app set itself (`App.tsx`).
+ */
+const SYSTEM = "dark";
+
 /** How long a change the person makes in Settings → App → Look waits to be heard back before it no longer counts. */
 const ASKED_MS = 15_000;
 
-/** When the person last changed the look on this phone: the change heard back is shown at once. */
-let askedAt = 0;
+/** The person's last change of the look on this phone: the theme heard back is shown at once, or `failed` told. */
+let asked: { readonly at: number; readonly failed: () => void } | null = null;
 
-/** Settings → App → Look: the person is changing the look here; show the theme it picks at once. */
-export function lookChangeAsked(): void {
-  askedAt = Date.now();
-}
-
-async function stylesheet(origin: string): Promise<string> {
-  const page = await fetch(`${origin}/`).then((response) => response.text());
-  const path = stylesheetPath(page);
-  if (path === null) throw new Error("The server's page links no stylesheet.");
-  return fetch(new URL(path, `${origin}/`).toString()).then((response) => response.text());
+/** Settings → App → Look: the person is changing the look here; show the theme it picks at once, or say it can not. */
+export function lookChangeAsked(failed: () => void): void {
+  asked = { at: Date.now(), failed };
 }
 
 export function useThemeSync(client: AppClient | null, origin: string): void {
@@ -46,27 +46,32 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
     let alive = true;
     const check = async (): Promise<void> => {
       if (look === null) return;
-      const id = chosenTheme(look, Appearance.getColorScheme() === "light" ? "light" : "dark");
+      const id = chosenTheme(look, SYSTEM);
       if (id === shownThemeId) {
         waiting = false;
-        // A theme kept before the phone kept its web views' colours: they are read once, no reload (the views read them
-        // as they open).
-        if (hasWebLook()) return;
-        const same = nativeTheme(themeTokensIn(await stylesheet(origin), id));
+        // A theme an older app kept lacks colours the web views read now: they are read once, no reload (the views take
+        // them as they open).
+        if (webWhole(themeWeb())) return;
+        const same = nativeTheme(await themeTokens(origin, id));
         if (!alive || same === null) return;
         keepTheme({ id, theme: same });
         takeWebLook(same.web);
         return;
       }
-      const theme = nativeTheme(themeTokensIn(await stylesheet(origin), id));
-      if (!alive || theme === null) return;
+      const byHand = asked !== null && Date.now() - asked.at < ASKED_MS ? asked : null;
+      const theme = nativeTheme(await themeTokens(origin, id).catch(() => null));
+      if (!alive) return;
+      if (theme === null) {
+        byHand?.failed();
+        return;
+      }
       keepTheme({ id, theme });
-      const asked = Date.now() - askedAt < ASKED_MS;
-      if (asked) {
-        askedAt = 0;
+      if (byHand !== null) {
+        asked = null;
         reopenLookAfterReload();
       }
-      if (asked || Date.now() - started < AT_LAUNCH_MS) await reloadAppAsync("The theme changed.");
+      if ((byHand !== null || Date.now() - started < AT_LAUNCH_MS) && !hasUnsaved())
+        await reloadAppAsync("The theme changed.");
       else waiting = true;
     };
     const take = (next: { look: AppLookValues }): void => {
@@ -82,17 +87,13 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       .port(AppLookStore)
       .read({})
       .then(take, () => undefined);
-    const scheme = Appearance.addChangeListener(() => {
-      check().catch(() => undefined);
-    });
     const front = AppState.addEventListener("change", (state) => {
-      if (state === "active" && waiting)
+      if (state === "active" && waiting && !hasUnsaved())
         reloadAppAsync("The theme changed.").catch(() => undefined);
     });
     return () => {
       alive = false;
       stopLook();
-      scheme.remove();
       front.remove();
     };
   }, [client, origin]);

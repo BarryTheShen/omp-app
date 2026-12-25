@@ -30,9 +30,11 @@ ColumnLayout {
     readonly property var rows: M.serverRows(servers === null ? [] : servers, live, chatOpen)
     readonly property PortCalls calls: PortCalls {}
 
-    // A read that fails keeps the list shown, and says so.
+    // A read that fails keeps the list shown, and says so. The rows are free again (`busy`) with it: a switch showed what
+    // was there before the write until the list came.
     function read() {
-        calls.call("A1.mcpConfig", "servers", { folder: folder }, (result) => { mcp.servers = result.servers }, (why) => {
+        calls.call("A1.mcpConfig", "servers", { folder: folder }, (result) => { mcp.servers = result.servers; mcp.busy = "" }, (why) => {
+            mcp.busy = ""
             if (mcp.servers === null) mcp.servers = []
             mcp.problem = "omp's MCP files could not be read: " + why
         })
@@ -43,7 +45,6 @@ ColumnLayout {
     function changed(what) {
         const after = (reloaded) => {
             mcp.done = M.changedWords(what, reloaded)
-            mcp.busy = ""
             mcp.read()
         }
         if (!chatOpen) {

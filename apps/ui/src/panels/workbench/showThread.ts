@@ -1,10 +1,12 @@
 import type { AppClient } from "@omp-app/client";
 import { type SessionFilePath, ThreadId, WorkThreadId } from "@omp-app/contracts";
-import { useCallback, useMemo } from "react";
+import { useCallback, useRef } from "react";
 import type { ChatTarget } from "../../chat/controller";
+import type { VoicePlace } from "../../voice/place";
 import { showPanel } from "../panel-state";
+import { useKnownThreads } from "./knownThreads";
 import { useWorkThreadList } from "./threads";
-import { showThreadIn } from "./WorkbenchPanel";
+import { showListIn, showThreadIn } from "./WorkbenchPanel";
 
 /**
  * Shows a Workbench thread where it lives: its chat (`chat`, else the thread's owner, else the main chat) opened, with
@@ -18,36 +20,47 @@ export function useShowThread(
 ): {
   readonly show: (thread: string, chat?: string | null) => void;
   readonly known: ReadonlySet<string>;
+  /** Shows the box a recording belongs to (`GoToVoiceContext`). */
+  readonly goToVoice: (place: VoicePlace) => void;
 } {
   const { list } = useWorkThreadList(client);
-  const threads = list?.threads;
-  const left = list?.left;
-  const mainChat = list?.mainChat ?? null;
-  const show = useCallback(
-    (thread: string, chat?: string | null): void => {
-      const id = WorkThreadId.safeParse(thread);
-      if (!id.success) return;
-      const owner = ThreadId.safeParse(
-        chat ??
-          threads?.find((one) => one.id === id.data)?.owner ??
-          left?.find((group) => group.ids.includes(id.data))?.owner ??
-          mainChat,
-      );
-      if (!owner.success) return;
-      showThreadIn(owner.data, id.data);
-      openChat({ kind: "existing", threadId: owner.data, sessionFile: sessionFileOf(owner.data) });
-      showPanel("workbench");
-    },
-    [threads, left, mainChat, openChat, sessionFileOf],
-  );
+  // Read when a link is pressed, not held by the link: the list is new with each thing an agent writes, and a `show` made
+  // anew with it had every link and text on the page made again.
+  const newest = useRef({ list, openChat, sessionFileOf });
+  newest.current = { list, openChat, sessionFileOf };
+  const show = useCallback((thread: string, chat?: string | null): void => {
+    const id = WorkThreadId.safeParse(thread);
+    if (!id.success) return;
+    const { list: now, openChat, sessionFileOf } = newest.current;
+    const owner = ThreadId.safeParse(
+      chat ??
+        now?.threads.find((one) => one.id === id.data)?.owner ??
+        now?.left?.find((group) => group.ids.includes(id.data))?.owner ??
+        now?.mainChat,
+    );
+    if (!owner.success) return;
+    showThreadIn(owner.data, id.data);
+    openChat({ kind: "existing", threadId: owner.data, sessionFile: sessionFileOf(owner.data) });
+    showPanel("workbench");
+  }, []);
   // A thread closed long ago is named only by id in a page's start list; its id in a reply opens it all the same.
-  const known = useMemo(
-    () =>
-      new Set<string>([
-        ...(threads ?? []).map((one) => one.id),
-        ...(left ?? []).flatMap((group) => group.ids),
-      ]),
-    [threads, left],
+  const known = useKnownThreads(list);
+  const goToVoice = useCallback(
+    (place: VoicePlace): void => {
+      if (place.kind === "thread") {
+        show(place.id);
+        return;
+      }
+      const { openChat, sessionFileOf } = newest.current;
+      const chat = place.kind === "chat" ? place.threadId : place.chat;
+      if (chat === null) return;
+      if (place.kind === "workbench") {
+        showListIn(chat);
+        showPanel("workbench");
+      }
+      openChat({ kind: "existing", threadId: chat, sessionFile: sessionFileOf(chat) });
+    },
+    [show],
   );
-  return { show, known };
+  return { show, known, goToVoice };
 }
