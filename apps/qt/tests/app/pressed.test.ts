@@ -347,7 +347,8 @@ check(
     await app.press(field);
     app.key("ctrl+a");
     app.type("Old laptop");
-    const save = await app.still({ says: "Save", kind: /Button/, in: { ...field, w: 830 }, at: 0 });
+    const besideIt = { x: page.x, y: field.y - 8, w: 830, h: 56 };
+    const save = await app.still({ says: "Save", kind: /Button/, in: besideIt, at: 0 });
     const renamed: Which = { name: "Old laptop", kind: "Label", top: true, at: 0 };
     far();
     expect(await took(app, save, async () => (await app.all(renamed)).length > 0)).toBeLessThan(
@@ -375,9 +376,9 @@ check(
     const prompt: Which = { text: /asks to pair with this app/, top: true };
     // Put away, a request waits in Settings.
     for (const name of ["Third laptop", "Fourth laptop"]) {
-      await app.one({ text: new RegExp(`^<b>${name}`), top: true }, 20_000);
+      await app.one({ text: new RegExp(`^${name} `), top: true }, 20_000);
       app.key("Escape");
-      await app.gone({ text: new RegExp(`^<b>${name}`), top: true });
+      await app.gone({ text: new RegExp(`^${name} `), top: true });
     }
     expect(await app.all(prompt)).toEqual([]);
     await app.press({ name: "Settings" });
@@ -416,16 +417,11 @@ check("an MCP server removed is out of the list, and stays out", async (app) => 
     join(folder, "mcp.json"),
     JSON.stringify({ mcpServers: { "keeps-on": one, "goes-away": one } }),
   );
+  // An open chat has the server until it has read its own again, and the page lists what that chat has too.
+  app.key("ctrl+shift+w");
   await app.press({ name: "Settings" });
   await app.press({ id: "settings-tab-tools" });
   const row = (name: string): Which => ({ text: name, kind: "Label", top: true, at: 0 });
-  const page = await app.still({ id: "settings-tab-tools" });
-  await until("the servers", async () => {
-    if ((await app.all(row("goes-away"))).length > 0) return true;
-    app.wheel({ x: page.x + 400, y: 400, w: 200, h: 20 }, 4);
-    await app.settle();
-    return false;
-  });
   const { x, y } = await app.still(row("goes-away"));
   await app.press({ says: "Remove", in: { x: x - 20, y, w: 830, h: 90 }, at: 0 });
   const sure = await app.still({ says: "Remove", kind: /Button/, top: true, at: -1 });
@@ -448,16 +444,20 @@ check("a page of the browser closed is out of its row, and another shows", async
   const panel = await app.one({ id: "side-panel" });
   const more: Which = { says: "+", kind: /Button/, in: panel, at: 0 };
   await app.one(more, 60_000);
-  const crosses = async (): Promise<Item[]> => app.all({ kind: /Button/, says: "×", in: panel });
+  /** Also those scrolled out of their row. */
+  const crosses = async (): Promise<Item[]> =>
+    (await app.see("whole")).filter(({ kind, text }) => /Button/.test(kind) && text === "×");
   for (let pages = (await crosses()).length + 1; pages <= 3; pages++) {
-    await app.press(more);
+    // It stands in the panel, however many pages there are.
+    const { x, y, w, h } = await app.still(more);
+    expect(x + w).toBeLessThanOrEqual(panel.x + panel.w);
+    await app.press({ says: "+", kind: /Button/, in: { x, y, w, h }, at: 0 });
     await until("one more page", async () => (await crosses()).length === pages, 20_000);
+    await app.settle();
   }
+  const cross = await app.still({ kind: /Button/, says: "×", in: panel, at: -1 });
   far();
-  const [cross] = await crosses();
-  expect(await took(app, cross as Item, async () => (await crosses()).length === 2)).toBeLessThan(
-    AT_ONCE,
-  );
+  expect(await took(app, cross, async () => (await crosses()).length === 2)).toBeLessThan(AT_ONCE);
   for (const until = Date.now() + 4 * TRIP; Date.now() < until; await Bun.sleep(20))
     expect(await crosses()).toHaveLength(2);
   expect(await app.all({ text: "No page is open.", in: panel })).toEqual([]);
@@ -466,7 +466,7 @@ check("a page of the browser closed is out of its row, and another shows", async
 check("the Usage panel says nothing is wrong while a chat opens", async (app) => {
   await app.press({ kind: /RailButton|ToolButton/, name: "Usage" });
   far();
-  for (const name of ["Seeded chat 20", "Seeded chat 19"]) {
+  for (const name of ["Seeded chat 27", "Seeded chat 26"]) {
     await app.press(chatRow(name));
     for (const until = Date.now() + 8 * TRIP; Date.now() < until; await Bun.sleep(20))
       expect(await app.all({ text: /^Could not read this chat's usage/ })).toEqual([]);
