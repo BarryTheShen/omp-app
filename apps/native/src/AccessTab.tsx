@@ -10,9 +10,10 @@ import {
   DeviceAccessPort,
   type ThreadId,
 } from "@omp-app/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { clock, timeLeft } from "../../ui/src/panels/access/time";
+import { useGone } from "../../ui/src/useAtPress";
 import { Icon } from "./chrome";
 import { Button, Dot, kit } from "./dashboard/kit";
 import { isUnknownPort, sayFailure } from "./panelReads";
@@ -53,7 +54,13 @@ export function AccessTab({
   client: AppClient;
   onOpenChat: (threadId: ThreadId) => void;
 }) {
-  const [machines, setMachines] = useState<readonly AccessMachine[] | null>(null);
+  const [listed, setMachines] = useState<readonly AccessMachine[] | null>(null);
+  // A computer removed is gone from the press on.
+  const { gone, away } = useGone<string>();
+  const machines = useMemo(
+    () => listed?.filter((machine) => !gone.has(machine.id)) ?? null,
+    [listed, gone],
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<{ readonly text: string; readonly failed: boolean } | null>(
     null,
@@ -69,8 +76,8 @@ export function AccessTab({
       .port(DeviceAccessPort)
       .list({})
       .then(
-        ({ machines: listed }) => {
-          setMachines(listed);
+        (read) => {
+          setMachines(read.machines);
           setProblem(null);
         },
         (failure: unknown) =>
@@ -139,34 +146,30 @@ export function AccessTab({
       .catch((failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }));
   };
   const turnOff = (machine: AccessMachine): void => {
+    setSaid({ text: `${machine.alias} is turning off.`, failed: false });
     client
       .port(DeviceAccessPort)
       .off({ machineId: machine.id })
       .then(
-        ({ sent }) =>
-          setSaid({
-            text: sent ? `${machine.alias} is turning off.` : `${machine.alias} is already off.`,
-            failed: false,
-          }),
+        ({ sent }) => {
+          if (!sent) setSaid({ text: `${machine.alias} is already off.`, failed: false });
+        },
         (failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }),
       );
   };
   const remove = (machine: AccessMachine): void => {
     setRemoving(null);
-    client
-      .port(DeviceAccessPort)
-      .remove({ machineId: machine.id })
-      .then(
-        ({ machines: left }) => {
-          setMachines(left);
-          if (open === machine.id) setOpen(null);
-          setSaid({
-            text: `${machine.alias} was removed from this server; its keys no longer work.`,
-            failed: false,
-          });
-        },
-        (failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }),
-      );
+    away(machine.id, () => client.port(DeviceAccessPort).remove({ machineId: machine.id })).then(
+      ({ machines: left }) => {
+        setMachines(left);
+        if (open === machine.id) setOpen(null);
+        setSaid({
+          text: `${machine.alias} was removed from this server; its keys no longer work.`,
+          failed: false,
+        });
+      },
+      (failure: unknown) => setSaid({ text: sayFailure(failure), failed: true }),
+    );
   };
 
   if (problem !== null) return <Text style={kit.muted}>{problem}</Text>;

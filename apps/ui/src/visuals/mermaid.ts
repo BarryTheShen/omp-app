@@ -12,7 +12,9 @@ let queue: Promise<unknown> = Promise.resolve();
 let counter = 0;
 const drawn = new Map<string, Promise<string>>();
 
-const load = oncePerPage(() => import("mermaid").then((module): Mermaid => module.default));
+const load = oncePerPage("mermaid", () =>
+  import("mermaid").then((module): Mermaid => module.default),
+);
 
 /** The theme's colours, read from the page's tokens where `element` sits. */
 export function figureTheme(element: Element): FigureTheme {

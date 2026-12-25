@@ -102,7 +102,7 @@ function sandbox(): Promise<Window> {
   return ready;
 }
 
-const compiler = oncePerPage(() => import("sucrase"));
+const compiler = oncePerPage("card-compiler", () => import("sucrase"));
 
 /** The card's body as the program the worker runs (`cardProgram`), compiled, and the names it can use. */
 export async function compileCard(source: string): Promise<{ code: string; names: string[] }> {

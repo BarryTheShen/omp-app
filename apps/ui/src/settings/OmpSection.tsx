@@ -180,10 +180,10 @@ export function OmpSection({ client }: { readonly client: AppClient }): ReactNod
     };
   }, [client, following, setUpdates]);
 
-  const save = (change: SetOmpUpdatesArgs, failed: string): void => {
+  const save = (change: SetOmpUpdatesArgs, failed: string): Promise<void> => {
     setSaving(true);
     setProblem(null);
-    client
+    return client
       .port(AppPort)
       .setOmpUpdates(change)
       .then(

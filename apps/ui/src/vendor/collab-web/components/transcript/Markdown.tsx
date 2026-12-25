@@ -487,36 +487,52 @@ const partsOf = (text: string, streaming: boolean): Part[] =>
  * A reply's Markdown. omp-app: cut at its figures and pictures (`partsOf`): the Markdown runs are HTML as before, each
  * figure is drawn by a component of its own (`Figure`), so its source never shows in the reading flow.
  */
-export const Markdown = memo(function Markdown({ text }: { text: string }): ReactNode {
-	return <Parts text={text} streaming={false} />;
+/** `streaming`: the text is still being written, its end open. */
+export const Markdown = memo(function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }): ReactNode {
+	return <Parts text={text} streaming={streaming} />;
 });
 
 /** omp-app: a reply's parts drawn; `streaming`: the last run of Markdown is still being written. */
 function Parts({ text, streaming }: { text: string; streaming: boolean }): ReactNode {
 	const drawing = use(FigureContext);
 	const parts = useMemo(() => (drawing === null ? null : partsOf(text, streaming)), [text, streaming, drawing]);
-	const Open = streaming ? StreamingBlock : MarkdownBlock;
-	if (parts === null || drawing === null) return <Open text={text} />;
+	if (parts === null || drawing === null) return <MarkdownBlock text={text} streaming={streaming} />;
 	const { Figure, Picture } = drawing;
 	const only = parts.length === 1 ? parts[0] : undefined;
-	if (only?.kind === "text") return <Open text={only.text} />;
+	if (only?.kind === "text") return <MarkdownBlock text={only.text} streaming={streaming} />;
 	return (
 		<div className="tr-mdx">
 			{parts.map((part, index) => {
 				// A reply's parts keep their order.
 				if (part.kind === "figure") return <Figure key={index} fence={part.fence} streaming={streaming} />;
 				if (part.kind === "picture") return <Picture key={index} href={part.href} alt={part.alt} />;
-				const Block = index === parts.length - 1 ? Open : MarkdownBlock;
-				return <Block key={index} text={part.text} />;
+				return <MarkdownBlock key={index} text={part.text} streaming={streaming && index === parts.length - 1} />;
 			})}
 		</div>
 	);
 }
 
-/** One run of Markdown as HTML; a chart under a table in it builds up when drawn live (`stageCharts`). */
-const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }): ReactNode {
+/**
+ * One run of Markdown as HTML; a chart under a table in it builds up when drawn live (`stageCharts`). While it is
+ * `streaming` its settled leading blocks are rendered once and reused, so each token re-parses only the open tail
+ * instead of the whole growing block (`renderStreamingMarkdown`). It keeps its element as the text ends: the HTML of a
+ * finished text is mostly what stood there, and then nothing is drawn again.
+ */
+const MarkdownBlock = memo(function MarkdownBlock({ text, streaming }: { text: string; streaming: boolean }): ReactNode {
 	const known = use(ThreadIdsContext);
-	const html = useMemo(() => withThreads(known, () => renderMarkdown(text)), [text, known]);
+	const prefixRef = useRef(NO_PREFIX);
+	const knownRef = useRef(known);
+	const html = useMemo(() => {
+		if (!streaming) return withThreads(known, () => renderMarkdown(text));
+		// Other known threads: the frozen blocks were linked with the ones before.
+		if (knownRef.current !== known) {
+			knownRef.current = known;
+			prefixRef.current = NO_PREFIX;
+		}
+		const rendered = withThreads(known, () => renderStreamingMarkdown(text, prefixRef.current));
+		prefixRef.current = rendered.prefix;
+		return rendered.html;
+	}, [text, known, streaming]);
 	const openFile = use(FileLinkContext);
 	const copy = use(CodeCopyContext);
 	const review = use(SetupProposalContext);
@@ -525,13 +541,15 @@ const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }): R
 	const drawing = use(FigureContext);
 	const ahead = use(FilesAheadContext);
 	useEffect(() => {
-		const files = ahead === null ? [] : linkedFiles(text);
+		const files = ahead === null || streaming ? [] : linkedFiles(text);
 		if (files.length > 0) return ahead?.(files);
-	}, [ahead, text]);
+	}, [ahead, text, streaming]);
 	const root = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => {
-		if (drawing !== null && root.current !== null && html.includes("data-vc=")) drawing.chartsDrawn(root.current, false);
-	}, [html, drawing]);
+		if (drawing === null || root.current === null) return;
+		if (streaming && html.includes("tr-chart is-pending")) drawing.chartPending();
+		if (html.includes("data-vc=")) drawing.chartsDrawn(root.current, streaming);
+	}, [html, drawing, streaming]);
 	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
 	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
 	return <div ref={root} className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
@@ -635,45 +653,3 @@ export function renderStreamingMarkdown(
 		return { html: renderMarkdown(text), prefix: NO_PREFIX };
 	}
 }
-
-/**
- * {@link Markdown} for a block that is still streaming: settled leading
- * blocks are rendered once and reused, so each token re-parses only the open
- * tail instead of the whole growing block. Output is identical to
- * {@link Markdown} for the same text.
- */
-export const StreamingMarkdown = memo(function StreamingMarkdown({ text }: { text: string }): ReactNode {
-	return <Parts text={text} streaming />;
-});
-
-/** The streaming run of Markdown (the last one): settled leading blocks rendered once and reused. */
-const StreamingBlock = memo(function StreamingBlock({ text }: { text: string }): ReactNode {
-	const known = use(ThreadIdsContext);
-	const prefixRef = useRef(NO_PREFIX);
-	const knownRef = useRef(known);
-	const html = useMemo(() => {
-		// Other known threads: the frozen blocks were linked with the ones before.
-		if (knownRef.current !== known) {
-			knownRef.current = known;
-			prefixRef.current = NO_PREFIX;
-		}
-		const rendered = withThreads(known, () => renderStreamingMarkdown(text, prefixRef.current));
-		prefixRef.current = rendered.prefix;
-		return rendered.html;
-	}, [text, known]);
-	const openFile = use(FileLinkContext);
-	const copy = use(CodeCopyContext);
-	const review = use(SetupProposalContext);
-	const reveal = use(ReferenceContext);
-	const openThread = use(ThreadLinkContext);
-	const drawing = use(FigureContext);
-	const root = useRef<HTMLDivElement>(null);
-	useLayoutEffect(() => {
-		if (drawing === null || root.current === null) return;
-		if (html.includes("tr-chart is-pending")) drawing.chartPending();
-		if (html.includes("data-vc=")) drawing.chartsDrawn(root.current, true);
-	}, [html, drawing]);
-	// biome-ignore lint/a11y/noStaticElementInteractions: it only takes clicks on links and the code blocks' Copy buttons, which take the keyboard themselves
-	// biome-ignore lint/a11y/useKeyWithClickEvents: as above
-	return <div ref={root} className="tr-md" onClick={(event) => clickIn(event, openFile, copy, review, reveal, openThread)} dangerouslySetInnerHTML={{ __html: html }} />;
-});

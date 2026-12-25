@@ -37,9 +37,9 @@ appId: app.ompapp.native
     timeout: 20000
 - tapOn: "Workbench"
 - extendedWaitUntil:
-    visible: "A thread to read.*"
+    visible: "A thread to read, .*"
     timeout: 60000
-- tapOn: "A thread to read.*"
+- tapOn: "A thread to read, .*"
 - extendedWaitUntil:
     visible: "Four things to decide"
     timeout: 60000

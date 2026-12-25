@@ -409,7 +409,7 @@ export function TodoSection({
   readonly client: AppClient;
   readonly onOpenChat?: (target: ChatTarget) => void;
 }): ReactNode {
-  const { board, changes, problem } = useTodos(client);
+  const { board, changes, problem, edit } = useTodos(client);
   const [show, setShow] = useState<Show>("open");
   const [search, setSearch] = useState("");
   const [title, setTitle] = useState("");
@@ -457,9 +457,7 @@ export function TodoSection({
       return todos.add({ ...typed, chat: item.chat });
     }
     const fields = changedFields(editing ?? item, typed);
-    return Object.keys(fields).length === 0
-      ? Promise.resolve()
-      : todos.update({ id: item.id, ...fields });
+    return Object.keys(fields).length === 0 ? Promise.resolve() : edit.update(item.id, fields);
   };
   /** Moves an item one place up or down among the items its list shows now. */
   const move = (item: TodoItem, inList: readonly TodoItem[], step: -1 | 1): void => {
@@ -468,7 +466,7 @@ export function TodoSection({
     if (neighbour === undefined) return;
     // Up: before the one above. Down: before the one after the one below, or last.
     const before = step === -1 ? neighbour.id : (inList[at + 2]?.id ?? null);
-    attempt(todos.move({ id: item.id, before }), "move it");
+    attempt(edit.move(item.id, before), "move it");
   };
 
   return (
@@ -582,12 +580,10 @@ export function TodoSection({
                   edited={editing?.id === item.id ? editing : null}
                   gone={!items.some(({ id }) => id === item.id)}
                   lists={lists}
-                  onChange={(fields) =>
-                    attempt(todos.update({ id: item.id, ...fields }), "change it")
-                  }
+                  onChange={(fields) => attempt(edit.update(item.id, fields), "change it")}
                   onSave={(fields) => save(item, fields)}
                   onMove={(step) => move(item, inList, step)}
-                  onRemove={() => attempt(todos.remove({ id: item.id }), "remove it")}
+                  onRemove={() => attempt(edit.remove(item.id), "remove it")}
                   onEdit={(open) => setEditing(open ? item : null)}
                   {...(onOpenChat === undefined ? {} : { onOpenChat })}
                 />

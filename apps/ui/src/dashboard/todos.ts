@@ -11,12 +11,15 @@ import {
   type TodoMirror,
   type TodoState,
   TodosPort,
+  type UpdateTodoArgs,
 } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { follow } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
+import { type ItemEdit, type Press, pressedItems } from "../pressed";
 import { useStatusSection } from "../status/useStatus";
+import { usePresses } from "../useAtPress";
 import { problemWords } from "./problems";
 
 export const TODOS_LATER = "The to-do list comes with the next server update.";
@@ -27,14 +30,38 @@ const kept = lastSeen<TodoBoard>("todos", (stored) => {
   return parsed.success ? parsed.data : undefined;
 });
 
+type TodoFieldsSet = Omit<UpdateTodoArgs, "id">;
+type TodoEdit = ItemEdit<TodoFieldsSet>;
+
+/** The list as it is with the edits on their way to the server, made as the server makes them. */
+export const withTodoEdits = (
+  items: readonly TodoItem[],
+  edits: readonly Press<string, TodoEdit>[],
+): readonly TodoItem[] =>
+  pressedItems(items, edits, (item, fields) => {
+    const { state } = fields;
+    // The day it was done counts from the press, as the server counts it from its answer.
+    const doneAt = state === undefined ? item.doneAt : state === "done" ? Date.now() : null;
+    return { ...item, ...fields, doneAt };
+  });
+
+/** The person's changes to the list, each shown at the press; they reject as the server does. */
+export interface TodoEdits {
+  readonly update: (id: string, fields: TodoFieldsSet) => Promise<unknown>;
+  readonly move: (id: string, before: string | null) => Promise<unknown>;
+  readonly remove: (id: string) => Promise<unknown>;
+}
+
 /**
  * The list and its newest changes: the list from the status hub's `todos` section when the server has one (its changes
- * as it sends them), else read again each time the server says the list changed; the changes read with each.
+ * as it sends them), else read again each time the server says the list changed; the changes read with each. `edit`
+ * changes it, with what was pressed in `board` at once.
  */
 export function useTodos(client: AppClient): {
   readonly board: TodoBoard | null;
   readonly changes: readonly TodoChange[];
   readonly problem: string | null;
+  readonly edit: TodoEdits;
 } {
   const [board, setBoard] = useState<TodoBoard | null>(() => kept.get() ?? null);
   const [changes, setChanges] = useState<readonly TodoChange[]>([]);
@@ -87,7 +114,24 @@ export function useTodos(client: AppClient): {
     };
   }, [client, hub.hub]);
   useWaitProbe(client, "dashboard: to-dos", board === null && problem === null, "dashboard");
-  return { board, changes, problem };
+  // One after another: a place is named by an item that may have moved just before.
+  const [pressed, edits] = usePresses<string, TodoEdit>({ oneLane: true });
+  const shown = useMemo(
+    () =>
+      board === null || edits.length === 0
+        ? board
+        : { ...board, items: [...withTodoEdits(board.items, edits)] },
+    [board, edits],
+  );
+  const edit = useMemo((): TodoEdits => {
+    const todos = client.port(TodosPort);
+    return {
+      update: (id, fields) => pressed.press(id, { fields }, () => todos.update({ id, ...fields })),
+      move: (id, before) => pressed.press(id, { before }, () => todos.move({ id, before })),
+      remove: (id) => pressed.press(id, { gone: true }, () => todos.remove({ id })),
+    };
+  }, [client, pressed]);
+  return { board: shown, changes, problem, edit };
 }
 
 export type Show = "open" | "done" | "all";

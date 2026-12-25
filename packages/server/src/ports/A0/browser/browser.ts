@@ -81,6 +81,8 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
   let problem: string | null =
     browser === null ? "No Chrome or Chromium was found on the server's machine." : null;
   const sizes = new Map<string, { width: number; height: number }>();
+  /** The tabs anyone looks at now. */
+  const watched = new Set<string>();
   /** The pictures being sent, by tab: how to stop each. */
   const watching = new Map<string, Promise<() => Promise<void>>>();
   /** The newest picture of each: one who looks at a page that stands still, after another, waited for a change. */
@@ -174,7 +176,8 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
     if (stopping !== undefined) await (await stopping.catch(() => async () => undefined))();
   };
   const startWatching = (id: string): void => {
-    if (browser === null || watching.has(id)) return;
+    // The last one may have left while a new size was being taken over.
+    if (browser === null || watching.has(id) || !watched.has(id)) return;
     const stream = streamKey(BrowserPort.name, "frame", id);
     const started = browser.watch(id, sizes.get(id) ?? DEFAULT_SIZE, (frame) => {
       newest.set(id, frame);
@@ -201,8 +204,13 @@ export function createBrowserRuntime(context: BrowserPortContext): BrowserRuntim
     }) ?? (() => undefined);
   const stopStreams = context.watchStreams(framePrefix, (stream, active) => {
     const id = stream.slice(framePrefix.length);
-    if (active) startWatching(id);
-    else void stopWatching(id);
+    if (active) {
+      watched.add(id);
+      startWatching(id);
+    } else {
+      watched.delete(id);
+      void stopWatching(id);
+    }
   });
   // At start: "Your own browser" chosen in the panel gets its relay again; one set by hand is watched. The app's browser,
   // when chats use it, starts now so its setting reaches a running browser.

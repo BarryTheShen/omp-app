@@ -20,6 +20,7 @@ import { useTakeBack } from "../../ui/src/chat/takeBack";
 import { quickTimes } from "../../ui/src/chat/taskTime";
 import { shellRun } from "../../ui/src/chat/triggers";
 import { holdReason } from "../../ui/src/chat/usagePause";
+import { TakenBack } from "../../ui/src/perf/sends";
 import { showSheet } from "./actionSheet";
 import { boxAttachments } from "./boxAttachments";
 import { backToBox, saidTo, showsBox } from "./boxBack";
@@ -309,7 +310,8 @@ export const Composer = memo(function Composer({
       await recordedSend(chat, mode, () => chat.send(message, mode, images));
     } catch (error) {
       await backToBox(client, chat, [{ text: typed, attached: items }]);
-      setProblem(error instanceof Error ? error.message : String(error));
+      if (!(error instanceof TakenBack))
+        setProblem(error instanceof Error ? error.message : String(error));
     }
   }
 

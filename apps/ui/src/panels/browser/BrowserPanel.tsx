@@ -28,6 +28,7 @@ import { desktopBridge } from "../../desktop/bridge";
 import { checkedBy, lastSeen, useLastSeen } from "../../lastSeen";
 import { useWaitProbe } from "../../perf/waits";
 import { useSidewaysRow } from "../../sidewaysRow";
+import { useGone } from "../../useAtPress";
 import { InputLine } from "./inputLine";
 
 const failureText = (failure: unknown): string =>
@@ -217,6 +218,15 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
   const act = (work: Promise<unknown>): void => {
     work.catch((failure: unknown) => setProblem(failureText(failure)));
   };
+  // A page closed is gone from the press on, until the list is read without it.
+  const { gone: closed, away } = useGone<string>();
+  const close = (id: string): void =>
+    act(
+      away(id, async () => {
+        await client.port(BrowserPort).close({ id });
+        await read();
+      }),
+    );
 
   if (status === null)
     return (
@@ -226,7 +236,8 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
     );
   const { app } = status;
   const target = choosing ?? status.target;
-  const tab = app.tabs.find((candidate) => candidate.id === shown) ?? null;
+  const tabs = app.tabs.filter((page) => !closed.has(page.id));
+  const tab = tabs.find((candidate) => candidate.id === shown) ?? null;
   return (
     <section
       data-tour="browser-panel"
@@ -333,7 +344,7 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
               aria-label="Pages"
               className="row-scroll flex min-w-0 flex-1 items-center gap-1 px-2 py-1"
             >
-              {app.tabs.map((page) => (
+              {tabs.map((page) => (
                 <div key={page.id} className="flex shrink-0 items-center">
                   <button
                     type="button"
@@ -353,7 +364,7 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
                     type="button"
                     aria-label={`Close ${page.title || "the page"}`}
                     className="rounded p-1 text-t3 hover:bg-l1"
-                    onClick={() => act(client.port(BrowserPort).close({ id: page.id }))}
+                    onClick={() => close(page.id)}
                   >
                     <X className="size-3" />
                   </button>
@@ -395,7 +406,9 @@ export function BrowserPanel({ client }: { readonly client: AppClient }): ReactN
           {tab !== null ? (
             <LiveView client={client} id={tab.id} title={tab.title} onFail={setProblem} />
           ) : (
-            <p className="px-4 py-3 text-[0.8125rem] text-t3">No page is open.</p>
+            tabs.length === 0 && (
+              <p className="px-4 py-3 text-[0.8125rem] text-t3">No page is open.</p>
+            )
           )}
         </>
       )}

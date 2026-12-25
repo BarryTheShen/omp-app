@@ -3,6 +3,7 @@ import {
   EntryRows,
   endsRun,
   type FailureRow,
+  foldTries,
   groupRows,
   latestFailure,
   liveRows,
@@ -132,11 +133,11 @@ export class TranscriptRows {
     }
     if (source.entries !== this.#entries || source.notices !== this.#notices)
       this.#take(source, before);
-    const open = [
+    const open = foldTries([
       ...this.#old.rows.slice(this.#settledFrom),
       ...this.#recent.rows,
       ...liveRows(source, this.#recent),
-    ];
+    ]);
     const drawn = grouping
       ? workingInGroup(groupRows(open, this.#keys, this.#taken, new Set()))
       : open;
@@ -187,23 +188,26 @@ export class TranscriptRows {
     for (const entry of entries.slice(this.#oldCount)) this.#recent.add(entry, places);
     const rows = this.#old.rows;
     let until = rows.length;
-    if (this.#grouping)
-      while (until > this.#settledFrom && !endsRun(rows[until - 1] as TranscriptRow)) until -= 1;
-    const more = rows.slice(this.#settledFrom, until);
+    // What the next entry can still change: a run of tool calls goes on, a request fails once more.
+    const open = (row: TranscriptRow): boolean =>
+      row.kind === "failure" || (this.#grouping && !endsRun(row));
+    while (until > this.#settledFrom && open(rows[until - 1] as TranscriptRow)) until -= 1;
+    const more = foldTries(rows.slice(this.#settledFrom, until));
     const drawn = this.#grouping ? groupRows(more, this.#keys, this.#taken, this.#taken) : more;
     for (const row of drawn) this.#settled.push(keep(before, row));
     this.#settledFrom = until;
   }
 
   /** The rows with the failure that is the chat's last word saying so. */
-  #withLatest(rows: TranscriptRow[], failure: FailureRow | null): TranscriptRow[] {
-    const at = failure === null ? -1 : rows.findLastIndex((row) => row.key === failure.key);
-    if (failure === null || at < 0) {
+  #withLatest(rows: TranscriptRow[], failure: FailureRow | null): readonly TranscriptRow[] {
+    const at = failure === null ? -1 : rows.findLastIndex((row) => row.kind === "failure");
+    const row = rows[at];
+    if (failure === null || row?.kind !== "failure") {
       this.#latest = null;
       return rows;
     }
-    if (this.#latest?.key !== failure.key || this.#latest.error !== failure.error)
-      this.#latest = { ...failure, latest: true };
+    const latest = { ...row, latest: true };
+    if (this.#latest === null || !sameRow(this.#latest, latest)) this.#latest = latest;
     rows[at] = this.#latest;
     return saidOnce(rows, failure);
   }

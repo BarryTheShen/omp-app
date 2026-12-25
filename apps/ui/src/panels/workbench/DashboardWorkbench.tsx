@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { ChatTarget } from "../../chat/controller";
+import { useStages } from "../../dashboard/useStages";
 import { TabButton } from "../btw/BtwPanel";
 import { useThreadEtas } from "./etas";
 import { emptyQuery, matchesQuery, parseQuery, useThreadSearch } from "./search";
@@ -25,7 +26,7 @@ import {
   useEveryThread,
   useWorkThreadList,
 } from "./threads";
-import { ThreadRow, ThreadView, threadEdits } from "./WorkbenchPanel";
+import { rowEdits, ThreadRow, ThreadView } from "./WorkbenchPanel";
 import { WorkbenchSearch } from "./WorkbenchSearch";
 
 /** A chat's group in the list: its id, its name, and its threads in the list's order. */
@@ -47,6 +48,9 @@ function scrolls(event: WheelEvent<HTMLElement>): boolean {
     if (at.scrollHeight > at.clientHeight && getComputedStyle(at).overflowY === "auto") return true;
   return false;
 }
+
+/** As tall in a wide page before it is drawn as after. */
+export const WORKBENCH_HEIGHT = "@4xl:h-[min(46rem,calc(100dvh-6rem))]";
 
 /**
  * Every chat's Workbench on the dashboard: on the left the threads of every chat, under each chat's name, with the
@@ -84,7 +88,9 @@ export function DashboardWorkbench({
   const found = useThreadSearch(client, query.words);
   // A row's pin, rename, kind or close that the server refused: said above the list until the next one.
   const [rowProblem, setRowProblem] = useState<string | null>(null);
-  const [edits] = useState(() => threadEdits(client, setRowProblem));
+  const [edits] = useState(() => rowEdits(client, setRowProblem));
+  // The list with the page, the thread beside it a frame later: a long one is as much to draw as the list.
+  const drawn = useStages(2);
   if (missing && list === null)
     return <p className="text-sm text-t3">This server has no Workbench yet.</p>;
   if (list === null) return <p className="text-sm text-t3">Reading the threads…</p>;
@@ -121,7 +127,7 @@ export function DashboardWorkbench({
   return (
     <div
       data-tour="dashboard-workbench"
-      className="grid gap-3 @4xl:h-[min(46rem,calc(100dvh-6rem))] @4xl:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)]"
+      className={`grid gap-3 @4xl:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)] ${WORKBENCH_HEIGHT}`}
     >
       <section
         // The room at its sides is for the focus rings, which the scrolling column cuts at its edge.
@@ -251,7 +257,7 @@ export function DashboardWorkbench({
           if (!event.ctrlKey && !event.metaKey && !event.altKey) take();
         }}
       >
-        {reading !== null ? (
+        {drawn < 2 ? null : reading !== null ? (
           <ThreadView
             key={reading}
             client={client}

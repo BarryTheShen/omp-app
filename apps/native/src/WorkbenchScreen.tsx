@@ -7,12 +7,7 @@
  */
 
 import type { AppClient } from "@omp-app/client";
-import {
-  type FolderPath,
-  type ThreadId,
-  type WorkThreadSummary,
-  WorkThreadsPort,
-} from "@omp-app/contracts";
+import type { FolderPath, ThreadId, WorkThreadSummary } from "@omp-app/contracts";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { memo, type ReactNode, useMemo, useState } from "react";
@@ -39,6 +34,7 @@ import {
   useThreadSearch,
 } from "../../ui/src/panels/workbench/search";
 import { chatName, isOf, sharedWith, withWords } from "../../ui/src/panels/workbench/shares";
+import { threadEdits } from "../../ui/src/panels/workbench/threadEdits";
 import {
   FILTERS,
   type Filter,
@@ -241,7 +237,8 @@ export function WorkbenchScreen({
     return Date.now() - pressed < OPENS_WITHIN_MS ? () => onOpen(summary) : undefined;
   };
 
-  /** A row's change through the server; the list follows what the server kept, and a refusal is said. */
+  const edits = threadEdits(client);
+  /** A row's change through the server, shown at the press; a refusal puts the row back and is said. */
   const edit = (change: () => Promise<unknown>): void => {
     void Haptics.selectionAsync();
     change().catch((failure: unknown) =>
@@ -252,7 +249,6 @@ export function WorkbenchScreen({
   /** Touch and hold a row: rename it, give it its kind, pin it or close it, without opening it (as the web's row). */
   const rowMenu = (thread: WorkThreadSummary): void => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const port = () => client.port(WorkThreadsPort);
     const pinned = thread.pinnedAt !== undefined;
     const sortable = thread.kind !== "briefing";
     const actions: { label: string; run: () => void }[] = [
@@ -271,7 +267,7 @@ export function WorkbenchScreen({
                       onPress: (value?: string) => {
                         const title = value?.trim() ?? "";
                         if (title !== "" && title !== thread.title)
-                          edit(() => port().setTitle({ id: thread.id, title }));
+                          edit(() => edits.rename(thread.id, title));
                       },
                     },
                   ],
@@ -296,7 +292,7 @@ export function WorkbenchScreen({
                   (index) => {
                     const kind = SORTED_KINDS[index];
                     if (kind !== undefined && kind !== thread.kind)
-                      edit(() => port().setKind({ id: thread.id, kind }));
+                      edit(() => edits.setKind(thread.id, kind));
                   },
                 ),
             },
@@ -304,14 +300,12 @@ export function WorkbenchScreen({
         : []),
       {
         label: pinned ? "Unpin" : "Pin to the top",
-        run: () => edit(() => port().setPinned({ id: thread.id, pinned: !pinned })),
+        run: () => edit(() => edits.pin(thread.id, !pinned)),
       },
       {
         label: thread.state === "open" ? "Close" : "Reopen",
         run: () =>
-          edit(() =>
-            port().setState({ id: thread.id, state: thread.state === "open" ? "closed" : "open" }),
-          ),
+          edit(() => edits.setState(thread.id, thread.state === "open" ? "closed" : "open")),
       },
     ];
     showSheet(
@@ -327,18 +321,10 @@ export function WorkbenchScreen({
   const openRow = useLatest(onOpen);
   const rowMenuNow = useLatest(rowMenu);
   const pinRow = useLatest((thread: WorkThreadSummary) =>
-    edit(() =>
-      client
-        .port(WorkThreadsPort)
-        .setPinned({ id: thread.id, pinned: thread.pinnedAt === undefined }),
-    ),
+    edit(() => edits.pin(thread.id, thread.pinnedAt === undefined)),
   );
   const closeRow = useLatest((thread: WorkThreadSummary) =>
-    edit(() =>
-      client
-        .port(WorkThreadsPort)
-        .setState({ id: thread.id, state: thread.state === "open" ? "closed" : "open" }),
-    ),
+    edit(() => edits.setState(thread.id, thread.state === "open" ? "closed" : "open")),
   );
 
   if (list === null)

@@ -46,13 +46,31 @@ interface Used {
   readonly blames: MomentBlames;
 }
 
+/** The room a day's name takes under its bar (`Dec 22` in small figures) with the gap to the next, in px. */
+const LABEL_PX = 40;
+
+/** One in how many bars says its day, so that the days stand side by side in a graph this wide: 1 where all fit. */
+export const labelEvery = (width: number, bars: number): number =>
+  Math.max(1, Math.ceil((LABEL_PX * bars) / Math.max(1, width)));
+
 /**
- * The bars that say their day under them where not all fit (a phone's width): the chosen one, the first and the last.
+ * The bars that say their day under them: one in `every` (`labelEvery`) counted back from the last, and the chosen one in
+ * place of those it would run into. None while the graph is not measured yet (null).
  */
-export const labelledBars = (
+export function labelledBars(
   bars: readonly SpeedBar[],
   chosen: string | null,
-): ReadonlySet<string | null | undefined> => new Set([bars[0]?.key, chosen, bars.at(-1)?.key]);
+  every: number | null,
+): ReadonlySet<string> {
+  if (every === null) return new Set();
+  const at = bars.findIndex((bar) => bar.key === chosen);
+  const named = bars.filter(
+    (_, index) =>
+      index === at ||
+      ((bars.length - 1 - index) % every === 0 && (at < 0 || Math.abs(index - at) >= every)),
+  );
+  return new Set(named.map((bar) => bar.key));
+}
 
 /** Less use than this says nothing of a rate. */
 const LEAST_USE_MS = 60_000;

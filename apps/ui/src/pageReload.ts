@@ -73,6 +73,18 @@ let sink: ((trace: ClientTraceReport) => void) | null = null;
 const waiting: ClientTraceReport[] = [];
 
 function tell(stage: string, how: string, marks: Record<string, number>): void {
+  report(["reload", stage, how], marks);
+}
+
+/**
+ * Tells the server's debug log of a part of the app whose script did not come (`parts.ts`), `after_ms` after it was asked
+ * for: nothing said so when the app loaded one ahead, and its person met it hours later.
+ */
+export function tellOfPart(part: string, how: "lost" | "remembered", afterMs: number): void {
+  report(["part", how, part], { after_ms: afterMs });
+}
+
+function report(words: readonly string[], marks: Record<string, number>): void {
   const trace: ClientTraceReport = {
     marks: {
       ...marks,
@@ -80,7 +92,7 @@ function tell(stage: string, how: string, marks: Record<string, number>): void {
       visible: document.visibilityState === "visible" ? 1 : 0,
     },
     gaps: [],
-    supported: ["reload", stage, how, ...clientTags()],
+    supported: [...words, ...clientTags()],
   };
   if (sink === null) waiting.push(trace);
   else sink(trace);

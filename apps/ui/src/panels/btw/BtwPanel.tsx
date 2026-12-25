@@ -14,10 +14,7 @@ import { type BtwRecord, type BtwTurn, copyText, latestTurn, turnsOf } from "../
 import type { ChatController } from "../../chat/controller";
 import { writeClipboard } from "../../clipboard";
 import { isImeEnter } from "../../keys/ime";
-import {
-  Markdown,
-  StreamingMarkdown,
-} from "../../vendor/collab-web/components/transcript/Markdown";
+import { Markdown } from "../../vendor/collab-web/components/transcript/Markdown";
 
 const failureText = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
@@ -145,11 +142,7 @@ function Turn({ turn, index }: { readonly turn: BtwTurn; readonly index: number 
         {/* A failed turn with no text says only why it failed. */}
         {(answered || turn.error === undefined) &&
           (answered ? (
-            turn.status === "running" ? (
-              <StreamingMarkdown text={turn.answer} />
-            ) : (
-              <Markdown text={turn.answer} />
-            )
+            <Markdown text={turn.answer} streaming={turn.status === "running"} />
           ) : (
             <p className="text-t3">{turn.status === "running" ? "Thinking…" : "No answer text."}</p>
           ))}

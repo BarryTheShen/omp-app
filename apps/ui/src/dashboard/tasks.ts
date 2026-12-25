@@ -11,10 +11,12 @@ import {
   TasksPort,
   type TaskTarget,
 } from "@omp-app/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepReading } from "../follow";
 import { lastSeen } from "../lastSeen";
 import { useWaitProbe } from "../perf/waits";
+import { type ItemEdit, type Press, pressedItems } from "../pressed";
+import { usePresses } from "../useAtPress";
 import { describeNotice } from "../vendor/collab-web/lib/notices";
 import { problemWords } from "./problems";
 
@@ -41,17 +43,38 @@ const kept = lastSeen<TaskListResult>("tasks", (stored) => {
   return parsed.success ? parsed.data : undefined;
 });
 
-/** The queue, read again each time the server says it changed and after an outage. */
+type TaskEdit = ItemEdit<Pick<QueuedTask, "when" | "after">>;
+
+/** The queue as it is with the edits on their way to the server, made as the server makes them. */
+export const withTaskEdits = (
+  tasks: readonly QueuedTask[],
+  edits: readonly Press<string, TaskEdit>[],
+): readonly QueuedTask[] => pressedItems(tasks, edits, (task, fields) => ({ ...task, ...fields }));
+
+/** The person's changes to the queue, each shown at the press; they reject as the server does. */
+export interface TaskEdits {
+  readonly move: (id: string, before: string | null) => Promise<unknown>;
+  readonly sendNow: (id: string) => Promise<unknown>;
+  readonly remove: (id: string) => Promise<unknown>;
+}
+
+/**
+ * The queue, read again each time the server says it changed and after an outage. `edit` changes it, with what was
+ * pressed in `tasks` at once.
+ */
 export function useTasks(client: AppClient): {
   readonly tasks: readonly QueuedTask[] | null;
   readonly problem: string | null;
+  readonly edit: TaskEdits;
 } {
   const [tasks, setTasks] = useState<readonly QueuedTask[] | null>(() => kept.get()?.tasks ?? null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** The newest reading, under way or done. */
+  const reading = useRef(Promise.resolve());
   useEffect(() => {
     let active = true;
     const read = (): void => {
-      client
+      reading.current = client
         .port(TasksPort)
         .list({})
         .then(
@@ -61,8 +84,9 @@ export function useTasks(client: AppClient): {
             setTasks(listed.tasks);
             setProblem(null);
           },
-          (failure: unknown) =>
-            active && setProblem(problemWords(failure, TASKS_LATER, "read the tasks")),
+          (failure: unknown) => {
+            if (active) setProblem(problemWords(failure, TASKS_LATER, "read the tasks"));
+          },
         );
     };
     const stop = keepReading(client, TasksPort, read);
@@ -72,7 +96,28 @@ export function useTasks(client: AppClient): {
     };
   }, [client]);
   useWaitProbe(client, "dashboard: tasks", tasks === null && problem === null, "dashboard");
-  return { tasks, problem };
+  // One after another: a place is named by a task that may have moved just before.
+  const [pressed, edits] = usePresses<string, TaskEdit>({ oneLane: true });
+  const shown = useMemo(() => tasks && withTaskEdits(tasks, edits), [tasks, edits]);
+  const edit = useMemo((): TaskEdits => {
+    const port = client.port(TasksPort);
+    // The server says the queue changed before it answers, and that reads it again: let go with the answer, the task
+    // was back where it had been until the reading came.
+    const press = (id: string, as: TaskEdit, send: () => Promise<unknown>) =>
+      pressed.press(id, as, async () => {
+        await send();
+        await reading.current;
+      });
+    return {
+      move: (id, before) => press(id, { before }, () => port.move({ id, before })),
+      sendNow: (id) =>
+        press(id, { fields: { when: { kind: "free" }, after: null } }, () => port.sendNow({ id })),
+      // The task below moves up at the press, under the pointer.
+      remove: async (id) =>
+        pressed.double() ? undefined : press(id, { gone: true }, () => port.remove({ id })),
+    };
+  }, [client, pressed]);
+  return { tasks: shown, problem, edit };
 }
 
 export const taskClock = new Intl.DateTimeFormat(undefined, {

@@ -61,10 +61,25 @@ export function defineFigureChecks(engine: "chromium" | "webkit"): void {
           samples += 1;
           for (const marker of SOURCE_MARKERS) if (text.includes(marker)) seen.add(marker);
           if (text.includes(LAST_LINE)) break;
+          await page.evaluate(() => {
+            const parts = [...document.querySelectorAll(".tr-mdx > *")];
+            // The last one is still open: what it is can change with the next words.
+            (window as unknown as { written: Element[] }).written = parts.slice(0, -1);
+          });
           await page.waitForTimeout(50);
         }
         expect(samples).toBeGreaterThan(5);
         expect([...seen]).toEqual([]);
+
+        // The reply ends as it stands: its text, its table and its figures are the ones that were written, not made again.
+        await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, {
+          timeout: 30_000,
+        });
+        const stands = await page.evaluate(() =>
+          (window as unknown as { written: Element[] }).written.map((part) => part.isConnected),
+        );
+        expect(stands.length).toBeGreaterThan(4);
+        expect(stands).not.toContain(false);
 
         const reply = page.locator(".tr-mdx").filter({ hasText: LAST_LINE });
         await expect(reply.locator("figure.vf")).toHaveCount(4);

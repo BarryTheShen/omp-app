@@ -12,6 +12,7 @@ import {
   type ThreadId,
 } from "@omp-app/contracts";
 import { CHAT_HOST_CHAT_ARG } from "@omp-app/contracts/chat-host";
+import { newestCopy } from "../../src/modules/A1/sessions/continuation";
 import { ChatSessionPortRuntime } from "../../src/ports/A0/chat-session";
 import type { A0PortContext } from "../../src/ports/A0/context";
 import {
@@ -101,6 +102,7 @@ export function chatSessionPorts() {
             ? undefined
             : { threadId, folderPath: FolderPath.parse(folder), sessionFile };
         },
+        newestCopy,
         latestThread: async () => undefined,
         externalOmp:
           options.externalOmp ??

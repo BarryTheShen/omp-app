@@ -33,10 +33,13 @@ import {
 import { homeOf } from "../../ui/src/folders/folder";
 import { follow } from "../../ui/src/follow";
 import { whenLinkQuiet } from "../../ui/src/linkQuiet";
+import { pressedSet } from "../../ui/src/pressed";
 import { keepSameList, keepSameSet } from "../../ui/src/same";
 import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
 import { type OlderChats, useOlderChats } from "../../ui/src/sidebar/olderChats";
+import { withNames } from "../../ui/src/sidebar/title";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
+import { useGone, usePresses } from "../../ui/src/useAtPress";
 import { chatCache } from "./chatCache";
 import { GROWN_AT_REST_MS, LIST_LIMIT, phoneCopies, refreshChats } from "./chatRefresh";
 import { type ChatRow, chatRows, keepRows } from "./chatRows";
@@ -110,13 +113,16 @@ export function useChatList(client: AppClient): ChatList {
   }));
   const pinsNow = useRef(pins);
   pinsNow.current = pins;
+  // A pin shows at the press; one press after another goes out: each names the revision the one before it made.
+  const [presses, pressed] = usePresses<ThreadId, boolean>({ oneLane: true });
+  const pinned = useMemo(() => pressedSet(pins.ids, pressed), [pins.ids, pressed]);
   // The chats running on the server, from every folder, with what each does (the web app's own list).
   const runningChats = useRunningChats(client);
   const [loaded, setLoaded] = useState(() => folder !== null && cache.list(folder) !== null);
   const [problem, setProblem] = useState<string | null>(null);
   const reread = useRef<() => Promise<void>>(async () => undefined);
   const past = useOlderChats(client, folder);
-  const { readingOlder, readOlder, firstPage } = past;
+  const { readingOlder, readOlder, firstPage, drop } = past;
   /** The rows as they were drawn last. */
   const kept = useRef<Pick<ChatList, "rows" | "elsewhere" | "older">>({
     rows: [],
@@ -389,56 +395,71 @@ export function useChatList(client: AppClient): ChatList {
   }, [client, cache]);
 
   const setPinned = useCallback(
-    async (id: ThreadId, pinned: boolean): Promise<void> => {
-      if (pinsNow.current.revision === "") await readPins();
-      const set = () =>
-        client
-          .port(SessionPinStore)
-          .set({ sessionId: id, pinned, expectedRevision: pinsNow.current.revision });
-      let result: Awaited<ReturnType<typeof set>>;
-      try {
-        result = await set();
-      } catch (error) {
-        // Pinned elsewhere meanwhile (omp's terminal, another device): read the pins again and try once more.
-        if (!(error instanceof AppFailure && error.appError.code === "conflict")) throw error;
-        await readPins();
-        result = await set();
-      }
-      setPins((current) => {
-        const ids = new Set(current.ids);
+    (id: ThreadId, pinned: boolean): Promise<void> =>
+      presses.press(id, pinned, async () => {
+        if (pinsNow.current.revision === "") await readPins();
+        const set = () =>
+          client
+            .port(SessionPinStore)
+            .set({ sessionId: id, pinned, expectedRevision: pinsNow.current.revision });
+        let result: Awaited<ReturnType<typeof set>>;
+        try {
+          result = await set();
+        } catch (error) {
+          // Pinned elsewhere meanwhile (omp's terminal, another device): read the pins again and try once more.
+          if (!(error instanceof AppFailure && error.appError.code === "conflict")) throw error;
+          await readPins();
+          result = await set();
+        }
+        const ids = new Set(pinsNow.current.ids);
         if (result.pinned) ids.add(id);
         else ids.delete(id);
-        return { ids, revision: result.revision };
-      });
-    },
-    [client, readPins],
+        // At once, as in `readPins`: the next press waits on this one.
+        pinsNow.current = { ids, revision: result.revision };
+        setPins(pinsNow.current);
+      }),
+    [client, readPins, presses],
   );
 
+  // A chat deleted is out of the list from the press on.
+  const { gone, away } = useGone<ThreadId>();
+  const goneNow = useRef(gone);
+  goneNow.current = gone;
+  // One renamed has its new name from the press on.
+  const [names, named] = usePresses<ThreadId, string>();
   const rename = useCallback(
-    async (id: ThreadId, name: string): Promise<void> => {
-      await client.port(ChatSessionPort).rename({ threadId: id, name });
-      await reread.current();
-      if (kept.current.older.some((row) => row.id === id)) readOlder();
-    },
-    [client, readOlder],
+    (id: ThreadId, name: string): Promise<void> =>
+      names.press(id, name, async () => {
+        await client
+          .port(ChatSessionPort)
+          .rename({ threadId: id, name })
+          .catch((failure: unknown) => {
+            // Deleted meanwhile, which ends the omp that was saving it.
+            if (!goneNow.current.has(id)) throw failure;
+          });
+        await reread.current();
+        if (kept.current.older.some((row) => row.id === id)) readOlder();
+      }),
+    [client, readOlder, names],
   );
-
   const remove = useCallback(
     async (row: ChatRow): Promise<void> => {
-      if (row.file === null)
-        throw new Error("This chat has no file yet: its first reply still runs.");
-      await client
-        .port(SessionFileStore)
-        .deleteSession({ folder: row.file.folder, sessionFile: row.file.sessionFile })
-        .catch((failure: unknown) => {
-          // Gone already: another device deleted it, or this page did and the link lost the answer.
-          if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
-            throw failure;
-        });
-      await reread.current();
-      if (kept.current.older.some((each) => each.id === row.id)) readOlder();
+      const { file } = row;
+      if (file === null) throw new Error("This chat has no file yet: its first reply still runs.");
+      await away(row.id, async () => {
+        await client
+          .port(SessionFileStore)
+          .deleteSession({ folder: file.folder, sessionFile: file.sessionFile })
+          .catch((failure: unknown) => {
+            // Gone already: another device deleted it, or this page did and the link lost the answer.
+            if (!(failure instanceof AppFailure && failure.appError.code === "not_found"))
+              throw failure;
+          });
+        drop(row.id);
+        await reread.current();
+      });
     },
-    [client, readOlder],
+    [client, drop, away],
   );
 
   const stop = useCallback(
@@ -481,17 +502,35 @@ export function useChatList(client: AppClient): ChatList {
   );
 
   const { rows, elsewhere, older } = useMemo(() => {
-    const now = { folder, running, pinned: pins.ids, runningChats, continuing };
-    const made = chatRows({ ...now, sessions, starting });
+    const now = { folder, running, pinned, runningChats, continuing };
+    const left = withNames(
+      sessions.filter((session) => !gone.has(session.id)),
+      named,
+    );
+    const made = chatRows({ ...now, sessions: left, starting });
     const listed = new Set(sessions.map((session) => session.id));
-    const rest = past.older.filter((session) => !listed.has(session.id));
+    const rest = past.older.filter((session) => !listed.has(session.id) && !gone.has(session.id));
     kept.current = {
       rows: keepRows(kept.current.rows, made.rows),
       elsewhere: keepRows(kept.current.elsewhere, made.elsewhere),
-      older: keepRows(kept.current.older, chatRows({ ...now, sessions: rest, starting: [] }).rows),
+      older: keepRows(
+        kept.current.older,
+        chatRows({ ...now, sessions: withNames(rest, named), starting: [] }).rows,
+      ),
     };
     return kept.current;
-  }, [folder, sessions, past.older, starting, running, pins.ids, runningChats, continuing]);
+  }, [
+    folder,
+    sessions,
+    past.older,
+    gone,
+    named,
+    starting,
+    running,
+    pinned,
+    runningChats,
+    continuing,
+  ]);
   // One object for as long as nothing in it changes: the list is drawn again for another.
   return useMemo(
     () => ({

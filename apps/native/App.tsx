@@ -15,7 +15,7 @@ import { Navigator } from "./src/Navigator";
 import { PairScreen } from "./src/PairScreen";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
 import { smoothTap } from "./src/smoothness";
-import { colors, themeMode } from "./src/theme";
+import { clockStyle, colors, themeMode } from "./src/theme";
 import { touchedElement } from "./src/touched";
 import { useThemeSync } from "./src/useThemeSync";
 
@@ -49,8 +49,7 @@ export default function App() {
     forgetServer().finally(() => setServer(null));
   }, []);
 
-  // What iOS draws itself goes with the theme: the app is built dark (`userInterfaceStyle`), and in a light one the clock
-  // and the battery at the top stood white on white, as iOS no longer takes their colour from `StatusBar`.
+  // What iOS draws itself (the keyboard, alerts, menus) goes with the theme: the app is built dark (`userInterfaceStyle`).
   useEffect(() => Appearance.setColorScheme(themeMode()), []);
 
   return (
@@ -76,7 +75,8 @@ export default function App() {
         ) : (
           <Connected server={server} onForget={forget} />
         )}
-        <StatusBar style={themeMode() === "light" ? "dark" : "light"} />
+        {/* Under a sheet and before the pages; each stack of pages has its own (`Pages.tsx`). */}
+        <StatusBar style={clockStyle()} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

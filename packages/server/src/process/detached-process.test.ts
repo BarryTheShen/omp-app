@@ -293,11 +293,12 @@ describe("an attached host's output", () => {
   });
 });
 
-test("a chat may take half of the computer's memory, a very long one what its file needs, up to three quarters", () => {
+test("a chat may take a third of the computer's memory, or what it needs to work in where that is more", () => {
   const GIB = 1024 ** 3;
-  expect(chatMemoryMax(0, 24 * GIB)).toBe("50%");
-  expect(chatMemoryMax(0.2 * GIB, 24 * GIB)).toBe("50%");
-  expect(chatMemoryMax(1.9 * GIB, 24 * GIB)).toBe("59%");
+  expect(chatMemoryMax(0, 24 * GIB)).toBe("33%");
+  expect(chatMemoryMax(1.9 * GIB, 24 * GIB)).toBe("33%");
+  expect(chatMemoryMax(8 * GIB, 24 * GIB)).toBe("67%");
+  expect(chatMemoryMax(0, 8 * GIB)).toBe("50%");
   expect(chatMemoryMax(1.9 * GIB, 8 * GIB)).toBe("75%");
 });
 

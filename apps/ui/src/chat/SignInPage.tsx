@@ -1,14 +1,15 @@
 import type { AppClient } from "@omp-app/client";
 import { type SignInLink, signInWord } from "@omp-app/contracts/chat-host";
 import { Check, ChevronRight, Copy, ExternalLink, LogIn } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { writeClipboard } from "../clipboard";
+import { loadable } from "../loadable";
 import { SIGN_IN_HERE, useServerBrowser } from "./signInHere";
 import { COPY_BACK_STEPS, endsOnServer, OWN_COMPUTER, signInHref } from "./signInHref";
 
-const SignInHere = lazy(() =>
-  import("../panels/browser/SignInHere").then((module) => ({ default: module.SignInHere })),
+const { Component: SignInHere } = loadable("sign-in-here", () =>
+  import("../panels/browser/SignInHere").then((module) => module.SignInHere),
 );
 
 /**

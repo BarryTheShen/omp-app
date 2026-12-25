@@ -1,6 +1,7 @@
 import { Component, type ComponentType, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { reloadKeepingChat } from "./reloadKeepsChat";
+import { PartLost } from "./parts";
+import { type AppPage, reloadForPart, reloadKeepingChat } from "./reloadKeepsChat";
 
 interface BoundaryProps {
   readonly children: ReactNode;
@@ -8,6 +9,13 @@ interface BoundaryProps {
   readonly onClose?: () => void;
   /** All of the app: only loading it again is left. */
   readonly whole?: boolean;
+  /** The page it is around, open again after a reload for its part. */
+  readonly page?: AppPage;
+}
+
+interface BoundaryState {
+  readonly failed: boolean;
+  readonly reloading: boolean;
 }
 
 /**
@@ -15,16 +23,26 @@ interface BoundaryProps {
  * chats beside it go on. Without one React takes the whole app off the page: a PDF opened on a dead line left it white,
  * with every chat, box and recording gone (until 2026-12-24). React reports what failed to the console, and that goes
  * to the app's debug log.
+ *
+ * A part whose script the browser remembers as lost comes with no Try again (`PartLost`): the app is loaded again for it,
+ * in the same place, unless that would cut something off.
  */
-export class Boundary extends Component<BoundaryProps, { readonly failed: boolean }> {
-  override state = { failed: false };
+export class Boundary extends Component<BoundaryProps, BoundaryState> {
+  override state: BoundaryState = { failed: false, reloading: false };
 
-  static getDerivedStateFromError(): { readonly failed: boolean } {
+  static getDerivedStateFromError(): Partial<BoundaryState> {
     return { failed: true };
+  }
+
+  override componentDidCatch(why: unknown): void {
+    if (why instanceof PartLost && why.remembered && reloadForPart(this.props.page ?? null))
+      this.setState({ reloading: true });
   }
 
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
+    // The page says that it reloads.
+    if (this.state.reloading) return null;
     const { onClose, whole = false } = this.props;
     const words = (
       <div
