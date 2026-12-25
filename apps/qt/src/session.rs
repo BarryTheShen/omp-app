@@ -158,6 +158,9 @@ pub mod qobject {
         /// What each question that waits in a thread needs of the person (`question-types` of the status hub, JSON: `{thread:
         /// {"ask/question": "decide" | "tell" | "do"}}`); empty on a server that does not sort them (`host.question-types`).
         #[qproperty(QString, question_types, cxx_name = "questionTypes")]
+        /// The agents, each with its open jobs (`agents` of the status hub, `AgentsResult`); `null` on a server that has none
+        /// (`host.agents`), empty until it has said.
+        #[qproperty(QString, agents)]
         /// What was pressed on the pages and is on its way to the server (`press`), in its order: `[{kind, on, makes}]`, with
         /// `on` an item of the `kind` and `makes` what it is from the press on (`pressed.mjs`); empty for none.
         #[qproperty(QString, presses)]
@@ -314,6 +317,16 @@ pub mod qobject {
         #[cxx_name = "openDashboard"]
         fn open_dashboard(self: Pin<&mut Session>);
 
+        /// Shows an agent's page; the chat stays open under it.
+        #[qinvokable]
+        #[cxx_name = "openAgent"]
+        fn open_agent(self: Pin<&mut Session>, id: &QString);
+
+        /// An agent was deleted here: no window stands at its page, or goes back to it.
+        #[qinvokable]
+        #[cxx_name = "agentGone"]
+        fn agent_gone(self: &Session, id: &QString);
+
         /// The place before this one, or the one gone back from, as a browser's.
         #[qinvokable]
         #[cxx_name = "goBack"]
@@ -428,6 +441,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "waitingChanged"]
         fn waiting_changed(self: Pin<&mut Session>);
+
+        /// An agent or a job of its changed, on this device or another; an empty id: any of them may have, as the link is new.
+        #[qsignal]
+        #[cxx_name = "agentChanged"]
+        fn agent_changed(self: Pin<&mut Session>, id: QString);
 
         /// Whether a server answered `checkServer`.
         #[qsignal]
@@ -1352,6 +1370,14 @@ pub mod qobject {
         /// end comes as `portAnswered` with `tag`: what was read (null when that failed), else the answer, or why it was refused.
         #[qinvokable]
         fn press(self: Pin<&mut Session>, tag: &QString, change: &QString);
+
+        /// Gives an agent a job in the person's words, with `images` as a post has them. It shows among `presses` (`kind`
+        /// "jobs given", `makes` `{agent, text}`) until its page has it. Its end comes as `portAnswered` with `tag`: `{call,
+        /// job, page}`, the press it was, the job's id and the page as read then (or null); one refused is `postFailed` too,
+        /// and back in the box it was written in.
+        #[qinvokable]
+        #[cxx_name = "giveJob"]
+        fn give_job(self: Pin<&mut Session>, tag: &QString, agent: &QString, text: &QString, images: &QString);
 
         /// Shows one Workbench thread in the side panel, or on the dashboard (`thread` or `dashboardThread` holds it once
         /// read, then keeps it current); an empty id shows none.
@@ -3563,6 +3589,7 @@ pub struct SessionRust {
     sign_in_ends: QString,
     thread_shares: QString,
     question_types: QString,
+    agents: QString,
     presses: QString,
     threads_waiting: i32,
     thread: QString,
@@ -3810,6 +3837,8 @@ enum Change {
     SignInEnds(String),
     ThreadShares(String),
     QuestionTypes(String),
+    /// The agents (`AgentsResult`); null: the server has none.
+    Agents(Value),
     Thread(Place, String),
     ThreadsProblem(String),
     /// A Workbench call's result or refusal, with its tag.
@@ -3916,6 +3945,10 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 Change::SignInEnds(ends) => session.as_mut().set_sign_in_ends(QString::from(ends.as_str())),
                 Change::ThreadShares(shares) => session.as_mut().set_thread_shares(QString::from(shares.as_str())),
                 Change::QuestionTypes(types) => session.as_mut().set_question_types(QString::from(types.as_str())),
+                Change::Agents(agents) => {
+                    session.as_mut().set_agents(QString::from(agents.to_string().as_str()));
+                    session.as_mut().agents_are(&agents);
+                }
                 Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
@@ -4435,6 +4468,7 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(follow_secrets(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last.clone()));
             runtime().spawn(follow_speech_settings(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection), last));
             runtime().spawn(follow_waiting(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
+            runtime().spawn(follow_agents(qt.clone(), Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_errors(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_probes(Arc::clone(&generation), mine, Arc::clone(&connection)));
             runtime().spawn(tell_moments(Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
@@ -7942,11 +7976,57 @@ impl qobject::Session {
                     session.port_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
                 });
             };
-            let draw = || {
-                let presses = presses_shown(&shared);
-                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_presses(QString::from(presses.as_str())));
+            pressed::send(&shared.page_presses, turn, sending, said, || show_presses(&qt, &shared)).await;
+        });
+    }
+
+    pub fn give_job(mut self: Pin<&mut Self>, tag: &QString, agent: &QString, text: &QString, images: &QString) {
+        let [tag, agent, text, images] = [tag, agent, text, images].map(ToString::to_string);
+        let images: Vec<Value> = serde_json::from_str(&images).unwrap_or_default();
+        let (shared, server, call) = (Arc::clone(&self.rust().shared), self.server().to_string(), follow::new_send_id());
+        let ahead = pictures_ahead(&server);
+        ahead.claim(&images);
+        let shows = json!({ "kind": "jobs given", "on": call, "makes": { "agent": agent, "text": text } });
+        let turn = shared.page_presses.lock().unwrap().press(&call, shows, &call);
+        self.as_mut().set_presses(QString::from(presses_shown(&shared).as_str()));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let (asked, id, sent) = (&shared, &agent, &call);
+            let sending = async {
+                let ready = ahead.ready(&images).await;
+                let sized = ready.as_ref().map(|ready| pictures_ahead::with_sizes(&text, &ready.sizes));
+                let words = sized.as_ref().unwrap_or(&text);
+                let give = |images: &[Value]| {
+                    let mut args = json!({ "id": id, "text": words, "call": sent });
+                    if !images.is_empty() {
+                        args["images"] = json!(images);
+                    }
+                    ask(asked, AGENTS_PORT, "give", args)
+                };
+                let Some(ready) = &ready else { return give(&images).await };
+                match give(&ready.named).await {
+                    gone if picture_gone(&gone) => give(&ready.inside).await,
+                    answer => answer,
+                }
             };
-            pressed::send(&shared.page_presses, turn, sending, said, draw).await;
+            let said = |answer: Result<Value, CallError>| async {
+                let (failed, answer) = match answer {
+                    Ok(job) => {
+                        ahead.forget(&images);
+                        let page = ask_keeping(asked, &server, AGENTS_PORT, "read", json!({ "id": id })).await.unwrap_or(Value::Null);
+                        (false, json!({ "call": sent, "job": job["id"], "page": page }).to_string())
+                    }
+                    Err(why) => {
+                        again_in_box(asked, &images);
+                        for_box_again(&qt, format!("new:agent:{id}"), &text, &why.to_string(), &images);
+                        (true, why.to_string())
+                    }
+                };
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+                    session.port_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
+                });
+            };
+            pressed::send(&shared.page_presses, turn, sending, said, || show_presses(&qt, &shared)).await;
         });
     }
 
@@ -8646,6 +8726,8 @@ impl qobject::Session {
         if !threads.json.is_empty() {
             self.as_mut().show_threads(&threads);
         }
+        let agents = last.value(AGENTS_SHOWN).map(|agents| agents.to_string()).unwrap_or_default();
+        self.as_mut().set_agents(QString::from(agents.as_str()));
         // The folder's chats, before the server says which folder it is: a click on one opens what is kept of it.
         if let Some(chats) = last.value(CHATS_SHOWN) {
             let part = |name: &str| QString::from(chats[name].as_str().unwrap_or_default());
@@ -9655,6 +9737,7 @@ const MACHINES_SHOWN: &str = "computers";
 const THREADS_SHOWN: &str = "threads";
 const SHARES_SHOWN: &str = "thread shares";
 const TYPES_SHOWN: &str = "question types";
+const AGENTS_SHOWN: &str = "agents";
 /// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
 /// The folder the server started in, as it said last.
@@ -9866,6 +9949,26 @@ async fn follow_waiting(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connectio
     for stream in STREAMS {
         connection.unsubscribe(stream);
     }
+}
+
+/// Which agent changed, for the page that shows it: any may have while the link was away.
+async fn follow_agents(qt: Qt, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
+    if !connection.has_capability(HAS_AGENTS) {
+        return;
+    }
+    let stream = format!("{AGENTS_PORT}/changed");
+    let Ok(mut events) = connection.subscribe(&stream, None) else { return };
+    let tell = |id: String| {
+        let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.agent_changed(QString::from(id.as_str())));
+    };
+    tell(String::new());
+    while let Some(event) = events.recv().await {
+        if generation.load(Ordering::SeqCst) != mine {
+            break;
+        }
+        tell(event.payload["agent"].as_str().unwrap_or_default().to_owned());
+    }
+    connection.unsubscribe(&stream);
 }
 
 /// A failure from a server older than the call, in words a person acts on (the web's `olderServer`); else its own words.
@@ -10396,6 +10499,17 @@ const SORTS: &str = "host.question-types";
 /// And when the providers' sign-ins end (`SIGN_INS_SECTION`).
 const SIGN_INS: &str = "sign-ins";
 
+/// The agents and their open jobs, for the chat list (the contracts' `AGENTS_SECTION`), on a server that has agents.
+const AGENTS: &str = "agents";
+const HAS_AGENTS: &str = "host.agents";
+const AGENTS_PORT: &str = "A0.agents";
+
+/// Takes the agents as the server has them now; null: it has none.
+fn take_agents(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, agents: &Value) {
+    shared.last_shown().keep(AGENTS_SHOWN, agents);
+    apply(qt, generation, mine, vec![Change::Agents(agents.clone())]);
+}
+
 /// The answers `take_chat_list` makes the list of.
 type ListAnswers = [Result<Value, CallError>; 7];
 
@@ -10654,6 +10768,9 @@ async fn follow_chat_list(
     let (keeper, news) = tokio::sync::mpsc::unbounded_channel();
     runtime().spawn(keep_current(Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection), news));
     let mut status_seq = 0;
+    if !connection.has_capability(HAS_AGENTS) {
+        take_agents(&qt, &shared, &generation, mine, &Value::Null);
+    }
     // `follow_threads` has them from Workbench's own sections there.
     let etas_here = !connection.has_capability("host.threads-shared");
     if let Some(read) = hub {
@@ -10662,6 +10779,9 @@ async fn follow_chat_list(
                 status_seq = read["seq"].as_u64().unwrap_or(0);
                 if etas_here {
                     apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(&read["sections"][THREAD_ETAS]))]);
+                }
+                if let Some(agents) = read["sections"].get(AGENTS) {
+                    take_agents(&qt, &shared, &generation, mine, agents);
                 }
                 if let Some(listed) = read["sections"].get("running") {
                     shared.list.lock().unwrap().read_running(listed);
@@ -10713,6 +10833,8 @@ async fn follow_chat_list(
                         shared.list.lock().unwrap().read_running(value);
                         publish_chat_list(&qt, &shared, &generation, mine);
                         take_running(&qt, &shared, &connection, value);
+                    } else if event.payload["section"] == AGENTS {
+                        take_agents(&qt, &shared, &generation, mine, value);
                     } else if etas_here && event.payload["section"] == THREAD_ETAS {
                         apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
                     }
@@ -11076,6 +11198,11 @@ fn presses_shown(shared: &Shared) -> String {
     Value::from(presses.now().iter().map(|press| press.makes.clone()).collect::<Vec<_>>()).to_string()
 }
 
+fn show_presses(qt: &Qt, shared: &Shared) {
+    let presses = presses_shown(shared);
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_presses(QString::from(presses.as_str())));
+}
+
 /// The chats that share threads, with what was pressed on them since; None before they are read.
 fn shares_now(shared: &Shared) -> Option<Change> {
     let workbench = shared.workbench.lock().unwrap();
@@ -11113,10 +11240,20 @@ fn show_posts(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64) 
     apply(qt, generation, mine, changes);
 }
 
+/// The pictures of what did not go are in a message box again: they go up as those do.
+fn again_in_box(shared: &Arc<Shared>, images: &[Value]) {
+    for image in images {
+        start_picture(shared, image["mimeType"].as_str().unwrap_or_default(), image["data"].as_str().unwrap_or_default());
+    }
+}
+
 /// A post that did not go is for its box again, with its pictures.
 fn post_back(qt: &Qt, post: &Outgoing, why: &str) {
-    let [from, words, why, pictures] =
-        [post.from_box(), post.words().to_owned(), why.to_owned(), attachments::box_pictures(post.images())];
+    for_box_again(qt, post.from_box(), post.words(), why, post.images());
+}
+
+fn for_box_again(qt: &Qt, from: String, words: &str, why: &str, images: &[Value]) {
+    let [words, why, pictures] = [words.to_owned(), why.to_owned(), attachments::box_pictures(images)];
     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
         let [from, words, why, pictures] = [from, words, why, pictures].map(|text| QString::from(text.as_str()));
         session.post_failed(from, words, why, pictures);
@@ -11181,9 +11318,7 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
         Err(why) => {
             shared.outbox.lock().unwrap().done(&post.id, None);
             show_posts(&qt, &shared, &generation, mine);
-            for image in post.images() {
-                start_picture(&shared, image["mimeType"].as_str().unwrap_or_default(), image["data"].as_str().unwrap_or_default());
-            }
+            again_in_box(&shared, post.images());
             return post_back(&qt, &post, &why);
         }
     };

@@ -1,9 +1,7 @@
 //! The chat list as the web app's sidebar draws it (`apps/ui/src/sidebar/Sidebar.tsx`, `useChatList.ts`): the launch
-//! folder's chats in sections (Running in other folders, Needs you, Pinned, Chats), each row with its mark (waiting,
-//! paused, running, continuing) and what its menu offers, kept current from the server's lists and events.
-//!
-//! One difference, on purpose: the web's Needs you holds the chats a page has open with a question pending, as that page
-//! knows them. Here it is every chat the server says waits for you (`A0.runningChats`, state `waiting`), open or not.
+//! folder's chats in sections (Pinned, Chats), each row with its mark (waiting, paused, running, continuing) and what its
+//! menu offers, kept current from the server's lists and events. In each, those that wait for you come first, then those
+//! that run, then the rest. A chat waits when the server says so (`A0.runningChats`), open here or not.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -478,27 +476,36 @@ impl ChatList {
         })
     }
 
-    /// The sections, as `{label, rows}`: a section with no rows is left out, except Chats.
+    /// Where a chat stands in its section: those that wait for you, those that run, the rest.
+    fn place_of(&self, id: &str) -> u8 {
+        if self.waiting(id) {
+            0
+        } else if self.running.contains(id) {
+            1
+        } else {
+            2
+        }
+    }
+
+    /// The sections, as `{label, rows}`: a section with no rows is left out, except Chats. The chats of other folders stand
+    /// in Chats after this folder's running ones, each with its folder (`chatlist.mjs` shows those that do something).
     pub fn sections(&self) -> Value {
         // A running chat writes nothing while a reply streams, so a chat that is not running could pass it in the
-        // server's order: running chats first, each part in that order.
+        // server's order: those that go on first, each part in that order.
         let leaving: HashSet<String> = self.leaving.lock().unwrap().now().iter().map(|press| press.on.clone()).collect();
-        let shown: Vec<&Saved> = self
+        let mut shown: Vec<(u8, &Saved)> = self
             .saved
             .iter()
-            .filter(|saved| self.running.contains(&saved.id))
-            .chain(self.saved.iter().filter(|saved| !self.running.contains(&saved.id)))
             // (One just unpinned is among the older chats again.)
             .chain(self.pinned_older.iter().filter(|saved| self.is_pinned(&saved.id)))
             .filter(|saved| !leaving.contains(&saved.id))
+            .map(|saved| (self.place_of(&saved.id), saved))
             .collect();
-        let needs: Vec<Value> = shown.iter().filter(|saved| self.waiting(&saved.id)).map(|saved| self.saved_row(saved)).collect();
-        let pinned: Vec<Value> = shown
-            .iter()
-            .filter(|saved| self.is_pinned(&saved.id) && !self.waiting(&saved.id))
-            .map(|saved| self.saved_row(saved))
-            .collect();
-        let listed: HashSet<&str> = shown.iter().map(|saved| saved.id.as_str()).collect();
+        shown.sort_by_key(|(place, _)| *place);
+        let (pinned, others): (Vec<_>, Vec<_>) = shown.iter().partition(|(_, saved)| self.is_pinned(&saved.id));
+        let (go_on, rest): (Vec<_>, Vec<_>) = others.into_iter().partition(|(place, _)| *place < 2);
+        let rows = |chats: Vec<(u8, &Saved)>| chats.into_iter().map(|(_, saved)| self.saved_row(saved)).collect::<Vec<Value>>();
+        let listed: HashSet<&str> = shown.iter().map(|(_, saved)| saved.id.as_str()).collect();
         let starting = self.starting.iter().filter(|id| !listed.contains(id.as_str())).map(|id| {
             json!({
                 "id": id,
@@ -510,18 +517,13 @@ impl ChatList {
                 "menu": false,
             })
         });
-        let rest = shown
-            .iter()
-            .filter(|saved| !self.is_pinned(&saved.id) && !self.waiting(&saved.id))
-            .map(|saved| self.saved_row(saved));
         // Marked: the sidebar shows them only for its own search, the palette for its words (`chatlist.mjs`).
         let older = self.older.iter().filter(|older| !listed.contains(older.id.as_str()) && !leaving.contains(&older.id)).map(|older| {
             let mut row = self.saved_row(older);
             row["older"] = json!(true);
             row
         });
-        let chats: Vec<Value> = starting.chain(rest).chain(older).collect();
-        let elsewhere: Vec<Value> = self
+        let elsewhere = self
             .on_server
             .iter()
             .filter(|chat| chat.folder != self.folder)
@@ -544,13 +546,11 @@ impl ChatList {
                     "stop": if chat.session_file.is_some() { self.stop_of(&chat.id) } else { Value::Null },
                     "menu": false,
                 })
-            })
-            .collect();
+            });
+        let chats: Vec<Value> = starting.chain(rows(go_on)).chain(elsewhere).chain(rows(rest)).chain(older).collect();
         let mut sections = Vec::new();
-        for (label, rows) in [("Running in other folders", elsewhere), ("Needs you", needs), ("Pinned", pinned)] {
-            if !rows.is_empty() {
-                sections.push(json!({ "label": label, "rows": rows }));
-            }
+        if !pinned.is_empty() {
+            sections.push(json!({ "label": "Pinned", "rows": rows(pinned) }));
         }
         sections.push(json!({ "label": "Chats", "rows": chats }));
         Value::Array(sections)

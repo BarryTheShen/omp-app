@@ -468,7 +468,7 @@ dbus-run-session -- bash -s <<'INNER'
   xdotool mousemove 520 180 click 1
   sleep 3
   shot 28d-thread-opened-from-link
-  # Fold Needs you so the newest chat row under Chats is visible for its pin, rename and delete actions.
+  # The newest chat's row: pin, rename and delete.
   xdotool key ctrl+o
   xdotool type --delay 20 "A chat for the list menu"
   xdotool key Return
@@ -476,9 +476,6 @@ dbus-run-session -- bash -s <<'INNER'
   xdotool mousemove 120 60 click 1
   xdotool key ctrl+a BackSpace
   sleep 1
-  xdotool mousemove 60 171 click 1
-  sleep 1
-  shot 29a-needs-you-folded
   xdotool mousemove 120 236 click 3
   sleep 1
   shot 29b-row-menu
@@ -504,8 +501,6 @@ dbus-run-session -- bash -s <<'INNER'
   xdotool key Return
   sleep 3
   shot 29g-deleted
-  xdotool mousemove 60 171 click 1
-  sleep 1
   # A reply as the web shows it (the long chat ends with it): your words as Markdown, its code in the code colours
   # with Copy over a block under the pointer; a file link opens the file beside the chat (Markdown as Markdown, a
   # picture as itself); a link out of the chat folder says why it does not open; the link at its foot goes back up to

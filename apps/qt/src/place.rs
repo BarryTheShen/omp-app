@@ -1,5 +1,5 @@
 //! The window's place (`omp_core::place`): what its middle shows, the steps back and forward, and which chat is open for
-//! it. The dashboard lies over the chat, which stays open under it. The first window's is kept on this computer; one
+//! it. The dashboard and an agent's page lie over the chat, which stays open under them. The first window's is kept on this computer; one
 //! beside it begins with a new chat, and its places go with it.
 
 use super::{each_window, kept, one_name, qobject, SessionRust};
@@ -10,7 +10,7 @@ use omp_core::drafts::{new_chat_key, LocalDrafts};
 use omp_core::kept_boxes::KeptBoxes;
 use omp_core::place::{self, Kind, Place, Places};
 use omp_core::unsent::Unsent;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -68,7 +68,7 @@ pub(super) fn chat_goes(thread_id: &str) {
     each_window(move |mut session| {
         let mut rust = session.as_mut().rust_mut();
         if *rust.stand.places.now() != going {
-            rust.stand.places.forget(&going.id);
+            rust.stand.places.forget(&going);
             session.publish_place();
         }
     });
@@ -79,12 +79,22 @@ pub(super) fn chat_is_gone(thread_id: &str) {
     let gone = Place::chat(thread_id, "");
     each_window(move |mut session| {
         let mut rust = session.as_mut().rust_mut();
-        rust.stand.places.forget(&gone.id);
+        rust.stand.places.forget(&gone);
         let was_open = rust.stand.chat == gone;
         session.as_mut().publish_place();
         if was_open {
             session.start_new_chat();
         }
+    });
+}
+
+/// An agent was deleted here: no window stands at its page, or goes back to it.
+fn agent_is_gone(id: &str) {
+    let gone = Place::agent(id);
+    each_window(move |mut session| {
+        session.as_mut().rust_mut().stand.places.forget(&gone);
+        session.as_mut().publish_place();
+        session.show_place();
     });
 }
 
@@ -187,6 +197,25 @@ impl qobject::Session {
 
     pub fn open_dashboard(self: Pin<&mut Self>) {
         self.go(Place::dashboard());
+    }
+
+    pub fn open_agent(self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        if !id.is_empty() {
+            self.go(Place::agent(&id));
+        }
+    }
+
+    pub fn agent_gone(&self, id: &QString) {
+        agent_is_gone(&id.to_string());
+    }
+
+    /// The agents there are now, as the server says them (`AgentsResult`).
+    pub(super) fn agents_are(mut self: Pin<&mut Self>, listed: &Value) {
+        let Some(agents) = listed["agents"].as_array() else { return };
+        if self.as_mut().rust_mut().stand.places.agents_are(|id| agents.iter().any(|agent| agent["id"] == id)) {
+            self.publish_place();
+        }
     }
 
     pub fn go_back(mut self: Pin<&mut Self>) {

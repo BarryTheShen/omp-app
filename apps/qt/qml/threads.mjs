@@ -278,7 +278,7 @@ function daysTo(at, now) {
 }
 
 /** A moment in the fewest words that name it from today: its time, with the day unless it is today's. */
-function momentText(at, now) {
+export function momentText(at, now) {
   const days = daysTo(at, now);
   if (days === 0) return clockText(at);
   if (days === 1) return `tomorrow ${clockText(at)}`;

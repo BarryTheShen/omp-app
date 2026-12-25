@@ -7,6 +7,7 @@ import {
 	menuOf,
 	shownIds,
 	spoken,
+	standing,
 	toggled,
 } from "../qml/chatlist.mjs";
 
@@ -21,44 +22,94 @@ const row = (id: string, title: string, extra: Record<string, unknown> = {}) => 
 	...extra,
 });
 
+const elsewhere = (id: string, folder: string, mark: string | null) =>
+	row(id, `Elsewhere ${id}`, { place: folder.slice(1), folder, menu: false, stop: "ask", mark });
+
 const SECTIONS = [
-	{ label: "Running in other folders", rows: [row("x", "Elsewhere work", { place: "other", menu: false, stop: "ask", mark: "running" })] },
-	{ label: "Needs you", rows: [row("w", "Answer me", { mark: "waiting" })] },
 	{ label: "Pinned", rows: [row("p", "Pinned plan", { pinned: true })] },
-	{ label: "Chats", rows: [row("a", "Fix the parser"), row("b", "Plan the trip")] },
+	{
+		label: "Chats",
+		rows: [
+			row("w", "Answer me", { mark: "waiting" }),
+			elsewhere("x", "/other", "running"),
+			elsewhere("y", "/other", null),
+			elsewhere("k", "/agents/keeper", "running"),
+			row("a", "Fix the parser"),
+			row("b", "Plan the trip"),
+		],
+	},
 ];
 
-const labels = (items: ReturnType<typeof listItems>) =>
-	items.map((item: { kind: string; label?: string; id?: string }) => (item.kind === "header" ? `# ${item.label}` : item.id));
+const job = (state: string, chat: string | null, title: string) => ({ id: `j-${title}`, state, chat, title });
+const AGENTS = [
+	{
+		id: "keeper",
+		name: "Board keeper",
+		on: true,
+		next: null,
+		folder: "/agents/keeper",
+		jobs: [job("asks", "k", "Look at issue 12"), job("waiting", null, "Plan the board")],
+	},
+	{ id: "gym", name: "Gym", on: false, next: null, folder: "/agents/gym", jobs: [] },
+];
+const NOW = 1_700_000_000_000;
 
-test("each section comes with its header, in the core's order", () => {
-	expect(labels(listItems(SECTIONS, "", []))).toEqual([
-		"# Running in other folders",
-		"x",
-		"# Needs you",
-		"w",
+const labels = (items: ReturnType<typeof listItems>) =>
+	items.map((item: { kind: string; label?: string; id?: string }) =>
+		item.kind === "header" ? `# ${item.label}` : `${item.kind} ${item.id}`,
+	);
+const list = (query: string, folded: string[], agents: typeof AGENTS | null = AGENTS) =>
+	listItems(agents, standing(SECTIONS, agents ?? [], ""), query, folded, NOW);
+
+test("the agents stand first with their open jobs' chats, then the pinned chats, then the others", () => {
+	expect(labels(list("", []))).toEqual([
+		"# Agents",
+		"agent keeper",
+		"job k",
+		"agent gym",
 		"# Pinned",
-		"p",
+		"row p",
 		"# Chats",
-		"a",
-		"b",
+		"row w",
+		"row x",
+		"row a",
+		"row b",
 	]);
+	expect(list("", [])[1]).toMatchObject({ name: "Board keeper", line: "Asks you · 1 job waits", mark: "asks" });
+	expect(list("", [])[2]).toMatchObject({ mark: "asks", label: "Look at issue 12, asks you" });
 });
 
-test("a folded section keeps its header only, and Running in other folders does not fold", () => {
-	const items = listItems(SECTIONS, "", ["Pinned", "Running in other folders"]);
-	expect(labels(items)).toEqual(["# Running in other folders", "x", "# Needs you", "w", "# Pinned", "# Chats", "a", "b"]);
-	expect(items.find((item: { label?: string }) => item.label === "Pinned")).toMatchObject({ folded: true, foldable: true });
+test("a server without agents has no section for them; one where none was made yet has it, for its ＋", () => {
+	expect(labels(list("", ["Pinned", "Chats"], null))).toEqual(["# Pinned", "# Chats"]);
+	expect(labels(list("", ["Pinned", "Chats"], []))).toEqual(["# Agents", "# Pinned", "# Chats"]);
+	expect(labels(list("plan", [], []))[0]).toBe("# Pinned");
+});
+
+test("a chat of another folder stands there while it works or is the one shown, an agent's only under its agent", () => {
+	const ids = (shown: string) =>
+		standing(SECTIONS, AGENTS, shown)[1]?.rows.map((each: { id: string }) => each.id);
+	expect(ids("")).toEqual(["w", "x", "a", "b"]);
+	expect(ids("y")).toEqual(["w", "x", "y", "a", "b"]);
+	expect(ids("k")).toEqual(["w", "x", "a", "b"]);
+	expect(standing(SECTIONS, [], "")[1]?.rows.map((each: { id: string }) => each.id)).toContain("k");
+});
+
+test("a folded section keeps its header only", () => {
+	const items = list("", ["Pinned", "Agents"]);
+	expect(labels(items)).toEqual(["# Agents", "# Pinned", "# Chats", "row w", "row x", "row a", "row b"]);
+	expect(items.find((item: { label?: string }) => item.label === "Pinned")).toMatchObject({ folded: true });
 	expect(toggled(["Pinned"], "Pinned")).toEqual([]);
 	expect(toggled([], "Chats")).toEqual(["Chats"]);
 });
 
 test("a search keeps the matching rows, opens folded sections and drops empty ones except Chats", () => {
-	const items = listItems(SECTIONS, "  PLAN ", ["Pinned"]);
-	expect(labels(items)).toEqual(["# Pinned", "p", "# Chats", "b"]);
-	const none = listItems(SECTIONS, "nothing like it", []);
+	const items = list("  PLAN ", ["Pinned", "Agents"]);
+	// The agent for a job of its that has the word; both of its rows stay together.
+	expect(labels(items)).toEqual(["# Agents", "agent keeper", "job k", "# Pinned", "row p", "# Chats", "row b"]);
+	const none = list("nothing like it", []);
 	expect(labels(none)).toEqual(["# Chats"]);
 	expect(hasRows(none)).toBe(false);
+	expect(hasRows(list("gym", []))).toBe(true);
 	expect(shownIds(items)).toEqual(["p", "b"]);
 });
 
@@ -75,12 +126,12 @@ test("the row menu offers what the web's does, in its order", () => {
 		"Delete…",
 	]);
 	// A chat running elsewhere, or one whose first reply still runs, has only what applies to it.
-	expect(menuOf(SECTIONS[0].rows[0]).map((entry: { text: string }) => entry.text)).toEqual(["Stop running"]);
+	expect(menuOf(elsewhere("x", "/other", "running")).map((entry: { text: string }) => entry.text)).toEqual(["Stop running"]);
 	expect(menuOf(row("n", "New chat", { menu: false }))).toEqual([]);
 });
 
 test("a row is spoken as the web's: title, folder, state", () => {
-	expect(spoken(SECTIONS[0].rows[0])).toBe("Elsewhere work, in other, running");
+	expect(spoken(elsewhere("x", "/other", "running"))).toBe("Elsewhere x, in other, running");
 	expect(spoken(row("w", "Answer me", { mark: "waiting" }))).toBe("Answer me, waiting for you");
 	expect(spoken(row("c", "Later", { mark: "continuing" }))).toBe("Later, continues after its usage limit");
 	expect(spoken(row("a", "Plain"))).toBe("Plain");

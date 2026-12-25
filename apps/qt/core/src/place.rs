@@ -1,5 +1,5 @@
-//! Where a window stands: one place at a time in its middle (a chat, a new chat, the dashboard), and the way back and
-//! forward through the places before it, as a browser's. Kept per server on this computer (`FILE`), so a start opens
+//! Where a window stands: one place at a time in its middle (a chat, a new chat, the dashboard, an agent's page), and the way
+//! back and forward through the places before it, as a browser's. Kept per server on this computer (`FILE`), so a start opens
 //! where the last one ended.
 
 use crate::drafts::new_chat_key;
@@ -32,12 +32,13 @@ pub enum Kind {
     Chat,
     New,
     Dashboard,
+    Agent,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Place {
     pub kind: Kind,
-    /// A chat's id. A new chat has none until its first message goes: then the name it goes by until the server has given
+    /// A chat's id, or an agent's. A new chat has none until its first message goes: then the name it goes by until the server has given
     /// it an id (`omp_core::unsent`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
@@ -64,6 +65,10 @@ impl Place {
 
     pub fn dashboard() -> Self {
         Place { kind: Kind::Dashboard, id: String::new(), file: String::new() }
+    }
+
+    pub fn agent(id: &str) -> Self {
+        Place { kind: Kind::Agent, id: id.to_owned(), file: String::new() }
     }
 
     /// A new chat whose first message goes, under `name` until the chat has an id.
@@ -105,7 +110,7 @@ impl Places {
 
     /// The kept places; a place of a kind this version does not know is left out.
     pub fn from_json(kept: &Value) -> Self {
-        let place = |kept: &Value| serde_json::from_value::<Place>(kept.clone()).ok().filter(|place| place.kind != Kind::Chat || !place.id.is_empty());
+        let place = |kept: &Value| serde_json::from_value::<Place>(kept.clone()).ok().filter(|place| !matches!(place.kind, Kind::Chat | Kind::Agent) || !place.id.is_empty());
         let all = |key: &str| kept[key].as_array().into_iter().flatten().filter_map(place).collect();
         let mut places = Places {
             now: place(&kept["now"]).unwrap_or_else(Place::new_chat),
@@ -165,13 +170,17 @@ impl Places {
         any
     }
 
-    /// A chat was deleted: no step leads to it, and a window that showed it shows a new chat.
-    pub fn forget(&mut self, id: &str) {
-        let gone = Place::chat(id, "");
-        self.back.retain(|place| *place != gone);
-        self.forward.retain(|place| *place != gone);
-        if self.now == gone {
-            self.now = Place::new_chat();
+    /// A chat or an agent was deleted: no step leads to it. A window that showed the chat shows a new one; one at the agent's
+    /// page goes back to the place before.
+    pub fn forget(&mut self, gone: &Place) {
+        self.back.retain(|place| place != gone);
+        self.forward.retain(|place| place != gone);
+        if self.now == *gone {
+            if gone.kind == Kind::Agent && self.go_back() {
+                self.forward.retain(|place| place != gone);
+            } else {
+                self.now = Place::new_chat();
+            }
         }
         // What stood on both sides of it is one step, not two.
         self.back.dedup();
@@ -182,6 +191,17 @@ impl Places {
         while self.forward.last() == Some(&self.now) {
             self.forward.pop();
         }
+    }
+
+    /// The agents there are: no step leads to the page of another. Whether one did. The page shown says itself that its agent
+    /// is gone.
+    pub fn agents_are(&mut self, there: impl Fn(&str) -> bool) -> bool {
+        let steps = self.back.iter().chain(&self.forward);
+        let gone: Vec<Place> = steps.filter(|place| place.kind == Kind::Agent && **place != self.now && !there(&place.id)).cloned().collect();
+        for place in &gone {
+            self.forget(place);
+        }
+        !gone.is_empty()
     }
 
     /// What the window in front showed in a version with workspaces; the chats of the others are the way back, the last
@@ -343,13 +363,47 @@ mod tests {
     #[test]
     fn a_deleted_chat_is_passed_over_and_one_in_front_gives_way_to_a_new_chat() {
         let mut places = through(&["a", "gone", "a", "b", "gone"]);
-        places.forget("gone");
+        places.forget(&chat("gone"));
         assert_eq!(places.now(), &Place::new_chat());
         assert_eq!(way(&mut places), ["Chat b", "Chat a", "New"]);
         // What stood behind it is what is shown already: no step that changes nothing.
         let mut places = through(&["a", "gone", "a"]);
-        places.forget("gone");
+        places.forget(&chat("gone"));
         assert_eq!(way(&mut places), ["New"]);
+    }
+
+    #[test]
+    fn a_deleted_agent_is_passed_over_and_its_page_gives_way_to_the_place_before() {
+        let mut places = through(&["a"]);
+        places.go(Place::agent("scout"));
+        places.go(chat("b"));
+        places.go(Place::agent("scout"));
+        places.forget(&Place::agent("scout"));
+        assert_eq!((places.now(), places.can_go_forward()), (&chat("b"), false));
+        assert_eq!(way(&mut places), ["Chat a", "New"]);
+        // A chat of the same id is another place.
+        let mut places = through(&["scout", "b"]);
+        places.forget(&Place::agent("scout"));
+        assert_eq!(way(&mut places), ["Chat scout", "New"]);
+        // Nothing before it.
+        let mut places = Places::at(Place::agent("scout"));
+        places.forget(&Place::agent("scout"));
+        assert_eq!(places.now(), &Place::new_chat());
+    }
+
+    #[test]
+    fn no_step_leads_to_an_agent_that_another_device_deleted() {
+        let mut places = through(&["a"]);
+        places.go(Place::agent("gone"));
+        places.go(Place::agent("scout"));
+        places.go(chat("b"));
+        assert!(places.agents_are(|id| id == "scout"));
+        assert!(!places.agents_are(|id| id == "scout"));
+        assert_eq!(way(&mut places), ["Agent scout", "Chat a", "New"]);
+        // The page shown stays, and says that it is gone.
+        places.go(Place::agent("gone"));
+        assert!(!places.agents_are(|_| false));
+        assert_eq!(places.now(), &Place::agent("gone"));
     }
 
     #[test]
@@ -387,11 +441,11 @@ mod tests {
         let kept = serde_json::to_value(&places).unwrap();
         assert_eq!(Places::from_json(&kept), places);
         // One a later version knows, and one that was on its way as the app ended.
-        let kept = json!({ "now": { "kind": "new", "id": "name" }, "back": [{ "kind": "agent", "id": "x" }, { "kind": "chat", "id": "a" }] });
+        let kept = json!({ "now": { "kind": "new", "id": "name" }, "back": [{ "kind": "map", "id": "x" }, { "kind": "agent" }, { "kind": "agent", "id": "scout" }, { "kind": "chat", "id": "a" }] });
         let mut places = Places::from_json(&kept);
         assert_eq!(places.now(), &Place::new_chat());
         assert!(places.becomes(&Place::starting("name"), &chat("n")));
-        assert_eq!(way(&mut places), ["Chat n", "Chat a"]);
+        assert_eq!(way(&mut places), ["Chat n", "Chat a", "Agent scout"]);
         assert_eq!(Places::from_json(&Value::Null), Places::default());
     }
 

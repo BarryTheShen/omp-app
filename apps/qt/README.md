@@ -32,17 +32,22 @@ The version given is the package's; the app compares it with a newer release's t
   and enter a path on the server. The sidebar and **New chat** use that folder without closing the chat on screen.
   The app remembers the choice on this computer. If the folder no longer opens, the app shows the server's launch
   folder and says why.
-- **One place at a time:** the window's middle shows a chat, a new chat or the dashboard, and opening another takes its
-  place; **＋** beside **Chats** (or **Ctrl+O**) begins one. **Alt+←**, **Alt+→** and the buttons at the mouse's side go back and forward through the last 50, passing chats
-  deleted meanwhile; each chat keeps its reading place and what stands in its box. The place, the way back and the open
+- **One place at a time:** the window's middle shows a chat, a new chat, an agent's page or the dashboard, and opening
+  another takes its place; **＋** beside **Chats** (or **Ctrl+O**) begins one. **Alt+←**, **Alt+→** and the buttons at the mouse's side go back and forward through the last 50, passing chats
+  and agents deleted meanwhile; each chat keeps its reading place and what stands in its box. The place, the way back and the open
   side panel are kept for the next start (`core/src/place.rs`, `src/place.rs`). **Ctrl+Shift+N** opens a second window,
   with a place and a side panel of its own; the next start opens the first.
-- **The chat list:** as the web app's, in sections: chats running in other folders, **Needs you** (every chat that
-  waits for an answer, open or not), **Pinned** and **Chats**, each chat marked waiting, paused, running or continuing
-  after its usage limit. A section folds with a click on its name (kept on this computer). A right click on a chat, or
+- **The chat list:** as the web app's, in sections: **Agents**, **Pinned** and **Chats**, each chat marked waiting, paused,
+  running or continuing after its usage limit. In each part the chats that wait for you come first, then those at work;
+  under **Chats** also those at work in other folders. A section folds with a click on its name (kept on this computer). A right click on a chat, or
   its ⋯ while hovered, gives Pin, Rename (in place), Stop running, Add to the to-do list and Delete; Delete asks
   first, and so does Stop running while the chat works. The list follows the server as it changes
   (`core/src/chat_list.rs`, `qml/chatlist.mjs`).
+- **Agents** (on a server that has them): each has a row with what it does now or what wakes it next, and under it the chats
+  of its open jobs; the ＋ makes one. Its page lies over the chat, as the dashboard does: a box that gives it a job, its
+  jobs (a click opens the job's thread in its chat), what wakes it, what it does, its notes, and what it may use. A change
+  shows at once and goes on if another device changed the agent meanwhile (`qml/agents.mjs`, `qml/AgentState.qml`,
+  `qml/AgentPage.qml`).
 - **Updates:** a card at the foot of the chat list offers a newer omp-app for the server (or says why the server cannot
   install it itself) and for this app. **Update this app** downloads the package with a bar that fills as it comes,
   then installs it with the system's password prompt; a failure says why, with the command to run by hand. The app

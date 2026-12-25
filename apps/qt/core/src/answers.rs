@@ -10,9 +10,11 @@ use serde_json::{json, Value};
 
 /// The questions whose answers are kept (`<port>.<method>`; for what a chat asks omp, omp's method).
 const KEPT: &[&str] = &[
+    "A0.agents.read",
     "A0.app.appUpdates",
     "A0.app.ompUpdates",
     "A0.app.serverInfo",
+    "A0.app.usableModels",
     "A0.browser.status",
     "A0.chatSearch.state",
     "A0.chatSession.runningModels",

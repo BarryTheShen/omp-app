@@ -35,6 +35,7 @@ const LIGHT = "The light window it asks for has no thinking in it at all.";
 
 /** Why a client does without something another has. */
 const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
+  "A0.agents.setAtWork": { phone: "How many work at once is set on a computer." },
   "A0.app.reportClientLog": {
     web: "A page has no log file; what it sees goes as events and traces.",
     phone: "What it sees goes as events and traces.",

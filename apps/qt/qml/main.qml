@@ -114,14 +114,18 @@ ApplicationWindow {
     /** What a list action did: a problem stays until the next action; a notice for a moment (the web's 4 s). */
     property var listSaid: null
     Timer { id: listSaidFor; interval: 4000; onTriggered: root.listSaid = null }
+    /** The agents there are, as the server lists them; null on a server without them, and until one has said. */
+    readonly property var agents: session.agents === "" ? null : JSON.parse(session.agents)?.agents ?? null
     // The chat list's sections (`omp_core::chat_list`) and the ones folded on this computer.
     readonly property var chatSections: {
         try {
-            return JSON.parse(session.chatList || "[]")
+            return ChatList.standing(JSON.parse(session.chatList || "[]"), root.agents ?? [], session.chatId)
         } catch (error) {
             return []
         }
     }
+    /** The chat the window's middle shows; "" while something else is there. */
+    readonly property string chatShown: overChat ? "" : session.chatId
     readonly property var foldedSections: {
         try {
             return JSON.parse(session.foldedSections || "[]")
@@ -202,9 +206,12 @@ ApplicationWindow {
     /** What the window's middle shows (`omp_core::place`): a chat, a new chat or the dashboard. */
     readonly property var place: session.place === "" ? ({ kind: "new", id: "", back: false, forward: false, panel: "" }) : JSON.parse(session.place)
     readonly property bool onDashboard: place.kind === "dashboard"
+    readonly property bool onAgent: place.kind === "agent"
+    /** The dashboard or an agent's page lies over the chat. */
+    readonly property bool overChat: onDashboard || onAgent
     // A file a link opened lies over what is shown, until it is closed; elsewhere it does not show, and back there it is
     // there again. While Files shows, the file opens in its preview instead, under the tree.
-    readonly property string here: onDashboard ? "dashboard" : session.fresh ? "new" : session.chatId
+    readonly property string here: onDashboard ? "dashboard" : onAgent ? "agent:" + place.id : session.fresh ? "new" : session.chatId
     property string fileIn: ""
     readonly property bool fileShown: fileIn !== "" && fileIn === here && panel !== "files"
     Connections {
@@ -218,7 +225,7 @@ ApplicationWindow {
     onFileShownChanged: {
         if (chatView.keysTaken(false)) return
         if (fileShown) fileViewer.forceActiveFocus()
-        else if (!onDashboard) chatView.focusBox()
+        else if (!overChat) chatView.focusBox()
     }
     Shortcut { sequence: "Escape"; enabled: root.fileShown; onActivated: fileViewer.close() }
     function newChat() {
@@ -229,6 +236,29 @@ ApplicationWindow {
     function openChat(id, file) {
         session.openChat(id, file)
         chatView.focusBox()
+    }
+    /** A thread, in its chat's Workbench; `chat` "" for one of the chat in front. */
+    function openThread(id, chat) {
+        if (chat !== "") root.openChat(chat, "")
+        root.panel = "workbench"
+        // Once the panel is that chat's.
+        Qt.callLater(() => workbench.openThread(id))
+    }
+    /** The agent whose page shows, or showed last: gone back to, it stands there at once. */
+    property string agentShown: ""
+    /** An agent's page, from its row or once it is made. */
+    function openAgent(id) { session.openAgent(id) }
+    AgentState {
+        id: agentState
+        session: root.appSession
+        agent: root.agentShown
+        shown: root.onAgent
+        ids: root.agents === null ? null : root.agents.map((agent) => agent.id)
+    }
+    NewAgent {
+        id: newAgent
+        agents: agentState
+        onMade: (id) => root.openAgent(id)
     }
     // Back and forward through the places, as a browser's: Alt+← and →, and the mouse's side buttons.
     Shortcut { sequences: KeyTable.qtSequences(KeyTable.binding("back").hotkey); enabled: root.paired; onActivated: { session.goBack(); root.keyUsed("back") } }
@@ -247,13 +277,14 @@ ApplicationWindow {
         function onWanted(place, from) {
             if (from !== root) return
             const id = place.slice(place.indexOf(":") + 1)
-            const thread = place.startsWith("reply:")
-            if (thread || place.startsWith("compose:")) {
-                const one = thread ? workbench.all.find((each) => each.id === id) : undefined
-                root.openChat(thread ? one?.owner ?? workbench.list?.mainChat ?? session.chatId : id, "")
+            if (place.startsWith("new:agent:")) root.openAgent(place.slice("new:agent:".length))
+            else if (place.startsWith("reply:")) {
+                const one = workbench.all.find((each) => each.id === id)
+                root.openThread(id, one?.owner ?? workbench.list?.mainChat ?? session.chatId)
+            } else if (place.startsWith("compose:")) {
+                root.openChat(id, "")
                 root.panel = "workbench"
-                // Once the panel is that chat's.
-                Qt.callLater(() => thread ? workbench.openThread(id) : workbench.back())
+                Qt.callLater(() => workbench.back())
             } else root.openChat(place, "")
         }
     }
@@ -406,12 +437,12 @@ ApplicationWindow {
         // The setup's AI round: a new chat whose first message asks omp to interview you and propose settings.
         onInterviewWanted: (text) => { root.newChat(); Qt.callLater(() => root.appSession.send(text, false)) }
     }
-    // The keyboard through the chat list: the chat row `step` rows on from item `from` (-1: before the first) takes the
+    // The keyboard through the chat list: the row `step` rows on from item `from` (-1: before the first) takes the
     // focus, scrolled into view; false when there is none that way.
     function focusChatRow(from, step) {
         const items = chatList.shown
         for (let index = from + step; index >= 0 && index < items.length; index += step) {
-            if (items[index].kind !== "row") continue
+            if (items[index].kind === "header") continue
             chatList.positionViewAtIndex(index, ListView.Contain)
             const loaded = chatList.itemAtIndex(index)
             if (loaded === null || loaded.item === null) return false
@@ -690,7 +721,10 @@ ApplicationWindow {
     // The side panel shown ("usage", "agents", "progress", "jobs", "workbench", "questions", "files", "ports", "browser",
     // "access"), or none; kept with the window's place.
     property string panel: ""
-    onPlaceChanged: if (panel !== place.panel) panel = place.panel
+    onPlaceChanged: {
+        if (panel !== place.panel) panel = place.panel
+        if (place.kind === "agent") agentShown = place.id
+    }
     // The panel shown last, which Ctrl+Alt+B brings back (Workbench before any was shown).
     property string panelLast: "workbench"
     onPanelChanged: {
@@ -1089,7 +1123,16 @@ ApplicationWindow {
                     spacing: 0
                     boundsBehavior: Flickable.StopAtBounds
                     // Each section's header, then its rows (`chatlist.mjs`, as the web app's `Sidebar.tsx`).
-                    readonly property var shown: ChatList.listItems(root.chatSections, search.text, root.foldedSections)
+                    readonly property var shown: ChatList.listItems(root.agents, root.chatSections, search.text, root.foldedSections, agentsNow.at)
+                    WaitProbe { name: "chat list: agents"; screen: "chat list"; waiting: session.state === "connected" && session.agents === "" }
+                    Timer {
+                        id: agentsNow
+                        property double at: Date.now()
+                        interval: 60000
+                        repeat: true
+                        running: root.agents !== null && root.agents.length > 0
+                        onTriggered: at = Date.now()
+                    }
                     KeyedRows {
                         id: chatRows
                         view: chatList
@@ -1105,25 +1148,22 @@ ApplicationWindow {
                         required property int index
                         readonly property var modelData: JSON.parse(json)
                         width: ListView.view.width
-                        sourceComponent: modelData.kind === "header" ? sectionHeader : chatRow
+                        sourceComponent: modelData.kind === "header" ? sectionHeader : modelData.kind === "row" ? chatRow : agentRow
                         Component {
                             id: sectionHeader
                             // The web's `Section` head: 12 px above, then a 24 px line with the name (12 px, medium, t3)
                             // and a chevron turned down while open.
                             Item {
                                 height: 36
-                                Accessible.role: entry.modelData.foldable ? Accessible.Button : Accessible.StaticText
+                                Accessible.role: Accessible.Button
                                 Accessible.name: entry.modelData.label
                                 Item {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
                                     height: 24
-                                    HoverHandler { id: headHover; enabled: entry.modelData.foldable }
-                                    TapHandler {
-                                        enabled: entry.modelData.foldable
-                                        onTapped: session.foldSection(entry.modelData.label)
-                                    }
+                                    HoverHandler { id: headHover }
+                                    TapHandler { onTapped: session.foldSection(entry.modelData.label) }
                                     Row {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 8
@@ -1136,7 +1176,6 @@ ApplicationWindow {
                                             font.weight: Font.Medium
                                         }
                                         Icon {
-                                            visible: entry.modelData.foldable
                                             anchors.verticalCenter: parent.verticalCenter
                                             shape: "chevron-right"
                                             size: 12
@@ -1145,22 +1184,35 @@ ApplicationWindow {
                                         }
                                     }
                                     ToolButton {
-                                        id: newChatButton
-                                        visible: entry.modelData.label === "Chats"
+                                        id: newButton
+                                        readonly property bool agents: entry.modelData.label === "Agents"
+                                        objectName: agents ? "new-agent" : ""
+                                        visible: agents || entry.modelData.label === "Chats"
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
                                         implicitWidth: 24
                                         implicitHeight: 24
-                                        Accessible.name: "New chat"
+                                        Accessible.name: agents ? "New agent" : "New chat"
                                         ToolTip.visible: hovered
                                         ToolTip.delay: Theme.tipDelay
-                                        ToolTip.text: "New chat  " + KeyTable.keycap(KeyTable.binding("newChat").hotkey)
-                                        onClicked: root.newChat()
+                                        ToolTip.text: agents ? "New agent" : "New chat  " + KeyTable.keycap(KeyTable.binding("newChat").hotkey)
+                                        onClicked: agents ? newAgent.open() : root.newChat()
                                         contentItem: Item {
-                                            Icon { anchors.centerIn: parent; shape: "plus"; size: 14; color: newChatButton.hovered ? Theme.t1 : Theme.t3 }
+                                            Icon { anchors.centerIn: parent; shape: "plus"; size: 14; color: newButton.hovered ? Theme.t1 : Theme.t3 }
                                         }
-                                        background: Rectangle { radius: Theme.radius(4); color: newChatButton.hovered ? Theme.l1 : "transparent" }
+                                        background: Rectangle { radius: Theme.radius(4); color: newButton.hovered ? Theme.l1 : "transparent" }
                                     }
+                                }
+                            }
+                        }
+                        Component {
+                            id: agentRow
+                            AgentListRow {
+                                item: entry.modelData
+                                selected: job ? item.id === root.chatShown : root.onAgent && item.id === root.place.id
+                                onClicked: job ? root.openChat(item.id, "") : root.openAgent(item.id)
+                                onStepFocus: (step) => {
+                                    if (!root.focusChatRow(entry.index, step) && step < 0) search.forceActiveFocus()
                                 }
                             }
                         }
@@ -1169,8 +1221,8 @@ ApplicationWindow {
                             ChatListRow {
                                 item: entry.modelData
                                 session: root.appSession
-                                // The chat under the dashboard does not show.
-                                covered: root.onDashboard
+                                // The chat under the dashboard or an agent's page does not show.
+                                covered: root.overChat
                                 onOpenWanted: (id, file) => root.openChat(id, file)
                                 onAskDelete: (item) => confirm.ask("delete", item)
                                 onActing: root.listSaid = null
@@ -1403,7 +1455,7 @@ ApplicationWindow {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: root.onDashboard ? "Dashboard" : root.openTitle !== "" ? root.openTitle : "New chat"
+                    text: root.onDashboard ? "Dashboard" : root.onAgent ? agentState.page?.agent.name ?? "Agent" : root.openTitle !== "" ? root.openTitle : "New chat"
                     textFormat: Text.PlainText
                     color: Theme.t2
                     font.pixelSize: Theme.small
@@ -1423,7 +1475,7 @@ ApplicationWindow {
                     ChatView {
                         id: chatView
                         anchors.fill: parent
-                        visible: !root.onDashboard && !root.fileShown
+                        visible: !root.overChat && !root.fileShown
                         session: root.appSession
                         chatFolder: session.chatFolder || session.folder
                         onOpenThread: (id) => {
@@ -1472,6 +1524,36 @@ ApplicationWindow {
                             onWorkbenchWanted: root.panel = "workbench"
                             onSaid: (text) => chatView.say(text)
                             Component.onDestruction: if (root.dashboardView === this) root.dashboardView = null
+                        }
+                    }
+                    // Made with the first agent opened, and kept.
+                    Loader {
+                        id: agentPage
+                        property bool wanted: false
+                        Connections { target: root; function onOnAgentChanged() { if (root.onAgent) agentPage.wanted = true } }
+                        Component.onCompleted: if (root.onAgent) wanted = true
+                        anchors.fill: parent
+                        active: wanted
+                        visible: root.onAgent && !root.fileShown
+                        sourceComponent: AgentPage {
+                            agents: agentState
+                            session: root.appSession
+                            knownIds: workbench.knownIds
+                            now: pageNow.at
+                            row: (root.agents ?? []).find((agent) => agent.id === agentState.agent) ?? null
+                            onThreadWanted: (id, chat) => root.openThread(id, chat)
+                            onOpenThread: (id) => root.openThread(id, "")
+                            onSaid: (text) => chatView.say(text)
+                            onDeleted: (id) => session.agentGone(id)
+                            Timer {
+                                id: pageNow
+                                property double at: Date.now()
+                                interval: 60000
+                                repeat: true
+                                running: root.onAgent
+                                triggeredOnStart: true
+                                onTriggered: at = Date.now()
+                            }
                         }
                     }
                     Item {
@@ -1677,8 +1759,8 @@ ApplicationWindow {
             ToolButton {
                 id: workbenchButton
                 readonly property string tipSide: "left"
-                readonly property int waiting: root.onDashboard ? 0 : workbench.waitingCount
-                readonly property string lit: waiting > 0 ? "waits" : !root.onDashboard && workbench.newCount > 0 ? "news" : "quiet"
+                readonly property int waiting: root.overChat ? 0 : workbench.waitingCount
+                readonly property string lit: waiting > 0 ? "waits" : !root.overChat && workbench.newCount > 0 ? "news" : "quiet"
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 28
                 implicitHeight: 28

@@ -15,6 +15,7 @@ const namedTarget = (selector: string | null) => {
   return matches && matches.length > 0 ? matches[matches.length - 1].slice(12, -2) : null;
 };
 const qtTarget = (selector: string | null, target: string | null) => {
+  if (selector === '[data-tour="chat-list"] [aria-label="New agent"]') return "new-agent";
   if (target === "btw-panel") return "questions";
   if (target !== null) return target;
   return selector === "[data-slot=\"dropdown-menu-content\"]" ? "thinking-menu"

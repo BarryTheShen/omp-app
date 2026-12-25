@@ -49,7 +49,7 @@ FocusScope {
     Connections {
         target: Boxes
         function onCameBack(from, text, problem) {
-            if (from.startsWith("reply:")) return
+            if (from.startsWith("reply:") || from.startsWith("new:agent:")) return
             if (from === "compose:" + wb.here) compose.show(text)
             wb.messageProblem = problem
         }

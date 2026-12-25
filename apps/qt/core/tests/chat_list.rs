@@ -75,18 +75,13 @@ fn a_pin_pressed_shows_before_the_server_has_it() {
 }
 
 #[test]
-fn pinned_and_waiting_chats_get_their_sections_and_waiting_beats_pinned() {
-    let mut chats = list(vec![session("a", "A", false), session("b", "B", false), session("c", "C", false)]);
-    chats.read_pins(&json!({ "pins": [{ "sessionId": "b" }, { "sessionId": "c" }], "revision": "r1" }));
-    chats.read_running(&json!({ "chats": [running("c", FOLDER, "waiting")] }));
-    assert_eq!(
-        shape(&chats),
-        vec![
-            ("Needs you".to_owned(), strs(&["c"])),
-            ("Pinned".to_owned(), strs(&["b"])),
-            ("Chats".to_owned(), strs(&["a"])),
-        ]
-    );
+fn in_each_section_those_that_wait_come_first_then_those_that_run() {
+    let ids = ["a", "b", "c", "d", "e", "f"];
+    let mut chats = list(ids.iter().map(|id| session(id, id, ["b", "e"].contains(id))).collect());
+    let pins = ["a", "b", "c"].map(|id| json!({ "sessionId": id }));
+    chats.read_pins(&json!({ "pins": pins, "revision": "r1" }));
+    chats.read_running(&json!({ "chats": [running("c", FOLDER, "waiting"), running("f", FOLDER, "waiting")] }));
+    assert_eq!(shape(&chats), vec![("Pinned".to_owned(), strs(&["c", "b", "a"])), ("Chats".to_owned(), strs(&["f", "e", "d"]))]);
     assert_eq!(row(&chats, "c")["pinned"], true);
     assert_eq!(chats.pin_revision(), Some("r1"));
 }
@@ -120,11 +115,11 @@ fn a_chat_starting_without_a_file_heads_chats_until_its_file_is_listed() {
 }
 
 #[test]
-fn chats_running_in_other_folders_show_with_their_folders_name() {
-    let mut chats = list(vec![session("a", "A", false)]);
+fn chats_of_other_folders_stand_after_this_ones_running_ones_with_their_folders_name() {
+    let mut chats = list(vec![session("a", "A", false), session("b", "B", true)]);
+    chats.running_changed("new", true);
     chats.read_running(&json!({ "chats": [running("x", "/home/u/other/", "working"), running("a", FOLDER, "idle")] }));
-    let sections = shape(&chats);
-    assert_eq!(sections[0], ("Running in other folders".to_owned(), strs(&["x"])));
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["new", "b", "x", "a"]))]);
     assert_eq!(row(&chats, "x")["place"], "other");
     assert_eq!(row(&chats, "x")["mark"], "running");
     // An idle chat of this folder stops at once; one that works asks first.

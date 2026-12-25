@@ -30,7 +30,7 @@ const QT_TOUR_ITEMS: Record<string, true> = {
   "connection": true, "dashboard": true, "dashboard-button": true, "debug-log": true, "devices": true,
   "files-panel": true, "folder": true, "folder-menu": true, "group-tools": true, "inbox": true,
   "inbox-button": true, "jobs-panel": true, "keys": true, "message-box": true, "model": true, "model-hub": true,
-  "model-menu": true, "model-presets": true, "model-roles-link": true, "model-star": true,
+  "model-menu": true, "model-presets": true, "model-roles-link": true, "model-star": true, "new-agent": true,
   "omp-updates": true, "open-a-folder": true, "open-folder": true, "palette": true, "paused": true,
   "pair-new-device": true, "plan": true, "ports-panel": true, "provider-accounts": true, "provider-sign-in": true,
   "questions": true, "questions-hidden": true, "role-fallbacks": true, "search-by-meaning": true,
@@ -56,11 +56,13 @@ const QT_TARGET_BY_WEB_NAME: Record<string, string> = {
 };
 const QT_TARGET_BY_SELECTOR: Record<string, string> = {
   "chat-list": "chat-list",
+  "[data-tour=\"chat-list\"] [aria-label=\"New agent\"]": "new-agent",
   "[data-slot=\"dropdown-menu-content\"]": "thinking-menu",
 };
 const qtTarget = (selector: string | null, webTarget: string | null): string | null => {
-  if (webTarget !== null) return QT_TARGET_BY_WEB_NAME[webTarget] || webTarget;
-  return selector === null ? null : QT_TARGET_BY_SELECTOR[selector] || null;
+  const own = selector === null ? undefined : QT_TARGET_BY_SELECTOR[selector];
+  if (own !== undefined) return own;
+  return webTarget === null ? null : QT_TARGET_BY_WEB_NAME[webTarget] || webTarget;
 };
 
 const convertTour = (tour: (typeof WEB_TOURS)[number]) => {

@@ -1,34 +1,55 @@
-// The chat list as the web app's sidebar draws it (`apps/ui/src/sidebar/Sidebar.tsx`): the sections the core makes
-// (`omp_core::chat_list`, the session's `chatList`) turned into the rows a ListView draws, a header before each section.
-// A search keeps the rows whose title has the words and opens folded sections; a section left with no rows is not shown,
-// except Chats. Running in other folders does not fold, as on the web.
+// The chat list as the web app's sidebar draws it (`apps/ui/src/sidebar/Sidebar.tsx`): the agents (`agents.mjs`) and the
+// sections the core makes (`omp_core::chat_list`, the session's `chatList`) turned into the rows a ListView draws, a header
+// before each section. A search keeps the rows whose title has the words and opens folded sections; a section left with no
+// rows is not shown, except Chats.
+import { agentHolds, chatsUnder, markOf, rowLine } from "./agents.mjs";
 
-/** The sections that fold (their names are kept folded across launches by the window). */
-export function foldable(label) {
-  return label !== "Running in other folders";
+/**
+ * The core's sections as they show beside the agents: a chat of another folder stands there while it works, waits or is
+ * `shown`, and an agent's only under its agent.
+ */
+export function standing(sections, agents, shown) {
+  const folders = agents.map((agent) => agent.folder);
+  const stands = (row) =>
+    row.folder === undefined || ((row.mark !== null || row.id === shown) && folders.indexOf(row.folder) === -1);
+  return sections.map((section) => Object.assign({}, section, { rows: section.rows.filter(stands) }));
 }
 
-/** The list's items: `{kind: "header", label, foldable, folded}` and `{kind: "row", section, …row}`. */
-export function listItems(sections, query, folded) {
+/**
+ * The list's items: `{kind: "header", label, folded}`, `{kind: "agent", id, name, line, mark}`, `{kind: "job", id, title,
+ * mark, label}` (an agent's open job by its chat) and `{kind: "row", section, …row}`. `agents` is null where the server has
+ * none: no section for them then.
+ */
+export function listItems(agents, sections, query, folded, now) {
   const needle = query.trim().toLowerCase();
   const items = [];
+  /** Its header; whether its rows show. */
+  const begin = (label) => {
+    const shut = needle === "" && folded.indexOf(label) !== -1;
+    items.push({ kind: "header", label, folded: shut });
+    return !shut;
+  };
+  const listed = (agents ?? []).filter((agent) => agentHolds(agent, needle));
+  // There without an agent too: its ＋ makes the first.
+  if (agents !== null && (needle === "" || listed.length > 0) && begin("Agents"))
+    for (const agent of listed) {
+      items.push({ kind: "agent", id: agent.id, name: agent.name, line: rowLine(agent, now), mark: markOf(agent) });
+      for (const job of chatsUnder(agent))
+        items.push({ kind: "job", id: job.chat, title: job.title, mark: job.mark, label: job.label });
+    }
   for (const section of sections) {
     // The older chats a search read (`older`) show only for a search's words.
     const rows =
       needle === "" ? section.rows.filter((row) => !row.older) : section.rows.filter((row) => row.title.toLowerCase().indexOf(needle) !== -1);
-    if (rows.length === 0 && section.label !== "Chats") continue;
-    const canFold = foldable(section.label);
-    const shut = canFold && needle === "" && folded.indexOf(section.label) !== -1;
-    items.push({ kind: "header", label: section.label, foldable: canFold, folded: shut });
-    if (shut) continue;
+    if ((rows.length === 0 && section.label !== "Chats") || !begin(section.label)) continue;
     for (const row of rows) items.push(Object.assign({ kind: "row", section: section.label }, row));
   }
   return items;
 }
 
-/** Whether the items hold any chat (the list then says nothing of being empty). */
+/** Whether the items hold any agent or chat (the list then says nothing of being empty). */
 export function hasRows(items) {
-  return items.some((item) => item.kind === "row");
+  return items.some((item) => item.kind !== "header");
 }
 
 /** The ids of the chats shown, so the search by meaning leaves them out. */

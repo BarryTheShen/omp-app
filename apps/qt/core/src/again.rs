@@ -3,6 +3,13 @@
 //! (`packages/contracts/src/ports/again.ts`); `tools/again.test.ts` holds the two together.
 
 const AGAIN: &[&str] = &[
+    "A0.agents.list",
+    "A0.agents.read",
+    "A0.agents.save",
+    "A0.agents.remove",
+    "A0.agents.give",
+    "A0.agents.stopJob",
+    "A0.agents.setAtWork",
     "A0.app.serverInfo",
     "A0.app.capabilities",
     "A0.app.health",
@@ -194,7 +201,7 @@ pub fn asked_again(port: &str, method: &str, asked: Option<&str>) -> bool {
 
 /// Whether one made again that finds nothing there (`not_found`) was done by the one whose answer was lost.
 pub fn gone_is_done(port: &str, method: &str) -> bool {
-    matches!((port, method), ("A0.chatSession", "answer") | ("A0.runningChats", "stop") | ("A0.shares", "stop"))
+    matches!((port, method), ("A0.agents", "remove") | ("A0.chatSession", "answer") | ("A0.runningChats", "stop") | ("A0.shares", "stop"))
 }
 
 #[cfg(test)]

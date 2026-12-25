@@ -7,6 +7,9 @@ TextArea {
     id: area
     /** The line around it while it has not the keys. */
     property color line: Theme.l3
+    /** The most characters it takes; 0 for as many as there are. */
+    property int most: 0
+    onTextChanged: if (most > 0 && length > most) remove(most, length)
     leftPadding: 11
     rightPadding: 11
     topPadding: 9

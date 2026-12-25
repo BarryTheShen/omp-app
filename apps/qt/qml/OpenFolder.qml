@@ -11,6 +11,8 @@ AppDialog {
     property var home: null
     /** The folder it begins at. */
     property string start: ""
+    /** What is done with the one chosen. */
+    property string action: "Open"
     signal chosen(string folder)
 
     title: "Open a folder"
@@ -196,7 +198,7 @@ AppDialog {
         AppButton { id: cancels; variant: "outline"; text: "Cancel"; onClicked: dialog.close() },
         AppButton {
             Layout.maximumWidth: dialog.width - 40 - cancels.width
-            text: "Open" + (dialog.target.ok ? " " + Folder.folderName(dialog.target.folder, dialog.home) : "")
+            text: dialog.action + (dialog.target.ok ? " " + Folder.folderName(dialog.target.folder, dialog.home) : "")
             enabled: !dialog.checking
             ToolTip.visible: hovered && dialog.target.ok
             ToolTip.delay: Theme.tipDelay

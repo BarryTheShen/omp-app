@@ -64,7 +64,8 @@ Item {
     /** Where it is, in words that go on from "in". */
     function words() {
         return recorder.place.startsWith("reply:") ? "a Workbench thread"
-            : recorder.place.startsWith("compose:") ? "Message the Workbench" : "another chat's message box"
+            : recorder.place.startsWith("compose:") ? "Message the Workbench"
+            : recorder.place.startsWith("new:agent:") ? "an agent's page" : "another chat's message box"
     }
 
     function came(box) {

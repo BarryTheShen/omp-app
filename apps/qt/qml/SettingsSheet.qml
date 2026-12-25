@@ -116,7 +116,7 @@ Popup {
         } else if (tabId === "app") {
             // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
             out.push({ kind: "head", tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
-                     { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "themes" }, { kind: "groupTools" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
+                     { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "themes" }, { kind: "groupTools" }, { kind: "agents" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
                      { kind: "omp" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
         } else {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
@@ -460,6 +460,7 @@ Popup {
                                            : modelData.kind === "notifications" ? notificationsLine
                                            : modelData.kind === "server" ? serverLine
                                            : modelData.kind === "keys" ? keysLine
+                                           : modelData.kind === "agents" ? agentsLine
                                            : modelData.kind === "omp" ? ompLine
                                            : modelData.kind === "meaning" ? meaningLine
                                            : modelData.kind === "devices" ? devicesLine
@@ -562,6 +563,10 @@ Popup {
                                     }
                                     KeyList { Layout.fillWidth: true }
                                 }
+                            }
+                            Component {
+                                id: agentsLine
+                                AgentsSection {}
                             }
                             Component {
                                 id: ompLine
