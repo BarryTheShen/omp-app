@@ -37,6 +37,7 @@ import { pressedSet } from "../../ui/src/pressed";
 import { keepSameList, keepSameSet } from "../../ui/src/same";
 import { chatsOf, firstPageArgs } from "../../ui/src/sidebar/listArgs";
 import { type OlderChats, useOlderChats } from "../../ui/src/sidebar/olderChats";
+import { withNames } from "../../ui/src/sidebar/title";
 import { useRunningChats } from "../../ui/src/sidebar/useRunningChats";
 import { useGone, usePresses } from "../../ui/src/useAtPress";
 import { chatCache } from "./chatCache";
@@ -420,17 +421,27 @@ export function useChatList(client: AppClient): ChatList {
     [client, readPins, presses],
   );
 
-  const rename = useCallback(
-    async (id: ThreadId, name: string): Promise<void> => {
-      await client.port(ChatSessionPort).rename({ threadId: id, name });
-      await reread.current();
-      if (kept.current.older.some((row) => row.id === id)) readOlder();
-    },
-    [client, readOlder],
-  );
-
   // A chat deleted is out of the list from the press on.
   const { gone, away } = useGone<ThreadId>();
+  const goneNow = useRef(gone);
+  goneNow.current = gone;
+  // One renamed has its new name from the press on.
+  const [names, named] = usePresses<ThreadId, string>();
+  const rename = useCallback(
+    (id: ThreadId, name: string): Promise<void> =>
+      names.press(id, name, async () => {
+        await client
+          .port(ChatSessionPort)
+          .rename({ threadId: id, name })
+          .catch((failure: unknown) => {
+            // Deleted meanwhile, which ends the omp that was saving it.
+            if (!goneNow.current.has(id)) throw failure;
+          });
+        await reread.current();
+        if (kept.current.older.some((row) => row.id === id)) readOlder();
+      }),
+    [client, readOlder, names],
+  );
   const remove = useCallback(
     async (row: ChatRow): Promise<void> => {
       const { file } = row;
@@ -492,17 +503,34 @@ export function useChatList(client: AppClient): ChatList {
 
   const { rows, elsewhere, older } = useMemo(() => {
     const now = { folder, running, pinned, runningChats, continuing };
-    const left = sessions.filter((session) => !gone.has(session.id));
+    const left = withNames(
+      sessions.filter((session) => !gone.has(session.id)),
+      named,
+    );
     const made = chatRows({ ...now, sessions: left, starting });
     const listed = new Set(sessions.map((session) => session.id));
     const rest = past.older.filter((session) => !listed.has(session.id) && !gone.has(session.id));
     kept.current = {
       rows: keepRows(kept.current.rows, made.rows),
       elsewhere: keepRows(kept.current.elsewhere, made.elsewhere),
-      older: keepRows(kept.current.older, chatRows({ ...now, sessions: rest, starting: [] }).rows),
+      older: keepRows(
+        kept.current.older,
+        chatRows({ ...now, sessions: withNames(rest, named), starting: [] }).rows,
+      ),
     };
     return kept.current;
-  }, [folder, sessions, past.older, gone, starting, running, pinned, runningChats, continuing]);
+  }, [
+    folder,
+    sessions,
+    past.older,
+    gone,
+    named,
+    starting,
+    running,
+    pinned,
+    runningChats,
+    continuing,
+  ]);
   // One object for as long as nothing in it changes: the list is drawn again for another.
   return useMemo(
     () => ({
