@@ -5428,11 +5428,34 @@ const SHARED_THREADS_TOUR: Tour = {
   ],
 };
 
+/** The app runs omp 19.8.14 (2026-12-25). */
+const OMP_19_8_14_TOUR: Tour = {
+  id: "omp-19-8-14",
+  title: "omp 19.8.14",
+  minutes: 1,
+  sandbox: true,
+  steps: [
+    {
+      target: MESSAGE_BOX,
+      title: "omp 19.8.14",
+      text: "Your chats run on omp 19.8.14 now, up from 19.8.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-omp-19-8-14",
+    when: "2026-12-25T03:10:00Z",
+    summary:
+      "Your chats run on omp 19.8.14 now, up from 19.8.9: the app's automatic omp update tested it first, then moved your chats to it while they were paused. omp's own notes on what changed are in its changelog.",
+    tours: [OMP_19_8_14_TOUR],
+  },
   {
     id: "2026-12-25-iphone-app-pages",
     when: "2026-12-25T03:00:00Z",
