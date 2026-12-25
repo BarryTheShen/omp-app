@@ -21,7 +21,7 @@ import {
 } from "../../../ui/src/settings/model";
 import { rowsOf, tableOf } from "../../../ui/src/settings/tables";
 import { AppSwitch } from "../AppSwitch";
-import { showSheet } from "../actionSheet";
+import { useChoices } from "../choices";
 import { colors } from "../theme";
 import { Picker } from "./app/kit";
 import { TableControl } from "./TableControl";
@@ -285,6 +285,11 @@ function MemberControl({ def, value, disabled, write }: Props) {
     choices.find((choice) => choice.value === member)?.label ?? member;
   const rest = choices.filter((choice) => !picked.includes(choice.value));
   const save = (next: string[]) => write({ secret: false, value: next });
+  const adding = useChoices({
+    title: def.label,
+    choices: rest,
+    onPick: (member) => save([...picked, member]),
+  });
   const moved = (index: number, by: -1 | 1) => {
     const next = [...picked];
     const [taken] = next.splice(index, 1);
@@ -328,20 +333,9 @@ function MemberControl({ def, value, disabled, write }: Props) {
             label="Add…"
             accessibilityLabel={`Add to ${def.label}`}
             disabled={disabled}
-            onPress={() =>
-              showSheet(
-                {
-                  title: def.label,
-                  options: [...rest.map((choice) => choice.label), "Cancel"],
-                  cancelButtonIndex: rest.length,
-                },
-                (index) => {
-                  const chosen = rest[index];
-                  if (chosen !== undefined) save([...picked, chosen.value]);
-                },
-              )
-            }
+            onPress={adding.open}
           />
+          {adding.sheet}
         </View>
       )}
     </View>

@@ -1,5 +1,6 @@
 # Settings (the gear at the foot of the chat list): omp's tabs, one on its own screen; a switch changed shows its dot
-# and Reset, Reset takes it back out of the settings file; the search finds a setting by its words; a table takes a row.
+# and Reset, Reset takes it back out of the settings file; the search finds a setting by its words; a table takes a row;
+# a list of many choices is searched for the one to add.
 appId: app.ompapp.native
 ---
 - launchApp:
@@ -62,4 +63,35 @@ appId: app.ompapp.native
 - tapOn: "Reset Tool Approval Policies"
 - extendedWaitUntil:
     notVisible: "Tool, row 1"
+    timeout: 20000
+# 46 choices to add from: more than iOS's own sheet shows, so they open in one with a search.
+- tapOn: "Search the settings"
+- eraseText: 30
+- inputText: "image url backends"
+- extendedWaitUntil:
+    visible: "Add to Image URL Backends"
+    timeout: 10000
+- pressKey: Enter
+- scrollUntilVisible:
+    element: "Add to Image URL Backends"
+    direction: DOWN
+    centerElement: true
+- tapOn: "Add to Image URL Backends"
+- extendedWaitUntil:
+    visible: "Search the choices"
+    timeout: 10000
+- takeScreenshot: f14-choices
+- tapOn: "Search the choices"
+- inputText: "imgu"
+- extendedWaitUntil:
+    notVisible: "ImageShack"
+    timeout: 10000
+- takeScreenshot: f14-choices-found
+- tapOn: "Imgur"
+- extendedWaitUntil:
+    visible: "Take Imgur out"
+    timeout: 20000
+- tapOn: "Reset Image URL Backends"
+- extendedWaitUntil:
+    notVisible: "Take Imgur out"
     timeout: 20000
