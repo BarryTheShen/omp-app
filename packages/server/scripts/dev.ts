@@ -149,6 +149,7 @@ import {
   findExternalOmp,
   hostsFolder,
   leaseProgram,
+  limitAllChats,
   logOmpProcess,
   OmpProcessRegistry,
   restartsWhenSettled,
@@ -314,6 +315,10 @@ export async function createCompositionServer(
   const hostsDir = hostsFolder(appDataDir, env);
   const newChatsReady = options.newChatsReady ?? env.OMP_APP_NEW_CHATS_READY === "1";
   const systemdScope = detachedHosts && systemdUserScopes(env);
+  if (systemdScope)
+    void limitAllChats().then((limited) => {
+      if (!limited) logger.warn("chats.no_memory_limit");
+    });
   // A given program is started as `ompCommand` starts any: a `.ts`/`.js` script under Bun on Windows (`programOf`).
   const ompCmd = ompCommand({ binary: options.ompBin ?? chatHostBinary });
   // Which chats a live omp holds (omp's leases, in omp's daemon since 19.5.0), asked of the chat host program.
