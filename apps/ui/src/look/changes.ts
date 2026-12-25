@@ -1,5 +1,5 @@
 /**
- * A look setting was changed here (light or dark, a theme, the style, tool groups, idle workspaces): `look/sync.ts`
+ * A look setting was changed here (light or dark, a theme, the style, tool groups): `look/sync.ts`
  * hears it and, on Every device, saves the look on the server (V258). Kept apart so the settings' modules and the sync
  * do not import each other.
  */

@@ -37,7 +37,7 @@ realTest.describe("set up omp-app", () => {
 
       await openApp(page);
       await page.getByRole("button", { name: "Set up", exact: true }).click();
-      await expect(dialog(page)).toContainText("Set up omp-app · 1 of 10");
+      await expect(dialog(page)).toContainText("Set up omp-app · 1 of 9");
       await dialog(page).getByRole("checkbox", { name: "Study and notes" }).click();
       await next(page).click();
       await skip(page).click(); // where
@@ -97,7 +97,7 @@ realTest.describe("set up omp-app", () => {
 
       await openApp(page);
       await page.getByRole("button", { name: "Set up", exact: true }).click();
-      for (let step = 0; step < 10; step++) await skip(page).click();
+      for (let step = 0; step < 9; step++) await skip(page).click();
       await dialog(page).getByRole("button", { name: "Apply", exact: true }).click();
       await dialog(page).getByRole("button", { name: "Fine-tune with omp", exact: true }).click();
 

@@ -26,7 +26,7 @@ export function useSeen<Place extends HTMLElement>(
 }
 
 /**
- * Whether a part of a page is in view now: not scrolled out, folded away in a narrow window, or in a workspace behind.
+ * Whether a part of a page is in view now: not scrolled out, folded away in a narrow window, or on a page not shown.
  * `there`: the part is drawn by now.
  */
 export function useOnScreen(place: RefObject<Element | null>, there: boolean): boolean {

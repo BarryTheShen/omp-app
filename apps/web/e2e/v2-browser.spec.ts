@@ -52,7 +52,6 @@ realTest.describe("new UI: the app's own browser", () => {
     await new Promise<void>((done) => running.close(() => done()));
   });
 
-  // The panel itself, in the side panel: the pane group around it is a region named for it too.
   const panel = (page: Page) =>
     page
       .getByRole("complementary", { name: "Side panel" })

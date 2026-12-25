@@ -5,7 +5,7 @@ import { expect, realTest, startNewChat } from "./real-omp";
 realTest.describe("new UI message box", () => {
   const chats = (page: Page) => page.getByRole("navigation", { name: "Chats" });
   const box = (page: Page) => page.getByRole("textbox", { name: "Message" });
-  /** The keys a new chat's pane keeps its unsent text under in this browser (IndexedDB `omp-app-ui`/`drafts`). */
+  /** The keys this browser keeps new chats' unsent text under (IndexedDB `omp-app-ui`/`drafts`). */
   const newChatKeys = (page: Page) =>
     page.evaluate(() => {
       const { promise, resolve, reject } = Promise.withResolvers<string[]>();
@@ -145,6 +145,8 @@ realTest.describe("new UI message box", () => {
       const picked = names.findLast((name) => name !== current) ?? "off";
       await page.getByRole("menuitemradio", { name: picked }).click();
       await expect(thinking).toHaveAccessibleName(`Thinking: ${picked}`);
+      await page.keyboard.press("Escape");
+      await expect(levels).toHaveCount(0);
       // The key still steps to the next level.
       await box(page).press("Shift+Tab");
       await expect(thinking).not.toHaveAccessibleName(`Thinking: ${picked}`);
@@ -257,7 +259,7 @@ realTest.describe("new UI message box", () => {
       // The app's copy is written once typing pauses.
       await page.waitForTimeout(1_500);
 
-      // The layout is kept, so the same pane comes back with its text.
+      // The page comes back to it with its text.
       await page.reload();
       await expect(box(page)).toHaveValue("half a thought, finished", { timeout: 60_000 });
 
@@ -282,87 +284,33 @@ realTest.describe("new UI message box", () => {
   );
 
   realTest(
-    "a new chat closed before sending leaves no draft behind",
+    "New chat's unsent text is kept once, over a reload, and nothing of it is left once it is sent or taken out",
     async ({ realApp }, testInfo) => {
-      testInfo.setTimeout(300_000);
+      testInfo.setTimeout(240_000);
       const page = await realApp.open({ path: "/" });
-      const tabs = page.getByRole("tablist", { name: "Workspaces" }).getByRole("tab");
-
-      // A new chat's unsent text is kept under its pane's key.
       await startNewChat(page);
-      await box(page).fill("never sent");
-      await page.waitForTimeout(1_500);
-      const first = await newChatKeys(page);
-      expect(first).toHaveLength(1);
-
-      // Closing that pane (Ctrl+Shift+W) removes the key.
-      await page.keyboard.press("Control+Shift+O");
-      // The split is a blank window: its New chat starts the chat beside.
-      await startNewChat(page);
-      await expect(box(page)).toHaveCount(2, { timeout: 60_000 });
-      await expect(box(page).nth(1)).toBeFocused();
-      await page.keyboard.press("Meta+Control+ArrowLeft");
-      await expect(box(page).nth(0)).toBeFocused();
-      await page.keyboard.press("Control+Shift+W");
-      await expect(box(page)).toHaveCount(1, { timeout: 30_000 });
-      await expect.poll(() => newChatKeys(page)).not.toContain(first[0]);
-      expect(await newChatKeys(page)).toEqual([]);
-
-      // Swap, equalize and a reload rebuild the layout with the same panes: their text stays.
-      await page.keyboard.press("Control+Shift+O");
-      await startNewChat(page);
-      await expect(box(page)).toHaveCount(2, { timeout: 60_000 });
-      await expect(box(page).nth(1)).toBeFocused();
-      await box(page).nth(1).fill("still here");
+      await box(page).fill("say it later");
       await page.waitForTimeout(1_500);
       const kept = await newChatKeys(page);
       expect(kept).toHaveLength(1);
-      await page.keyboard.press("Control+Shift+F8");
-      await page.keyboard.press("Meta+Control+Equal");
-      await page.waitForTimeout(1_000);
-      expect(await newChatKeys(page)).toEqual(kept);
       await page.reload();
-      await expect(box(page)).toHaveCount(2, { timeout: 60_000 });
-      await expect
-        .poll(async () =>
-          box(page).evaluateAll((boxes) =>
-            boxes.map((each) => (each as HTMLTextAreaElement).value),
-          ),
-        )
-        .toContain("still here");
+      await expect(box(page)).toHaveValue("say it later", { timeout: 60_000 });
+      await startNewChat(page);
+      await expect(box(page)).toHaveValue("say it later");
       expect(await newChatKeys(page)).toEqual(kept);
 
-      // Closing a tab (Ctrl+Shift+Q) removes the keys of its panes.
-      await page.keyboard.press("Control+t");
-      await expect(tabs).toHaveCount(2);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box(page).press("Enter");
+      await expect(page.getByText("pong", { exact: true })).toBeVisible({ timeout: 90_000 });
       await startNewChat(page);
-      await expect(box(page).filter({ visible: true })).toHaveAttribute("data-live", "true", {
-        timeout: 120_000,
-      });
-      await box(page).filter({ visible: true }).fill("in a tab");
-      await page.waitForTimeout(1_500);
-      const both = await newChatKeys(page);
-      expect(both).toHaveLength(2);
-      expect(both).toEqual(expect.arrayContaining(kept));
-      await page.keyboard.press("Control+Shift+Q");
-      await expect(tabs).toHaveCount(1);
-      await expect.poll(() => newChatKeys(page)).toEqual(kept);
+      await expect(box(page)).toHaveValue("");
+      await expect.poll(() => newChatKeys(page)).toEqual([]);
 
-      // So does the close button in a pane's title bar.
-      await page.keyboard.press("Control+Shift+O");
-      await startNewChat(page);
-      await expect(box(page)).toHaveCount(3, { timeout: 60_000 });
-      const caret = page.locator("[data-chat-pane] textarea:focus");
-      await expect(caret).toBeVisible();
-      await caret.fill("closed from its title bar");
+      await box(page).fill("changed my mind");
       await page.waitForTimeout(1_500);
-      expect(await newChatKeys(page)).toHaveLength(2);
-      await page
-        .locator(".dv-groupview.dv-active-group")
-        .getByRole("button", { name: "Close New chat" })
-        .click();
-      await expect(box(page)).toHaveCount(2, { timeout: 30_000 });
-      await expect.poll(() => newChatKeys(page)).toEqual(kept);
+      expect(await newChatKeys(page)).toHaveLength(1);
+      await box(page).fill("");
+      await expect.poll(() => newChatKeys(page)).toEqual([]);
 
       expect(realApp.problems).toEqual([]);
     },

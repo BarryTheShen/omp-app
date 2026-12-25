@@ -3,7 +3,9 @@ import {
   type AgentId,
   AppPort,
   type FolderPath,
+  type RunningChat,
   RunningChatsPort,
+  type SessionFile,
   type ThreadId,
   type TodoChat,
   TodosPort,
@@ -20,6 +22,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { Button } from "@/components/ui/button";
@@ -30,9 +33,10 @@ import type { ChatController, ChatTarget } from "./chat/controller";
 import { deliverUnsentChats } from "./chat/deliverUnsentChats";
 import { PhoneDetailsButton } from "./chat/PhoneDetailsButton";
 import { prefetchWindow } from "./chat/prefetch";
+import { chatNamed } from "./chat/savedTitles";
 import { forgetAllWindows } from "./chat/windowCache";
 import { connect, readToken } from "./connection";
-import { dashboardBody } from "./dashboard/DashboardPane";
+import { dashboardPlace } from "./dashboard/DashboardPlace";
 import { useDashboardWaiting } from "./dashboard/waiting";
 import { desktopBridge, openDesktopWindow, refusalText } from "./desktop/bridge";
 import {
@@ -40,6 +44,7 @@ import {
   useSettledNotifications,
   useWaitingNotifications,
 } from "./desktop/notify";
+import { onDesktopOpenChat } from "./desktop/openChat";
 import { AddServer, ServerMenu } from "./desktop/ServerMenu";
 import { runUndoKeys } from "./desktop/undo";
 import { keptZoom, setDesktopZoom, stepZoom } from "./desktop/zoom";
@@ -53,6 +58,7 @@ import {
 } from "./folders/folder";
 import { useFolder } from "./folders/useFolder";
 import { GoalDialog } from "./goal/GoalDialog";
+import { useRunningInbox } from "./inbox/feed";
 import { inbox, setInboxOpen, useInbox } from "./inbox/inbox";
 import { KEYS, keycap } from "./keys/table";
 import { watchLink } from "./linkCheck";
@@ -74,7 +80,6 @@ import { Shortcuts } from "./palette/Shortcuts";
 import { ChatDetails } from "./panels/ChatDetails";
 import { PanelRail } from "./panels/PanelRail";
 import { hidePanel, showPanel, togglePanel, usePanelState } from "./panels/panel-state";
-import { SidePaneContext } from "./panels/SidePane";
 import { useToAnswer } from "./panels/workbench/questionTypes";
 import { useShowThread } from "./panels/workbench/showThread";
 import { browserThreadKeep } from "./panels/workbench/threadKeep";
@@ -89,9 +94,15 @@ import { traceDrags } from "./perf/dragTrace";
 import { traceFollow } from "./perf/followTrace";
 import { traceScrolling } from "./perf/scrollTrace";
 import { traceViewport } from "./perf/viewportTrace";
-import { isPhone, usePhone, useShort } from "./phone";
+import { isPhone, usePhone } from "./phone";
+import { chatCache } from "./place/chatCache";
+import { takeLinkChat } from "./place/linkChat";
+import { Middle, type MiddleHandle, PlaceName, takeLeftOver } from "./place/Middle";
+import { PlaceStore } from "./place/placeStore";
+import { chatUnder, isFresh, NEW_CHAT, now, type Place } from "./place/places";
+import { useStepCloses } from "./place/useStepCloses";
 import { useNotificationOpens } from "./push/push";
-import { openAgain } from "./reloadKeepsChat";
+import { loadKeepsChat, openAgain } from "./reloadKeepsChat";
 import { SecretNotice } from "./secrets/SecretNotice";
 import { keptServerCan } from "./serverCan";
 import { loadSettingsData } from "./settings/data";
@@ -99,13 +110,14 @@ import type { SettingsPlace } from "./settings/SettingsPage";
 import { UpdatePopup } from "./settings/UpdatePopup";
 import { interviewPrompt } from "./setup/proposal";
 import { SetupHost } from "./setup/SetupHost";
-import { ListEdge } from "./sidebar/ListEdge";
-import { Sidebar } from "./sidebar/Sidebar";
+import { ColumnEdge, LIST_COLUMN } from "./sidebar/ColumnEdge";
+import { type InTheMiddle, Sidebar } from "./sidebar/Sidebar";
 import { useChatListSize, useNarrowForPanel } from "./sidebar/size";
 import { TitleMenu } from "./sidebar/TitleMenu";
 import { useChatList } from "./sidebar/useChatList";
 import { useRunningChats } from "./sidebar/useRunningChats";
-import { agentBody } from "./standing/AgentPane";
+import { agentPlace } from "./standing/AgentPlace";
+import { isAgentFolder } from "./standing/useAgents";
 import { setTourReveal } from "./tour/runner";
 import { WhatsNewList } from "./tour/WhatsNewList";
 import {
@@ -113,15 +125,6 @@ import {
   ThreadLinkContext,
 } from "./vendor/collab-web/components/transcript/Markdown";
 import { GoToVoiceContext } from "./voice/place";
-import { chatCache } from "./workspace/chatCache";
-import { takeLinkChat } from "./workspace/linkChat";
-import {
-  type OpenHow,
-  Workspace,
-  type WorkspaceHandle,
-  type WorkspaceView,
-} from "./workspace/Workspace";
-import { WorkspacesStore } from "./workspace/workspaces";
 
 /** The settings sheet, loaded a little after the app is ready (`preloadPages`). */
 const settingsPage = loadable("settings", () =>
@@ -156,9 +159,9 @@ function preloadPages(client: AppClient): () => void {
     void settingsPage.preload().catch(() => undefined);
     void import("./settings/data").then((data) => data.loadSettingsData()).catch(() => undefined);
     void dashboardPage.preload().catch(() => undefined);
-    void dashboardBody.preload().catch(() => undefined);
+    void dashboardPlace.preload().catch(() => undefined);
     void agentPage.preload().catch(() => undefined);
-    void agentBody.preload().catch(() => undefined);
+    void agentPlace.preload().catch(() => undefined);
   };
   let idle: number | undefined;
   const stop = whenLinkQuiet(client, () => {
@@ -179,14 +182,6 @@ type Connection =
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "refused"; readonly refusal: NonNullable<ConnectionStateEvent["refusal"]> }
   | { readonly kind: "ready"; readonly client: AppClient; readonly folder: FolderPath };
-
-const NOTHING_OPEN: WorkspaceView = {
-  focused: null,
-  agent: null,
-  open: new Set(),
-  waiting: new Map(),
-  side: null,
-};
 
 /** Connects with the page's launch link, or as a paired device, then shows the app; a device not paired pairs first. */
 export function App(): ReactNode {
@@ -338,9 +333,49 @@ export function App(): ReactNode {
   );
 }
 
+/** What says where a chat is: its file and its folder. */
+interface ChatLists {
+  readonly sessions: readonly SessionFile[];
+  readonly running: readonly RunningChat[];
+  /** The folder of `sessions`. */
+  readonly folder: FolderPath;
+}
+
+/** A chat as a place: what leads to it by its id alone (a notice, a link, a thread) finds its file and folder here. */
+function chatPlace(
+  { threadId: id, sessionFile, folder }: Omit<Extract<ChatTarget, { kind: "existing" }>, "kind">,
+  { sessions, running, folder: listed }: ChatLists,
+): Place {
+  const saved = sessions.find((session) => session.id === id);
+  const runs = running.find((chat) => chat.threadId === id);
+  return {
+    kind: "chat",
+    id,
+    file: sessionFile ?? saved?.sessionFile ?? runs?.sessionFile ?? null,
+    folder: folder ?? (saved === undefined ? runs?.folder : undefined) ?? listed,
+  };
+}
+
+/** Whether this page has begun already: a server that corrects its launch folder has the app drawn anew. */
+let begun = false;
+
+/** Where the page begins: at the chat its address names, on a phone's launch at New chat, else where it was. */
+function startPlaces(lists: ChatLists): PlaceStore {
+  const places = new PlaceStore({ folder: lists.folder });
+  const linked = takeLinkChat();
+  if (linked !== null)
+    places.go({ place: chatPlace({ threadId: linked, sessionFile: null }, lists) });
+  else if (isPhone() && !loadKeepsChat && !begun) {
+    places.freshIn(lists.folder);
+    places.go({ place: NEW_CHAT });
+  }
+  begun = true;
+  return places;
+}
+
 /**
- * The chosen folder's chats beside the workspace of chat panes (kitty's tabs and splits); on a phone, the list or one
- * chat. A click opens a chat in the focused pane, Alt+click beside it.
+ * The chosen folder's chats beside the one place shown (`place/Middle.tsx`): a chat, the dashboard, an agent's page. On a
+ * phone, the list or the place.
  */
 function Shell({
   client,
@@ -352,17 +387,29 @@ function Shell({
   const choice = useFolder(client, launchFolder);
   const { folder } = choice;
   const list = useChatList(client, folder);
-  /** A chat the address named (`#chat=<id>`, the lite view's "Open in the full app"), with its file if the list has it. */
-  const [linkedChat] = useState<ChatTarget | null>(() => {
-    const id = takeLinkChat();
-    if (id === null) return null;
-    const saved = list.sessions.find((session) => session.id === id);
-    return { kind: "existing", threadId: id, sessionFile: saved?.sessionFile ?? null };
-  });
   // The chats that run on the server, from every folder (D1).
   const running = useRunningChats(client);
-  const [view, setView] = useState<WorkspaceView>(NOTHING_OPEN);
-  useWaitingNotifications(view.waiting);
+  const lists = useRef<ChatLists>({ sessions: list.sessions, running, folder });
+  lists.current = { sessions: list.sessions, running, folder };
+  const [places] = useState(() => startPlaces(lists.current));
+  useEffect(() => places.follow(), [places]);
+  const state = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  const here = now(state);
+  const middle = useRef<MiddleHandle>(null);
+  /** The chat in the middle, or under what lies over it: the side panel's, the rail's and the settings'. */
+  const [shownChat, setShownChat] = useState<ChatController | null>(null);
+  useRunningInbox(running, (id) => middle.current?.holds(id) ?? false);
+  /** The chats that wait for you, by their names. */
+  const waiting = useMemo(
+    () =>
+      new Map(
+        running
+          .filter((chat) => chat.state === "waiting")
+          .map((chat) => [chat.threadId, chatNamed(chat.threadId, chat.title)]),
+      ),
+    [running],
+  );
+  useWaitingNotifications(waiting);
   // A turn that ends while the window is in the background, as omp's terminal notifies it (V19b).
   useSettledNotifications(useInbox(), useNotifySettings(client, folder));
   // A link that stopped answering shows as such and is opened again (#2789).
@@ -387,8 +434,8 @@ function Shell({
       }),
     [client],
   );
-  // How smoothly a resize follows the pointer (a pane divider, the side panel's included, or the chat list's edge),
-  // measured on each drag and kept in the server's debug log.
+  // How smoothly a resize follows the pointer (the chat list's edge, the side panel's), measured on each drag and kept in
+  // the server's debug log.
   useEffect(
     () =>
       traceDrags((trace) => {
@@ -414,21 +461,16 @@ function Shell({
       ),
     [client],
   );
-  /** On a phone: the list of chats, or the chat. A phone opens on the chat: the workspace starts it on a new one. */
-  const [showChat, setShowChat] = useState(isPhone);
-  const workspace = useRef<WorkspaceHandle>(null);
-  /** The workspaces, from the workspace to the chat list, which shows them while it is open. */
-  const [workspaces] = useState(() => new WorkspacesStore());
   const phone = usePhone();
-  /** A short window keeps the chat list's room for chats: the workspaces stay tabs on top there. */
-  const short = useShort();
-  // A window that narrows into the phone layout (an iPad's Split View) goes on showing the chat in front, not the
-  // list; a blank window shows the list. Set while rendering, so the list is never drawn over the chat first (#2822).
-  const [phoneBefore, setPhoneBefore] = useState(phone);
-  if (phone !== phoneBefore) {
-    setPhoneBefore(phone);
-    if (phone && view.focused !== null) setShowChat(true);
-  }
+  /** A phone shows one of the two: the list of chats, or the place it lies over. */
+  const listInFront = phone && here.list === true;
+  const showList = useCallback(
+    (inFront: boolean) => {
+      const { place } = now(places.getSnapshot());
+      places.go(inFront ? { place, list: true } : { place });
+    },
+    [places],
+  );
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [whatsNew, setWhatsNew] = useState(false);
@@ -438,9 +480,9 @@ function Shell({
   const [settingsPlace, setSettingsPlace] = useState<SettingsPlace>("app");
   /** Loaded once opened, so its closing keeps its words in place. */
   const [settingsLoaded, setSettingsLoaded] = useState(settings);
-  /** The chat focused when the settings opened: provider sign-in runs in it. */
+  /** The chat shown when the settings opened: provider sign-in runs in it. */
   const [settingsChat, setSettingsChat] = useState<ChatController | null>(null);
-  /** A phone's dashboard, which fills the screen; a computer's is a pane of the workspace. */
+  /** A phone's dashboard, which fills the screen; a computer's is a place in the middle. */
   const [dashboard, setDashboard] = useState(openAgain === "dashboard");
   /** Loaded once opened, as the settings are. */
   const [dashboardLoaded, setDashboardLoaded] = useState(dashboard);
@@ -449,20 +491,23 @@ function Shell({
   useEffect(() => {
     setTourReveal((element) => {
       if (!isPhone()) return;
-      if (element.closest('[data-tour="workspace"]') !== null) setShowChat(true);
-      else if (element.closest('nav[aria-label="Chats"]') !== null) setShowChat(false);
+      if (element.closest('[data-tour="middle"]') !== null) showList(false);
+      else if (element.closest('nav[aria-label="Chats"]') !== null) showList(true);
       else return;
       setSettings(false);
       setWhatsNew(false);
     });
     return () => setTourReveal(null);
-  }, []);
-  const openSettings = useCallback((place: SettingsPlace) => {
-    setSettingsChat(workspace.current?.focused()?.controller ?? null);
-    setSettingsPlace(place);
-    setSettingsLoaded(true);
-    setSettings(true);
-  }, []);
+  }, [showList]);
+  const openSettings = useCallback(
+    (place: SettingsPlace) => {
+      setSettingsChat(shownChat);
+      setSettingsPlace(place);
+      setSettingsLoaded(true);
+      setSettings(true);
+    },
+    [shownChat],
+  );
   const showSettings = useCallback(() => openSettings("app"), [openSettings]);
   const showServers = useCallback(() => openSettings("server"), [openSettings]);
   // The desktop window's bridge (null in a browser); the page's globals do not change while it runs.
@@ -470,10 +515,36 @@ function Shell({
   // The Add a server dialog, opened from the side bar's server menu or the palette.
   const [addingServer, setAddingServer] = useState(false);
   const addServer = useCallback(() => setAddingServer(true), []);
-  const openChat = useCallback((target: ChatTarget, how: OpenHow): void => {
-    workspace.current?.open(target, how);
-    setShowChat(true);
-  }, []);
+  /** New chat, in this folder: there is one that was not begun, so what stands in its box comes along. */
+  const newChat = useCallback(
+    (into: FolderPath): void => {
+      places.freshIn(into);
+      places.go({ place: NEW_CHAT });
+      void takeLeftOver(places);
+    },
+    [places],
+  );
+  /** New chat by its key or from the palette: in the folder of the chat shown, unless that is an agent's. */
+  const newChatBeside = useCallback((): void => {
+    const shown = chatUnder(places.getSnapshot());
+    newChat(
+      shown?.kind === "chat" && !isAgentFolder(shown.folder) ? shown.folder : lists.current.folder,
+    );
+  }, [places, newChat]);
+  // Another folder chosen while the new chat is in the middle: it begins there.
+  const folderBefore = useRef(folder);
+  useEffect(() => {
+    if (folderBefore.current === folder) return;
+    folderBefore.current = folder;
+    if (isFresh(now(places.getSnapshot()).place)) places.freshIn(folder);
+  }, [places, folder]);
+  const openChat = useCallback(
+    (target: ChatTarget): void => {
+      if (target.kind === "new") newChat(target.folder);
+      else places.go({ place: chatPlace(target, lists.current) });
+    },
+    [places, newChat],
+  );
   /**
    * The setup's AI round: a new chat whose first message asks omp to interview the person and propose omp settings
    * (`setup/proposal.ts`), sent as soon as the new chat's box is there.
@@ -481,85 +552,66 @@ function Shell({
   const fineTune = useCallback(() => {
     void loadSettingsData().then(({ settings }) => {
       const text = interviewPrompt(settings);
-      openChat({ kind: "new", folder }, "front");
+      newChat(folder);
       const until = Date.now() + 10_000;
       const send = (): void => {
-        const shown = workspace.current?.focused();
+        const shown = middle.current?.focused();
         if (shown?.controller.isNew === true && shown.composer !== undefined)
           shown.composer.suggest(text);
         else if (Date.now() < until) window.setTimeout(send, 100);
       };
-      send();
+      // Once the new chat is drawn, whose folder may be another than the one it had.
+      window.setTimeout(send, 0);
     });
-  }, [openChat, folder]);
+  }, [newChat, folder]);
+  const openById = useCallback(
+    (threadId: ThreadId) => openChat({ kind: "existing", threadId, sessionFile: null }),
+    [openChat],
+  );
   // A tap on one of the app's own notifications while the app is open opens its chat here.
-  useNotificationOpens(
-    client,
-    useCallback(
-      (id: ThreadId) => {
-        const saved = list.sessions.find((session) => session.id === id);
-        openChat(
-          { kind: "existing", threadId: id, sessionFile: saved?.sessionFile ?? null },
-          "front",
-        );
-      },
-      [list.sessions, openChat],
-    ),
-  );
-  /** The agent whose page fills a phone's screen; a computer's is a pane of the workspace. */
+  useNotificationOpens(client, openById);
+  // A link to a chat that the desktop window was given.
+  useEffect(() => onDesktopOpenChat(openById), [openById]);
+  /** The agent whose page fills a phone's screen; a computer's is a place in the middle. */
   const [agent, setAgent] = useState<AgentId | null>(null);
-  const showAgent = useCallback((id: AgentId) => {
-    if (isPhone()) {
-      setAgent(id);
-      return;
-    }
-    workspace.current?.agent(id);
-    setShowChat(true);
-  }, []);
-  // A Workbench thread shown in its chat: from a link to it or a thread id in a text.
-  const threads = useShowThread(
-    client,
-    useCallback((target: ChatTarget) => openChat(target, "front"), [openChat]),
-    useCallback(
-      (id: ThreadId) => list.sessions.find((session) => session.id === id)?.sessionFile ?? null,
-      [list.sessions],
-    ),
-    showAgent,
+  const showAgent = useCallback(
+    (id: AgentId) => {
+      if (isPhone()) setAgent(id);
+      else places.go({ place: { kind: "agent", id } });
+    },
+    [places],
   );
-  /** Stops a running chat (D1); its windows here go blank, as a deleted chat's do, and it stays in its folder's list. */
+  // A Workbench thread shown in its chat: from a link to it or a thread id in a text.
+  const threads = useShowThread(client, openById, showAgent);
+  /**
+   * A chat that is no more, or no longer runs: nothing here holds it, and a page that shows it moves on. The returned undo
+   * is for one that was not deleted after all.
+   */
+  const forget = useCallback(
+    (id: ThreadId): (() => void) => {
+      chatCache.forget(id);
+      return places.forget({ kind: "chat", id });
+    },
+    [places],
+  );
+  /** Stops a running chat (D1), which stays in its folder's list. */
   const stopRunning = useCallback(
     async (id: ThreadId): Promise<void> => {
       await client.port(RunningChatsPort).stop({ threadId: id });
-      workspace.current?.forget(id);
+      forget(id);
     },
-    [client],
+    [client, forget],
   );
-  /** On a phone: the workspace brought a chat forward by itself (a new tab, a tour's sandbox), so it shows. */
-  const showChatView = useCallback(() => setShowChat(true), []);
-  // The chat you are in is seen: what it settled with leaves the inbox when the focus moves to it, and when the page
-  // comes to the front with it focused.
-  useEffect(() => {
-    const look = (): void => {
-      if (document.visibilityState === "visible" && document.hasFocus()) inbox.seen(view.focused);
-    };
-    look();
-    window.addEventListener("focus", look);
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      window.removeEventListener("focus", look);
-      document.removeEventListener("visibilitychange", look);
-    };
-  }, [view.focused]);
   /** Opens the inbox; on a phone the list of chats shows first, where the bell is. */
   const showInbox = useCallback(() => {
-    setShowChat(false);
+    if (isPhone()) showList(true);
     setInboxOpen(true);
-  }, []);
+  }, [showList]);
   const showShortcuts = useCallback(() => setShortcuts(true), []);
   const showWhatsNew = useCallback(() => setWhatsNew(true), []);
   /** Every chat's open questions and the to-dos due, counted on the dashboard's buttons (D7). */
   const dashboardWaiting = useDashboardWaiting(client);
-  /** Workbench's threads, for the rail: its button counts the focused chat's that wait on you. */
+  /** Workbench's threads, for the rail: its button counts the shown chat's that wait on you. */
   const workThreads = useWorkThreadList(client);
   const toAnswer = useToAnswer(client);
   /** A chat's row menu: an item named after the chat, linked to it, in the dashboard's to-do list. */
@@ -571,32 +623,31 @@ function Shell({
   );
   const showDashboard = useCallback(() => {
     if (!isPhone()) {
-      workspace.current?.dashboard();
-      setShowChat(true);
+      places.go({ place: { kind: "dashboard" } });
       return;
     }
     setDashboardLoaded(true);
     setDashboard(true);
-  }, []);
+  }, [places]);
+  const inDashboard = !phone && here.place.kind === "dashboard" && here.file === undefined;
+  /** The dashboard by its button and its key: pressed while it is shown, they give back what was shown before it. */
+  const toggleDashboard = useCallback(() => {
+    if (dashboard) setDashboard(false);
+    else if (inDashboard) places.leave();
+    else showDashboard();
+  }, [dashboard, inDashboard, places, showDashboard]);
   const anywhere = { enableOnFormTags: true, preventDefault: true } as const;
+  useHotkeys(KEYS.newChat.hotkey, newChatBeside, { ...anywhere, enabled: !phone });
   useHotkeys(KEYS.palette.hotkey, () => setPalette((open) => !open), anywhere);
   useHotkeys(KEYS.shortcuts.hotkey, () => setShortcuts((open) => !open), anywhere);
-  useHotkeys(
-    KEYS.dashboard.hotkey,
-    () => {
-      if (dashboard) setDashboard(false);
-      else showDashboard();
-    },
-    anywhere,
-    [dashboard, showDashboard],
-  );
+  useHotkeys(KEYS.dashboard.hotkey, toggleDashboard, anywhere, [toggleDashboard]);
   // The desktop window opens another window; a browser keeps its own use of the key. A refusal passes as a toast, as
   // the failure of any action just taken does.
   const newWindow = useCallback(() => {
     const bridge = desktopBridge();
     if (bridge === null) return;
     openDesktopWindow(bridge).catch((failure: unknown) =>
-      workspace.current?.focused()?.controller.store.toast(refusalText(failure), "error"),
+      middle.current?.focused()?.controller.store.toast(refusalText(failure), "error"),
     );
   }, []);
   useHotkeys(KEYS.newWindow.hotkey, newWindow, { ...anywhere, enabled: desktopBridge() !== null });
@@ -605,7 +656,7 @@ function Shell({
     const bridge = desktopBridge();
     if (bridge === null) return;
     setDesktopZoom(bridge, next(keptZoom())).catch((failure: unknown) =>
-      workspace.current?.focused()?.controller.store.toast(refusalText(failure), "error"),
+      middle.current?.focused()?.controller.store.toast(refusalText(failure), "error"),
     );
   }, []);
   useEffect(() => {
@@ -614,6 +665,9 @@ function Shell({
     if (bridge !== null && kept !== 1) void setDesktopZoom(bridge, kept).catch(() => undefined);
   }, []);
   const desktopKeys = { ...anywhere, enabled: desktopBridge() !== null };
+  // A browser has its own keys and buttons for these.
+  useHotkeys(KEYS.back.hotkey, () => places.step(-1), desktopKeys);
+  useHotkeys(KEYS.forward.hotkey, () => places.step(1), desktopKeys);
   useHotkeys(KEYS.zoomIn.hotkey, () => zoomTo((level) => stepZoom(level, 1)), desktopKeys);
   useHotkeys(KEYS.zoomOut.hotkey, () => zoomTo((level) => stepZoom(level, -1)), desktopKeys);
   useHotkeys(KEYS.zoomReset.hotkey, () => zoomTo(() => 1), desktopKeys);
@@ -671,45 +725,44 @@ function Shell({
   useEffect(() => {
     if (isPhone()) hidePanel();
   }, []);
-  /** The focused pane's chat, for the side panel; read again whenever the workspace's view changes. */
-  const [focusedChat, setFocusedChat] = useState<ChatController | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the view says when the focused pane changed
+  /** What is in the middle, for the list's marks. */
+  const under = chatUnder(state);
+  const inTheMiddle: InTheMiddle = {
+    chat: here.place.kind === "chat" ? here.place.id : null,
+    under: under?.kind === "chat" ? under.id : null,
+    agent: here.place.kind === "agent" ? here.place.id : null,
+  };
+  const waitsElsewhere = [...waiting.keys()].some((id) => id !== inTheMiddle.chat);
+  const inView = here.file === undefined && !listInFront && !details ? inTheMiddle.chat : null;
+  // The chat you are in is seen: what it settled with leaves the inbox when you go to it, and when the page comes to the
+  // front with it shown.
   useEffect(() => {
-    setFocusedChat(workspace.current?.focused()?.controller ?? null);
-  }, [view]);
-  /** What of the focused chat waits on you: on the rail's Workbench button, on a phone on its Details button. */
-  const focusedWaiting = useWorkbenchWaiting(focusedChat, workThreads, toAnswer);
-  const focusedNew = newIn(focusedChat?.threadId ?? null, workThreads);
-  // Once the focused chat is live, its open threads are read and kept current: any of them opens at once.
-  usePreloadThreads(client, focusedChat);
-  // On a desktop the side panel is a pane of the shown tab. What the rail, the palette, the message box and the key ask
-  // of the panel state goes to the workspace; a pane closed with its ×, or a tab with or without one, comes back to it.
-  // Each acts only when the two differ, so neither undoes the other; neither acts before the workspace has said what its
-  // tabs hold (`NOTHING_OPEN` until then), so the layout a reload brings back decides.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the workspace's side pane is compared, not followed
-  useEffect(() => {
-    if (phone || view === NOTHING_OPEN) return;
-    const wanted = sidePanel.open ? sidePanel.panel : null;
-    if (wanted !== view.side) workspace.current?.side(wanted);
-  }, [phone, sidePanel.open, sidePanel.panel]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the panel state is compared, not followed
-  useEffect(() => {
-    if (phone || view === NOTHING_OPEN) return;
-    const wanted = sidePanel.open ? sidePanel.panel : null;
-    if (view.side === wanted) return;
-    if (view.side === null) hidePanel();
-    else showPanel(view.side);
-  }, [phone, view]);
-  const sidePane = useMemo(
-    () => ({
-      client,
-      folder,
-      chat: focusedChat,
-      openGoal: setGoalFor,
-      openChat: (target: ChatTarget) => openChat(target, "front"),
-    }),
-    [client, folder, focusedChat, openChat],
-  );
+    const look = (): void => {
+      if (document.visibilityState === "visible" && document.hasFocus()) inbox.seen(inView);
+    };
+    look();
+    window.addEventListener("focus", look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      window.removeEventListener("focus", look);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [inView]);
+  /** What of the chat shown waits on you: on the rail's Workbench button, on a phone on its Details button. */
+  const shownWaiting = useWorkbenchWaiting(shownChat, workThreads, toAnswer);
+  const shownNew = newIn(shownChat?.threadId ?? null, workThreads);
+  // Once it is live, its open threads are read and kept current: any of them opens at once.
+  usePreloadThreads(client, shownChat);
+  // A step back closes what lies over the app, the last opened first.
+  useStepCloses(places, details, hidePanel);
+  useStepCloses(places, dashboard, () => setDashboard(false));
+  useStepCloses(places, agent !== null, () => setAgent(null));
+  useStepCloses(places, settings, () => setSettings(false));
+  useStepCloses(places, whatsNew, () => setWhatsNew(false));
+  useStepCloses(places, shortcuts, () => setShortcuts(false));
+  useStepCloses(places, palette, () => setPalette(false));
+  useStepCloses(places, goalFor !== null, () => setGoalFor(null));
+  useStepCloses(places, addingServer, () => setAddingServer(false));
   useHotkeys(
     KEYS.settings.hotkey,
     () => {
@@ -726,9 +779,9 @@ function Shell({
     <div
       className={cn(
         "grid h-full max-sm:grid-cols-1",
-        // The last column is the side panel's rail, at the window's right edge; the panel opens as a pane. It is 40 wide,
-        // or its buttons' width where they are larger (44 on a tablet, a finger's size: #2810). The first is the chat
-        // list (#2805): hidden, at the width it was given, or the layout's own.
+        // The last column is the side panel's rail, at the window's right edge; the panel opens in the middle's column. It
+        // is 40 wide, or its buttons' width where they are larger (44 on a tablet, a finger's size: #2810). The first is
+        // the chat list (#2805): hidden, at the width it was given, or the layout's own.
         listHidden
           ? "grid-cols-[minmax(0,1fr)_minmax(40px,auto)]"
           : chatList.width === null
@@ -743,7 +796,7 @@ function Shell({
       data-app-root="true"
     >
       {/* The app's one link engine (`links/LinkEngine.tsx`): every rendered text follows its links the same way. */}
-      <LinkEngine client={client}>
+      <LinkEngine client={client} over={places.over}>
         <ThreadLinkContext value={threads.show}>
           <ThreadIdsContext value={threads.known}>
             <GoToVoiceContext value={threads.goToVoice}>
@@ -759,15 +812,16 @@ function Shell({
                 home={choice.home}
                 list={list}
                 running={running}
-                view={view}
-                hidden={(phone && showChat) || listHidden}
+                middle={inTheMiddle}
+                hidden={(phone && !listInFront) || listHidden}
                 onOpen={openChat}
+                onNewChat={() => newChat(folder)}
                 // A chat this page still holds open shows without its file: reading it ahead would be a read for nothing.
                 onPrefetch={(session) => {
                   if (!chatCache.holds(client, session.id))
                     prefetchWindow(client, session.id, session.sessionFile);
                 }}
-                onDeleted={(id) => workspace.current?.forget(id)}
+                onDelete={forget}
                 onSettings={showSettings}
                 onAgent={showAgent}
                 onDashboard={showDashboard}
@@ -776,7 +830,7 @@ function Shell({
                 onStopRunning={stopRunning}
                 onWhatsNew={showWhatsNew}
                 onShortcuts={showShortcuts}
-                workspace={workspace}
+                places={places}
                 phone={phone}
                 connection={
                   // In the desktop window the line also says which server it shows, and switches to another.
@@ -787,22 +841,27 @@ function Shell({
                   )
                 }
                 edge={
-                  phone ? undefined : <ListEdge width={chatList.width} onResize={chatList.resize} />
+                  phone ? undefined : (
+                    <ColumnEdge
+                      column={LIST_COLUMN}
+                      width={chatList.width}
+                      onResize={chatList.resize}
+                    />
+                  )
                 }
                 onHide={phone ? undefined : toggleList}
-                workspaces={short ? undefined : workspaces}
               />
               <main
-                data-tour="workspace"
+                data-tour="middle"
                 className={cn(
                   "my-1.5 mr-1.5 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-l2 bg-panel max-sm:m-0 max-sm:rounded-none max-sm:border-0",
-                  phone && !showChat && !details && "hidden",
+                  listInFront && !details && "hidden",
                   listHidden && "ml-1.5",
                 )}
               >
                 {phone && !details && (
-                  // The phone's top bar: back to the list (marked while a chat waits on you), the chat's name, its details, a
-                  // new chat.
+                  // The phone's top bar: back to the list (marked while another chat waits on you), the chat's name, its
+                  // details, a new chat.
                   <div
                     data-tour="phone-top-bar"
                     className="flex h-11 shrink-0 items-center gap-1 px-1"
@@ -811,24 +870,27 @@ function Shell({
                       variant="ghost"
                       size="sm"
                       className="h-11 shrink-0 text-t2"
-                      aria-label={view.waiting.size > 0 ? "Chats, one waiting on you" : "Chats"}
-                      onClick={() => setShowChat(false)}
+                      aria-label={waitsElsewhere ? "Chats, one waiting on you" : "Chats"}
+                      onClick={() => showList(true)}
                     >
                       <ChevronLeft />
                       Chats
-                      {view.waiting.size > 0 && (
+                      {waitsElsewhere && (
                         <span className="size-1.5 rounded-full bg-live" aria-hidden="true" />
                       )}
                     </Button>
-                    <TitleMenu
-                      list={list}
-                      focused={view.focused}
-                      onDeleted={(id) => workspace.current?.forget(id)}
-                    />
+                    {here.place.kind === "dashboard" || here.place.kind === "agent" ? (
+                      // Of a window that was wide: a phone's own fill its screen.
+                      <h1 className="min-w-0 flex-1 truncate text-center text-sm font-medium text-t1">
+                        <PlaceName place={here.place} controller={null} />
+                      </h1>
+                    ) : (
+                      <TitleMenu list={list} focused={inTheMiddle.chat} onDelete={forget} />
+                    )}
                     <PhoneDetailsButton
-                      chat={focusedChat}
-                      waiting={focusedWaiting}
-                      fresh={focusedNew}
+                      chat={shownChat}
+                      waiting={shownWaiting}
+                      fresh={shownNew}
                       onOpen={(panel) => showPanel(panel ?? sidePanel.panel)}
                     />
                     <Button
@@ -836,7 +898,7 @@ function Shell({
                       size="icon"
                       className="size-11 shrink-0 text-t2"
                       aria-label="New chat"
-                      onClick={() => openChat({ kind: "new", folder }, "front")}
+                      onClick={() => newChat(folder)}
                     >
                       <SquarePen />
                     </Button>
@@ -846,58 +908,56 @@ function Shell({
                   <ChatDetails
                     client={client}
                     folder={folder}
-                    chat={focusedChat}
+                    chat={shownChat}
                     openGoal={setGoalFor}
                     openChat={(target) => {
                       hidePanel();
-                      setShowChat(true);
-                      openChat(target, "front");
+                      openChat(target);
                     }}
                     onBack={() => {
                       hidePanel();
-                      setShowChat(true);
+                      showList(false);
                     }}
                   />
                 )}
                 {/* Kept while the details show, hidden, so the chat is as it was when they close. */}
                 <div className={cn("flex min-h-0 flex-1 flex-col", details && "hidden")}>
-                  <SidePaneContext value={sidePane}>
-                    <Workspace
-                      ref={workspace}
-                      client={client}
-                      folder={folder}
-                      phone={phone}
-                      onView={setView}
-                      onShown={showChatView}
-                      linkedChat={linkedChat}
-                      running={running}
-                      workspaces={workspaces}
-                      strip={listHidden || short}
-                      stripLeading={
-                        listHidden ? (
-                          <Button
-                            data-tour="chat-list-show"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="shrink-0 self-center text-t3 hover:text-t1"
-                            aria-label="Show the chat list"
-                            title={`Show the chat list  ${keycap(KEYS.chatList)}`}
-                            onClick={toggleList}
-                          >
-                            <PanelLeftOpen />
-                          </Button>
-                        ) : undefined
-                      }
-                    />
-                  </SidePaneContext>
+                  <Middle
+                    ref={middle}
+                    client={client}
+                    places={places}
+                    folder={folder}
+                    phone={phone}
+                    panel={!phone && sidePanel.open ? sidePanel.panel : null}
+                    leading={
+                      listHidden ? (
+                        <Button
+                          data-tour="chat-list-show"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="shrink-0 text-t3 hover:text-t1"
+                          aria-label="Show the chat list"
+                          title={`Show the chat list  ${keycap(KEYS.chatList)}`}
+                          onClick={toggleList}
+                        >
+                          <PanelLeftOpen />
+                        </Button>
+                      ) : undefined
+                    }
+                    onChat={setShownChat}
+                    onOpenChat={openChat}
+                    onGoal={setGoalFor}
+                    onThread={threads.show}
+                  />
                 </div>
               </main>
               {!phone && (
                 <PanelRail
-                  chat={focusedChat}
-                  onDashboard={showDashboard}
+                  chat={shownChat}
+                  onDashboard={toggleDashboard}
+                  dashboardShown={inDashboard}
                   dashboardWaiting={dashboardWaiting}
-                  workbenchWaiting={focusedWaiting}
+                  workbenchWaiting={shownWaiting}
                   workThreads={workThreads}
                 />
               )}
@@ -906,9 +966,11 @@ function Shell({
                 onOpenChange={setPalette}
                 client={client}
                 list={list}
-                workspace={workspace}
+                places={places}
+                middle={middle}
                 folder={folder}
                 onOpenChat={openChat}
+                onNewChat={newChatBeside}
                 onShortcuts={showShortcuts}
                 onSetGoal={setGoalFor}
                 onSettings={showSettings}
@@ -926,7 +988,7 @@ function Shell({
                 />
               )}
               <Shortcuts open={shortcuts} onOpenChange={setShortcuts} />
-              <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} workspace={workspace} />
+              <WhatsNewList open={whatsNew} onOpenChange={setWhatsNew} places={places} />
               <SetupHost
                 client={client}
                 onSignIn={showSettings}
@@ -960,7 +1022,7 @@ function Shell({
                       client={client}
                       open={dashboard}
                       onOpenChange={setDashboard}
-                      onOpenChat={(target) => openChat(target, "front")}
+                      onOpenChat={openChat}
                     />
                   </Suspense>
                 </Boundary>

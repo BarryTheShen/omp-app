@@ -84,7 +84,8 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       );
       await expect(button).toHaveAccessibleName("Dashboard");
 
-      await page.getByRole("tablist", { name: "Workspaces" }).getByRole("tab").first().click();
+      // Its button again gives the chat back.
+      await button.click();
       // A notice longer than a line starts folded to its heading and one line: opened, it reads whole.
       await transcript(page)
         .getByRole("button", { name: /^From Workbench/ })
@@ -147,7 +148,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
   );
 
   realTest(
-    "in a workspace behind, the dashboard reads nothing, and comes back as it was left",
+    "while a chat is shown the dashboard reads nothing, and it comes back as it was left",
     async ({ realApp }) => {
       const reads: string[] = [];
       const link = new LateAnswers();
@@ -162,7 +163,8 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await box(page).press("Enter");
       await expect(transcript(page).getByText("pong")).toHaveCount(1, { timeout: 90_000 });
 
-      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const button = page.getByRole("button", { name: /^Dashboard(,|$)/ });
+      await button.click();
       const board = page.locator('[data-tour="dashboard"]');
       const item = board.getByRole("textbox", { name: "New to-do" });
       await item.fill("Half a thought");
@@ -170,8 +172,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await scroller.evaluate((element) => element.scrollTo({ top: 300 }));
       await expect.poll(() => reads.length).toBeGreaterThan(0);
 
-      const tabs = page.getByRole("tablist", { name: "Workspaces" }).getByRole("tab");
-      await tabs.first().click();
+      await button.click();
       await expect(box(page)).toBeVisible();
       // What is under way when it goes behind may still be asked for.
       await page.waitForTimeout(1_000);
@@ -182,7 +183,7 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await page.waitForTimeout(1_000);
       expect(reads).toEqual([]);
 
-      await tabs.last().click();
+      await button.click();
       await expect(item).toHaveValue("Half a thought");
       await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(300);
       await expect.poll(() => reads.length).toBeGreaterThan(0);

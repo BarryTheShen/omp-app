@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { chatRow } from "./middle";
 import { expect, type RealApp, realTest, startNewChat } from "./real-omp";
 
 /** Pausing a chat (omp's `/pause`, #2766) on real omp: `/pause` in the box, Pause and Resume, Esc, and pause all. */
@@ -117,7 +118,7 @@ realTest.describe("pausing a chat", () => {
   );
 
   realTest(
-    "a chat paused before the server restarts loses its tab's pause mark once it opens again unpaused",
+    "a chat paused before the server restarts loses its pause mark in the list once it opens again unpaused",
     async ({ realApp }) => {
       // A paired device, as the desktop app is: its pairing outlasts the restart, so the same page comes back on its own.
       const owner = await realApp.open({ path: "/" });
@@ -138,17 +139,17 @@ realTest.describe("pausing a chat", () => {
       await box.fill("say hello");
       await box.press("Enter");
       await expect(transcript.getByText("pong", { exact: true })).toBeVisible({ timeout: 60_000 });
-      const pausedTab = page.locator(".dv-default-tab", { hasText: "Paused:" });
+      const row = chatRow(page, "say hello");
       await palette(page, "Pause this chat");
       await expect(paused(page)).toBeVisible({ timeout: 30_000 });
-      await expect(pausedTab).toHaveCount(1);
+      await expect(row).toHaveAccessibleName("say hello, paused", { timeout: 30_000 });
 
       // The restart's refusals: the owner page's link expires, and both pages miss the server while it is down.
       realApp.allowProblem(/WebSocket|401|403|expired|ERR_CONNECTION_REFUSED/i);
-      // The chat's omp ends with the server and starts again unpaused; the window stays open through it.
+      // The chat's omp ends with the server and starts again unpaused; the chat stays shown through it.
       await realApp.restartServer();
       await expect(paused(page)).toHaveCount(0, { timeout: 120_000 });
-      await expect(pausedTab).toHaveCount(0, { timeout: 30_000 });
+      await expect(row).toHaveAccessibleName("say hello", { timeout: 30_000 });
       await box.fill("say hello");
       await box.press("Enter");
       await expect(transcript.getByText("pong", { exact: true })).toHaveCount(2, {

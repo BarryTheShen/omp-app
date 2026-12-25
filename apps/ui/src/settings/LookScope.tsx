@@ -32,8 +32,8 @@ export function LookScopeSwitch(): ReactNode {
       </ToggleGroup>
       <span className={`min-w-0 text-xs text-t3 ${phone ? "px-1" : ""}`}>
         {scope === "device"
-          ? "Light or dark, the themes, the style, tool calls and idle workspaces: this device's own"
-          : "Light or dark, the themes, the style, tool calls and idle workspaces: the same on every device set to Every device"}
+          ? "Light or dark, the themes, the style and tool calls: this device's own"
+          : "Light or dark, the themes, the style and tool calls: the same on every device set to Every device"}
       </span>
     </div>
   );

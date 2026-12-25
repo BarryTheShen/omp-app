@@ -1,15 +1,17 @@
-import type { FolderPath, ThreadId, WorkspaceRelativePath } from "@omp-app/contracts";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { type PageHistory, PLACES_KEY, PlaceStore, pageStorages } from "./placeStore";
+import type { AgentId, FolderPath, ThreadId, WorkspaceRelativePath } from "@omp-app/contracts";
+import { describe, expect, test } from "vitest";
+import { type PageHistory, PLACES_KEY, PlaceStore } from "./placeStore";
 import { NEW_CHAT, now, type Place } from "./places";
 
 const FOLDER = "/work" as FolderPath;
-const chat = (id: string): Place => ({
-  kind: "chat",
-  id: id as ThreadId,
-  file: null,
-  folder: FOLDER,
-});
+const chat = (id: string) =>
+  ({
+    kind: "chat",
+    id: id as ThreadId,
+    file: null,
+    folder: FOLDER,
+  }) as const satisfies Place;
+const NIGHTLY = { kind: "agent", id: "nightly" as AgentId } as const satisfies Place;
 const FILE = { folder: FOLDER, path: "a.md" as WorkspaceRelativePath };
 
 /** A browser tab: its history, whose steps are told later as a browser tells them, and its storage. */
@@ -99,10 +101,6 @@ const shown = (store: PlaceStore): string => {
   ].join(" + ");
 };
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
 describe("places in the browser's history", () => {
   test("the browser's own buttons go through the places", async () => {
     const tab = new Tab();
@@ -128,7 +126,7 @@ describe("places in the browser's history", () => {
     const tab = new Tab();
     const store = tab.open();
     for (const id of ["a", "gone", "b"]) store.go({ place: chat(id) });
-    store.forget("gone" as ThreadId);
+    store.forget(chat("gone"));
     await tab.press(-1);
     expect([shown(store), tab.at]).toEqual(["a", 1]);
     await tab.press(1);
@@ -136,11 +134,77 @@ describe("places in the browser's history", () => {
     const other = new Tab();
     const only = other.open();
     only.go({ place: chat("a") });
-    only.forget("a" as ThreadId);
+    only.forget(chat("a"));
     expect(shown(only)).toBe("new");
     // The entry before shows the new chat as well: there is nothing to go to.
     await other.press(-1);
     expect([shown(only), other.at]).toEqual(["new", 1]);
+  });
+
+  test("a deletion that was refused gives the chat its place back, also once something else is shown", async () => {
+    const tab = new Tab();
+    const store = tab.open();
+    store.go({ place: chat("a") });
+    store.go({ place: chat("b") });
+    const undo = store.forget(chat("b"));
+    expect(shown(store)).toBe("new");
+    undo();
+    expect(shown(store)).toBe("b");
+    const again = store.forget(chat("b"));
+    store.go({ place: chat("c") });
+    again();
+    expect(shown(store)).toBe("c");
+    await tab.press(-1);
+    expect(shown(store)).toBe("b");
+    // One that was not shown is a step again.
+    const other = store.forget(chat("a"));
+    other();
+    await tab.press(-1);
+    expect(shown(store)).toBe("a");
+  });
+
+  test("an agent's page gives way to what was shown before it once the agent is deleted", async () => {
+    const tab = new Tab();
+    const store = tab.open();
+    store.go({ place: chat("a") });
+    store.go({ place: NIGHTLY });
+    store.forget(NIGHTLY);
+    await settled();
+    expect([shown(store), tab.at, store.canGo(1)]).toEqual(["a", 1, false]);
+    // Nothing before it: the new chat.
+    const other = new Tab(tab.shared);
+    store.go({ place: { ...NIGHTLY, id: "weekly" as AgentId } });
+    const alone = other.open();
+    alone.forget({ ...NIGHTLY, id: "weekly" as AgentId });
+    await settled();
+    expect(shown(alone)).toBe("new");
+  });
+
+  test("a tour has a new chat with an empty box, and gives back the place and the words of New chat", async () => {
+    const tab = new Tab();
+    const store = tab.open();
+    const own = store.getSnapshot().fresh.key;
+    store.go({ place: chat("a") });
+    const end = store.aside();
+    expect(shown(store)).toBe("new");
+    expect(store.getSnapshot().fresh.key).not.toBe(own);
+    end();
+    await settled();
+    expect(shown(store)).toBe("a");
+    expect([store.getSnapshot().fresh.key, store.getSnapshot().left]).toEqual([own, []]);
+    // Gone on to another chat during the tour: that one stays.
+    const again = store.aside();
+    store.go({ place: chat("b") });
+    again();
+    await settled();
+    expect([shown(store), store.getSnapshot().fresh.key]).toEqual(["b", own]);
+    // A message sent during the tour: a chat like any other.
+    const last = store.aside();
+    store.sent(store.getSnapshot().fresh.key);
+    expect(store.getSnapshot().fresh.key).toBe(own);
+    last();
+    await settled();
+    expect(now(store.getSnapshot()).place).toMatchObject({ kind: "new", sent: {} });
   });
 
   test("a reload stays where it was, with the way back and forward", async () => {
@@ -299,19 +363,5 @@ describe("places in the browser's history", () => {
     expect(shown(store)).toBe("new + list");
     await tab.press(-1);
     expect(shown(store)).toBe("new");
-  });
-});
-
-describe("where the places are kept", () => {
-  test("a browser tab and the first desktop window keep them past a reload and for the next start", () => {
-    vi.stubGlobal("sessionStorage", { name: "session" });
-    vi.stubGlobal("localStorage", { name: "local" });
-    const names = (desktop: boolean, search: string) =>
-      pageStorages(desktop, search).map((each) => (each as unknown as { name: string }).name);
-    expect(names(false, "")).toEqual(["session", "local"]);
-    expect(names(false, "?window=2")).toEqual(["session", "local"]);
-    expect(names(true, "")).toEqual(["session", "local"]);
-    expect(names(true, "?window=main")).toEqual(["session", "local"]);
-    expect(names(true, "?window=2")).toEqual(["session"]);
   });
 });

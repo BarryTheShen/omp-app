@@ -34,11 +34,11 @@ function keptWhole(page: Page): Promise<boolean> {
   );
 }
 
-/** Counts the page's loads from now on. */
+/** Counts the page's loads from now on (a step to another place is no load). */
 function countLoads(page: Page): () => number {
   let loads = 0;
-  page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) loads += 1;
+  page.on("domcontentloaded", () => {
+    loads += 1;
   });
   return () => loads;
 }

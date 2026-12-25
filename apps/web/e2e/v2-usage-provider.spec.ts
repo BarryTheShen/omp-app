@@ -47,7 +47,6 @@ realTest.use({ ompBinary: WRAPPER });
 
 const dashboard = (page: Page) => page.locator('[data-tour="dashboard"]');
 const paused = (page: Page) => page.locator('[data-tour="paused"]');
-const workspaces = (page: Page) => page.getByRole("tablist", { name: "Workspaces" });
 
 realTest.describe("new UI: pausing every chat on a provider", () => {
   realTest.setTimeout(240_000);
@@ -96,8 +95,8 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
       await expect(rules).toContainText("Every chat on fake", { timeout: 30_000 });
       await expect(rules).toContainText("holding 1 now", { timeout: 60_000 });
 
-      // The chat, in its own workspace, says a usage rule holds it.
-      await workspaces(page).getByRole("tab").first().click();
+      // The chat says a usage rule holds it.
+      await page.goBack();
       await expect(paused(page)).toContainText("By a usage rule: fake's 5-hour window", {
         timeout: 30_000,
       });
@@ -106,7 +105,7 @@ realTest.describe("new UI: pausing every chat on a provider", () => {
       await page.getByRole("button", { name: "Dashboard", exact: true }).click();
       await rules.getByRole("button", { name: "Remove Every fake chat" }).click();
       await expect(rules).toContainText("No rules yet", { timeout: 30_000 });
-      await workspaces(page).getByRole("tab").first().click();
+      await page.goBack();
       await expect(paused(page)).toHaveCount(0, { timeout: 30_000 });
       expect(realApp.problems).toEqual([]);
     },

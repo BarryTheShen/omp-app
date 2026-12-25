@@ -27,8 +27,8 @@ import { UsagePanel } from "./usage/UsagePanel";
 import { WorkbenchPanel } from "./workbench/WorkbenchPanel";
 
 /**
- * What a panel draws from: the app's client, the open folder, the focused pane's chat (null when none is), and the
- * app's dialogs a panel may open.
+ * What a panel draws from: the app's client, the chat list's folder, the chat in the middle or under what lies over it
+ * (null when there is none), and the app's dialogs a panel may open.
  */
 export interface PanelContext {
   readonly client: AppClient;
@@ -38,8 +38,8 @@ export interface PanelContext {
   readonly openGoal: (chat: ChatController) => void;
   /** Opens a chat in front; none where the panel has no chats to open. */
   readonly openChat?: (target: ChatTarget) => void;
-  /** Opens a file of the folder as a pane beside the chats (the Files panel's Open as tab); none on a phone. */
-  readonly openFileTab?: (path: WorkspaceRelativePath) => void;
+  /** Opens a file of the folder over the chat's room; none on a phone. */
+  readonly openFileWide?: (path: WorkspaceRelativePath) => void;
 }
 
 /**
@@ -104,12 +104,12 @@ export const PANELS: readonly Panel[] = [
     id: "files",
     title: "Files",
     icon: FolderTree,
-    render: ({ client, folder, chat, openFileTab }) => (
+    render: ({ client, folder, chat, openFileWide }) => (
       <FilesPanel
         client={client}
         folder={folder}
         chat={chat}
-        {...(openFileTab === undefined ? {} : { openFileTab })}
+        {...(openFileWide === undefined ? {} : { openFileWide })}
       />
     ),
   },

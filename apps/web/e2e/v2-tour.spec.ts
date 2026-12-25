@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { expect, realTest } from "./real-omp";
+import { messageBox, transcript, welcome } from "./middle";
+import { expect, realTest, sendPrompt, startNewChat } from "./real-omp";
 
 /**
  * The new UI's click-through tours (`apps/ui/src/tour`) on real omp: the "What's new" card offers them
@@ -8,21 +9,11 @@ import { expect, realTest } from "./real-omp";
  */
 realTest.describe("new UI tours", () => {
   realTest.setTimeout(240_000);
-  const boxes = (page: Page) => page.getByRole("textbox", { name: "Message" });
-  const shown = (page: Page) => boxes(page).filter({ visible: true });
-  const tabs = (page: Page) => page.getByRole("tablist", { name: "Workspaces" }).getByRole("tab");
   const card = (page: Page) => page.getByRole("region", { name: "What's new" });
   const palette = (page: Page) => page.getByRole("dialog", { name: "Palette", exact: true });
   const popover = (page: Page) => page.locator(".driver-popover");
   const list = (page: Page) => page.getByRole("dialog", { name: "What's new", exact: true });
   const heading = (page: Page) => popover(page).locator(".driver-popover-title");
-  const opened = async (page: Page, count: number) => {
-    await expect(shown(page)).toHaveCount(count, { timeout: 60_000 });
-    for (let index = 0; index < count; index += 1)
-      await expect(shown(page).nth(index)).toHaveAttribute("data-live", "true", {
-        timeout: 120_000,
-      });
-  };
   const startFromPalette = async (page: Page, title: string) => {
     await page.keyboard.press("Control+k");
     const search = palette(page).getByRole("combobox", { name: "Search the palette" });
@@ -90,83 +81,45 @@ realTest.describe("new UI tours", () => {
     },
   );
 
-  realTest("the panes tour waits for each action and moves on", async ({ realApp }) => {
+  realTest("a tour goes on with each Next, and is taken at its end", async ({ realApp }) => {
     const page = await realApp.open({ path: "/" });
-    await startFromPalette(page, "Your chats, workspaces and windows");
-    const next = popover(page).getByRole("button", { name: "Next" });
-
-    await expect(heading(page)).toHaveText("Your chats");
-    await next.click();
-    await expect(heading(page)).toHaveText("Find a chat");
-    await next.click();
-    await expect(heading(page)).toHaveText("A workspace to try things in");
-    // The tour made its own workspace with a chat in it.
-    await expect(tabs(page)).toHaveCount(2);
-    await next.click();
-
-    await expect(heading(page)).toHaveText("Split the screen");
-    await opened(page, 1);
-    await page.keyboard.press("Control+Shift+O");
-    // The split is a blank window beside the chat.
-    await expect(page.locator("[data-tab]:not([data-hidden]) [data-blank-window]")).toHaveCount(1);
-    await expect(heading(page)).toHaveText("Move between windows");
-    await popover(page).getByRole("button", { name: "Skip" }).click();
-
-    await expect(heading(page)).toHaveText("Zoom");
-    await page.keyboard.press("Control+Shift+Enter");
-    await expect(heading(page)).toHaveText("Zoom back");
-    await page.keyboard.press("Control+Shift+Enter");
-    // A browser tab keeps Ctrl+Shift+W, which closes the browser's window: the tour leaves out "Close a window" there.
-    await expect(heading(page)).toHaveText("Several chats at once");
-    await next.click();
+    await startFromPalette(page, "Your chats");
+    for (const title of ["Your chats", "Find a chat", "A new chat"]) {
+      await expect(heading(page)).toHaveText(title);
+      await popover(page).getByRole("button", { name: "Next" }).click();
+    }
+    // Another app window is the desktop window's alone: a browser's tour leaves that step out.
     await expect(heading(page)).toHaveText("Light or dark");
-    await next.click();
-    await expect(heading(page)).toHaveText("Done here");
-
-    await page.keyboard.press("Control+Shift+Q");
+    await popover(page).getByRole("button", { name: "Done" }).click();
     await expect(popover(page)).toHaveCount(0);
-    // One workspace is left; the strip stays on top.
-    await expect(tabs(page)).toHaveCount(1);
     await expect.poll(() => doneTours(page)).toEqual(["workspace-2026-10-30"]);
 
     expect(realApp.problems).toEqual([]);
   });
 
   realTest(
-    "the browser keys tour opens a new chat in a workspace of its own, and closing goes back where it was (#2831)",
+    "a tour of the message box has an empty New chat; at its end what was shown is back, and what stood in New chat",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
-      await startFromPalette(page, "Workspaces like a browser's tabs");
-      const next = popover(page).getByRole("button", { name: "Next" });
-      await expect(heading(page)).toHaveText("Workspaces like tabs");
-      await expect(tabs(page)).toHaveCount(2);
-      await next.click();
+      const box = messageBox(page);
+      await startNewChat(page);
+      await sendPrompt(box, "hello");
+      const reply = transcript(page).getByText("pong", { exact: true });
+      await expect(reply).toBeVisible({ timeout: 120_000 });
+      await startNewChat(page);
+      await box.fill("not the tour's");
+      await page.goBack();
+      await expect(reply).toBeVisible();
 
-      await expect(heading(page)).toHaveText("A new chat");
-      await opened(page, 1);
-      await page.keyboard.press("Control+o");
-      await expect(tabs(page)).toHaveCount(3);
-      await expect(tabs(page).nth(2)).toHaveAttribute("aria-selected", "true");
-
-      // A browser tab keeps Ctrl+W: the tour names the key that reaches the page.
-      await expect(heading(page)).toHaveText("Back where you were");
-      await expect(popover(page)).toContainText("Ctrl+Shift+Q");
-      await expect(popover(page)).not.toContainText("Ctrl+W");
-      await page.keyboard.press("Control+Shift+Q");
-      await expect(tabs(page)).toHaveCount(2);
-      await expect(tabs(page).nth(1)).toHaveAttribute("aria-selected", "true");
-
-      await expect(heading(page)).toHaveText("Chats open like links");
-      await next.click();
-      await expect(heading(page)).toHaveText("Thinking and tool cards");
-      await expect(popover(page)).toContainText("Alt+T");
-      await next.click();
-      await expect(heading(page)).toHaveText("Done here");
-      await page.keyboard.press("Control+Shift+Q");
+      await startFromPalette(page, "The message box");
+      await expect(heading(page)).toHaveText("Write here");
+      await expect(welcome(page)).toBeVisible();
+      await expect(box).toHaveValue("");
+      await popover(page).getByRole("button", { name: "Close" }).click();
       await expect(popover(page)).toHaveCount(0);
-      // Back in the workspace the tour started from.
-      await expect(tabs(page)).toHaveCount(1);
-      await expect.poll(() => doneTours(page)).toEqual(["browser-keys-2026-11-05"]);
+      await expect(reply).toBeVisible();
+      await startNewChat(page);
+      await expect(box).toHaveValue("not the tour's");
 
       expect(realApp.problems).toEqual([]);
     },

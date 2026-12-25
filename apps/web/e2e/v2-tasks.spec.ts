@@ -8,7 +8,6 @@ import { expect, realTest, startNewChat } from "./real-omp";
  * for later is a row of ＋ once words are typed, and its sheet queues the same way.
  */
 const dashboard = (page: Page) => page.locator('[data-tour="dashboard"]');
-const workspaces = (page: Page) => page.getByRole("tablist", { name: "Workspaces" });
 const transcript = (page: Page) => page.getByRole("region", { name: "Transcript" });
 
 realTest.describe("new UI: queued tasks", () => {
@@ -70,7 +69,7 @@ realTest.describe("new UI: queued tasks", () => {
       await waiting.nth(0).getByRole("button", { name: "Send now" }).click();
       await expect(waiting).toHaveCount(1, { timeout: 60_000 });
       await expect(waiting.nth(0)).toContainText("first in an hour");
-      await workspaces(page).getByRole("tab").first().click();
+      await page.goBack();
       await expect(transcript(page).getByText("second in an hour")).toBeVisible({
         timeout: 60_000,
       });

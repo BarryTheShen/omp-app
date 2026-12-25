@@ -108,8 +108,8 @@ export function QuestionsDialog({
     root.current?.querySelector<HTMLElement>(selector)?.focus();
   });
 
-  // omp's Alt+H (`app.ask.hide`) anywhere in this chat's window (the workspace's `data-chat-pane`; the whole page where
-  // no window holds the chat); an open menu that takes the key first keeps it. The chat's own card only.
+  // omp's Alt+H (`app.ask.hide`) anywhere in this chat (`data-chat-pane`; in the lite view the whole page); an open menu
+  // that takes the key first keeps it. The chat's own card only.
   useEffect(() => {
     if (inPanel) return;
     const onKey = (event: globalThis.KeyboardEvent): void => {

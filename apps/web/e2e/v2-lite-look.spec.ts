@@ -120,7 +120,7 @@ realTest.describe("new UI lite view in its host's look", () => {
     const page = await realApp.open({ path: "/" });
     await page.goto(new URL(address("/", HOST), page.url()).toString());
     await expect(page.locator("[data-app-root='true']")).toBeVisible({ timeout: 30_000 });
-    expect(await style(page, "main[data-tour='workspace']", "background-color")).toBe(APP_PANEL);
+    expect(await style(page, "main[data-tour='middle']", "background-color")).toBe(APP_PANEL);
     expect(
       await page.evaluate(() => document.documentElement.style.getPropertyValue("--panel")),
     ).toBe("");

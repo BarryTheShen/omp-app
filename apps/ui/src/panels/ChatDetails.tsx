@@ -12,7 +12,7 @@ import { PANELS } from "./registry";
 /**
  * A phone's details of the chat it shows, as a screen of their own in the chat's place: the side panel's panels (usage,
  * agents, progress, jobs, side questions) with their names on 44 px tabs, and ‹ back to the chat. The chat's top bar
- * opens it, as do the side panel's key and the palette. On a desktop the same panels are a pane (`SidePane`).
+ * opens it, as do the side panel's key and the palette. On a computer the same panels stand beside it (`SidePanel`).
  */
 export function ChatDetails({
   client,

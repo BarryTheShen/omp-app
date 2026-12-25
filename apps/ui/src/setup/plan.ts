@@ -21,14 +21,13 @@ export interface Answers {
   readonly themeMode?: ThemeModeAnswer;
   readonly style?: string;
   readonly groupTools?: boolean;
-  /** Q7: hours a workspace may go unused before it closes; null never. */
-  readonly closeAfter?: number | null;
   readonly approval?: Approval;
   readonly waitForReset?: boolean;
 }
 
-/** A setting kept in this browser, which the setup can change. */
-export type BrowserSetting = "themeMode" | "style" | "groupTools" | "closeAfter";
+/** The settings kept in this browser which the setup can change. */
+export const BROWSER_SETTINGS = ["themeMode", "style", "groupTools"] as const;
+export type BrowserSetting = (typeof BROWSER_SETTINGS)[number];
 
 export type SettingValue = string | number | boolean | null;
 
@@ -147,10 +146,9 @@ export function planFor(answers: Answers, current: Current): Plan {
   if (answers.themeMode !== undefined) browser.themeMode = answers.themeMode;
   if (answers.style !== undefined) browser.style = answers.style;
   if (answers.groupTools !== undefined) browser.groupTools = answers.groupTools;
-  if (answers.closeAfter !== undefined) browser.closeAfter = answers.closeAfter;
 
   const changes: Change[] = [];
-  for (const setting of ["themeMode", "style", "groupTools", "closeAfter"] as const) {
+  for (const setting of BROWSER_SETTINGS) {
     const to = browser[setting];
     const from = current.browser[setting];
     if (to !== undefined && to !== from) changes.push({ where: "browser", setting, from, to });

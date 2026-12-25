@@ -10,6 +10,7 @@ import {
   PairingCodeEntered,
   PairingMachine,
 } from "@omp-app/contracts";
+import { dropFromAddress } from "../address";
 import type { PageFrame } from "./framed-by";
 
 /** What a contracts schema offers that this file uses: a checked parse. */
@@ -120,13 +121,6 @@ export function takePairingCode(): string | null {
   if (window.parent !== window) return null;
   const code = codeFromAddress(window.location.hash);
   if (code === null) return null;
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  params.delete("pair");
-  const rest = params.toString();
-  window.history.replaceState(
-    null,
-    "",
-    `${window.location.pathname}${window.location.search}${rest.length > 0 ? `#${rest}` : ""}`,
-  );
+  dropFromAddress("pair");
   return code;
 }

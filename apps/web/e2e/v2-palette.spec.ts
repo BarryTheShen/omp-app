@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { chatRow } from "./middle";
 import { expect, realTest, startNewChat } from "./real-omp";
 
 /**
@@ -29,13 +30,13 @@ realTest.describe("new UI palette", () => {
 
     await box(page).press("Control+k");
     await expect(palette(page)).toBeVisible();
-    await search(page).fill("split right");
+    await search(page).fill("open the dashboard");
     await search(page).press("Enter");
     await expect(palette(page)).toBeHidden();
-    // The split is a blank window (#2791), which the chat opened next fills.
-    const blank = page.locator("[data-tab]:not([data-hidden]) [data-blank-window]");
-    await expect(blank).toHaveCount(1, { timeout: 30_000 });
-    await expect(box(page)).toHaveCount(1);
+    await expect(
+      page.locator('[data-tour="dashboard"]').getByRole("heading", { name: "Dashboard" }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(box(page)).toHaveCount(0);
 
     await page.keyboard.press("Control+k");
     await palette(page)
@@ -45,13 +46,10 @@ realTest.describe("new UI palette", () => {
       .click();
     await search(page).fill("chat 2");
     await search(page).press("Enter");
-    await expect(
-      page
-        .getByRole("navigation", { name: "Chats" })
-        .getByRole("button", { name: "Seeded chat 2, open in a window" }),
-    ).toBeVisible({ timeout: 60_000 });
-    await expect(blank).toHaveCount(0);
-    await expect(box(page)).toHaveCount(2, { timeout: 60_000 });
+    await expect(chatRow(page, "Seeded chat 2")).toHaveAttribute("aria-current", "true", {
+      timeout: 60_000,
+    });
+    await expect(box(page)).toBeFocused();
 
     await page.keyboard.press("Control+k");
     await search(page).fill("Theme: Tern Light");
@@ -130,10 +128,8 @@ realTest.describe("new UI palette", () => {
     await page.keyboard.press("Control+Slash");
     const sheet = page.getByRole("dialog", { name: "Keys" });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole("region", { name: "Windows" })).toContainText(
-      "Split right into a blank window",
-    );
-    await expect(sheet.getByRole("region", { name: "Windows" })).toContainText("Ctrl+Shift+O");
+    await expect(sheet.getByRole("region", { name: "App", exact: true })).toContainText("New chat");
+    await expect(sheet.getByRole("region", { name: "App", exact: true })).toContainText("Ctrl+O");
     await expect(sheet.getByRole("region", { name: "Message box" })).toContainText("Shift+Tab");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();

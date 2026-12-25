@@ -36,6 +36,14 @@ describe("a file's edits that are not saved", () => {
     expect(await keptEdits(KEY)).toEqual({ text: "typed", hash: HASH });
   });
 
+  it("are not another view's to drop: the side panel shows the file that is edited over the chat", async () => {
+    const beside = keepEdits(KEY, () => ({ ...typed, dirty: false, mine: "" }));
+    keepEdits(KEY, () => typed)();
+    await vi.advanceTimersByTimeAsync(10_000);
+    beside();
+    expect(await keptEdits(KEY)).toEqual({ text: "typed", hash: HASH });
+  });
+
   it("are forgotten once the file holds them", async () => {
     let now = typed;
     const stop = keepEdits(KEY, () => now);

@@ -126,7 +126,7 @@ realTest.describe("new UI before its link is up", () => {
   );
 
   realTest(
-    "a message on its way in a chat no pane shows after the reload is sent all the same",
+    "a message on its way in a chat that is not shown after the reload is sent all the same",
     async ({ realApp }) => {
       let link!: Link;
       const page = await realApp.open({
@@ -154,8 +154,10 @@ realTest.describe("new UI before its link is up", () => {
         });
         const earlier = JSON.parse(kept, (key, value) => (key === "at" ? value - 120_000 : value));
         drafts.put(JSON.stringify(earlier), "chat-outbox");
-        for (const key of Object.keys(localStorage))
-          if (/layout|workspaces/i.test(key)) localStorage.removeItem(key);
+        // The next page begins at New chat.
+        for (const storage of [localStorage, sessionStorage])
+          storage.removeItem("omp-app.ui.place");
+        history.replaceState(null, "");
       });
       link.dead = false;
       await page.reload();

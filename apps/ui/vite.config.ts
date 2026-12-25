@@ -31,8 +31,6 @@ const START_PACKAGES = [
   "clsx",
   "cmdk",
   "cn",
-  "dockview-core",
-  "dockview-react",
   "driver.js",
   "get-nonce",
   "highlight.js",

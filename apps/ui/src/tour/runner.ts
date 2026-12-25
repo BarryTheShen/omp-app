@@ -1,10 +1,11 @@
 import { driver } from "driver.js";
 import "driver.js/dist/driver.css";
+import { forgetNewChatDraft } from "../chat/drafts";
 import { desktopBridge } from "../desktop/bridge";
-import { inAppWindow, KEYS, keycap, reachesTab } from "../keys/table";
+import { KEYS, keycap } from "../keys/table";
 import { isPhone, isTablet } from "../phone";
+import type { PlaceStore } from "../place/placeStore";
 import { safeInsetsNow } from "../safeArea";
-import type { WorkspaceHandle } from "../workspace/Workspace";
 import { matchesHotkey } from "./keys";
 import { markDone } from "./seen";
 import type { KeyId, Tour, TourAction } from "./tours";
@@ -36,19 +37,14 @@ export function setTourReveal(show: ((element: Element) => void) | null): void {
   reveal = show;
 }
 
-/**
- * The element a selector names: of several, the one in the focused pane, else the last. A match that is not drawn (a
- * pane of another tab, or one a zoomed pane hides) is not a match.
- */
+/** The element a selector names, the last of several. One that is not drawn (in a chat under what is shown) is none. */
 function pick(selector: string): Element | null {
-  const found = [...document.querySelectorAll(selector)].filter(
-    (element) =>
-      element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden",
+  return (
+    [...document.querySelectorAll(selector)].findLast(
+      (element) =>
+        element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden",
+    ) ?? null
   );
-  const pane = document.activeElement?.closest("[data-chat-pane]") ?? null;
-  const inPane =
-    pane === null ? undefined : found.find((el) => el.closest("[data-chat-pane]") === pane);
-  return inPane ?? found.at(-1) ?? null;
 }
 
 /**
@@ -99,22 +95,51 @@ function watch(action: TourAction, element: Element | null, hit: () => void): ()
   }
 }
 
-/** How a tour runs as one of several in a row: where it stands, whether it opens the sandbox tab, what comes next. */
+/** The new chat that tours try things in, so that nothing they have you try touches yours. */
+interface Sandbox {
+  /** Goes to it; a later tour of a row finds it there. */
+  readonly open: () => void;
+  /** Leaves it, with what was typed in it, for what was shown before. */
+  readonly close: () => void;
+}
+
+function sandboxIn(places: PlaceStore): Sandbox {
+  let end: (() => void) | null = null;
+  return {
+    open: () => {
+      if (end !== null) return;
+      const back = places.aside();
+      const { key } = places.getSnapshot().fresh;
+      end = () => {
+        back();
+        void forgetNewChatDraft(key);
+      };
+    },
+    close: () => {
+      end?.();
+      end = null;
+    },
+  };
+}
+
+/** How a tour runs as one of several in a row: where it stands, the row's sandbox, what comes next. */
 interface InRow {
   readonly index: number;
   readonly total: number;
-  /** False when an earlier tour of the row opened the sandbox tab already. */
-  readonly sandbox: boolean;
+  readonly sandbox: Sandbox;
   readonly onDone: () => void;
 }
 
 /**
  * Runs a tour: each step is drawn by driver.js (a highlight and a popover) and waits for its action. The app is used
  * for real, so every key and click does what it always does; the tour only watches. A second tour ends the first. A
- * sandbox tour opens its own tab with a new chat first.
+ * sandbox tour goes to a new chat of its own first, and back at its end.
  */
-export function startTour(tour: Tour, workspace: WorkspaceHandle, row?: InRow): void {
+export function startTour(tour: Tour, places: PlaceStore, row?: InRow): void {
   stopCurrent?.();
+  const sandbox = row?.sandbox ?? sandboxIn(places);
+  /** The next tour of the row goes on in the sandbox. */
+  let goesOn = false;
 
   let stopped = false;
   /** What each wait in progress does to end itself, for `stop`. */
@@ -146,8 +171,8 @@ export function startTour(tour: Tour, workspace: WorkspaceHandle, row?: InRow): 
     showProgress: true,
     onNextClick: () => advance?.(),
     onCloseClick: () => stop(),
-    // Driver puts the focus in the popover, or in the element it points at, as it draws a step; the box, the list or the
-    // pane the person was in keeps it. A focus taken and given back is not enough on a phone: the box's blur puts the
+    // Driver puts the focus in the popover, or in the element it points at, as it draws a step; the box or the list the
+    // person was in keeps it. A focus taken and given back is not enough on a phone: the box's blur puts the
     // keyboard away and ends the key row a step points at, and the box's focus given back raises neither (#2837). So
     // while something outside the popover has the focus, driver finds nothing to focus: it skips what takes no pointer
     // events, and the two take none until its drawing is done.
@@ -184,8 +209,8 @@ export function startTour(tour: Tour, workspace: WorkspaceHandle, row?: InRow): 
     for (const end of [...waits]) end();
     document.removeEventListener("focusin", onFocusIn, true);
     overlay.destroy();
-    delete document.documentElement.dataset.tourThrough;
     if (stopCurrent === stop) stopCurrent = null;
+    if (!goesOn) sandbox.close();
   }
   stopCurrent = stop;
 
@@ -248,19 +273,16 @@ export function startTour(tour: Tour, workspace: WorkspaceHandle, row?: InRow): 
     });
 
   async function play(): Promise<void> {
-    if (tour.sandbox && row?.sandbox !== false) {
-      workspace.sandbox();
+    if (tour.sandbox) {
+      sandbox.open();
       await frames(2);
     }
-    // A step whose key a browser tab keeps for itself is left out there: pressing it would close the tab (#2831).
-    const appWindow = inAppWindow();
     const steps = tour.steps.filter(
       (step) =>
         (step.desktopOnly !== true || desktopBridge() !== null) &&
         (step.phoneOnly !== true || isPhone()) &&
         (step.notOnPhone !== true || !isPhone()) &&
-        (step.tabletOnly !== true || isTablet()) &&
-        (step.action.kind !== "keys" || appWindow || reachesTab(KEYS[step.action.key])),
+        (step.tabletOnly !== true || isTablet()),
     );
     for (const [index, step] of steps.entries()) {
       if (stopped) return;
@@ -274,9 +296,6 @@ export function startTour(tour: Tour, workspace: WorkspaceHandle, row?: InRow): 
       // The last step ends the tour; in a row of tours, it goes on to the next one.
       const last = row !== undefined && row.index < row.total - 1 ? "Next tour" : "Done";
       const label = index === steps.length - 1 ? last : action.kind === "next" ? "Next" : "Skip";
-      // A step whose action ends outside its highlighted element leaves the dimmed page usable (tour.css).
-      if (step.throughOverlay === true) document.documentElement.dataset.tourThrough = "";
-      else delete document.documentElement.dataset.tourThrough;
       overlay.highlight({
         ...(element === null ? {} : { element }),
         popover: {
@@ -312,6 +331,7 @@ export function startTour(tour: Tour, workspace: WorkspaceHandle, row?: InRow): 
     }
     if (stopped) return;
     markDone(tour.id);
+    goesOn = row !== undefined && row.index < row.total - 1;
     stop();
     row?.onDone();
   }
@@ -322,20 +342,18 @@ export function startTour(tour: Tour, workspace: WorkspaceHandle, row?: InRow): 
   });
 }
 
-/**
- * Runs tours one after another: the next starts when one is done, and closing one ends the rest. The first sandbox tour
- * opens the sandbox tab, and the later ones use it.
- */
-export function startTours(tours: readonly Tour[], workspace: WorkspaceHandle): void {
-  const run = (index: number, sandboxOpen: boolean): void => {
+/** Runs tours one after another, in one sandbox: the next starts when one is done, and closing one ends the rest. */
+export function startTours(tours: readonly Tour[], places: PlaceStore): void {
+  const sandbox = sandboxIn(places);
+  const run = (index: number): void => {
     const tour = tours[index];
     if (tour === undefined) return;
-    startTour(tour, workspace, {
+    startTour(tour, places, {
       index,
       total: tours.length,
-      sandbox: !sandboxOpen,
-      onDone: () => run(index + 1, sandboxOpen || tour.sandbox),
+      sandbox,
+      onDone: () => run(index + 1),
     });
   };
-  run(0, false);
+  run(0);
 }
