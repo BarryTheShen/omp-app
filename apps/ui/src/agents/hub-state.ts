@@ -3,7 +3,7 @@ export type AgentHubView = { readonly selected: string | null } | null;
 
 /**
  * Whether a pane's Agent Hub is open and on which subagent. It lives on the pane's chat controller, so Alt+A, the
- * agents pill, a task card and the side panel's Agents list all open the same hub.
+ * agents pill, a task card and the side panel's Subagents all open the same hub.
  */
 export class AgentHubState {
   #view: AgentHubView = null;

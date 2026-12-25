@@ -10,7 +10,7 @@ import { colors } from "./theme";
 /**
  * Above the message box while omp keeps a to-do list or the chat has subagents, as the web app's row there on a computer
  * (`TodoPill`, `AgentsPill`): the tasks done with the one in hand, and the agents running. A tap opens the details on
- * Progress or Agents. Each pill is frosted, so it reads over the reply behind it. They follow the chat themselves: each
+ * Progress or Subagents. Each pill is frosted, so it reads over the reply behind it. They follow the chat themselves: each
  * step of a running agent drew the whole message box under them (about 18 ms on the owner's phone, Dec 24).
  */
 export function ChatPills({
@@ -54,7 +54,7 @@ export function ChatPills({
       {agents.length === 0 ? null : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Agents: ${agentsSaid(running, agents.length)}`}
+          accessibilityLabel={agentsSaid(running, agents.length)}
           onPress={onAgents}
           style={({ pressed }) => pressed && styles.pressed}
         >

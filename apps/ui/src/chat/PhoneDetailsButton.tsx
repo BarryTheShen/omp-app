@@ -16,7 +16,7 @@ const NO_CHAT = {
 
 /**
  * The phone's top bar opens the chat's details (#2837). While omp keeps a todo list or the chat has agents, the button
- * says how far the list got and how many agents there are, in place of ⓘ, and opens the details at Progress (at Agents
+ * says how far the list got and how many agents there are, in place of ⓘ, and opens the details at Progress (at Subagents
  * when there is no list): the pills that took a row of their own above the message box live here instead.
  */
 export function PhoneDetailsButton({

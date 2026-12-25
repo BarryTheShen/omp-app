@@ -34,7 +34,7 @@ export default function ToolBody({
   onHeight: (height: number) => Promise<void>;
   /** The chat's subagents the phone can show: a step's subagent row links to its view, as the web's to the Agent Hub. */
   agentIds: readonly string[];
-  /** Opens a subagent's view (the details panel's Agents tab). A function can only be a top-level prop here. */
+  /** Opens a subagent's view (the details panel's Subagents tab). A function can only be a top-level prop here. */
   onOpenAgent: (id: string) => Promise<void>;
   dom?: DOMProps;
 }) {

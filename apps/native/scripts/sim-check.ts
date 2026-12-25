@@ -1136,7 +1136,7 @@ await step(
 );
 
 await step(
-  "F9: the chat's details (Usage, Agents, Progress, Jobs, Questions); /btw asks a side question and shows it there",
+  "F9: the chat's details (Usage, Subagents, Progress, Jobs, Questions); /btw asks a side question and shows it there",
   async () => flow("f9-details"),
 );
 

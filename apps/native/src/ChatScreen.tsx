@@ -851,7 +851,7 @@ export const ChatScreen = memo(function ChatScreen({
   const [selecting, setSelecting] = useState<string | null>(null);
   // The chat's details (ⓘ) in a sheet, on a tab; null while closed.
   const [details, setDetails] = useState<DetailsTab | null>(null);
-  // A subagent a tool step's row asked to show: the details panel opens on Agents with it.
+  // A subagent a tool step's row asked to show: the details panel opens on Subagents with it.
   const [agentAsk, setAgentAsk] = useState<{ readonly id: string; readonly at: number } | null>(
     null,
   );
@@ -877,7 +877,7 @@ export const ChatScreen = memo(function ChatScreen({
     },
     [wide, host, paneKey],
   );
-  // The details open on Progress while omp keeps a todo list or the chat has no agents, else on Agents. (No pill under
+  // The details open on Progress while omp keeps a todo list or the chat has no subagents, else on those. (No pill under
   // the top bar says how far: that room is the transcript's, asked for on 2026-12-02.)
   const tasks = snapshot.todos.flatMap((phase) => phase.tasks);
   // The details slide in from the right: a swipe left on the transcript, the ⓘ button, the menu.

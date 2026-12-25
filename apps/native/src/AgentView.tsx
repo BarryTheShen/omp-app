@@ -105,13 +105,13 @@ export function AgentView({
         <View style={styles.head}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Agents"
+            accessibilityLabel="Subagents"
             onPress={onBack}
             hitSlop={10}
           >
             <View style={styles.back}>
               <Icon name="chevron.left" size={14} color={colors.accent} />
-              <Text style={styles.backText}>Agents</Text>
+              <Text style={styles.backText}>Subagents</Text>
             </View>
           </Pressable>
           <View style={styles.grow} />

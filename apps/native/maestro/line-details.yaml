@@ -22,7 +22,7 @@ appId: app.ompapp.native
 - extendedWaitUntil:
     visible: "Set a goal…"
     timeout: 60000
-- tapOn: "Agents"
+- tapOn: "Subagents"
 - extendedWaitUntil:
     visible: "No subagents in this chat yet.*"
     timeout: 60000

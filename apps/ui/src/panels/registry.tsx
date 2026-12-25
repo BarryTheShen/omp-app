@@ -66,7 +66,7 @@ export const PANELS: readonly Panel[] = [
   },
   {
     id: "agents",
-    title: "Agents",
+    title: "Subagents",
     icon: Bot,
     render: ({ chat }) => <AgentsPanel chat={chat} />,
   },

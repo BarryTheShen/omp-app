@@ -54,7 +54,7 @@ export const BASICS_TOUR: PhoneTour = {
     {
       target: "details",
       title: "The details panel",
-      text: "Tap here, or swipe left anywhere on the chat: Progress, Workbench, Agents, Files, Jobs, Usage and more, at the panel's foot.",
+      text: "Tap here, or swipe left anywhere on the chat: Progress, Workbench, Subagents, Files, Jobs, Usage and more, at the panel's foot.",
     },
   ],
 };

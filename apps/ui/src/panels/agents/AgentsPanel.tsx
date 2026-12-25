@@ -41,7 +41,7 @@ function AgentList({ chat }: { readonly chat: ChatController }): ReactNode {
   }
   const running = agents.filter(agentRuns).length;
   return (
-    <section aria-label="Agents" className="flex flex-col gap-1 px-2 py-3">
+    <section aria-label="Subagents" className="flex flex-col gap-1 px-2 py-3">
       <p className="px-2 pb-1 text-xs text-t3">{agentsSaid(running, agents.length)}</p>
       <ul className="flex flex-col gap-0.5">
         {agents.map((agent) => {

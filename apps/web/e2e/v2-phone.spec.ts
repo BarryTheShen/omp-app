@@ -390,7 +390,7 @@ realTest.describe("new UI on a phone", () => {
   );
 
   realTest(
-    "a chat's agents show in the top bar while they run; with no plan a tap opens the chat's Agents (#2837)",
+    "a chat's subagents show in the top bar while they run; with no plan a tap opens the chat's Subagents (#2837)",
     async ({ realApp, browser }) => {
       const { page, context } = await phone(realApp, browser);
       await box(page).fill("spawn_long_subagent");
@@ -402,7 +402,7 @@ realTest.describe("new UI on a phone", () => {
         page.locator(".composer-foot").getByRole("button", { name: /running/ }),
       ).toHaveCount(0);
       await agents.tap();
-      await expect(page.getByRole("tab", { name: "Agents", selected: true })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Subagents", selected: true })).toBeVisible();
       expect(realApp.problems).toEqual([]);
       await context.close();
     },

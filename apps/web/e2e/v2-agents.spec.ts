@@ -37,7 +37,7 @@ realTest.describe("new UI Agent Hub", () => {
       await newChat(page);
       await box(page).fill("spawn_long_subagent");
       await box(page).press("Enter");
-      const pill = page.getByRole("button", { name: "1 agent running" });
+      const pill = page.getByRole("button", { name: "1 subagent running" });
       await expect(pill).toBeVisible({ timeout: 60_000 });
 
       await pill.click();
@@ -62,7 +62,7 @@ realTest.describe("new UI Agent Hub", () => {
         timeout: 30_000,
       });
       await expect(agent.getByRole("button", { name: "Kill" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "1 agent", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible();
 
       // Esc closes the Hub, also after Kill went away, and the caret goes back to the message box.
       await page.keyboard.press("Escape");
@@ -82,7 +82,7 @@ realTest.describe("new UI Agent Hub", () => {
       await newChat(page);
       await box(page).fill("spawn_subagent");
       await box(page).press("Enter");
-      await expect(page.getByRole("button", { name: "1 agent", exact: true })).toBeVisible({
+      await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
         timeout: 90_000,
       });
       // The subagent ran as a background job: omp's row says when it is done (its text folds inside the row).
@@ -97,7 +97,9 @@ realTest.describe("new UI Agent Hub", () => {
       const again = await realApp.open({ path: "/", context });
       await expect(box(again)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       // omp's roster starts empty after the restart; the subagent's transcript beside the chat brings it back.
-      await again.getByRole("button", { name: "1 agent", exact: true }).click({ timeout: 60_000 });
+      await again
+        .getByRole("button", { name: "1 subagent", exact: true })
+        .click({ timeout: 60_000 });
       const hub = hubOf(again);
       await hub.getByRole("button", { name: /^NestedProbe/ }).click();
       await expect(hub.getByRole("region", { name: "NestedProbe's log" })).toContainText(
@@ -145,7 +147,7 @@ realTest.describe("new UI Agent Hub", () => {
         await newChat(page);
         await box(page).fill("spawn_intent_subagent 20");
         await box(page).press("Enter");
-        await expect(page.getByRole("button", { name: "1 agent running" })).toBeVisible({
+        await expect(page.getByRole("button", { name: "1 subagent running" })).toBeVisible({
           timeout: 60_000,
         });
 
@@ -182,10 +184,10 @@ realTest.describe("new UI Agent Hub", () => {
         away = false;
 
         // Back on the link, the page reads the chat's subagents again: this one ended.
-        await expect(page.getByRole("button", { name: "1 agent", exact: true })).toBeVisible({
+        await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
           timeout: 60_000,
         });
-        await expect(page.getByRole("button", { name: "1 agent running" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "1 subagent running" })).toHaveCount(0);
         // The fixture checks the page's problems at the end, leaving out the restart's refused reconnects.
       },
     );
@@ -198,7 +200,7 @@ realTest.describe("new UI Agent Hub", () => {
       await newChat(page);
       await box(page).fill("spawn_steerable_subagent");
       await box(page).press("Enter");
-      await expect(page.getByRole("button", { name: "1 agent running" })).toBeVisible({
+      await expect(page.getByRole("button", { name: "1 subagent running" })).toBeVisible({
         timeout: 60_000,
       });
 
@@ -232,7 +234,7 @@ realTest.describe("new UI Agent Hub", () => {
     await box(page).fill("spawn_foreground_intent 8");
     await box(page).press("Enter");
     // The blocking task returns once its agent is done.
-    await expect(page.getByRole("button", { name: "1 agent", exact: true })).toBeVisible({
+    await expect(page.getByRole("button", { name: "1 subagent", exact: true })).toBeVisible({
       timeout: 90_000,
     });
 
@@ -263,13 +265,13 @@ realTest.describe("new UI Agent Hub", () => {
       await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
       await box(page).fill("spawn_steerable_subagent");
       await page.getByRole("button", { name: "Send" }).tap();
-      // With agents, the top bar's details button says so and opens the details at Agents.
-      const detailsButton = page.getByRole("button", { name: "1 agent running. Details" });
+      // With subagents, the top bar's details button says so and opens the details at them.
+      const detailsButton = page.getByRole("button", { name: "1 subagent running. Details" });
       await expect(detailsButton).toBeVisible({ timeout: 60_000 });
 
       await detailsButton.tap();
       const details = page.getByRole("region", { name: "Chat details" });
-      await expect(details.getByRole("tab", { name: "Agents" })).toHaveAttribute(
+      await expect(details.getByRole("tab", { name: "Subagents" })).toHaveAttribute(
         "aria-selected",
         "true",
       );
