@@ -1,0 +1,460 @@
+import {
+  type Agent,
+  type AgentId,
+  AgentJob,
+  type ThreadId,
+  type WorkThreadId,
+} from "@omp-app/contracts";
+import { z } from "zod";
+import type { Logger } from "../logging/logger";
+import { AgentRefused } from "./store";
+
+const MINUTE = 60_000;
+const DAY_MS = 24 * 60 * MINUTE;
+/** How long a job's chat stays loaded after its thread closed: an answer to its last words finds it still there. */
+export const JOB_LINGERS_MS = 10 * MINUTE;
+/** The same words from the same program within this are one job, however often its alarm rings. */
+export const SAME_ALARM_MS = 60 * MINUTE;
+/** How often jobs that wait, work or linger are looked at when nothing else says so. */
+export const JOBS_TICK_MS = MINUTE;
+/**
+ * A chat that did nothing for this long, with its thread open and nothing asked, is told so. An answer or a message on its
+ * way to it takes a moment to start its next turn.
+ */
+export const JOB_QUIET_MS = 45_000;
+/** A job that cannot begin is tried this often before it counts as failed. */
+const TRIES = 3;
+/** How many jobs are kept, over all agents. */
+const JOBS_KEPT = 300;
+
+/** A job as the server keeps it: what the apps read, and what beginning and ending it takes. */
+export const KeptJob = AgentJob.extend({
+  /** All it says, for its thread and its chat. */
+  text: z.string(),
+  /** What it was asked for with: the same call, or the same issue, is the same job. */
+  once: z.string().nullable(),
+  tries: z.int().nonnegative(),
+  /** Its chat was told once that the thread is still open with nothing asked. */
+  nudged: z.boolean(),
+  /** Its chat was ended after the job. */
+  left: z.boolean(),
+});
+export type KeptJob = z.infer<typeof KeptJob>;
+
+export type JobWhy = AgentJob["why"];
+
+export interface NewJob {
+  readonly why: JobWhy;
+  readonly title: string;
+  readonly text: string;
+  readonly once?: string;
+}
+
+/** How a job's thread stands: open or closed, and whether something in it waits for the person. */
+export interface JobThread {
+  readonly closed: boolean;
+  readonly asks: boolean;
+}
+
+export interface AgentJobsDeps {
+  readonly now: () => number;
+  readonly load: () => Promise<readonly KeptJob[]>;
+  readonly save: (jobs: readonly KeptJob[]) => Promise<void>;
+  readonly agent: (id: AgentId) => Agent | undefined;
+  /** How many jobs may work at once. */
+  readonly atWork: () => number;
+  /** Why no job of this agent may begin now (the Claude limit, an update under way); null: it may. */
+  readonly heldBack: (agent: Agent) => Promise<string | null>;
+  /** Opens the job's thread; its id is kept before its chat starts, so a server that ends between them opens no second. */
+  readonly openThread: (agent: Agent, job: KeptJob) => Promise<WorkThreadId>;
+  /** Starts the job's chat and gives it the job. */
+  readonly startChat: (agent: Agent, job: KeptJob, thread: WorkThreadId) => Promise<ThreadId>;
+  readonly threadOf: (id: WorkThreadId) => JobThread | null;
+  /** Whether a chat has nothing left to do: no turn, command, helper or background job. */
+  readonly settled: (chat: ThreadId) => Promise<boolean>;
+  /** Says something to a job's chat, as the app. */
+  readonly tell: (chat: ThreadId, text: string) => Promise<void>;
+  /** Says something in a job's thread, as the app; `close`: and closes it. */
+  readonly post: (thread: WorkThreadId, text: string, close?: boolean) => Promise<void>;
+  /** Stops what a chat does, as Stop does. */
+  readonly stop: (chat: ThreadId) => Promise<void>;
+  /** Ends a chat's omp, if nobody looks at it and it has settled; the chat itself stays. False: it goes on for now. */
+  readonly leave: (chat: ThreadId) => Promise<boolean>;
+  /** An agent's jobs changed. */
+  readonly changed: (agent: AgentId) => void;
+  readonly newId?: () => string;
+  readonly logger?: Logger;
+}
+
+const isOpen = (job: AgentJob): boolean =>
+  job.state === "waiting" || job.state === "working" || job.state === "asks";
+const inOrder: Record<AgentJob["state"], number> = {
+  working: 0,
+  asks: 1,
+  waiting: 2,
+  done: 3,
+  failed: 3,
+  stopped: 3,
+};
+
+/** An ended job that goes on in the chat it has. */
+const GOES_ON = {
+  state: "working",
+  endedAt: null,
+  problem: null,
+  nudged: false,
+  left: false,
+} as const;
+
+/** What a chat is told whose turn ended with its job's thread open and nothing asked there. */
+export const NUDGE =
+  "Your turn ended, but this job's thread is still open and asks the user nothing. If the job is done, post its result and close the thread. If you need something from the user, ask it there. If something is left to do, do it now.";
+
+/**
+ * The jobs of all agents: each waits for its turn, gets a thread and a fresh chat, and ends when its thread closes. At
+ * most `atWork` of them work at once; one that waits for the person's answer holds no place. Kept on disk at each change.
+ */
+export class AgentJobs {
+  readonly #deps: AgentJobsDeps;
+  #jobs: KeptJob[] = [];
+  #saving: Promise<void> = Promise.resolve();
+  #ticker: ReturnType<typeof setInterval> | undefined;
+  /** Jobs that begin now, or are looked at now: neither is done twice at once. */
+  readonly #beginning = new Set<string>();
+  readonly #looking = new Map<string, boolean>();
+  /** Jobs the person stops now: their threads close with it. */
+  readonly #stopping = new Set<string>();
+  /** Since when a job's chat does nothing though its thread is open and asks nothing. */
+  readonly #quietSince = new Map<string, number>();
+  #filling: Promise<void> | undefined;
+  #fillAgain = false;
+
+  constructor(deps: AgentJobsDeps) {
+    this.#deps = deps;
+  }
+
+  /** Takes up the jobs kept before the server started, and looks at them from then on. */
+  async restore(): Promise<void> {
+    this.#jobs = [...(await this.#deps.load())];
+    this.#ticker = setInterval(() => void this.tick(), JOBS_TICK_MS);
+    await this.tick();
+  }
+
+  close(): void {
+    clearInterval(this.#ticker);
+  }
+
+  /** The last write's end (tests). */
+  saved(): Promise<void> {
+    return this.#saving;
+  }
+
+  /** An agent's jobs that are open: at work, asking, waiting, each the oldest first. */
+  openOf(agent: AgentId): readonly AgentJob[] {
+    return this.#jobs
+      .filter((job) => job.agent === agent && isOpen(job))
+      .sort((a, b) => inOrder[a.state] - inOrder[b.state] || a.createdAt - b.createdAt)
+      .map(shown);
+  }
+
+  /** An agent's last jobs, the newest first. */
+  lastOf(agent: AgentId, count: number): readonly AgentJob[] {
+    return this.#jobs
+      .filter((job) => job.agent === agent)
+      .slice(-count)
+      .reverse()
+      .map(shown);
+  }
+
+  /** Gives an agent a job; the same one asked for again (`once`) is the one it has. */
+  async give(agent: Agent, given: NewJob): Promise<AgentJob> {
+    const now = this.#deps.now();
+    const same = this.#jobs.find(
+      (job) =>
+        job.agent === agent.id &&
+        ((given.once !== undefined && job.once === given.once) ||
+          (given.why.kind === "program" &&
+            job.why.kind === "program" &&
+            job.why.from === given.why.from &&
+            job.text === given.text &&
+            now - job.createdAt < SAME_ALARM_MS)),
+    );
+    if (same !== undefined) return shown(same);
+    const job: KeptJob = {
+      id: this.#deps.newId?.() ?? crypto.randomUUID(),
+      agent: agent.id,
+      why: given.why,
+      title: given.title,
+      state: "waiting",
+      thread: null,
+      chat: null,
+      createdAt: now,
+      startedAt: null,
+      endedAt: null,
+      problem: null,
+      text: given.text,
+      once: given.once ?? null,
+      tries: 0,
+      nudged: false,
+      left: false,
+    };
+    this.#jobs.push(job);
+    this.#trim();
+    this.#changed(agent.id);
+    // Kept once it is on disk: a server that ends now finds it at its start.
+    await this.#saving;
+    void this.fill();
+    return shown(job);
+  }
+
+  /** Stops a job in the person's name: one that waits never begins, one at work stops, and its thread closes. */
+  async stop(id: string): Promise<void> {
+    const job = this.#jobs.find((each) => each.id === id);
+    if (job === undefined) throw new AgentRefused("That job is no longer kept.");
+    if (!isOpen(job)) return;
+    this.#stopping.add(id);
+    try {
+      this.#set(id, { state: "stopped", endedAt: this.#deps.now(), problem: null });
+      if (job.chat !== null) await this.#deps.stop(job.chat);
+      if (job.thread !== null) await this.#deps.post(job.thread, "Stopped.", true);
+    } finally {
+      this.#stopping.delete(id);
+    }
+    void this.fill();
+  }
+
+  /** Stops all of an agent's open jobs (it is taken away). */
+  async stopAll(agent: AgentId): Promise<void> {
+    for (const job of this.openOf(agent)) await this.stop(job.id);
+  }
+
+  /** A thread changed, `person`: by the person's own word. The job it belongs to is looked at; a failed one goes on. */
+  onThread(id: WorkThreadId, person = false): void {
+    const job = this.#jobs.find((each) => each.thread === id);
+    if (job === undefined) return;
+    if (person && job.state === "failed") {
+      this.#set(job.id, {
+        ...GOES_ON,
+        ...(job.chat === null ? { state: "waiting", startedAt: null, tries: 0 } : {}),
+      });
+      if (job.chat === null) void this.fill();
+    }
+    void this.#look(job.id);
+  }
+
+  /** A chat's turn ended: the job it works on is looked at. */
+  onTurnEnd(chat: ThreadId): void {
+    const job = this.#jobs.findLast((each) => each.chat === chat);
+    if (job !== undefined) void this.#look(job.id);
+  }
+
+  /** Looks at every job something may have changed for without a word: a background job that ended, a limit, the time. */
+  async tick(): Promise<void> {
+    for (const job of this.#jobs)
+      if (job.state === "working" || job.state === "asks" || (job.chat !== null && !job.left))
+        await this.#look(job.id);
+    await this.fill();
+  }
+
+  /** Begins the jobs whose turn it is, while there is room. */
+  fill(): Promise<void> {
+    if (this.#filling !== undefined) {
+      this.#fillAgain = true;
+      return this.#filling;
+    }
+    this.#filling = (async () => {
+      do {
+        this.#fillAgain = false;
+        await this.#fillOnce();
+      } while (this.#fillAgain);
+    })().finally(() => {
+      this.#filling = undefined;
+    });
+    return this.#filling;
+  }
+
+  async #fillOnce(): Promise<void> {
+    const waiting = this.#jobs
+      .filter((job) => job.state === "waiting" && !this.#beginning.has(job.id))
+      .sort((a, b) => a.createdAt - b.createdAt);
+    for (const { id, agent: agentId } of waiting) {
+      if (this.#working() >= this.#deps.atWork()) return;
+      const agent = this.#deps.agent(agentId);
+      if (agent === undefined) {
+        this.#fail(id, "The agent was taken away.");
+        continue;
+      }
+      const held = this.#tooMany(agent) ?? (await this.#deps.heldBack(agent));
+      if (this.#job(id)?.state !== "waiting") continue;
+      if (held !== null) {
+        this.#set(id, { problem: held });
+        continue;
+      }
+      this.#begin(agent, id);
+    }
+  }
+
+  #working(): number {
+    return this.#jobs.filter((job) => job.state === "working").length;
+  }
+
+  #tooMany(agent: Agent): string | null {
+    const since = this.#deps.now() - DAY_MS;
+    const begun = this.#jobs.filter(
+      (job) => job.agent === agent.id && job.startedAt !== null && job.startedAt > since,
+    ).length;
+    return begun < agent.jobsADay
+      ? null
+      : `It had ${agent.jobsADay === 1 ? "its one job" : `its ${agent.jobsADay} jobs`} of these 24 hours.`;
+  }
+
+  /** Gives a job its thread and its chat, without holding up the others. */
+  #begin(agent: Agent, id: string): void {
+    this.#beginning.add(id);
+    this.#set(id, { state: "working", startedAt: this.#deps.now(), problem: null });
+    const begin = async (): Promise<void> => {
+      const job = this.#job(id);
+      if (job === undefined) return;
+      const thread = job.thread ?? (await this.#deps.openThread(agent, job));
+      this.#set(id, { thread });
+      await this.#saving;
+      const chat = await this.#deps.startChat(agent, job, thread);
+      this.#set(id, { chat });
+      // Stopped while its chat started: the chat is stopped as it comes.
+      if (this.#job(id)?.state === "stopped") await this.#deps.stop(chat);
+    };
+    void begin()
+      .catch((error: unknown) => {
+        const problem = error instanceof Error ? error.message : String(error);
+        this.#deps.logger?.warn("agents.job_not_begun", { agent: agent.id, job: id, problem });
+        const job = this.#job(id);
+        if (job?.state !== "working") return;
+        const tries = job.tries + 1;
+        if (tries >= TRIES) this.#fail(id, `It could not begin: ${problem}`);
+        else this.#set(id, { state: "waiting", startedAt: null, tries, problem });
+      })
+      .finally(() => {
+        this.#beginning.delete(id);
+      });
+  }
+
+  /** Looks at one job, once more when something changed while it was looked at. */
+  async #look(id: string): Promise<void> {
+    if (this.#looking.has(id)) {
+      this.#looking.set(id, true);
+      return;
+    }
+    try {
+      do {
+        this.#looking.set(id, false);
+        await this.#lookOnce(id).catch((error: unknown) =>
+          this.#deps.logger?.warn("agents.look_failed", { job: id, error: String(error) }),
+        );
+      } while (this.#looking.get(id) === true);
+    } finally {
+      this.#looking.delete(id);
+    }
+  }
+
+  async #lookOnce(id: string): Promise<void> {
+    const job = this.#job(id);
+    if (job === undefined || this.#beginning.has(id)) return;
+    // The server ended while it began: it begins again, in the thread it has.
+    if (job.state === "working" && job.chat === null) {
+      this.#set(id, { state: "waiting", startedAt: null });
+      return void this.fill();
+    }
+    if (job.thread === null || job.chat === null) return;
+    const { thread: threadId, chat } = job;
+    const thread = this.#deps.threadOf(threadId);
+    if (thread === null) {
+      if (isOpen(job)) this.#fail(id, "Its thread is gone.");
+      return;
+    }
+    if (!isOpen(job)) {
+      // Its thread was opened again, by the person or its chat: the job goes on, before any that waits.
+      if (!thread.closed && job.state !== "failed" && !this.#stopping.has(id))
+        this.#set(id, GOES_ON);
+      else if (!job.left && this.#deps.now() - (job.endedAt ?? 0) >= JOB_LINGERS_MS) {
+        if (await this.#deps.leave(chat)) this.#set(id, { left: true });
+      }
+      return;
+    }
+    if (thread.closed) {
+      this.#set(id, { state: "done", endedAt: this.#deps.now(), problem: null });
+      return void this.fill();
+    }
+    if (!(await this.#deps.settled(chat))) {
+      this.#quietSince.delete(id);
+      if (this.#job(id)?.state === "asks") this.#set(id, { state: "working" });
+      return;
+    }
+    const after = this.#deps.threadOf(threadId);
+    const now = this.#job(id);
+    if (after === null || after.closed || now === undefined || !isOpen(now)) return;
+    if (after.asks) {
+      this.#quietSince.delete(id);
+      this.#set(id, { state: "asks", nudged: false });
+      return void this.fill();
+    }
+    const since = this.#quietSince.get(id) ?? this.#deps.now();
+    this.#quietSince.set(id, since);
+    this.#set(id, { state: "working" });
+    if (this.#deps.now() - since < JOB_QUIET_MS) return;
+    this.#quietSince.delete(id);
+    if (!now.nudged) {
+      this.#set(id, { nudged: true });
+      await this.#saving;
+      await this.#deps.tell(chat, NUDGE);
+      return;
+    }
+    this.#fail(id, "It ended without a result.");
+    await this.#deps.post(
+      threadId,
+      "This job's chat ended twice without closing this thread or asking you anything. Write here to have it go on.",
+    );
+  }
+
+  #job(id: string): KeptJob | undefined {
+    return this.#jobs.find((job) => job.id === id);
+  }
+
+  #fail(id: string, problem: string): void {
+    this.#set(id, { state: "failed", endedAt: this.#deps.now(), problem: problem.slice(0, 512) });
+    void this.fill();
+  }
+
+  #set(id: string, change: Partial<KeptJob>): void {
+    const at = this.#jobs.findIndex((job) => job.id === id);
+    const job = this.#jobs[at];
+    if (job === undefined) return;
+    if (Object.entries(change).every(([key, value]) => job[key as keyof KeptJob] === value)) return;
+    this.#jobs[at] = { ...job, ...change };
+    this.#changed(job.agent);
+  }
+
+  #changed(agent: AgentId): void {
+    const jobs = [...this.#jobs];
+    this.#saving = this.#saving
+      .then(() => this.#deps.save(jobs))
+      .catch((error: unknown) => {
+        this.#deps.logger?.warn("agents.jobs_not_saved", { error: String(error) });
+      });
+    this.#deps.changed(agent);
+  }
+
+  /** Lets the oldest ended jobs go; an open one always stays. */
+  #trim(): void {
+    const over = this.#jobs.length - JOBS_KEPT;
+    if (over <= 0) return;
+    const gone = new Set(
+      this.#jobs
+        .filter((job) => !isOpen(job))
+        .slice(0, over)
+        .map((job) => job.id),
+    );
+    this.#jobs = this.#jobs.filter((job) => !gone.has(job.id));
+  }
+}
+
+const shown = (job: KeptJob): AgentJob => AgentJob.parse(job);
