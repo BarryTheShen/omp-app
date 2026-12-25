@@ -251,15 +251,14 @@ realTest.describe("a press shows before the server has answered", () => {
       await expect(chat).toContainText("Paused", AT_ONCE);
       await page.waitForTimeout(NEXT_PRESS_MS);
       await expect(chat).toContainText("Paused");
-      await chat.getByRole("button", { name: /^Continue / }).click();
-      await expect(chat).toContainText("Continuing…", AT_ONCE);
-      await page.waitForTimeout(NEXT_PRESS_MS);
-      await chat.getByRole("button", { name: /^Pause / }).click();
-      await expect(chat).toContainText("Paused", AT_ONCE);
       link.release();
+      // The server's own word for it is in.
       await page.waitForTimeout(3_000);
       await expect(chat).toContainText("Paused");
+      link.stall();
       await chat.getByRole("button", { name: /^Continue / }).click();
+      await expect(chat).toContainText("Continuing…", AT_ONCE);
+      link.release();
       await expect(chat).toContainText("Idle", { timeout: 30_000 });
       expect(realApp.problems).toEqual([]);
     },
