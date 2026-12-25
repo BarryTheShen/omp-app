@@ -60,7 +60,7 @@ FocusScope {
     readonly property var own: all.filter((thread) => T.isOf(thread, here, shared.shares))
     readonly property var chatAsks: shared.chatAsks
     /** What of this chat waits on you (Workbench's button counts it), and its threads with news. */
-    readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, shared.stops, all, shared.shares)
+    readonly property int waitingCount: T.workbenchWaiting(here === "" ? null : here, shared.stops, all, shared.shares, shared.counted)
     readonly property int newCount: T.newIn(here === "" ? null : here, all, shared.shares)
 
     // Where you are in each chat's Workbench, kept while the app runs.

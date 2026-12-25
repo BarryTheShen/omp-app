@@ -73,6 +73,23 @@ Item {
             return {}
         }
     }
+    /** What each question that waits needs of the person (`T.typeOf`); null on a server that does not sort them. */
+    readonly property var types: {
+        try {
+            return session.questionTypes === "" ? null : JSON.parse(session.questionTypes)
+        } catch (error) {
+            return null
+        }
+    }
+    /** The types as the counters take them (`T.toAnswer`): undefined while the server has yet to say them. */
+    readonly property var counted: types === null && all.length > 0 && session.serverHas("host.question-types") ? undefined : types
+    /** The person says what a question needs of them; it shows at the press, and is back when refused (`said`: why). */
+    function setType(thread, ask, question, type, said) {
+        said("")
+        call("setQuestionType", { id: thread, ask: ask, questionId: question, type: type }, null, (words) => said(T.notChanged(words)))
+    }
+    /** The question a click elsewhere on the page opened its thread for (`{thread, ask}`), until the thread stands at it. */
+    property var askWanted: null
     /** The chats a thread is shared with, the one that owns it aside. */
     function chatsWith(id) { return shares[id]?.with ?? [] }
     // As the chat list has it: the threads' own list keeps the name a chat had when it was read (a rename did not show).
@@ -223,19 +240,21 @@ Item {
         session.post("message", JSON.stringify(args))
         replied(id, typed)
     }
+    /** What an ask's card says went wrong; "" for nothing. */
+    function askSaid(ask, words) {
+        const next = Object.assign({}, askProblems)
+        next[ask] = words
+        askProblems = next
+    }
     function sendAnswers(ask, keptKey, list) {
         askBusy = ask
-        const problems = Object.assign({}, askProblems)
-        delete problems[ask]
-        askProblems = problems
+        askSaid(ask, "")
         // The other questions' answers stay, also what was written in them while these were on their way.
         const sent = list.filter((one) => one.method === "answer").map((one) => one.args.questionId)
         const kept = () => T.withoutAnswers(T.keptAnswers(Boxes.value(keptKey)), sent) ?? undefined
         calls(list, () => { bench.askBusy = ""; Boxes.keepValue(keptKey, kept()) }, (words) => {
             bench.askBusy = ""
-            const next = Object.assign({}, bench.askProblems)
-            next[ask] = words
-            bench.askProblems = next
+            bench.askSaid(ask, words)
         })
     }
     /** Whether the keys are in a text field, which takes the letters (Workbench's keys, `wbkeys.mjs`). */

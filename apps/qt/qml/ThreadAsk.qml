@@ -7,7 +7,7 @@ import "mdblocks.mjs" as Md
 
 // A thread's ask, as the web app's (`AskCard` of `WorkbenchPanel.tsx` with `QuestionFields` of `btw/QuestionCard.tsx`):
 // each question not yet sent, the agent's context above it, with its answer (choices with Other…, or a box to write in; a
-// note; Skip), and Send. An answer starts where it waits on the server, else at the recommended choice; what you change is
+// note; Skip), and Send. Beside its label stands what it needs of you, which you can change (`QuestionMark`). An answer starts where it waits on the server, else at the recommended choice; what you change is
 // kept until sent. Every question of the ask answered: Send answers sends them together; some: Send N answers now sends
 // those, and the rest wait here. Once every question went to the chat, the card folds to what was said.
 Rectangle {
@@ -136,6 +136,11 @@ Rectangle {
                         topPadding: 2
                         bottomPadding: 2
                         background: Rectangle { radius: Theme.radius(4); color: Theme.l2 }
+                    }
+                    QuestionMark {
+                        type: T.typeOf(card.bench.types, { thread: card.threadId, ask: card.entry.id, question: fields.question.id }) ?? ""
+                        onPicked: (type) => card.bench.setType(card.threadId, card.entry.id, fields.question.id, type,
+                                                              (words) => card.bench.askSaid(card.entry.id, words))
                     }
                     Item { Layout.fillWidth: true }
                     AppButton {

@@ -164,6 +164,7 @@ FocusScope {
             }
             entryRows.append(rows)
             view.placedId = view.threadId
+            if (view.toWanted()) return
             const seenAt = view.summary.seenAt ?? 0
             const left = T.leftAt(view.threadId)
             if (T.opensWhereLeft(list, seenAt, left)) timeline.show(ids.indexOf(left.entry), left.under)
@@ -207,6 +208,20 @@ FocusScope {
             ids.length = list.length
             jsons.length = list.length
         }
+        view.toWanted()
+    }
+    /** Shows the question the page opened this thread for, once it is there; whether it did. */
+    function toWanted() {
+        const wanted = bench.askWanted
+        const row = wanted === null || wanted.thread !== placedId ? -1 : heldIds.indexOf(wanted.ask)
+        if (row < 0) return false
+        bench.askWanted = null
+        timeline.show(row)
+        return true
+    }
+    Connections {
+        target: view.bench
+        function onAskWantedChanged() { view.toWanted() }
     }
     readonly property var waiting: T.waitingIn(entries, asks)
     onWaitingChanged: Qt.callLater(view.lookForWaiting)

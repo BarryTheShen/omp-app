@@ -6849,10 +6849,46 @@ export const TOURS = [
       }
     ],
     "supported": true
+  },
+  {
+    "id": "question-types",
+    "title": "Questions sorted by what they need of you",
+    "minutes": 1,
+    "sandbox": false,
+    "steps": [
+      {
+        "target": "dashboard-button",
+        "title": "What waits for you",
+        "text": "The number counts what you can answer. What you have to do yourself first is not in it. Open the dashboard with {dashboard}.",
+        "action": {
+          "kind": "appears",
+          "selector": "dashboard"
+        },
+        "qtTarget": "dashboard-button"
+      },
+      {
+        "target": "dashboard",
+        "title": "Decide, Tell, Do yourself",
+        "text": "Every question your chats ask, by what it needs: a choice, something only you know, or something you have to do first. Click one to open it in its thread; click its label to say that it needs something else. The iPhone asks the first two one by one and keeps the third in a list of its own.",
+        "action": {
+          "kind": "next"
+        },
+        "qtTarget": "dashboard"
+      }
+    ],
+    "supported": true
   }
 ];
 
 export const UPDATES = [
+  {
+    "id": "2026-12-25-question-types",
+    "when": "2026-12-25T19:00:00Z",
+    "summary": "Every question your chats ask says what it needs of you: Decide, Tell or Do yourself. What you have to do yourself is no longer counted, nor asked one by one on the iPhone; it has a list of its own.",
+    "tours": [
+      "question-types"
+    ]
+  },
   {
     "id": "2026-12-25-omp-19-8-14",
     "when": "2026-12-25T14:21:41Z",

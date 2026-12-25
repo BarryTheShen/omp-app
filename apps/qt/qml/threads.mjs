@@ -81,10 +81,80 @@ export function litOf(waiting, fresh) {
   return waiting ? "waits" : fresh ? "news" : "quiet";
 }
 
-/** What of a chat waits on you on Workbench's button: what stops the chat, and its threads that wait on you. */
-export function workbenchWaiting(here, stops, threads, shares) {
+/** What of a chat waits on you on Workbench's button: what stops the chat, and its threads with something to answer. */
+export function workbenchWaiting(here, stops, threads, shares, types) {
   if (here === null) return 0;
-  return stops + (threads ?? []).filter((thread) => isOf(thread, here, shares) && waitsOnYou(thread)).length;
+  return stops + (threads ?? []).filter((thread) => isOf(thread, here, shares) && toAnswer(thread, types)).length;
+}
+
+// What a question that waits needs of the person (`questionTypes.ts`); `types` is the session's `questionTypes`: `{thread:
+// {"ask/question": type}}`, null on a server that does not sort them.
+
+/** The types in the order the person goes through them, by the words they read. */
+export const QUESTION_TYPES = [
+  { type: "decide", name: "Decide", says: "A choice or an opinion, given right here." },
+  { type: "tell", name: "Tell", says: "Something only you know." },
+  {
+    type: "do",
+    name: "Do yourself",
+    says: "You have to do something first. Not asked one by one.",
+  },
+];
+export const typeName = (type) => QUESTION_TYPES.find((each) => each.type === type)?.name ?? type;
+
+/** A question's type; null for one that has none: it does not wait, or the server does not sort them. */
+export const typeOf = (types, place) =>
+  types?.[place.thread]?.[`${place.ask}/${place.question}`] ?? null;
+
+/** How many of a thread's questions the person can answer, and how many things they have to do themselves. */
+export function waitsFor(thread, types) {
+  const toDo = Object.values(types?.[thread.id] ?? {}).filter((type) => type === "do").length;
+  // The count comes with the thread, the types a moment later.
+  return {
+    answer: Math.max(0, thread.unanswered - toDo),
+    toDo: Math.min(thread.unanswered, toDo),
+  };
+}
+
+/**
+ * Whether an open thread holds something the person can answer: what the counters count. While the types are on their way
+ * (undefined) it is none, so that a number never shrinks as they come.
+ */
+export const toAnswer = (thread, types) => types !== undefined && isOpen(thread) && waitsFor(thread, types).answer > 0;
+
+/** What a thread's row says of them: "2 questions", "1 to do yourself"; null for none. */
+export const answerWords = (count) =>
+  count === 0 ? null : `${count} question${count === 1 ? "" : "s"}`;
+export const toDoWords = (count) => (count === 0 ? null : `${count} to do yourself`);
+
+/** What is said when a question kept its type. */
+export const notChanged = (words) => `Not changed: ${words}`;
+
+/** Names a question of the dashboard's list (`A0.threads.waiting`) by its place. */
+export const placeOf = (asked) => `${asked.thread}:${asked.ask}/${asked.question.id}`;
+const typeAsked = (asked, types) =>
+  typeOf(types, { thread: asked.thread, ask: asked.ask, question: asked.question.id });
+
+/** How many questions of a group the dashboard shows until asked for more. */
+export const GROUP_SHOWN = 5;
+
+/**
+ * The dashboard's questions by what they need, in the server's order, empty groups left out; one with no type waits no
+ * more: it was answered or put away since they were read.
+ */
+export function waitingGroups(questions, types) {
+  return QUESTION_TYPES.map((each) => ({
+    type: each.type,
+    questions: questions.filter((asked) => typeAsked(asked, types) === each.type),
+  })).filter((group) => group.questions.length > 0);
+}
+
+/** Whether a question waits that is not among those read. */
+export function isMissing(questions, types) {
+  const read = new Set(questions.map(placeOf));
+  return Object.keys(types).some((thread) =>
+    Object.keys(types[thread]).some((key) => !read.has(`${thread}:${key}`)),
+  );
 }
 
 /** The list's tabs, as a repository's issues have them. */

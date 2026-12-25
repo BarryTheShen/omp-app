@@ -6,8 +6,9 @@ runner=${1:-$(command -v qmltestrunner || echo /usr/lib/qt6/bin/qmltestrunner)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # The parts under test, beside stand-ins for what needs the app itself (`stand-ins/`: its Theme's colours, its Markdown, its icons).
-parts="SteadyList SteadyRow SmoothScroll AppScrollBar Motion KeyedRows AskCard AppButton AppSelect PopSurface CheckMark RadioMark ChoiceWords VoiceParts PortCalls AppSwitch Scrim Palette AppField FieldFace AppToggle WorkspaceStrip ThreadRow SettingRow AppCheck Recording AppLine FoldLine SignedOutRow SignBack SignInPage TableControl OpenFolder AppDialog DialogTitle TextPicture AppTip TipWords TipFace PortsPanel PanelButton KeyedRepeater Bench ThreadChats FactButton AccessPanel PagesRow SideScroll"
-cp "$here"/tst_*.qml "$here"/stand-ins/*.qml "$here"/../../qml/{scroll,keyed,asks,palette,threads,attach,sent,settings,tables,folder,voice,signin,ports,pressed,access}.mjs "$work/"
+parts="SteadyList SteadyRow SmoothScroll AppScrollBar Motion KeyedRows AskCard AppButton AppSelect PopSurface CheckMark RadioMark ChoiceWords VoiceParts PortCalls AppSwitch Scrim Palette AppField FieldFace AppToggle WorkspaceStrip ThreadRow SettingRow AppCheck Recording AppLine FoldLine SignedOutRow SignBack SignInPage TableControl OpenFolder AppDialog DialogTitle TextPicture AppTip TipWords TipFace PortsPanel PanelButton KeyedRepeater Bench ThreadChats FactButton AccessPanel PagesRow SideScroll AppMenu AppMenuItem AppMenuTitle QuestionMark DashboardWaiting ThreadAsk KeptBox PickRow AppArea"
+cp "$here"/tst_*.qml "$here"/stand-ins/*.qml "$here"/../../qml/{scroll,keyed,asks,palette,threads,attach,sent,settings,tables,folder,voice,signin,ports,pressed,access,mdblocks,links,proposal}.mjs "$work/"
+cp -r "$here/../../qml/vendor" "$work/"
 # What the app's own code gives its parts (`cpp/`), under its module's name.
 native="$work/native/app/omp/desktop"
 mkdir -p "$native"

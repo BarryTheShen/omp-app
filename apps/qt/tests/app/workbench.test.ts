@@ -30,6 +30,18 @@ async function list(app: Desktop): Promise<Item> {
   await app.one(BOX);
   return app.one(PANEL);
 }
+/** The server wants what each question needs of the person (`type`). */
+const SORTS = serverHas("host.question-types");
+interface Asked extends Record<string, unknown> {
+  readonly id: string;
+  readonly question: string;
+}
+/** The agent asks in a thread; a question with no type of its own is one to decide. */
+const ask = (app: Desktop, id: string, questions: readonly Asked[]): Promise<string> =>
+  tool(app, "thread_ask", {
+    id,
+    questions: SORTS ? questions.map((each) => ({ type: "decide", ...each })) : questions,
+  });
 /** The agent calls one of its tools: what it said. */
 async function tool(app: Desktop, name: string, args: object): Promise<string> {
   const said = async (): Promise<string[]> =>
@@ -58,19 +70,16 @@ check(
     });
     asked = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
     expect(asked).not.toBe("");
-    await tool(app, "thread_ask", {
-      id: asked,
-      questions: [
-        {
-          id: "order",
-          header: "Order",
-          question: "Build it before or after?",
-          options: [{ label: "Before" }, { label: "After" }],
-          recommended: 1,
-        },
-        { id: "change", question: "Anything to change?" },
-      ],
-    });
+    await ask(app, asked, [
+      {
+        id: "order",
+        header: "Order",
+        question: "Build it before or after?",
+        options: [{ label: "Before" }, { label: "After" }],
+        recommended: 1,
+      },
+      { id: "change", question: "Anything to change?" },
+    ]);
     await app.one({ name: /^Workbench, 1 waiting/ });
     await list(app);
     await app.press(row("Slow new chat"));
@@ -100,10 +109,7 @@ check(
     const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
     await tool(app, "thread_update", { id, text: lines(30, "what to know") });
     // Its card is taller than the view.
-    await tool(app, "thread_ask", {
-      id,
-      questions: [{ id: "opens", question: "Does it open now?", context: lines(30, "why") }],
-    });
+    await ask(app, id, [{ id: "opens", question: "Does it open now?", context: lines(30, "why") }]);
 
     await list(app);
     await app.press(row("New config"));
@@ -264,10 +270,7 @@ check(
   "a question waits in the dashboard's Workbench under its chat, and its answer there reaches the chat",
   async ({ app, server }) => {
     await app.press(await app.box());
-    await tool(app, "thread_ask", {
-      id: asked,
-      questions: [{ id: "again", header: "Again", question: "One more thing?" }],
-    });
+    await ask(app, asked, [{ id: "again", header: "Again", question: "One more thing?" }]);
     app.key("ctrl+shift+d");
     const area: Which = { id: "dashboard" };
     await app.one(area);
@@ -282,6 +285,109 @@ check(
     await app.gone(area);
   },
   90_000,
+);
+
+check(
+  "what waits in the threads stands on the dashboard by what it needs of you, and moves as you say it needs something else",
+  async ({ app }) => {
+    if (!SORTS) return;
+    await app.newChat();
+    const opened = await tool(app, "thread_open", {
+      title: "Release week",
+      kind: "task",
+      text: "What is left before it",
+    });
+    const id = /Opened thread ([a-z0-9]+)/.exec(opened)?.[1] ?? "";
+    await ask(app, id, [
+      {
+        id: "day",
+        header: "Day",
+        question: "Which day should it go out?",
+        options: [{ label: "Saturday" }, { label: "Monday" }],
+      },
+      { id: "cable", question: "Plug the test phone in and unlock it.", type: "do" },
+    ]);
+    await list(app);
+    const waits = (words: string): Which => ({
+      kind: "ThreadRow",
+      name: new RegExp(`^Release week, .*waiting on you: ${words}(?:,|$)`),
+    });
+    const inPanel = async (which: Which): Promise<Which> => ({
+      ...which,
+      in: await app.one(PANEL),
+    });
+    await app.one(await inPanel(waits("1 question, 1 to do yourself")));
+    app.picture("question-types-row");
+    const mark = (name: string): Which => ({ kind: "QuestionMark", text: name });
+
+    // The dashboard: each under its own name, with where it was asked.
+    app.key("ctrl+shift+d");
+    const area = async (which: Which): Promise<Which> => ({
+      ...which,
+      in: await app.one({ id: "dashboard" }),
+    });
+    const question = (words: string): Which => ({
+      id: "waiting-question",
+      name: new RegExp(`^${words}`),
+    });
+    const reach = async (which: Which): Promise<void> => {
+      await until(
+        `${JSON.stringify(which)} in view`,
+        async () => {
+          if ((await app.all(await area(which))).length > 0) return true;
+          app.wheel(await app.one({ id: "dashboard" }), 4);
+          await app.settle();
+          return false;
+        },
+        20_000,
+      );
+    };
+    await reach(question("Plug the test phone in"));
+    await app.one(
+      await area({ ...question("Plug the test phone in"), name: /now · .*Release week$/ }),
+    );
+    await reach(mark("Do yourself"));
+    app.wheel(await app.one({ id: "dashboard" }), 4);
+    await app.settle();
+    app.picture("question-types-dashboard");
+    await app.press(await area(mark("Do yourself")));
+    await app.one({ text: "What this needs of you", kind: "AppMenuTitle" });
+    app.picture("question-types-menu");
+    await app.press({ kind: "AppMenuItem", text: "Decide" });
+    await app.gone(await area(mark("Do yourself")));
+
+    // A click opens the thread at what it asks.
+    await reach(question("Which day should it go out"));
+    await app.press(await area(question("Which day should it go out")));
+    const card = async (): Promise<Which> => ({ in: await app.one({ id: "thread-entries" }) });
+    await app.one({ ...(await card()), text: /Waiting on you · 2 questions/ });
+    await until(
+      "both marks",
+      async () => (await app.all({ ...(await card()), ...mark("Decide") })).length === 2,
+    );
+    app.picture("question-types-card");
+    // In a thread that goes on long after its question too, where it would open at its end.
+    await reach(question("Does it open now"));
+    await app.press(await area(question("Does it open now")));
+    await app.one({ ...(await card()), text: /Waiting on you · 1 question/ });
+    expect(await app.all({ ...(await card()), text: /Line 30 of news/ })).toEqual([]);
+    await reach(question("Which day should it go out"));
+    await app.press(await area(question("Which day should it go out")));
+    await app.one({ ...(await card()), text: /Waiting on you · 2 questions/ });
+    await app.one(await area(waits("2 questions")));
+    await app.resize(760, 900);
+    app.picture("question-types-card-narrow");
+    await reach(question("Plug the test phone in"));
+    app.wheel(await app.one({ id: "dashboard" }), 4);
+    await app.settle();
+    app.picture("question-types-dashboard-narrow");
+    app.key("ctrl+shift+w");
+    await app.gone({ id: "dashboard" });
+    await app.resize(1600, 900);
+    await list(app);
+    await app.one(await inPanel(waits("2 questions")));
+  },
+  150_000,
 );
 
 check(

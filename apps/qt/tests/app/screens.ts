@@ -629,6 +629,7 @@ export async function threads(hand: Hand): Promise<void> {
         questions: [
           {
             id: "order",
+            type: "decide",
             header: "Order",
             question: "Build it before or after?",
             context: "It is **half built**: the other half takes a day.",
@@ -638,7 +639,7 @@ export async function threads(hand: Hand): Promise<void> {
             ],
             recommended: 1,
           },
-          { id: "change", question: "Anything to change?" },
+          { id: "change", type: "tell", question: "Anything to change?" },
         ],
       });
       await hand.press(panel("Workbench"), { in: "rail" });

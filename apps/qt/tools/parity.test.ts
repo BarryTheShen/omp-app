@@ -44,7 +44,6 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
   },
   "A0.app.restLink": { desktop: RESTS },
   "A0.threads.putAway": { web: ONE_AT_A_TIME, desktop: ONE_AT_A_TIME },
-  "A0.threads.waiting": { web: ONE_AT_A_TIME, desktop: ONE_AT_A_TIME },
   "A0.push.devices": { phone: "The web lists every device; the phone has its own switches only." },
   "A0.push.key": {
     phone: "Its notifications come through Bark and Apple, not the browser's push.",
@@ -71,7 +70,10 @@ const LACKS: Readonly<Record<string, Partial<Record<App, string>>>> = {
     desktop: "It follows one scope's changes, one setting at a time.",
   },
   "host.link-rest": { desktop: RESTS },
-  "host.threads-waiting": { web: ONE_AT_A_TIME, desktop: ONE_AT_A_TIME },
+  "host.threads-waiting": {
+    desktop:
+      "It reads what waits where the questions are sorted (`host.question-types`), which came later.",
+  },
   "host.window-thinking-cut": { desktop: LIGHT },
 };
 

@@ -19,7 +19,11 @@ AppMenu {
             shapeSize: 14
             checkable: true
             checked: kinds.kind === modelData
-            onTriggered: if (modelData !== kinds.kind) kinds.picked(modelData)
+            onTriggered: {
+                // The press ticks it by itself; refused, the tick has to go back.
+                checked = Qt.binding(() => kinds.kind === modelData)
+                if (modelData !== kinds.kind) kinds.picked(modelData)
+            }
         }
     }
 }

@@ -196,9 +196,11 @@ Item {
         const part = parts[id]
         scroll.contentY = Math.max(0, body.y + (part === undefined ? 0 : part.mapToItem(body, 0, 0).y) - 8)
     }
-    function openWorkThread(threadId) {
+    /** Opens a thread, at one of its questions when `ask` names it. */
+    function openWorkThread(threadId, ask) {
         showTab("workbench")
-        everyThread.pick(threadId)
+        if (ask === undefined) everyThread.pick(threadId)
+        else everyThread.pickAsk(threadId, ask)
     }
     /** Why the last press failed, until one works. */
     property string problem: ""
@@ -839,6 +841,27 @@ Item {
                                         }
                                     }
                                     SettingRow.Plain { text: "Open chat"; onClicked: dashboard.Window.window.openChat(questionRow.modelData.threadId, "") }
+                                }
+                            }
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            active: everyThread.bench.types !== null
+                            visible: active
+                            sourceComponent: ColumnLayout {
+                                spacing: 0
+                                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.l2 }
+                                SectionTitle { title: "Questions in threads"; hint: "What the chats ask you in Workbench, by what it needs of you. A click opens it." }
+                                DashboardWaiting {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 16
+                                    Layout.rightMargin: 16
+                                    Layout.bottomMargin: 16
+                                    bench: everyThread.bench
+                                    calls: dashboard.calls
+                                    live: dashboard.visible
+                                    wide: scroll.width >= 768
+                                    onOpened: (thread, ask) => dashboard.openWorkThread(thread, ask)
                                 }
                             }
                         }

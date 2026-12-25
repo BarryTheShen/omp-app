@@ -38,6 +38,7 @@ const KEPT: &[&str] = &[
     "A0.tasks.list",
     "A0.threads.list",
     "A0.threads.read",
+    "A0.threads.waiting",
     "A0.todos.history",
     "A0.todos.list",
     "A0.todos.mirror",
