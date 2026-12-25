@@ -2,6 +2,8 @@
 // force, what is changed in the scope's own file, which settings omp shows now, their sections, their choices, and
 // what a search finds. `tools/settings.test.ts` holds each to the web's. Entries are the config store's, by key.
 
+import { rowsOf, tableOf } from "./tables.mjs";
+
 /** A setting's value in force: what a settings file, a variable or omp's default gives it. A secret's is never sent. */
 export function inForce(def, entries) {
     const entry = entries[def.key];
@@ -178,10 +180,12 @@ export function roomy(def) {
 
 /**
  * The control a setting gets, as the web page's `SettingControl`: "secret", "switch", "choice", "number", "text",
- * "members" (a list of known entries), "lines" (a list, one per line) or "json".
+ * "members" (a list of known entries), "lines" (a list, one per line), "table" (`tables.mjs`) or "json". `value`: the one in force.
  */
-export function controlOf(def) {
+export function controlOf(def, value) {
     if (def.secret) return "secret";
+    const table = tableOf(def.key);
+    if (table !== undefined && rowsOf(table, value) !== null) return "table";
     switch (def.type) {
         case "boolean":
             return "switch";
@@ -191,8 +195,8 @@ export function controlOf(def) {
         case "string":
             return choicesOf(def).length > 0 ? "choice" : def.type === "number" ? "number" : "text";
         case "array":
-            if (def.json === true) return "json";
-            return choicesOf(def).length > 0 ? "members" : "lines";
+            if (choicesOf(def).length > 0) return "members";
+            return allText(value) ? "lines" : "json";
         default:
             return "json";
     }
@@ -234,6 +238,11 @@ export function linesOf(draft) {
 /** A list in force as its one-per-line text. */
 export function linesText(value) {
     return Array.isArray(value) ? value.map(String).join("\n") : "";
+}
+
+/** A list a line can stand for each entry of; one that holds anything but texts is JSON. */
+function allText(value) {
+    return !Array.isArray(value) || value.every((each) => typeof each === "string" || typeof each === "number");
 }
 
 /** A value edited as JSON, as its text. */

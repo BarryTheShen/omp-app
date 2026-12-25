@@ -6676,9 +6676,7 @@ export const TOURS = [
           "kind": "appears",
           "selector": "open-folder"
         },
-        "qtTarget": "open-a-folder",
-        "missingTarget": "[data-tour=\"open-a-folder\"]",
-        "missingAction": "[data-tour=\"open-folder\"]"
+        "qtTarget": "open-a-folder"
       },
       {
         "target": "open-folder",
@@ -6688,12 +6686,10 @@ export const TOURS = [
           "kind": "disappears",
           "selector": "open-folder"
         },
-        "qtTarget": "open-folder",
-        "missingTarget": "[data-tour=\"open-folder\"]",
-        "missingAction": "[data-tour=\"open-folder\"]"
+        "qtTarget": "open-folder"
       }
     ],
-    "supported": false
+    "supported": true
   },
   {
     "id": "setting-rows",
@@ -6718,8 +6714,7 @@ export const TOURS = [
         "action": {
           "kind": "click"
         },
-        "qtTarget": "settings-tab-interaction",
-        "missingTarget": "[data-tour=\"settings-tab-interaction\"]"
+        "qtTarget": "settings-tab-interaction"
       },
       {
         "target": "setting-rows",
@@ -6728,8 +6723,7 @@ export const TOURS = [
         "action": {
           "kind": "next"
         },
-        "qtTarget": "setting-rows",
-        "missingTarget": "[data-tour=\"setting-rows\"]"
+        "qtTarget": "setting-rows"
       },
       {
         "target": "settings-sheet",
@@ -6742,7 +6736,7 @@ export const TOURS = [
         "qtTarget": "settings-sheet"
       }
     ],
-    "supported": false
+    "supported": true
   }
 ];
 

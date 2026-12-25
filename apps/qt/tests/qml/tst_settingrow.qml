@@ -51,6 +51,7 @@ Item {
             row.problem = ""
             row.saved = false
             window.writes = []
+            window.entries = {}
             window.def = { key: "list", type: "array", label: "The list", description: "Words." }
         }
 
@@ -138,6 +139,74 @@ Item {
             button("Reset").clicked()
             compare(list.text, "one")
             compare(window.writes[window.writes.length - 1], "unset")
+        }
+
+        /** The first shown part of this accessible name. */
+        function named(name) { return part((item) => item.Accessible.name === name && item.Accessible.role !== Accessible.StaticText) }
+        function saves() { return window.writes.map((each) => JSON.parse(each).value) }
+
+        function test_aTablesRowsAreTypedOneByOneAndSavedTogether() {
+            shown({ key: "tools.approval", type: "record" }, { bash: "prompt" })
+            window.entries = { "tools.approval": { value: { bash: "prompt" }, source: "global" } }
+            compare(named("Tool, row 1").text, "bash")
+            compare(named("What it may do, row 1").displayText, "Ask")
+            verify(button("Save") === null)
+            button("Add").clicked()
+            const name = named("Tool, row 2")
+            name.forceActiveFocus()
+            for (const letter of "edit") keyClick(letter)
+            // The field typed in is the same one from letter to letter.
+            compare(name.text, "edit")
+            verify(name.activeFocus)
+            named("What it may do, row 2").activated(2)
+            compare(window.writes.length, 0)
+            button("Save").clicked()
+            compare(saves()[0], { bash: "prompt", edit: "deny" })
+            // Refused, they stay as typed, with Save beside them.
+            row.problem = "Could not save it."
+            compare(named("Tool, row 2").text, "edit")
+            button("Save").clicked()
+            window.entries = { "tools.approval": { value: { bash: "prompt", edit: "deny" }, source: "global" } }
+            row.saved = true
+            verify(button("Save") === null)
+            compare(named("What it may do, row 2").displayText, "Block")
+            named("Take bash out").clicked()
+            compare(named("Tool, row 1").text, "edit")
+            button("Cancel").clicked()
+            compare(named("Tool, row 1").text, "bash")
+        }
+
+        function test_aRowOmpWouldNotReadIsSaidAndNotSaved() {
+            shown({ key: "retry.fallbackChains", type: "record" }, undefined)
+            button("Add").clicked()
+            const models = named("Goes on with, in this order, one a line, row 1")
+            models.forceActiveFocus()
+            models.text = "a/b\nc/d"
+            button("Save").clicked()
+            compare(window.writes.length, 0)
+            verify(part((item) => item.text === "Type the role or model of “a/b”.") !== null)
+            const name = named("Role or model, row 1")
+            name.forceActiveFocus()
+            for (const letter of "default") keyClick(letter)
+            compare(models.text, "a/b\nc/d")
+            button("Save").clicked()
+            compare(saves()[0], { default: ["a/b", "c/d"] })
+        }
+
+        function test_aTableOfWhatItsRowsCannotShowIsJson() {
+            window.def = { key: "tools.approval", type: "record", label: "One", description: "Words." }
+            window.entries = { "tools.approval": { value: { bash: { ask: true } }, source: "global" } }
+            verify(/"ask": true/.test(field(row).text))
+        }
+
+        function test_aNarrowTablesValueStandsUnderItsName() {
+            window.def = { key: "tools.approval", type: "record", label: "One", description: "Words." }
+            window.entries = { "tools.approval": { value: { bash: "deny" }, source: "global" } }
+            row.width = 400
+            const name = named("Tool, row 1")
+            const says = named("What it may do, row 1")
+            tryVerify(() => says.mapToItem(row, 0, 0).y > name.mapToItem(row, 0, name.height).y)
+            row.width = 600
         }
 
         function test_aKeysFieldClosesOnceItIsSaved() {

@@ -103,10 +103,14 @@ describe("the Settings page's model", () => {
 			if (one.type === "enum") return web.onOff(one) ? "switch" : "choice";
 			if (one.type === "number" || one.type === "string")
 				return web.choicesOf(one).length > 0 ? "choice" : one.type === "number" ? "number" : "text";
-			if (one.type === "array") return one.json === true ? "json" : web.choicesOf(one).length > 0 ? "members" : "lines";
-			return "json";
+			if (one.type === "array" && one.key !== "bash.patterns") return web.choicesOf(one).length > 0 ? "members" : "lines";
+			return "table";
 		};
-		for (const one of settings) expect(qt.controlOf(one)).toBe(control(one));
+		for (const one of settings) expect(qt.controlOf(one, one.default)).toBe(control(one));
+		// What rows or lines cannot show stays JSON.
+		const named = (key: string) => settings.find((one) => one.key === key);
+		expect(qt.controlOf(named("tools.approval"), { bash: { ask: true } })).toBe("json");
+		expect(qt.controlOf(named("tools.restrictedFolders"), [{ a: 1 }])).toBe("json");
 	});
 
 	test("a list's members show the chosen ones first where the order matters, and move and toggle as the web's", () => {

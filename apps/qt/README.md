@@ -150,8 +150,9 @@ The version given is the package's; the app compares it with a newer release's t
   this scope's file changes, the tab's lead and sections, a search over every tab, and **Every folder** / **This
   folder** for where changes go. What only omp's terminal reads is behind one line at its page's end, closed until it is
   pressed (`FoldLine.qml`). Each row's control follows its type (switch, choice, menu, number, text, secret, list,
-  JSON); a change is written at once, and a changed row has a dot and **Reset** (`SettingsSheet.qml`,
-  `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The Providers tab opens, as the web's, with sign-in to
+  JSON, and rows for a table such as which tool may do what: **Add**, a field or choice for each part, ×, **Save**,
+  `TableControl.qml`, `qml/tables.mjs`); a change is written at once, and a changed row has a dot and **Reset**
+  (`SettingsSheet.qml`, `SettingRow.qml`, `qml/settings.mjs`, `core/src/config.rs`). The Providers tab opens, as the web's, with sign-in to
   omp's providers (through the open chat, `SignInSection.qml`) and omp's saved secrets: each by name with the
   placeholder a chat sees, **Copy**, **Show**, **Copy placeholder**, **Remove**, and **Add a secret** (`SavedSecrets.qml`;
   a value comes from the server only when asked, one at a time). The Tools tab opens with omp's MCP servers: yours

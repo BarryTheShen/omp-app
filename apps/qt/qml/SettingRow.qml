@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "settings.mjs" as S
+import "tables.mjs" as Tables
 
 // One of omp's settings on the Settings page, as the web page's row (`SettingsPage.tsx` SettingRow, `SettingControl.tsx`):
 // its name (a dot when this scope's file changes it, "Changed from default: …" on hover), its description, omp's
@@ -57,8 +58,8 @@ Item {
     readonly property bool changed: S.changedHere(entry, fileLayer)
     // A variable the setting declares wins over every file while it is set: the row says so and cannot be edited.
     readonly property string variable: entry !== undefined && entry.source === "env" ? (entry.overriddenBy || "a variable") : ""
-    readonly property string control: S.controlOf(def)
-    readonly property bool wide: control === "lines" || control === "json" || control === "members"
+    readonly property string control: S.controlOf(def, value)
+    readonly property bool wide: control === "lines" || control === "json" || control === "members" || control === "table"
 
     function save(value) {
         write(def.key, JSON.stringify({ secret: false, value: value }))
@@ -226,6 +227,7 @@ Item {
         case "text": return textControl
         case "members": return membersControl
         case "lines": return linesControl
+        case "table": return tableControl
         default: return jsonControl
         }
     }
@@ -487,6 +489,23 @@ Item {
                 if (text === current) { event.accepted = false; return }
                 typedLines.revert()
             }
+        }
+    }
+
+    Component {
+        id: tableControl
+        TableControl {
+            label: row.def.label
+            table: Tables.tableOf(row.def.key)
+            value: row.value
+            enabled: row.variable === ""
+            onSave: (value) => row.save(value)
+            Connections {
+                target: row
+                function onWrote() { table.saved() }
+                function onReset() { table.cancel() }
+            }
+            id: table
         }
     }
 

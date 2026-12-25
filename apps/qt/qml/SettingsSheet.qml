@@ -306,6 +306,8 @@ Popup {
                         Accessible.name: heading ? modelData.group : modelData.label + (changedCount > 0 ? ", " + changedCount + " changed" : "")
                         Accessible.selected: current
                         onClicked: {
+                            // A field of the page left saves what is typed in it before the page goes.
+                            tabRow.forceActiveFocus(Qt.MouseFocusReason)
                             search.text = ""
                             sheet.tabId = modelData.id
                         }

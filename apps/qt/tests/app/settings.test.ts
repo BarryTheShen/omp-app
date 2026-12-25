@@ -228,3 +228,86 @@ check(
     await app.press({ kind: "ToolButton", name: "Dark" });
   },
 );
+
+check(
+  "a setting that is a table has its rows, saved together as omp reads them, and a list has a line each",
+  async ({ app, server }) => {
+    if ((await app.all(SHEET)).length === 0) app.key("ctrl+comma");
+    await section(app, "Interaction");
+    // omp's file without the quotes it puts around some texts.
+    const file = (wanted: RegExp) =>
+      until(`${wanted} in omp's file`, () => wanted.test(written(server.root).replaceAll('"', "")));
+    /** A part of the page, turned to as a person looking for it does. */
+    const seen = async (which: Which): Promise<Which> => {
+      const page = await app.one({ id: "settings-page" });
+      await until(`${which.name}`, async () => {
+        const at = (await app.all(await inIt(app, which)))[0];
+        if (at !== undefined && at.y > page.y && at.y + at.h < page.y + page.h) return true;
+        app.wheel(page, 3);
+        await app.settle();
+        return false;
+      });
+      return app.still(await inIt(app, which));
+    };
+    const table = async (name: string): Promise<Which> => ({
+      in: await app.still(await seen({ id: "setting-rows", name })),
+    });
+    const at = (row: number, what = "Tool"): Which => ({ name: `${what}, row ${row}` });
+    const pick = async (row: number, choice: string): Promise<void> => {
+      await app.press(at(row, "What it may do"));
+      await app.press({ says: choice, top: true });
+    };
+    const fill = async (which: Which, words: string): Promise<void> => {
+      await app.press(which);
+      app.key("ctrl+a");
+      app.type(words);
+    };
+    const press = async (name: string, button: string): Promise<void> =>
+      app.press({ ...(await table(name)), name: button });
+
+    const tools = "Tool Approval Policies";
+    await press(tools, "Add");
+    await fill(at(1), "bash");
+    await pick(1, "Ask");
+    await press(tools, "Add");
+    await fill(at(2), "bash");
+    await press(tools, "Save");
+    await app.one({ text: "bash is there twice." });
+    app.picture("setting-rows");
+    await fill(at(2), "edit");
+    await press(tools, "Save");
+    await file(/approval:\n {4}bash: prompt\n {4}edit: allow\n/);
+    await app.gone({ ...(await table(tools)), name: "Save" });
+    // Escape puts back what is kept, and leaves the settings open.
+    await fill(at(2), "write");
+    app.key("Escape");
+    await until("the kept name", async () => (await app.one(at(2))).text === "edit");
+    await app.one(SHEET);
+    await app.press({ name: "Take bash out" });
+    await press(tools, "Save");
+    await file(/approval:\n {4}edit: allow\n/);
+
+    await app.press(await seen({ name: "Restricted Folders", kind: "TextArea" }));
+    app.type("~/secrets");
+    app.key("Return");
+    app.type(" ~/keys ");
+    await section(app, "Shell");
+    await file(/restrictedFolders:\n\s+- ~\/secrets\n\s+- ~\/keys\n/);
+
+    // The rules of commands are a list, in their order.
+    const commands = "Bash Approval Patterns";
+    for (const [row, match, may] of [
+      [1, "git push*", "Ask"],
+      [2, "git *", "Block"],
+    ] as const) {
+      await press(commands, "Add");
+      await fill(at(row, "Command"), match);
+      await pick(row, may);
+    }
+    await press(commands, "Save");
+    await file(
+      /patterns:\n\s+- match: git push\*\n\s+approval: prompt\n\s+- match: git \*\n\s+approval: deny\n/,
+    );
+  },
+  120_000,
+);
