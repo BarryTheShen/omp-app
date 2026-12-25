@@ -8346,37 +8346,9 @@ impl qobject::Session {
         let shared = Arc::clone(&self.rust().shared);
         let (qt, generation) = (self.qt_thread(), Arc::clone(&self.rust().generation));
         let mine = generation.load(Ordering::SeqCst);
-        let read = shared.older_read.fetch_add(1, Ordering::SeqCst) + 1;
-        let (first, folder) = {
-            let mut list = shared.list.lock().unwrap();
-            list.set_searching(on);
-            (list.first_cursor(), list.folder().to_owned())
-        };
+        shared.list.lock().unwrap().set_searching(on);
         publish_chat_list(&qt, &shared, &generation, mine);
-        let (true, Some(first), Some(connection)) = (on, first, shared.connection()) else {
-            return apply(&qt, &generation, mine, vec![Change::ReadingOlder(false)]);
-        };
-        apply(&qt, &generation, mine, vec![Change::ReadingOlder(true)]);
-        runtime().spawn(async move {
-            let mut cursor = first;
-            loop {
-                let page = connection
-                    .call(SESSION_FILES, "listSessions", chats_asked(&connection, &folder, Some(&cursor)))
-                    .await;
-                if shared.older_read.load(Ordering::SeqCst) != read {
-                    return;
-                }
-                // A page that failed ends the read: the chats found so far stay in the search.
-                let Ok(page) = page else { break };
-                shared.list.lock().unwrap().add_older(&page);
-                publish_chat_list(&qt, &shared, &generation, mine);
-                match page["nextCursor"].as_str() {
-                    Some(next) => cursor = next.to_owned(),
-                    None => break,
-                }
-            }
-            apply(&qt, &generation, mine, vec![Change::ReadingOlder(false)]);
-        });
+        read_older_chats(&qt, &shared, &generation, mine, shared.connection());
     }
 
     pub fn name_open_chat(self: Pin<&mut Self>) -> bool {
@@ -10871,7 +10843,10 @@ fn take_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u
     }
     let mut list = shared.list.lock().unwrap();
     if list.folder() != folder {
+        // Words in the search stay as another folder is chosen: they are looked for there.
+        let searching = list.is_searching();
         *list = ChatList::new(folder);
+        list.set_searching(searching);
     }
     let chats = sessions.ok().map(|sessions| {
         list.read_sessions(&sessions);
@@ -10991,6 +10966,41 @@ fn publish_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
     apply(qt, generation, mine, vec![Change::ChatList { folder, sections, chats: None }]);
 }
 
+/// While a search is on: the chats past the list's first page, read into it page by page. A newer read, or the search's
+/// end, stops an earlier one. Asked again at each new link, as the one before took the read under way with it.
+fn read_older_chats(qt: &Qt, shared: &Arc<Shared>, generation: &Arc<AtomicU64>, mine: u64, connection: Option<Arc<Connection>>) {
+    let read = shared.older_read.fetch_add(1, Ordering::SeqCst) + 1;
+    let (on, first, folder) = {
+        let list = shared.list.lock().unwrap();
+        (list.is_searching(), list.first_cursor(), list.folder().to_owned())
+    };
+    let (true, Some(first), Some(connection)) = (on, first, connection) else {
+        return apply(qt, generation, mine, vec![Change::ReadingOlder(false)]);
+    };
+    apply(qt, generation, mine, vec![Change::ReadingOlder(true)]);
+    let (qt, shared, generation) = (qt.clone(), Arc::clone(shared), Arc::clone(generation));
+    runtime().spawn(async move {
+        let mut cursor = first;
+        loop {
+            let page = connection
+                .call(SESSION_FILES, "listSessions", chats_asked(&connection, &folder, Some(&cursor)))
+                .await;
+            if shared.older_read.load(Ordering::SeqCst) != read {
+                return;
+            }
+            // A page that failed ends the read: the chats found so far stay in the search.
+            let Ok(page) = page else { break };
+            shared.list.lock().unwrap().add_older(&page);
+            publish_chat_list(&qt, &shared, &generation, mine);
+            match page["nextCursor"].as_str() {
+                Some(next) => cursor = next.to_owned(),
+                None => break,
+            }
+        }
+        apply(&qt, &generation, mine, vec![Change::ReadingOlder(false)]);
+    });
+}
+
 /// The chat list over one connection: read when the chosen folder changes, then kept current by the server's events.
 /// A change to the folder's files, or a turn that starts or ends, reads the folder's chats again a moment later;
 /// pauses, continues, pins and the running chats are placed or read as they come. Ends with the connection. It starts as the
@@ -11056,6 +11066,9 @@ async fn follow_chat_list(
         _ => ask_chat_list(&connection, &folder).await,
     };
     take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
+    if shared.list.lock().unwrap().is_searching() {
+        read_older_chats(&qt, &shared, &generation, mine, Some(Arc::clone(&connection)));
+    }
     name_starting(&qt, &shared, &generation, mine, &connection);
     keep_new_chat_ready(&connection, &folder);
     let (keeper, news) = tokio::sync::mpsc::unbounded_channel();
@@ -11129,6 +11142,9 @@ async fn follow_chat_list(
                 folder = folders.borrow_and_update().clone();
                 let answers = ask_chat_list(&connection, &folder).await;
                 take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
+                if shared.list.lock().unwrap().is_searching() {
+                    read_older_chats(&qt, &shared, &generation, mine, Some(Arc::clone(&connection)));
+                }
                 reread = again(&shared);
                 keep_new_chat_ready(&connection, &folder);
                 let _ = keeper.send(FileNews::Listed);

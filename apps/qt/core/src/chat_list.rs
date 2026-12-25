@@ -252,6 +252,10 @@ impl ChatList {
         self.older.clear();
     }
 
+    pub fn is_searching(&self) -> bool {
+        self.searching
+    }
+
     /// A page of older chats a search read (`listSessions` from a cursor).
     pub fn add_older(&mut self, listed: &Value) {
         if !self.searching {
