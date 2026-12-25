@@ -13,7 +13,7 @@ import {
   type UsageRuleScope,
   type UsageRulesResult,
 } from "@omp-app/contracts";
-import { ArrowDown, ArrowUp, ChevronLeft, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -59,12 +59,12 @@ import {
   cacheWords,
   chatName,
   conditionWords,
+  HELD_LATER,
   holdWords,
   LISTED_CHATS,
   NEW_RULE,
   paceWords,
   percentOf,
-  QUEUE_LATER,
   REASON_WORDS,
   RULES_LATER,
   scopeWords,
@@ -578,18 +578,18 @@ function RulesSection({
   );
 }
 
-/** The held chats in the order they continue: why each waits, when it continues, and the reader's say over it. */
-function QueueSection({
+/** The held chats: why each waits and until when, and the reader's say over it. */
+function HeldSection({
   client,
   running,
-  queue,
+  held,
   rules,
   problem,
   reload,
 }: {
   readonly client: AppClient;
   readonly running: readonly RunningChat[];
-  readonly queue: UsageQueueResult | null;
+  readonly held: UsageQueueResult | null;
   readonly rules: readonly UsageRule[];
   readonly problem: string | null;
   readonly reload: () => void;
@@ -599,31 +599,21 @@ function QueueSection({
   const act = (work: Promise<unknown>): void => {
     work
       .then(reload)
-      .catch((caught: unknown) =>
-        setFailure(problemWords(caught, QUEUE_LATER, "change the queue")),
-      );
+      .catch((caught: unknown) => setFailure(problemWords(caught, HELD_LATER, "change that")));
   };
   if (problem !== null) return <p className="text-[0.8125rem] text-t3">{problem}</p>;
-  if (queue === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
-  if (queue.chats.length === 0)
+  if (held === null) return <p className="text-[0.8125rem] text-t3">Reading…</p>;
+  if (held.chats.length === 0)
     return (
       <p className="text-[0.8125rem] text-t3">
         No chat is held: every chat a rule lists runs as you left it.
       </p>
     );
   const now = Date.now();
-  const ids = queue.chats.map((chat) => chat.id);
-  const move = (index: number, by: -1 | 1): void => {
-    const order = [...ids];
-    const [taken] = order.splice(index, 1);
-    if (taken === undefined) return;
-    order.splice(index + by, 0, taken);
-    act(session.orderUsageQueue({ threadIds: order }));
-  };
   return (
     <div className="flex flex-col gap-2">
-      <ol className="flex flex-col gap-2">
-        {queue.chats.map((chat, index) => {
+      <ul className="flex flex-col gap-2">
+        {held.chats.map((chat) => {
           const name = chatName(chat.id, running);
           return (
             <li
@@ -636,30 +626,7 @@ function QueueSection({
                 {chat.hold.since !== undefined && (
                   <span className="text-xs text-t3">{cacheWords(chat.hold.since, now)}</span>
                 )}
-                {chat.continuesAt !== null && (
-                  <span className="text-xs text-t2">
-                    Continues at {whenWords(chat.continuesAt, now)}
-                  </span>
-                )}
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Move ${name} up`}
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              >
-                <ArrowUp />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Move ${name} down`}
-                disabled={index === queue.chats.length - 1}
-                onClick={() => move(index, 1)}
-              >
-                <ArrowDown />
-              </Button>
               <Button
                 variant="secondary"
                 size="sm"
@@ -677,11 +644,8 @@ function QueueSection({
             </li>
           );
         })}
-      </ol>
-      <p className="text-xs text-t3">
-        Chats continue in this order, one at a time, three minutes apart. Skip leaves a chat paused
-        for you to resume.
-      </p>
+      </ul>
+      <p className="text-xs text-t3">Skip leaves a chat paused for you to resume.</p>
       {failure !== null && (
         <p role="alert" className="text-xs text-bad-ink">
           {failure}
@@ -853,7 +817,7 @@ function Part({ id, children }: { readonly id: string; readonly children: ReactN
 
 /**
  * The dashboard's page (#2836, D7): the to-do list for you and your chats; the accounts' usage windows and their pace,
- * the rules that pause and continue chats on conditions, the queue of the chats they hold, what they did; and omp's
+ * the rules that pause and continue chats on conditions, the chats they hold, what they did; and omp's
  * statistics. On a computer it is a pane of the workspace (`DashboardPane`); on a phone it fills the screen
  * (`DashboardPage`), its title given as `heading`. A wide pane shows the to-do list beside the rest.
  */
@@ -872,7 +836,7 @@ export function DashboardBody({
   readonly onOpenChat?: (target: ChatTarget) => void;
 }): ReactNode {
   const running = useRunningChats(client);
-  const { rules, queue, activity, rulesProblem, queueProblem, activityProblem, reload } =
+  const { rules, held, activity, rulesProblem, heldProblem, activityProblem, reload } =
     useUsageControl(client, running);
   const ruleList = rules?.rules.map(({ rule }) => rule) ?? [];
   const page = useRef<HTMLDivElement>(null);
@@ -1033,13 +997,16 @@ export function DashboardBody({
                   reload={reload}
                 />
               </Section>
-              <Section title="Queue" hint="The chats the rules hold, in the order they continue.">
-                <QueueSection
+              <Section
+                title="Held chats"
+                hint="The chats the rules hold. They go on together, once nothing holds them."
+              >
+                <HeldSection
                   client={client}
                   running={running}
-                  queue={queue}
+                  held={held}
                   rules={ruleList}
-                  problem={queueProblem}
+                  problem={heldProblem}
                   reload={reload}
                 />
               </Section>

@@ -2284,7 +2284,7 @@ const ACTIVITY_TOUR: Tour = {
     {
       target: `${DASHBOARD} [aria-label="Activity"]`,
       title: "Activity",
-      text: "<b>Activity</b> lists what the rules did, newest first: each chat they paused, held again or continued, and the ones you continued, skipped or resumed by hand, with the time, the rule and the condition. In the <b>Queue</b>, a held chat says whether its prompt cache is likely still warm (paused under 5 minutes ago) or is written again when it continues.",
+      text: "<b>Activity</b> lists what the rules did, newest first: each chat they paused, held again or continued, and the ones you continued, skipped or resumed by hand, with the time, the rule and the condition. Under <b>Held chats</b>, one says whether its prompt cache is likely still warm (paused under 5 minutes ago) or is written again when it continues.",
       action: next,
     },
   ],
@@ -2310,9 +2310,9 @@ const DASHBOARD_TOUR: Tour = {
       action: next,
     },
     {
-      target: `${DASHBOARD} [aria-label="Queue"]`,
-      title: "The queue",
-      text: "The chats the rules hold, in the order they continue: one at a time, three minutes apart, so a window that resets is not spent at once. <b>Continue now</b> lets one go out of its turn; <b>Skip</b> leaves it paused for you.",
+      target: `${DASHBOARD} [aria-label="Held chats"]`,
+      title: "Held chats",
+      text: "The chats the rules hold, each with why and until when. They go on together, once nothing holds them. <b>Continue now</b> lets one go before that; <b>Skip</b> leaves it paused for you.",
       action: next,
     },
   ],
@@ -5428,11 +5428,39 @@ const SHARED_THREADS_TOUR: Tour = {
   ],
 };
 
+const HELD_TOGETHER_TOUR: Tour = {
+  id: "held-together-2026-12-25",
+  title: "Held chats go on together",
+  minutes: 1,
+  sandbox: false,
+  steps: [
+    {
+      target: part("dashboard-button"),
+      title: "The chats your rules hold",
+      text: "The dashboard lists them. Open it with {dashboard}.",
+      action: { kind: "appears", selector: DASHBOARD },
+    },
+    {
+      target: `${DASHBOARD} [aria-label="Held chats"]`,
+      title: "Held chats",
+      text: "Each says why it waits and until when. When the usage window resets they all go on in the same moment. <b>Continue now</b> lets one go before that; <b>Skip</b> leaves it paused for you.",
+      action: next,
+    },
+  ],
+};
+
 /**
  * Every update that brought tours, newest first: the What's new list, and the card offers what came since the reader
  * last looked. Each update that changes the app adds itself at the top, with its tour.
  */
 export const UPDATES: readonly Update[] = [
+  {
+    id: "2026-12-25-held-together",
+    when: "2026-12-25T08:15:00Z",
+    summary:
+      "When a usage window resets, all the chats your rules held go on in the same moment, not one every three minutes.",
+    tours: [HELD_TOGETHER_TOUR],
+  },
   {
     id: "2026-12-25-iphone-app-pages",
     when: "2026-12-25T03:00:00Z",
@@ -6743,7 +6771,7 @@ export const UPDATES: readonly Update[] = [
     id: "2026-11-06-dashboard-activity",
     when: "2026-11-06T05:44:00-06:00",
     summary:
-      "The dashboard's Activity lists what the rules did, newest first: each chat they paused, held again or continued, and the ones you continued, skipped or resumed by hand, with the time, the rule and the condition. A held chat in the Queue says whether its prompt cache is likely still warm (paused under 5 minutes ago) or is written again when it continues.",
+      "The dashboard's Activity lists what the rules did, newest first: each chat they paused, held again or continued, and the ones you continued, skipped or resumed by hand, with the time, the rule and the condition. A held chat says whether its prompt cache is likely still warm (paused under 5 minutes ago) or is written again when it continues.",
     tours: [ACTIVITY_TOUR],
   },
   {
