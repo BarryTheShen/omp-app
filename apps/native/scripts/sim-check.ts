@@ -725,8 +725,8 @@ function flow(name: string, env: Record<string, string> = {}, tries = 2): string
  * so a step still finds what the steps before it in its block made; each pairs first, on its own server. A block starts
  * at the step whose name begins with its entry here, balanced on the steps' times in run 46810323070. `SIM_PART=ipad`
  * runs the iPad's own steps instead, on an iPad, and `SIM_PART=line` those over a bad line (`SIM_LINE`, or `evening`).
- * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words, after the pairing: a check that was
- * mended, run again without the rest of its part.
+ * With `SIM_ONLY=<words>`, of those steps only the ones whose name holds the words (or some of them, `these|those`),
+ * after the pairing: a check that was mended, run again without the rest of its part.
  */
 const PART_STARTS = [
   "pairs with a one-time code",
@@ -760,7 +760,7 @@ async function step(name: string, run: () => Promise<string | undefined>): Promi
   // Pairing comes first in every block: each runs on its own server and simulator.
   if (part !== null && starts !== 0 && block !== part) return;
   const pairs = starts === 0 || ((onIpad || onLine) && results.length === 0);
-  if (!pairs && !name.includes(only)) return;
+  if (!pairs && !only.split("|").some((words) => name.includes(words))) return;
   if (unpaired) {
     results.push({ name, ok: false, note: "not run: the app did not pair in this run" });
     return;
