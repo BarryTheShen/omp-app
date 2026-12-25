@@ -50,6 +50,15 @@ const scout: Agent = {
       name: "watcher",
     },
     { id: "w-chat", kind: "chat", on: true, text: "" },
+    {
+      id: "w-issue",
+      kind: "issue",
+      on: true,
+      text: "Look into it.",
+      repo: "kim/boards",
+      by: ["kim"],
+      label: null,
+    },
   ],
   can: { tools: ["read"], reads: [], writes: [], hosts: [] },
   jobsADay: 20,
@@ -80,6 +89,8 @@ async function rig(root?: string) {
   const published: unknown[] = [];
   let turnEnded: (chat: ThreadId) => void = () => undefined;
   const next: { outcome?: TaskDelivery; meanwhile?: () => Promise<void> } = {};
+  /** What GitHub answers by the start of a path; nothing for any other. */
+  const github = new Map<string, unknown>([["users/kim", { id: 7, login: "kim" }]]);
   const context: AgentsContext = {
     store,
     threads,
@@ -104,6 +115,10 @@ async function rig(root?: string) {
     },
     heldBack: async () => null,
     open: () => null,
+    github: async (path) => {
+      const answer = [...github].find(([start]) => path.startsWith(start))?.[1] ?? [];
+      return { mark: null, body: JSON.stringify(answer) };
+    },
     publish: (_stream, payload) => published.push(payload),
     now: () => clock.now,
   };
@@ -141,6 +156,7 @@ async function rig(root?: string) {
     marks,
     published,
     next,
+    github,
     endTurn: (chat: string) => turnEnded(ThreadId.parse(chat)),
   };
 }
@@ -341,6 +357,74 @@ describe("an agent at work", () => {
     await after.agents.start();
     await after.until((all) => all[0]?.chat === "chat-9");
     expect(after.started).toEqual([]);
+  });
+
+  test("an issue its person opens gives a job; what they write under it later goes to that job, ended or not", async () => {
+    const { ask, agents, begun, clock, github, store, started, threads, told, until } = await rig();
+    await ask("save", { agent: scout, revision: null });
+    await agents.start();
+    const kim = { id: 7, login: "kim" };
+    const at = new Date(clock.now + MINUTE).toISOString();
+    const web = "https://github.com/kim/boards/issues/3";
+    github.set("repos/kim/boards/issues?", [
+      {
+        number: 3,
+        title: "The **board** is empty",
+        body: "Since this morning.",
+        html_url: web,
+        user: kim,
+        labels: [],
+        created_at: at,
+        updated_at: at,
+      },
+    ]);
+    // It looks again when an agent changes.
+    const look = () =>
+      store.save({ ...scout, about: crypto.randomUUID() }, store.revisionOf("scout"));
+    clock.now += 2 * MINUTE;
+    await look();
+    const [job] = await begun();
+    expect(job).toMatchObject({
+      title: "The board is empty",
+      why: { kind: "issue", wake: "w-issue", from: "kim/boards#3" },
+    });
+    expect(started[0]?.text.replaceAll("&gt;", ">")).toContain(
+      `Look into it.\n\n**Issue kim/boards#3 (${web}):**\n\n> The **board** is empty\n>\n> Since this morning.`,
+    );
+    const thread = job?.thread as WorkThreadId;
+    await threads.post(thread, { type: "state", state: "closed" }, { kind: "person" });
+    await until((all) => all[0]?.state === "done");
+
+    const comment = (id: number, body: string) => ({
+      id,
+      body,
+      html_url: `${web}#${id}`,
+      issue_url: "https://api.github.com/repos/kim/boards/issues/3",
+      user: kim,
+      created_at: at,
+      updated_at: at,
+    });
+    github.set("repos/kim/boards/issues/comments", [comment(41, "Still empty.")]);
+    await look();
+    await until((all) => all[0]?.state === "working");
+    expect(entriesOf(threads, thread).at(-2)).toMatchObject({
+      type: "update",
+      text: `**Comment on kim/boards#3 (${web}#41):**\n\n> Still empty.`,
+      by: { kind: "app" },
+    });
+    expect(threads.read(thread)?.summary.state).toBe("open");
+    expect(told).toHaveLength(1);
+    expect(told[0]?.[0]).toBe(ThreadId.parse("chat-1"));
+    expect(told[0]?.[1]).toContain("Still empty.");
+    expect(started).toHaveLength(1);
+
+    // One the person stopped stays stopped.
+    await ask("stopJob", { job: job?.id });
+    github.set("repos/kim/boards/issues/comments", [comment(42, "And now?")]);
+    await look();
+    await agents.jobs.tick();
+    expect((await ask<AgentPage>("read", { id: "scout" })).jobs[0]?.state).toBe("stopped");
+    expect(told).toHaveLength(1);
   });
 
   test("the list says what each does and what wakes it next; taking one away stops its jobs and closes their threads", async () => {

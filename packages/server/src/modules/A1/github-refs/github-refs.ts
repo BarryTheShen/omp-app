@@ -119,7 +119,8 @@ function unavailableFromStderr(stderr: string, missing = false): AppFailure {
   return failure("unavailable", "GitHub CLI could not complete the request.", true);
 }
 
-async function runGh(
+/** Runs GitHub's own command; it rejects only when it could not run, or took too long. */
+export async function runGh(
   folder: string,
   args: readonly string[],
   options: GithubRefsOptions,

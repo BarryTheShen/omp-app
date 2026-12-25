@@ -29,6 +29,7 @@ import type { PortRegistration } from "../registry/ports";
 import { WorkThreadRefused, type WorkThreadStore } from "../threads/store";
 import { Alarms } from "./alarms";
 import { AGENTS_UP_TO_PERCENT } from "./held-back";
+import { type AskGithub, IssueWatch, KeptIssues } from "./issues";
 import { AgentJobs, JobMustWait, KeptJob } from "./jobs";
 import { nextWake } from "./next-wake";
 import { AgentRefused, type AgentStore } from "./store";
@@ -39,6 +40,8 @@ const APP: WorkThreadAuthor = { kind: "app" };
 /** The jobs a page of an agent lists. */
 const JOBS_ON_PAGE = 50;
 const NAME_MAX = 120;
+/** How much of a comment goes into a job's thread. */
+const COMMENT_MAX = 8_000;
 
 const KeptJobs = z.object({ jobs: z.array(KeptJob) });
 const KeptClock = z.object({ lookedUntil: z.number() });
@@ -80,6 +83,7 @@ export interface AgentsContext {
   readonly heldBack: (agent: Agent) => Promise<string | null>;
   /** Why this agent's chats are not walled in on this computer; null when they are. */
   readonly open: (agent: Agent) => string | null;
+  readonly github: AskGithub;
   /** Publishes an event into the replay hub. */
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
   readonly now?: () => number;
@@ -142,6 +146,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
   };
   const jobsFile = join(store.folder, "jobs.json");
   const clockFile = join(store.folder, "clock.json");
+  const issuesFile = join(store.folder, "issues.json");
 
   /** The pictures the person put into a job's thread: its chat cannot reach their files. */
   const picturesOf = async (thread: WorkThreadId): Promise<ChatHostImage[]> => {
@@ -221,10 +226,10 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     },
     settled: chats.settled,
     tell: (chat, text) => chats.tell(chat, withAppNotice(JOB_NOTICE_SOURCE, text)),
-    post: async (id, text, close = false) => {
+    post: async (id, text, state) => {
       const { summary } = await threads.post(id, { type: "update", text }, APP);
-      if (close && summary.state !== "closed")
-        await threads.post(id, { type: "state", state: "closed" }, APP);
+      if (state !== undefined && summary.state !== state)
+        await threads.post(id, { type: "state", state }, APP);
       // The chat that gave the job hears its agent's words by itself, but not the app's.
       const first = threads.read(id)?.entries[0]?.by;
       if (first?.kind === "chat")
@@ -256,6 +261,32 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     onProblem: (problem) => logger?.warn("agents.alarm_failed", { problem }),
   });
 
+  const issues = new IssueWatch({
+    now,
+    agents: () => store.list(),
+    ask: context.github,
+    load: () => readKept(issuesFile, null, (saved) => KeptIssues.parse(saved)),
+    save: (kept) => writeKept(issuesFile, kept),
+    opened: async (agent, wake, issue) => {
+      const name = `${wake.repo}#${issue.number}`;
+      const said = `${issue.title}\n\n${issue.body ?? ""}`;
+      const room = AGENT_JOB_TEXT_MAX - wake.text.length - 2;
+      const quote = quoted(`Issue ${name} (${issue.html_url})`, said, room);
+      await jobs.give(agent, {
+        why: { kind: "issue", wake: wake.id, from: name },
+        title: titleOf(issue.title, name),
+        text: [wake.text, quote].filter((each) => each !== "").join("\n\n"),
+        once: `issue:${name}`,
+      });
+    },
+    commented: async (agent, wake, comment, on) => {
+      const name = `${wake.repo}#${on}`;
+      const from = `Comment on ${name} (${comment.html_url})`;
+      await jobs.add(agent.id, `issue:${name}`, quoted(from, comment.body ?? "", COMMENT_MAX));
+    },
+    changed: tellApps,
+  });
+
   const stops = [
     threads.subscribe((summary, entry) =>
       jobs.onThread(summary.id, entry !== undefined && entry.by.kind === "person"),
@@ -264,6 +295,7 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     store.subscribe((agent) => {
       tellApps(agent);
       void alarms.look();
+      void issues.look();
       void jobs.fill();
     }),
   ];
@@ -291,6 +323,12 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     notes: await store.notesOf(agent.id),
     next: agent.on ? nextWake(agent.wakes, now()) : null,
     jobs: [...jobs.lastOf(agent.id, JOBS_ON_PAGE)],
+    problems: Object.fromEntries(
+      agent.wakes.flatMap((wake) => {
+        const problem = agent.on && wake.on ? issues.problemOf(wake) : null;
+        return problem === null ? [] : [[wake.id, problem.slice(0, 300)]];
+      }),
+    ),
     open: context.open(agent),
   });
 
@@ -354,10 +392,12 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     start: async () => {
       await jobs.restore();
       await alarms.start();
+      await issues.start();
     },
     close: () => {
       for (const stop of stops) stop();
       alarms.close();
+      issues.close();
       jobs.close();
     },
     waitsForChat: (thread) => jobs.waitsForChat(thread),

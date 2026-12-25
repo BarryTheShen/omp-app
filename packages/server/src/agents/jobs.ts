@@ -5,6 +5,7 @@ import {
   type ThreadId,
   type WorkThreadId,
   type WorkThreadImageUpload,
+  type WorkThreadState,
 } from "@omp-app/contracts";
 import { z } from "zod";
 import type { Logger } from "../logging/logger";
@@ -86,8 +87,8 @@ export interface AgentJobsDeps {
   readonly settled: (chat: ThreadId) => Promise<boolean>;
   /** Says something to a job's chat, as the app. */
   readonly tell: (chat: ThreadId, text: string) => Promise<void>;
-  /** Says something in a job's thread, as the app; `close`: and closes it. */
-  readonly post: (thread: WorkThreadId, text: string, close?: boolean) => Promise<void>;
+  /** Says something in a job's thread, as the app; `state`: and closes it, or opens it again. */
+  readonly post: (thread: WorkThreadId, text: string, state?: WorkThreadState) => Promise<void>;
   /** Stops what a chat does: its turn, and all it left running. */
   readonly stop: (chat: ThreadId) => Promise<void>;
   /**
@@ -233,6 +234,20 @@ export class AgentJobs {
     return shown(this.#job(job.id) ?? job);
   }
 
+  /**
+   * Something more on what a job was given for (`once`), as a comment on its issue: in its thread, and to its chat. An
+   * ended job goes on with it, but for one the person stopped.
+   */
+  async add(agent: AgentId, once: string, text: string): Promise<void> {
+    const job = this.#jobs.findLast((each) => each.agent === agent && each.once === once);
+    if (job === undefined || job.state === "stopped" || job.thread === null) return;
+    // One whose chat has not started is told with the job.
+    if (job.chat === null) this.#set(job.id, { text: `${job.text}\n\n${text}` });
+    await this.#deps.post(job.thread, text, "open");
+    this.onThread(job.thread, true);
+    if (job.chat !== null) await this.#deps.tell(job.chat, `New in thread ${job.thread}. ${text}`);
+  }
+
   /** Stops a job in the person's name: one that waits never begins, one at work stops, and its thread closes. */
   async stop(id: string): Promise<void> {
     const job = this.#jobs.find((each) => each.id === id);
@@ -242,7 +257,7 @@ export class AgentJobs {
     try {
       this.#set(id, { state: "stopped", endedAt: this.#deps.now(), problem: null });
       if (job.chat !== null) await this.#deps.stop(job.chat);
-      if (job.thread !== null) await this.#deps.post(job.thread, "Stopped.", true);
+      if (job.thread !== null) await this.#deps.post(job.thread, "Stopped.", "closed");
     } finally {
       this.#stopping.delete(id);
     }

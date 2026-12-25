@@ -24,6 +24,7 @@ import { CHAT_HOST_FEATURES, CHAT_HOST_PROTOCOL_VERSION } from "@omp-app/contrac
 import serverPackage from "../package.json";
 import { heldBack } from "../src/agents/held-back";
 import { AGENT_MEMORY_MAX, startArgs } from "../src/agents/home";
+import { askWithGh } from "../src/agents/issues";
 import { createAgentsRuntime } from "../src/agents/runtime";
 import { AgentStore } from "../src/agents/store";
 import { AlertReport, AlertWatch, REPORT_EVERY_MS } from "../src/alerts";
@@ -1264,6 +1265,7 @@ export async function createCompositionServer(
         agent.model?.split("/")[0] ?? (await defaultProvider()),
       ),
     open: () => null,
+    github: askWithGh(),
     publish,
     logger,
   });

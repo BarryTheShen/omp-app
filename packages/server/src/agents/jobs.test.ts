@@ -53,10 +53,10 @@ class World {
         there.busy = true;
         there.left = false;
       },
-      post: async (thread, text, close) => {
+      post: async (thread, text, state) => {
         const there = this.threads.get(thread);
         there?.said.push(text);
-        if (there !== undefined && close === true) there.closed = true;
+        if (there !== undefined && state !== undefined) there.closed = state === "closed";
         this.jobs.onThread(thread);
       },
       stop: async (chat) => {

@@ -168,6 +168,8 @@ export const AgentPage = z.object({
   notes: z.string(),
   next: AgentNext.nullable(),
   jobs: z.array(AgentJob),
+  /** What wakes it but cannot just now, by the wake's id: GitHub that could not be asked. */
+  problems: z.record(z.string(), z.string().max(300)),
   /** Whether its chats are walled in on this computer; why not, when they are not. */
   open: z.string().max(300).nullable(),
 });
