@@ -88,6 +88,8 @@ export const SessionListArgs = z.strictObject({
   limit: z.int().min(1).max(100).optional(),
   /** Each chat's `subagents` come empty (`host.sessions-without-subagents`): a list shows none of them. */
   withoutSubagents: z.boolean().optional(),
+  /** With a folder's first page, its pinned chats that are older than the page (`pinned`; `host.sessions-with-pinned`). */
+  withPinned: z.boolean().optional(),
 });
 export type SessionListArgs = z.infer<typeof SessionListArgs>;
 
@@ -100,6 +102,8 @@ export const SessionListResult = z.strictObject({
   nextCursor: Cursor.nullable(),
   /** The chats running now that have no session file yet; only a folder's first page names them (later pages hold none). */
   running: z.array(RunningSession).optional(),
+  /** The pinned chats older than this page, latest first, when they were asked for (`withPinned`). */
+  pinned: z.array(SessionFile).optional(),
 });
 export type SessionListResult = z.infer<typeof SessionListResult>;
 

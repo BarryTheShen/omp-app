@@ -24,6 +24,7 @@ import {
   McpCommandsPort,
   type SessionEntryOutputArgs,
   type SessionEntryWindow,
+  type SessionFile,
   SessionFilePath,
   SessionFileStore,
   SharesPort,
@@ -378,11 +379,8 @@ export class NativeChat {
    * It was taken for one of the folder the list shows, whose files `@` and a file's link then offered.
    */
   #askFolder(): void {
-    const sessionFile = this.#sessionFile;
-    if (this.#folder !== null || sessionFile === null) return;
-    this.client
-      .port(SessionFileStore)
-      .readSessionRow({ sessionFile: sessionFile as SessionFilePath })
+    if (this.#folder !== null || this.#sessionFile === null) return;
+    this.readRow()
       .then(({ cwd }) => {
         if (this.#disposed) return;
         this.#folder = cwd;
@@ -393,6 +391,19 @@ export class NativeChat {
       // Not known then, as before the chat opened: its next opening asks again.
       .catch(() => undefined);
   }
+
+  /** What a list says of the chat, from its file: its folder, its name. Read once it is open, and only once. */
+  readRow(): Promise<SessionFile> {
+    this.#row ??= this.client
+      .port(SessionFileStore)
+      .readSessionRow({ sessionFile: this.#sessionFile as SessionFilePath })
+      .catch((failure: unknown) => {
+        this.#row = undefined;
+        throw failure;
+      });
+    return this.#row;
+  }
+  #row: Promise<SessionFile> | undefined;
 
   /** The chat's id: known from the start for a chat on the list, once it opened for a new one. */
   get threadId(): ThreadId | null {

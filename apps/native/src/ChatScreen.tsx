@@ -70,6 +70,7 @@ import { Composer, type Mention } from "./Composer";
 import { type ChatTarget, FILL_WINDOW_BYTES, NativeChat, SLOW_FILL_WINDOW_BYTES } from "./chat";
 import { chatActions } from "./chatActions";
 import { chatCache } from "./chatCache";
+import { useChatName } from "./chatName";
 import { ChatThumb, type ChatThumbHandle } from "./chatThumb";
 import { Glass, Icon } from "./chrome";
 import { serverOrigin } from "./connection";
@@ -218,7 +219,8 @@ export interface ChatScreenProps {
   /** The chat's window (`chatPanes.ts`). */
   readonly paneKey: string;
   readonly target: ChatTarget;
-  readonly title: string;
+  /** Its name in the list; null for a chat the list does not hold. */
+  readonly listedTitle: string | null;
   /** How the link to the server is, when it is not open ("Reconnecting…"): shown in place of the name. */
   readonly status: string | null;
   /**
@@ -245,7 +247,7 @@ export const ChatScreen = memo(function ChatScreen({
   client,
   paneKey,
   target,
-  title,
+  listedTitle,
   status,
   reconnecting,
   host,
@@ -332,6 +334,7 @@ export const ChatScreen = memo(function ChatScreen({
   // The screen's bottom follows the keyboard frame by frame (the box and the list with it), not on its own timing.
   const keyboardRoom = useKeyboardRoom(insets.bottom, 0, undefined, sight);
   const snapshot = useChatPart(chat.store, whole, sight);
+  const title = useChatName(chat, target, listedTitle, snapshot.phase === "live");
   useEffect(() => chat.noteShown(snapshot), [chat, snapshot]);
   useEffect(
     () => chat.shown.start(() => AppState.currentState === "active" && sight.now()),
@@ -982,8 +985,8 @@ export const ChatScreen = memo(function ChatScreen({
     if (!front) setMenuOpen(false);
   }, [front]);
   const rowNow = () => {
-    const { rows: listed, elsewhere } = host.chats();
-    return [...listed, ...elsewhere].find((each) => each.id === chat.threadId);
+    const { rows: listed, elsewhere, older } = host.chats();
+    return [...listed, ...elsewhere, ...older].find((each) => each.id === chat.threadId);
   };
   const row = menuOpen ? rowNow() : undefined;
   const runAction = (what: string, action: () => Promise<void>) => {

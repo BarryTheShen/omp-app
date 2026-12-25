@@ -499,20 +499,30 @@ export class SessionFileStore {
     const start = found < 0 ? listed.length : found;
     const end = limit === undefined ? listed.length : start + limit;
     const page = listed.slice(start, end);
-    const outcomes = await inBatches(page, (candidate) => this.#listingEntry(candidate));
+    const wanted = after === undefined ? args.also : undefined;
+    const older =
+      wanted === undefined || wanted.size === 0
+        ? []
+        : listed.slice(end).filter((candidate) => wanted.has(this.#idOf(candidate) ?? ""));
+    const outcomes = await inBatches([...page, ...older], (candidate) =>
+      this.#listingEntry(candidate),
+    );
     const sessions: SessionFile[] = [];
-    for (const outcome of outcomes) {
+    const also: SessionFile[] = [];
+    outcomes.forEach((outcome, at) => {
       parseWarnings.push(...outcome.parseWarnings);
-      if (outcome.file) sessions.push(outcome.file);
-    }
+      if (outcome.file) (at < page.length ? sessions : also).push(outcome.file);
+    });
     // A folder's listing keeps the file each chat was found at, so opening the chat does not depend on its bucket being a
     // real directory (see `#listedFiles`).
     if (args.folder !== undefined) {
-      for (const session of sessions) this.#listedFiles.set(session.id, session.sessionFile);
+      for (const session of [...sessions, ...also])
+        this.#listedFiles.set(session.id, session.sessionFile);
     }
     const last = page.at(-1);
     return {
       sessions,
+      also,
       nextCursor: end < listed.length && last !== undefined ? encodeListingCursor(last) : null,
       parseWarnings,
       running:
@@ -548,6 +558,13 @@ export class SessionFileStore {
         serverOwnsSession(this.#options, id ?? "", candidate.file)
       );
     });
+  }
+
+  /** A chat's id without reading its file: from the name omp gives it, else from what was read of it before. */
+  #idOf(candidate: SessionCandidate): string | undefined {
+    return (
+      generatedFileName(candidate.file)?.id ?? this.#cache.get(candidate.real)?.summary?.header?.id
+    );
   }
 
   /**

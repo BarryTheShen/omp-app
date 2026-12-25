@@ -22,6 +22,8 @@ const list = {
     row("c", "Common chat"),
   ],
   elsewhere: [row("e", "Elsewhere plan", { elsewhere: "/other" as never, mark: "running" })],
+  older: [row("o", "Old plan"), row("q", "Old question")],
+  readingOlder: false,
 };
 
 const shape = (words: string, of: Parameters<typeof drawerItems>[0] = list) =>
@@ -48,11 +50,29 @@ describe("the drawer's sections", () => {
   });
 
   test("a search keeps the matching chats of each section and drops empty sections", () => {
-    expect(shape("plan")).toEqual(["# Pinned", "p", "# Running in other folders", "e"]);
+    expect(shape("pinned")).toEqual(["# Pinned", "p"]);
+    expect(shape("elsewhere plan").slice(1)).toEqual(["# Running in other folders", "e"]);
+  });
+
+  test("a search finds the chats older than the list's too, and says so while they are still read", () => {
+    expect(shape("old")).toEqual(["# Chats", "o", "q"]);
+    expect(shape("plan")).toEqual([
+      "# Pinned",
+      "p",
+      "# Running in other folders",
+      "e",
+      "# Chats",
+      "o",
+    ]);
+    const reading = { ...list, older: [], elsewhere: [], readingOlder: true };
+    expect(shape("nothing of the kind", reading)).toEqual([]);
+    expect(shape("old", { ...reading, elsewhere: [row("e", "Old elsewhere")] })[0]).toBe(
+      "! Looking through older chats…",
+    );
   });
 
   test("a folder with no chats of its own says so above the other folders' running chats", () => {
-    const empty = { rows: [], elsewhere: list.elsewhere };
+    const empty = { rows: [], elsewhere: list.elsewhere, older: [], readingOlder: false };
     expect(shape("", empty)).toEqual([
       "! No chats in this folder yet.",
       "# Running in other folders",
@@ -61,7 +81,7 @@ describe("the drawer's sections", () => {
     // A search that only other folders' chats match says this folder's had none.
     expect(shape("elsewhere")).toEqual(["! No chats match.", "# Running in other folders", "e"]);
     // Nothing at all: no rows, and the drawer's own empty words show.
-    expect(drawerItems({ rows: [], elsewhere: [] }, "")).toEqual([]);
+    expect(drawerItems({ ...empty, elsewhere: [] }, "")).toEqual([]);
   });
 
   test("a folded section shows only its header with its count; a search shows its matching rows again", () => {
@@ -84,6 +104,6 @@ describe("the drawer's sections", () => {
       drawerItems(list, "plan", folded).flatMap((item) =>
         item.kind === "row" ? [item.row.id] : [],
       ),
-    ).toEqual(["p", "e"] as never[]);
+    ).toEqual(["p", "e", "o"] as never[]);
   });
 });

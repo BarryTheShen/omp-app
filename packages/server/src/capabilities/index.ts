@@ -119,6 +119,8 @@ export const DEFAULT_HOST_CAPABILITIES = [
   "host.session-files",
   /** `A1.sessionFileStore.listSessions` with `withoutSubagents` leaves the chats' subagents out. */
   "host.sessions-without-subagents",
+  /** And with `withPinned` brings the folder's pinned chats that are older than its first page. */
+  "host.sessions-with-pinned",
   "host.session-import",
   "host.session-pins",
   "host.url-catalog",

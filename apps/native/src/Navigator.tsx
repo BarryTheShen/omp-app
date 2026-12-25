@@ -670,13 +670,10 @@ export function Navigator({
 
   // A chat's name: from this folder's list, the other folders' rows, or the running chats (a chat of another folder,
   // opened from the list's "Running in other folders", is in neither of the first two until its folder is read).
-  function titleOf({ key, threadId }: ChatPane): string {
-    const listed =
-      threadId === null
-        ? undefined
-        : ([...list.rows, ...list.elsewhere].find((each) => each.id === threadId)?.title ??
-          running.find((each) => each.threadId === threadId)?.title);
-    return listed ?? (key.startsWith("new-") ? "New chat" : "Chat");
+  function listedTitle({ threadId }: ChatPane): string | null {
+    if (threadId === null) return null;
+    const listed = [...list.rows, ...list.elsewhere].find((each) => each.id === threadId);
+    return listed?.title ?? running.find((each) => each.threadId === threadId)?.title ?? null;
   }
 
   // The chats on the screen, each with its width and where it stands.
@@ -794,7 +791,7 @@ export function Navigator({
               client={client}
               paneKey={pane.key}
               target={pane.target}
-              title={titleOf(pane)}
+              listedTitle={listedTitle(pane)}
               status={status}
               reconnecting={state === "reconnecting"}
               host={host}

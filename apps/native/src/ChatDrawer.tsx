@@ -43,7 +43,7 @@ import { showSheet } from "./actionSheet";
 import { chatActions, confirmDelete } from "./chatActions";
 import type { ChatMark, ChatRow } from "./chatRows";
 import { Icon } from "./chrome";
-import { drawerItems } from "./drawerItems";
+import { drawerItems, noChats } from "./drawerItems";
 import { FolderPicker } from "./FolderPicker";
 import { useFolded } from "./foldedSections";
 import { type Place, placesFound } from "./goTo";
@@ -175,6 +175,12 @@ export const ChatDrawer = memo(function ChatDrawer({
   const [problem, setProblem] = useState<string | null>(null);
   const [folded, fold] = useFolded();
   const items = drawerItems(list, query, folded);
+  // A search looks through the chats older than the list's too: read as it starts.
+  const searching = query.trim() !== "";
+  const { readOlder } = list;
+  useEffect(() => {
+    if (searching) readOlder();
+  }, [searching, readOlder]);
   const meaning = useMeaningSearch(client, query);
   const places = placesFound(query, column !== null);
   // Whether the reader is scrolling the list: its rows' moves are then theirs.
@@ -320,9 +326,7 @@ export const ChatDrawer = memo(function ChatDrawer({
               />
             }
             ListEmptyComponent={
-              <Text style={styles.empty}>
-                {query.trim() === "" ? "No chats in this folder yet." : "No chats match."}
-              </Text>
+              <Text style={styles.empty}>{noChats(query, list.readingOlder)}</Text>
             }
             ListFooterComponent={
               <ByMeaning
