@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /**
  * What waits for you on the dashboard (D7) on real omp: a chat asks in a Workbench thread (`thread_ask`); the dashboard
@@ -90,6 +91,95 @@ realTest.describe("new UI: every chat's questions on the dashboard", () => {
       await expect(transcript(page)).toContainText("Postgres");
       await expect(transcript(page)).toContainText("atlas");
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "the thread the dashboard shows by itself stays unread until it is touched, and stays put while other threads move",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      const ids: string[] = [];
+      for (const title of ["Older one", "Newer one"]) {
+        await box(page).fill(
+          `call_tool thread_open ${JSON.stringify({ title, kind: "task", text: "To do" })}`,
+        );
+        await box(page).press("Enter");
+        const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+        await expect(opened).toHaveCount(ids.length + 1, { timeout: 90_000 });
+        const said = (await opened.last().textContent()) ?? "";
+        ids.push(/Opened thread ([a-z0-9]+)/.exec(said)?.[1] ?? "");
+      }
+
+      const other = await realApp.open({ path: "/" });
+      await other.setViewportSize({ width: 1700, height: 1000 });
+      await other.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const board = workbench(other);
+      await board.scrollIntoViewIfNeeded();
+      const thread = board.getByRole("region", { name: "Thread: Newer one" });
+      await expect(thread.getByRole("list", { name: "Timeline" })).toContainText("To do", {
+        timeout: 30_000,
+      });
+      await other.waitForTimeout(2_000);
+      const row = (name: RegExp) => board.getByRole("button", { name });
+      await expect(row(/^Newer one, Open, new since you read it/)).toBeVisible();
+
+      // Written in, it is read, and the words stay where they are while another thread comes first.
+      const reply = thread.getByRole("textbox", { name: "Write in the thread" });
+      await reply.click();
+      await other.keyboard.type("Half a ");
+      await expect(row(/^Newer one, Open$/)).toBeVisible();
+      await box(page).fill(
+        `call_tool thread_update ${JSON.stringify({ id: ids[0], text: "Moved on" })}`,
+      );
+      await box(page).press("Enter");
+      await expect(row(/^Older one/)).toContainText("Moved on", { timeout: 60_000 });
+      await other.keyboard.type("reply");
+      await expect(reply).toHaveValue("Half a reply");
+    },
+  );
+
+  realTest(
+    "in a workspace behind, the dashboard reads nothing, and comes back as it was left",
+    async ({ realApp }) => {
+      const reads: string[] = [];
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: (page) => link.attach(page) });
+      link.hold(({ method }) => {
+        if (method.startsWith("usage")) reads.push(method);
+        return false;
+      });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await box(page).fill("hello");
+      await box(page).press("Enter");
+      await expect(transcript(page).getByText("pong")).toHaveCount(1, { timeout: 90_000 });
+
+      await page.getByRole("button", { name: /^Dashboard(,|$)/ }).click();
+      const board = page.locator('[data-tour="dashboard"]');
+      const item = board.getByRole("textbox", { name: "New to-do" });
+      await item.fill("Half a thought");
+      const scroller = board.locator("> div");
+      await scroller.evaluate((element) => element.scrollTo({ top: 300 }));
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
+
+      const tabs = page.getByRole("tablist", { name: "Workspaces" }).getByRole("tab");
+      await tabs.first().click();
+      await expect(box(page)).toBeVisible();
+      // What is under way when it goes behind may still be asked for.
+      await page.waitForTimeout(1_000);
+      reads.length = 0;
+      await box(page).fill("hello again");
+      await box(page).press("Enter");
+      await expect(transcript(page).getByText("pong")).toHaveCount(2, { timeout: 90_000 });
+      await page.waitForTimeout(1_000);
+      expect(reads).toEqual([]);
+
+      await tabs.last().click();
+      await expect(item).toHaveValue("Half a thought");
+      await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(300);
+      await expect.poll(() => reads.length).toBeGreaterThan(0);
     },
   );
 

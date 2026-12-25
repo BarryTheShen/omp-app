@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import type { Desktop, Which } from "./desktop";
+import type { Desktop, Item, Which } from "./desktop";
 import { saidOnServer } from "./line";
 import { until } from "./server";
 import { world } from "./world";
@@ -48,6 +48,32 @@ check(
     await app.one(await inIt(app, { text: "Buy two tickets" }));
   },
   90_000,
+);
+
+check(
+  "a to-do removed while its editor is open keeps the editor, and can be added again as written",
+  async ({ app }) => {
+    await tab(app, "To do");
+    // The filter was left at Done.
+    await app.press(await inIt(app, { text: "To do", kind: "Label", at: 1 }));
+    await app.press(await inIt(app, { name: "New to-do" }));
+    app.type("Call the shop");
+    app.key("Return");
+    const item = await app.still(await inIt(app, { text: "Call the shop", kind: "Label" }));
+    app.move(item.x + 20, item.y + item.h / 2);
+    await app.press(await inIt(app, { name: "Edit Call the shop" }));
+    const title: Which = { name: "Title", kind: /Field|TextInput/ };
+    await until("its title's field", async () => (await app.all(title)).length > 0);
+    await app.press(title);
+    app.key("ctrl+a");
+    app.type("Call the shop at nine");
+    await app.press(await inIt(app, { name: "Remove Call the shop" }));
+    await app.one(await inIt(app, { text: "This item was removed meanwhile." }));
+    await app.press(await inIt(app, { says: "Add it again" }));
+    await app.gone(await inIt(app, { says: "Add it again" }));
+    await app.one(await inIt(app, { text: "Call the shop at nine", kind: "Label" }));
+  },
+  60_000,
 );
 
 check(
@@ -107,6 +133,71 @@ check("the speed page draws what the devices told", async ({ app }) => {
   );
   expect(await app.stood()).toBeLessThan(200);
 });
+
+/** The clock `minutes` from now as a rule's hours take it: the server runs beside the test, in its zone. */
+const clock = (minutes: number): string =>
+  new Date(Date.now() + minutes * 60_000).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+check(
+  "the chats a rule holds are listed with no order to change, and Continue now and Skip let one go",
+  async ({ app }) => {
+    // A second chat: the first tests' one is held too.
+    await app.newChat();
+    await app.say("hello again");
+    await app.one({ kind: "Rich", text: "pong" }, 20_000);
+    app.key("ctrl+shift+d");
+    await tab(app, "Usage");
+    /** Its part, once the page is scrolled to where it is whole. */
+    const seen = async (which: Which, up = false): Promise<Item> => {
+      const area = await app.one(AREA);
+      let at: Item | undefined;
+      await until(`${JSON.stringify(which)} in sight`, async () => {
+        at = (await app.all(await inIt(app, which)))[0];
+        if (at !== undefined && at.y > area.y + 60 && at.y + at.h < area.y + area.h) return true;
+        app.wheel(area, up || (at !== undefined && at.y <= area.y + 60) ? -2 : 2);
+        await app.settle();
+        return false;
+      });
+      return at as Item;
+    };
+    const press = async (which: Which, up = false): Promise<void> => {
+      await seen(which, up);
+      await app.press(await inIt(app, which));
+    };
+    const type = async (name: string, words: string): Promise<void> => {
+      await press({ name, kind: /Field/ });
+      app.key("ctrl+a");
+      app.type(words);
+    };
+    await press({ says: "New rule" });
+    await type("Name", "Day hours");
+    // The hours are on in a new rule, and so is the 5-hour window, which no test's account has.
+    await type("From", clock(-2));
+    await type("To", clock(60));
+    await press({ says: "Every chat, also those started later" });
+    await press({ says: "Save rule" });
+
+    await seen({ text: /Day hours: inside its hours until/, at: 0 });
+    const held = async (): Promise<number> =>
+      (await app.all(await inIt(app, { name: "Continue now", kind: "Plain" }))).length;
+    await until("both chats held", async () => (await held()) === 2, 60_000);
+    await seen({ text: "Skip leaves a chat paused for you to resume." });
+    await app.one(await inIt(app, { text: "Held chats" }));
+    expect(await app.all(await inIt(app, { says: /^Move |^Continues at / }))).toEqual([]);
+    app.picture("held-chats");
+    await press({ says: "Continue now", at: 0 });
+    await until("one let go", async () => (await held()) === 1, 30_000);
+    await press({ says: "Skip", at: 0 });
+    await app.one(await inIt(app, { text: /^No chat is held/ }), 30_000);
+    // The rule stands over the list.
+    await press({ says: "Remove" }, true);
+    await app.one(await inIt(app, { text: /^No rules yet/ }), 30_000);
+  },
+  180_000,
+);
 
 check(
   "every part of the dashboard scrolls to its end without a halt",

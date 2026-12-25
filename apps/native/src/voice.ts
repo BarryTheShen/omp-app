@@ -14,9 +14,9 @@ import { Linking } from "react-native";
 import { follow } from "../../ui/src/follow";
 import { loudness, loudnessDb } from "../../ui/src/voice/capture";
 import { PieceCutter } from "../../ui/src/voice/cutter";
-import { RATE, encodeWav, Resampler } from "../../ui/src/voice/wav";
-import { fromBase64, toBase64 } from "./utf8";
-import { voiceLocal } from "./voiceLocal";
+import { encodeWav, RATE, Resampler } from "../../ui/src/voice/wav";
+import { toBase64 } from "./utf8";
+import { type KeptRecording, voiceLocal } from "./voiceLocal";
 
 export interface MicStream {
   start(): Promise<void>;
@@ -32,10 +32,18 @@ export type VoicePhase =
   | "review"
   | "error";
 
+/** The box a recording is for. */
+export interface VoiceOwner {
+  /** The same for every screen of one chat or thread, and another for each; a new chat's changes once it has its id. */
+  readonly key: () => string;
+  /** What it is called, for the other boxes (`RecordingElsewhere`). */
+  readonly title: string;
+}
+
 export interface VoiceSnapshot {
   readonly phase: VoicePhase;
   readonly recordingId: string | null;
-  readonly owner: string | null;
+  readonly owner: VoiceOwner | null;
   readonly ms: number;
   readonly level: number;
   readonly pieces: number;
@@ -46,15 +54,24 @@ export interface VoiceSnapshot {
 }
 
 const IDLE: VoiceSnapshot = {
-  phase: "idle", recordingId: null, owner: null, ms: 0, level: 0, pieces: 0, unsent: 0,
-  recording: null, error: null, recovered: [],
+  phase: "idle",
+  recordingId: null,
+  owner: null,
+  ms: 0,
+  level: 0,
+  pieces: 0,
+  unsent: 0,
+  recording: null,
+  error: null,
+  recovered: [],
 };
 const WRITING_MS = 120_000;
 const MIN_PIECE = Math.round(RATE * 0.3);
 
 function failureWords(failure: unknown): string {
   const message = failure instanceof Error ? failure.message : String(failure);
-  if (/permission|denied|not allowed/i.test(message)) return "The microphone is not allowed. Allow it in Settings.";
+  if (/permission|denied|not allowed/i.test(message))
+    return "The microphone is not allowed. Allow it in Settings.";
   if (/not found|no device/i.test(message)) return "No microphone was found.";
   return `The microphone could not start: ${message}`;
 }
@@ -68,7 +85,9 @@ const PHONE_QUIET_DB = -52;
 const PHONE_LOUD_DB = -24;
 
 /** The middle and loud end of a recording's blocks above the noise, in whole dB, for the `voice-level` report. */
-function levelSpread(counts: readonly number[]): { p50: number; p90: number; blocks: number } | null {
+function levelSpread(
+  counts: readonly number[],
+): { p50: number; p90: number; blocks: number } | null {
   const blocks = counts.reduce((sum, count) => sum + count, 0);
   if (blocks === 0) return null;
   const at = (share: number) => {
@@ -83,6 +102,9 @@ function levelSpread(counts: readonly number[]): { p50: number; p90: number; blo
 }
 /** Blocks quieter than this (dB) are not counted in the report. */
 const LEVEL_FLOOR = 70;
+
+const unsentIn = (recordings: readonly KeptRecording[]): number =>
+  recordings.reduce((sum, { pieces }) => sum + pieces.length, 0);
 
 /** One recording, with durable local pieces sent to the server as they are cut. */
 export class NativeVoice {
@@ -109,25 +131,30 @@ export class NativeVoice {
   constructor(client: AppClient) {
     this.#client = client;
     void this.recover();
+    // What the line kept back goes once it is there again, not only at the next start.
+    client.onOutage(() => void this.#drain());
     follow<SpeechRecording>(client.subscribe(SpeechToTextPort, "recording"), (recording) => {
       if (recording.id === this.#snapshot.recordingId) this.#set({ recording });
     });
   }
-  setStream(stream: MicStream | null): void { this.#stream = stream; }
+  setStream(stream: MicStream | null): void {
+    this.#stream = stream;
+  }
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   };
   readonly getSnapshot = (): VoiceSnapshot => this.#snapshot;
-  readonly levelNow = (): number => this.#snapshot.phase === "recording" ? this.#snapshot.level : 0;
+  readonly levelNow = (): number =>
+    this.#snapshot.phase === "recording" ? this.#snapshot.level : 0;
 
   async recover(): Promise<void> {
-    const recovered = voiceLocal.recover();
+    const recovered = await voiceLocal.recover();
     if (recovered.length) this.#set({ recovered });
     await this.#drain();
   }
 
-  async start(owner: string, onText: (text: string, send: boolean) => void): Promise<void> {
+  async start(owner: VoiceOwner, onText: (text: string, send: boolean) => void): Promise<void> {
     if (!["idle", "error"].includes(this.#snapshot.phase)) return;
     if (this.#snapshot.phase === "error" && this.#snapshot.recordingId !== null) await this.#end();
     this.#id = `phone-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -138,8 +165,14 @@ export class NativeVoice {
     this.#cutter = new PieceCutter();
     this.#resampler = null;
     this.#onText = onText;
-    this.#set({ ...IDLE, recovered: this.#snapshot.recovered, phase: "starting", recordingId: this.#id, owner });
-    voiceLocal.begin(this.#id, this.#startedAt);
+    this.#set({
+      ...IDLE,
+      recovered: this.#snapshot.recovered,
+      phase: "starting",
+      recordingId: this.#id,
+      owner,
+    });
+    void voiceLocal.begin(this.#id, this.#startedAt);
     await this.#openMic();
   }
   async resume(): Promise<void> {
@@ -147,8 +180,12 @@ export class NativeVoice {
     this.#set({ phase: "starting" });
     await this.#openMic();
   }
-  pause(): void { this.#stopMic("paused"); }
-  stopped(): void { this.#stopMic("stopped"); }
+  pause(): void {
+    this.#stopMic("paused");
+  }
+  stopped(): void {
+    this.#stopMic("stopped");
+  }
 
   readonly take = (buffer: AudioStreamBuffer): void => {
     if (this.#snapshot.phase !== "recording") return;
@@ -173,12 +210,12 @@ export class NativeVoice {
   #sendPiece(samples: Int16Array): void {
     if (samples.length < MIN_PIECE) return;
     const index = this.#pieces++;
-    voiceLocal.piece(this.#id, this.#startedAt, index, samples);
+    const wav = encodeWav(samples);
+    void voiceLocal.piece(this.#id, this.#startedAt, index, wav);
     this.#set({ pieces: this.#pieces });
-    this.#sending = this.#sending.then(() => this.#uploadPiece(this.#id, this.#startedAt, index, encodeWav(samples))).catch(() => {
-      const unsent = voiceLocal.pending().reduce((sum, recording) => sum + recording.pieces.filter(Boolean).length, 0);
-      this.#set({ unsent });
-    });
+    this.#sending = this.#sending
+      .then(() => this.#uploadPiece(this.#id, this.#startedAt, index, wav))
+      .catch(async () => this.#set({ unsent: unsentIn(await voiceLocal.pending()) }));
   }
   #stopMic(next: "paused" | "stopped"): void {
     if (this.#snapshot.phase !== "recording") return;
@@ -189,11 +226,14 @@ export class NativeVoice {
     this.#ticker = null;
     this.#partialTimer = null;
     this.#sendPiece(this.#cutter.flush());
-    voiceLocal.partial(this.#id, this.#startedAt, this.#pieces, new Int16Array());
-    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
+    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+      () => undefined,
+    );
     this.#set({ phase: next, ms: this.#recordedMs, level: 0 });
     // How loud the owner's voice reached the microphone, to keep the line's range right (`voice-level` in the log).
-    const spread = levelSpread(Array.from({ length: LEVEL_FLOOR + 1 }, (_, db) => this.#levels[db] ?? 0));
+    const spread = levelSpread(
+      Array.from({ length: LEVEL_FLOOR + 1 }, (_, db) => this.#levels[db] ?? 0),
+    );
     this.#levels = [];
     if (spread !== null)
       this.#client.noteTrace({
@@ -222,10 +262,18 @@ export class NativeVoice {
       }
       this.#since = Date.now();
       this.#set({ phase: "recording", error: null });
-      this.#ticker = setInterval(() => this.#set({ ms: this.#recordedMs + Date.now() - this.#since }), 250);
-      this.#partialTimer = setInterval(() => voiceLocal.partial(this.#id, this.#startedAt, this.#pieces, this.#cutter.peek()), 5_000);
+      this.#ticker = setInterval(
+        () => this.#set({ ms: this.#recordedMs + Date.now() - this.#since }),
+        250,
+      );
+      this.#partialTimer = setInterval(
+        () => void voiceLocal.partial(this.#id, this.#pieces, encodeWav(this.#cutter.peek())),
+        5_000,
+      );
     } catch (failure) {
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+        () => undefined,
+      );
       this.#set({ phase: "error", error: failureWords(failure) });
     }
   }
@@ -260,10 +308,41 @@ export class NativeVoice {
   }
   async deleteRecording(id: string): Promise<void> {
     await this.#client.port(SpeechToTextPort).discard({ recordingId: id });
-    voiceLocal.remove(id);
+    await voiceLocal.remove(id);
   }
-  dismissRecovered(): void { this.#set({ recovered: [] }); }
-  async openSettings(): Promise<void> { await Linking.openSettings(); }
+  /** The text of the recordings the app was closed on, once it is written out; they stay in Recent recordings. */
+  async recoveredText(): Promise<string> {
+    const { recovered } = this.#snapshot;
+    const deadline = Date.now() + WRITING_MS;
+    while (Date.now() < deadline) {
+      await this.#drain();
+      const listed = await this.#client
+        .port(SpeechToTextPort)
+        .list({})
+        .then(({ recordings }) => recordings.filter(({ id }) => recovered.includes(id)))
+        .catch(() => []);
+      const written = ({ pieceCount, pieces }: SpeechRecording): boolean =>
+        pieceCount !== undefined &&
+        pieces.length >= pieceCount &&
+        pieces.every(({ state }) => state === "done" || state === "failed");
+      if (listed.length === recovered.length && listed.every(written)) {
+        this.dismissRecovered();
+        return listed
+          .toSorted((a, b) => a.startedAt - b.startedAt)
+          .map(({ text }) => text)
+          .filter((text) => text !== "")
+          .join(" ");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error("Its text did not come back in time. It is in Recent recordings.");
+  }
+  dismissRecovered(): void {
+    this.#set({ recovered: [] });
+  }
+  async openSettings(): Promise<void> {
+    await Linking.openSettings();
+  }
   #end(): Promise<void> {
     if (this.#ended) return this.#sending;
     this.#ended = true;
@@ -276,8 +355,10 @@ export class NativeVoice {
     this.#ticker = null;
     this.#partialTimer = null;
     this.#sendPiece(this.#cutter.flush());
-    voiceLocal.end(this.#id, this.#startedAt, this.#pieces);
-    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
+    void voiceLocal.end(this.#id, this.#startedAt, this.#pieces);
+    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+      () => undefined,
+    );
     return this.#sending.then(() => this.#drain());
   }
   async #waitForText(id: string, count: number): Promise<SpeechRecording | null> {
@@ -285,11 +366,18 @@ export class NativeVoice {
     const deadline = Date.now() + WRITING_MS;
     while (Date.now() < deadline) {
       await this.#drain();
-      const recording = await this.#client.port(SpeechToTextPort).list({})
+      const recording = await this.#client
+        .port(SpeechToTextPort)
+        .list({})
         .then((result) => result.recordings.find((each) => each.id === id) ?? null)
         .catch(() => null);
       if (recording !== null) this.#set({ recording, unsent: 0 });
-      if (recording !== null && recording.pieces.length >= count && recording.pieces.every((piece) => piece.state === "done" || piece.state === "failed")) return recording;
+      if (
+        recording !== null &&
+        recording.pieces.length >= count &&
+        recording.pieces.every((piece) => piece.state === "done" || piece.state === "failed")
+      )
+        return recording;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     this.#set({ phase: "error", error: "The text did not come back in time." });
@@ -300,29 +388,40 @@ export class NativeVoice {
     let offset = 0;
     while (offset < wav.length) {
       const chunk = wav.subarray(offset, offset + MAX_FILE_CHUNK_BYTES);
-      const result = await port.putPiece({ recordingId: id, startedAt, index, offset, data: toBase64(chunk), size: wav.length });
+      const result = await port.putPiece({
+        recordingId: id,
+        startedAt,
+        index,
+        offset,
+        data: toBase64(chunk),
+        size: wav.length,
+      });
       if (result.complete) break;
       offset = result.received > offset ? result.received : offset + chunk.length;
     }
-    voiceLocal.removePiece(id, index);
+    await voiceLocal.removePiece(id, index);
   }
   async #drain(): Promise<void> {
-    this.#draining = this.#draining.then(async () => {
-      const pending = voiceLocal.pending();
-      const unsent = pending.reduce((sum, recording) => sum + recording.pieces.filter(Boolean).length, 0);
-      if (this.#snapshot.recordingId !== null) this.#set({ unsent });
-      for (const recording of pending) {
-        for (const piece of recording.pieces) {
-          if (piece === undefined) continue;
-          await this.#uploadPiece(recording.id, recording.startedAt, piece.index, voiceLocal.pieceBytes(piece));
+    this.#draining = this.#draining
+      .then(async () => {
+        const pending = await voiceLocal.pending();
+        if (this.#snapshot.recordingId !== null) this.#set({ unsent: unsentIn(pending) });
+        for (const recording of pending) {
+          for (const piece of recording.pieces) {
+            const wav = await voiceLocal.pieceBytes(piece);
+            if (wav !== null)
+              await this.#uploadPiece(recording.id, recording.startedAt, piece.index, wav);
+          }
+          if (recording.pieceCount !== undefined) {
+            await this.#client
+              .port(SpeechToTextPort)
+              .finish({ recordingId: recording.id, pieceCount: recording.pieceCount });
+            await voiceLocal.remove(recording.id);
+          }
         }
-        if (recording.pieceCount !== undefined) {
-          await this.#client.port(SpeechToTextPort).finish({ recordingId: recording.id, pieceCount: recording.pieceCount });
-          voiceLocal.remove(recording.id);
-        }
-      }
-      if (this.#snapshot.recordingId !== null) this.#set({ unsent: 0 });
-    }).catch(() => undefined);
+        if (this.#snapshot.recordingId !== null) this.#set({ unsent: 0 });
+      })
+      .catch(() => undefined);
     return this.#draining;
   }
   #reset(): void {
@@ -330,7 +429,9 @@ export class NativeVoice {
     clearInterval(this.#partialTimer ?? undefined);
     this.#ticker = null;
     this.#partialTimer = null;
-    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => undefined);
+    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+      () => undefined,
+    );
     this.#set({ ...IDLE, recovered: this.#snapshot.recovered });
   }
   #set(change: Partial<VoiceSnapshot>): void {
@@ -339,10 +440,17 @@ export class NativeVoice {
   }
 }
 
+/** Whether the recording under way is `owner`'s. */
+export const recordsFor = (snapshot: VoiceSnapshot, owner: VoiceOwner): boolean =>
+  snapshot.phase !== "idle" && snapshot.owner?.key() === owner.key();
+
 const sessions = new WeakMap<AppClient, NativeVoice>();
 export function voiceFor(client: AppClient): NativeVoice {
   let session = sessions.get(client);
-  if (session === undefined) { session = new NativeVoice(client); sessions.set(client, session); }
+  if (session === undefined) {
+    session = new NativeVoice(client);
+    sessions.set(client, session);
+  }
   return session;
 }
 export function voiceUsable(read: SpeechSettingsRead | null): boolean {

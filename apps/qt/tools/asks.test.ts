@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as web from "../../ui/src/chat/asks";
 import * as webForm from "../../ui/src/chat/form-answer";
+import { HalfAnswers, writtenText } from "../../ui/src/chat/keptAnswers";
 import * as qt from "../qml/asks.mjs";
 
 // The desktop app's question card follows the web app's rules: each function of `qml/asks.mjs` gives what the web
@@ -95,4 +96,24 @@ describe("omp's form as the web app's card fills, checks and answers it", () => 
     for (const cards of [[], [card, card, card]])
       expect(qt.formAnswer(fields, values, cards, [true, false])).toEqual(webForm.formAnswer({ sections: [], fields, cards }, values, [true, false]));
   });
+});
+
+test("answers half given are kept as the web keeps them", () => {
+  const files = [{ text: "" }, { text: "" }] as const;
+  const store = { keptAnswers: () => files[0].text, keepAnswers: (text: string) => (files[0].text = text) };
+  const theirs = new HalfAnswers(() => ({
+    getItem: () => files[1].text || null,
+    setItem: (_key, text) => (files[1].text = text),
+  }));
+  const question = (chat: string, id: string, asked = "one") => ({ chat, id, asked });
+  for (let at = 0; at < 25; at += 1) {
+    qt.keepHalf(store, question("c", String(at)), { at, typed: "a" }, { at });
+    theirs.keep(question("c", String(at)), { at, typed: "a" }, { at });
+  }
+  qt.forgetHalf(store, question("c", "24"));
+  theirs.forget("c", "24");
+  expect(JSON.parse(files[0].text)).toEqual(JSON.parse(files[1].text));
+  for (const [chat, id, asked] of [["c", "24", "one"], ["c", "23", "one"], ["c", "23", "two"], ["d", "23", "one"], ["c", "0", "one"]])
+    expect(qt.halfGiven(store, question(chat, id, asked))).toEqual(theirs.read(chat, id, asked));
+  for (const text of [undefined, "", "a key", "two\nlines", "\none line\n"]) expect(qt.writtenText(text)).toBe(writtenText(text));
 });

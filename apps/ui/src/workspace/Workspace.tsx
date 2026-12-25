@@ -36,6 +36,7 @@ import {
 } from "react";
 import { type Options, useHotkeys } from "react-hotkeys-hook";
 import { Button } from "@/components/ui/button";
+import { bounded } from "../Boundary";
 import type { ComposerHandle } from "../chat/Composer";
 import type { ChatController, ChatTarget } from "../chat/controller";
 import { forgetNewChatDraft } from "../chat/drafts";
@@ -86,19 +87,19 @@ import {
   goToTab,
   idleTabs,
   insertTab,
+  keepLayout,
   keepTab,
-  layoutStorage,
   loadTabs,
   moveTab,
   moveTabTo,
   nameAfterChat,
   pinTab,
   previewTab,
+  readLayout,
   renameTab,
   reopenTab,
   saveLayout,
   stepTab,
-  TABS_KEY,
   touchTabs,
   type WorkspaceTab,
   type WorkspaceTabs,
@@ -108,10 +109,10 @@ import type { WorkspacesActions, WorkspacesStore } from "./workspaces";
 const THEME: DockviewTheme = { name: "omp", className: "dockview-theme-omp" };
 /** A chat's pane, the side panel, a file opened from the Files panel (#2782), and the dashboard. */
 const COMPONENTS = {
-  chat: ChatPanel,
-  side: SidePane,
-  file: FilePane,
-  [DASHBOARD_PANE]: DashboardPane,
+  chat: bounded(ChatPanel),
+  side: bounded(SidePane),
+  file: bounded(FilePane),
+  [DASHBOARD_PANE]: bounded(DashboardPane),
 };
 /** How much one resize key widens, narrows, heightens or shortens the focused pane. */
 const RESIZE_STEP_PX = 48;
@@ -273,9 +274,7 @@ export function Workspace({
 }): ReactNode {
   const onShownRef = useRef(onShown);
   onShownRef.current = onShown;
-  const [tabs, setTabs] = useState<WorkspaceTabs>(() =>
-    loadTabs(layoutStorage().getItem(TABS_KEY)),
-  );
+  const [tabs, setTabs] = useState<WorkspaceTabs>(() => loadTabs(readLayout()));
   const [renaming, setRenaming] = useState<string | null>(null);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -356,7 +355,7 @@ export function Workspace({
     return (last === undefined ? undefined : api.getPanel(last)) ?? api.panels.find(isChatPane);
   }, []);
 
-  useEffect(() => layoutStorage().setItem(TABS_KEY, JSON.stringify(tabs)), [tabs]);
+  useEffect(() => keepLayout(JSON.stringify(tabs)), [tabs]);
 
   // When each workspace was last in front: the one leaving the front and the one coming to it, now.
   const shownBefore = useRef<string | null>(null);
@@ -1378,8 +1377,15 @@ export function Workspace({
                 leading={stripLeading}
               />
             )}
-            {/* Typing anywhere in the workspace in front keeps it when it is a preview. */}
-            <div className="relative min-h-0 flex-1" onInput={keepShown}>
+            {/* Typing anywhere in the workspace in front keeps it when it is a preview, and so does a picture or a file
+                pasted or dropped there, which the next chat opened took away with it (2026-12-24). */}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: hears what bubbles from the chats' boxes */}
+            <div
+              className="relative min-h-0 flex-1"
+              onInput={keepShown}
+              onPaste={keepShown}
+              onDrop={keepShown}
+            >
               {tabs.tabs.map((tab) => (
                 <div
                   key={tab.id}

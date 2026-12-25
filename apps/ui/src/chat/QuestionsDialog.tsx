@@ -25,12 +25,19 @@ import {
   reviewLine,
   useSecondsLeft,
 } from "./asks";
+import { type HalfAnswer, writtenText } from "./keptAnswers";
 
 /** The radio value of Other…: no option of omp's can have it, as omp reserves its own rows' labels. */
 const OTHER = "\u0000other";
 
 /** A choice's row, all of it its target: on a phone 44 px for one line (#2816), the mark beside its first line. */
 const CHOICE_ROW = "flex items-start gap-2.5 max-sm:py-[13px]";
+
+/** The answers half given, and the question on screen. */
+interface GivenAsk {
+  readonly tab: number;
+  readonly chosen: readonly Chosen[];
+}
 
 /**
  * omp's questions (#2795), as omp's own question dialog asks them: one question at a time, a tab for each and a Review
@@ -46,9 +53,12 @@ export function QuestionsDialog({
   error,
   waiting,
   onAnswer,
+  half = null,
   inPanel = false,
 }: {
   readonly dialog: AskDialog;
+  /** What was given before the card was drawn anew, and its keeper. */
+  readonly half?: HalfAnswer<GivenAsk> | null;
   readonly busy: boolean;
   readonly error: string | null;
   readonly waiting: number;
@@ -59,10 +69,28 @@ export function QuestionsDialog({
   const count = questions.length;
   /** The Review tab's index; with one question there is none. */
   const reviewTab = count > 1 ? count : null;
-  const [tab, setTab] = useState(0);
-  const [chosen, setChosen] = useState<readonly Chosen[]>(() =>
-    questions.map(() => NOTHING_CHOSEN),
+  const [before] = useState(half?.given);
+  const [tab, setTab] = useState(before?.tab ?? 0);
+  const [chosen, setChosen] = useState<readonly Chosen[]>(
+    () =>
+      // Read back from storage, what was left undefined is not there.
+      before?.chosen.map((each) => ({ ...NOTHING_CHOSEN, ...each })) ??
+      questions.map(() => NOTHING_CHOSEN),
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: at each change of the answers, not of who keeps them
+  useEffect(() => {
+    half?.keep(
+      { tab, chosen },
+      {
+        tab,
+        chosen: chosen.map(({ picked, typed, note }) => ({
+          picked,
+          typed: writtenText(typed),
+          note: writtenText(note),
+        })),
+      },
+    );
+  }, [tab, chosen]);
   const [highlight, setHighlight] = useState<readonly number[]>(() =>
     questions.map((question) => question.recommended ?? 0),
   );

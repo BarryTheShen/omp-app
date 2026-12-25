@@ -170,6 +170,7 @@ function createContext(
     sessionFileStore: {
       listSessions: async () => ({
         sessions: [session],
+        also: [],
         nextCursor: null,
         parseWarnings: [],
         running: [],

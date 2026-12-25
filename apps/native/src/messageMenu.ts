@@ -3,9 +3,10 @@
  * message in a sheet of its own, to pick part of it), and on your own message Edit (the chat goes back to just before
  * it, its text in the box), as the omp app's touch-and-hold. A light haptic says the press was taken.
  */
+
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { ActionSheetIOS } from "react-native";
+import { showSheet } from "./actionSheet";
 
 export function openMessageMenu(
   text: string,
@@ -24,7 +25,7 @@ export function openMessageMenu(
     { label: "Select Text", act: () => onSelectText(text) },
     ...(onEdit === null ? [] : [{ label: "Edit", act: onEdit }]),
   ];
-  ActionSheetIOS.showActionSheetWithOptions(
+  showSheet(
     {
       options: [...options.map((option) => option.label), "Cancel"],
       cancelButtonIndex: options.length,

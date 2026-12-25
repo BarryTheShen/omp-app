@@ -61,6 +61,20 @@ fn running_chats_come_first_each_part_in_the_servers_order() {
 }
 
 #[test]
+fn a_pin_pressed_shows_before_the_server_has_it() {
+    let mut chats = list(vec![session("a", "A", false), session("b", "B", false)]);
+    chats.read_pins(&json!({ "pins": [{ "sessionId": "b" }], "revision": "r1" }));
+    let presses = chats.presses();
+    presses.lock().unwrap().press("a", true, "pins");
+    presses.lock().unwrap().press("b", false, "pins");
+    assert_eq!(shape(&chats), vec![("Pinned".to_owned(), strs(&["a"])), ("Chats".to_owned(), strs(&["b"]))]);
+    presses.lock().unwrap().press("a", false, "pins");
+    assert_eq!(shape(&chats), vec![("Chats".to_owned(), strs(&["a", "b"]))]);
+    // What the server has is as it was.
+    assert_eq!(chats.pin_revision(), Some("r1"));
+}
+
+#[test]
 fn pinned_and_waiting_chats_get_their_sections_and_waiting_beats_pinned() {
     let mut chats = list(vec![session("a", "A", false), session("b", "B", false), session("c", "C", false)]);
     chats.read_pins(&json!({ "pins": [{ "sessionId": "b" }, { "sessionId": "c" }], "revision": "r1" }));

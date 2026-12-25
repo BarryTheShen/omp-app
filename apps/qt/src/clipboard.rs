@@ -9,7 +9,7 @@ pub mod ffi {
 
         /// The copied picture's bytes in a type omp's models read (its own PNG, JPEG, GIF or WebP, else the image as
         /// PNG), its type in `mime`; empty when no picture was copied.
-        fn clipboard_picture(mime: &mut String) -> Vec<u8>;
+        fn clipboard_picture(mime: &mut String) -> UniquePtr<CxxString>;
 
         /// The copied `text/uri-list` (a file manager's copied files), empty for none.
         fn clipboard_uri_list() -> String;

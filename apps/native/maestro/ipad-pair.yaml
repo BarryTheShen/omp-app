@@ -1,0 +1,44 @@
+# The iPad's pairing, as `pair.yaml`. Upright it is wide enough for the chat list as a column, so the list is there
+# without a button; a new device also gets the welcome over the chat (Done puts it away).
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Server address|Hide the chat list"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Server address"
+    commands:
+      - tapOn: "Server address"
+      - inputText: ${SERVER}
+      - tapOn: "Enter a code instead"
+      - tapOn: "One-time code"
+      - inputText: ${CODE}
+      - takeScreenshot: ipad-pairing
+      - tapOn: "Pair"
+- extendedWaitUntil:
+    visible: "Hide the chat list|Welcome to omp"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Welcome to omp"
+    timeout: 25000
+    optional: true
+- takeScreenshot: ipad-welcome
+- repeat:
+    while:
+      visible: "Welcome to omp"
+    times: 6
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - tapOn: "Done"
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
+    timeout: 30000
+- assertVisible:
+    id: "message-box"
+- takeScreenshot: ipad-paired

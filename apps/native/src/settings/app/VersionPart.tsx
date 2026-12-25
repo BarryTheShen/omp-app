@@ -4,35 +4,33 @@
  * brought this release, with Go back; Look for a newer release.
  */
 import type { AppClient } from "@omp-app/client";
-import { AppPort, type AppUpdates } from "@omp-app/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { AppPort } from "@omp-app/contracts";
+import { useIsFocused } from "@react-navigation/native";
+import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { serverUpdate, versionWords } from "../../../../ui/src/settings/appUpdates";
 import { Button, kit } from "../../dashboard/kit";
+import { ServerUpdateLine } from "../../ServerUpdateLine";
+import { serverUpdateOf, useServerUpdate } from "../../serverUpdate";
 import { Section } from "../../UsageTab";
 import { Command, dayOf, failureWords, timeOf } from "./kit";
-
-/** How often an update under way is read again. */
-const FOLLOW_MS = 3_000;
+import { useKept, useReading } from "./useKept";
 
 export function VersionPart({ client }: { client: AppClient }) {
-  const [server, setServer] = useState<string | null>(null);
-  const [updates, setUpdates] = useState<AppUpdates | null>(null);
+  const [server, setServer] = useKept<string>("version");
+  useReading(client, "app version", server === null);
+  const { updates, step } = useServerUpdate(client);
   const [busy, setBusy] = useState(false);
   const [looking, setLooking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const update = serverUpdateOf(client);
 
-  const read = useCallback(
-    (check: boolean): void => {
-      if (check) setLooking(true);
-      client
-        .port(AppPort)
-        .appUpdates(check ? { check } : {})
-        .then(setUpdates, () => undefined)
-        .finally(() => check && setLooking(false));
-    },
-    [client],
-  );
+  useEffect(() => {
+    update.read().catch(() => undefined);
+  }, [update]);
+  // Again once the server is back from its restart: it runs another release then.
+  const back = step.kind === "back";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `back` asks for the release the server runs now
   useEffect(() => {
     let alive = true;
     client
@@ -42,25 +40,26 @@ export function VersionPart({ client }: { client: AppClient }) {
         (info) => alive && setServer(info.serverVersion),
         () => undefined,
       );
-    read(false);
     return () => {
       alive = false;
     };
-  }, [client, read]);
-  const following = updates?.job?.step === "downloading" || updates?.job?.step === "installing";
-  useEffect(() => {
-    if (!following) return;
-    const timer = setInterval(() => read(false), FOLLOW_MS);
-    return () => clearInterval(timer);
-  }, [following, read]);
+  }, [client, back, setServer]);
+  const onScreen = useIsFocused();
+  useEffect(() => (onScreen ? update.shownInSettings() : undefined), [onScreen, update]);
 
+  const look = (): void => {
+    setLooking(true);
+    update
+      .read(true)
+      .catch(() => undefined)
+      .finally(() => setLooking(false));
+  };
   const install = (version: string): void => {
     setBusy(true);
     setProblem(null);
-    client
-      .port(AppPort)
-      .updateApp({ version })
-      .then(setUpdates, (failure: unknown) =>
+    update
+      .install(version)
+      .catch((failure: unknown) =>
         setProblem(`omp-app ${version} was not installed: ${failureWords(failure)}`),
       )
       .finally(() => setBusy(false));
@@ -80,10 +79,17 @@ export function VersionPart({ client }: { client: AppClient }) {
   const last = updates?.last ?? null;
   const can = updates?.install.possible === true;
   const latest = updates?.latest?.version ?? null;
+  // One that failed before the app started is told here too, until another is installed.
+  const shown =
+    step.kind !== "none"
+      ? step
+      : job?.step === "failed"
+        ? ({ kind: "failed", version: job.version, detail: job.detail ?? null } as const)
+        : null;
   return (
     <Section title="omp-app">
       <Text style={kit.text}>
-        {server === null ? " " : `This server runs ${versionWords(server)}.`}
+        {server === null ? "Reading…" : `This server runs ${versionWords(server)}.`}
       </Text>
       {updates === null ? null : (
         <View style={{ gap: 8 }}>
@@ -118,23 +124,7 @@ export function VersionPart({ client }: { client: AppClient }) {
           {updates.checkProblem === undefined ? null : (
             <Text style={kit.muted}>{updates.checkProblem}</Text>
           )}
-          {job?.step === "downloading" ? (
-            <Text accessibilityRole="text" style={kit.muted}>
-              Downloading omp-app {job.version}…
-            </Text>
-          ) : null}
-          {job?.step === "installing" ? (
-            <Text style={kit.muted}>
-              Installing omp-app {job.version}: the server restarts, and the app reconnects when it
-              is back.
-            </Text>
-          ) : null}
-          {job?.step === "failed" ? (
-            <Text style={kit.problem}>
-              omp-app {job.version} did not install
-              {job.detail === undefined ? "." : `: ${job.detail}`}
-            </Text>
-          ) : null}
+          {shown === null ? null : <ServerUpdateLine step={shown} />}
           {last !== null && job === null ? (
             <View style={kit.row}>
               <Text style={[kit.muted, kit.grow]}>
@@ -153,7 +143,7 @@ export function VersionPart({ client }: { client: AppClient }) {
             <Button
               label={looking ? "Looking…" : "Look for a newer release"}
               disabled={looking}
-              onPress={() => read(true)}
+              onPress={look}
             />
           </View>
         </View>

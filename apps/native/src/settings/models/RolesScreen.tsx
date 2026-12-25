@@ -4,8 +4,10 @@
  * thinking level and where its setting is kept; a role opens its own screen. Through the chat on screen, whose omp
  * reads the roles in the chat's folder.
  */
-import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { roleGroups, roleValueText } from "../../../../ui/src/models/hub";
+
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { roleGroups, roleTag, roleValueText } from "../../../../ui/src/models/hub";
+import { showSheet } from "../../actionSheet";
 import { Icon } from "../../chrome";
 import { Button, kit } from "../../dashboard/kit";
 import { colors } from "../../theme";
@@ -29,7 +31,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
   const pickPreset = (action: "apply" | "delete"): void => {
     const none = action === "apply" && byName && on !== null;
     const options = none ? [...presets.names, "No preset"] : presets.names;
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: action === "apply" ? "Switch to a preset" : "Delete a preset",
         options: [...options, "Cancel"],
@@ -53,7 +55,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
       style={styles.screen}
       contentContainerStyle={styles.content}
     >
-      <Text style={kit.muted}>
+      <Text style={styles.words}>
         Which model each of omp's roles uses (default, slow, smol, …) and at which thinking level
         {hub === null
           ? ""
@@ -65,7 +67,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
         .
       </Text>
       {hub === null ? (
-        <Text style={kit.muted}>{problem ?? "Reading omp's models…"}</Text>
+        <Text style={styles.words}>{problem ?? "Reading omp's models…"}</Text>
       ) : (
         <>
           <Section title="Presets">
@@ -112,7 +114,7 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
                   <View style={kit.grow}>
                     <Text style={kit.text}>
                       {role.name}
-                      {role.tag === null ? "" : `  ${role.tag}`}
+                      {roleTag(role) === null ? "" : `  ${roleTag(role)}`}
                     </Text>
                     <Text style={kit.note} numberOfLines={1}>
                       {roleValueText(role)}
@@ -131,15 +133,18 @@ export function RolesScreen({ onRole }: { onRole: (role: string, title: string) 
           ))}
         </>
       )}
-      {said === null ? null : <Text style={kit.muted}>{said}</Text>}
-      {problem === null || hub === null ? null : <Text style={kit.problem}>{problem}</Text>}
+      {said === null ? null : <Text style={styles.words}>{said}</Text>}
+      {problem === null || hub === null ? null : (
+        <Text style={[kit.problem, styles.pad]}>{problem}</Text>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { gap: 6, padding: 16, paddingBottom: 48 },
+  content: { gap: 6, paddingTop: 8, paddingBottom: 48 },
+  words: { color: colors.muted, fontSize: 14, lineHeight: 20, paddingHorizontal: 16 },
   pad: { padding: 16 },
   row: {
     flexDirection: "row",

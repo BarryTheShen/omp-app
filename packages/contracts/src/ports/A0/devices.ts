@@ -66,6 +66,14 @@ export const SOCKET_DEVICE_PROTOCOL_PREFIX = "omp-app.device.";
 export const FRAMES_PARAM = "frames";
 export const FRAMES_DEFLATE = "deflate";
 export const DEFLATED_FRAME_MIN_BYTES = 512;
+/**
+ * Beside it (`?frames=deflate&context=1`) the client says that it keeps what came before (`FrameContext`). The server
+ * then sends every frame, however small, as a binary message: the byte `FRAME_CONTEXT_MARK`, then the frame deflated with
+ * the last 32 KB of the link's frames as its dictionary, as a browser's WebSocket does it. A chat's news are nearly the
+ * same each time: a busy chat took 5 KB this way where each frame packed on its own took 38 (2026-12-24). A server that
+ * does not know the parameter goes on as above, which the client tells by the missing mark.
+ */
+export const FRAMES_CONTEXT_PARAM = "context";
 
 /** A device's request is answered within this time, or it ends. */
 export const PAIRING_REQUEST_MS = 5 * 60_000;
@@ -148,6 +156,33 @@ export const DeviceOverview = DeviceList.extend({
 }).strict();
 export type DeviceOverview = z.infer<typeof DeviceOverview>;
 
+/** Which omp-app a device runs, as a person reads it: a release, or when the phone app's update was published (ms). */
+export const AppEdition = z.union([z.string().min(1), z.number().int()]);
+export type AppEdition = z.infer<typeof AppEdition>;
+
+/** What a device's app was when it last said (`host.device-versions`). */
+export const DeviceRuns = z
+  .object({
+    deviceId: z.string().min(1),
+    /** What it runs; null for a page older than the server remembers. */
+    runs: AppEdition.nullable(),
+    /** When it last said so (ms). */
+    at: z.number().int(),
+    /**
+     * A newer one there is for it, and what brings it: its page loaded again, the app closed and opened, the desktop
+     * app's own Update, or the phone app installed again.
+     */
+    newer: z
+      .object({
+        edition: AppEdition,
+        by: z.enum(["reload", "reopen", "update", "install"]),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export type DeviceRuns = z.infer<typeof DeviceRuns>;
+
 /** A one-time code, and the address to open on the new device. */
 export const PairingCode = z
   .object({ code: PairingCodeText, expiresAt: z.string(), address: z.string() })
@@ -170,6 +205,11 @@ export const DevicesPort = definePort({
     remove: { args: DeviceIdArgs, result: DeviceOverview },
     allow: { args: RequestIdArgs, result: DeviceOverview },
     deny: { args: RequestIdArgs, result: DeviceOverview },
+    /** What each device that said so runs, and the newer one there is for it (`host.device-versions`). */
+    versions: {
+      args: EmptyArgs,
+      result: z.object({ devices: z.array(DeviceRuns) }).strict(),
+    },
     /** A one-time code for a new device; it replaces the one made before. */
     newCode: { args: EmptyArgs, result: PairingCode },
   },
@@ -253,6 +293,11 @@ export type PairingClaimed = z.infer<typeof PairingClaimed>;
 export const PairingCodeEntry = z
   .object({
     code: z.string().min(1).max(20),
+    /** The page's own number: the same code from the same page again, as the answer was lost, gets the same answer. */
+    entryId: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/)
+      .optional(),
     name: DeviceName,
     kind: DeviceKind,
     keep: KeepWithHost.optional(),

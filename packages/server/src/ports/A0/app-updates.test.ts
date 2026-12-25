@@ -254,3 +254,75 @@ test("an install the package system's lock held up says which process holds it a
     "The package system was busy: another install held its lock for the 10 minutes the update waited (process 4242). It has ended since: press Update again.",
   );
 });
+
+test("two presses at once install once; an update that cannot be installed leaves nothing under way", async () => {
+  const hub = github({
+    [`${RELEASE}/SHA256SUMS`]: `${SUM}  omp-app_0.3.1700_amd64.deb\n`,
+    [`${RELEASE}/omp-app_0.3.1700_amd64.deb`]: DEB,
+  });
+  const machine = computer();
+  // Looking at the installed package and at sudo takes a moment, as on a real computer.
+  const slow = async (command: string, args: readonly string[]) => {
+    await Bun.sleep(10);
+    return await machine.run(command, args);
+  };
+  const { updater: one } = await updater({ fetch: hub.fetch, run: slow });
+  const pressed = await Promise.allSettled([one.update("0.3.1700"), one.update("0.3.1700")]);
+  expect(pressed.map((each) => each.status)).toEqual(["fulfilled", "rejected"]);
+  await Bun.sleep(80);
+  expect(machine.ran.filter((each) => each[0] === "systemd-run")).toHaveLength(1);
+
+  const { updater: other } = await updater({
+    fetch: hub.fetch,
+    run: computer({ sudo: { code: 1, output: "a password is required" } }).run,
+  });
+  await expect(other.update("0.3.1700")).rejects.toThrow("sudo without a password");
+  expect((await other.read()).job).toBeNull();
+});
+
+test("an install that ends without bringing the server back shows as failed, however long it took, and can be tried again", async () => {
+  const hub = github({
+    [`${RELEASE}/SHA256SUMS`]: `${SUM}  omp-app_0.3.1700_amd64.deb\n`,
+    [`${RELEASE}/omp-app_0.3.1700_amd64.deb`]: DEB,
+  });
+  const machine = computer();
+  let running = true;
+  const { updater: one, options } = await updater({
+    fetch: hub.fetch,
+    lookMs: 5,
+    run: async (command, args) =>
+      command === "systemctl"
+        ? { code: running ? 0 : 3, output: running ? "active" : "inactive" }
+        : await machine.run(command, args),
+  });
+  await one.update("0.3.1700");
+  await Bun.sleep(100);
+  expect((await one.read()).job?.step).toBe("installing");
+  await writeFile(join(options.dir, "install-0.3.1700.log"), "Setting up omp-app (0.3.1700) ...\n");
+  running = false;
+  await Bun.sleep(50);
+  expect((await one.read()).job).toMatchObject({
+    version: "0.3.1700",
+    step: "failed",
+    detail: expect.stringContaining("not started again: Setting up omp-app (0.3.1700)"),
+  });
+  running = true;
+  expect((await one.update("0.3.1700")).job?.step).toBe("downloading");
+});
+
+test("a GitHub that does not answer holds Settings for a moment only, and this computer is asked once in five minutes what it can install", async () => {
+  const machine = computer();
+  const { updater: one, later } = await updater({
+    fetch: () => new Promise(() => undefined),
+    run: machine.run,
+  });
+  const from = Date.now();
+  expect(await one.read()).toMatchObject({ latest: null, install: { possible: true } });
+  expect(Date.now() - from).toBeLessThan(5_000);
+  const asked = () => machine.ran.filter((each) => each[0] === "sudo").length;
+  await one.read();
+  expect(asked()).toBe(1);
+  later(5 * 60_000);
+  await one.read();
+  expect(asked()).toBe(2);
+});

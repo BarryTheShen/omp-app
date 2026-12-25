@@ -46,3 +46,4 @@ export {
 } from "./machine";
 export { PairingDesk } from "./pairing";
 export { DeviceStore, deviceKeyHash } from "./store";
+export { DeviceVersions } from "./versions";

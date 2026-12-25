@@ -6,8 +6,9 @@
  * it; `stop` ends it, as for a piped host.
  */
 import { closeSync, existsSync, openSync } from "node:fs";
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { totalmem } from "node:os";
+import { basename, dirname, join } from "node:path";
 import type { AppError, OmpProcessId, ProcessStatus } from "@omp-app/contracts";
 import {
   AppFailure,
@@ -31,6 +32,30 @@ import {
   type SpawnOmpProcessOptions,
 } from "./omp-process";
 
+/**
+ * What a chat's omp, and all it starts, may take of the computer's memory; past it that chat ends alone. Without a limit one
+ * chat of 1.9 GB took 13 GB as it loaded, and the server and every other chat stood still for minutes (2026-12-23).
+ */
+const CHAT_MEMORY_MAX = Bun.env.OMP_APP_CHAT_MEMORY_MAX;
+/** omp takes this many times a chat's file as it loads it (12.3 GB for one of 1.9 GB): a long chat may have more. */
+const LOADS_AT = 7.5;
+
+/** The limit for a chat with a file this large: half of the computer's memory, up to three quarters for a long one. */
+export function chatMemoryMax(fileBytes: number, computer = totalmem()): string {
+  const share = Math.min(0.75, Math.max(0.5, (fileBytes * LOADS_AT) / computer));
+  return CHAT_MEMORY_MAX ?? `${Math.round(share * 100)}%`;
+}
+
+/** The size of the chat's file its omp loads (`--resume`); 0 for a new chat. */
+async function resumedBytes(args: readonly string[]): Promise<number> {
+  const file = args[args.indexOf("--resume") + 1];
+  if (!args.includes("--resume") || file === undefined) return 0;
+  return stat(file).then(
+    ({ size }) => size,
+    () => 0,
+  );
+}
+
 const DEFAULT_TERMINATION_GRACE_MS = 5_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
 const MAX_LOG_TAIL = 16 * 1024;
@@ -40,6 +65,23 @@ function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The systemd scope of the host behind a socket. */
+const scopeOf = (socketPath: string) => `omp-app-chat-${basename(socketPath, ".sock")}`;
+
+/** Whether the system ended a host for its memory, by its scope's journal: the scope itself is gone with it. */
+async function endedForMemory(socketPath: string): Promise<boolean> {
+  if (process.platform !== "linux") return false;
+  try {
+    const journal = Bun.spawn(
+      ["journalctl", "--user", `--unit=${scopeOf(socketPath)}.scope`, "--lines=5", "--output=cat"],
+      { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 2_000 },
+    );
+    return (await journal.stdout.text()).includes("oom-kill");
   } catch {
     return false;
   }
@@ -79,6 +121,8 @@ class DetachedOmpProcess implements OmpProcess {
   #child: Bun.Subprocess | undefined;
   #socket: Bun.Socket<undefined> | undefined;
   #socketPath: string | undefined;
+  /** Its limit (`chatMemoryMax`); none known for one an earlier server started. */
+  #memoryMax: string | undefined;
   #outgoing: Uint8Array[] = [];
   #drained: (() => void)[] = [];
   #startPromise: Promise<void> | undefined;
@@ -248,6 +292,7 @@ class DetachedOmpProcess implements OmpProcess {
         ...(await homeFolderArguments(this.folder, homeDir)),
         ...(options.args ?? []),
       ];
+      this.#memoryMax = chatMemoryMax(await resumedBytes(options.args ?? []));
       const launcher = options.systemdScope
         ? [
             "systemd-run",
@@ -255,7 +300,9 @@ class DetachedOmpProcess implements OmpProcess {
             "--scope",
             "--collect",
             "--quiet",
-            `--unit=omp-app-chat-${processId}`,
+            "-p",
+            `MemoryMax=${this.#memoryMax}`,
+            `--unit=${scopeOf(socketPath)}`,
             "--",
           ]
         : ["setsid"];
@@ -491,11 +538,22 @@ class DetachedOmpProcess implements OmpProcess {
     // A host this server attached to has no child to watch: its link closing on its own is its end.
     if (this.#child === undefined && !this.#terminal) {
       this.#terminal = true;
-      const failed = failure("omp_exited", "omp ended");
-      this.#status = "exited";
-      this.#emit({ status: "exited", error: failed.appError });
-      this.#notifyClose(failed);
+      void this.#toldEnded("omp ended");
     }
+  }
+
+  /** Tells that the host ended by itself, and why as far as the system knows it. */
+  async #toldEnded(reason: string): Promise<void> {
+    this.#status = "exited";
+    const memory = this.#socketPath !== undefined && (await endedForMemory(this.#socketPath));
+    const failed = failure(
+      "omp_exited",
+      memory
+        ? `omp took more memory than one chat may${this.#memoryMax === undefined ? "" : ` (${this.#memoryMax} of the computer's)`}, so the system ended it`
+        : reason,
+    );
+    this.#emit({ status: "exited", error: failed.appError });
+    this.#notifyClose(failed);
   }
 
   async #onChildExited(): Promise<void> {
@@ -507,10 +565,7 @@ class DetachedOmpProcess implements OmpProcess {
       child?.signalCode !== null && child?.signalCode !== undefined
         ? `signal ${child.signalCode}`
         : `exit code ${child?.exitCode ?? "unknown"}`;
-    const failed = failure("omp_exited", `omp exited (${reason})`);
-    this.#status = "exited";
-    this.#emit({ status: "exited", error: failed.appError });
-    this.#notifyClose(failed);
+    await this.#toldEnded(`omp exited (${reason})`);
     await this.#removeFiles();
   }
 
@@ -565,11 +620,17 @@ export function restartsWhenSettled(
   return [...own.features].some((feature) => !able.has(feature));
 }
 
+/** A host that said nothing as the server started is asked again this often, for so long. */
+const SILENT_AGAIN_MS = 5_000;
+const SILENT_FOR_MS = 10 * 60_000;
+
 /**
  * Finds the hosts an earlier server left running in `hostsDir` (D2), as a server starts. A host on this server's
  * protocol is attached to and given to `adopt`, which serves its chat from then on. One on another protocol is asked to
  * hand its chat back (it finishes the turn it runs, then ends), and `handingBack` is told its chat. A socket nothing
- * listens on is removed with its log; one another server holds is left alone.
+ * listens on is removed with its log. One that says nothing is still loading its chat (22 s for a long one), stands still
+ * for a moment, or another server holds it: it is asked again for a while in the background, until `closing`. Left alone,
+ * its chat could not be opened ("open in another omp") for as long as that host ran.
  */
 export async function adoptRunningHosts(options: {
   readonly hostsDir: string;
@@ -579,44 +640,71 @@ export async function adoptRunningHosts(options: {
   readonly handingBack: (threadId: ThreadId) => void;
   /** A host attached to whose chat could not be taken over; it was stopped. */
   readonly onFailed?: (threadId: ThreadId, error: unknown) => void;
-}): Promise<{ readonly adopted: number; readonly handedBack: number }> {
+  /** The server stops: no silent host is asked any more. */
+  readonly closing?: AbortSignal;
+  /** How often a silent host is asked again (tests). */
+  readonly againMs?: number;
+}): Promise<{ readonly adopted: number; readonly handedBack: number; readonly silent: number }> {
+  const none = { adopted: 0, handedBack: 0, silent: 0 };
   let names: string[];
-  if (!hostsFolderIsPrivate(options.hostsDir)) return { adopted: 0, handedBack: 0 };
+  if (!hostsFolderIsPrivate(options.hostsDir)) return none;
   try {
     names = await readdir(options.hostsDir);
   } catch {
-    return { adopted: 0, handedBack: 0 };
+    return none;
   }
-  let adopted = 0;
-  let handedBack = 0;
-  for (const name of names) {
-    if (!name.endsWith(".sock")) continue;
-    const socketPath = join(options.hostsDir, name);
+  const take = async (
+    socketPath: string,
+  ): Promise<"adopted" | "handedBack" | "silent" | "none"> => {
     const attached = await DetachedOmpProcess.attach({ socketPath });
     if (attached === "absent") {
       await Promise.all([
         rm(socketPath, { force: true }),
         rm(`${socketPath}.log`, { force: true }),
       ]);
-      continue;
+      return "none";
     }
-    if (attached === null) continue;
+    if (attached === null) return "silent";
     const { process, hello } = attached;
+    if (options.closing?.aborted === true) {
+      await process.release();
+      return "none";
+    }
     if (hello.protocol !== options.protocol) {
       process.handBack();
       options.handingBack(process.threadId);
       await process.release();
-      handedBack += 1;
-      continue;
+      return "handedBack";
     }
     try {
       options.adopt(process, hello);
-      adopted += 1;
+      return "adopted";
     } catch (error) {
       options.onFailed?.(process.threadId, error);
+      return "none";
     }
-  }
-  return { adopted, handedBack };
+  };
+  const again = async (socketPath: string): Promise<void> => {
+    const until = Date.now() + SILENT_FOR_MS;
+    do {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, options.againMs ?? SILENT_AGAIN_MS).unref();
+      });
+      if (options.closing?.aborted === true || (await take(socketPath)) !== "silent") return;
+    } while (Date.now() < until);
+  };
+  const paths = names
+    .filter((name) => name.endsWith(".sock"))
+    .map((name) => join(options.hostsDir, name));
+  const found = await Promise.all(paths.map(take));
+  for (const [at, path] of paths.entries()) if (found[at] === "silent") void again(path);
+  const count = (what: (typeof found)[number]): number =>
+    found.filter((each) => each === what).length;
+  return {
+    adopted: count("adopted"),
+    handedBack: count("handedBack"),
+    silent: count("silent"),
+  };
 }
 
 /**

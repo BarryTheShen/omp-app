@@ -9,11 +9,13 @@ import "keys.mjs" as KeyTable
 import "wbkeys.mjs" as WbKeys
 
 // One Workbench thread, as the web app's (`ThreadView` of `WorkbenchPanel.tsx`): Back and Close thread (or Reopen) on one
-// row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags;
+// row; the title (a click renames it); its state, Waiting on you, its kind (a menu), who opened it and when, its tags, the
+// chats that share it;
 // its steps folded to one line; its links; the thread it is part of. Then the timeline: what stops the chat when it is
 // this chat's, its sub-threads, each entry (words under their author, yours on a card; events as one muted line) and
 // its asks to answer, in the order they were written; while no question that waits is in view, a line under it leads to
-// the nearest (the web's `WaitingAway`). The reply box at the foot. Opened, a thread that waits on you shows the first
+// the nearest (the web's `WaitingAway`). The reply box at the foot. Opened, a thread stands where
+// it was left, unless there are new words or it was left at its end; else one that waits on you shows the first
 // words you have not read, else what it asks, unless you wrote since; any other its newest entry. A new entry while you
 // read at the end keeps the end in view. Shown, the thread counts as read on every device.
 FocusScope {
@@ -22,6 +24,13 @@ FocusScope {
     required property string threadId
     /** The list stands beside it (the dashboard): there is nowhere to go back to. */
     property bool listBeside: false
+    /** The page shows it by itself: it is read once you take it up (`used`). */
+    property bool glance: false
+    /** Its part of the page is on the screen. */
+    property bool onScreen: true
+    /** You work in it: the keys are in it, or you scroll it. */
+    signal used()
+    onActiveFocusChanged: if (activeFocus) used()
 
     readonly property var read: {
         const shown = bench.shown
@@ -32,6 +41,17 @@ FocusScope {
     readonly property var asks: read ? T.asksIn(read.entries) : new Map()
     readonly property var all: bench.all
     readonly property bool busy: bench.threadBusy || sending
+    /** It stands in the Workbench it is open in: its chat's own, or shared with it. */
+    readonly property bool ofHere: summary !== null && bench.here !== "" && T.isOf(summary, bench.here, bench.shares)
+    /** The chat its entries call "This chat". */
+    readonly property var here: summary === null ? null : T.hereOf(summary.owner, bench.chatsWith(threadId), bench.here === "" ? null : bench.here)
+    /** The folder its file links open in: that of the chat that has it, another's than the one it is read in too. */
+    readonly property string folder: summary !== null && bench.folderOf(summary.owner ?? bench.mainChat) || bench.folder
+    /** The chat that does a step, when it is said; "" for none. */
+    function whose(step) {
+        const chat = bench.shares[threadId]?.steps?.[step]
+        return chat === undefined ? "" : chat === here ? "This chat" : bench.nameOf(chat)
+    }
     /** Where its reply is kept; none while no thread is open. */
     readonly property string replyKey: threadId === "" ? "" : "reply:" + threadId
     property bool stepsOpen: false
@@ -63,9 +83,20 @@ FocusScope {
     }
     // Another thread in its place: it is placed afresh, its steps folded.
     onThreadIdChanged: {
+        leave()
         timeline.clear()
         stepsOpen = false
         renaming = false
+    }
+
+    /** The thread whose entries the timeline has. */
+    property string placedId: ""
+    /** Keeps where the thread is left, for when it is shown again. */
+    function leave() {
+        if (placedId === "") return
+        const place = timeline.place()
+        T.leave(placedId, place === null ? null : { entry: heldIds[place.index], under: place.under })
+        placedId = ""
     }
 
     function focusReply() { reply.focusText() }
@@ -83,13 +114,15 @@ FocusScope {
     // Shown, read: what was new is not any more, on every device; a window in the background marks it once looked at.
     function markSeen() {
         // The Workbench stays made behind another panel, its thread open: nobody sees it there.
-        if (!view.visible) return
+        if (!view.visible || view.glance || !view.onScreen) return
         if (summary === null || summary.heardAt == null || summary.heardAt <= (summary.seenAt ?? 0)) return
         if (Qt.application.state !== Qt.ApplicationActive) return
         bench.call("seen", { id: threadId, at: summary.heardAt })
     }
     onSummaryChanged: markSeen()
     onVisibleChanged: markSeen()
+    onGlanceChanged: markSeen()
+    onOnScreenChanged: markSeen()
     Connections {
         target: Qt.application
         function onStateChanged() { view.markSeen() }
@@ -115,6 +148,7 @@ FocusScope {
         const ids = view.heldIds
         const jsons = view.heldJsons
         const held = new Set(ids)
+        if (view.read === null || view.read.summary.id !== view.placedId) view.leave()
         // Another thread (or the first read): its entries go in at once, one change for the list.
         if (list.length > 0 && !list.some((entry) => held.has(entry.id))) {
             timeline.clear()
@@ -129,7 +163,11 @@ FocusScope {
                 rows.push({ json: json })
             }
             entryRows.append(rows)
-            timeline.show(list.indexOf(T.opensAt(list, T.asksIn(view.read.entries), view.summary.seenAt ?? 0)))
+            view.placedId = view.threadId
+            const seenAt = view.summary.seenAt ?? 0
+            const left = T.leftAt(view.threadId)
+            if (T.opensWhereLeft(list, seenAt, left)) timeline.show(ids.indexOf(left.entry), left.under)
+            else timeline.show(list.indexOf(T.opensAt(list, T.asksIn(view.read.entries), seenAt)))
             return
         }
         for (let at = 0; at < list.length; at++) {
@@ -140,6 +178,13 @@ FocusScope {
                     entryRows.set(at, { json: json })
                     jsons[at] = json
                 }
+                continue
+            }
+            // What was on its way is there: its row stays, or it was gone until the server's was drawn.
+            if (at < ids.length && !held.has(id) && JSON.parse(jsons[at]).sending === true) {
+                entryRows.set(at, { json: json })
+                ids[at] = id
+                jsons[at] = json
                 continue
             }
             const found = held.has(id) ? ids.indexOf(id, at + 1) : -1
@@ -232,34 +277,12 @@ FocusScope {
     component Fact: Item {
         default property alias held: factRow.data
         implicitWidth: factRow.implicitWidth + 4
-        // As high as the line's highest: a tag with its × is 24 px, the rest 20.
-        implicitHeight: Theme.px(tags.held.length > 0 ? 24 : 20)
+        // As high as the line's highest: a tag or a chat with its × is 24 px, the rest 20.
+        implicitHeight: Theme.px(tags.held.length > 0 || sharing.shown.length > 0 ? 24 : 20)
         Row {
             id: factRow
             anchors.verticalCenter: parent.verticalCenter
         }
-    }
-    // A word one can click there: 4 px around it, a tint under the pointer.
-    component FactButton: AbstractButton {
-        id: factButton
-        property string shape: ""
-        property string trailing: ""
-        property string tip: ""
-        padding: 2
-        leftPadding: 4
-        rightPadding: 4
-        Accessible.name: tip !== "" ? tip : text
-        ToolTip.visible: hovered && tip !== ""
-        ToolTip.delay: Theme.tipDelay
-        ToolTip.text: tip
-        contentItem: Row {
-            spacing: factButton.shape === "plus" ? 2 : 4
-            readonly property color ink: factButton.hovered && factButton.enabled ? Theme.t1 : Theme.t2
-            Icon { anchors.verticalCenter: parent.verticalCenter; visible: factButton.shape !== ""; shape: factButton.shape; size: factButton.shape === "plus" ? 12 : 14; color: parent.ink }
-            Label { anchors.verticalCenter: parent.verticalCenter; text: factButton.text; color: parent.ink; font.pixelSize: Theme.px(12) }
-            Icon { anchors.verticalCenter: parent.verticalCenter; visible: factButton.trailing !== ""; shape: factButton.trailing; size: 12; color: parent.ink }
-        }
-        background: Rectangle { radius: Theme.radius(6); color: factButton.hovered && factButton.enabled ? Theme.l2 : "transparent" }
     }
 
     ColumnLayout {
@@ -280,7 +303,7 @@ FocusScope {
                 PanelButton { Layout.leftMargin: -4; visible: !view.listBeside; shape: "arrow-left"; text: "Threads"; tip: "Threads"; onClicked: view.bench.back() }
                 Item { Layout.fillWidth: true }
                 PanelButton {
-                    visible: view.summary !== null && view.summary.owner !== null && view.summary.owner !== view.bench.here
+                    visible: view.summary !== null && view.summary.owner !== null && !view.ofHere
                     words: Theme.t2
                     text: "Open its chat"
                     onClicked: view.Window.window.openChat(view.summary.owner, "")
@@ -427,7 +450,7 @@ FocusScope {
                 }
                 Fact {
                     Label {
-                        text: view.summary ? "opened " + T.whenText(view.summary.createdAt) + " by " + T.authorName(view.summary.createdBy, view.summary.owner, view.bench.here) : ""
+                        text: view.summary ? "opened " + T.whenText(view.summary.createdAt) + " by " + T.authorName(view.summary.createdBy, view.here) : ""
                         color: Theme.t3
                         font.pixelSize: Theme.px(12)
                     }
@@ -441,7 +464,8 @@ FocusScope {
                     width: {
                         let all = addTag.implicitWidth
                         for (let i = 0; i < tagPills.count; i++) all += (tagPills.itemAt(i)?.implicitWidth ?? 0) + spacing
-                        return Math.min(Math.ceil(all), facts.width)
+                        // 4 px more before what follows, as a `Fact`.
+                        return Math.min(Math.ceil(all) + 4, facts.width)
                     }
                     Repeater {
                         id: tagPills
@@ -479,6 +503,8 @@ FocusScope {
                         id: addTag
                         enabled: !view.busy
                         shape: "plus"
+                        shapeSize: 12
+                        gap: 2
                         text: "Tag"
                         tip: "Add a tag"
                         onClicked: tagPopup.open()
@@ -543,15 +569,24 @@ FocusScope {
                         }
                     }
                 }
-            }
-            // When its work is there, or was due.
-            Label {
-                readonly property var due: view.summary ? T.dueOf(view.summary, view.bench.etas, view.bench.now) : null
-                Layout.leftMargin: 4
-                visible: due !== null
-                text: due ? due.text : ""
-                color: due && due.late ? Theme.warn : Theme.t2
-                font.pixelSize: Theme.px(12)
+                ThreadChats {
+                    id: sharing
+                    visible: view.summary !== null && view.summary.kind !== "briefing" && view.bench.sharing
+                    bench: view.bench
+                    summary: view.summary
+                    busy: view.busy
+                    room: facts.width
+                }
+                // When its work is there, or was due.
+                Fact {
+                    readonly property var due: view.summary ? T.dueOf(view.summary, view.bench.etas, view.bench.now) : null
+                    visible: due !== null
+                    Label {
+                        text: parent.parent.due ? parent.parent.due.text : ""
+                        color: parent.parent.due && parent.parent.due.late ? Theme.warn : Theme.t3
+                        font.pixelSize: Theme.px(12)
+                    }
+                }
             }
             // Its steps folded to one line ("Step 3 of 5: Proxy"); open, the whole plan as a checklist.
             ColumnLayout {
@@ -623,7 +658,9 @@ FocusScope {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: modelData
+                            readonly property string who: view.whose(modelData)
+                            text: who === "" ? modelData : S.escapeHtml(modelData) + '<span style="font-weight:400;color:' + Theme.t3 + '"> · ' + S.escapeHtml(who) + "</span>"
+                            textFormat: who === "" ? Text.PlainText : Text.RichText
                             color: index < done ? Theme.t3 : index === done ? Theme.t1 : Theme.t2
                             font.pixelSize: Theme.px(12)
                             font.weight: index === done ? Font.Medium : Font.Normal
@@ -665,6 +702,7 @@ FocusScope {
         SteadyList {
             id: timeline
             objectName: "thread-entries"
+            onMoved: view.used()
             lead: 12
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -672,12 +710,12 @@ FocusScope {
             header: ColumnLayout {
                 spacing: 6
                 // This chat's own has the room over what stops it (the web's `pt-2`), stopped or not.
-                Item { implicitHeight: view.summary !== null && view.bench.here !== "" && view.summary.owner === view.bench.here ? 20 : 12 }
+                Item { implicitHeight: view.ofHere ? 20 : 12 }
                 Loader {
                     Layout.fillWidth: true
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
-                    active: view.summary !== null && view.summary.owner === view.bench.here && view.bench.stops > 0
+                    active: view.ofHere && view.bench.stops > 0
                     visible: active
                     sourceComponent: view.bench.stopsComponent
                 }
@@ -716,7 +754,7 @@ FocusScope {
                     id: entryItem
                     readonly property var entry: JSON.parse(row.json)
                     readonly property var event: T.eventText(entry)
-                    readonly property string who: T.authorName(entry.by, view.summary ? view.summary.owner : null)
+                    readonly property string who: T.authorName(entry.by, view.here)
                     readonly property bool mine: entry.by.kind === "person"
                     readonly property var sent: Attach.splitAttached(entry.text ?? "")
                     implicitHeight: (event !== null ? eventRow.implicitHeight : wordsColumn.implicitHeight)
@@ -787,7 +825,7 @@ FocusScope {
                                     visible: entryItem.sent.text !== ""
                                     markdown: entryItem.sent.text
                                     knownIds: view.bench.knownIds
-                                    folder: view.bench.folder
+                                    folder: view.folder
                                     session: view.bench.session
                                     color: Theme.t1
                                     fontSize: Theme.px(13)
@@ -861,6 +899,7 @@ FocusScope {
                             sourceComponent: ThreadAsk {
                                 bench: view.bench
                                 threadId: view.threadId
+                                folder: view.folder
                                 entry: entryItem.entry
                                 ask: view.asks.get(entryItem.entry.id)
                             }
@@ -874,6 +913,7 @@ FocusScope {
             objectName: "thread-waiting-away"
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 4
+            Layout.bottomMargin: -2
             visible: view.away >= 0
             warns: true
             shape: view.awayAbove ? "arrow-up" : "arrow-down"

@@ -234,27 +234,110 @@ pub fn colouring(text: &str, path: &str) -> Option<Value> {
 /// The port the files are read through.
 pub const WORKSPACE_FILES: &str = "A1.workspaceFiles";
 
-/// What the viewer shows of a file of `folder` at `path`, read with `call(method, args)` (the files port): the fields
-/// of `viewedFile` past its place (`viewer`, `size`, `hash`, and `text`, `from`, `cut`, `editable` or `image`); a source's
-/// colours come by themselves (`colouring`). Long text is read to its first 2 MiB unless `all` (Load all). A picture is kept under `cache` for the
-/// window to draw.
-pub async fn view<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, all: bool, call: C) -> Result<Value, String>
+/// A file's stat with what it holds, as `open` answers it: no bytes for one longer than was asked for, which is read by its
+/// parts (`view`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    pub stat: Value,
+    pub bytes: Option<Vec<u8>>,
+}
+
+impl Opened {
+    pub fn of(mut answer: Value) -> Result<Opened, String> {
+        let bytes = match (answer["text"].take(), answer["bytes"].as_str()) {
+            (Value::String(text), _) => Some(text.into_bytes()),
+            (_, Some(bytes)) => Some(
+                base64::engine::general_purpose::STANDARD.decode(bytes).map_err(|_| "the bytes were not base64".to_owned())?,
+            ),
+            _ => None,
+        };
+        Ok(Opened { stat: answer["stat"].take(), bytes })
+    }
+
+    /// Whether `stat` is of the same version of the file.
+    pub fn is_of(&self, stat: &Value) -> bool {
+        ["kind", "size", "modifiedMs", "hash"].iter().all(|part| self.stat[part] == stat[part])
+    }
+}
+
+/// A file as it is now, with what it holds when it is at most `most` bytes; its stat alone from a server without
+/// `host.file-open` (`at_once`).
+pub async fn open<C, Fut>(folder: &str, path: &str, most: u64, at_once: bool, call: C) -> Result<Opened, String>
 where
     C: Fn(&'static str, Value) -> Fut,
     Fut: Future<Output = Result<Value, String>>,
 {
-    let stat = call("stat", json!({ "folder": folder, "path": path })).await?;
+    if at_once {
+        return Opened::of(call("open", json!({ "folder": folder, "path": path, "most": most })).await?);
+    }
+    Ok(Opened { stat: call("stat", json!({ "folder": folder, "path": path })).await?, bytes: None })
+}
+
+/// The small files that came whole, the ones used last longest, so that one opened again shows at once, and one that a
+/// text on the screen links to before it is clicked. In memory only.
+#[derive(Default)]
+pub struct Kept(Vec<(String, std::sync::Arc<Opened>)>);
+
+/// What is kept in all.
+const KEPT_BYTES: usize = 8 * MIB as usize;
+
+impl Kept {
+    /// The file as it came last; it may have changed since (`Opened::is_of`).
+    pub fn get(&mut self, place: &str) -> Option<std::sync::Arc<Opened>> {
+        let at = self.0.iter().position(|(kept, _)| kept == place)?;
+        let file = self.0.remove(at);
+        let opened = std::sync::Arc::clone(&file.1);
+        self.0.push(file);
+        Some(opened)
+    }
+
+    /// Keeps a file that came whole; one that did not only lets go of what was kept of it.
+    pub fn keep(&mut self, place: &str, opened: &std::sync::Arc<Opened>) {
+        self.forget(place);
+        if opened.bytes.is_none() {
+            return;
+        }
+        self.0.push((place.to_owned(), std::sync::Arc::clone(opened)));
+        let size = |file: &(String, std::sync::Arc<Opened>)| file.1.bytes.as_ref().map_or(0, Vec::len);
+        let mut all: usize = self.0.iter().map(size).sum();
+        while all > KEPT_BYTES {
+            all -= size(&self.0.remove(0));
+        }
+    }
+
+    /// The file was written from here, or is gone.
+    pub fn forget(&mut self, place: &str) {
+        self.0.retain(|(kept, _)| kept != place);
+    }
+}
+
+/// What the viewer shows of a file of `folder` at `path` as it was `opened` (`open`), the rest of it read with
+/// `call(method, args)` (the files port): the fields
+/// of `viewedFile` past its place (`viewer`, `size`, `hash`, and `text`, `from`, `cut`, `editable` or `image`); a source's
+/// colours come by themselves (`colouring`). Long text is read to its first 2 MiB unless `all` (Load all). A picture is kept under `cache` for the
+/// window to draw.
+pub async fn view<C, Fut>(folder: &str, path: &str, cache: Option<&Path>, all: bool, opened: &Opened, call: C) -> Result<Value, String>
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: Future<Output = Result<Value, String>>,
+{
+    let stat = &opened.stat;
     if stat["kind"] == "directory" {
         return Err("it is a folder, not a file".to_owned());
     }
     let size = stat["size"].as_u64().unwrap_or(0);
     let hash = stat["hash"].clone();
     let choice = choose(stat["mediaType"].as_str().unwrap_or("application/octet-stream"), size);
-    let (bytes, _) = read_start(read_length(choice, size, all), |offset, length| {
-        let read = call("read", read_args(folder, path, offset, length));
-        async move { Chunk::from_result(&read.await?) }
-    })
-    .await?;
+    let bytes = match &opened.bytes {
+        Some(bytes) => std::borrow::Cow::Borrowed(bytes.as_slice()),
+        None => {
+            let read = read_start(read_length(choice, size, all), |offset, length| {
+                let read = call("read", read_args(folder, path, offset, length));
+                async move { Chunk::from_result(&read.await?) }
+            });
+            std::borrow::Cow::Owned(read.await?.0)
+        }
+    };
     let other = || json!({ "viewer": "other", "size": size, "hash": hash });
     Ok(match choice.viewer {
         Viewer::Text | Viewer::Markdown | Viewer::Html => {
@@ -301,17 +384,20 @@ where
 }
 
 /// The whole file, kept under `cache` for the system's app: its `file://` address. Files past 100 MiB are not.
-pub async fn save<C, Fut>(folder: &str, path: &str, cache: &Path, call: C) -> Result<String, String>
+pub async fn save<C, Fut>(folder: &str, path: &str, cache: &Path, at_once: bool, call: C) -> Result<String, String>
 where
     C: Fn(&'static str, Value) -> Fut,
     Fut: Future<Output = Result<Value, String>>,
 {
-    let stat = call("stat", json!({ "folder": folder, "path": path })).await?;
-    let size = stat["size"].as_u64().unwrap_or(0);
+    let opened = open(folder, path, CHUNK_BYTES, at_once, &call).await?;
+    let size = opened.stat["size"].as_u64().unwrap_or(0);
     if size > SAVE_BYTES {
         return Err("it is over 100 MiB".to_owned());
     }
-    let bytes = read_whole(folder, path, size, &call).await?;
+    let bytes = match opened.bytes {
+        Some(bytes) => bytes,
+        None => read_whole(folder, path, size, &call).await?,
+    };
     let kept = keep(cache, folder, path, &bytes).map_err(|_| "it could not be kept on this computer".to_owned())?;
     file_url(&kept).ok_or_else(|| "it could not be kept on this computer".to_owned())
 }

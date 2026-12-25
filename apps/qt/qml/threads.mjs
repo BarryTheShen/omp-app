@@ -18,10 +18,62 @@ export function isNew(thread) {
   return thread.heardAt != null && thread.heardAt > (thread.seenAt ?? 0);
 }
 
+// Threads chats share (`shares.ts`); `shares` is the status hub's `thread-shares`: `{id: {with: [chat], steps?: {name: chat}}}`.
+
+/** The most chats a thread is shared with, the one that owns it aside (the contracts' `WORK_THREAD_SHARES_MAX`). */
+export const SHARES_MAX = 3;
+
+/** Whether a thread stands in a chat's Workbench: its own, or one shared with it. */
+export function isOf(thread, chat, shares) {
+  return thread.owner === chat || (shares[thread.id]?.with ?? []).includes(chat);
+}
+
+/**
+ * The chats of a shared thread, the one that owns it first, but for `here`, the chat whose Workbench or group names them;
+ * none for a thread one chat works in.
+ */
+export function sharedWith(thread, shares, here) {
+  const others = shares[thread.id]?.with ?? [];
+  if (others.length === 0) return [];
+  return (thread.owner === null ? [] : [thread.owner]).concat(others).filter((one) => one !== here);
+}
+
+/**
+ * The chat a thread's entries call "This chat": the one that owns it, or in a shared thread (`shared`: the chats beside
+ * its owner) the one whose Workbench it is open in.
+ */
+export const hereOf = (owner, shared, chat) => (shared.length === 0 ? owner : chat);
+
+/** A chat's name as Workbench's list has it. */
+export function chatName(list, chat) {
+  return (list?.chats ?? []).find((one) => one.threadId === chat)?.title ?? "A chat";
+}
+
+/** What a row says of the chats that share its thread: "with Research", "with Research and Mail". */
+export function withWords(names) {
+  const last = names.length - 1;
+  return `with ${last < 1 ? names.join("") : `${names.slice(0, last).join(", ")} and ${names[last]}`}`;
+}
+
+/**
+ * The chats (`{id, name}`) a thread can be shared with: the newest ones given, then every other chat with threads, by
+ * name; none of `without`.
+ */
+export function chatsToShare(newest, list, without) {
+  const taken = new Set(without);
+  const first = newest.filter((chat) => !taken.has(chat.id));
+  for (const chat of first) taken.add(chat.id);
+  const others = (list?.chats ?? [])
+    .filter((chat) => !taken.has(chat.threadId) && chat.title !== null)
+    .map((chat) => ({ id: chat.threadId, name: chat.title }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  return first.concat(others);
+}
+
 /** How many of a chat's threads have something new for the person: Workbench's button lights up for them. */
-export function newIn(here, threads) {
+export function newIn(here, threads, shares) {
   if (here === null) return 0;
-  return (threads ?? []).filter((thread) => thread.owner === here && isNew(thread)).length;
+  return (threads ?? []).filter((thread) => isOf(thread, here, shares) && isNew(thread)).length;
 }
 
 /** `waits` (amber: a question waits on you) wins over `news` (the accent: new from its chat), else `quiet`. */
@@ -30,9 +82,9 @@ export function litOf(waiting, fresh) {
 }
 
 /** What of a chat waits on you on Workbench's button: what stops the chat, and its threads that wait on you. */
-export function workbenchWaiting(here, stops, threads) {
+export function workbenchWaiting(here, stops, threads, shares) {
   if (here === null) return 0;
-  return stops + (threads ?? []).filter((thread) => thread.owner === here && waitsOnYou(thread)).length;
+  return stops + (threads ?? []).filter((thread) => isOf(thread, here, shares) && waitsOnYou(thread)).length;
 }
 
 /** The list's tabs, as a repository's issues have them. */
@@ -142,7 +194,7 @@ export function whenText(at) {
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** A time of day, as "8:00 PM". */
-function clockText(at) {
+export function clockText(at) {
   const date = new Date(at);
   const hours = date.getHours();
   const minutes = date.getMinutes();
@@ -328,11 +380,11 @@ export function titleOf(threads, id) {
   return id == null ? null : (threads.find((one) => one.id === id)?.title ?? null);
 }
 
-/** Who wrote something, as the person reads it: You, The app, This chat (the thread's own), or a chat by name. */
-export function authorName(author, owner) {
+/** Who wrote something, as the person reads it: You, The app, This chat (`here`, `hereOf`), or a chat by name. */
+export function authorName(author, here) {
   if (author.kind === "person") return "You";
   if (author.kind === "app") return "The app";
-  if (author.threadId === owner) return "This chat";
+  if (author.threadId === here) return "This chat";
   return author.title ?? "A chat";
 }
 
@@ -372,6 +424,8 @@ export function readingOrder(entries) {
   return read;
 }
 
+const sameChat = (one, other) => one.kind === "chat" && other.kind === "chat" && one.threadId === other.threadId;
+
 /** Where a chat's `text` goes in what was `read` before it: ahead of the question it was posted together with, or last. */
 function beforeItsQuestion(read, text) {
   let place = read.length;
@@ -382,8 +436,6 @@ function beforeItsQuestion(read, text) {
   }
   return place;
 }
-
-const sameChat = (one, other) => one.kind === "chat" && other.kind === "chat" && one.threadId === other.threadId;
 
 /** What a thread still asks the person: the asks with a question not answered yet, in reading order, and how many. */
 export function waitingIn(shown, asks) {
@@ -412,9 +464,37 @@ export function opensAt(shown, asks, seenAt) {
   const waits = waitingIn(shown, asks).asks[0];
   if (waits === undefined) return null;
   const at = shown.findIndex((entry) => entry.id === waits);
-  const unread = shown.find((entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.includes(entry.type));
+  const unread = firstUnread(shown, seenAt);
   if (unread !== undefined) return unread;
   return shown.slice(at + 1).some((entry) => entry.type === "message") ? null : shown[at];
+}
+
+function firstUnread(shown, seenAt) {
+  return shown.find((entry) => entry.at > seenAt && entry.by.kind !== "person" && WORDS.includes(entry.type));
+}
+
+/**
+ * Whether a thread opens where it was left (`place`: the first entry in view, and how far under the view's top it began,
+ * less than 0 above it): the entry is still there, and there are no new words to read instead.
+ */
+export function opensWhereLeft(shown, seenAt, place) {
+  return place !== undefined && shown.some((entry) => entry.id === place.entry) && firstUnread(shown, seenAt) === undefined;
+}
+
+/** Where each thread was left, unless at its end; kept while the app runs, for every place that shows threads. */
+const PLACES = new Map();
+export function leftAt(id) {
+  return PLACES.get(id);
+}
+export function leave(id, place) {
+  if (place === null) PLACES.delete(id);
+  else PLACES.set(id, place);
+}
+
+/** The thread a page shows by itself: the one it shows already while the list has it, else the list's first; "" for none. */
+export function stillFirst(shown, groups) {
+  if (groups.some((group) => group.threads.some((thread) => thread.id === shown))) return shown;
+  return groups[0]?.threads[0]?.id ?? "";
 }
 
 /** A link as words: a page by its title, a commit by its short sha, a release by its version, a chat by its name. */
@@ -548,6 +628,13 @@ export function draftOf(question, held) {
 }
 
 const isWords = (value) => value === undefined || typeof value === "string";
+
+/** What is kept once the answers of `sent` are with the server: the other questions' stay; null when none is left. */
+export function withoutAnswers(kept, sent) {
+  const left = {};
+  for (const question of Object.keys(kept)) if (!sent.includes(question)) left[question] = kept[question];
+  return Object.keys(left).length === 0 ? null : left;
+}
 
 /**
  * A card's kept answers read back (the web's `keptDrafts`): only well-formed ones, by their question, since what is kept

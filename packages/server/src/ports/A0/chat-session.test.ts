@@ -15,6 +15,7 @@ import {
   RequestId,
   SessionFilePath,
   type StreamKey,
+  splitAppNotice,
   ThreadId,
   type UsageLimitsResult,
 } from "@omp-app/contracts";
@@ -268,6 +269,7 @@ class FakeChatHost implements OmpProcess {
           messageCount: 0,
           isStreaming: false,
           isSettled: true,
+          queuedMessages: { steering: [], followUp: [], liveSteered: 0 },
           ...this.extraState,
         };
       case "new_session":
@@ -2230,6 +2232,26 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
     expect(JSON.stringify(heard)).toContain("typed");
   });
 
+  test("a closed notice is brought to no page that opens the chat, and nothing but a notice can be closed", async () => {
+    const created: FakeChatHost[] = [];
+    const runtimeContext = context(created);
+    const { handlers, process } = await openedRuntime(created, runtimeContext);
+    const brought = () => {
+      const opened = runtimeContext.replay.replay(chatSessionEventStream(authorityThread), 0);
+      if ("error" in opened) throw new Error(opened.error.message);
+      return opened.frames;
+    };
+    process.emitEvent({ type: "command_output", text: "Retrying the last failed turn." });
+    process.emitEvent({ type: "agent_start" });
+    await until(() => JSON.stringify(brought()).includes("agent_start"));
+    expect(JSON.stringify(brought())).toContain("Retrying");
+
+    const seqs = brought().map(({ seq }) => seq);
+    await getHandler(handlers, "closeNotice")({ threadId: authorityThread, seqs }, call("one"));
+    expect(JSON.stringify(brought())).not.toContain("Retrying");
+    expect(JSON.stringify(brought())).toContain("agent_start");
+  });
+
   test("a chat whose host is stopping has no session for the command path, and a rename waits for the host to exit", async () => {
     const created: FakeChatHost[] = [];
     const runtimeContext = context(created);
@@ -2406,9 +2428,9 @@ describe("the chat session runtime: stops, deletes and chats another omp holds",
 
 describe("the chat session runtime: the host's requests and UI state", () => {
   /** Opens a new chat and returns its handlers, its host and a read of its replayed frames. */
-  async function openChat() {
+  async function openChat(more: Partial<A0PortContext> = {}) {
     const created: FakeChatHost[] = [];
-    const runtimeContext = context(created);
+    const runtimeContext = { ...context(created), ...more };
     const handlers = handlersFor(runtimeContext);
     await getHandler(handlers, "open")({ folderPath: folder, start: "new" }, call("one"));
     const process = created[0];
@@ -2465,6 +2487,39 @@ describe("the chat session runtime: the host's requests and UI state", () => {
         .map((frame) => processStatus(frame.payload))
         .filter(Boolean),
     ).toContain("exited");
+  });
+
+  test("a text and its question posted to a thread in one go are answered in that order, and one that fails holds up none", async () => {
+    const order: string[] = [];
+    const { process } = await openChat({
+      threads: {
+        agentCall: async (_chat, call) => {
+          const { tool, slow = 0 } = call as { tool: string; slow?: number };
+          order.push(`${tool} begins`);
+          for (let turn = 0; turn < slow; turn += 1) await Promise.resolve();
+          order.push(`${tool} ends`);
+          if (tool === "thread_link") throw new Error("no such thread");
+          return { content: [{ type: "text", text: tool }] };
+        },
+      },
+    });
+    process.emitRequest("host-1", "app.threads", { tool: "thread_update", slow: 5 });
+    process.emitRequest("host-2", "app.threads", { tool: "thread_link" });
+    process.emitRequest("host-3", "app.threads", { tool: "thread_ask" });
+    await ticks();
+    expect(order).toEqual([
+      "thread_update begins",
+      "thread_update ends",
+      "thread_link begins",
+      "thread_link ends",
+      "thread_ask begins",
+      "thread_ask ends",
+    ]);
+    expect(process.responses.map(({ id, ok }) => [id, ok])).toEqual([
+      ["host-1", true],
+      ["host-2", false],
+      ["host-3", true],
+    ]);
   });
 
   /** The code of the failure an answer is refused with, or `answered`. */
@@ -3193,7 +3248,7 @@ describe("the chat session runtime: a chat an earlier server left running, on an
       warn: (event) => warned.push(event),
       error: () => undefined,
       addSecret: () => undefined,
-      tail: () => "",
+      flush: () => Promise.resolve(),
     };
     const runtimeContext: A0PortContext = {
       ...context(created, spare),
@@ -3379,6 +3434,107 @@ describe("the chat session runtime: a chat's first message for other pages (#282
 
     await send("new_session", {});
     expect(await firstOf()).toEqual([]);
+  });
+});
+
+describe("the chat session runtime: a chat whose omp ended by itself", () => {
+  /** A chat one connection has open, on a timer the test fires. */
+  async function opened(configure: (process: FakeChatHost) => void = () => undefined) {
+    const created: FakeChatHost[] = [];
+    const timer = firingTimer();
+    const handlers = handlersFor({
+      ...context(created),
+      processRegistry: registryKeeping(created, configure),
+      usageResumeClock: { now: Date.now, timer },
+    });
+    await getHandler(handlers, "open")({ threadId: authorityThread }, call("one"));
+    const [first] = created;
+    if (first === undefined) throw new Error("missing fake host");
+    return { created, handlers, timer, first };
+  }
+
+  test("starts again, goes on with the reply it was cut off in, and gets what waited in its queue, in order", async () => {
+    const { created, handlers, timer, first } = await opened();
+    first.emitEvent({ type: "agent_start" });
+    const image = { type: "image", data: "AA==", mimeType: "image/png" };
+    first.emitEvent({
+      type: "queue_update",
+      steering: ["and the tests"],
+      followUp: ["then this picture", "then stop"],
+      liveSteered: 0,
+      images: { steering: [[]], followUp: [[image], []] },
+    });
+    first.crash();
+    await ticks();
+    expect(created).toHaveLength(1);
+
+    timer.fireAll();
+    await until(() => paramsOf(created[1], "prompt").length === 4);
+    const [word, ...queued] = paramsOf(created[1], "prompt");
+    expect(word?.streamingBehavior).toBe("steer");
+    expect(splitAppNotice(String(word?.text))).toMatchObject({
+      source: "restart",
+      text: expect.stringContaining("omp exited"),
+    });
+    expect(queued).toEqual([
+      { text: "and the tests", streamingBehavior: "steer" },
+      { text: "then this picture", images: [image], streamingBehavior: "followUp" },
+      { text: "then stop", streamingBehavior: "followUp" },
+    ]);
+
+    // It ends again soon after: started once more, but not told to go on once more.
+    created[1]?.emitEvent({ type: "agent_start" });
+    created[1]?.crash();
+    timer.fireAll();
+    await until(() => created.length === 3);
+    await getHandler(handlers, "request")(
+      request(authorityThread, "prompt", { text: "what happened?" }),
+      call("one"),
+    );
+    expect(paramsOf(created[2], "prompt")).toEqual([{ text: "what happened?" }]);
+  });
+
+  test("gets the waiting messages before a new one that is what starts it again, and none twice", async () => {
+    const { created, handlers, timer, first } = await opened();
+    first.emitEvent({ type: "queue_update", steering: [], followUp: ["first"], liveSteered: 0 });
+    first.crash();
+    await getHandler(handlers, "request")(
+      request(authorityThread, "prompt", { text: "second" }),
+      call("one"),
+    );
+    timer.fireAll();
+    await ticks();
+    expect(created).toHaveLength(2);
+    expect(paramsOf(created[1], "prompt")).toEqual([
+      { text: "first", streamingBehavior: "followUp" },
+      { text: "second" },
+    ]);
+  });
+
+  test("stays as it is when it did nothing and nobody has it open; one that does not start is tried three times", async () => {
+    const idle = await opened();
+    await getHandler(idle.handlers, "close")({ threadId: authorityThread }, call("one"));
+    idle.first.crash();
+    idle.timer.fireAll();
+    await ticks();
+    expect(idle.created).toHaveLength(1);
+
+    let starts = 0;
+    const failing = await opened((process) => {
+      starts += 1;
+      if (starts > 1)
+        process.startFailure = new AppFailure({
+          code: "omp_exited",
+          message: "Failed to start omp: no memory",
+          retryable: true,
+        });
+    });
+    failing.first.crash();
+    for (let round = 0; round < 6; round += 1) {
+      failing.timer.fireAll();
+      await ticks(30);
+    }
+    expect(failing.created).toHaveLength(4);
   });
 });
 

@@ -158,3 +158,47 @@ export function formAnswer(fields, values, cards, verdicts) {
 export function clock(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+
+// —— Answers half given ——
+// For a card made anew: another chat looked at, or the app started again, took them. In the app whole; on this computer
+// (`store`, the session) without the texts typed on one line, which may be a key and are never written anywhere.
+
+/** The questions answered last elsewhere are never heard of here: the oldest go. */
+const KEPT_ANSWERS = 20;
+let inApp = [];
+
+/** A text as it may be written: only one of more than one line. */
+export function writtenText(text) {
+  return text !== undefined && text.trim().includes("\n") ? text : undefined;
+}
+
+function written(store) {
+  try {
+    return JSON.parse(store.keptAnswers() || "[]");
+  } catch (error) {
+    return [];
+  }
+}
+const others = (all, one) => all.filter((kept) => kept.chat !== one.chat || kept.id !== one.id);
+const withOne = (all, one, given) => others(all, one).concat([Object.assign({}, one, { given })]).slice(-KEPT_ANSWERS);
+
+/**
+ * What was given to the question `one`: `{chat, id, asked}`, with all it says in `asked`, as omp numbers its questions
+ * from 1 again at each start.
+ */
+export function halfGiven(store, one) {
+  const same = (kept) => kept.chat === one.chat && kept.id === one.id && kept.asked === one.asked;
+  return (inApp.find(same) ?? written(store).find(same))?.given;
+}
+
+/** Keeps what is given so far; `writes`: the same without what must not be written. */
+export function keepHalf(store, one, given, writes) {
+  inApp = withOne(inApp, one, given);
+  store.keepAnswers(JSON.stringify(withOne(written(store), one, writes)));
+}
+
+/** It was answered. */
+export function forgetHalf(store, one) {
+  inApp = others(inApp, one);
+  store.keepAnswers(JSON.stringify(others(written(store), one)));
+}

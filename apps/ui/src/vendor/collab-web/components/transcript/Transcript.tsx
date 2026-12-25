@@ -3,9 +3,10 @@ import { AtSign, Check, ChevronRight, Eye, FileText, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { silentAbort } from "../../lib/abort";
-import { FoldContext } from "../../lib/fold";
+import { thinkingKey, useFold } from "../../lib/fold";
 import type { ActiveTool, ConnectionPhase } from "../../lib/types";
 import {
+	partOf,
 	readNotice,
 	readThinking,
 	type ThinkingFrom,
@@ -120,18 +121,17 @@ export function ThinkingBlock({
 	text,
 	redacted,
 	cutFrom,
+	foldKey,
 }: {
 	text: string;
 	redacted?: boolean;
+	/** omp-app: by which it stays open (`thinkingKey`). */
+	foldKey?: string;
 	/** omp-app: the window brought this thinking cut (`thinkingCut`): its entry and its place among the reply's parts. */
 	cutFrom?: ThinkingFrom;
 }): ReactNode {
 	// omp-app: a pane's Alt+T shows or hides every thinking block; one drawn later starts as the last request said.
-	const fold = useContext(FoldContext).thinking;
-	const [open, setOpen] = useState(fold.epoch > 0 && fold.open);
-	useEffect(() => {
-		if (fold.epoch > 0) setOpen(fold.open);
-	}, [fold.epoch, fold.open]);
+	const [open, toggle] = useFold("thinking", foldKey);
 	// omp-app: an opened block whose thinking came cut reads its whole entry once, and shows its text.
 	const wholeOf = useContext(WholeEntryContext);
 	const thought = useWhole(
@@ -143,7 +143,7 @@ export function ThinkingBlock({
 	);
 	return (
 		<div className="tr-think">
-			<button type="button" className="tr-think-head" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+			<button type="button" className="tr-think-head" aria-expanded={open} onClick={toggle}>
 				<ChevronRight size={11} className={`tr-chev${open ? " tr-chev--open" : ""}`} />
 				thinking{redacted ? " · redacted" : ""}
 			</button>
@@ -186,17 +186,22 @@ const noticeCut = (entryId: string, notice: object): string | undefined =>
  * omp-app: a background job that finished, as omp's terminal draws it (`buildAsyncResultBlock`): one row per job, and the
  * row folds out what the job delivered (omp hands that text to the model, so the terminal does not show it).
  */
-function JobNotice({ cutEntry, ...given }: { details: unknown; content: NoticeContent; cutEntry?: string }): ReactNode {
-	const fold = useContext(FoldContext).tools;
-	const [open, setOpen] = useState(fold.epoch > 0 && fold.open);
-	useEffect(() => {
-		if (fold.epoch > 0) setOpen(fold.open);
-	}, [fold.epoch, fold.open]);
+function JobNotice({
+	noticeId,
+	cutEntry,
+	...given
+}: {
+	noticeId: string;
+	details: unknown;
+	content: NoticeContent;
+	cutEntry?: string;
+}): ReactNode {
+	const [open, toggle] = useFold("tools", `notice:${noticeId}`);
 	const { content, details, state } = useNotice(given.content, given.details, open, cutEntry);
 	const delivered = wholeWords({ value: deliveredText(content), state });
 	return (
 		<div className="tr-job" data-custom-type="async-result">
-			<button type="button" className="tr-job-head" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+			<button type="button" className="tr-job-head" aria-expanded={open} onClick={toggle}>
 				<ChevronRight size={11} className={`tr-chev${open ? " tr-chev--open" : ""}`} />
 				<span className="tr-job-rows">
 					{jobRows(details).map(row => (
@@ -311,8 +316,13 @@ function SentContext({
 }
 
 /** omp-app: a sent message's files, one chip each; a chip downloads its file to this device where the host can. */
-function AttachedFiles({ files, host }: { files: readonly SentFile[]; host?: ToolRenderHost }): ReactNode {
-	const download = host?.downloadAttachment;
+export function AttachedFiles({
+	files,
+	download,
+}: {
+	files: readonly SentFile[];
+	download?: ((name: string) => void) | undefined;
+}): ReactNode {
 	return (
 		<ul className="tr-files" aria-label="Attached files">
 			{files.map(file => (
@@ -358,12 +368,13 @@ export function AssistantBody({
 				return (
 					<ThinkingBlock
 						key={i}
+						foldKey={thinkingKey(message, partOf(block, i))}
 						text={block.thinking}
 						cutFrom={thinkingFrom(block, entryId, i)}
 					/>
 				);
 			case "redactedThinking":
-				return <ThinkingBlock key={i} text="" redacted />;
+				return <ThinkingBlock key={i} foldKey={thinkingKey(message, partOf(block, i))} text="" redacted />;
 			case "text":
 				return pending ? <StreamingMarkdown key={i} text={block.text} /> : <Markdown key={i} text={block.text} />;
 			case "toolCall": {
@@ -437,6 +448,8 @@ function CustomBody({
 	...notice
 }: {
 	customType: string;
+	/** Its entry's id, by which it stays open. */
+	noticeId: string;
 	details: unknown;
 	content: NoticeContent;
 	/** The entry to read it whole from, when the window brought its start only (`contentCut`). */
@@ -453,19 +466,17 @@ function CustomBody({
  */
 function Note({
 	customType,
+	noticeId,
 	cutEntry,
 	...given
 }: {
 	customType: string;
+	noticeId: string;
 	details: unknown;
 	content: NoticeContent;
 	cutEntry?: string;
 }): ReactNode {
-	const fold = useContext(FoldContext).tools;
-	const [open, setOpen] = useState(fold.epoch > 0 && fold.open);
-	useEffect(() => {
-		if (fold.epoch > 0) setOpen(fold.open);
-	}, [fold.epoch, fold.open]);
+	const [open, toggle] = useFold("tools", `notice:${noticeId}`);
 	const { content, details, state } = useNotice(given.content, given.details, open, cutEntry);
 	const note = describeNotice(customType, details, contentText(content));
 	const images = typeof content === "string" ? [] : content.filter(block => block.type === "image");
@@ -474,7 +485,7 @@ function Note({
 		<div className="tr-custom" data-custom-type={customType}>
 			{!note.known && <span className="tr-chip">{customType}</span>}
 			{folds ? (
-				<button type="button" className="tr-note-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+				<button type="button" className="tr-note-toggle" aria-expanded={open} onClick={toggle}>
 					<ChevronRight size={11} className={`tr-chev${open ? " tr-chev--open" : ""}`} />
 					<span className="tr-note-head">{note.heading ?? "Message"}</span>
 					{!open && <span className="tr-note-start">{noticeStart(note.body)}</span>}
@@ -516,7 +527,7 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 					if (notice !== null)
 						return (
 							<Row kind="custom" gutter="" title={entry.timestamp}>
-								<Note customType="app-notice" details={{ source: notice.source }} content={notice.text} />
+								<Note noticeId={entry.id} customType="app-notice" details={{ source: notice.source }} content={notice.text} />
 							</Row>
 						);
 					const { content, files, context, mentions } = withoutAdded(sent);
@@ -539,7 +550,7 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 							{hasText || files.length > 0 ? (
 								<>
 									<MsgContent content={text} />
-									{files.length > 0 && <AttachedFiles files={files} host={host} />}
+									{files.length > 0 && <AttachedFiles files={files} download={host?.downloadAttachment} />}
 								</>
 							) : null}
 						</Row>
@@ -569,6 +580,7 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 					return (
 						<Row kind="custom" gutter="" title={entry.timestamp}>
 							<CustomBody
+								noticeId={entry.id}
 								customType={custom.customType}
 								details={custom.details}
 								content={custom.content}
@@ -601,6 +613,7 @@ export const EntryRow = memo(function EntryRow({ entry, results, active, host }:
 			return (
 				<Row kind="custom" gutter="" title={entry.timestamp}>
 					<CustomBody
+						noticeId={entry.id}
 						customType={entry.customType}
 						details={entry.details}
 						content={entry.content}

@@ -12,6 +12,9 @@ const MARKER = new RegExp(IMAGE_MARKER_PATTERN.source, "g");
 /** The same, with the one space before it when there is one. */
 const SPACED_MARKER = new RegExp(` ?${IMAGE_MARKER_PATTERN.source}`, "g");
 
+/** A marker the app wrote, with its picture's size; one without may be a person's own words. */
+const WRITTEN_MARKER = / ?\[Image #([1-9]\d*),[^\]\n]*\]/g;
+
 /** The marker for the `n`th picture: with its size when known, as omp writes it. */
 export function imageMarker(
   n: number,
@@ -49,12 +52,16 @@ export function renumberImageMarkers(text: string, to: (n: number) => number | n
 /**
  * What a message sends, as omp's terminal sends it: when its text names any of its `count` pictures, only the named
  * ones go, numbered 1..K in their order, and the text's markers follow; a text that names none sends every picture as
- * it is (a picture added without a marker, or a message from before markers). `keep` holds the pictures' places.
+ * it is (a picture added without a marker, or a message from before markers). `keep` holds the pictures' places. The app's
+ * marker for a picture that is not here (it was added on another device, whose text came to this one) is taken out.
  */
 export function compactImageMarkers(
-  text: string,
+  typed: string,
   count: number,
 ): { readonly text: string; readonly keep: readonly number[] } {
+  const text = typed
+    .replace(WRITTEN_MARKER, (whole, n: string) => (Number(n) > count ? "" : whole))
+    .trim();
   const named = markedImages(text).filter((n) => n <= count);
   const all = Array.from({ length: count }, (_, index) => index);
   if (named.length === 0) return { text, keep: all };

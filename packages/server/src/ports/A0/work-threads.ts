@@ -5,8 +5,10 @@ import {
   RECENT_CLOSED_MS,
   type StreamKey,
   streamKey,
-  type TaskTarget,
   type ThreadId,
+  WAITING_WORDS_MAX,
+  type WaitingQuestion,
+  type WaitingQuestions,
   type WorkThreadAnswer,
   type WorkThreadAuthor,
   type WorkThreadEntry,
@@ -25,9 +27,14 @@ import {
 } from "@omp-app/contracts";
 import type { ChatHostImage } from "@omp-app/contracts/chat-host";
 import type { PortHandlerContext, PortRegistration } from "../../registry/ports";
-import { stillNeeds } from "../../threads/agent";
+import { namedChat, sharedRules, stillNeeds } from "../../threads/agent";
+import { readEta, type ThreadEtas } from "../../threads/etas";
+import type { PutAway } from "../../threads/put-away";
+import { type LastActiveOf, LOOK_EVERY_MS, setAsideNow } from "../../threads/set-aside";
+import type { SharedThreads } from "../../threads/shared";
 import { WorkThreadRefused, type WorkThreadStore } from "../../threads/store";
 import { REMEMBERED_SENDS } from "./chat-session";
+import type { NoticeExtras } from "./tasks";
 
 /** Where a thread's notices come from in a chat. */
 export const THREAD_NOTICE_SOURCE = "thread";
@@ -35,13 +42,15 @@ export const THREAD_NOTICE_SOURCE = "thread";
 export interface WorkThreadsContext {
   readonly store: WorkThreadStore;
   /**
-   * Puts a notice into a chat: at once, also while a turn runs, else once the chat is free; a `new` target starts a
-   * chat for it. Answers the chat it went to, when known.
+   * Hands a notice to a chat (`TaskQueue.tell`): kept on disk once this returns, and told at once, also while a turn runs,
+   * else once the chat can take it. `onFailed` hears when it never can.
    */
-  readonly deliver: (
-    target: TaskTarget,
+  readonly tell: (threadId: ThreadId, text: string, extras: NoticeExtras) => Promise<void>;
+  /** Starts a chat in a folder with a notice; answers its id, null when it starts later. */
+  readonly start: (
+    folder: FolderPath,
     text: string,
-    images?: readonly ChatHostImage[],
+    images: readonly ChatHostImage[],
   ) => Promise<ThreadId | null>;
   /** Publishes an event into the replay hub. */
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
@@ -50,6 +59,14 @@ export interface WorkThreadsContext {
   readonly titleOf?: (threadId: ThreadId) => Promise<string | null>;
   /** A chat's folder (its session's working folder), where its threads' file links start; null when not known. */
   readonly folderOf?: (threadId: ThreadId) => Promise<FolderPath | null>;
+  /** When a chat last did something: a thread's questions are set aside once it is long ago (`setAsideNow`). */
+  readonly lastActiveOf?: LastActiveOf;
+  /** The times the threads' chats gave (`eta`). */
+  readonly etas?: ThreadEtas;
+  /** The questions the person put away until a time. */
+  readonly away?: PutAway;
+  /** Which chats share which threads. */
+  readonly shared?: SharedThreads;
 }
 
 /** A page's change is the person's. */
@@ -61,6 +78,31 @@ const APP: WorkThreadAuthor = { kind: "app" };
  * answer (21 threads, 136 KB compressed) held a chat's own window reads behind it for 16-20 s.
  */
 const READ_OPEN_PIECE = 48 * 1024;
+
+/** A text its chat posted this soon after a question belongs to it, as the apps read it (`readingOrder`). */
+const TOGETHER_MS = 5_000;
+/** And the one before it, when it is no older than this: written in the same go. */
+const SAME_GO_MS = 60_000;
+
+/** What a question's chat wrote in the thread together with it; undefined for nothing. */
+function wordsBeside(entries: readonly WorkThreadEntry[], at: number): string | undefined {
+  const asked = entries[at]?.at ?? 0;
+  const wrote = (entry: WorkThreadEntry | undefined, within: number): string | undefined =>
+    (entry?.type === "update" || entry?.type === "message" || entry?.type === "created") &&
+    entry.by.kind === "chat" &&
+    entry.text.trim() !== "" &&
+    Math.abs(entry.at - asked) <= within
+      ? entry.text.trim()
+      : undefined;
+  const words = wrote(entries[at + 1], TOGETHER_MS) ?? wrote(entries[at - 1], SAME_GO_MS);
+  return words === undefined || words.length <= WAITING_WORDS_MAX
+    ? words
+    : `${words.slice(0, WAITING_WORDS_MAX - 1)}…`;
+}
+
+/** How many of a thread's entries a page holds that says it holds `have`: a thread only grows, unless it was put back. */
+const heldOf = (entries: readonly WorkThreadEntry[], have: number): number =>
+  have <= entries.length ? have : 0;
 
 /** How long a chat's name, read for the list, serves before it is read again (in the background, the old one serving). */
 export const CHAT_TITLE_KEPT_MS = 60_000;
@@ -135,6 +177,17 @@ export function handedNotice(summary: WorkThreadSummary): string {
   return `${named(summary)} (${summary.kind}, ${summary.state.replace("_", " ")}) is now this chat's.${last}\n\nRead it before you take it up (its id: ${summary.id}).`;
 }
 
+/** What a chat is told that the person has work in another chat's thread from now on; `lead` names that chat. */
+export function sharedNotice(summary: WorkThreadSummary, first: string, lead: string): string {
+  return [
+    `${named(summary)} (${summary.kind === "new" ? "no kind yet" : summary.kind}), ${lead}'s, is shared with this chat by the person:`,
+    "",
+    first === "" ? summary.title : first,
+    "",
+    `${sharedRules(lead)} Read it whole before you begin (thread_read with its id: ${summary.id}).`,
+  ].join("\n");
+}
+
 /** What a chat is told when the person closes or reopens one of its threads by hand. */
 export function stateNotice(summary: WorkThreadSummary): string {
   return summary.state === "closed"
@@ -165,12 +218,14 @@ function answerLines(answer: WorkThreadAnswer): string[] {
 
 /**
  * The notice for answers sent together, in the order asked; a skipped question is not in it (a skip gets no answer),
- * and answers that are all skips send nothing (null).
+ * and answers that are all skips send nothing (null). `asker` names the chat that asked, for another that shares the
+ * thread.
  */
 export function answersNotice(
   summary: WorkThreadSummary,
   questions: readonly WorkThreadQuestion[],
   answers: ReadonlyMap<string, WorkThreadAnswer>,
+  asker?: string,
 ): string | null {
   const given = questions.filter((question) => {
     const answer = answers.get(question.id);
@@ -184,7 +239,9 @@ export function answersNotice(
     ].join("\n"),
   );
   const heading = given.length === 1 ? "answer to your question" : "answers to your questions";
-  return [`${named(summary)}: the person's ${heading}:`, "", parts.join("\n\n")].join("\n");
+  const to =
+    asker === undefined ? heading : `${heading.split(" ")[0]} to ${asker}, which goes on with it`;
+  return [`${named(summary)}: the person's ${to}:`, "", parts.join("\n\n")].join("\n");
 }
 
 /**
@@ -300,26 +357,59 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
    * posts its words, closes the thread; written as the app. Refuses (with why) a thread or step it does not know.
    */
   readonly hook: (args: unknown) => Promise<WorkThreadSummary>;
+  /** The threads whose questions are set aside now (`setAsideNow`). */
+  readonly setAside: () => Promise<ReadonlySet<WorkThreadId>>;
+  /** Questions of these threads that were put away wait again: every app hears of it. */
+  readonly cameBack: (threads: readonly WorkThreadId[]) => void;
 } {
   const now = context.now ?? Date.now;
   const changed = streamKey(WorkThreadsPort.name, "changed");
-  const { store } = context;
+  const { store, away, shared } = context;
   // For pages that keep the list (`since`): every change is counted, and each thread keeps the count of its last one. A
   // stamp names this run of the server, so one of an earlier run asks for the whole list.
   const run = crypto.randomUUID().slice(0, 8);
   let changes = 0;
   let briefingAt = 0;
   const changedAt = new Map<WorkThreadId, number>();
-  const stop = store.subscribe((summary, entry) => {
+  let aside: Set<WorkThreadId> = new Set();
+  /**
+   * A thread as the apps get it: one whose questions are set aside has none that waits, and a question the person put
+   * away does not wait before its time. Its count says it, as a field of its own would make every app from before refuse
+   * the whole list.
+   */
+  const shown = (summary: WorkThreadSummary): WorkThreadSummary => {
+    const waiting = aside.has(summary.id) ? 0 : (away?.waitingIn(summary) ?? summary.unanswered);
+    return waiting === summary.unanswered ? summary : { ...summary, unanswered: waiting };
+  };
+  const tell = (summary: WorkThreadSummary, entry?: WorkThreadEntry): void => {
     changes += 1;
     changedAt.set(summary.id, changes);
     context.publish(changed, {
       id: summary.id,
       at: now(),
-      summary,
+      summary: shown(summary),
       ...(entry === undefined ? {} : { entry }),
     });
+  };
+  const unsubscribe = store.subscribe((summary, entry) => {
+    // Something was written there: its questions wait again.
+    if (entry !== undefined) aside.delete(summary.id);
+    tell(summary, entry);
   });
+  /** Which questions are set aside, looked at again; every app hears of a thread that goes aside or comes back. */
+  const lookAside = async (): Promise<void> => {
+    if (context.lastActiveOf === undefined) return;
+    const before = aside;
+    aside = await setAsideNow(store, context.lastActiveOf, now, away, shared);
+    for (const summary of store.list())
+      if (before.has(summary.id) !== aside.has(summary.id)) tell(summary);
+  };
+  const lookedAside = lookAside();
+  const looking = setInterval(() => void lookAside(), LOOK_EVERY_MS);
+  const stop = (): void => {
+    clearInterval(looking);
+    unsubscribe();
+  };
 
   const found = (id: unknown): WorkThreadSummary => {
     const summary = store.read(WorkThreadId.parse(id))?.summary;
@@ -330,28 +420,73 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         retryable: false,
       });
     }
-    return summary;
+    return shown(summary);
   };
   /** The chat a thread's notices go to: its owner, else the main chat; null when neither is there. */
   const chatOf = (summary: WorkThreadSummary): ThreadId | null => summary.owner ?? store.mainChat();
-  const deliverTo = async (
-    threadId: ThreadId,
+  /** Whether a thread stands in a chat's Workbench: its own, or one shared with it. */
+  const isOf = (summary: WorkThreadSummary, chat: ThreadId): boolean =>
+    summary.owner === chat || shared?.with(summary.id).includes(chat) === true;
+  /** Every chat of a thread, the one that leads it first. */
+  const chatsOf = (summary: WorkThreadSummary): readonly ThreadId[] => {
+    const lead = chatOf(summary);
+    return shared?.chatsOf(summary) ?? (lead === null ? [] : [lead]);
+  };
+  const chatNamed = async (chat: ThreadId): Promise<string> =>
+    namedChat(chat, (await chatRead(chat)).title);
+  /** Tells one chat of a thread; one that can never be told (it is gone) is said there, for the person to hand it on. */
+  const tellOne = async (
+    summary: WorkThreadSummary,
+    chat: ThreadId,
     text: string,
     images: readonly ChatHostImage[] = [],
   ): Promise<void> => {
-    try {
-      await context.deliver(
-        { kind: "chat", threadId },
-        withAppNotice(THREAD_NOTICE_SOURCE, text),
+    await context.tell(chat, withAppNotice(THREAD_NOTICE_SOURCE, text), {
+      images,
+      onFailed: (problem) => {
+        const who = chat === chatOf(summary) ? "Its chat" : "A chat that shares it";
+        void store
+          .post(summary.id, { type: "update", text: `${who} was not told: ${problem}` }, APP)
+          .catch(() => undefined);
+      },
+    });
+  };
+  /** Tells a thread's chat, and those that share it. */
+  const tellChats = async (summary: WorkThreadSummary, text: string): Promise<void> => {
+    for (const chat of chatsOf(summary)) await tellOne(summary, chat, text);
+  };
+  /**
+   * Hands what the person wrote to the thread's chat. In a shared one every chat gets it, and each is told who answers:
+   * two agents that both start on the same words do the work twice.
+   */
+  const tellWords = async (
+    summary: WorkThreadSummary,
+    text: string,
+    images: readonly ChatHostImage[],
+  ): Promise<void> => {
+    const [lead, ...others] = chatsOf(summary);
+    if (lead === undefined) return;
+    if (others.length === 0) return tellOne(summary, lead, text, images);
+    for (const chat of [lead, ...others]) {
+      const rest = await Promise.all(
+        [lead, ...others].filter((one) => one !== chat).map(chatNamed),
+      );
+      const answers =
+        chat === lead
+          ? "This chat leads it: answer, unless the words are meant for another."
+          : `The one that leads it, ${rest[0]}, answers: add only what is meant for this chat, or is the part it took.`;
+      await tellOne(
+        summary,
+        chat,
+        `${text}\n\nThe thread is shared: ${rest.join(" and ")} got this too. ${answers}`,
         images,
       );
-    } catch (error) {
-      throw new AppFailure({
-        code: "unavailable",
-        message: `Kept in the thread, but it could not reach its chat: ${error instanceof Error ? error.message : String(error)}`,
-        retryable: false,
-      });
     }
+  };
+  /** The call a page's post is kept under (`WorkThreadStore.taken`): the same one sent again posts nothing. */
+  const callOf = (args: unknown): string | undefined => {
+    const sendId = (args as { sendId?: string }).sendId;
+    return sendId === undefined ? undefined : `send:${sendId}`;
   };
   /** A message's images as its chat gets them: inline with the notice, and where their files are kept. */
   const sentImages = (
@@ -366,7 +501,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       mimeType: upload.mimeType,
     })),
   });
-  /** Sends an ask's answers that are ready and not sent yet: marks them sent, then hands them to the chat. */
+  /** Sends an ask's answers that are ready and not sent yet: hands them to the chat, then marks them sent. */
   const sendReady = async (summary: WorkThreadSummary, ask: string): Promise<WorkThreadSummary> => {
     const state = store.askOf(summary.id, ask);
     if (state === null) throw new WorkThreadRefused(`there is no ask ${ask}`);
@@ -374,15 +509,17 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       (question) => state.answers.has(question.id) && !state.sent.has(question.id),
     );
     if (ready.length === 0) throw new WorkThreadRefused("no answer waits to be sent");
-    const { summary: after } = await store.post(
-      summary.id,
-      { type: "sent", ask, questionIds: ready.map((question) => question.id) },
-      PERSON,
-    );
-    const text = answersNotice(after, ready, state.answers);
-    const chat = chatOf(after);
-    if (text !== null && chat !== null) await deliverTo(chat, text);
-    return after;
+    // The chat that asked goes on with them; the others of a shared thread hear what was answered.
+    const chats = chatsOf(summary);
+    const by = store.read(summary.id)?.entries.find((entry) => entry.id === ask)?.by;
+    const asker = chats.find((chat) => by?.kind === "chat" && by.threadId === chat) ?? chats[0];
+    for (const chat of chats) {
+      const of = asker === undefined || chat === asker ? undefined : await chatNamed(asker);
+      const text = answersNotice(summary, ready, state.answers, of);
+      if (text !== null) await tellOne(summary, chat, text);
+    }
+    const sent = { type: "sent", ask, questionIds: ready.map((question) => question.id) } as const;
+    return (await store.post(summary.id, sent, PERSON)).summary;
   };
 
   // A chat's name and folder are read from its session file, which for a long chat is large and keeps changing: what was
@@ -424,17 +561,25 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
     if (now() - known.at >= CHAT_TITLE_KEPT_MS) void readChat(threadId);
     return known;
   };
-  let listing: Promise<WorkThreadList> | null = null;
+  /** A list being made, and how many changes there had been as it was begun. */
+  type Listing = { readonly at: number; readonly list: Promise<WorkThreadList> };
+  let listing: Listing | null = null;
   /**
    * The list, or with `owner` that chat's threads alone (and no briefing); with `recent`, the closed threads a page's
    * start does not show only by id (`closed: "recent"`).
    */
   const makeList = async (owner?: ThreadId, recent = false): Promise<WorkThreadList> => {
-    const all = store.list();
-    const mine = owner === undefined ? all : all.filter((thread) => thread.owner === owner);
+    await lookedAside;
+    const all = store.list().map(shown);
+    const mine = owner === undefined ? all : all.filter((thread) => isOf(thread, owner));
     const { threads, left } = recent ? recentOf(mine, now()) : { threads: mine, left: undefined };
     const owners = [
-      ...new Set(threads.flatMap((thread) => (thread.owner === null ? [] : [thread.owner]))),
+      ...new Set(
+        threads.flatMap((thread) => [
+          ...(thread.owner === null ? [] : [thread.owner]),
+          ...(shared?.with(thread.id) ?? []),
+        ]),
+      ),
     ];
     const chats =
       context.titleOf === undefined && context.folderOf === undefined
@@ -453,7 +598,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       ...(left === undefined ? {} : { left }),
     };
   };
-  let listingRecent: Promise<WorkThreadList> | null = null;
+  let listingRecent: Listing | null = null;
   /** The list for a page that keeps it: whole with a stamp, or only what changed since the stamp it asked with. */
   const listSince = async (since: string, recent: boolean): Promise<WorkThreadList> => {
     // Taken before the list is made: what changes meanwhile is sent once more next time, never missed.
@@ -514,21 +659,27 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       const recent = closed === "recent";
       if (owner !== undefined) return makeList(owner, recent);
       if (since !== undefined) return listSince(since, recent);
-      // Pages that ask at once share one read of the list, and one of the recent list.
-      if (recent) {
-        listingRecent ??= makeList(undefined, true).finally(() => {
-          listingRecent = null;
-        });
-        return listingRecent;
-      }
-      listing ??= makeList().finally(() => {
-        listing = null;
+      // Pages that ask at once share one read of the list, and one of the recent list; not one begun before the latest
+      // change, which it lacks: with the stamp of now, that change was never sent to the page (a new chat's name is
+      // long to read, and its thread did not show).
+      const going = recent ? listingRecent : listing;
+      if (going?.at === changes) return going.list;
+      const made = { at: changes, list: makeList(undefined, recent) };
+      if (recent) listingRecent = made;
+      else listing = made;
+      return made.list.finally(() => {
+        if (listingRecent === made) listingRecent = null;
+        if (listing === made) listing = null;
       });
-      return listing;
     },
     read: (args: unknown, call?: Pick<PortHandlerContext, "client">) => {
-      const summary = found((args as { id: string }).id);
+      const { id, have } = args as { id: string; have?: number };
+      const summary = found(id);
       const entries = store.read(summary.id)?.entries ?? [];
+      if (have !== undefined) {
+        const from = heldOf(entries, have);
+        return { summary, entries: entries.slice(from), from };
+      }
       return {
         summary,
         entries: call?.client === GLANCE_CLIENT ? glanceEntries(entries) : [...entries],
@@ -546,26 +697,51 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       return { list, reads };
     },
     readOpen: (args: unknown) => {
-      const { owner, have = {} } = args as { owner: ThreadId; have?: Record<string, number> };
+      const {
+        owner,
+        have = {},
+        tails = false,
+        piece = READ_OPEN_PIECE,
+      } = args as {
+        owner: ThreadId;
+        have?: Record<string, number>;
+        tails?: boolean;
+        piece?: number;
+      };
+      // What the client holds and is no open thread of this chat any more goes too: it takes a thread left out for one
+      // that did not change, and opened one closed meanwhile as open, without its last posts.
       const wanted = store
         .list()
         .filter(
           (summary) =>
-            summary.owner === owner &&
-            summary.state !== "closed" &&
+            ((isOf(summary, owner) && summary.state !== "closed") ||
+              Object.hasOwn(have, summary.id)) &&
             have[summary.id] !== summary.entries,
         );
-      const threads: { summary: WorkThreadSummary; entries: WorkThreadEntry[] }[] = [];
+      const threads: { summary: WorkThreadSummary; entries: WorkThreadEntry[]; from?: number }[] =
+        [];
       let size = 0;
+      let cut = false;
       for (const summary of wanted) {
-        if (threads.length > 0 && size >= READ_OPEN_PIECE) break;
+        if (threads.length > 0 && size >= piece) break;
         const read = store.read(summary.id);
         if (read === null) continue;
-        const thread = { summary: read.summary, entries: [...read.entries] };
-        size += JSON.stringify(thread).length;
-        threads.push(thread);
+        const from = tails ? heldOf(read.entries, have[summary.id] ?? 0) : 0;
+        const entries: WorkThreadEntry[] = [];
+        size += JSON.stringify(read.summary).length;
+        for (const entry of read.entries.slice(from)) {
+          // At least one goes with each answer, however long it is.
+          if (tails && size >= piece && (entries.length > 0 || threads.length > 0)) {
+            cut = true;
+            break;
+          }
+          entries.push(entry);
+          size += JSON.stringify(entry).length;
+        }
+        if (cut && entries.length === 0) break;
+        threads.push({ summary: shown(read.summary), entries, ...(tails ? { from } : {}) });
       }
-      return threads.length < wanted.length ? { threads, more: true } : { threads };
+      return cut || threads.length < wanted.length ? { threads, more: true } : { threads };
     },
     open: (args: unknown): Promise<WorkThreadSummary> =>
       once("open", args, () =>
@@ -589,27 +765,32 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
             to.kind === "chat" ? to.threadId : to.kind === "main" ? store.mainChat() : null;
           if (to.kind === "main" && owner === null)
             throw new WorkThreadRefused("No main chat is set: pick a chat, or start a new one.");
+          const call = callOf(args);
           const summary = await store.open(
             // Said either way, so only a thread from before the flag is told apart by its title (`titledFromMessage`).
             { title, kind, text, owner, fromMessage: fromMessage === true },
             PERSON,
             images,
+            call,
           );
+          if (call !== undefined && store.taken(call)?.told === true) return summary;
           const first = store.read(summary.id)?.entries[0];
           const sent = sentImages(
             summary.id,
             first?.type === "created" ? first.images : undefined,
             images,
           );
-          const notice = withAppNotice(
-            THREAD_NOTICE_SOURCE,
-            openedNotice(summary, kind, text, sent.paths),
-          );
-          const target: TaskTarget =
-            owner === null ? (to as TaskTarget) : { kind: "chat", threadId: owner };
+          const words = openedNotice(summary, kind, text, sent.paths);
+          if (to.kind !== "new" || summary.owner !== null) {
+            await tellWords(summary, words, sent.inline);
+            if (call !== undefined) await store.told(call);
+            return summary;
+          }
           let took: ThreadId | null;
           try {
-            took = await context.deliver(target, notice, sent.inline);
+            const notice = withAppNotice(THREAD_NOTICE_SOURCE, words);
+            took = await context.start(to.folder, notice, sent.inline);
+            if (call !== undefined) await store.told(call);
           } catch (error) {
             throw new AppFailure({
               code: "unavailable",
@@ -617,10 +798,8 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
               retryable: false,
             });
           }
-          if (owner === null && took !== null) {
-            return (await store.post(summary.id, { type: "owner", owner: took }, APP)).summary;
-          }
-          return summary;
+          if (took === null) return summary;
+          return (await store.post(summary.id, { type: "owner", owner: took }, APP)).summary;
         }),
       ),
     message: (args: unknown): Promise<WorkThreadSummary> =>
@@ -634,23 +813,26 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           if (text === "" && images.length === 0)
             throw new WorkThreadRefused("Write something or add an image.");
           const before = found(id);
+          const call = callOf(args);
+          const known = call === undefined ? null : store.taken(call);
+          if (known?.told === true) return before;
           // Writing in a closed thread reopens it: a reply is never left where neither of you looks.
-          if (before.state === "closed")
+          if (before.state === "closed" && known === null)
             await store.post(before.id, { type: "state", state: "open" }, PERSON);
           const { summary, entry } = await store.post(
             before.id,
             { type: "message", text },
             PERSON,
             images,
+            call,
           );
           const sent = sentImages(
             summary.id,
             entry.type === "message" ? entry.images : undefined,
             images,
           );
-          const chat = chatOf(summary);
-          if (chat !== null)
-            await deliverTo(chat, messageNotice(summary, text, sent.paths), sent.inline);
+          await tellWords(summary, messageNotice(summary, text, sent.paths), sent.inline);
+          if (call !== undefined) await store.told(call);
           return summary;
         }),
       ),
@@ -665,6 +847,65 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         });
       return image;
     },
+    waiting: async (): Promise<WaitingQuestions> => {
+      await lookedAside;
+      const asking = store
+        .list()
+        .filter(
+          ({ id, state, unanswered }) => state === "open" && unanswered > 0 && !aside.has(id),
+        );
+      const byThread = await Promise.all(
+        asking.map(async (thread) => {
+          const { id, title } = thread;
+          const chat = chatOf(thread);
+          const chatTitle = chat === null ? null : (await chatRead(chat)).title;
+          const entries = store.read(id)?.entries ?? [];
+          return entries.flatMap((entry, at): WaitingQuestion[] => {
+            if (entry.type !== "question") return [];
+            const answers = store.askOf(id, entry.id)?.answers;
+            // A question that says itself why it is asked needs no more.
+            const words = wordsBeside(entries, at);
+            return entry.questions
+              .filter((question) => answers?.has(question.id) !== true)
+              .map((question) => {
+                const until = away?.until(id, entry.id, question.id);
+                return {
+                  thread: id,
+                  title,
+                  chat,
+                  chatTitle,
+                  ask: entry.id,
+                  askedAt: entry.at,
+                  question,
+                  ...(words === undefined || question.context !== undefined ? {} : { words }),
+                  ...(until === undefined ? {} : { until }),
+                };
+              });
+          });
+        }),
+      );
+      const lastAsked = (questions: readonly WaitingQuestion[]): number =>
+        questions.at(-1)?.askedAt ?? 0;
+      return { questions: byThread.sort((a, b) => lastAsked(b) - lastAsked(a)).flat() };
+    },
+    putAway: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, ask, questionId, until } = args as {
+          id: string;
+          ask: string;
+          questionId: string;
+          until: number | null;
+        };
+        const thread = found(id).id;
+        const asked = store.askOf(thread, ask);
+        if (away === undefined || !asked?.questions.some((question) => question.id === questionId))
+          throw new WorkThreadRefused(`Thread ${id} has no such question.`);
+        // Answered from another device meanwhile: there is nothing to come back to.
+        if (!asked.answers.has(questionId)) await away.set(thread, ask, questionId, until);
+        const { summary } = store.read(thread) ?? { summary: found(id) };
+        tell(summary);
+        return shown(summary);
+      }),
     answer: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, ask, questionId, answer } = args as {
@@ -673,18 +914,19 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
           questionId: string;
           answer: WorkThreadAnswer;
         };
+        const before = found(id);
         // The same answer again (its page lost the link before it heard that it was taken) is no second one.
-        const given = store.askOf(found(id).id, ask)?.answers.get(questionId);
-        if (given !== undefined && JSON.stringify(given) === JSON.stringify(answer))
-          return found(id);
-        const { summary } = await store.post(
-          found(id).id,
-          { type: "answer", ask, questionId, answer },
-          PERSON,
-        );
+        const given = store.askOf(before.id, ask)?.answers.get(questionId);
+        const summary =
+          given !== undefined && JSON.stringify(given) === JSON.stringify(answer)
+            ? before
+            : (await store.post(before.id, { type: "answer", ask, questionId, answer }, PERSON))
+                .summary;
+        // All answered and not sent yet, also when a server stopped between the two: they go now.
         const state = store.askOf(summary.id, ask);
         const complete =
-          state?.questions.every((question) => state.answers.has(question.id)) === true;
+          state?.questions.every((question) => state.answers.has(question.id)) === true &&
+          state.questions.some((question) => !state.sent.has(question.id));
         return complete ? sendReady(summary, ask) : summary;
       }),
     sendAnswers: (args: unknown): Promise<WorkThreadSummary> =>
@@ -699,8 +941,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (before.state === state) return before;
         const { summary } = await store.post(before.id, { type: "state", state }, PERSON);
         // Its chat hears of it, so it stops work on a thread the person closed and takes up one they reopened.
-        const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, stateNotice(summary));
+        await tellChats(summary, stateNotice(summary));
         return summary;
       }),
     setKind: (args: unknown): Promise<WorkThreadSummary> =>
@@ -710,8 +951,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (before.kind === kind) return before;
         const { summary } = await store.post(before.id, { type: "kind", kind }, PERSON);
         // Its chat hears of it, so it keeps the person's choice rather than sorting the thread again.
-        const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, kindNotice(summary));
+        await tellChats(summary, kindNotice(summary));
         return summary;
       }),
     setTitle: (args: unknown): Promise<WorkThreadSummary> =>
@@ -721,8 +961,7 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         if (before.title === title && before.named === "person") return before;
         const { summary } = await store.post(before.id, { type: "title", title }, PERSON);
         // Its chat hears of it, so it keeps the person's name rather than naming the thread again.
-        const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, titleNotice(summary));
+        await tellChats(summary, titleNotice(summary));
         return summary;
       }),
     setTags: (args: unknown): Promise<WorkThreadSummary> =>
@@ -743,20 +982,57 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
         const before = found(id);
         if (before.owner === owner) return before;
         const { summary } = await store.post(before.id, { type: "owner", owner }, PERSON);
-        const chat = chatOf(summary);
-        if (chat !== null) await deliverTo(chat, handedNotice(summary));
+        const [to, ...others] = chatsOf(summary);
+        if (to === undefined) return summary;
+        await tellOne(summary, to, handedNotice(summary));
+        for (const chat of others)
+          await tellOne(
+            summary,
+            chat,
+            `${named(summary)}: the person handed it to ${await chatNamed(to)}, which leads it from now on.`,
+          );
         return summary;
+      }),
+    share: (args: unknown): Promise<WorkThreadSummary> =>
+      refusedAsArgs(async () => {
+        const { id, chat, on } = args as { id: string; chat: ThreadId; on: boolean };
+        const before = found(id);
+        if (shared === undefined) throw new WorkThreadRefused("This server shares no threads.");
+        const changed = await (on
+          ? shared.share(before.id, chat)
+          : shared.unshare(before.id, chat));
+        if (!changed) return before;
+        const { title } = await chatRead(chat);
+        const other = title === null ? "another chat" : `the chat “${title}”`;
+        const text = `${on ? "Shared" : "No longer shared"} with ${other}.`;
+        const { summary } = await store.post(before.id, { type: "update", text }, APP);
+        const chats = chatsOf(summary);
+        const lead = await chatNamed(chats[0] ?? chat);
+        const first = store.read(before.id)?.entries[0];
+        await tellOne(
+          summary,
+          chat,
+          on
+            ? sharedNotice(summary, first?.type === "created" ? first.text : "", lead)
+            : `${named(summary)}: the person took this chat off it. Stop work on it; what is written there does not reach this chat any more.`,
+        );
+        const news = on
+          ? `the person shared it with ${namedChat(chat, title)}. ${sharedRules(lead)}`
+          : `the person stopped sharing it with ${namedChat(chat, title)}, which works on it no more.`;
+        for (const one of chats)
+          if (one !== chat) await tellOne(summary, one, `${named(summary)}: ${news}`);
+        return shown(summary);
       }),
     seen: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, at } = args as { id: string; at: number };
-        return store.seen(found(id).id, at);
+        return shown(await store.seen(found(id).id, at));
       }),
     setPinned: (args: unknown): Promise<WorkThreadSummary> =>
       refusedAsArgs(async () => {
         const { id, pinned } = args as { id: string; pinned: boolean };
         // A pin is the person's own order of their list, not the work's: the chat is not told.
-        return store.setPinned(found(id).id, pinned);
+        return shown(await store.setPinned(found(id).id, pinned));
       }),
     setMainChat: async (args: unknown): Promise<null> => {
       await store.setMainChat((args as { threadId: ThreadId | null }).threadId);
@@ -769,8 +1045,9 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       const parsed = WorkThreadHook.safeParse(args);
       if (!parsed.success)
         throw new WorkThreadRefused(parsed.error.issues[0]?.message ?? "bad hook");
-      const { id, step, text, kind, title, close } = parsed.data;
+      const { id, step, text, kind, title, eta, close } = parsed.data;
       let summary = found(id);
+      if (eta !== undefined) await context.etas?.set(summary.id, readEta(eta, now()));
       if (step !== undefined) {
         const progress = summary.progress;
         if (progress === null) throw new WorkThreadRefused(`thread ${id} has no steps to tick`);
@@ -811,5 +1088,16 @@ export function createWorkThreadsRuntime(context: WorkThreadsContext): {
       context.publish(changed, { id: null, at: now() });
     },
     hook,
+    setAside: async () => {
+      await lookAside();
+      return aside;
+    },
+    cameBack: (threads) => {
+      for (const id of new Set(threads)) {
+        aside.delete(id);
+        const summary = store.read(id)?.summary;
+        if (summary !== undefined) tell(summary);
+      }
+    },
   };
 }

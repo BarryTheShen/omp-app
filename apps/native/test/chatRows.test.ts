@@ -1,7 +1,7 @@
 /** The chat list's rows: their marks, pinned first, and the chats running in other folders. */
 import { describe, expect, test } from "bun:test";
 import type { RunningChat, SessionFile } from "@omp-app/contracts";
-import { chatRows } from "../src/chatRows";
+import { chatRows, keepRows } from "../src/chatRows";
 
 const session = (id: string, title: string): SessionFile =>
   ({
@@ -65,5 +65,19 @@ describe("the chat list", () => {
       ["a", "continuing"],
       ["b", "waiting"],
     ]);
+  });
+
+  test("a read that brought one chat's news leaves the other rows as they were, and one with none the whole list", () => {
+    const read = (title: string) =>
+      chatRows({
+        ...base,
+        sessions: [session("a", title), session("b", "Beta")],
+        runningChats: [],
+      }).rows;
+    const before = read("Alpha");
+    expect(keepRows(before, read("Alpha"))).toBe(before);
+    const after = keepRows(before, read("Alpha, renamed"));
+    expect(after.map((row) => before.includes(row))).toEqual([false, true]);
+    expect(after[0]?.title).toBe("Alpha, renamed");
   });
 });

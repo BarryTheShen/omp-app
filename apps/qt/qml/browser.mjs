@@ -41,3 +41,52 @@ export function keyInput(event, type) {
   else if (type === "keyDown" && types) input.text = event.key;
   return input;
 }
+
+/** How many movements may wait for their answer, and the furthest the server takes for one step of the wheel. */
+const MOVEMENTS_UNDER_WAY = 4;
+const inBounds = (delta) => Math.max(-100000, Math.min(100000, delta));
+const isMovement = (input) => input.kind === "wheel" || (input.kind === "mouse" && input.type === "mouseMoved");
+
+/** `next` in place of `before`, when both say one thing: where the pointer is, or how far the wheel went. */
+function asOne(before, next) {
+  if (before.kind !== next.kind || before.modifiers !== next.modifiers) return null;
+  if (next.kind === "wheel")
+    return Object.assign({}, next, {
+      deltaX: inBounds(before.deltaX + next.deltaX),
+      deltaY: inBounds(before.deltaY + next.deltaY),
+    });
+  return before.button === next.button ? next : null;
+}
+
+/**
+ * What the pointer and the keys do in the live page, on its way to the server (the web's `InputLine`): on a slow line
+ * only the pointer's newest place waits and the wheel's steps add up; presses, keys and text go at once, in order, after
+ * the movement that still waits. `send(input, done)` calls `done` once the server has it, also when it failed.
+ */
+export function inputLine(send) {
+  let underWay = 0;
+  const waiting = [];
+  const go = (movement) => {
+    underWay += 1;
+    send(movement, () => {
+      underWay -= 1;
+      next();
+    });
+  };
+  const next = () => {
+    while (underWay < MOVEMENTS_UNDER_WAY && waiting.length > 0) go(waiting.shift());
+  };
+  return {
+    add: (input) => {
+      if (!isMovement(input)) {
+        for (const movement of waiting.splice(0)) go(movement);
+        send(input, () => {});
+        return;
+      }
+      const one = waiting.length === 0 ? null : asOne(waiting[waiting.length - 1], input);
+      if (one === null) waiting.push(input);
+      else waiting[waiting.length - 1] = one;
+      next();
+    },
+  };
+}

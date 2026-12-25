@@ -1,6 +1,7 @@
 import { type AppClient, notePlace, noteStep, Smoothness } from "@omp-app/client";
 import { AppState } from "react-native";
 import { waitsInFront } from "../../ui/src/perf/waits";
+import { type TouchedElement, touchedName } from "./touched";
 
 /**
  * How smooth the phone app is for its person, counted by the client's `Smoothness` as the web pages count theirs and
@@ -80,9 +81,17 @@ export function smoothScreen(name: string): void {
   notePlace({ screen: name });
 }
 
-/** A finger went down at `x`, `y` (the root view's capture, which takes nothing from the touch). */
-export function smoothTap(x: number, y: number): void {
+/** A finger went down at `x`, `y` on `on` (the root view's capture, which takes nothing from the touch). */
+export function smoothTap(x: number, y: number, on?: TouchedElement | null): void {
   if (smooth === undefined) return;
-  noteStep("tap");
-  smooth.click(performance.now(), x, y, screen === "" ? "tap" : `tap on ${screen}`);
+  const named = touchedName(on);
+  noteStep(named === null ? "tap" : `tap ${named}`);
+  const what = named ?? (screen === "" ? "" : `on ${screen}`);
+  smooth.click(performance.now(), x, y, `tap ${what}`.trimEnd());
+}
+
+/** The finger scrolls a list: it was no tap. */
+export function smoothScrolls(): void {
+  noteStep("finger scrolls");
+  smooth?.dragged();
 }

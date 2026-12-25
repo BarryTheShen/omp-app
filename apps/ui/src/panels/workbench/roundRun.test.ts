@@ -1,0 +1,198 @@
+import type { AppClient } from "@omp-app/client";
+import type { WaitingQuestion } from "@omp-app/contracts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+const device = vi.hoisted(() => new Map<string, string>());
+vi.mock("idb-keyval", () => ({
+  createStore: () => ({}),
+  get: async (key: string) => device.get(key),
+  set: async (key: string, text: string) => void device.set(key, text),
+  del: async (key: string) => void device.delete(key),
+}));
+
+import { EMPTY_DRAFT, itemsOf, type ThreadItem } from "./round";
+import { CHOSEN_MS, RoundRun, TAKE_BACK_MS } from "./roundRun";
+
+const asked = (id: string, multi = false): WaitingQuestion =>
+  ({
+    thread: `t-${id}`,
+    title: id,
+    chat: "chat-a",
+    chatTitle: "A chat",
+    ask: "e2",
+    askedAt: 1,
+    question: { id, question: `${id}?`, options: [{ label: "Left" }, { label: "Right" }], multi },
+  }) as WaitingQuestion;
+const items = (...ids: string[]) =>
+  itemsOf(
+    [],
+    ids.map((id) => asked(id)),
+    0,
+  );
+
+/** A server that keeps drafts, and what it was told of the questions; `refuses`: why it takes no answer. */
+function server() {
+  const drafts = new Map<string, string>();
+  const told: unknown[] = [];
+  const state = { refuses: null as string | null, waits: ["a", "b", "c"] };
+  const port = {
+    get: async ({ scope }: { scope: { key: string } }) => {
+      const text = drafts.get(scope.key);
+      return { draft: text === undefined ? null : { text, revision: `r-${text}` } };
+    },
+    save: async ({ scope, draft }: { scope: { key: string }; draft: { text: string } }) => {
+      drafts.set(scope.key, draft.text);
+      return { revision: `r-${draft.text}` };
+    },
+    clear: async ({ scope }: { scope: { key: string } }) => {
+      drafts.delete(scope.key);
+      return { revision: null };
+    },
+    answer: async (args: { questionId: string; answer: unknown }) => {
+      if (state.refuses !== null) throw new Error(state.refuses);
+      told.push([args.questionId, args.answer]);
+    },
+    putAway: async (args: { questionId: string; until: number }) =>
+      void told.push([args.questionId, args.until]),
+    waiting: async () => ({ questions: state.waits.map((id) => asked(id)) }),
+  };
+  const client = {
+    port: () => port,
+    connectionState: "open",
+    noteSend: () => undefined,
+    noteTrace: () => undefined,
+  } as unknown as AppClient;
+  return { client, drafts, told, state };
+}
+const left = (run: RoundRun) =>
+  run.getSnapshot().round?.left.map((item) => (item as ThreadItem).asked.question.id);
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+beforeEach(() => {
+  device.clear();
+  vi.useFakeTimers();
+});
+afterEach(() => vi.useRealTimers());
+
+test("a tap shows as chosen, brings the next question, and goes once it can no longer be taken back", async () => {
+  const { client, told } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  run.choose("Left");
+  // A second tap in the same moment is not a second answer.
+  run.choose("Right");
+  expect(run.getSnapshot().chosen).toBe("Left");
+  await wait(CHOSEN_MS);
+  expect(left(run)).toEqual(["b"]);
+  expect(told).toEqual([]);
+  await wait(TAKE_BACK_MS);
+  expect(told).toEqual([["a", { picked: ["Left"], skipped: false }]]);
+  expect(run.getSnapshot().round?.held).toBeNull();
+});
+
+test("taken back it never went; the next answer sends the one before, and leaving sends the last", async () => {
+  const { client, told } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b", "c"));
+  run.skip();
+  run.takeBack();
+  await wait(TAKE_BACK_MS);
+  expect([left(run), told]).toEqual([["a", "b", "c"], []]);
+  run.skip();
+  run.putAway(99);
+  await wait(0);
+  expect(told).toEqual([["a", { picked: [], skipped: true }]]);
+  // A tap whose choice still shows is an answer too.
+  run.choose("Right");
+  run.close();
+  await wait(0);
+  expect(told.slice(1)).toEqual([
+    ["b", 99],
+    ["c", { picked: ["Right"], skipped: false }],
+  ]);
+});
+
+test("an answer the server refuses comes back with its words; one answered elsewhere does not", async () => {
+  const { client, state } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b", "c"));
+  state.refuses = "No room";
+  run.answer({ picked: [], typed: "Up", skipped: false });
+  await wait(TAKE_BACK_MS);
+  expect(left(run)).toEqual(["a", "b", "c"]);
+  const { round } = run.getSnapshot();
+  expect(round?.refused?.reason).toBe("No room");
+  expect(round?.drafts["t-a:e2:a"]).toMatchObject({ typed: "Up" });
+  state.waits = ["b", "c"];
+  run.skip();
+  await wait(TAKE_BACK_MS);
+  expect(left(run)).toEqual(["b", "c"]);
+});
+
+test("refused after the round was left, it is told, and the words are kept with the thread", async () => {
+  const { client, state, drafts } = server();
+  const lost: string[] = [];
+  const run = new RoundRun(client, (reason) => lost.push(reason));
+  run.heard(items("a"));
+  await wait(0);
+  state.refuses = "No room";
+  run.answer({ picked: [], typed: "Up", skipped: false });
+  run.close();
+  await wait(1_000);
+  expect(lost).toEqual(["No room"]);
+  expect(JSON.parse(drafts.get("answers:t-a:e2") ?? "{}")).toMatchObject({ a: { typed: "Up" } });
+});
+
+test("what was written in the thread's own card is there, and goes once it is sent", async () => {
+  const { client, drafts, told } = server();
+  const kept = { a: { ...EMPTY_DRAFT, typed: "Half an ans" }, z: { ...EMPTY_DRAFT, typed: "z" } };
+  drafts.set("answers:t-a:e2", JSON.stringify(kept));
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  await wait(10);
+  expect(run.getSnapshot().round?.drafts["t-a:e2:a"]?.typed).toBe("Half an ans");
+  run.answer({ picked: [], typed: "Half an answer", skipped: false });
+  await wait(TAKE_BACK_MS + 1_000);
+  expect(told).toHaveLength(1);
+  expect(Object.keys(JSON.parse(drafts.get("answers:t-a:e2") ?? "{}"))).toEqual(["z"]);
+});
+
+test("written and left for a thread, it is kept there, and read again on the way back", async () => {
+  const { client, drafts } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a"));
+  await wait(10);
+  run.change({ ...EMPTY_DRAFT, typed: "So far" });
+  run.lookAway();
+  await wait(1_000);
+  expect(JSON.parse(drafts.get("answers:t-a:e2") ?? "{}")).toMatchObject({
+    a: { typed: "So far" },
+  });
+  run.lookBack();
+  await wait(10);
+  expect(run.getSnapshot().round?.drafts["t-a:e2:a"]?.typed).toBe("So far");
+});
+
+test("asked while the end shows, a question waits for the next round, or for the last to be taken back", async () => {
+  const { client } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a"));
+  run.skip();
+  run.heard(items("b", "a"));
+  expect(run.getSnapshot().round?.endedAt).not.toBeNull();
+  run.takeBack();
+  expect(left(run)).toEqual(["a", "b"]);
+});
+
+test("words said for a question answered by then are not lost without a word", async () => {
+  const { client } = server();
+  const run = new RoundRun(client, () => undefined);
+  run.heard(items("a", "b"));
+  const [first, second] = items("a", "b") as readonly ThreadItem[];
+  if (first === undefined || second === undefined) throw new Error("two questions");
+  const add = () => ({ ...EMPTY_DRAFT, typed: "said" });
+  expect(run.addWords(second, add)).toBe(true);
+  run.skip();
+  expect(run.getSnapshot().round?.drafts["t-b:e2:b"]?.typed).toBe("said");
+  expect(run.addWords(first, add)).toBe(false);
+});

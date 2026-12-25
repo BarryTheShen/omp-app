@@ -321,6 +321,13 @@ export const SetUsagePauseArgs = z.strictObject({
 });
 export type SetUsagePauseArgs = z.infer<typeof SetUsagePauseArgs>;
 
+/** A closed notice, by the numbers its events have on the chat's stream: the same words said again and again show once. */
+export const CloseNoticeArgs = z.strictObject({
+  threadId: ThreadId,
+  seqs: z.array(z.number().int().positive()).min(1).max(256),
+});
+export type CloseNoticeArgs = z.infer<typeof CloseNoticeArgs>;
+
 /** A time of day, `HH:MM` on a 24-hour clock, in the server's time zone. */
 export const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export type ClockTime = z.infer<typeof ClockTime>;
@@ -550,6 +557,8 @@ export const ChatSessionPort = definePort({
     chatHosts: { args: z.strictObject({}), result: ChatHostsResult },
     /** "Don't continue": the app does not continue the chat after its usage limit (#2781). */
     cancelContinue: { args: ThreadRef, result: z.null() },
+    /** A command's words or omp's notice was closed: no page that opens the chat is brought it again. */
+    closeNotice: { args: CloseNoticeArgs, result: z.null() },
     /** Marks a chat to pause at its own share of its provider's 5-hour limit, or unmarks it (#2781). */
     setUsagePause: { args: SetUsagePauseArgs, result: z.null() },
     /** The usage rules and the chats each holds (#2836). */

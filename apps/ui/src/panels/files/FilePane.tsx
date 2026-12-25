@@ -1,10 +1,6 @@
-import {
-  type FolderPath,
-  WorkspaceFilesPort,
-  type WorkspaceRelativePath,
-} from "@omp-app/contracts";
+import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import type { IDockviewPanelProps } from "dockview-react";
-import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, use, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,7 +28,6 @@ export function FilePane({
 }: IDockviewPanelProps<FilePaneParams>): ReactNode {
   const host = use(SidePaneContext);
   const client = host?.client;
-  const files = useMemo(() => client?.port(WorkspaceFilesPort), [client]);
   const [change, setChange] = useState<DiskChange | null>(null);
   const [dirty, setDirty] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -88,22 +83,18 @@ export function FilePane({
     [containerApi, api.id],
   );
 
-  if (files === undefined) return null;
+  if (client === undefined) return null;
   return (
     <FileOpenerScope open={phone ? null : openBeside}>
       <FileViewer
-        files={files}
+        client={client}
         folder={params.folder}
         path={params.path}
         change={change}
         onDirtyChange={setDirty}
         tabbed
         onClose={() => (dirty ? setAsking(true) : api.close())}
-        pageShare={
-          client !== undefined && (
-            <PageShare client={client} folder={params.folder} path={params.path} />
-          )
-        }
+        pageShare={<PageShare client={client} folder={params.folder} path={params.path} />}
       />
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>

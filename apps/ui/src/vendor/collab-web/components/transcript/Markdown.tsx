@@ -11,8 +11,8 @@ import {
 } from "@omp-app/visuals";
 import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
 import type { MouseEvent, ReactNode } from "react";
-import { createContext, memo, use, useLayoutEffect, useMemo, useRef } from "react";
-import { isFileHref } from "./fileHref";
+import { createContext, memo, use, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { isFileHref, linkedFiles } from "./fileHref";
 import { escapeHtml } from "../../lib/format";
 import { highlightCode } from "../../tool-render/highlight";
 import { mathExtension } from "./math";
@@ -23,6 +23,8 @@ import { secretPlaceholderExtension } from "./secretPlaceholders";
  * one (Markdown outside a chat) such a link does nothing, as the page has no address for a file of the folder.
  */
 export const FileLinkContext = createContext<((href: string) => void) | null>(null);
+/** omp-app: told the files a text on the screen links to, so that one is here before it is clicked; returns what lets go. */
+export const FilesAheadContext = createContext<((hrefs: readonly string[]) => () => void) | null>(null);
 
 /**
  * Writes a code block's text when its Copy is clicked: the browser's clipboard, unless the app gives its own (omp-app's
@@ -504,6 +506,11 @@ const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }): R
 	const reveal = use(ReferenceContext);
 	const openThread = use(ThreadLinkContext);
 	const drawing = use(FigureContext);
+	const ahead = use(FilesAheadContext);
+	useEffect(() => {
+		const files = ahead === null ? [] : linkedFiles(text);
+		if (files.length > 0) return ahead?.(files);
+	}, [ahead, text]);
 	const root = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => {
 		if (drawing !== null && root.current !== null && html.includes("data-vc=")) drawing.chartsDrawn(root.current, false);

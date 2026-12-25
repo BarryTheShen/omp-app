@@ -36,6 +36,8 @@ enum With {
     Left,
     /// It goes to no chat any more, but into its chat's box when that shows next.
     Back,
+    /// A notice that Stop took out of omp's queue: it goes into its chat's next reply (`wait_for_reply`).
+    NextReply,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,7 +111,11 @@ impl Messages {
     /// With what an earlier run of the app still had on its way.
     pub fn kept_in(file: Option<PathBuf>) -> Messages {
         let kept = file.as_deref().map(kept::read).unwrap_or(Value::Null);
-        let with = |kept: &Value| if kept["back"] == true { With::Back } else { With::Left };
+        let with = |kept: &Value| match () {
+            () if kept["back"] == true => With::Back,
+            () if kept["withNextReply"] == true => With::NextReply,
+            () => With::Left,
+        };
         let messages =
             kept.as_array().into_iter().flatten().filter_map(|kept| Some((Unsent::of(kept)?, with(kept)))).collect();
         Messages { state: Mutex::new(State { messages }), file: Mutex::new(file), left: Notify::new() }
@@ -121,8 +127,10 @@ impl Messages {
         let Some(file) = file.as_deref() else { return };
         let json = |(one, with): &(Unsent, With)| {
             let mut kept = one.json();
-            if *with == With::Back {
-                kept["back"] = json!(true);
+            match with {
+                With::Back => kept["back"] = json!(true),
+                With::NextReply => kept["withNextReply"] = json!(true),
+                _ => {}
             }
             kept
         };
@@ -157,6 +165,14 @@ impl Messages {
                 true
             }
             None => false,
+        }
+    }
+
+    /// What it goes with in the end: the chat's copy of it is known by that.
+    pub fn goes_with(&self, send_id: &str, text: &str, images: &[Value]) {
+        if let Some((one, _)) = self.state.lock().unwrap().messages.iter_mut().find(|(one, _)| one.send_id == send_id) {
+            text.clone_into(&mut one.text);
+            images.clone_into(&mut one.images);
         }
     }
 
@@ -229,6 +245,30 @@ impl Messages {
         back.into_iter().map(|(one, _)| one).collect()
     }
 
+    /// A thread's news or a wake-up that Stop took out of omp's queue: not the person's to send again, and it was lost. omp
+    /// begins a reply for anything queued while it rests, which would undo the Stop, so it waits for the next one.
+    pub fn wait_for_reply(&self, notice: Unsent) {
+        self.state.lock().unwrap().messages.push((notice, With::NextReply));
+    }
+
+    /// The texts of those that wait in `chat`, with their pictures.
+    pub fn waiting_in(&self, same: impl Fn(&str) -> bool, chat: &str) -> Vec<(String, Vec<Value>)> {
+        let waits = |(one, with): &&(Unsent, With)| *with == With::NextReply && one.chat == chat && same(&one.server);
+        self.state.lock().unwrap().messages.iter().filter(waits).map(|(one, _)| (one.text.clone(), one.images.clone())).collect()
+    }
+
+    /// Takes those that wait in `chat`, whose reply began. They stay kept until `done`, for a start before that.
+    pub fn take_waiting(&self, same: impl Fn(&str) -> bool, chat: &str) -> Vec<Unsent> {
+        let mut taken = Vec::new();
+        for (one, with) in self.state.lock().unwrap().messages.iter_mut() {
+            if *with == With::NextReply && one.chat == chat && same(&one.server) {
+                *with = With::Going;
+                taken.push(one.clone());
+            }
+        }
+        taken
+    }
+
     /// Told when some are left.
     pub fn left(&self) -> tokio::sync::futures::Notified<'_> {
         self.left.notified()
@@ -251,6 +291,19 @@ mod tests {
             at: 5,
             after: 4.0,
         }
+    }
+
+    #[test]
+    fn a_notice_that_stop_took_waits_for_its_chats_next_reply() {
+        let messages = Messages::default();
+        messages.wait_for_reply(message("n1", "chat-1"));
+        assert_eq!(messages.waiting_in(|_| true, "chat-1").len(), 1);
+        assert!(messages.waiting_in(|_| true, "chat-2").is_empty());
+        assert!(messages.take_left(|_| true).is_empty(), "nobody sends it apart: that would begin a reply");
+        assert!(messages.back_for(|_| true, Some("chat-1")).is_empty(), "nor is it for the box");
+        assert_eq!(messages.take_waiting(|_| true, "chat-1").len(), 1);
+        assert!(messages.take_waiting(|_| true, "chat-1").is_empty(), "one window sends it");
+        assert!(messages.waiting_in(|_| true, "chat-1").is_empty());
     }
 
     fn ids(chats: &[Vec<Unsent>]) -> Vec<Vec<&str>> {

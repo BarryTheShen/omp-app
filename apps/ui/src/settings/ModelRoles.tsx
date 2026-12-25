@@ -17,7 +17,7 @@ export function ModelRoles({
   return (
     <section aria-label="Roles and models" className="mt-6">
       <h3 className="text-xs font-medium text-t3">Roles and models</h3>
-      <div className="mt-2 flex items-center gap-3">
+      <div className="mt-2 flex flex-col items-start gap-2 @lg:flex-row @lg:items-center @lg:gap-3">
         <p className="min-w-0 flex-1 text-sm text-t2">
           {controller === null
             ? "Open a chat to set omp's roles: its model panel reads them in the chat's folder."

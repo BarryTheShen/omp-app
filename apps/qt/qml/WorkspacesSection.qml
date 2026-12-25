@@ -17,23 +17,10 @@ ColumnLayout {
         font.weight: Font.Medium
         Accessible.role: Accessible.Heading
     }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 12
-        Layout.bottomMargin: 12
-        spacing: 16
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Label { text: "Close workspaces not used for"; color: Theme.t1; font.pixelSize: Theme.body }
-            Label {
-                Layout.fillWidth: true
-                text: "A workspace you have not had in front for this long closes by itself, unless it is pinned, or its chat works or waits for you. Its chat stays in the list, and Reopen (Ctrl+Shift+T) brings the workspace back. Kept in this browser."
-                color: Theme.t3
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
-        }
+    AppLine {
+        title: "Close workspaces not used for"
+        words: "A workspace you have not had in front for this long closes by itself, unless it is pinned, or its chat works or waits for you. Its chat stays in the list, and Reopen (Ctrl+Shift+T) brings the workspace back. Kept in this browser."
+        ruled: true
         AppSelect {
             Layout.minimumWidth: 144
             Accessible.name: "Close workspaces not used for"
@@ -48,5 +35,4 @@ ColumnLayout {
             }
         }
     }
-    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l1 }
 }

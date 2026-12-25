@@ -4,7 +4,7 @@
 //! turn goes on, the toast) at the same marks.
 
 use omp_core::chat::{ChatState, CutResult};
-use omp_core::rows::{shape, transcript};
+use omp_core::rows::{build_rows, shape, transcript, Row};
 use omp_core::view::{call_results, view_row};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -205,10 +205,10 @@ fn a_message_just_sent_is_known_by_its_words_among_those_that_came_after() {
     state.set_window(vec![said("u1", "yes", 1_000)], false, false);
     let after = state.newest_time().unwrap();
     // The same words from a moment before are another message.
-    assert!(!state.holds_message("yes", 0, after));
+    assert!(state.copy_of("yes", 0, after).is_none());
     state.set_window(vec![said("u1", "yes", 1_000), said("u2", "yes\n\n<added by an extension>", 1_400)], false, false);
-    assert!(state.holds_message(" yes", 0, after));
-    assert!(!state.holds_message("no", 0, after));
+    assert!(state.copy_of(" yes", 0, after).is_some());
+    assert!(state.copy_of("no", 0, after).is_none());
 }
 
 /// A light window (`host.window-light`): a step's line only, no thinking, a long notice's start.
@@ -323,4 +323,68 @@ fn a_chat_opened_during_a_turn_it_did_not_see_begin_shows_that_omp_works() {
     state.set_state_flags(&json!({ "isStreaming": false }), asked);
     state.set_state_flags(&Value::Null, asked);
     assert!(works(&state));
+}
+
+#[test]
+fn of_steps_that_end_at_the_same_moment_each_shows_its_result() {
+    let result = |call: &str| json!({ "role": "toolResult", "toolCallId": call, "toolName": "bash",
+        "content": [{ "type": "text", "text": call }], "isError": false, "timestamp": 5 });
+    let user = json!({ "type": "message", "id": "u1", "message": { "role": "user", "content": "go", "timestamp": 1 } });
+    let mut state = ChatState::new(|| 0);
+    state.set_window(vec![user.clone()], false, false);
+    for call in ["c1", "c2"] {
+        state.apply(&json!({ "kind": "event", "event": { "type": "message_end", "message": result(call) } }));
+    }
+    let shown = |state: &ChatState| -> Vec<String> {
+        state.snapshot().entries.iter().filter_map(|entry| entry["message"]["toolCallId"].as_str().map(str::to_owned)).collect()
+    };
+    assert_eq!(shown(&state), ["c1", "c2"]);
+    // A window of the file that has the first only.
+    let read = json!({ "type": "message", "id": "r1", "message": result("c1") });
+    state.set_window(vec![user, read], false, true);
+    assert_eq!(shown(&state), ["c1", "c2"]);
+}
+
+#[test]
+fn a_notice_said_again_is_one_row_and_closing_it_names_all_its_events() {
+    let said = |text: &str| json!({ "kind": "event", "event": { "type": "command_output", "text": text } });
+    let mut state = ChatState::new(|| 7);
+    for seq in [4, 5, 9] {
+        state.hear(&said("Retrying the last failed turn."), seq);
+    }
+    state.hear(&said("Another word."), 10);
+    // The app's own words have no number, and are not taken for a command's.
+    state.say_error("The link was lost.".into());
+    let notices = state.snapshot().notices;
+    assert_eq!(notices.iter().map(|notice| &*notice.text).collect::<Vec<_>>(), ["Retrying the last failed turn.", "Another word.", "The link was lost."]);
+    assert_eq!(state.dismiss_notice(notices[0].id), [4, 5, 9]);
+    assert_eq!(state.dismiss_notice(notices[0].id), [0u64; 0]);
+    assert_eq!(state.dismiss_notice(notices[2].id), [0u64; 0]);
+    assert_eq!(state.snapshot().notices.len(), 1);
+}
+
+#[test]
+fn a_missing_sign_in_is_said_once_and_goes_once_signed_in() {
+    let missing = "No API key for provider: anthropic";
+    let notice = |text: &str| json!({ "kind": "event", "event": { "type": "notice", "level": "warning", "message": text } });
+    let user = json!({ "type": "message", "id": "u1", "message": { "role": "user", "timestamp": 1, "content": "hello" } });
+    let failed = json!({ "type": "message", "id": "a1", "message": {
+        "role": "assistant", "timestamp": 2, "content": [], "stopReason": "error", "errorMessage": missing,
+    } });
+    let notices = |state: &ChatState| {
+        build_rows(&state.snapshot()).iter().filter(|row| matches!(row, Row::Notice { .. })).count()
+    };
+    // Short enough for a toast, it still stays as a row.
+    let mut state = ChatState::new(|| 7);
+    state.set_window(vec![user.clone()], false, true);
+    state.hear(&notice("Claude is signed out on the app's computer. Sign in to go on."), 4);
+    assert!(state.status().toast.is_none());
+    assert_eq!(notices(&state), 1);
+    // The chat's last word says the same: the notice is not drawn beside it.
+    state.set_window(vec![user, failed], false, true);
+    state.hear(&notice("A GitHub Copilot account was signed out automatically."), 5);
+    assert_eq!(notices(&state), 1);
+    assert_eq!(state.signed_in("Claude"), [4]);
+    assert_eq!(state.status().toast.map(|toast| toast.text).as_deref(), Some("Signed in to Claude."));
+    assert_eq!(state.snapshot().notices.len(), 1);
 }

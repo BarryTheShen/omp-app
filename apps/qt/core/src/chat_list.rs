@@ -7,10 +7,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
 use crate::current::Chat;
+use crate::pressed::Pressed;
 
 /// A chat with its file in the folder, as `A1.sessionFileStore.listSessions` gives it.
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +63,8 @@ pub struct ChatList {
     usage: HashMap<String, Value>,
     pins: HashSet<String>,
     pin_revision: Option<String>,
+    /// The pins on their way to the server.
+    presses: Arc<Mutex<Pressed<bool>>>,
     on_server: Vec<Running>,
     /// Where `listSessions`' first page ended: a search reads the older chats from there.
     first_cursor: Option<String>,
@@ -164,7 +168,7 @@ impl ChatList {
         chats.sort_by_key(|chat| {
             if chat.version.is_none() || self.running.contains(&chat.id) {
                 0
-            } else if self.pins.contains(&chat.id) {
+            } else if self.is_pinned(&chat.id) {
                 1
             } else {
                 2
@@ -314,8 +318,14 @@ impl ChatList {
         self.pin_revision.as_deref()
     }
 
+    /// Pinned, with what was pressed since (`presses`).
     pub fn is_pinned(&self, id: &str) -> bool {
-        self.pins.contains(id)
+        let pressed = self.presses.lock().unwrap().now().iter().rev().find(|press| press.on == id).map(|press| press.makes);
+        pressed.unwrap_or_else(|| self.pins.contains(id))
+    }
+
+    pub fn presses(&self) -> Arc<Mutex<Pressed<bool>>> {
+        Arc::clone(&self.presses)
     }
 
     /// `sessionPinStore.set`'s answer for `id`.
@@ -437,7 +447,7 @@ impl ChatList {
             "title": saved.title,
             "sessionFile": saved.session_file,
             "mark": self.mark(&saved.id),
-            "pinned": self.pins.contains(&saved.id),
+            "pinned": self.is_pinned(&saved.id),
             "stop": self.stop_of(&saved.id),
             "menu": true,
         })
@@ -453,12 +463,12 @@ impl ChatList {
             .filter(|saved| self.running.contains(&saved.id))
             .chain(self.saved.iter().filter(|saved| !self.running.contains(&saved.id)))
             // (One just unpinned is among the older chats again.)
-            .chain(self.pinned_older.iter().filter(|saved| self.pins.contains(&saved.id)))
+            .chain(self.pinned_older.iter().filter(|saved| self.is_pinned(&saved.id)))
             .collect();
         let needs: Vec<Value> = shown.iter().filter(|saved| self.waiting(&saved.id)).map(|saved| self.saved_row(saved)).collect();
         let pinned: Vec<Value> = shown
             .iter()
-            .filter(|saved| self.pins.contains(&saved.id) && !self.waiting(&saved.id))
+            .filter(|saved| self.is_pinned(&saved.id) && !self.waiting(&saved.id))
             .map(|saved| self.saved_row(saved))
             .collect();
         let listed: HashSet<&str> = shown.iter().map(|saved| saved.id.as_str()).collect();
@@ -475,7 +485,7 @@ impl ChatList {
         });
         let rest = shown
             .iter()
-            .filter(|saved| !self.pins.contains(&saved.id) && !self.waiting(&saved.id))
+            .filter(|saved| !self.is_pinned(&saved.id) && !self.waiting(&saved.id))
             .map(|saved| self.saved_row(saved));
         // Marked: the sidebar shows them only for its own search, the palette for its words (`chatlist.mjs`).
         let older = self.older.iter().filter(|older| !listed.contains(older.id.as_str())).map(|older| {

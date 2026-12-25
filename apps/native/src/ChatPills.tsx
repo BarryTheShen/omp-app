@@ -1,27 +1,29 @@
-import type { SubagentSnapshot } from "@omp-app/contracts/chat-host";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { agentRuns } from "../../ui/src/agents/agentOrder";
 import { agentsSaid } from "../../ui/src/agents/agentsSaid";
-import { currentTask, finished, type TodoPhases } from "../../ui/src/todos/progress";
+import { currentTask, finished } from "../../ui/src/todos/progress";
+import type { NativeChat } from "./chat";
 import { Glass, Icon } from "./chrome";
+import { useChatPart } from "./inView";
 import { colors } from "./theme";
 
 /**
  * Above the message box while omp keeps a to-do list or the chat has subagents, as the web app's row there on a computer
  * (`TodoPill`, `AgentsPill`): the tasks done with the one in hand, and the agents running. A tap opens the details on
- * Progress or Agents. Each pill is frosted, so it reads over the reply behind it.
+ * Progress or Agents. Each pill is frosted, so it reads over the reply behind it. They follow the chat themselves: each
+ * step of a running agent drew the whole message box under them (about 18 ms on the owner's phone, Dec 24).
  */
 export function ChatPills({
-  phases,
-  agents,
+  chat,
   onTodos,
   onAgents,
 }: {
-  phases: TodoPhases;
-  agents: readonly SubagentSnapshot[];
+  chat: NativeChat;
   onTodos: () => void;
   onAgents: () => void;
 }) {
+  const phases = useChatPart(chat.store, ({ todos }) => todos);
+  const agents = useChatPart(chat.store, (snapshot) => snapshot.agents);
   const tasks = phases.flatMap((phase) => phase.tasks);
   if (tasks.length === 0 && agents.length === 0) return null;
   const done = tasks.filter(finished).length;

@@ -7,6 +7,7 @@
 //! Entries are kept as JSON (`serde_json::Value`): they are omp's session entries, read as the web app reads them, with
 //! fields it does not know left as they are.
 
+use crate::signed_out::signed_out_of;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -137,6 +138,8 @@ pub struct Notice {
     pub after: Option<String>,
     /// The share it tells of, when a service this chat started was shared by itself: its row has Open.
     pub share: Option<String>,
+    /// The numbers its events have on the chat's stream, one for each time it was said; none for the app's own.
+    pub seqs: Vec<u64>,
 }
 
 /// The place of a notice that came before anything was said (`Notice::after`): ahead of the first entry.
@@ -268,8 +271,12 @@ pub fn entry_key(entry: &Value) -> String {
     message.unwrap_or_else(|| str_of(entry, "id").unwrap_or_default().to_owned())
 }
 
-/// A message's role and time: its entry's key, which the reply being written has before it is one.
+/// A message's role and time: its entry's key, which the reply being written has before it is one. A tool's result goes by
+/// its call: two may end in the same millisecond.
 pub fn key_of_message(message: &Value) -> Option<String> {
+    if let Some(call) = str_of(message, "toolCallId") {
+        return Some(format!("m:{}:{call}", str_of(message, "role").unwrap_or("undefined")));
+    }
     match message.get("timestamp") {
         Some(Value::Null) | None => None,
         timestamp => Some(format!("m:{}:{}", str_of(message, "role").unwrap_or("undefined"), js_number(timestamp))),
@@ -339,9 +346,12 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         place(&mut rows, Some(&base));
     }
     let stream = snapshot.stream.as_ref();
+    // Which provider the chat's last word says is signed out.
+    let mut missing = None;
     if let Some(at) = last_failure.filter(|_| !snapshot.working && stream.is_none()) {
-        if let Some(Row::Failure { latest, .. }) = rows.get_mut(at) {
+        if let Some(Row::Failure { latest, error, .. }) = rows.get_mut(at) {
             *latest = true;
+            missing = signed_out_of(error);
         }
     }
     if let Some(message) = stream {
@@ -387,6 +397,11 @@ pub fn build_rows(snapshot: &Snapshot) -> Vec<Row> {
         });
     }
     place(&mut rows, None);
+    // Said once: the notices that say the same as the last word go (a chat that stopped for it is told again as it opens).
+    if let Some(missing) = missing {
+        let same = |text: &str| signed_out_of(text).is_some_and(|out| out.name == missing.name);
+        rows.retain(|row| !matches!(row, Row::Notice { text, .. } if same(text)));
+    }
     rows
 }
 

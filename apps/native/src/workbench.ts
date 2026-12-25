@@ -8,7 +8,7 @@
  */
 import type { AppClient } from "@omp-app/client";
 import { type WorkThreadEntry, type WorkThreadSummary, WorkThreadsPort } from "@omp-app/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
 import { isStandIn } from "../../ui/src/panels/workbench/outbox";
@@ -18,73 +18,80 @@ import {
   keepOpenedThread,
   keepThreadRead,
   keptThreadRead,
+  readThread,
   useRealThreadId,
   useWithOnTheWay,
 } from "../../ui/src/panels/workbench/threads";
+import { Held } from "./held";
+import { SightContext, usePart } from "./inView";
+import { WhenLooked } from "./whenLooked";
 
-/**
- * Says the thread was read up to its newest entry, so it is no longer new to its person on any device: at once with the
- * app in front, else once it is back there (it goes on behind others a while, and nobody reads it then). Returns what
- * takes that back.
- */
-function noteSeen(client: AppClient, id: WorkThreadSummary["id"]): () => void {
-  const say = (): void => {
-    const newest = keptThreadRead(client, id)?.entries.at(-1);
-    if (newest !== undefined)
-      void client
-        .port(WorkThreadsPort)
-        .seen({ id, at: newest.at })
-        .catch(() => undefined);
-  };
-  if (AppState.currentState !== "background") {
-    say();
-    return () => undefined;
-  }
-  const watch = AppState.addEventListener("change", (state) => {
-    if (state !== "active") return;
-    watch.remove();
-    say();
-  });
-  return () => watch.remove();
+/** What a thread's page shows of it. */
+interface Shown {
+  readonly summary: WorkThreadSummary | null;
+  readonly entries: readonly WorkThreadEntry[];
+  /** Why the thread could not be read, until a read works. */
+  readonly problem: string | null;
+  /** It is as the server has it: read since it was opened here, or kept current before that. */
+  readonly current: boolean;
 }
+const NONE: readonly WorkThreadEntry[] = [];
+const whole = (shown: Shown): Shown => shown;
+const shownOf = (kept: ReturnType<typeof keptThreadRead>): Shown => ({
+  summary: kept?.summary ?? null,
+  entries: kept?.entries ?? NONE,
+  problem: null,
+  current: false,
+});
 
 export function useThread(
   client: AppClient,
   opened: WorkThreadSummary["id"],
-): {
-  readonly summary: WorkThreadSummary | null;
-  readonly entries: readonly WorkThreadEntry[];
-  readonly reread: () => Promise<void>;
-  /** Why the thread could not be read, until a read works. */
-  readonly problem: string | null;
-} {
+): Shown & { readonly reread: () => Promise<void> } {
   // Opened while on its way to the server, it goes on under the id it got there.
   const id = useRealThreadId(client, opened);
-  const [summary, setSummary] = useState<WorkThreadSummary | null>(
-    () => keptThreadRead(client, id)?.summary ?? null,
-  );
-  const [entries, setEntries] = useState<readonly WorkThreadEntry[]>(
-    () => keptThreadRead(client, id)?.entries ?? [],
-  );
-  const [problem, setProblem] = useState<string | null>(null);
+  const [held] = useState(() => new Held<Shown>(shownOf(keptThreadRead(client, id))));
+  // Under another screen it goes on hearing of its thread, and is drawn as it comes back.
+  const { summary, entries, problem, current } = usePart(held, whole);
   /** The opening's first read, until it is timed: when it started, and whether the thread showed at once. */
   const timing = useRef<{ readonly started: number; readonly cached: number } | null>(null);
-  /** Takes back a `seen` that waits for the app to be in front (`noteSeen`). */
-  const seen = useRef<(() => void) | null>(null);
+  /**
+   * Says the thread was read up to its newest entry, so it is no longer new to its person on any device: with its screen
+   * on top and the app in front, else once they are (the app goes on behind others a while).
+   */
+  const seen = useMemo(
+    () =>
+      new WhenLooked(() => {
+        const newest = keptThreadRead(client, id)?.entries.at(-1);
+        if (newest !== undefined)
+          void client
+            .port(WorkThreadsPort)
+            .seen({ id, at: newest.at })
+            .catch(() => undefined);
+      }),
+    [client, id],
+  );
+  // One covered by another stays and goes on following its thread.
+  const sight = useContext(SightContext);
+  useEffect(() => {
+    const look = (): void => seen.looks(sight.now() && AppState.currentState !== "background");
+    look();
+    const watch = AppState.addEventListener("change", look);
+    const stopSight = sight.subscribe(look);
+    return () => {
+      watch.remove();
+      stopSight();
+    };
+  }, [seen, sight]);
   const reread = useCallback(async () => {
     // On its way itself: the server knows nothing of it yet.
     if (isStandIn(id)) return;
-    const read = await client
-      .port(WorkThreadsPort)
-      .read({ id })
-      .catch((error: unknown) => {
-        setProblem(error instanceof Error ? error.message : String(error));
-        throw error;
-      });
+    const read = await readThread(client, id).catch((error: unknown) => {
+      held.change({ problem: error instanceof Error ? error.message : String(error) });
+      throw error;
+    });
     keepThreadRead(client, id, read);
-    setProblem(null);
-    setSummary(read.summary);
-    setEntries(read.entries);
+    held.change({ problem: null, summary: read.summary, entries: read.entries, current: true });
     const timed = timing.current;
     if (timed !== null) {
       timing.current = null;
@@ -102,23 +109,18 @@ export function useThread(
         }),
       );
     }
-    seen.current?.();
-    seen.current = noteSeen(client, id);
-  }, [client, id]);
+    seen.note();
+  }, [client, id, seen, held]);
   useEffect(() => {
     const kept = keptThreadRead(client, id);
-    setSummary(kept?.summary ?? null);
-    setEntries(kept?.entries ?? []);
+    held.change({ summary: kept?.summary ?? null, entries: kept?.entries ?? NONE });
     let shown = kept;
     keepOpenedThread(client, id);
-    const markSeen = (): void => {
-      seen.current?.();
-      seen.current = noteSeen(client, id);
-    };
     // Read ahead with its chat and kept current since (`preloadOpenThreads`): it shows as it is, with no read.
     if (kept !== null && freshThreadRead(client, id)) {
       timing.current = null;
-      markSeen();
+      held.change({ current: true });
+      seen.note();
     } else {
       timing.current = { started: performance.now(), cached: kept === null ? 0 : 1 };
       void reread().catch(() => undefined);
@@ -131,34 +133,38 @@ export function useThread(
           return;
         }
         // The preload's follower may have applied it already; else the change's own entry is appended.
-        const current = keptThreadRead(client, id);
+        const ahead = keptThreadRead(client, id);
         const next =
-          current !== null && current !== shown && freshThreadRead(client, id)
-            ? current
+          ahead !== null && ahead !== shown && freshThreadRead(client, id)
+            ? ahead
             : afterChange(shown, change);
         if (next === null) {
-          setSummary(change.summary);
+          held.change({ summary: change.summary });
           void reread().catch(() => undefined);
           return;
         }
         shown = next;
         keepThreadRead(client, id, next);
         keepOpenedThread(client, id);
-        setSummary(next.summary);
-        setEntries(next.entries);
-        if (next.entries.length > (kept?.entries.length ?? 0)) markSeen();
+        held.change({ summary: next.summary, entries: next.entries });
+        if (next.entries.length > (kept?.entries.length ?? 0)) seen.note();
       }),
     ];
     return () => {
       timing.current = null;
-      seen.current?.();
       for (const stop of stops) stop();
     };
-  }, [client, id, reread]);
+  }, [client, id, reread, seen, held]);
   const read = useMemo(
     () => (summary?.id === id ? { summary, entries } : keptThreadRead(client, id)),
     [client, id, summary, entries],
   );
   const shown = useWithOnTheWay(client, id, read);
-  return { summary: shown?.summary ?? null, entries: shown?.entries ?? entries, reread, problem };
+  return {
+    summary: shown?.summary ?? null,
+    entries: shown?.entries ?? entries,
+    reread,
+    problem,
+    current,
+  };
 }

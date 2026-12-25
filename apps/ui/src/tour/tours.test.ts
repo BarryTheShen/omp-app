@@ -36,6 +36,8 @@ describe("the tours", () => {
       expect(Number.isNaN(time), UPDATES[index]?.id).toBe(false);
       if (index > 0) expect(time, UPDATES[index]?.id).toBeLessThan(times[index - 1] ?? 0);
     }
+    // The list shows the time: one dated for later than its release read "Today, 2 PM" in the morning.
+    expect(times[0], UPDATES[0]?.id).toBeLessThan(Date.now() + 60 * 60_000);
     expect(new Set(UPDATES.map((update) => update.id)).size).toBe(UPDATES.length);
     for (const update of UPDATES) expect(update.tours.length, update.id).toBeGreaterThan(0);
   });

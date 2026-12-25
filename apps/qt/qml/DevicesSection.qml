@@ -14,6 +14,14 @@ ColumnLayout {
     property var overview: null
     property bool older: false
     property string problem: ""
+    /** What each paired device runs, read as the list is opened; none from a server that does not keep it. */
+    property var runs: []
+    /** What a device runs (`Words.runsWords`), null for one that has not said: this app says it of itself. */
+    function runsOf(id) {
+        if (overview !== null && id === overview.thisDeviceId && session.appVersion !== "")
+            return { runs: session.appVersion, newer: session.appUpdate === "" ? null : { edition: session.appUpdate, by: "update" } }
+        return runs.find((one) => one.deviceId === id) ?? null
+    }
     property var code: null
     property string editing: ""
     property string editName: ""
@@ -44,7 +52,12 @@ ColumnLayout {
         problem = ""
         calls.call("A0.devices", "newCode", {}, (answer) => { devices.code = answer }, (words) => { devices.problem = words })
     }
-    Component.onCompleted: read()
+    Component.onCompleted: {
+        read()
+        // The list is whole without it.
+        if (session.serverHas("host.device-versions"))
+            calls.call("A0.devices", "versions", {}, (answer) => { devices.runs = answer.devices }, () => {})
+    }
     Timer {
         interval: 3000
         repeat: true
@@ -155,6 +168,7 @@ ColumnLayout {
                     required property var modelData
                     readonly property bool current: devices.overview !== null && modelData.id === devices.overview.thisDeviceId
                     readonly property var inside: Words.panelInside(modelData)
+                    readonly property var runs: devices.runsOf(modelData.id)
                     Layout.fillWidth: true
                     spacing: 0
                     Accessible.role: Accessible.ListItem
@@ -193,6 +207,14 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 text: deviceRow.inside === null ? "" : "In a panel inside " + deviceRow.inside
                                 color: Theme.t3
+                                font.pixelSize: Theme.small
+                                wrapMode: Text.Wrap
+                            }
+                            Label {
+                                visible: deviceRow.runs !== null
+                                Layout.fillWidth: true
+                                text: deviceRow.runs === null ? "" : Words.runsWords(deviceRow.runs)
+                                color: deviceRow.runs !== null && deviceRow.runs.newer === null ? Theme.t3 : Theme.t2
                                 font.pixelSize: Theme.small
                                 wrapMode: Text.Wrap
                             }

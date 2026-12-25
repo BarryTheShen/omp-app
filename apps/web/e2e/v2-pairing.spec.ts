@@ -74,9 +74,10 @@ realTest.describe("new UI device pairing", () => {
       await expect(row).toContainText("Last seen");
       await expect(row).not.toContainText("This device");
       await openDevices(phone);
-      await expect(devices(phone).getByRole("listitem", { name: "Test phone" })).toContainText(
-        "This device",
-      );
+      const itself = devices(phone).getByRole("listitem", { name: "Test phone" });
+      await expect(itself).toContainText("This device");
+      // It said which app it runs as it connected: the one this server serves.
+      await expect(itself).toContainText("omp-app dev, the newest");
 
       // Removed: its page is refused at once, and a reload shows the pairing screen.
       await row.getByRole("button", { name: "Remove" }).click();

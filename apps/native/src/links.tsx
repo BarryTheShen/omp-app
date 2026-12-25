@@ -3,11 +3,16 @@
  * (a path such as `reports/report.md`, or `file://`) opens the file in the app, read over its connection; a file outside
  * the folder, or text that belongs to no chat's folder, says so; any other link opens outside the app (Safari, Mail).
  */
+import type { AppClient } from "@omp-app/client";
 import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
-import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { Alert, Linking } from "react-native";
-import { resolveFileLink } from "../../ui/src/links/fileLinks";
-import { isFileHref } from "../../ui/src/vendor/collab-web/components/transcript/fileHref";
+import { filesOf, resolveFileLink } from "../../ui/src/links/fileLinks";
+import { openedFiles } from "../../ui/src/panels/files/openedFiles";
+import {
+  isFileHref,
+  linkedFiles,
+} from "../../ui/src/vendor/collab-web/components/transcript/fileHref";
 
 type Follow = (href: string) => void;
 
@@ -26,16 +31,29 @@ const LinkContext = createContext<Follow>((href) => {
 /** Follows a tapped link from where the text is. */
 export const useFollowLink = (): Follow => useContext(LinkContext);
 
+const AheadContext = createContext<((hrefs: readonly string[]) => () => void) | null>(null);
+
+/** Loads the small files that `markdown`, on the screen, links to, so that one is here before it is tapped. */
+export function useLinkedFiles(markdown: string): void {
+  const ahead = useContext(AheadContext);
+  useEffect(() => {
+    const files = ahead === null ? [] : linkedFiles(markdown);
+    if (files.length > 0) return ahead?.(files);
+  }, [ahead, markdown]);
+}
+
 /**
  * Text inside this belongs to `folder` (null: to none); `from` is the folder (relative to it) its relative links start
  * from, as a Markdown file's own.
  */
 export function LinkPlace({
+  client,
   folder,
   from = "",
   onOpenFile,
   children,
 }: {
+  client: AppClient;
   folder: FolderPath | null;
   from?: string;
   onOpenFile: (folder: FolderPath, path: WorkspaceRelativePath) => void;
@@ -60,7 +78,19 @@ export function LinkPlace({
     },
     [folder, from, onOpenFile],
   );
-  return <LinkContext.Provider value={follow}>{children}</LinkContext.Provider>;
+  const ahead = useMemo(
+    () =>
+      folder === null
+        ? null
+        : (hrefs: readonly string[]) =>
+            openedFiles(client).ahead(folder, filesOf(hrefs, folder, from)),
+    [client, folder, from],
+  );
+  return (
+    <LinkContext.Provider value={follow}>
+      <AheadContext.Provider value={ahead}>{children}</AheadContext.Provider>
+    </LinkContext.Provider>
+  );
 }
 
 /** A Workbench thread's link (`omp-thread:<id>`), as the daily briefing writes its titles. */

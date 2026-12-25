@@ -126,25 +126,29 @@ realTest.describe("new UI approvals and questions", () => {
     },
   );
 
-  realTest("shows a question that is still open again after a reload", async ({ realApp }) => {
-    const page = await newChat(realApp);
-    const questions = page.getByRole("dialog", { name: "Questions from omp" });
-    await send(page, "ask_user");
-    await expect(questions).toBeVisible({ timeout: 60_000 });
+  realTest(
+    "shows a question that is still open again after a reload, with the answer chosen before",
+    async ({ realApp }) => {
+      const page = await newChat(realApp);
+      const questions = page.getByRole("dialog", { name: "Questions from omp" });
+      await send(page, "ask_user");
+      await expect(questions).toBeVisible({ timeout: 60_000 });
+      await questions.getByRole("radio", { name: "Postgres" }).click();
 
-    await page.reload();
-    await page
-      .getByRole("navigation", { name: "Chats" })
-      .getByRole("button", { name: "ask_user" })
-      .click();
-    await expect(questions).toBeVisible({ timeout: 60_000 });
-    await questions.getByRole("radio", { name: "Postgres" }).click();
-    await questions.getByRole("button", { name: "Submit" }).click();
-    await expect(questions).toBeHidden();
-    await expect(replies(page).last()).toContainText("Postgres", { timeout: 60_000 });
+      await page.reload();
+      await page
+        .getByRole("navigation", { name: "Chats" })
+        .getByRole("button", { name: "ask_user" })
+        .click();
+      await expect(questions).toBeVisible({ timeout: 60_000 });
+      await expect(questions.getByRole("radio", { name: "Postgres" })).toBeChecked();
+      await questions.getByRole("button", { name: "Submit" }).click();
+      await expect(questions).toBeHidden();
+      await expect(replies(page).last()).toContainText("Postgres", { timeout: 60_000 });
 
-    expect(realApp.problems).toEqual([]);
-  });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
 
   realTest(
     "asks several questions in one card, in the order asked, each under its heading, and sends what is answered",

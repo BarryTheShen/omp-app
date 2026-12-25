@@ -16,10 +16,16 @@ import { useWaitProbe } from "../../ui/src/perf/waits";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
 import { serverOrigin } from "./connection";
+import { useKeyboardNow } from "./KeyboardNow";
+import { gutterOf } from "./layout";
 import { modelCache } from "./modelCache";
+import { usePanePlace } from "./panePlace";
 import { rolesInUse } from "./rolesInUse";
 import { colors } from "./theme";
 import { useViewJumps } from "./viewJumps";
+
+/** The menu's width in a wide window, about a phone's. */
+const MENU_WIDTH = 400;
 
 export function ModelChip({
   chat,
@@ -37,6 +43,27 @@ export function ModelChip({
   onRoles: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // iOS puts the keyboard away under the menu and brings it back at once as the menu goes: the box fell and leapt up
+  // again (294 pt, Dec 23 and 24). It keeps its place, and the menu takes the keyboard's.
+  const { hold } = useKeyboardNow();
+  const letGo = useRef<(() => void) | false>(false);
+  const [inItsPlace, setInItsPlace] = useState(false);
+  const show = () => {
+    letGo.current = hold();
+    setInItsPlace(letGo.current !== false);
+    setOpen(true);
+  };
+  const shut = () => {
+    setOpen(false);
+    if (letGo.current !== false) letGo.current();
+    letGo.current = false;
+  };
+  useEffect(
+    () => () => {
+      if (letGo.current !== false) letGo.current();
+    },
+    [],
+  );
   const roles = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().roles);
   const inUse = rolesInUse(roles, model, thinking);
   // The chip changes size when its model's name loads in ("…" first): a jump the owner saw (`viewJumps.ts`). Each report
@@ -44,7 +71,11 @@ export function ModelChip({
   // opens after the line was kept (Dec 22), and sizes alone did not tell which part came and went.
   const shown = useRef<readonly string[]>([]);
   const describe = useCallback(() => shown.current, []);
-  const jumps = useViewJumps(chat.client, "model-chip", undefined, describe);
+  const jumps = useViewJumps(chat.client, "model-chip", {
+    describe,
+    of: chat.threadId,
+    inBox: true,
+  });
   const live = [
     inUse[0]?.role,
     model?.name ?? "…",
@@ -75,12 +106,12 @@ export function ModelChip({
           accessibilityLabel={`Model: ${words}. Change the role, model or thinking`}
           onPress={() => {
             void Haptics.selectionAsync();
-            setOpen(true);
+            show();
           }}
           hitSlop={6}
           style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
         >
-          <Text style={styles.chipText} numberOfLines={1}>
+          <Text style={styles.chipText} numberOfLines={1} maxFontSizeMultiplier={1.6}>
             {words}
           </Text>
           <Icon name="chevron.up.chevron.down" size={10} color={colors.muted} />
@@ -93,13 +124,14 @@ export function ModelChip({
         roles={roles}
         inUse={inUse}
         thinking={thinking}
-        onClose={() => setOpen(false)}
+        inItsPlace={inItsPlace}
+        onClose={shut}
         onAllModels={() => {
-          setOpen(false);
+          shut();
           onAllModels();
         }}
         onRoles={() => {
-          setOpen(false);
+          shut();
           onRoles();
         }}
       />
@@ -114,6 +146,7 @@ function ModelMenu({
   roles,
   inUse,
   thinking,
+  inItsPlace,
   onClose,
   onAllModels,
   onRoles,
@@ -124,11 +157,23 @@ function ModelMenu({
   roles: readonly RoleModel[];
   inUse: readonly RoleModel[];
   thinking: string | null;
+  /** The keyboard was up: the box stays over its place, where the menu stands meanwhile. */
+  inItsPlace: boolean;
   onClose: () => void;
   onAllModels: () => void;
   onRoles: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  // In a wide window the menu stands over its own chat's box, not across the window.
+  const place = usePanePlace();
+  const over =
+    place === null
+      ? undefined
+      : {
+          marginHorizontal: 0,
+          marginLeft: place.left + gutterOf(place.width) + 10,
+          width: Math.min(MENU_WIDTH, place.width - 20),
+        };
   // The menu grows or shrinks as the roles and levels read again replace those kept (`viewJumps.ts`).
   const jumps = useViewJumps(chat.client, "model-menu");
   const [levels, setLevels] = useState<readonly string[] | null>(null);
@@ -169,7 +214,7 @@ function ModelMenu({
       <Pressable style={styles.scrim} onPressIn={onClose} accessibilityLabel="Close the model menu">
         <Animated.View ref={jumps.ref} onLayout={jumps.onLayout}>
           <Pressable
-            style={[styles.menu, { marginBottom: insets.bottom + 72 }]}
+            style={[styles.menu, { marginBottom: insets.bottom + (inItsPlace ? 12 : 72) }, over]}
             onPress={() => undefined}
           >
             {roles.length > 0 ? (

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import * as todos from "../../ui/src/dashboard/todos";
 import {
   asNotice,
   axisDollars,
+  changedFields,
   chartSpan,
   chartWindows,
   chatName,
@@ -11,6 +13,7 @@ import {
   dueOk,
   durationWords,
   fromLocalInput,
+  HELD_LATER,
   isClock,
   listMarkdown,
   localInput,
@@ -21,6 +24,7 @@ import {
   pickerDate,
   pickerDay,
   pickerSet,
+  problemWords,
   quickTimes,
   reorderBefore,
   requestWords,
@@ -47,6 +51,8 @@ import {
   usageWhenWords,
   usedAt,
   whenWords,
+  withEdited,
+  withTodoEdits,
 } from "../qml/dashboard.mjs";
 
 test("task choices match the web: running chats followed by unique new-chat folders", () => {
@@ -146,7 +152,14 @@ test("usage helper words keep the web's rule and pace semantics", () => {
   expect(usageScopeWords({ chats: [] }, { everyChat: true, provider: "anthropic" })).toBe(
     "Every chat on anthropic",
   );
-  expect(usageActivityWords({ action: "continued_now" })).toBe("Continued now, out of its turn");
+  expect(usageActivityWords({ action: "continued_now" })).toBe("Continued now, by you");
+  expect(usageActivityWords({ action: "continued" })).toBe("Continued");
+  expect(problemWords("Unknown method A0.chatSession.usageQueue", HELD_LATER, "read it")).toBe(
+    "The held chats come with the next server update.",
+  );
+  expect(problemWords("The connection broke.", HELD_LATER, "change that")).toBe(
+    "Could not change that: The connection broke.",
+  );
   expect(usagePaceWords({ perHour: 4.26, fullAt: null, atReset: null })).toBe("4.3% an hour");
   expect(usagePaceWords({ perHour: null, fullAt: null, atReset: null })).toBe(
     "not enough readings in the last hour for a pace yet",
@@ -268,6 +281,55 @@ test("a to-do's small words follow the web's row, an overdue day in the bad ink"
     "Added by Lab report",
   ]);
   expect(words({ createdBy: { kind: "chat", title: null } })).toEqual(["Added by a chat"]);
+});
+
+test("an item's editor sends what was changed in it alone, and stays while its item goes", () => {
+  const opened = { title: "Buy", notes: "", list: "To do", due: null, state: "open" };
+  for (const typed of [
+    opened,
+    { ...opened, title: "Buy two" },
+    { ...opened, due: "2026-12-24", state: "done" },
+  ])
+    expect(changedFields(opened, typed)).toEqual(
+      todos.changedFields(opened as never, typed as never),
+    );
+  const items = [
+    { id: "a", list: "To do", state: "done" },
+    { id: "b", list: "School", state: "open" },
+  ];
+  for (const edited of [null, { id: "a", list: "Old" }, { id: "gone", list: "Its own" }])
+    expect(withEdited(items, edited)).toEqual(todos.withEdited(items as never, edited as never));
+  // The list it was opened in still shows, also when the board has it no more.
+  expect(todosByList(withEdited(items, { id: "gone", list: "Its own" }), ["To do"])).toHaveLength(
+    3,
+  );
+});
+
+test("what was pressed on a to-do shows in the list, as the server makes it", () => {
+  const item = (id, more = {}) => ({ id, title: id, state: "open", doneAt: null, ...more });
+  const items = [item("a"), item("b"), item("c")];
+  const ids = (edits) => withTodoEdits(items, edits).map(({ id }) => id);
+  expect(withTodoEdits(items, [])).toBe(items);
+  expect(ids([{ on: "c", makes: { before: "a" } }])).toEqual(["c", "a", "b"]);
+  expect(ids([{ on: "a", makes: { before: null } }])).toEqual(["b", "c", "a"]);
+  expect(ids([{ on: "a", makes: { before: "gone meanwhile" } }])).toEqual(["b", "c", "a"]);
+  // Two quick presses, the second on what the first made; one on an item that is gone.
+  expect(
+    ids([
+      { on: "c", makes: { before: "b" } },
+      { on: "c", makes: { before: "a" } },
+      { on: "b", makes: { gone: true } },
+      { on: "b", makes: { fields: { state: "done" } } },
+    ]),
+  ).toEqual(["c", "a"]);
+  const [done] = withTodoEdits(items, [{ on: "a", makes: { fields: { state: "done" } } }]);
+  expect(done.state).toBe("done");
+  expect(Date.now() - done.doneAt).toBeLessThan(1_000);
+  const over = [item("a", { state: "done", doneAt: 5 })];
+  expect(withTodoEdits(over, [{ on: "a", makes: { fields: { title: "A" } } }])[0].doneAt).toBe(5);
+  expect(withTodoEdits(over, [{ on: "a", makes: { fields: { state: "open" } } }])[0].doneAt).toBe(
+    null,
+  );
 });
 
 test("to-dos stand list by list, and move among the ones their list shows", () => {

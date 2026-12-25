@@ -22,31 +22,18 @@ ColumnLayout {
         font.weight: Font.Medium
         Accessible.role: Accessible.Heading
     }
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 12
-        Layout.bottomMargin: 12
-        spacing: 16
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Label { text: "Set up omp-app"; color: Theme.t1; font.pixelSize: Theme.body }
-            Label {
-                Layout.fillWidth: true
-                text: {
-                    let message = "A few questions about how you use omp, then the settings that fit, shown before anything changes."
-                    try {
-                        const saved = JSON.parse(setupSection.record)
-                        if (saved && saved.at && Array.isArray(saved.changes))
-                            message += " Last run " + new Date(saved.at).toLocaleString() + ": " + saved.changes.length + " " + (saved.changes.length === 1 ? "setting" : "settings") + " changed."
-                    } catch (error) {}
-                    return message
-                }
-                color: Theme.t3
-                font.pixelSize: Theme.small
-                wrapMode: Text.Wrap
-            }
+    AppLine {
+        title: "Set up omp-app"
+        words: {
+            let message = "A few questions about how you use omp, then the settings that fit, shown before anything changes."
+            try {
+                const saved = JSON.parse(setupSection.record)
+                if (saved && saved.at && Array.isArray(saved.changes))
+                    message += " Last run " + new Date(saved.at).toLocaleString() + ": " + saved.changes.length + " " + (saved.changes.length === 1 ? "setting" : "settings") + " changed."
+            } catch (error) {}
+            return message
         }
+        ruled: true
         AppButton {
             size: "sm"
             variant: "ghost"
@@ -55,9 +42,8 @@ ColumnLayout {
             enabled: session.config !== ""
             onClicked: setupSection.undoRequested()
         }
-        AppButton { size: "sm"; variant: "secondary"; text: "Set up"; onClicked: setupSection.setupRequested() }
+        AppButton { size: "sm"; variant: "outline"; text: "Set up"; onClicked: setupSection.setupRequested() }
     }
-    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l1 }
     Connections {
         // The dialog comes from the sheet once it is built: no target until then.
         target: setupSection.setupDialog || null

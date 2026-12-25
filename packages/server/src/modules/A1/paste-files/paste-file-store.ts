@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import {
   AppFailure,
+  FolderPath,
   type PasteFileSaveFileResult,
   type PasteFileSaveResult,
   type SessionFilePath,
@@ -24,6 +25,8 @@ export interface PasteFileStoreService {
   save(input: PasteFileSaveInput): Promise<PasteFileSaveResult>;
   /** Saves an attached text file under its own name, made safe and unique (see `safeLocalFileName`). */
   saveFile(input: PasteFileSaveFileInput): Promise<PasteFileSaveFileResult>;
+  /** The chat's `local` folder, made when it is missing. */
+  folder(sessionFile: SessionFilePath): Promise<FolderPath>;
 }
 
 /** The longest name a saved file keeps before its `-2`, `-3`… suffix: the contract allows 120 characters in all. */
@@ -150,6 +153,16 @@ export function createPasteFileStore(): PasteFileStoreService {
           throw saveFailure(error, ATTACHED_FILE);
         }
       }
+    },
+    async folder(sessionFile) {
+      const root = localRootOf(sessionFile);
+      try {
+        // Private to the user, as omp's own sessions are.
+        await fs.mkdir(root, { recursive: true, mode: 0o700 });
+      } catch (error) {
+        throw saveFailure(error, ATTACHED_FILE);
+      }
+      return FolderPath.parse(root);
     },
   };
 }

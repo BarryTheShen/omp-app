@@ -179,6 +179,14 @@ impl Outbox {
         post
     }
 
+    /// What a post goes with in the end, as the server will have it: its entry is found by that.
+    pub fn goes_with(&mut self, id: &str, args: &Value) {
+        if let Some(post) = self.posts.iter_mut().find(|post| post.id == id) {
+            post.args.clone_from(args);
+        }
+        self.save();
+    }
+
     /// Takes over a post made before the kept ones were read.
     pub fn keep(&mut self, post: Outgoing) {
         self.posts.push(post);

@@ -64,6 +64,22 @@ Item {
             return {}
         }
     }
+    /** The threads chats share (`T.isOf`); none on a server that shares none (`sharing`). */
+    readonly property bool sharing: session.threadShares !== ""
+    readonly property var shares: {
+        try {
+            return JSON.parse(session.threadShares || "{}")
+        } catch (error) {
+            return {}
+        }
+    }
+    /** The chats a thread is shared with, the one that owns it aside. */
+    function chatsWith(id) { return shares[id]?.with ?? [] }
+    // As the chat list has it: the threads' own list keeps the name a chat had when it was read (a rename did not show).
+    readonly property var names: Window.window && Window.window.chatNames ? Window.window.chatNames : ({})
+    function nameOf(chat) { return names[chat] || T.chatName(list, chat) }
+    /** The folder a chat works in; "" when the list does not say. */
+    function folderOf(chat) { return (list?.chats ?? []).find((one) => one.threadId === chat)?.folder ?? "" }
     readonly property string shownJson: dashboard ? session.dashboardThread : session.thread
     readonly property var shown: {
         try {
@@ -207,7 +223,10 @@ Item {
         const problems = Object.assign({}, askProblems)
         delete problems[ask]
         askProblems = problems
-        calls(list, () => { bench.askBusy = ""; Boxes.keepValue(keptKey, undefined) }, (words) => {
+        // The other questions' answers stay, also what was written in them while these were on their way.
+        const sent = list.filter((one) => one.method === "answer").map((one) => one.args.questionId)
+        const kept = () => T.withoutAnswers(T.keptAnswers(Boxes.value(keptKey)), sent) ?? undefined
+        calls(list, () => { bench.askBusy = ""; Boxes.keepValue(keptKey, kept()) }, (words) => {
             bench.askBusy = ""
             const next = Object.assign({}, bench.askProblems)
             next[ask] = words

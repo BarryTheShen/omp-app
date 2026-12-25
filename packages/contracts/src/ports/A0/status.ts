@@ -9,8 +9,12 @@ import { definePort } from "../../core/envelope";
  * cross-border link busy with reads of 15 to 40 s each (2026-12-20).
  */
 
-/** The app's status (`app`) or one chat's (`chat:<thread id>`). */
-export const StatusScope = z.string().regex(/^(app|chat:[^/]+)$/);
+/**
+ * The app's status (`app`), its Workbench's (`threads`, from a server with `host.threads-shared`: what every place that
+ * lists threads follows, every open chat among them, without the app's running chats and to-dos; so the sign-ins' ends
+ * are in it too) or one chat's (`chat:<thread id>`).
+ */
+export const StatusScope = z.string().regex(/^(app|threads|chat:[^/]+)$/);
 export type StatusScope = z.infer<typeof StatusScope>;
 
 /** A section's name: lowercase words joined by dashes (`jobs`, `usage-control`). */

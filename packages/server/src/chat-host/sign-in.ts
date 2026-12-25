@@ -4,6 +4,7 @@
  * answered (the chat, Settings) the page can be opened or copied. A question cancelled or left unanswered stops the
  * sign-in; a question omp ends itself (its own browser answered first) does not.
  */
+import { OAuthCallbackFlow } from "@oh-my-pi/pi-ai/oauth/callback-server";
 import type { SignInLink } from "@omp-app/contracts/chat-host";
 
 /** What a sign-in needs from the host's dialogs: `ui.input`, with the sign-in's page. */
@@ -16,8 +17,23 @@ export interface SignInDialogs {
   ): Promise<string | undefined>;
 }
 
-/** How long a sign-in's question waits, as omp's own sign-in waits for its browser. */
-export const SIGN_IN_QUESTION_MS = 600_000;
+/** How long a sign-in may take, its page and its question alike: long enough to fetch a code from a mail or a phone. */
+export const SIGN_IN_MS = 30 * 60_000;
+
+/**
+ * omp ends a sign-in five minutes after its page was given, with no setting for it. `login` is the one door of all of
+ * omp's flows (a provider's, an MCP server's), and the wait is the flow's own field: each now has `SIGN_IN_MS`.
+ */
+const { login } = OAuthCallbackFlow.prototype;
+OAuthCallbackFlow.prototype.login = function (this: OAuthCallbackFlow) {
+  this.timeoutMs = Math.max(this.timeoutMs, SIGN_IN_MS);
+  return login.call(this);
+};
+
+/** What a sign-in ends with that nobody finished in time (omp: "OAuth callback cancelled: TimeoutError: …"). */
+const TIMED_OUT = /OAuth callback cancelled: TimeoutError/;
+/** Another sign-in, in another chat or a terminal, holds the port the provider sends the browser back to. */
+const PORT_TAKEN = /^OAuth callback ports? [\d and]+ (?:is|are) in use/;
 
 /** Thrown into omp's sign-in when its question is cancelled; the command answers `cancelled` instead of failing. */
 export class SignInCancelled extends Error {
@@ -70,7 +86,8 @@ export class SignIn {
     const answer = await this.#dialogs.input(
       title,
       placeholder,
-      { timeout: SIGN_IN_QUESTION_MS, signal },
+      // A minute more than omp's own wait, which ends the sign-in with a word of why.
+      { timeout: SIGN_IN_MS + 60_000, signal },
       this.#link === null ? undefined : { signIn: this.#link },
     );
     if (answer !== undefined) return answer;
@@ -93,6 +110,13 @@ export class SignIn {
       await Promise.race([signIn, stopped.promise]);
     } catch (error) {
       if (this.cancelled) return { cancelled: true };
+      const said = error instanceof Error ? error.message : "";
+      if (TIMED_OUT.test(said))
+        throw new Error("Nobody signed in for half an hour, so the sign-in ended. Start it again.");
+      if (PORT_TAKEN.test(said))
+        throw new Error(
+          "Another sign-in is still waiting, in another chat or in omp's terminal. Finish or cancel that one first.",
+        );
       throw error;
     }
     return { cancelled: this.cancelled };

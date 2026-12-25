@@ -34,6 +34,7 @@ fn main() {
         QmlFile::from("qml/PictureViewer.qml"),
         QmlFile::from("qml/Scrim.qml"),
         QmlFile::from("qml/inchat.mjs"),
+        QmlFile::from("qml/signin.mjs"),
         QmlFile::from("qml/Palette.qml"),
         QmlFile::from("qml/WhatsNewDialog.qml"),
         QmlFile::from("qml/WhatsNewCard.qml"),
@@ -49,6 +50,9 @@ fn main() {
         QmlFile::from("qml/proposal.mjs"),
         QmlFile::from("qml/voice.mjs"),
         QmlFile::from("qml/VoiceRecorder.qml"),
+        QmlFile::from("qml/Recording.qml").singleton(true),
+        QmlFile::from("qml/RecordingElsewhere.qml"),
+        QmlFile::from("qml/RecentRecordings.qml"),
         QmlFile::from("qml/VoiceParts.qml"),
         QmlFile::from("qml/VoiceSettings.qml"),
         QmlFile::from("qml/SetupSection.qml"),
@@ -59,6 +63,13 @@ fn main() {
         QmlFile::from("qml/SavedSecrets.qml"),
         QmlFile::from("qml/AddSecretDialog.qml"),
         QmlFile::from("qml/SignInProgress.qml"),
+        QmlFile::from("qml/SignInPage.qml"),
+        QmlFile::from("qml/SignInHere.qml"),
+        QmlFile::from("qml/SignBack.qml"),
+        QmlFile::from("qml/SignInSoon.qml"),
+        QmlFile::from("qml/SignIns.qml").singleton(true),
+        QmlFile::from("qml/SignedOutRow.qml"),
+        QmlFile::from("qml/LiveView.qml"),
         QmlFile::from("qml/PortCalls.qml"),
         QmlFile::from("qml/WaitProbe.qml"),
         QmlFile::from("qml/WholeEntry.qml"),
@@ -89,6 +100,8 @@ fn main() {
         QmlFile::from("qml/DebugLogSection.qml"),
         QmlFile::from("qml/Workbench.qml"),
         QmlFile::from("qml/ThreadView.qml"),
+        QmlFile::from("qml/ThreadChats.qml"),
+        QmlFile::from("qml/FactButton.qml"),
         QmlFile::from("qml/MessageBox.qml"),
         QmlFile::from("qml/SentFiles.qml"),
         QmlFile::from("qml/FileSaver.qml"),
@@ -143,6 +156,11 @@ fn main() {
         QmlFile::from("qml/HourFace.qml"),
         QmlFile::from("qml/AppCheck.qml"),
         QmlFile::from("qml/ServerMenu.qml"),
+        QmlFile::from("qml/AppLine.qml"),
+        QmlFile::from("qml/FoldLine.qml"),
+        QmlFile::from("qml/LookPart.qml"),
+        QmlFile::from("qml/ThemesSection.qml"),
+        QmlFile::from("qml/GroupToolsSection.qml"),
         QmlFile::from("qml/FolderMenu.qml"),
         QmlFile::from("qml/CodeBlock.qml"),
         QmlFile::from("qml/FileViewer.qml"),
@@ -180,6 +198,10 @@ fn main() {
         QmlFile::from("qml/palette.mjs"),
         QmlFile::from("qml/zoom.mjs"),
         QmlFile::from("qml/settings.mjs"),
+        QmlFile::from("qml/tables.mjs"),
+        QmlFile::from("qml/TableControl.qml"),
+        QmlFile::from("qml/TextPicture.qml"),
+        QmlFile::from("qml/OpenFolder.qml"),
         QmlFile::from("qml/appsections.mjs"),
         QmlFile::from("qml/mcp.mjs"),
         QmlFile::from("qml/hub.mjs"),
@@ -267,6 +289,9 @@ fn main() {
         "qml/icons/puzzle.svg",
         "qml/icons/download.svg",
         "qml/icons/replace.svg",
+        "qml/icons/log-in.svg",
+        "qml/icons/lock.svg",
+        "qml/icons/corner-left-up.svg",
         "qml/logo.svg",
         "qml/icons/app-window.svg",
         "qml/icons/window-close.svg",
@@ -321,6 +346,7 @@ fn main() {
         "qml/icons/list-filter.svg",
         "qml/icons/map.svg",
         "qml/icons/message-circle-question-mark.svg",
+        "qml/icons/messages-square.svg",
         "qml/icons/mic.svg",
         "qml/icons/monitor-cog.svg",
         "qml/icons/network.svg",
@@ -353,7 +379,7 @@ fn main() {
         // three.js for widgets that ask for it (`libs="three"`, `tools/widget-qt.ts`): loaded by the widget's page.
         "qml/widgetlibs/three.js",
     ])
-    .files(["src/session.rs", "src/clipboard.rs", "src/palette.rs", "src/applog.rs", "src/robot.rs", "src/formulas.rs", "src/pace.rs"])
+    .files(["src/session.rs", "src/clipboard.rs", "src/light_copy.rs", "src/zone.rs", "src/palette.rs", "src/applog.rs", "src/robot.rs", "src/formulas.rs", "src/pace.rs"])
     // The message box's paste of a picture or of copied files reads Qt's clipboard (`src/clipboard.rs`).
     .qt_module("Gui")
     // The probes find the item a click landed on (`cpp/applog.cpp`).
@@ -367,10 +393,13 @@ fn main() {
     .qt_module("Network")
     .include_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("cpp"))
     .cpp_file("cpp/clipboard.cpp")
+    .cpp_file("cpp/light_copy.cpp")
+    .cpp_file("cpp/zone.cpp")
     // Links in Markdown text in the theme's accent (`src/palette.rs`).
     .cpp_file("cpp/palette.cpp")
     // The app's own log: Qt's messages kept in a file too (`src/applog.rs`).
     .cpp_file("cpp/applog.cpp")
+    .cpp_file("cpp/clicks.cpp")
     .cpp_file("cpp/robot.cpp")
     // The formulas in a reply's words, drawn before the words are shown (`src/formulas.rs`).
     .cpp_file("cpp/formulas.cpp")

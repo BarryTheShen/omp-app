@@ -59,10 +59,16 @@ Popup {
     readonly property var shownDefs: listed === null ? [] : S.visible(listed.settings, entries)
     readonly property string shownKeys: shownDefs.map((def) => def.key).join(",")
     readonly property string needle: query.trim().toLowerCase()
+    /** The App page is in front: its settings are the app's own, which no folder has. */
+    readonly property bool appInFront: needle === "" && tabId === "app"
+    /** What only omp's terminal reads of the tab in front, behind a line at its end, and whether that is open. */
+    readonly property var terminalDefs: S.forTerminal(shownDefs.filter((def) => def.tab === tabId)).terminal
+    property bool terminalOpen: false
+    onTerminalOpenChanged: layout(true)
 
     // An App section a search result opened (`appsections.mjs`, the web's list): the App page's line that holds it.
     readonly property var sectionLine: ({
-        "version": "appVersion", "setup": "setup", "look": "look", "group-tools": "look", "themes": "look",
+        "version": "appVersion", "setup": "setup", "look": "look", "themes": "themes", "group-tools": "groupTools",
         "workspaces": "workspaces", "voice": "voice", "notifications": "notifications", "server": "server",
         "omp": "omp", "search": "meaning", "devices": "devices", "sharing": "sharing", "debug-log": "debugLog",
         "keys": "keys"
@@ -105,26 +111,35 @@ Popup {
                 const rows = found.filter((def) => def.tab === tab.id)
                 if (rows.length === 0) continue
                 out.push({ kind: "found", text: tab.label })
-                for (const def of rows) out.push({ kind: "row", def: def })
+                for (const def of rows) out.push({ kind: "row", def: def, found: true })
             }
         } else if (tabId === "app") {
             // The app's own settings, before omp's tabs (the web's `AppPage.tsx`).
-            out.push({ kind: "head", index: -1, tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
-                     { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "workspaces" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
+            out.push({ kind: "head", tab: { label: "App", lead: "Its version, how it looks, the server it is connected to, the omp it runs, the devices paired with it, its debug log, and its keys." } },
+                     { kind: "appVersion" }, { kind: "setup" }, { kind: "look" }, { kind: "themes" }, { kind: "groupTools" }, { kind: "workspaces" }, { kind: "voice" }, { kind: "notifications" }, { kind: "server" },
                      { kind: "omp" }, { kind: "meaning" }, { kind: "devices" }, { kind: "sharing" }, { kind: "debugLog" }, { kind: "keys" })
         } else {
             const index = listed.tabs.findIndex((tab) => tab.id === tabId)
             const tab = listed.tabs[Math.max(0, index)]
-            out.push({ kind: "head", tab: tab, index: Math.max(0, index) })
+            out.push({ kind: "head", tab: tab })
             // The Providers tab opens with sign-in and omp's saved secrets, the Tools tab with omp's MCP servers,
             // before omp's settings (the web's).
             if (tab.id === "providers") out.push({ kind: "signIn" }, { kind: "searchKeys" }, { kind: "secrets" })
             if (tab.id === "tools") out.push({ kind: "mcp" })
             if (tab.id === "model") out.push({ kind: "roles" })
-            for (const section of S.sections(tab, shownDefs.filter((def) => def.tab === tab.id))) {
-                if (section.group !== null) out.push({ kind: "group", text: section.group })
-                section.defs.forEach((def, at) => out.push({ kind: "row", def: def, last: at === section.defs.length - 1 }))
+            const defs = shownDefs.filter((def) => def.tab === tab.id), parts = S.forTerminal(defs)
+            const list = (some, where) => {
+                for (const section of S.sections(tab, some)) {
+                    if (section.group !== null) out.push({ kind: "group", id: where + section.group, text: section.group })
+                    section.defs.forEach((def, at) => out.push({ kind: "row", def: def, last: at === section.defs.length - 1 }))
+                }
             }
+            list(parts.here, "")
+            if (parts.terminal.length > 0) {
+                out.push({ kind: "terminal" })
+                if (terminalOpen) list(parts.terminal, "terminal ")
+            }
+            if (defs.length === 0) out.push({ kind: "note", text: "Nothing to set here." })
         }
         if (keep !== true) page.clear()
         lines = out
@@ -141,7 +156,10 @@ Popup {
     function follow() {
         session.followConfig(thisFolder ? folder : "")
     }
-    onTabIdChanged: layout()
+    onTabIdChanged: {
+        terminalOpen = false
+        layout()
+    }
     onNeedleChanged: layout()
     onShownKeysChanged: layout(true)
     onThisFolderChanged: follow()
@@ -273,8 +291,7 @@ Popup {
                     Accessible.name: "Settings sections"
                     delegate: ItemDelegate {
                         id: tabRow
-                        objectName: !heading && modelData.id === "app" ? "settings-tab-app"
-                                   : !heading && modelData.id === "providers" ? "settings-tab-providers" : ""
+                        objectName: heading ? "" : "settings-tab-" + modelData.id
                         required property var modelData
                         readonly property bool heading: modelData.group !== undefined
                         readonly property int changedCount: heading ? 0 : S.changedIn(sheet.shownDefs, modelData.id, sheet.entries, sheet.fileLayer)
@@ -289,6 +306,8 @@ Popup {
                         Accessible.name: heading ? modelData.group : modelData.label + (changedCount > 0 ? ", " + changedCount + " changed" : "")
                         Accessible.selected: current
                         onClicked: {
+                            // A field of the page left saves what is typed in it before the page goes.
+                            tabRow.forceActiveFocus(Qt.MouseFocusReason)
                             search.text = ""
                             sheet.tabId = modelData.id
                         }
@@ -337,14 +356,22 @@ Popup {
                 // Whose settings a change goes to: omp's own for every folder, or this folder's (the web's header,
                 // `px-5 py-2.5 pr-12`, clear of the ×).
                 RowLayout {
+                    // As high with the switch as without it, so the page under it stays in place.
+                    Layout.minimumHeight: 31
                     Layout.fillWidth: true
                     Layout.leftMargin: 20
                     Layout.rightMargin: 48
                     Layout.topMargin: 10
                     Layout.bottomMargin: 10
                     spacing: 8
+                    Label {
+                        visible: sheet.appInFront
+                        text: "This app's own settings"
+                        color: Theme.t3
+                        font.pixelSize: Theme.small
+                    }
                     Rectangle {
-                        visible: sheet.folder !== ""
+                        visible: sheet.folder !== "" && !sheet.appInFront
                         implicitWidth: scopes.implicitWidth + 6
                         implicitHeight: scopes.implicitHeight + 6
                         radius: Theme.radius(8)
@@ -368,7 +395,7 @@ Popup {
                         }
                     }
                     Label {
-                        visible: sheet.folder !== ""
+                        visible: sheet.folder !== "" && !sheet.appInFront
                         Layout.fillWidth: true
                         text: sheet.thisFolder
                               ? "Saved in " + (sheet.folder.split("/").filter((part) => part !== "").pop() || sheet.folder) + "/.omp, for this folder only"
@@ -377,7 +404,7 @@ Popup {
                         font.pixelSize: Theme.small
                         elide: Text.ElideRight
                     }
-                    Item { Layout.fillWidth: true; visible: sheet.folder === "" }
+                    Item { Layout.fillWidth: true; visible: sheet.folder === "" || sheet.appInFront }
                 }
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.l2 }
 
@@ -427,6 +454,8 @@ Popup {
                                            : modelData.kind === "searchKeys" ? searchKeysLine
                                            : modelData.kind === "appVersion" ? appVersionLine
                                            : modelData.kind === "look" ? lookLine
+                                           : modelData.kind === "themes" ? themesLine
+                                           : modelData.kind === "groupTools" ? groupToolsLine
                                            : modelData.kind === "voice" ? voiceLine
                                            : modelData.kind === "notifications" ? notificationsLine
                                            : modelData.kind === "server" ? serverLine
@@ -437,7 +466,32 @@ Popup {
                                            : modelData.kind === "sharing" ? sharingLine
                                            : modelData.kind === "workspaces" ? workspacesLine
                                            : modelData.kind === "debugLog" ? debugLogLine
+                                           : modelData.kind === "terminal" ? terminalLine
                                            : modelData.kind === "setup" ? setupLine : rowLine
+                            Component {
+                                id: terminalLine
+                                // `mt-8`, a line over it, `pt-3`.
+                                Item {
+                                    readonly property int changed: S.changedIn(sheet.terminalDefs, sheet.tabId, sheet.entries, sheet.fileLayer)
+                                    implicitHeight: terminalFold.y + terminalFold.implicitHeight
+                                    Rectangle { y: 32; width: parent.width; height: 1; color: Theme.l2 }
+                                    FoldLine {
+                                        id: terminalFold
+                                        objectName: "terminal-fold"
+                                        y: 45
+                                        width: parent.width
+                                        text: S.TERMINAL_FOLD.title
+                                        words: S.TERMINAL_FOLD.words
+                                        aside: (parent.changed > 0 ? parent.changed + " changed · " : "") + sheet.terminalDefs.length
+                                        open: sheet.terminalOpen
+                                        onClicked: {
+                                            // A view at the end follows it, and would leave the line that was pressed.
+                                            page.atEnd = false
+                                            sheet.terminalOpen = !sheet.terminalOpen
+                                        }
+                                    }
+                                }
+                            }
                             Component {
                                 id: signInLine
                                 SignInSection {}
@@ -462,6 +516,14 @@ Popup {
                             Component {
                                 id: lookLine
                                 LookSection {}
+                            }
+                            Component {
+                                id: themesLine
+                                ThemesSection {}
+                            }
+                            Component {
+                                id: groupToolsLine
+                                GroupToolsSection {}
                             }
                             Component {
                                 id: notificationsLine
@@ -540,9 +602,11 @@ Popup {
                                         font.weight: Font.Medium
                                         Accessible.role: Accessible.Heading
                                     }
-                                    RowLayout {
+                                    GridLayout {
                                         Layout.fillWidth: true
-                                        spacing: 12
+                                        columns: width < 512 * Theme.rem ? 1 : 2
+                                        columnSpacing: 12
+                                        rowSpacing: 8
                                         Label {
                                             Layout.fillWidth: true
                                             text: session.chatId === ""
@@ -576,9 +640,11 @@ Popup {
                                         font.weight: Font.Medium
                                         Accessible.role: Accessible.Heading
                                     }
-                                    RowLayout {
+                                    GridLayout {
                                         Layout.fillWidth: true
-                                        spacing: 12
+                                        columns: width < 512 * Theme.rem ? 1 : 2
+                                        columnSpacing: 12
+                                        rowSpacing: 8
                                         Label {
                                             Layout.fillWidth: true
                                             text: session.chatId === ""
@@ -602,13 +668,6 @@ Popup {
                                 id: headLine
                                 ColumnLayout {
                                     spacing: 4
-                                    Label {
-                                        // The App tab, the app's own, has no number (the web's breadcrumb).
-                                        text: line.modelData.index < 0 ? line.modelData.tab.label
-                                              : String(line.modelData.index + 1).padStart(2, "0") + " · " + line.modelData.tab.label
-                                        color: Theme.t3
-                                        font.pixelSize: Theme.small
-                                    }
                                     Label {
                                         text: line.modelData.tab.label
                                         color: Theme.t1
@@ -685,9 +744,11 @@ Popup {
                                 SettingRow {
                                     def: line.modelData.def
                                     last: line.modelData.last === true
+                                    found: line.modelData.found === true
                                     entries: sheet.entries
                                     fileLayer: sheet.fileLayer
                                     problem: sheet.said.failed === true && sheet.said.key === line.modelData.def.key ? sheet.said.text : ""
+                                    saved: sheet.said.failed === false && sheet.said.key === line.modelData.def.key
                                     onWrite: (key, value) => sheet.write(key, value)
                                 }
                             }

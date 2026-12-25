@@ -10,6 +10,8 @@ export interface AppSection {
   readonly words: string;
   /** Only on a phone (Quick prompts). */
   readonly phoneOnly?: boolean;
+  /** Not on a phone, which has no keyboard (Keys). */
+  readonly notOnPhone?: boolean;
 }
 
 export const APP_SECTIONS: readonly AppSection[] = [
@@ -36,7 +38,7 @@ export const APP_SECTIONS: readonly AppSection[] = [
   { id: "devices", title: "Devices", words: "paired pair a new device remove rename" },
   { id: "sharing", title: "Sharing", words: "share link folder" },
   { id: "debug-log", title: "Debug log", words: "log logs report problem" },
-  { id: "keys", title: "Keys", words: "keyboard shortcuts hotkeys keys" },
+  { id: "keys", title: "Keys", words: "keyboard shortcuts hotkeys keys", notOnPhone: true },
 ];
 
 /**
@@ -51,7 +53,7 @@ export function appSectionsMatching(
   if (needle === "") return [];
   return sections.filter(
     (section) =>
-      (phone || section.phoneOnly !== true) &&
+      (phone ? section.notOnPhone !== true : section.phoneOnly !== true) &&
       `${section.title}\n${section.words}`.toLowerCase().includes(needle),
   );
 }

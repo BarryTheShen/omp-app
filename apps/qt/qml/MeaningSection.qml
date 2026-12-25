@@ -70,23 +70,9 @@ ColumnLayout {
         visible: meaning.settings !== undefined
         Layout.fillWidth: true
         spacing: 0
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            Layout.bottomMargin: 12
-            spacing: 16
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                Label { text: "Search chats by meaning"; color: Theme.t1; font.pixelSize: Theme.body }
-                Label {
-                    Layout.fillWidth: true
-                    text: "The sidebar's Search and the palette also find the chats whose talk is closest to your words, not only their titles. What you and omp wrote in each chat is sent to the embedding service below; tool output is not."
-                    color: Theme.t3
-                    font.pixelSize: Theme.small
-                    wrapMode: Text.Wrap
-                }
-            }
+        AppLine {
+            title: "Search chats by meaning"
+            words: "The sidebar's Search and the palette also find the chats whose talk is closest to your words, not only their titles. What you and omp wrote in each chat is sent to the embedding service below; tool output is not."
             AppSwitch {
                 on: meaning.settings !== undefined && meaning.settings.enabled
                 enabled: meaning.settings !== undefined && !meaning.saving
@@ -142,7 +128,7 @@ ColumnLayout {
                 AppButton {
                     id: saveService
                     size: "sm"
-                    variant: "secondary"
+                    variant: "outline"
                     enabled: !meaning.saving && meaning.changed
                     text: "Save"
                     onClicked: {

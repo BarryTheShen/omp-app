@@ -1,0 +1,26 @@
+# One page of omp's settings, from its top to its end, a screen at a time (the settings-pages flows give PAGE, SAYS, a
+# setting it has, and TIMES).
+appId: app.ompapp.native
+---
+- extendedWaitUntil:
+    visible: "Search the settings"
+    timeout: 20000
+- tapOn:
+    text: "${PAGE}(, [0-9]+ changed)?"
+- extendedWaitUntil:
+    visible: "${SAYS}"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- evalScript: ${output.m = 1}
+- repeat:
+    times: ${TIMES}
+    commands:
+      - takeScreenshot: look-${PAGE}-${output.m}
+      - swipe:
+          start: "50%,82%"
+          end: "50%,20%"
+          duration: 700
+      - evalScript: ${output.m = output.m + 1}
+- takeScreenshot: look-${PAGE}-end
+- tapOn: "Settings"

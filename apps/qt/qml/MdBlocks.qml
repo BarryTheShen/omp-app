@@ -47,7 +47,7 @@ Item {
                     width: list.width
                     sourceComponent: ({ p: paragraph, h: heading, list: itemList, code: codeBlock, proposal: proposalBlock, quote: quote, table: table,
                                         hr: rule, math: equation, figure: figure, chart: figure, card: figure,
-                                        widget: figure })[modelData.kind] || paragraph
+                                        widget: figure, picture: picture })[modelData.kind] || paragraph
                     // Its cells are in by now, however it was built: the row it is in has its height from the start.
                     onLoaded: if (item.measure !== undefined) item.measure()
                 }
@@ -251,6 +251,17 @@ Item {
         id: figure
         FigureBlock {
             block: parent ? parent.modelData : ({})
+            owner: list.of.owner
+        }
+    }
+
+    // A picture of the chat's folder on a line of its own.
+    Component {
+        id: picture
+        TextPicture {
+            href: parent ? parent.modelData.href : ""
+            alt: parent ? parent.modelData.alt : ""
+            path: parent ? parent.modelData.path : ""
             owner: list.of.owner
         }
     }

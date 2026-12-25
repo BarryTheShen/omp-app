@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Desktop, type Item, keep, type Which } from "./desktop";
 import { boxOf } from "./features";
 import { chatRow, close, FIRST, type OverLine, overLine, workspaces } from "./line";
-import { until } from "./server";
+import { PATIENCE, until } from "./server";
 
 /**
  * Where a chat opens, as in the web app, which does it as a browser opens a page: in a workspace of its own, so that the
@@ -17,19 +17,23 @@ afterAll(async () => {
 }, 60_000);
 
 const check = (name: string, run: (app: Desktop) => Promise<void>): void => {
-  test(name, async () => {
-    if (world === undefined) throw new Error("the app did not open");
-    const { app } = world;
-    if (app.ended !== undefined) await app.start();
-    const before = app.complaints().length;
-    try {
-      await run(app);
-      expect(app.complaints().slice(before)).toEqual([]);
-    } catch (failure) {
-      await keep(app, name).catch(() => undefined);
-      throw failure;
-    }
-  }, 120_000);
+  test(
+    name,
+    async () => {
+      if (world === undefined) throw new Error("the app did not open");
+      const { app } = world;
+      if (app.ended !== undefined) await app.start();
+      const before = app.complaints().length;
+      try {
+        await run(app);
+        expect(app.complaints().slice(before)).toEqual([]);
+      } catch (failure) {
+        await keep(app, name).catch(() => undefined);
+        throw failure;
+      }
+    },
+    120_000 * PATIENCE,
+  );
 };
 
 const are = async (app: Desktop, names: readonly string[]): Promise<void> => {

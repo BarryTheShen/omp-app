@@ -18,6 +18,8 @@ export interface UnsentMessage {
   readonly images: readonly ChatHostImage[];
   /** Where a new chat starts, for one that is started again only to send this. */
   readonly folder: FolderPath | null;
+  /** A notice a Stop took out of omp's queue: it goes with the next reply, and begins none (`MessageSender`). */
+  readonly withNextReply?: true;
 }
 
 type Kept = Readonly<Partial<Record<UnsentHome, readonly UnsentMessage[]>>>;

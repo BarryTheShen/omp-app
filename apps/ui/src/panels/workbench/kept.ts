@@ -1,9 +1,10 @@
 import type { AppClient } from "@omp-app/client";
-import type { WorkDraftKey } from "@omp-app/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { WorkDraftKey, WorkThreadImageUpload } from "@omp-app/contracts";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChatDraft } from "../../chat/drafts";
-import { renumberImageMarkers } from "../../chat/imageMarkers";
+import { markedImages, renumberImageMarkers } from "../../chat/imageMarkers";
 import { withRestored } from "../../chat/restored";
+import { type NewThreadForm, withFormBack } from "./keptForms";
 
 /**
  * A Workbench box's text, kept as a chat's message box keeps its own (`ChatDraft`): in this browser at once and on the
@@ -16,31 +17,52 @@ import { withRestored } from "../../chat/restored";
  * away meanwhile (another thread opened, the panel closed), when a plain `set` would lose it. With the pictures that come
  * back with it (their count), the markers of what was typed since move up behind them.
  *
- * The fourth is what each mention's label in the text stands for (`mentionLabels.ts`), kept with it.
+ * The fourth is what each mention's label in the text stands for (`mentionLabels.ts`), kept with it. The fifth changes
+ * the text from what the box holds by then, for what an answer from the server means for it: also when the box went away
+ * meanwhile.
+ *
+ * A box that gets another name while it is shown (`renameKept`: the thread it replies in has its id now) goes on under
+ * that one with what it holds.
  */
 export function useKeptText(
   client: AppClient,
   key: WorkDraftKey | null,
-): readonly [string, (text: string) => void, GiveBack, Map<string, string>] {
+): readonly [
+  string,
+  (text: string) => void,
+  GiveBack,
+  Map<string, string>,
+  (next: (held: string) => string) => void,
+] {
   const [held, setHeld] = useState<{ readonly key: WorkDraftKey | null; readonly text: string }>({
     key,
     text: "",
   });
   const draft = useRef<ChatDraft | null>(null);
   // Another box: its own text, read below (React's way of resetting state for a new prop).
-  if (held.key !== key) setHeld({ key, text: "" });
+  if (held.key !== key) setHeld({ key, text: goesOn(held.key, key) ? held.text : "" });
   const box = useRef(held);
   box.current = held;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each box has its own
-  const links = useMemo(() => new Map<string, string>(), [key]);
+  const linked = useRef({ key, links: new Map<string, string>() });
+  if (linked.current.key !== key)
+    linked.current = {
+      key,
+      links: goesOn(linked.current.key, key) ? linked.current.links : new Map(),
+    };
+  const { links } = linked.current;
+  const before = useRef<WorkDraftKey | null>(null);
 
   useEffect(() => {
+    const renamed = goesOn(before.current, key);
+    before.current = key;
     if (key === null) return;
     const kept = ChatDraft.forWork(client, key, links);
     draft.current = kept;
     let stopFollowing: (() => void) | null = null;
     let gone = false;
-    let shown = "";
+    let shown = renamed ? box.current.text : "";
+    if (shown !== "") kept.change(shown);
+    SHOWN.set(key, (SHOWN.get(key) ?? 0) + 1);
     const take = (before: string, next: string): void =>
       setHeld((now) => (now.key === key && now.text === before ? { key, text: next } : now));
     const show = (next: string): void => {
@@ -56,6 +78,9 @@ export function useKeptText(
     return () => {
       gone = true;
       stopFollowing?.();
+      SHOWN.set(key, (SHOWN.get(key) ?? 1) - 1);
+      // What it held is kept under its new name.
+      if (homeOf(key) !== key) kept.change("");
       kept.dispose();
       if (draft.current === kept) draft.current = null;
     };
@@ -63,21 +88,24 @@ export function useKeptText(
 
   const set = useCallback(
     (text: string) => {
-      setHeld({ key, text });
+      setHeld({ key: key === null ? null : homeOf(key), text });
       draft.current?.change(text);
     },
     [key],
   );
-  const giveBack = useCallback<GiveBack>(
-    (text, pictures = 0) => {
+  const change = useCallback(
+    (next: (held: string) => string) => {
       if (key === null) return;
-      if (draft.current !== null && box.current.key === key)
-        set(inFront(text, pictures, box.current.text));
-      else void keepBack(client, key, text, pictures);
+      if (draft.current !== null && box.current.key === homeOf(key)) set(next(box.current.text));
+      else void changeKept(client, homeOf(key), next);
     },
     [client, key, set],
   );
-  return [held.key === key ? held.text : "", set, giveBack, links] as const;
+  const giveBack = useCallback<GiveBack>(
+    (text, pictures = 0) => change((held) => inFront(text, pictures, held)),
+    [change],
+  );
+  return [held.key === key ? held.text : "", set, giveBack, links, change] as const;
 }
 
 /** Takes a failed send's text back, with how many pictures come back with it. */
@@ -91,59 +119,127 @@ function inFront(text: string, pictures: number, held: string): string {
 }
 
 /** Puts `text` in front of what the box `key` keeps, while that box is not shown. */
-export async function keepBack(
+export const keepBack = (
   client: AppClient,
   key: WorkDraftKey,
   text: string,
   pictures = 0,
+): Promise<void> => changeKept(client, key, (held) => inFront(text, pictures, held));
+
+/** A message that did not go, and the box it came from. */
+interface ReturnedPost {
+  readonly box: WorkDraftKey;
+  readonly text: string;
+  readonly images: readonly WorkThreadImageUpload[];
+}
+/** Where an app keeps what a box holds beside its text, its pictures and files: the web and the phone each their own way. */
+interface AttachedKeeper {
+  /** The box `from` is found under `to` from now on, what it holds first there. */
+  readonly rename: (from: WorkDraftKey, to: WorkDraftKey) => void;
+  /** Puts a message's pictures and files in front of what its box holds; the answer is the text that goes back there. */
+  readonly giveBack: (post: ReturnedPost) => string;
+}
+let attached: AttachedKeeper | null = null;
+export const keepAttachedIn = (keeper: AttachedKeeper): void => {
+  attached = keeper;
+};
+
+/** Puts a message of an earlier run of the app, which did not go, back into its box. */
+export const postBack = (client: AppClient, post: ReturnedPost): Promise<void> =>
+  attached === null
+    ? keepBack(client, post.box, post.text)
+    : keepBack(client, post.box, attached.giveBack(post), post.images.length);
+
+/** Puts a New thread form that did not go back where it is kept, for the next time it is opened. */
+export const formBack = (
+  client: AppClient,
+  key: WorkDraftKey,
+  form: NewThreadForm,
+): Promise<void> => changeKept(client, key, (held) => withFormBack(held, form));
+
+/** Changes what the box `key` keeps, while that box is not shown. */
+export async function changeKept(
+  client: AppClient,
+  key: WorkDraftKey,
+  change: (held: string) => string,
 ): Promise<void> {
-  const kept = ChatDraft.forWork(client, key);
-  kept.change(inFront(text, pictures, await kept.load()));
+  const kept = ChatDraft.forWork(client, homeOf(key));
+  const held = await kept.load();
+  const next = change(held);
+  if (next !== held) kept.change(next);
   kept.dispose();
 }
 
-const NONE: readonly never[] = [];
+/** The boxes that have another name since, by the one they had. */
+const RENAMED = new Map<WorkDraftKey, WorkDraftKey>();
+/** The name the box `key` has by now. */
+export const homeOf = (key: WorkDraftKey): WorkDraftKey => RENAMED.get(key) ?? key;
+/** Whether the box `now` is the box `was` under its new name. */
+const goesOn = (was: WorkDraftKey | null, now: WorkDraftKey | null): boolean =>
+  was !== null && was !== now && homeOf(was) === now;
+/** How many boxes on screen keep their text under each key. */
+const SHOWN = new Map<WorkDraftKey, number>();
 
-/** Each box's pictures, by its key, while the app runs. */
-const PICTURES = new Map<WorkDraftKey, readonly unknown[]>();
-
-/** A box's pictures, which stay with it as its text does: opening a thread and coming back finds them again. */
-export function useKeptPictures<T>(
-  key: WorkDraftKey,
-): readonly [readonly T[], (change: (now: readonly T[]) => readonly T[]) => void] {
-  const [, redraw] = useState(0);
-  const change = useCallback(
-    (next: (now: readonly T[]) => readonly T[]) => {
-      const pictures = next((PICTURES.get(key) ?? NONE) as readonly T[]);
-      if (pictures.length === 0) PICTURES.delete(key);
-      else PICTURES.set(key, pictures);
-      redraw((count) => count + 1);
-    },
-    [key],
-  );
-  return [(PICTURES.get(key) ?? NONE) as readonly T[], change] as const;
+/**
+ * The box `from` is found under `to` from now on, with its text and what is attached: the reply box of a thread that was opened
+ * on its way to the server, under the id that stood in for its own. What was written in it lay under a name nothing
+ * opens again.
+ */
+export async function renameKept(
+  client: AppClient,
+  from: WorkDraftKey,
+  to: WorkDraftKey,
+): Promise<void> {
+  RENAMED.set(from, to);
+  attached?.rename(from, to);
+  // On screen, it takes its text along itself.
+  if ((SHOWN.get(from) ?? 0) > 0) return;
+  const links = new Map<string, string>();
+  const old = ChatDraft.forWork(client, from, links);
+  const text = await old.load();
+  if (text !== "") {
+    const now = ChatDraft.forWork(client, to, links);
+    now.change(inFront(text, Math.max(0, ...markedImages(text)), await now.load()));
+    now.dispose();
+    old.change("");
+  }
+  old.dispose();
 }
 
 /**
  * A value kept as JSON in a Workbench box's text (a question card's answers, the New thread form): `parse` turns the
- * kept text back into one, or null when it cannot, and `fallback` is the value then and before anything was kept.
+ * kept text back into one, or null when it cannot, and `fallback` is the value then and before anything was kept. The
+ * fourth value changes it from what is kept by then (null: nothing is any more), also when the box went away meanwhile.
  */
 export function useKeptValue<T>(
   client: AppClient,
   key: WorkDraftKey | null,
   fallback: T,
   parse: (value: unknown) => T | null,
-): readonly [T, (value: T) => void, () => void] {
-  const [text, setText] = useKeptText(client, key);
-  let value = fallback;
-  if (text !== "") {
+): readonly [T, (value: T) => void, () => void, (next: (now: T) => T | null) => void] {
+  const [text, setText, , , changeText] = useKeptText(client, key);
+  const read = (kept: string): T => {
+    if (kept === "") return fallback;
     try {
-      value = parse(JSON.parse(text)) ?? fallback;
+      return parse(JSON.parse(kept)) ?? fallback;
     } catch {
       // A kept text it cannot read: the fallback, until the box changes.
+      return fallback;
     }
-  }
+  };
+  const readNow = useRef(read);
+  readNow.current = read;
   const set = useCallback((next: T) => setText(JSON.stringify(next)), [setText]);
   const clear = useCallback(() => setText(""), [setText]);
-  return [value, set, clear] as const;
+  const change = useCallback(
+    (next: (now: T) => T | null) =>
+      changeText((kept) => {
+        const now = readNow.current(kept);
+        const changed = next(now);
+        if (changed === now) return kept;
+        return changed === null ? "" : JSON.stringify(changed);
+      }),
+    [changeText],
+  );
+  return [read(text), set, clear, change] as const;
 }

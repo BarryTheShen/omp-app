@@ -81,6 +81,32 @@ realTest.describe("new UI workspace", () => {
   );
 
   realTest(
+    "two windows of the browser each keep their own workspaces over a reload; a new one begins with what was written last",
+    async ({ realApp, browser }) => {
+      const context = await browser.newContext();
+      const first = await realApp.open({ path: "/", context });
+      const workspaces = (page: Page) =>
+        page.getByRole("tablist", { name: "Workspaces" }).first().getByRole("tab");
+      await expect(workspaces(first)).toHaveCount(1, { timeout: 120_000 });
+      const second = await realApp.open({ path: "/", context });
+      await expect(workspaces(second)).toHaveCount(1, { timeout: 120_000 });
+      await first.getByRole("button", { name: "New workspace" }).first().click();
+      await expect(workspaces(first)).toHaveCount(2);
+      for (const count of [2, 3]) {
+        await second.getByRole("button", { name: "New workspace" }).first().click();
+        await expect(workspaces(second)).toHaveCount(count);
+      }
+      await first.reload();
+      await expect(workspaces(first)).toHaveCount(2, { timeout: 120_000 });
+      await second.reload();
+      await expect(workspaces(second)).toHaveCount(3, { timeout: 120_000 });
+      const third = await realApp.open({ path: "/", context });
+      await expect(workspaces(third)).toHaveCount(3, { timeout: 120_000 });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
     "after a reload a workspace not yet in front opens its chat only when it comes to the front, with its messages",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });

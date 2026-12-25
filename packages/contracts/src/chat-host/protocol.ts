@@ -62,6 +62,7 @@ export * from "./jobs";
 export * from "./live";
 export * from "./questions";
 export * from "./shared-todos";
+export * from "./signed-out";
 export * from "./subagents";
 export * from "./work-threads";
 
@@ -84,7 +85,7 @@ export const CHAT_HOST_PROTOCOL_VERSION = 1;
  * `thread_*` tools (`app.threads`). `tool_updates_light`: a running tool's updates go out four times a second at most,
  * with the end of its output and without bash's script trace (the tool's end carries both whole). `typed_plan_goal`:
  * `/plan`, `/goal` and `/guided-goal` typed in the message box run on the host's plan and goal controllers (before,
- * omp answered "… is not available in this mode").
+ * omp answered "… is not available in this mode"). `send_once`: a message sent again under its `sendId` is taken once.
  */
 export const CHAT_HOST_FEATURES = [
   "message_host",
@@ -98,6 +99,7 @@ export const CHAT_HOST_FEATURES = [
   "work_threads",
   "tool_updates_light",
   "typed_plan_goal",
+  "send_once",
 ] as const;
 
 /** An app's name as a message's `host` gives it (`MESSAGE_HOST_PATTERN`). */
@@ -249,6 +251,8 @@ export const PromptParams = z.object({
    * has open only to messages sent from it (`ctx.ui.messageHost` in its `input` hook). None from the full app.
    */
   host: MessageHost.optional(),
+  /** The id its page gave the message: the same one again gets the first one's answer (`send_once`). The server sets it. */
+  sendId: z.string().min(1).max(128).optional(),
 });
 export type PromptParams = z.infer<typeof PromptParams>;
 

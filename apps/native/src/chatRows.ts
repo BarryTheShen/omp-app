@@ -33,6 +33,19 @@ export interface ChatRow {
   readonly file: { readonly folder: FolderPath; readonly sessionFile: SessionFilePath } | null;
 }
 
+/**
+ * The rows as they are now, each one that says the same as before still the object it was, and the same list when all
+ * do: a read of the list that brought nothing new drew all of it.
+ */
+export function keepRows(was: readonly ChatRow[], now: readonly ChatRow[]): readonly ChatRow[] {
+  const known = new Map(was.map((row) => [row.id, row]));
+  const rows = now.map((row) => {
+    const before = known.get(row.id);
+    return before !== undefined && JSON.stringify(before) === JSON.stringify(row) ? before : row;
+  });
+  return rows.length === was.length && rows.every((row, at) => row === was[at]) ? was : rows;
+}
+
 /** A chat's name as the web list shows it: the name it was given, else its first message. */
 export const titleOf = (session: SessionFile): string =>
   session.displayTitle ?? session.title ?? session.firstPrompt ?? "Untitled chat";

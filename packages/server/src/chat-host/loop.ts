@@ -125,9 +125,11 @@ import {
   startPrompt,
 } from "./prompt-results";
 import { readSearchEngines, removeSearchKey, setSearchKey, testSearch } from "./search-engines";
+import { type HostAnswer, SendOnce } from "./send-once";
 import type { ChatSession } from "./session-factory";
 import { SettleWatcher } from "./settle";
 import { SignIn } from "./sign-in";
+import { signedOutHint } from "./signed-out";
 import { cancelSubagent, readSubagentTranscript, SubagentRoster, steerSubagent } from "./subagents";
 import { nameUntitledChat } from "./title";
 import { HostRequests, HostUIContext } from "./ui-context";
@@ -246,11 +248,17 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   const emit = (event: ChatEvent): void => {
     if (writeMessage({ kind: "event", seq: seq + 1, event })) seq++;
   };
+  const write = (id: string, answer: HostAnswer): void => {
+    writeMessage({ kind: "response", id, ...answer });
+  };
+  const sends = new SendOnce(write);
   const respond = (id: string, result: unknown): void => {
-    writeMessage({ kind: "response", id, ok: true, result });
+    write(id, { ok: true, result });
+    sends.answered(id, { ok: true, result });
   };
   const respondError = (id: string, code: ChatHostErrorCode, message: string): void => {
-    writeMessage({ kind: "response", id, ok: false, error: { code, message } });
+    write(id, { ok: false, error: { code, message } });
+    sends.answered(id, { ok: false, error: { code, message } });
   };
 
   const events = new SessionEventStream(emit);
@@ -348,6 +356,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
     pid: process.pid,
   });
   writeMessage(helloNow());
+  if (chat.hint !== undefined) ui.notify(chat.hint, "warning");
   // A server that attaches later learns the chat from a new hello. What is live it asks for when its chat is opened
   // (`replay_live`): until then it reads nothing, so what is sent before would reach nobody.
   const stopAttached =
@@ -767,17 +776,21 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       ui.formDialogEnabled = enabled;
       return { enabled };
     },
-    get_login_providers: async () => ({
-      providers: getOAuthProviders().map((provider) => ({
-        id: provider.id,
-        name: provider.name,
-        available: provider.available,
-        authenticated:
-          session.modelRegistry.authStorage.keys.source(
-            provider.storeCredentialsAs ?? provider.id,
-          ) !== undefined,
-      })),
-    }),
+    get_login_providers: async () => {
+      // A sign-in another omp finished since (another chat, a terminal) is in the store, not in this one's memory yet.
+      await session.modelRegistry.authStorage.credentials.poll();
+      return {
+        providers: getOAuthProviders().map((provider) => ({
+          id: provider.id,
+          name: provider.name,
+          available: provider.available,
+          authenticated:
+            session.modelRegistry.authStorage.keys.source(
+              provider.storeCredentialsAs ?? provider.id,
+            ) !== undefined,
+        })),
+      };
+    },
     login: async ({ providerId }) => {
       // omp's RPC sign-in (`rpc-mode.ts:2533-2590`): the page opens without an answer, progress is a notice, and a
       // pasted code is an input. A secret, or a question before any page, needs omp's terminal. Its questions carry
@@ -1161,12 +1174,18 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
   });
 
   /**
-   * A prompt that fails while the chat has no model gets how to set one up in the app instead of omp's words, which
-   * name its terminal commands and its data files (`no-model.ts`); before or after admission alike.
+   * A prompt that fails while the chat has no model, or for want of a sign-in to its model's provider, gets what to do in
+   * the app instead of omp's words, which name its terminal commands and its data files (`no-model.ts`,
+   * `signed-out.ts`); before or after admission alike. A missing sign-in is a notice in the chat too, with Sign in.
    */
-  const withNoModelHint = <T>(prompt: Promise<T>): Promise<T> =>
+  const withModelHint = <T>(prompt: Promise<T>): Promise<T> =>
     prompt.catch((error: unknown) => {
-      throw session.model ? error : new Error(NO_MODEL_HINT);
+      if (!session.model) throw new Error(NO_MODEL_HINT);
+      if (!(error instanceof Error && error.message.startsWith("No API key found for ")))
+        throw error;
+      const hint = signedOutHint(session.model.provider);
+      ui.notify(hint, "warning");
+      throw new Error(hint);
     });
 
   const admitPrompt = async (
@@ -1189,7 +1208,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         results,
         tracker,
         run: (onPromptAdmitted) =>
-          withNoModelHint(
+          withModelHint(
             session.promptCustomMessage(
               {
                 customType: SKILL_PROMPT_MESSAGE_TYPE,
@@ -1253,7 +1272,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
       results,
       tracker,
       run: (onPromptAdmitted) =>
-        withNoModelHint(
+        withModelHint(
           session.prompt(text, {
             images,
             ...(params.streamingBehavior ? { streamingBehavior: params.streamingBehavior } : {}),
@@ -1306,7 +1325,7 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         respondError(id, "invalid_params", params.error.message);
         continue;
       }
-      track(runPrompt(id, params.value, sequence));
+      track(sends.take(id, params.value.sendId, () => runPrompt(id, params.value, sequence)));
       continue;
     }
     if (method === "steer" || method === "follow_up") {
@@ -1315,7 +1334,11 @@ export async function runChatLoop(options: ChatLoopOptions): Promise<void> {
         respondError(id, "invalid_params", params.error.message);
         continue;
       }
-      track(runQueuedInput(id, method, params.value, sequence));
+      track(
+        sends.take(id, params.value.sendId, () =>
+          runQueuedInput(id, method, params.value, sequence),
+        ),
+      );
       continue;
     }
     const params = parseChatHostParams(method, parsed.value.params);

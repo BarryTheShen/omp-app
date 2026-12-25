@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 
 /** Errors Windows gives while a program that just ended, or a handle being closed, still holds something in the tree. */
-const HELD = new Set(["EBUSY", "EPERM", "ENOTEMPTY", "EMFILE", "ENFILE"]);
+const HELD = new Set(["EBUSY", "EFAULT", "EPERM", "ENOTEMPTY", "EMFILE", "ENFILE"]);
 
 /**
  * Removes a folder and everything in it, trying again for a while when something still holds a file in it. Windows

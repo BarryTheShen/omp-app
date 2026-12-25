@@ -1,0 +1,58 @@
+# In the side panel a file opens under its folder's list, beside the chats: the next one takes its place, text is edited
+# and saved there (sim-check.ts reads it back from disk), and a button puts the file over the whole window.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- setOrientation: LANDSCAPE_LEFT
+- extendedWaitUntil:
+    visible: "Close the details"
+    timeout: 60000
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible: "notes"
+    timeout: 20000
+- tapOn: "notes"
+- extendedWaitUntil:
+    visible: "plan.md"
+    timeout: 20000
+- tapOn: "plan.md"
+- extendedWaitUntil:
+    visible: "Close plan.md"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Source"
+    timeout: 20000
+- assertVisible: "other.txt"
+- assertVisible: "Close the details"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-file
+- tapOn: "other.txt"
+- extendedWaitUntil:
+    visible: "Close other.txt"
+    timeout: 20000
+- assertNotVisible: "Close plan.md"
+- tapOn: "Edit"
+- tapOn:
+    id: "file-editor"
+- inputText: " edited beside the chat"
+- waitForAnimationToEnd
+- takeScreenshot: ipad-file-typing
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Saved"
+    timeout: 20000
+- tapOn: "Done"
+- tapOn: "Open other.txt over the whole window"
+- extendedWaitUntil:
+    notVisible: "Close other.txt"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Share"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ipad-file-wide
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Close Fix the build"
+    timeout: 10000

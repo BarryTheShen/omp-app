@@ -162,9 +162,10 @@ describe("a transcript's rows as the chat goes on", () => {
           },
         )();
         if (next() < 0.03) grouping = !grouping;
-        expect(rows.update(source, grouping), `seed ${seed}, step ${step}`).toEqual(
-          fromScratch(source, grouping, keys),
-        );
+        const drawn = rows.update(source, grouping);
+        expect(drawn, `seed ${seed}, step ${step}`).toEqual(fromScratch(source, grouping, keys));
+        const shared = drawn.filter((row, at) => drawn.findIndex((r) => r.key === row.key) < at);
+        expect(shared, `keys twice, seed ${seed}, step ${step}`).toEqual([]);
       }
     }
   });

@@ -178,6 +178,9 @@ export class Desktop {
       const pid = String(this.#app?.pid);
       const all = ["search", "--onlyvisible", "--all", "--pid", pid, "--name", "omp app"];
       return spawnSync("xdotool", all, { encoding: "utf8" }).stdout.trim().split("\n").at(-1);
+    }).catch((failure: Error) => {
+      // A window that never came says why in the app's own words.
+      throw new Error(`${failure.message}: ${this.log().slice(-1_500)}`);
     });
     run("xdotool", "windowmove", window, "0", "0", "windowsize", window, ...this.size.map(String));
     run("xdotool", "windowfocus", "--sync", window);
@@ -397,10 +400,10 @@ export class Desktop {
   }
 
   /** Puts a picture on the clipboard, as copying one in another app does. */
-  async copyPicture(folder: string): Promise<void> {
+  async copyPicture(folder: string, size = "240x140"): Promise<void> {
     const file = join(folder, "copied.png");
-    // 8 bits a colour, as a screenshot has: about 100 KB.
-    run("convert", "-size", "240x140", "plasma:fractal", "-seed", "7", "-depth", "8", file);
+    // 8 bits a colour, as a screenshot has: about 100 KB at this size.
+    run("convert", "-size", size, "plasma:fractal", "-seed", "7", "-depth", "8", file);
     // xclip stays, to hand the picture out when it is asked for.
     const holder = spawn("xclip", ["-selection", "clipboard", "-t", "image/png", "-i", file], {
       stdio: "ignore",
@@ -408,6 +411,15 @@ export class Desktop {
     });
     holder.unref();
     await Bun.sleep(300);
+  }
+
+  /** Copies text. */
+  copyText(text: string): void {
+    spawnSync("xclip", ["-i", "-selection", "clipboard"], {
+      input: text,
+      stdio: ["pipe", "ignore", "ignore"],
+      timeout: 5_000,
+    });
   }
 
   /** Copies a file, as a file manager does. */

@@ -17,6 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Boundary } from "../Boundary";
 import { ChatPane } from "../chat/ChatPane";
 import type { ComposerHandle } from "../chat/Composer";
 import { useChatTitle } from "../chat/chatTitle";
@@ -233,6 +234,7 @@ export function ChatPanel({
         void next.open();
       });
     else setThrough(key);
+    const stopFollowing = reopens.follow(next.store);
     const stopAsks = next.onPaneAsk((ask) => {
       if (ask.kind === "new-chat") {
         api.updateParameters({
@@ -244,12 +246,16 @@ export function ChatPanel({
         return;
       }
       if (ask.by === "person") reopens.reset();
-      else if (!reopens.take(params.chat)) return;
+      else if (!reopens.take(params.chat)) {
+        next.notReopened();
+        return;
+      }
       setAttempt((count) => count + 1);
     });
     return () => {
       current = false;
       stopAsks();
+      stopFollowing();
       if (controllers.get(api.id) === next) controllers.delete(api.id);
       // A chat that never opened is empty: the cache closes it rather than keep it.
       chatCache.keep(client, next);
@@ -281,16 +287,17 @@ export function ChatPanel({
       }}
     >
       {controller !== null && drawn && (
-        <PaneChat
-          key={`${params.chat}:${attempt}`}
-          controller={controller}
-          params={params}
-          api={api}
-          containerApi={containerApi}
-          onPaneChanged={onPaneChanged}
-          onComposer={onComposer}
-          inView={paneInView}
-        />
+        <Boundary key={`${params.chat}:${attempt}`}>
+          <PaneChat
+            controller={controller}
+            params={params}
+            api={api}
+            containerApi={containerApi}
+            onPaneChanged={onPaneChanged}
+            onComposer={onComposer}
+            inView={paneInView}
+          />
+        </Boundary>
       )}
       {controller !== null && !drawn && (
         <PaneTitle controller={controller} api={api} onPaneChanged={onPaneChanged} />

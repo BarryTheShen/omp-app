@@ -1,3 +1,4 @@
+import { LinkLost, Tries } from "@omp-app/client";
 import {
   type FileHash,
   type FolderPath,
@@ -6,6 +7,7 @@ import {
   type WorkspaceFilesPort,
   type WorkspaceRelativePath,
 } from "@omp-app/contracts";
+import { SEND_TRIES, SEND_WITHIN_MS } from "../../chat/sendOnce";
 
 /** The Files port as a page calls it. */
 export type FilesClient = PortClient<typeof WorkspaceFilesPort>;
@@ -128,6 +130,19 @@ export interface UploadOptions {
   readonly signal?: AbortSignal;
 }
 
+/** A step of an upload, asked again while its answer is lost with the line: the server knows one it did already. */
+async function again<T>(step: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  const tries = new Tries(SEND_TRIES, SEND_WITHIN_MS);
+  for (;;) {
+    const last = tries.begin();
+    try {
+      return await step();
+    } catch (failure) {
+      if (!(failure instanceof LinkLost) || signal?.aborted || last) throw failure;
+    }
+  }
+}
+
 /** Writes `bytes` to `path` in chunks, then commits; a commit refused by `expectedHash` throws the `conflict`. */
 export function uploadBytes(
   files: FilesClient,
@@ -167,6 +182,9 @@ export function uploadBlob(
   );
 }
 
+/** An upload whose server let go of it (it was replaced, or the line was away for too long) begins anew this often. */
+const BEGINS = 5;
+
 async function uploadChunks(
   files: FilesClient,
   folder: FolderPath,
@@ -175,19 +193,37 @@ async function uploadChunks(
   read: (start: number, end: number) => Promise<Uint8Array>,
   options: UploadOptions,
 ): Promise<FileHash> {
-  const { uploadId } = await files.beginWrite({
+  const begin = {
     folder,
     path,
     ...(options.expectedHash === undefined ? {} : { expectedHash: options.expectedHash }),
-  });
-  for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
-    if (options.signal?.aborted) throw new DOMException("The upload was cancelled.", "AbortError");
-    const end = Math.min(size, offset + MAX_FILE_CHUNK_BYTES);
-    await files.writeChunk({ uploadId, offset, bytes: toBase64(await read(offset, end)) });
-    options.onProgress?.(end);
+  };
+  for (let begins = 1; ; begins += 1) {
+    const { uploadId } = await again(() => files.beginWrite(begin), options.signal);
+    let whole = false;
+    try {
+      for (let offset = 0; offset < size; offset += MAX_FILE_CHUNK_BYTES) {
+        if (options.signal?.aborted)
+          throw new DOMException("The upload was cancelled.", "AbortError");
+        const end = Math.min(size, offset + MAX_FILE_CHUNK_BYTES);
+        const chunk = { uploadId, offset, bytes: toBase64(await read(offset, end)) };
+        await again(() => files.writeChunk(chunk), options.signal);
+        options.onProgress?.(end);
+      }
+      if (options.signal?.aborted)
+        throw new DOMException("The upload was cancelled.", "AbortError");
+      whole = true;
+      return (await again(() => files.commit({ uploadId }), options.signal)).hash;
+    } catch (failure) {
+      // The app was updated in the middle of a file that takes minutes: the new server knows nothing of it (2026-12-24).
+      if (failureCode(failure) !== "not_found" || begins >= BEGINS) throw failure;
+      if (!whole || options.expectedHash === undefined) continue;
+      // The server that was replaced may have written it already, its answer lost with the line.
+      const there = await files.stat({ folder, path }).catch(() => null);
+      if (there?.hash != null && there.size === size && there.hash !== options.expectedHash)
+        return there.hash;
+    }
   }
-  if (options.signal?.aborted) throw new DOMException("The upload was cancelled.", "AbortError");
-  return (await files.commit({ uploadId })).hash;
 }
 
 /** Saves bytes as a download in the browser, under `name`. */

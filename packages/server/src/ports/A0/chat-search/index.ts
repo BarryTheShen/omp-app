@@ -1,6 +1,3 @@
-import { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import type {
   ChatSearchMatch,
   ChatSearchStatus,
@@ -9,7 +6,9 @@ import type {
   ThreadId,
 } from "@omp-app/contracts";
 import type { Logger } from "../../../logging";
+import { takeOverDatabase } from "./database";
 import { embed as embedTexts } from "./embeddings";
+import { type Chunk, type FileState, KeptIndex, type Kind } from "./kept";
 import { messageText, passagesOf } from "./passages";
 import type { ChatSearchIndex } from "./port";
 import type { ChatSearchConfig } from "./settings";
@@ -24,8 +23,10 @@ export interface IndexedChat {
 }
 
 export interface ChatIndexOptions {
-  /** The index's own file (`<app data>/chat-index.sqlite`). */
+  /** The index's own file (`<app data>/chat-index.dat`). */
   readonly path: string;
+  /** The database an earlier release kept it in: taken over once, so that no chat is embedded again. */
+  readonly before?: string;
   /** Every top-level chat, in every folder. */
   readonly chats: () => Promise<readonly IndexedChat[]>;
   readonly config: () => Promise<ChatSearchConfig>;
@@ -41,6 +42,10 @@ export interface ChatIndexOptions {
 
 /** Bytes read from a session file at a time: a big file (long tool output) never sits in memory whole. */
 const READ_BYTES = 8 * 1024 * 1024;
+/** How much of a chat is read, embedded and kept in one go. */
+const PART_BYTES = 4 * 1024 * 1024;
+/** After this many chats that could not be embedded a run ends: the service is down. */
+const MOST_FAILURES = 3;
 /** The query instruction Qwen3-Embedding is trained with (its format `Instruct: <task>\nQuery: `); passages are plain. */
 const QUERY_INSTRUCTION =
   "Instruct: Given a search query, retrieve relevant passages from chats\nQuery: ";
@@ -53,22 +58,6 @@ export const FLOOR = 0.45;
 export const BELOW_BEST = 0.25;
 /** How soon after a chat's turn ends its new talk is indexed. */
 export const NUDGE_MS = 5_000;
-
-type Kind = "title" | "passage" | "tail";
-interface Chunk {
-  readonly id: number;
-  readonly kind: Kind;
-  readonly text: string;
-  readonly vector: Float32Array;
-}
-interface FileState {
-  thread: ThreadId;
-  title: string;
-  folder: FolderPath;
-  doneTo: number;
-  tail: string;
-  chunks: Chunk[];
-}
 
 /** The vector scaled to length 1, so a dot product is the cosine. */
 function normalized(vector: Float32Array): Float32Array {
@@ -122,49 +111,7 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
   runOnce(): Promise<void>;
 } {
   const embed = options.embed ?? embedTexts;
-  mkdirSync(dirname(options.path), { recursive: true });
-  const db = new Database(options.path, { create: true });
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS files (file TEXT PRIMARY KEY, thread TEXT NOT NULL, title TEXT NOT NULL,
-      folder TEXT NOT NULL, done_to INTEGER NOT NULL, tail TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS chunks (id INTEGER PRIMARY KEY, file TEXT NOT NULL, kind TEXT NOT NULL,
-      text TEXT NOT NULL, vector BLOB NOT NULL);
-    CREATE INDEX IF NOT EXISTS chunks_file ON chunks(file);`);
-
-  const files = new Map<string, FileState>();
-  for (const row of db
-    .query("SELECT file, thread, title, folder, done_to, tail FROM files")
-    .all() as {
-    file: string;
-    thread: string;
-    title: string;
-    folder: string;
-    done_to: number;
-    tail: string;
-  }[]) {
-    files.set(row.file, {
-      thread: row.thread as ThreadId,
-      title: row.title,
-      folder: row.folder as FolderPath,
-      doneTo: row.done_to,
-      tail: row.tail,
-      chunks: [],
-    });
-  }
-  for (const row of db.query("SELECT id, file, kind, text, vector FROM chunks").all() as {
-    id: number;
-    file: string;
-    kind: Kind;
-    text: string;
-    vector: Uint8Array;
-  }[]) {
-    const vector = new Float32Array(
-      row.vector.buffer.slice(row.vector.byteOffset, row.vector.byteOffset + row.vector.byteLength),
-    );
-    files.get(row.file)?.chunks.push({ id: row.id, kind: row.kind, text: row.text, vector });
-  }
-
+  const kept = new KeptIndex(options.path);
   /** The chats of the last listing, and the size each was last brought up to date at (this run of the app). */
   let listing: readonly IndexedChat[] = [];
   const seenSize = new Map<string, number>();
@@ -179,56 +126,55 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
   let running: Promise<void> | undefined;
   let rerun = false;
 
-  const insert = db.prepare(
-    "INSERT INTO chunks (file, kind, text, vector) VALUES (?, ?, ?, ?) RETURNING id",
-  );
-  const upsertFile = db.prepare(
-    "INSERT OR REPLACE INTO files (file, thread, title, folder, done_to, tail) VALUES (?, ?, ?, ?, ?, ?)",
-  );
-
-  const forget = (file: string): void => {
-    db.query("DELETE FROM chunks WHERE file = ?").run(file);
-    db.query("DELETE FROM files WHERE file = ?").run(file);
-    files.delete(file);
-  };
-
-  const store = (
-    file: string,
-    state: FileState,
-    add: { kind: Kind; text: string; vector: Float32Array }[],
-    drop: Kind[],
-  ) => {
-    db.transaction(() => {
-      for (const kind of drop)
-        db.query("DELETE FROM chunks WHERE file = ? AND kind = ?").run(file, kind);
-      state.chunks = state.chunks.filter((chunk) => !drop.includes(chunk.kind));
-      for (const each of add) {
-        const vector = normalized(each.vector);
-        const row = insert.get(file, each.kind, each.text, new Uint8Array(vector.buffer)) as {
-          id: number;
-        };
-        state.chunks.push({ id: row.id, kind: each.kind, text: each.text, vector });
-      }
-      upsertFile.run(file, state.thread, state.title, state.folder, state.doneTo, state.tail);
-    })();
-    files.set(file, state);
+  /** The index as its file has it, read once. */
+  let loading: Promise<void> | undefined;
+  const loaded = (): Promise<void> => {
+    loading ??= (async () => {
+      await kept.load(() => closed);
+      if (kept.service === null && options.before !== undefined)
+        await takeOverDatabase(options.before, kept, () => closed);
+    })().catch((failure: unknown) => {
+      loading = undefined;
+      throw failure;
+    });
+    return loading;
   };
 
   /** One chat brought up to date: its title, the talk added since, its tail. */
   const indexChat = async (config: ChatSearchConfig, chat: IndexedChat): Promise<void> => {
-    const known = files.get(chat.sessionFile);
+    const known = kept.chats.get(chat.sessionFile);
     // A file that shrank was written anew: it is read from the start.
     const fresh = known === undefined || chat.sizeBytes < known.doneTo;
-    if (fresh && known !== undefined) forget(chat.sessionFile);
-    const state: FileState = fresh
+    if (fresh && known !== undefined) await kept.forget(chat.sessionFile);
+    let state: FileState = fresh
       ? { thread: chat.threadId, title: "", folder: chat.folder, doneTo: 0, tail: "", chunks: [] }
       : (known as FileState);
+    if (state.title === chat.title && chat.sizeBytes <= state.doneTo) return;
+    // Kept part by part: a service that fails now and then lost all of a long chat each time, which then never got in.
+    for (let part = PART_BYTES; ; ) {
+      const to = Math.min(chat.sizeBytes, state.doneTo + part);
+      const next = await indexPart(config, chat, state, to);
+      // A message longer than a part is read with a longer one.
+      if (next.doneTo === state.doneTo && to < chat.sizeBytes) part *= 2;
+      else part = PART_BYTES;
+      state = next;
+      if (to >= chat.sizeBytes || closed) break;
+    }
+    if (!closed) seenSize.set(chat.sessionFile, chat.sizeBytes);
+  };
+
+  /** The chat's title, and its talk up to `to`, read, embedded and kept. */
+  const indexPart = async (
+    config: ChatSearchConfig,
+    chat: IndexedChat,
+    state: FileState,
+    to: number,
+  ): Promise<FileState> => {
     const titleChanged = state.title !== chat.title;
-    const grew = chat.sizeBytes > state.doneTo;
-    if (!titleChanged && !grew) return;
-    const read = grew
-      ? await readMessages(chat.sessionFile, state.doneTo, chat.sizeBytes)
-      : { texts: [], doneTo: state.doneTo };
+    const read =
+      to > state.doneTo
+        ? await readMessages(chat.sessionFile, state.doneTo, to)
+        : { texts: [], doneTo: state.doneTo };
     const { passages, tail } = passagesOf(state.tail, read.texts);
     const texts = [
       ...(titleChanged && chat.title !== "" ? [chat.title] : []),
@@ -237,61 +183,62 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
     ];
     const vectors = texts.length === 0 ? [] : await embed(config, texts);
     let at = 0;
-    const add: { kind: Kind; text: string; vector: Float32Array }[] = [];
+    const add: Chunk[] = [];
+    const adds = (kind: Kind, text: string): void => {
+      add.push({ kind, text, vector: normalized(vectors[at++] as Float32Array) });
+    };
     const drop: Kind[] = [];
     if (titleChanged) {
       drop.push("title");
-      if (chat.title !== "")
-        add.push({ kind: "title", text: chat.title, vector: vectors[at++] as Float32Array });
+      if (chat.title !== "") adds("title", chat.title);
     }
-    for (const passage of passages)
-      add.push({ kind: "passage", text: passage, vector: vectors[at++] as Float32Array });
+    for (const passage of passages) adds("passage", passage);
     if (tail !== state.tail) {
       drop.push("tail");
-      if (tail !== "")
-        add.push({ kind: "tail", text: tail, vector: vectors[at++] as Float32Array });
+      if (tail !== "") adds("tail", tail);
     }
-    store(
-      chat.sessionFile,
-      { ...state, title: chat.title, folder: chat.folder, doneTo: read.doneTo, tail },
-      add,
-      drop,
-    );
-    seenSize.set(chat.sessionFile, chat.sizeBytes);
+    const next = { ...state, title: chat.title, folder: chat.folder, doneTo: read.doneTo, tail };
+    return await kept.keep(chat.sessionFile, next, add, drop);
   };
 
   const run = async (): Promise<void> => {
     const config = await options.config();
     if (!config.enabled || config.address === "" || config.model === "") return;
+    await loaded();
+    // Stopped while it read its file, it does not know what it holds.
+    if (closed) return;
     // Vectors of another model or service do not compare with new ones: a change of either starts the index anew.
     const fingerprint = `${config.address}\n${config.model}`;
-    const before = (
-      db.query("SELECT value FROM meta WHERE key = 'service'").get() as { value: string } | null
-    )?.value;
-    if (before !== fingerprint) {
-      db.exec("DELETE FROM chunks; DELETE FROM files;");
-      files.clear();
-      db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('service', ?)").run(fingerprint);
-    }
+    if (kept.service !== fingerprint) await kept.restart(fingerprint);
     indexing = true;
     options.changed();
     try {
       const chats = await options.chats();
       listing = chats;
       const present = new Set(chats.map((chat) => chat.sessionFile as string));
-      for (const file of [...files.keys()]) if (!present.has(file)) forget(file);
+      for (const file of [...kept.chats.keys()]) if (!present.has(file)) await kept.forget(file);
       let done = 0;
+      const failures: unknown[] = [];
       for (const chat of chats) {
         if (closed) break;
         if (
           seenSize.get(chat.sessionFile) === chat.sizeBytes &&
-          files.get(chat.sessionFile)?.title === chat.title
+          kept.chats.get(chat.sessionFile)?.title === chat.title
         )
           continue;
-        await indexChat(config, chat);
+        try {
+          await indexChat(config, chat);
+        } catch (failure) {
+          // The chats after it are looked at all the same, unless the service seems to be down.
+          failures.push(failure);
+          if (failures.length === MOST_FAILURES) break;
+          continue;
+        }
         done += 1;
         if (done % 20 === 0) options.changed();
       }
+      await kept.tidy();
+      if (failures.length > 0) throw failures[0];
       problem = null;
     } catch (failure) {
       problem = failure instanceof Error ? failure.message : String(failure);
@@ -336,10 +283,13 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       problem,
     }),
     search: async (config, query, limit): Promise<ChatSearchMatch[]> => {
-      const [raw] = await embed(config, [`${QUERY_INSTRUCTION}${query}`]);
+      const [[raw]] = await Promise.all([
+        embed(config, [`${QUERY_INSTRUCTION}${query}`]),
+        loaded(),
+      ]);
       const wanted = normalized(raw as Float32Array);
       const best: { file: string; state: FileState; chunk: Chunk; score: number }[] = [];
-      for (const [file, state] of files) {
+      for (const [file, state] of kept.chats) {
         let top: { chunk: Chunk; score: number } | undefined;
         for (const chunk of state.chunks) {
           const score = dot(wanted, chunk.vector);
@@ -384,15 +334,6 @@ export function createChatIndex(options: ChatIndexOptions): ChatSearchIndex & {
       closed = true;
       clearTimeout(timer);
       timer = undefined;
-      // A run going on stops after its chat; the file closes after it. SQLite keeps the file open while a prepared
-      // statement lives (Windows then cannot remove it), so the two this index prepared are finalized first.
-      void (running ?? Promise.resolve())
-        .catch(() => {})
-        .finally(() => {
-          insert.finalize();
-          upsertFile.finalize();
-          db.close();
-        });
     },
     runOnce: () => runOnce(),
   };

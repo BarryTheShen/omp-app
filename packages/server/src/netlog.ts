@@ -278,11 +278,18 @@ export class NetLog {
   /** What a device saw waiting and for how long (`A0.app.reportEvents`, its `wait` events). */
   waits(
     device: string,
-    events: readonly { type: string; name?: string; ms?: number; screen?: string }[],
+    events: readonly { type: string; name?: string; ms?: number; kb?: number; screen?: string }[],
   ): void {
     for (const event of events)
       if (event.type === "wait")
-        this.line({ ev: "wait", device, name: event.name, ms: event.ms, screen: event.screen });
+        this.line({
+          ev: "wait",
+          device,
+          name: event.name,
+          ms: event.ms,
+          kb: event.kb,
+          screen: event.screen,
+        });
   }
 
   /** What a device timed itself (`A0.app.reportTimes`). */

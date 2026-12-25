@@ -44,6 +44,15 @@ pub fn part_path(dest: &Path) -> PathBuf {
     dest.with_file_name(format!(".{name}.part"))
 }
 
+/// Writes a small file that came whole to `dest`, as `fetch` does: beside its place first.
+pub fn write_whole(dest: &Path, bytes: &[u8]) -> Result<(), String> {
+    let part = part_path(dest);
+    std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, dest)).map_err(|error| {
+        let _ = std::fs::remove_file(&part);
+        format!("{}: {error}", dest.display())
+    })
+}
+
 /// Writes what `url` serves to `dest`, telling `got` the bytes so far; `stop` ends it between pieces.
 pub async fn fetch(url: &str, dest: &Path, mut got: impl FnMut(u64), stop: impl Fn() -> bool) -> Result<(), String> {
     let part = part_path(dest);

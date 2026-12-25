@@ -4,8 +4,10 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { brotliCompressSync, brotliDecompressSync, inflateRawSync } from "node:zlib";
+import { createAppClient, type WebSocketLike } from "@omp-app/client";
 import {
   AppFailure,
+  AppPort,
   CapabilityMap,
   definePort,
   LINK_BEAT_EVERY_MS,
@@ -973,6 +975,49 @@ describe("A0.6 upgrade and static serving", () => {
       expect(typeof plain).toBe("string");
       expect(JSON.parse(String(plain))).toMatchObject({ type: "welcome", serverVersion });
     } finally {
+      await app.stop();
+    }
+  });
+  test("packs each frame against the ones before it for a client that keeps them: nearly the same again takes a tenth", async () => {
+    const serverVersion = `0.0.0-${"long".repeat(200)}`;
+    const app = createAppServer({
+      port: 0,
+      token: "right",
+      origins: ["http://allowed.test"],
+      serverVersion,
+    });
+    const sizes: number[] = [];
+    let url = "";
+    const client = createAppClient({
+      url: `${app.url.replace("http", "ws")}/ws`,
+      token: "right",
+      webSocketFactory: (address) => {
+        url = address;
+        const socket = new WebSocket(address, { headers: { origin: "http://allowed.test" } });
+        socket.addEventListener("message", (event) => {
+          sizes.push((event as MessageEvent<ArrayBuffer>).data.byteLength);
+        });
+        return socket as unknown as WebSocketLike;
+      },
+      unpackFrames: {
+        inflate: (deflated, dictionary) =>
+          inflateRawSync(deflated, dictionary === undefined ? {} : { dictionary }),
+        text: (bytes) => new TextDecoder().decode(bytes),
+      },
+    });
+    try {
+      for (let at = 0; at < 40; at += 1)
+        await expect(client.port(AppPort).health({})).rejects.toMatchObject({
+          appError: { code: "not_found" },
+        });
+      expect(client.connectionState).toBe("open");
+      expect(url).toContain("frames=deflate&context=1");
+      // The welcome, then the same answer over and over.
+      const answers = sizes.slice(-10);
+      expect(Math.max(...answers)).toBeLessThan(60);
+      expect(sizes.length).toBeGreaterThanOrEqual(41);
+    } finally {
+      client.dispose();
       await app.stop();
     }
   });

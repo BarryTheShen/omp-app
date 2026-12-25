@@ -1,6 +1,6 @@
 /**
- * The status hub (`A0.status`, plan `.data/docs/status-stream/PLAN.md` module 2): one stream per scope (the app, or one
- * chat) carrying its sections (jobs, subagents, numbers, running chats, to-dos, limits) a section at a time. A section
+ * The status hub (`A0.status`, plan `.data/docs/status-stream/PLAN.md` module 2): one stream per scope (the app, its
+ * Workbench, or one chat) carrying its sections (jobs, subagents, numbers, running chats, to-dos, limits) a section at a time. A section
  * is read only while its scope's stream has a subscriber, on its source's own change signal or every `everyMs`, one read
  * at a time, and published only when its value changed. `read` answers with what was published and the stream's seq, so
  * a page reads and follows in one round trip, and resumes after a reconnect from its last event without reading.
@@ -19,8 +19,8 @@ import type { ReplayPart, StreamActivityListener } from "../../replay";
 /** One section of a scope's status and where it comes from. */
 export interface StatusSection {
   readonly name: string;
-  /** The scopes it belongs to: the app's, or every chat's. */
-  readonly scope: "app" | "chat";
+  /** The scopes it belongs to: the app's, its Workbench's, or every chat's. */
+  readonly scope: "app" | "threads" | "chat";
   /** Its value now; for a chat's section, of the chat `threadId`. */
   read(threadId: string | null): Promise<unknown>;
   /** Its source's own signal that it may have changed; without one it is read every `everyMs` while followed. */
@@ -73,9 +73,11 @@ export function createStatusRuntime(context: StatusContext): {
   const followed = new Map<StatusScope, Map<string, Followed>>();
   const streamOf = (scope: StatusScope): StreamKey => streamKey(StatusPort.name, "changed", scope);
   const threadOf = (scope: StatusScope): string | null =>
-    scope === "app" ? null : scope.slice("chat:".length);
+    scope.startsWith("chat:") ? scope.slice("chat:".length) : null;
   const sectionsOf = (scope: StatusScope): readonly StatusSection[] =>
-    context.sections.filter((section) => section.scope === (scope === "app" ? "app" : "chat"));
+    context.sections.filter(
+      (section) => section.scope === (scope.startsWith("chat:") ? "chat" : scope),
+    );
 
   /** Reads a followed section, one read at a time (a change meanwhile reads it once more after), and publishes a change. */
   const refresh = (scope: StatusScope, section: StatusSection, state: Followed): Promise<void> => {

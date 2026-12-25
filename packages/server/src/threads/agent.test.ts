@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { FolderPath, ThreadId, WorkThreadId } from "@omp-app/contracts";
 import type { ToolCallAnswer } from "@omp-app/contracts/chat-host";
+import { removeTree } from "../modules/A1/fs/remove-tree";
 import { answerThreadCall } from "./agent";
 import { WorkThreadStore } from "./store";
 
 const DATA = join(import.meta.dir, "../../../../.data");
 const roots: string[] = [];
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTree(root)));
 });
 
 const OWNER = {
@@ -23,9 +24,9 @@ const OTHER = {
   title: null,
 };
 
-async function setup() {
+async function setup(before?: string) {
   await Bun.write(join(DATA, ".keep"), "");
-  const root = await mkdtemp(join(DATA, "threads-agent-"));
+  const root = before ?? (await mkdtemp(join(DATA, "threads-agent-")));
   roots.push(root);
   let id = 0;
   const store = await WorkThreadStore.open(root, {
@@ -36,7 +37,7 @@ async function setup() {
   });
   const call = (chat: typeof OWNER | typeof OTHER, tool: string, params: unknown, agent = "main") =>
     answerThreadCall(store, chat, { tool, agent, params });
-  return { store, call };
+  return { root, store, call };
 }
 
 const words = (answer: ToolCallAnswer): string =>
@@ -108,7 +109,7 @@ describe("Workbench's tools, as the server answers them", () => {
       questions: [{ id: "q", question: "Mine?" }],
     });
     expect(notOwner.isError).toBe(true);
-    expect(words(notOwner)).toContain("only the chat that owns a thread asks in it");
+    expect(words(notOwner)).toContain("only the chat that owns a thread, or shares it, asks in it");
 
     const sub = await call(OWNER, "thread_update", { id, text: "from a subagent" }, "sub");
     expect(sub.isError).toBe(true);
@@ -368,8 +369,8 @@ describe("Workbench's tools, as the server answers them", () => {
 });
 
 describe("a thread one chat's agent opens for another", () => {
-  async function relayed() {
-    const { store } = await setup();
+  async function relayed(before?: string) {
+    const { store, root } = await setup(before);
     const told: { to: string; text: string }[] = [];
     const relay = {
       tell: async (threadId: ThreadId, text: string) => {
@@ -384,9 +385,52 @@ describe("a thread one chat's agent opens for another", () => {
       tool: string,
       params: unknown,
       agent = "main",
-    ) => answerThreadCall(store, chat, { tool, agent, params }, relay);
-    return { store, call, told };
+      name?: string,
+    ) => answerThreadCall(store, chat, { tool, agent, params }, { relay, call: name });
+    return { root, store, call, told };
   }
+
+  test("a call its host asks again of the next server posts nothing twice, and tells the other chat once", async () => {
+    const calls = [
+      [OWNER, "thread_open", { title: "T", kind: "task", text: "x", chat: OTHER.threadId }],
+      [OTHER, "thread_update", { id: "thread1", text: "It ran.", title: "T2", tags: ["a"] }],
+      [OTHER, "thread_ask", { id: "thread1", questions: [{ id: "q", question: "Keep it?" }] }],
+      [OTHER, "thread_resolve", { id: "thread1", text: "yes" }],
+      [
+        OTHER,
+        "thread_split",
+        {
+          id: "thread1",
+          pieces: ["One", "Two"].map((title) => ({ title, kind: "task", text: title })),
+        },
+      ],
+      [OTHER, "thread_state", { id: "thread1", state: "closed" }],
+    ] as const;
+    const first = await relayed();
+    for (const [at, [chat, tool, params]] of calls.entries())
+      await first.call(chat, tool, params, "main", `41:host-${at}`);
+    const shown = (store: WorkThreadStore) =>
+      store.list().map(({ id }) => store.read(id)?.entries.map((entry) => [entry.id, entry.type]));
+    const before = shown(first.store);
+    expect(first.told).toHaveLength(4);
+
+    const next = await relayed(first.root);
+    for (const [at, [chat, tool, params]] of calls.entries())
+      expect(
+        (await next.call(chat, tool, params, "main", `41:host-${at}`)).isError,
+      ).toBeUndefined();
+    expect(shown(next.store)).toEqual(before);
+    expect(next.told).toEqual([]);
+    // The same call by another name is another call.
+    await next.call(
+      OTHER,
+      "thread_update",
+      { id: "thread1", text: "It ran." },
+      "main",
+      "41:host-9",
+    );
+    expect(next.told).toHaveLength(1);
+  });
 
   test("is the other chat's, which is told at once with the work and who asked", async () => {
     const { store, call, told } = await relayed();

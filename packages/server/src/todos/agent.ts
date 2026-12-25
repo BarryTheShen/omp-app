@@ -83,6 +83,7 @@ export async function answerAgentCall(
   store: TodoStore,
   chat: CallingChat,
   raw: unknown,
+  name?: string,
 ): Promise<ToolCallAnswer> {
   const parsed = SharedTodosRequest.safeParse(raw);
   if (!parsed.success) return refused(`The call was not understood: ${issues(parsed.error)}`);
@@ -106,7 +107,11 @@ export async function answerAgentCall(
           chat: { threadId: chat.threadId, folder: chat.folder, title: chat.title },
         });
         if (!args.success) return refused(`Not added: ${issues(args.error)}`);
-        const item = await store.add(args.data, author);
+        const id =
+          name === undefined
+            ? undefined
+            : new Bun.CryptoHasher("sha256").update(`${chat.threadId} ${name}`).digest("hex");
+        const item = await store.add(args.data, author, id?.slice(0, 16));
         return said(`Added "${item.title}" to the list "${item.list}" (id ${item.id}).`);
       }
       case "update": {

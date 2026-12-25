@@ -1,6 +1,7 @@
 // Settings → App's words in the Qt app (`qml/appwords.mjs`), as the web's `SearchSection.tsx` says them.
 import { describe, expect, test } from "bun:test";
 import { BarkSetArgs } from "../../../packages/contracts/src/ports/A0/push";
+import * as pairing from "../../ui/src/pairing/runs";
 import * as bark from "../../ui/src/push/barkWords";
 import * as qt from "../qml/appwords.mjs";
 
@@ -83,6 +84,23 @@ describe("the devices' words", () => {
       "https://omp.example.com/#pair=ABCD1234",
     );
     expect(qt.DEVICE_KIND_WORDS["desktop-window"]).toBe("desktop window");
+  });
+});
+
+describe("what a device runs, as the web says it", () => {
+  const at = (day: number, hour: number): number => new Date(2026, 11, day, hour, 30).getTime();
+  test("the newest, an older one and what brings the newer, a phone's update by its time", () => {
+    for (const runs of ["0.3.2503", "0.0.0", null, at(23, 17)])
+      for (const newer of [
+        null,
+        { edition: "0.3.2503", by: "reload" },
+        { edition: "0.2.920", by: "update" },
+        { edition: at(24, 12), by: "reopen" },
+        { edition: at(24, 0), by: "install" },
+      ]) {
+        const device = { deviceId: "one", at: 0, runs, newer };
+        expect(qt.runsWords(device)).toBe(pairing.runsWords(device as never));
+      }
   });
 });
 

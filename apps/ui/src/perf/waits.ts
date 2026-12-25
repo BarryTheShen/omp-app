@@ -8,8 +8,8 @@ import { useEffect, useRef } from "react";
  * delay and stuff" (2026-12-20).
  */
 export interface WaitProbe {
-  /** The content showed. */
-  shown(): void;
+  /** The content showed; a file saved says how big it was, in bytes: a big one may take longer. */
+  shown(bytes?: number): void;
   /** The person left before it did. */
   left(): void;
 }
@@ -25,13 +25,19 @@ export function waitProbe(
 ): WaitProbe {
   const started = now();
   let told = false;
-  const tell = (what: string, ms: number) => {
+  const tell = (what: string, ms: number, bytes?: number) => {
     told = true;
-    client.noteEvent({ type: "wait", name: what.slice(0, 120), ms, ...(screen ? { screen } : {}) });
+    client.noteEvent({
+      type: "wait",
+      name: what.slice(0, 120),
+      ms,
+      ...(screen ? { screen } : {}),
+      ...(bytes === undefined ? {} : { kb: Math.ceil(bytes / 1024) }),
+    });
   };
   return {
-    shown: () => {
-      if (!told) tell(name, now() - started);
+    shown: (bytes) => {
+      if (!told) tell(name, now() - started, bytes);
     },
     left: () => {
       if (told) return;
@@ -72,12 +78,15 @@ export function waitOnShow(
     }
   };
   onShow.add(tell);
-  const over = (how: keyof WaitProbe) => () => {
+  const over = (tellIt: (probe: WaitProbe) => void): void => {
     onShow.delete(tell);
-    probe?.[how]();
+    if (probe !== null) tellIt(probe);
     probe = null;
   };
-  return { shown: over("shown"), left: over("left") };
+  return {
+    shown: (bytes) => over((one) => one.shown(bytes)),
+    left: () => over((one) => one.left()),
+  };
 }
 
 /** Times what the person waits for until `coming` is there: the rest of a step they opened. Returns it unchanged. */
@@ -88,7 +97,10 @@ export function timedWait<T>(
   screen?: string,
 ): Promise<T> {
   const wait = waitOnShow(client, name, screen);
-  coming.then(wait.shown, wait.left);
+  coming.then(
+    () => wait.shown(),
+    () => wait.left(),
+  );
   return coming;
 }
 

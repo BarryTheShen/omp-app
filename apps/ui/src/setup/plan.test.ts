@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { type Current, type OmpKey, planFor, presetFor } from "./plan";
+import { type Change, type Current, isTicked, type OmpKey, planFor, presetFor } from "./plan";
 
 const omp = (
   values: Partial<Record<OmpKey, [string | number | boolean, boolean]>>,
@@ -63,4 +63,19 @@ describe("the setup's plan", () => {
     ]);
     expect(planFor({ notify: true }, { ...DEFAULTS, notifying: true }).steps).toEqual(["sign-in"]);
   });
+});
+
+test("a change over a value the person set starts unticked, and their own ticks hold when the plan is made anew", () => {
+  const change = (theirs: boolean, from: string): Change => ({
+    where: "omp",
+    key: "defaultThinkingLevel",
+    from,
+    to: "high",
+    theirs,
+  });
+  expect(isTicked(change(false, "low"), new Map())).toBe(true);
+  expect(isTicked(change(true, "low"), new Map())).toBe(false);
+  const ticks = new Map([["defaultThinkingLevel", false]]);
+  expect(isTicked(change(false, "low"), ticks)).toBe(false);
+  expect(isTicked(change(false, "medium"), ticks)).toBe(false);
 });

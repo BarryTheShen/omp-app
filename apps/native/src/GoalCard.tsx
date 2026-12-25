@@ -2,18 +2,19 @@
  * The chat's goal (omp's goal mode), as the omp app's Progress shows it: the objective, its state, tokens and time, and
  * Pause, Resume and Drop; without one, "Set a goal…" opens a form for the objective and an optional token budget.
  */
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { GOAL_SAID } from "../../ui/src/goal/goalSaid";
 import { fmtDuration, fmtTokens } from "../../ui/src/vendor/collab-web/lib/format";
 import type { NativeChat } from "./chat";
+import { useChatPart } from "./inView";
 import { colors } from "./theme";
 
 const say = (failure: unknown): string =>
   failure instanceof Error ? failure.message : String(failure);
 
 export function GoalCard({ chat }: { chat: NativeChat }) {
-  const goal = useSyncExternalStore(chat.store.subscribe, () => chat.store.getSnapshot().goal);
+  const goal = useChatPart(chat.store, ({ goal }) => goal);
   const [problem, setProblem] = useState<string | null>(null);
   const [setting, setSetting] = useState(false);
   const run = (op: "pause" | "resume" | "drop") => {

@@ -32,7 +32,7 @@ where
     Fut: Future<Output = Result<Value, CallError>>,
 {
     let expect = expected.map_or(Expect::Absent, |hash| Expect::Hash(hash.to_owned()));
-    let mut bytes = text.as_bytes();
+    let mut bytes = std::io::Cursor::new(text.as_bytes());
     match upload::write_file(call, folder, path, &mut bytes, text.len() as u64, &expect, |_| (), || false).await {
         Ok(hash) => Ok(Saved::Saved(hash)),
         Err(failure) if failure.code == "conflict" => Ok(Saved::Conflict),
@@ -162,7 +162,7 @@ where
     C: Fn(&'static str, Value) -> Fut,
     Fut: Future<Output = Result<Value, CallError>>,
 {
-    let mut bytes = mine.as_bytes();
+    let mut bytes = std::io::Cursor::new(mine.as_bytes());
     let size = mine.len() as u64;
     match choice {
         Choice::Overwrite => {

@@ -22,7 +22,7 @@ import { useDrawn } from "../perf/drawn";
 import { useWaitProbe } from "../perf/waits";
 import { PlanCard } from "../plan/PlanCard";
 import { matchesHotkey } from "../tour/keys";
-import { FoldContext, type Folds, NO_FOLDS } from "../vendor/collab-web/lib/fold";
+import { FoldContext, type Folds, NO_FOLDS, nextFold } from "../vendor/collab-web/lib/fold";
 import {
   type ReadEntry,
   WholeEntryContext,
@@ -34,6 +34,7 @@ import type { ChatController } from "./controller";
 import { HostRequests } from "./HostRequests";
 import { keepModelLine, keptModelLine } from "./keptModelLine";
 import { userText } from "./MessageActions";
+import { SignInSoonStrip } from "./SignInSoonStrip";
 import { Toast } from "./Toast";
 import { type RowActions, TranscriptList } from "./TranscriptList";
 
@@ -171,9 +172,11 @@ export function ChatPane({
       continuesAt: snapshot.continuesAt,
       onDontContinue: () => controller.cancelContinue(),
       onSwitchModel: () => setModelPickerOpen(true),
+      onSignIn: (name) => controller.signBackIn(name),
+      isSignInMissing: (what) => controller.isSignInMissing(what),
       onStopShell: () => controller.stopShell(),
       onWholeShellOutput: (entryId) => controller.wholeShellOutput(entryId),
-      onDismissNotice: (id) => controller.store.dismissNotice(id),
+      onDismissNotice: (id) => controller.closeNotice(id),
       onShareOpened: (shareId) => controller.shareLinkUsed(shareId),
       onReopen: () => controller.reopen(),
       onNewChat: () => controller.startNewChat(),
@@ -295,7 +298,7 @@ export function ChatPane({
     event.preventDefault();
     setFolds((current) => ({
       ...current,
-      [which]: { open: !current[which].open, epoch: current[which].epoch + 1 },
+      [which]: { open: !current[which].open, epoch: nextFold() },
     }));
   };
   return (
@@ -314,6 +317,7 @@ export function ChatPane({
               place={controller.threadId}
               client={controller.client}
               onDrawn={controller.noteShown}
+              onFollows={controller.noteFollows}
             />
           </WholeEntryContext>
         </WholeStepContext>
@@ -325,6 +329,11 @@ export function ChatPane({
           {snapshot.toast !== null && <Toast toast={snapshot.toast} onDone={hideToast} />}
         </div>
       </div>
+      <SignInSoonStrip
+        controller={controller}
+        provider={(model ?? kept?.model)?.provider}
+        hidden={snapshot.requests.length > 0}
+      />
       <HostRequests controller={controller} requests={snapshot.requests} />
       {/* The lite view has no Questions panel: the questions asked without waiting show here, as omp's requests do. */}
       <LiteQuestions controller={controller} />

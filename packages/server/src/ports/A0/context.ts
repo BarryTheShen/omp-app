@@ -94,6 +94,8 @@ export interface A0PortContext {
   readonly netLog?: NetLog;
   /** What the person could notice in their apps (`moments.ts`), which a device's `reportEvents` goes to. */
   readonly moments?: Moments;
+  /** An app said what it is with its use (`DeviceVersions.heard`): one whose hello does not. */
+  readonly appHeard?: (connectionId: string, app: string) => void;
   /** The open links, which say where a chat's events are when an app is behind (`reportShown`). */
   readonly links?: OpenLinks;
   /** The links of apps that go on behind others, which `restLink` says. */
@@ -107,6 +109,15 @@ export interface A0PortContext {
    * Absent: continuing is left to omp's own retry.
    */
   readonly usageResumeFile?: string;
+  /**
+   * The chats that stopped for want of a sign-in, which go on by themselves once somebody signed in (`SignInResume`):
+   * where the app keeps them (`<app data>/sign-in-resume.json`), and when somebody last signed in to a provider, null
+   * while nobody is. Absent: each goes on by hand.
+   */
+  readonly signInResume?: {
+    readonly file: string;
+    readonly signedInAt: (provider: string) => number | null;
+  };
   /** The clock and timer of those continues; the real ones when absent (tests move them by hand). */
   readonly usageResumeClock?: { readonly now: () => number; readonly timer: ProcessTimer };
   /**
@@ -139,19 +150,24 @@ export interface A0PortContext {
   readonly usagePace?: () => UsagePaceResult;
   /**
    * Answers a chat's `shared_todos` call (`app.todos`, D7) from the to-do list, the chat named by its id and folder;
-   * absent: the tool says the app keeps no list.
+   * absent: the tool says the app keeps no list. `id` names the call, as for `threads`.
    */
   readonly todos?: {
     readonly agentCall: (
       chat: Omit<CallingChat, "title">,
       call: unknown,
+      id: string,
     ) => Promise<import("@omp-app/contracts/chat-host").ToolCallAnswer>;
   };
-  /** Answers a chat's Workbench call (`app.threads`, `thread_*`) from the threads; absent: the tools say so. */
+  /**
+   * Answers a chat's Workbench call (`app.threads`, `thread_*`) from the threads; absent: the tools say so. `id` names the
+   * call, the same when the chat's host asks it again of the next server.
+   */
   readonly threads?: {
     readonly agentCall: (
       chat: Omit<CallingChat, "title">,
       call: unknown,
+      id: string,
     ) => Promise<import("@omp-app/contracts/chat-host").ToolCallAnswer>;
   };
 }

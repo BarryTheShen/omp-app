@@ -9,6 +9,7 @@ import "katex/dist/katex.min.css";
 import "./styles/index.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { App } from "./App";
+import { Boundary } from "./Boundary";
 import { writeClipboard } from "./clipboard";
 import { lastSeenVersion } from "./lastSeen";
 import { embed, showReference } from "./lite/embed";
@@ -63,7 +64,9 @@ createRoot(root).render(
           <ReferenceContext value={showReference}>
             {/* A reply's figures (diagrams, cards, charts under tables) are drawn by the app's `visuals`. */}
             <FigureContext value={FIGURE_DRAWING}>
-              <App />
+              <Boundary whole>
+                <App />
+              </Boundary>
             </FigureContext>
           </ReferenceContext>
         </SetupProposalContext>

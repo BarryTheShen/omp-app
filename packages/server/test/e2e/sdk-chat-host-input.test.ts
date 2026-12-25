@@ -151,6 +151,40 @@ describe("the chat host's input methods", () => {
     );
 
     programTest(
+      `${program.name}: a message sent again under its id is taken once and answered as the first; one that failed goes through`,
+      async () => {
+        const chat = await chats.start(command);
+        await chat.client.hello;
+        const first = { text: "stream_held", sendId: "send-first" };
+        // The second one as from the next server, which cannot know that this chat took it.
+        expect(
+          await Promise.all([
+            chat.client.request("prompt", first),
+            chat.client.request("prompt", first),
+          ]),
+        ).toEqual([{ resultFollows: true }, { resultFollows: true }]);
+        await chat.next((event) => event.type === "message_update");
+        const refused = { text: "without a delivery", sendId: "send-refused" };
+        await expect(chat.client.request("prompt", refused)).rejects.toMatchObject({
+          code: "agent_busy",
+        });
+        const queued = {
+          text: "once",
+          streamingBehavior: "followUp",
+          sendId: "send-queued",
+        } as const;
+        for (let time = 0; time < 3; time += 1) await chat.client.request("prompt", queued);
+        const steered = { text: "steered once", sendId: "send-steered" };
+        for (let time = 0; time < 2; time += 1) await chat.client.request("steer", steered);
+        const restored = await chat.client.request("abort_and_restore_queue", {});
+        expect(restored.followUp.map((message) => message.text)).toEqual(["once"]);
+        expect(restored.steering.map((message) => message.text)).toEqual(["steered once"]);
+        expect(await chat.client.request("prompt", refused)).toEqual({ resultFollows: true });
+      },
+      90_000,
+    );
+
+    programTest(
       `${program.name}: queued messages can be taken back, promoted, and restored by Escape, and each prompt ends once`,
       async () => {
         const chat = await chats.start(command);

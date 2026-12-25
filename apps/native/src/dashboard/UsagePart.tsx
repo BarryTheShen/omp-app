@@ -4,6 +4,7 @@
  * split among the chats; the pace; the rules that pause chats while a condition holds (on or off, edit, remove, new);
  * the queue of held chats (move, Continue now, Skip); and what the rules did.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   ChatSessionPort,
@@ -16,7 +17,7 @@ import {
   type UsageRulesResult,
 } from "@omp-app/contracts";
 import { type ReactNode, useEffect, useState } from "react";
-import { ActionSheetIOS, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useHistory, useShares } from "../../../ui/src/dashboard/chatsUsage";
 import { problemWords } from "../../../ui/src/dashboard/problems";
 import {
@@ -39,6 +40,8 @@ import {
   whenWords,
 } from "../../../ui/src/dashboard/usageControl";
 import { partWords, spendWords } from "../../../ui/src/panels/usage/usage-words";
+import { AppSwitch } from "../AppSwitch";
+import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
 import { AccountsSection } from "../UsageTab";
 import { Button, Heading, kit, seriesColor } from "./kit";
@@ -353,7 +356,7 @@ function Rules({
           <View key={rule.id} style={kit.card} accessibilityLabel={rule.name}>
             <View style={kit.row}>
               <Text style={[kit.text, kit.grow]}>{rule.name}</Text>
-              <Switch
+              <AppSwitch
                 accessibilityLabel={`${rule.name} on`}
                 value={rule.enabled}
                 onValueChange={(enabled) => act(session.setUsageRule({ ...rule, enabled }))}
@@ -415,7 +418,7 @@ function Condition({
 }) {
   return (
     <View style={styles.condition}>
-      <Switch accessibilityLabel={label} value={on} onValueChange={onOn} />
+      <AppSwitch accessibilityLabel={label} value={on} onValueChange={onOn} />
       <Text style={kit.text}>{label}</Text>
       {on ? children : null}
     </View>
@@ -487,7 +490,7 @@ function RuleEditor({
   ];
 
   const pickProvider = () =>
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Running a model of",
         options: ["any provider", ...providerChoices, "Cancel"],

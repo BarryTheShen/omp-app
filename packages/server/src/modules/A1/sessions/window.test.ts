@@ -336,6 +336,67 @@ describe("session entry windows", () => {
     }
   });
 
+  test("reads the window before one just read from where that one ended, before the file is indexed", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "edge.jsonl");
+      const text = "x".repeat(1000);
+      const names = Array.from({ length: 10 }, (_, index) => `e${index}`);
+      const lines = [header("edge")];
+      names.forEach((name, index) => {
+        lines.push(message(name, index === 0 ? null : (names[index - 1] ?? null), text));
+        // A branch left behind, between the lines of the one read.
+        if (index === 5) lines.push(message("other", "e2", text), message("other2", "other", text));
+      });
+      await writeFile(file, `${lines.join("\n")}\n`, "utf8");
+
+      const newest = await readEntryWindow(file, { byteBudget: 3500 });
+      expect(ids(newest.entries)).toEqual(["e7", "e8", "e9"]);
+      // What came since moves nothing before it, and the answer names where the chat goes on now.
+      await appendFile(file, `${message("e10", "e9", text)}\n`);
+      const before = newest.oldestId ?? undefined;
+      const older = await readEntryWindow(file, { byteBudget: 3500, before, countOlder: true });
+      expect(ids(older.entries)).toEqual(["e4", "e5", "e6"]);
+      expect([older.leafId, older.fileLastId, older.oldestId, older.hasOlder]).toEqual([
+        EntryId.parse("e10"),
+        EntryId.parse("e10"),
+        EntryId.parse("e4"),
+        true,
+      ]);
+      // Counting what is older takes the index, which nothing has made yet; once it is there, the same window has it.
+      expect(older).not.toHaveProperty("olderEntries");
+      await indexSessionFile(file);
+      const counted = await readEntryWindow(file, { byteBudget: 3500, before, countOlder: true });
+      expect(counted).toEqual({ ...older, olderEntries: 4 });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("finds the window before one just read after omp rewrote the file in place", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "moved.jsonl");
+      const texts = Array.from({ length: 10 }, () => "x".repeat(1000));
+      await writeFile(file, chain(texts), "utf8");
+      const newest = await readEntryWindow(file, { byteBudget: 3500 });
+      expect(ids(newest.entries)).toEqual(["u8", "u9", "u10"]);
+      // Every line after the first entry's moves.
+      await writeFile(file, chain(["longer than before", ...texts.slice(1), "new"]), "utf8");
+      expect(textOf(await readEntryOutput(file, EntryId.parse("u9")))).toBe(texts[8] ?? "");
+      const older = await readEntryWindow(file, {
+        byteBudget: 3500,
+        before: newest.oldestId ?? undefined,
+      });
+      expect(ids(older.entries)).toEqual(["u5", "u6", "u7"]);
+      const first = await readEntryWindow(file, { before: older.oldestId ?? undefined });
+      expect(ids(first.entries)).toEqual(["u1", "u2", "u3", "u4"]);
+      expect(first.hasOlder).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("pages back through entries in each shape omp writes, past lines longer than a scan chunk, and only along entries", async () => {
     const root = await makeTempRoot();
     try {
@@ -1018,6 +1079,56 @@ describe("session entry windows", () => {
       expect(index.records.has(EntryId.parse("u2"))).toBe(true);
       expect(index.records.has(EntryId.parse("w2"))).toBe(false);
       expect(index.fileLastId).toBe(EntryId.parse("u6"));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a branch read before is right after the chat grew, went back to an earlier message, or names an entry again", async () => {
+    const root = await makeTempRoot();
+    try {
+      const file = path.join(root, "grown.jsonl");
+      await writeFile(file, chain(["one", "two", "three", "four", "five"]), "utf8");
+      /** All that is above the chat's end, through the index: the end, and the entries before it. */
+      const above = async (): Promise<unknown[]> => {
+        const { leafId } = await indexSessionFile(file);
+        if (leafId === null) throw new Error("The chat has no end.");
+        const window = await readEntryWindow(file, { before: leafId, countOlder: true });
+        expect(window.olderEntries).toBe(0);
+        return [...ids(window.entries), leafId];
+      };
+      expect(await above()).toEqual(["u1", "u2", "u3", "u4", "u5"]);
+      const { records } = await indexSessionFile(file);
+      await appendFile(file, `${message("u6", "u5", "six")}\n${message("u7", "u6", "seven")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "u4", "u5", "u6", "u7"]);
+      // Edited back at the third.
+      await appendFile(file, `${message("w4", "u3", "other")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "w4"]);
+      await appendFile(file, `${message("w5", "w4", "five")}\n`);
+      expect(await above()).toEqual(["u1", "u2", "u3", "w4", "w5"]);
+      // An entry written again, under another one.
+      await appendFile(file, `${message("w4", "u1", "moved")}\n${message("w6", "w5", "six")}\n`);
+      expect(await above()).toEqual(["u1", "w4", "w5", "w6"]);
+      // The same entries all the way, never a copy of them.
+      expect((await indexSessionFile(file)).records).toBe(records);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the indexes of many short chats stay, so that going around them reads none again", async () => {
+    const root = await makeTempRoot();
+    try {
+      const files = Array.from({ length: 12 }, (_, index) => path.join(root, `chat${index}.jsonl`));
+      const readAll = async () => {
+        const indexes = [];
+        for (const file of files) indexes.push(await indexSessionFile(file));
+        return indexes;
+      };
+      for (const file of files) await writeFile(file, chain(["one", "two"]), "utf8");
+      const first = await readAll();
+      const again = await readAll();
+      expect(again.map((index, at) => index === first[at])).toEqual(files.map(() => true));
     } finally {
       await rm(root, { recursive: true, force: true });
     }

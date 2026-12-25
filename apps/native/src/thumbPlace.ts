@@ -41,6 +41,50 @@ export function thumbPlace(input: ThumbInput): ThumbPlace {
   return { at: travel <= 0 ? 0 : clamp((older + input.top) / travel), size };
 }
 
+interface RowLayout {
+  readonly y: number;
+  readonly height: number;
+}
+
+/**
+ * The rows at the screen's two edges (`top` and `bottom` in the rows' own points), by where the rows stand now. The list's
+ * own answer (`near`) is of its last look, which a scroll event can be ahead of: it said row 9 with row 14 at the top,
+ * and the thumb went 13 % up its track and back (the phone's bar-jump reports, 2026-12-23).
+ */
+export function rowsAt(
+  layout: (row: number) => RowLayout | undefined,
+  count: number,
+  near: number,
+  top: number,
+  bottom: number,
+): { readonly start: number; readonly end: number } {
+  const under = (row: number, y: number): boolean => {
+    const at = layout(row);
+    return at !== undefined && at.y + at.height <= y;
+  };
+  let start = Math.max(0, Math.min(near, count - 1));
+  while (start > 0 && (layout(start)?.y ?? 0) > top) start -= 1;
+  while (start < count - 1 && under(start, top)) start += 1;
+  let end = start;
+  while (end < count - 1 && under(end, bottom)) end += 1;
+  return { start, end };
+}
+
+/** A move of the thumb this much of its track by itself is a jump. */
+const JUMP = 0.08;
+
+/**
+ * Whether the thumb went elsewhere than the list did, which moved `moved` points of the `room` it can scroll: in a chat
+ * hardly longer than the screen a few points are much of the track.
+ */
+export const thumbJumped = (
+  was: ThumbPlace,
+  now: ThumbPlace,
+  moved: number,
+  room: number,
+): boolean =>
+  Math.abs(now.at - was.at) > JUMP + (room <= 0 ? 1 : Math.min(1, Math.abs(moved) / room));
+
 /** A row of the list as the thumb counts it: one that draws a session entry holds it. */
 export interface CountedRow {
   readonly kind: string;

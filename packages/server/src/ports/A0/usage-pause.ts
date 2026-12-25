@@ -1,5 +1,3 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import {
   type ThreadId,
   USAGE_BUDGET_HOLD_RULE,
@@ -14,6 +12,7 @@ import {
   UsageRuleScope,
 } from "@omp-app/contracts";
 import type { Logger } from "../../logging/logger";
+import { readKept, writeKept } from "../../modules/A1/fs";
 import type { ProcessTimer } from "../../process/omp-process";
 import {
   FIVE_HOUR_MS,
@@ -42,6 +41,8 @@ export const USAGE_RULES_TICK_MS = 60_000;
  * that resets is not spent in one burst (#2836).
  */
 export const USAGE_CONTINUE_STAGGER_MS = 3 * 60_000;
+/** A held chat whose omp did not take its resume is looked at again after this. */
+export const USAGE_RESUME_AGAIN_MS = 60_000;
 /** A hand resume of a chat held for a reason with no expected end keeps it running this long at most. */
 const OVERRIDE_FALLBACK_MS = FIVE_HOUR_MS;
 
@@ -236,6 +237,8 @@ export class UsagePause {
   #order: ThreadId[] = [];
   /** Held chats no condition holds any more, waiting for their turn to continue. */
   readonly #due = new Set<ThreadId>();
+  /** Chats being resumed here now: their resume is not one by hand. */
+  readonly #releasing = new Set<ThreadId>();
   /** When the last chat continued in its turn: the next waits `USAGE_CONTINUE_STAGGER_MS` from it. */
   #lastContinue = Number.NEGATIVE_INFINITY;
   #dispatch: unknown = null;
@@ -547,7 +550,7 @@ export class UsagePause {
    * conditions that held it do not pause it again until they next start.
    */
   onPauseChanged(threadId: ThreadId, pausedAt: number | null): void {
-    if (pausedAt !== null) return;
+    if (pausedAt !== null || this.#releasing.has(threadId)) return;
     const hold = this.#holds.get(threadId);
     if (hold === undefined) return;
     this.#putOff(threadId, hold);
@@ -609,7 +612,18 @@ export class UsagePause {
       this.#clearTimer(from);
       if (hold.until !== null) this.#schedule(to, hold.until);
     }
+    // Its turn among the held ones too: under its old id it never came, and the chat stayed held after its window reset.
+    this.#order = this.#order.map((id) => (id === from ? to : id));
+    if (this.#due.delete(from)) this.#due.add(to);
     this.#keep();
+    const budget = this.#budgets.get(from);
+    if (budget !== undefined) {
+      this.#budgets.delete(from);
+      this.#budgets.set(to, budget);
+      void this.#keepExtras().catch((failure: unknown) =>
+        this.#deps.logger?.warn("usage_pause.extras_save_failed", { error: String(failure) }),
+      );
+    }
     const folder = mark?.folder ?? this.#deps.folderOf?.(to);
     if (folder === undefined) return;
     this.#notify(from, folder, null, null);
@@ -866,22 +880,40 @@ export class UsagePause {
     this.#notifyHold(threadId);
   }
 
-  /** Ends the chat's hold and resumes it, if the rule holds it and it is still paused; the activity says so. */
+  /**
+   * Resumes the chat, if the rule holds it and it is still paused, and ends its hold; the activity says so. One whose omp
+   * does not take it just then stays held and is looked at again in a while: with the hold ended first it stayed paused,
+   * and nothing would have continued it. Whether it was let go.
+   */
   async #release(
     threadId: ThreadId,
     reason: string,
     action: "continued" | "continued_now" = "continued",
-  ): Promise<void> {
+  ): Promise<boolean> {
     const hold = this.#holds.get(threadId);
-    if (hold === undefined) return;
+    if (hold === undefined) return true;
+    if (this.#deps.isPaused(threadId)) {
+      this.#releasing.add(threadId);
+      const resumed = await this.#deps
+        .resume(threadId)
+        .catch((failure: unknown) => {
+          this.#deps.logger?.warn("usage_pause.resume_failed", {
+            threadId,
+            error: String(failure),
+          });
+          return false;
+        })
+        .finally(() => this.#releasing.delete(threadId));
+      this.#deps.logger?.info("usage_pause.resumed", { threadId, reason, resumed });
+      if (!resumed) {
+        this.#due.delete(threadId);
+        this.#schedule(threadId, this.#deps.now() + USAGE_RESUME_AGAIN_MS);
+        return false;
+      }
+    }
     this.#log(threadId, action, hold);
     this.#endHold(threadId, reason);
-    if (!this.#deps.isPaused(threadId)) return;
-    const resumed = await this.#deps.resume(threadId).catch((failure: unknown) => {
-      this.#deps.logger?.warn("usage_pause.resume_failed", { threadId, error: String(failure) });
-      return false;
-    });
-    this.#deps.logger?.info("usage_pause.resumed", { threadId, reason, resumed });
+    return true;
   }
 
   #endHold(threadId: ThreadId, reason: string): void {
@@ -938,8 +970,9 @@ export class UsagePause {
         this.#rehold(threadId, hold, holding);
         continue;
       }
+      // One that could not be resumed takes nobody's turn.
+      if (!(await this.#release(threadId, "clear"))) continue;
       this.#lastContinue = now;
-      await this.#release(threadId, "clear");
       break;
     }
     if (this.#due.size > 0) this.#dispatchIn(USAGE_CONTINUE_STAGGER_MS);
@@ -1070,71 +1103,66 @@ function keptHold(hold: Record<string, unknown>): UsagePauseHold | undefined {
  */
 export function usagePauseFile(path: string): Pick<UsagePauseDeps, "load" | "save"> {
   return {
-    load: async () => {
-      let text: string;
-      try {
-        text = await readFile(path, "utf8");
-      } catch (failure) {
-        if ((failure as NodeJS.ErrnoException).code === "ENOENT") return EMPTY;
-        throw failure;
-      }
-      const saved = JSON.parse(text) as {
-        readonly version?: unknown;
-        readonly marks?: Record<string, { readonly percent?: unknown; readonly folder?: unknown }>;
-        readonly holds?: Record<string, Record<string, unknown>>;
-        readonly rules?: unknown;
-        readonly overrides?: Record<string, Record<string, unknown>>;
-        readonly order?: unknown;
-        readonly activity?: unknown;
-      };
-      if (saved.version !== 1 && saved.version !== 2) return EMPTY;
-      const marks = new Map<ThreadId, UsagePauseMark>();
-      for (const [threadId, mark] of Object.entries(saved.marks ?? {})) {
-        const { percent, folder } = mark;
-        if (
-          typeof percent !== "number" ||
-          !Number.isInteger(percent) ||
-          percent < 1 ||
-          percent > 100
-        )
-          continue;
-        if (typeof folder !== "string" || folder.length === 0) continue;
-        marks.set(threadId as ThreadId, { percent, folder });
-      }
-      const holds = new Map<ThreadId, UsagePauseHold>();
-      for (const [threadId, hold] of Object.entries(saved.holds ?? {})) {
-        const kept = keptHold(hold);
-        if (kept !== undefined) holds.set(threadId as ThreadId, kept);
-      }
-      const rules = (Array.isArray(saved.rules) ? saved.rules : []).flatMap((rule: unknown) => {
-        const parsed = UsageRule.safeParse(rule);
-        return parsed.success ? [parsed.data] : [];
-      });
-      const overrides = new Map<ThreadId, Map<UsagePauseReason, number>>();
-      for (const [threadId, reasons] of Object.entries(saved.overrides ?? {})) {
-        const kept = new Map<UsagePauseReason, number>();
-        for (const [reason, until] of Object.entries(reasons)) {
-          const parsed = UsagePauseReason.safeParse(reason);
-          if (parsed.success && typeof until === "number" && Number.isFinite(until))
-            kept.set(parsed.data, until);
+    load: () =>
+      readKept(path, EMPTY, (file) => {
+        const saved = file as {
+          readonly version?: unknown;
+          readonly marks?: Record<
+            string,
+            { readonly percent?: unknown; readonly folder?: unknown }
+          >;
+          readonly holds?: Record<string, Record<string, unknown>>;
+          readonly rules?: unknown;
+          readonly overrides?: Record<string, Record<string, unknown>>;
+          readonly order?: unknown;
+          readonly activity?: unknown;
+        };
+        if (saved.version !== 1 && saved.version !== 2) return EMPTY;
+        const marks = new Map<ThreadId, UsagePauseMark>();
+        for (const [threadId, mark] of Object.entries(saved.marks ?? {})) {
+          const { percent, folder } = mark;
+          if (
+            typeof percent !== "number" ||
+            !Number.isInteger(percent) ||
+            percent < 1 ||
+            percent > 100
+          )
+            continue;
+          if (typeof folder !== "string" || folder.length === 0) continue;
+          marks.set(threadId as ThreadId, { percent, folder });
         }
-        if (kept.size > 0) overrides.set(threadId as ThreadId, kept);
-      }
-      const order = (Array.isArray(saved.order) ? saved.order : []).filter(
-        (id: unknown): id is ThreadId => typeof id === "string" && holds.has(id as ThreadId),
-      );
-      const activity = (Array.isArray(saved.activity) ? saved.activity : []).flatMap(
-        (entry: unknown) => {
-          const parsed = UsageActivityEntry.safeParse(entry);
+        const holds = new Map<ThreadId, UsagePauseHold>();
+        for (const [threadId, hold] of Object.entries(saved.holds ?? {})) {
+          const kept = keptHold(hold);
+          if (kept !== undefined) holds.set(threadId as ThreadId, kept);
+        }
+        const rules = (Array.isArray(saved.rules) ? saved.rules : []).flatMap((rule: unknown) => {
+          const parsed = UsageRule.safeParse(rule);
           return parsed.success ? [parsed.data] : [];
-        },
-      );
-      return { marks, holds, rules, overrides, order, activity };
-    },
+        });
+        const overrides = new Map<ThreadId, Map<UsagePauseReason, number>>();
+        for (const [threadId, reasons] of Object.entries(saved.overrides ?? {})) {
+          const kept = new Map<UsagePauseReason, number>();
+          for (const [reason, until] of Object.entries(reasons)) {
+            const parsed = UsagePauseReason.safeParse(reason);
+            if (parsed.success && typeof until === "number" && Number.isFinite(until))
+              kept.set(parsed.data, until);
+          }
+          if (kept.size > 0) overrides.set(threadId as ThreadId, kept);
+        }
+        const order = (Array.isArray(saved.order) ? saved.order : []).filter(
+          (id: unknown): id is ThreadId => typeof id === "string" && holds.has(id as ThreadId),
+        );
+        const activity = (Array.isArray(saved.activity) ? saved.activity : []).flatMap(
+          (entry: unknown) => {
+            const parsed = UsageActivityEntry.safeParse(entry);
+            return parsed.success ? [parsed.data] : [];
+          },
+        );
+        return { marks, holds, rules, overrides, order, activity };
+      }),
     save: async (kept) => {
-      await mkdir(dirname(path), { recursive: true });
-      const temporary = `${path}.${process.pid}.tmp`;
-      const file = {
+      await writeKept(path, {
         version: 2,
         marks: Object.fromEntries(kept.marks),
         holds: Object.fromEntries(kept.holds),
@@ -1144,9 +1172,7 @@ export function usagePauseFile(path: string): Pick<UsagePauseDeps, "load" | "sav
         ),
         order: kept.order,
         activity: kept.activity,
-      };
-      await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`);
-      await rename(temporary, path);
+      });
     },
   };
 }
@@ -1160,52 +1186,42 @@ export function usagePauseExtrasFile(
   path: string,
 ): Pick<UsagePauseDeps, "loadExtras" | "saveExtras"> {
   return {
-    loadExtras: async () => {
-      let text: string;
-      try {
-        text = await readFile(path, "utf8");
-      } catch (failure) {
-        if ((failure as NodeJS.ErrnoException).code === "ENOENT") return NO_EXTRAS;
-        throw failure;
-      }
-      const saved = JSON.parse(text) as {
-        readonly version?: unknown;
-        readonly budgets?: Record<
-          string,
-          { readonly percent?: unknown; readonly folder?: unknown }
-        >;
-        readonly scopes?: Record<string, unknown>;
-      };
-      if (saved.version !== 1) return NO_EXTRAS;
-      const budgets = new Map<ThreadId, UsageBudget>();
-      for (const [threadId, { percent, folder }] of Object.entries(saved.budgets ?? {})) {
-        if (
-          typeof percent !== "number" ||
-          !Number.isInteger(percent) ||
-          percent < 1 ||
-          percent > 100
-        )
-          continue;
-        if (typeof folder !== "string" || folder.length === 0) continue;
-        budgets.set(threadId as ThreadId, { percent, folder });
-      }
-      const scopes = new Map<string, UsageRuleScope>();
-      for (const [id, scope] of Object.entries(saved.scopes ?? {})) {
-        const parsed = UsageRuleScope.safeParse(scope);
-        if (parsed.success) scopes.set(id, parsed.data);
-      }
-      return { budgets, scopes };
-    },
+    loadExtras: () =>
+      readKept(path, NO_EXTRAS, (file) => {
+        const saved = file as {
+          readonly version?: unknown;
+          readonly budgets?: Record<
+            string,
+            { readonly percent?: unknown; readonly folder?: unknown }
+          >;
+          readonly scopes?: Record<string, unknown>;
+        };
+        if (saved.version !== 1) return NO_EXTRAS;
+        const budgets = new Map<ThreadId, UsageBudget>();
+        for (const [threadId, { percent, folder }] of Object.entries(saved.budgets ?? {})) {
+          if (
+            typeof percent !== "number" ||
+            !Number.isInteger(percent) ||
+            percent < 1 ||
+            percent > 100
+          )
+            continue;
+          if (typeof folder !== "string" || folder.length === 0) continue;
+          budgets.set(threadId as ThreadId, { percent, folder });
+        }
+        const scopes = new Map<string, UsageRuleScope>();
+        for (const [id, scope] of Object.entries(saved.scopes ?? {})) {
+          const parsed = UsageRuleScope.safeParse(scope);
+          if (parsed.success) scopes.set(id, parsed.data);
+        }
+        return { budgets, scopes };
+      }),
     saveExtras: async ({ budgets, scopes }) => {
-      await mkdir(dirname(path), { recursive: true });
-      const temporary = `${path}.${process.pid}.tmp`;
-      const file = {
+      await writeKept(path, {
         version: 1,
         budgets: Object.fromEntries(budgets),
         scopes: Object.fromEntries(scopes),
-      };
-      await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`);
-      await rename(temporary, path);
+      });
     },
   };
 }

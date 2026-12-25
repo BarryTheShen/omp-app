@@ -1,11 +1,7 @@
 import type { AppClient } from "@omp-app/client";
-import {
-  type FolderPath,
-  WorkspaceFilesPort,
-  type WorkspaceRelativePath,
-} from "@omp-app/contracts";
+import type { FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { ChevronLeft } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,7 +32,6 @@ export function FileDialog({
   readonly back: string;
   readonly onClose: () => void;
 }): ReactNode {
-  const files = useMemo(() => client.port(WorkspaceFilesPort), [client]);
   const [dirty, setDirty] = useState(false);
   const [asking, setAsking] = useState(false);
   const close = (): void => (dirty ? setAsking(true) : onClose());
@@ -62,7 +57,7 @@ export function FileDialog({
         </Button>
         <div className="min-h-0 flex-1">
           <FileViewer
-            files={files}
+            client={client}
             folder={folder}
             path={path}
             change={null}

@@ -148,6 +148,31 @@ describe("a tool's output, which omp tells five times", () => {
     expect(light.partialResult.details.output).toEndWith("last");
     expect(light.partialResult.details.output.length).toBeLessThan(5_000);
   });
+
+  test("a job's update holds nothing of the command's trace, which grows for as long as it runs", () => {
+    const step = { seq: 1, t_ns: 207_760, kind: "CmdStart", command: { run: 299, vpid: 1 } };
+    const light = lightEvent(
+      event({
+        type: "tool_execution_update",
+        toolCallId: "c1",
+        toolName: "bash",
+        args: {},
+        partialResult: {
+          content: [],
+          details: {
+            async: { state: "running", jobId: "j1" },
+            exitCode: 0,
+            trace: { history: Array(10_000).fill(step) },
+            changes: Array(1_000).fill({ path: "a.ts", newText: "x".repeat(100) }),
+          },
+        },
+      }),
+    ) as unknown as { partialResult: { details: unknown } };
+    expect(light.partialResult.details).toEqual({
+      async: { state: "running", jobId: "j1" },
+      exitCode: 0,
+    });
+  });
 });
 
 describe("what the apps read of a finished call stays", () => {

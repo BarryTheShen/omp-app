@@ -10,7 +10,7 @@ import {
 } from "@omp-app/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { follow } from "../follow";
-import { checkedBy, lastSeen } from "../lastSeen";
+import { checkedBy, FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
 import type { Entries } from "./model";
 
 /** The entries with `key`'s entry replaced, or taken out when there is none. */
@@ -45,7 +45,11 @@ interface Read {
   readonly revision: ConfigListResult["revision"];
 }
 
-const checkRead = checkedBy<ConfigListResult>(ConfigListResult);
+const keptConfig = lastSeenOf(
+  "config",
+  FOLDERS_KEPT,
+  checkedBy<ConfigListResult>(ConfigListResult),
+);
 
 /**
  * A folder's settings (null: every folder's) as this device read them last: after a reload or a launch the page shows
@@ -54,7 +58,7 @@ const checkRead = checkedBy<ConfigListResult>(ConfigListResult);
  */
 const held = {
   of(folder: FolderPath | null): Read | undefined {
-    const kept = lastSeen(`config:${folder ?? ""}`, checkRead).get();
+    const kept = keptConfig(folder ?? "").get();
     return kept === undefined
       ? undefined
       : {
@@ -63,7 +67,7 @@ const held = {
         };
   },
   keep(folder: FolderPath | null, read: Read): void {
-    lastSeen(`config:${folder ?? ""}`, checkRead).set({
+    keptConfig(folder ?? "").set({
       // What is as omp has it, the page's own list knows.
       entries: [...read.entries.values()].filter(
         ({ source, overrides, overriddenBy }) =>

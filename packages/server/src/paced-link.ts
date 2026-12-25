@@ -1,4 +1,5 @@
 import type { ServerFrame, StreamKey } from "@omp-app/contracts";
+import { eventOf, isWhole, joinedUpdate } from "./event-pieces";
 
 type EventFrame = Extract<ServerFrame, { type: "event" }>;
 
@@ -26,6 +27,8 @@ const UNANSWERED_MS = 45_000;
 
 /** The chats' own events: the only traffic heavy enough to hold a link. */
 const CHAT_STREAMS = "A0.chatSession/event/";
+/** The pictures of the app's own browser: only the newest is worth anything. */
+const PICTURES = "A0.browser/frame/";
 
 export interface PacedLinkOptions {
   /** Writes a frame, which waited `waitedMs` for its turn, and answers its size; throws once the connection closed. */
@@ -33,6 +36,11 @@ export interface PacedLinkOptions {
   /** Sends a WebSocket ping carrying `id`, which every client answers by itself. */
   readonly ping: (id: string) => void;
   readonly now?: () => number;
+}
+
+interface Picture {
+  readonly frame: EventFrame;
+  readonly at: number;
 }
 
 interface Waiting {
@@ -78,7 +86,9 @@ export interface StreamPlace {
  * Here the answers of calls and small news (threads, drafts, statuses) go first, in their order. The chats' events, by
  * turns, go only while less is on its way than the link carries in its own round trip and `QUEUE_MS` more; the rest waits
  * on the server, where an answer can still pass it. One chat keeps its order, the answers that belong to it included
- * (`after`). Waiting increments of one reply go as one frame, and of a running tool's updates only the last.
+ * (`after`). Waiting increments of one reply go as one frame, and of a running tool's updates only the last. Of a page
+ * shown in the Browser panel only the newest picture waits, behind all of that: a moving page put five pictures a second
+ * into the line of the answers, and an answer took two minutes.
  *
  * What has arrived is known from pings, which travel in line with the frames and which browsers, phones and the desktop
  * app answer by themselves: no app has to know of it.
@@ -90,6 +100,10 @@ export class PacedLink {
   readonly #first: Waiting[] = [];
   /** The chats with something waiting, the one whose turn is next first. */
   readonly #chats = new Map<StreamKey, Waiting[]>();
+  /** Each page's newest picture that waits. */
+  readonly #pictures = new Map<StreamKey, Picture>();
+  /** The chats whose events wait for something else, however much room there is (`hold`). */
+  readonly #held = new Set<StreamKey>();
   readonly #marks: Mark[] = [];
   /** The chats the client follows, and from which event on. */
   readonly #follows = new Map<StreamKey, number>();
@@ -132,6 +146,7 @@ export class PacedLink {
     const stream = after ?? (frame.type === "event" ? frame.stream : undefined);
     const waiting = { frame, at: this.#now() };
     if (stream?.startsWith(CHAT_STREAMS)) this.#queueForChat(stream, waiting);
+    else if (stream?.startsWith(PICTURES) && frame.type === "event") this.#showNext(stream, frame);
     else this.#first.push(waiting);
     this.#pump();
   }
@@ -141,8 +156,20 @@ export class PacedLink {
     if (stream.startsWith(CHAT_STREAMS)) this.#follows.set(stream, seq);
   }
 
+  /** The events of `stream`, a chat's, wait until `release`: the answers its page needs first are on their way. */
+  hold(stream: StreamKey): void {
+    this.#held.add(stream);
+  }
+
+  /** The events of `stream` that waited have their turn again. */
+  release(stream: StreamKey): void {
+    if (this.#held.delete(stream)) this.#pumpQuietly();
+  }
+
   /** The events that wait of `stream` are no longer wanted: its client stopped following it. Its answers still go. */
   drop(stream: StreamKey): void {
+    this.#held.delete(stream);
+    this.#pictures.delete(stream);
     this.#follows.delete(stream);
     this.#sentOf.delete(stream);
     this.#arrivedOf.delete(stream);
@@ -213,6 +240,8 @@ export class PacedLink {
     clearTimeout(this.#unanswered);
     this.#first.length = 0;
     this.#chats.clear();
+    this.#pictures.clear();
+    this.#held.clear();
     this.#marks.length = 0;
   }
 
@@ -228,9 +257,20 @@ export class PacedLink {
 
   /** How it stands, for the log. */
   get state(): { readonly window: number; readonly onTheWay: number; readonly waiting: number } {
-    let waiting = this.#first.length;
+    let waiting = this.#first.length + this.#pictures.size;
     for (const queue of this.#chats.values()) waiting += queue.length;
     return { window: this.#window, onTheWay: this.#sent - this.#arrived, waiting };
+  }
+
+  /** A picture takes the place of the one before it that still waits, and says from which on it stands for all (`from`). */
+  #showNext(stream: StreamKey, frame: EventFrame): void {
+    const before = this.#pictures.get(stream);
+    this.#pictures.set(
+      stream,
+      before === undefined
+        ? { frame, at: this.#now() }
+        : { frame: { ...frame, from: before.frame.from ?? before.frame.seq }, at: before.at },
+    );
   }
 
   #queueForChat(stream: StreamKey, waiting: Waiting): void {
@@ -262,7 +302,7 @@ export class PacedLink {
     while (!this.#closed) {
       const next = this.#next();
       if (next === undefined) {
-        if (this.state.waiting === 0) return;
+        if (this.#first.length + this.#pictures.size === 0 && this.#turn() === undefined) return;
         this.#full = true;
         // The rest goes once what is on its way has arrived: a ping behind it says when.
         if (this.#marked < this.#sent) this.#ping();
@@ -285,19 +325,34 @@ export class PacedLink {
     this.#options.ping(id);
   }
 
+  /** The chat whose turn it is, with what waits of it. */
+  #turn(): readonly [StreamKey, Waiting[]] | undefined {
+    for (const chat of this.#chats) if (!this.#held.has(chat[0])) return chat;
+    return undefined;
+  }
+
   /** What goes now; undefined when nothing waits, or nothing of it may go yet. */
   #next(): Waiting | undefined {
     const onTheWay = this.#unpaced ? 0 : this.#sent - this.#arrived;
     const answers = Math.max(ANSWERS_BYTES, this.#best() * (this.#trip + ANSWERS_MS));
     if (onTheWay >= answers && !this.#unpaced) return undefined;
-    const [stream, queue] = this.#chats.entries().next().value ?? [];
+    const [stream, queue] = this.#turn() ?? [];
     const first = queue?.[0];
     const starved =
       first !== undefined && this.#now() - Math.max(first.at, this.#chatAt) > STARVED_MS;
     const sooner = starved ? undefined : this.#first.shift();
     if (sooner !== undefined) return sooner;
-    if (stream === undefined || queue === undefined || first === undefined) return undefined;
     if (onTheWay >= this.#window && !starved) return undefined;
+    const [page, picture] = this.#pictures.entries().next().value ?? [];
+    if (
+      page !== undefined &&
+      picture !== undefined &&
+      (first === undefined || (!starved && this.#now() - picture.at > STARVED_MS))
+    ) {
+      this.#pictures.delete(page);
+      return picture;
+    }
+    if (stream === undefined || queue === undefined || first === undefined) return undefined;
     // The next chat's turn comes after this one.
     queue.shift();
     this.#chats.delete(stream);
@@ -307,15 +362,6 @@ export class PacedLink {
   }
 }
 
-type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-function eventOf(frame: ServerFrame): Json | undefined {
-  if (frame.type !== "event" || !isObject(frame.payload)) return undefined;
-  return isObject(frame.payload.event) ? frame.payload.event : undefined;
-}
-
 /**
  * Two frames of one stream as one, when the second only goes on from the first: a reply's next increment, the whole reply
  * so far, or a running tool's next state. Its `from` says from which of the stream's events on it stands for all.
@@ -323,30 +369,14 @@ function eventOf(frame: ServerFrame): Json | undefined {
 function merged(last: ServerFrame, next: ServerFrame): EventFrame | undefined {
   if (last.type !== "event" || next.type !== "event") return undefined;
   if ((next.from ?? next.seq) !== last.seq + 1) return undefined;
-  const before = eventOf(last);
-  const event = eventOf(next);
+  const before = eventOf(last.payload);
+  const event = eventOf(next.payload);
   if (before === undefined || event === undefined || before.type !== event.type) return undefined;
   const from = last.from ?? last.seq;
   if (event.type === "tool_execution_update")
     return event.toolCallId === before.toolCallId ? { ...next, from } : undefined;
   if (event.type !== "message_update" || event.messageId !== before.messageId) return undefined;
-  const whole = (each: Json): boolean => isObject(each.message) && "content" in each.message;
-  if (whole(event)) return whole(before) ? { ...next, from } : undefined;
-  const first = before.assistantMessageEvent;
-  const second = event.assistantMessageEvent;
-  if (
-    whole(before) ||
-    !isObject(first) ||
-    !isObject(second) ||
-    first.type !== second.type ||
-    first.contentIndex !== second.contentIndex ||
-    typeof first.delta !== "string" ||
-    typeof second.delta !== "string"
-  )
-    return undefined;
-  const both = {
-    ...event,
-    assistantMessageEvent: { ...second, delta: first.delta + second.delta },
-  };
-  return { ...next, from, payload: { ...(next.payload as Json), event: both } };
+  if (isWhole(event)) return isWhole(before) ? { ...next, from } : undefined;
+  const both = joinedUpdate(before, event);
+  return both && { ...next, from, payload: { ...(next.payload as object), event: both } };
 }

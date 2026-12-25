@@ -14,6 +14,8 @@ Rectangle {
     id: card
     required property var bench
     required property string threadId
+    /** The folder its texts' file links open in. */
+    property string folder: bench.folder
     required property var entry
     property var ask: undefined
 
@@ -115,6 +117,9 @@ Rectangle {
                 readonly property var draft: card.draftFor(question)
                 readonly property bool choices: question.options.length > 0
                 readonly property bool otherOn: draft.typed !== undefined
+                /** What Other… held last: turned off by a choice pressed by mistake, it comes back with its words. */
+                property string otherWords: ""
+                onDraftChanged: if (choices && draft.typed !== undefined) otherWords = draft.typed
                 Layout.fillWidth: true
                 spacing: 10
                 Rectangle { Layout.fillWidth: true; visible: fields.index > 0; implicitHeight: 1; color: Theme.l2 }
@@ -197,8 +202,8 @@ Rectangle {
                         label: "Other…"
                         detail: "Write your own answer"
                         onClicked: {
-                            if (several) card.change(fields.question, { typed: on ? undefined : "" })
-                            else card.change(fields.question, { picked: [], typed: "" })
+                            if (several) card.change(fields.question, { typed: on ? undefined : fields.otherWords })
+                            else card.change(fields.question, { picked: [], typed: fields.otherWords })
                         }
                     }
                 }
@@ -259,7 +264,7 @@ Rectangle {
     component Words: MarkdownText {
         Layout.fillWidth: true
         knownIds: card.bench.knownIds
-        folder: card.bench.folder
+        folder: card.folder
         session: card.bench.session
         onOpenThread: (id) => card.bench.openThread(id)
         onSaid: (text) => card.bench.said(text)

@@ -2,9 +2,9 @@ import { defineConfig } from "@playwright/test";
 import base from "./playwright.config";
 
 /**
- * Every feature of the app on bad lines, with a limit for each (`bad-lines/`): run before a release, on its own, because
- * it takes about half an hour (`OMP_APP_REAL_OMP=1 bunx playwright test -c bad-lines.config.ts`). Its numbers go to
- * `test-results/bad-lines.md` and `.json`.
+ * Every feature of the app on bad lines, with a limit for each (`bad-lines/`): run before every release, by the workflow
+ * `browser` for each line apart, or here (`OMP_APP_REAL_OMP=1 bunx playwright test -c bad-lines.config.ts`, about half an
+ * hour). Its numbers go to `test-results/bad-lines.md` and `.json`.
  */
 export default defineConfig({
   ...base,

@@ -414,19 +414,19 @@ pub async fn open(
     Ok(Followed { thread_id, session_file: opened_file.or_else(|| session_file.map(str::to_owned)), events })
 }
 
-/// Starts a new chat in `folder` and follows it (nothing to read yet: its file is written with omp's first reply).
+/// Starts a new chat in `folder` and follows it (nothing to read yet: its file is written with omp's first reply). The
+/// caller asks for its cards (`follow_with_cards`), beside what it asks next.
 pub async fn open_new(connection: &Connection, folder: &str) -> Result<Followed, CallError> {
     let opened = connection.call(CHAT, "open", json!({ "folderPath": folder, "start": "new" })).await?;
     let thread_id = opened["threadId"].as_str().unwrap_or_default().to_owned();
     let events = connection.subscribe(&stream_key(&thread_id), Some(0)).map_err(CallError::Ended)?;
-    follow_with_cards(connection, &thread_id).await?;
     Ok(Followed { thread_id, session_file: opened["sessionFile"].as_str().map(str::to_owned), events })
 }
 
 /// A streaming reply's increments in the events (`delta`, not the whole message again with every token, which a slow
 /// link cannot carry), and omp's questions and its form each as one card (`ui.ask`, `ui.form`) rather than asked one
 /// field at a time; a server that predates a card refuses it, and omp asks the old way.
-async fn follow_with_cards(connection: &Connection, thread_id: &str) -> Result<(), CallError> {
+pub async fn follow_with_cards(connection: &Connection, thread_id: &str) -> Result<(), CallError> {
     let request = |method: &str| {
         connection.call(CHAT, "request", json!({ "threadId": thread_id, "method": method, "params": { "enabled": true } }))
     };

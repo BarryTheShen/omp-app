@@ -81,6 +81,17 @@ export interface Plan {
   readonly steps: readonly Step[];
 }
 
+/** A change's name, as its tick is known by. */
+export const nameOf = (change: Change): string =>
+  change.where === "browser" ? change.setting : change.key;
+
+/**
+ * Whether a change of the plan is ticked: as the person set it, else not where it would change a value they had set
+ * themselves. The plan is made anew whenever a setting's value comes in, and what was unticked must not come back.
+ */
+export const isTicked = (change: Change, ticks: ReadonlyMap<string, boolean>): boolean =>
+  ticks.get(nameOf(change)) ?? !(change.where === "omp" && change.theirs);
+
 type OmpValues = Partial<Record<OmpKey, SettingValue>>;
 
 /** Each use's omp settings. "Trying it out" keeps omp's defaults. */

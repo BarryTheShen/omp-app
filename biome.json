@@ -28,6 +28,30 @@
           "suspicious": { "noArrayIndexKey": "off" }
         }
       }
+    },
+    {
+      "includes": [
+        "apps/native/src/**",
+        "!apps/native/src/AppSwitch.tsx",
+        "!apps/native/src/actionSheet.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "react-native": {
+                    "importNames": ["Switch", "ActionSheetIOS"],
+                    "message": "Take AppSwitch (AppSwitch.tsx) or showSheet (actionSheet.ts): they are in the app's colours."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

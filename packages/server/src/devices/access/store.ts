@@ -3,18 +3,20 @@
  * (it signs the link's challenge and its records) and its sshd host key (the agents' ssh checks it). Only this server
  * writes the file.
  */
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AccessAlias, AccessMachineId, Ed25519PublicKey, SshPublicKey } from "@omp-app/contracts";
 import { z } from "zod";
 import type { Logger } from "../../logging";
 import { writeFileAtomic } from "../../modules/A1/fs/atomic-file";
+import { readKeptList } from "../../modules/A1/fs/kept-file";
 import { newMachineId } from "./keys";
 
 /** The most machines one server enrolls. */
 export const MACHINES_MAX = 32;
+/** A save that failed is made again after this long. */
+const SAVE_AGAIN_MS = 60_000;
 
-const SavedMachine = z.strictObject({
+const SavedMachine = z.object({
   id: AccessMachineId,
   alias: AccessAlias,
   identityKey: Ed25519PublicKey,
@@ -23,8 +25,6 @@ const SavedMachine = z.strictObject({
   lastSeenAt: z.string().nullable(),
 });
 export type SavedMachine = z.infer<typeof SavedMachine>;
-
-const Saved = z.strictObject({ version: z.literal(1), machines: z.array(SavedMachine) });
 
 export type EnrollResult =
   | { readonly status: "enrolled"; readonly machine: SavedMachine }
@@ -45,7 +45,7 @@ export class AccessStore {
     this.#logger = logger;
   }
 
-  /** The machines the file lists; a damaged file is logged and enrolls none (each enrolls again). */
+  /** The machines the file lists; one that cannot be made out is logged and enrolls again. */
   static async open(options: {
     readonly folder: string;
     readonly now?: () => Date;
@@ -56,22 +56,13 @@ export class AccessStore {
       options.now ?? (() => new Date()),
       options.logger,
     );
-    const text = await readFile(store.filePath, "utf8").catch((error: unknown) => {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-      throw error;
-    });
-    if (text === null) return store;
-    let parsed: ReturnType<typeof Saved.safeParse> | undefined;
-    try {
-      parsed = Saved.safeParse(JSON.parse(text));
-    } catch {
-      parsed = undefined;
-    }
-    if (parsed === undefined || !parsed.success) {
-      store.#logger?.warn("device_access.damaged", { path: store.filePath });
-      return store;
-    }
-    for (const machine of parsed.data.machines) store.#machines.set(machine.id, machine);
+    const { entries, damaged } = await readKeptList(
+      store.filePath,
+      "machines",
+      (entry) => SavedMachine.safeParse(entry).data,
+    );
+    if (damaged) store.#logger?.warn("device_access.damaged", { path: store.filePath });
+    for (const machine of entries) store.#machines.set(machine.id, machine);
     return store;
   }
 
@@ -108,8 +99,9 @@ export class AccessStore {
   /** Forgets a machine: its keys stop working at once. */
   async remove(machineId: string): Promise<boolean> {
     if (!this.#machines.delete(machineId)) return false;
-    await this.#save();
+    // Its link ends first: on a full disk the save fails, and the link stayed open.
     for (const listener of this.#removedListeners) listener(machineId);
+    await this.#save();
     this.#changed();
     return true;
   }
@@ -147,6 +139,7 @@ export class AccessStore {
       this.#logger?.warn("device_access.save_failed", {
         message: error instanceof Error ? error.message : String(error),
       });
+      setTimeout(() => void this.#save().catch(() => undefined), SAVE_AGAIN_MS).unref();
     });
     return write;
   }

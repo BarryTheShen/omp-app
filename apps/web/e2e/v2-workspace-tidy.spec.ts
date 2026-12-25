@@ -80,14 +80,14 @@ realTest.describe("fewer workspaces", () => {
       await row(page, "Seeded chat 1").click();
       await expect(row(page, "Seeded chat 1")).toHaveAttribute("aria-selected", "true");
 
-      // Two days pass for every workspace (the page reads when each was last in front from this browser's storage).
+      // Two days pass for every workspace (the page reads when each was last in front from this tab's storage).
       await page.evaluate(() => {
         const key = "omp-app.ui.workspace";
-        const kept = JSON.parse(localStorage.getItem(key) ?? "{}") as {
+        const kept = JSON.parse(sessionStorage.getItem(key) ?? "{}") as {
           tabs: { usedAt?: number }[];
         };
         for (const tab of kept.tabs) tab.usedAt = Date.now() - 2 * 24 * 3_600_000;
-        localStorage.setItem(key, JSON.stringify(kept));
+        sessionStorage.setItem(key, JSON.stringify(kept));
       });
       await page.reload();
 

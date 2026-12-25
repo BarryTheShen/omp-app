@@ -1,10 +1,9 @@
 import type { AppClient } from "@omp-app/client";
-import type { WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
+import type { WorkThreadId, WorkThreadList, WorkThreadSummary } from "@omp-app/contracts";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { keepLastSeenIn } from "../../lastSeen";
 import {
   afterChange,
-  afterSend,
   filtered,
   freshThreadRead,
   keepOpenedThread,
@@ -14,10 +13,12 @@ import {
   loadKeptThreads,
   nested,
   preloadOpenThreads,
+  readThread,
   setThreadKeep,
   sharedListOf,
   sinceText,
   startList,
+  stillFirst,
   subsOf,
   tabName,
   threadFromMessage,
@@ -53,6 +54,16 @@ const summary = (
     entries: 1,
     ...fields,
   }) as WorkThreadSummary;
+
+describe("the thread the dashboard shows by itself", () => {
+  const groups = (...ids: string[]) => [{ threads: ids.map((id) => summary({ id })) }];
+  test("stays while it is listed, whichever thread comes first by then", () => {
+    expect(stillFirst(null, groups("a", "b"))).toBe("a");
+    expect(stillFirst("a" as WorkThreadId, groups("b", "a"))).toBe("a");
+    expect(stillFirst("a" as WorkThreadId, groups("b", "c"))).toBe("b");
+    expect(stillFirst("a" as WorkThreadId, [])).toBeNull();
+  });
+});
 
 describe("a tab's order", () => {
   test("pinned threads come first, the earliest pinned first; then what waits on you, then the newest", () => {
@@ -96,6 +107,7 @@ describe("a page's Workbench list", () => {
         }),
       onOutage: () => () => undefined,
       hasCapability: () => false,
+      onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     return { client, answers, fire: () => changed({ id: null }), settle };
@@ -135,6 +147,7 @@ describe("a page's Workbench list", () => {
         }),
       onOutage: () => () => undefined,
       hasCapability: () => false,
+      onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const shared = sharedListOf(client);
@@ -172,6 +185,7 @@ describe("a page's Workbench list", () => {
         }),
       onOutage: () => () => undefined,
       hasCapability: () => false,
+      onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const shared = sharedListOf(client);
@@ -219,6 +233,7 @@ describe("the list this device keeps", () => {
         outage = listener;
         return () => undefined;
       },
+      onConnectionState: () => () => undefined,
     } as unknown as AppClient;
     return { client, asked, answers, linkBack: () => outage() };
   }
@@ -379,6 +394,8 @@ describe("a chat's open threads read ahead", () => {
     summary: summary({ id, owner: "chat-a" as never, entries: entries.length }),
     entries: entries.map(entry),
   });
+  /** A link with nothing on its way, to a server that knows none of the newer ways. */
+  const freeLink = { callsWaiting: 0, quietMs: () => 0, hasCapability: (_key: string) => false };
 
   test("a change's entry is appended to the thread shown; a gap is read again", () => {
     const shown = read("t", ["e1"]) as never;
@@ -437,6 +454,7 @@ describe("a chat's open threads read ahead", () => {
     const asked: unknown[] = [];
     let changed: (payload: unknown) => void = () => undefined;
     const client = {
+      ...freeLink,
       port: () => ({
         readOpen: (args: unknown) => {
           asked.push(structuredClone(args));
@@ -484,6 +502,66 @@ describe("a chat's open threads read ahead", () => {
     });
     expect(freshThreadRead(client, "kept" as never)).toBe(false);
     expect(saved.length).toBeGreaterThan(0);
+    setThreadKeep(null);
+  });
+
+  test("only the entries it does not hold come, in small pieces; a thread is whole before it is kept", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const six = ["e1", "e2", "e3", "e4", "e5", "e6"];
+    const client = {
+      ...freeLink,
+      hasCapability: (key: string) => key === "host.thread-tails",
+      port: () => ({
+        readOpen: (args: { have: Record<string, number> }) => {
+          asked.push(structuredClone(args));
+          const from = args.have.long ?? 0;
+          const { summary } = read("long", six);
+          const entries = six.slice(from, from + 2).map((id) => entry(id));
+          if (from + 2 < six.length)
+            expect(keptThreadRead(client, "long" as never)?.entries).toHaveLength(2);
+          return Promise.resolve({
+            threads: [{ summary, entries, from }],
+            ...(from + 2 < six.length ? { more: true } : {}),
+          });
+        },
+        read: (args: Record<string, unknown>) => {
+          asked.push(args);
+          return Promise.resolve({ ...read("long", six), entries: [entry("e6")], from: 5 });
+        },
+      }),
+      subscribe: () => new Promise(() => undefined),
+      onOutage: () => () => undefined,
+    } as unknown as AppClient;
+    setThreadKeep({
+      load: async () => [read("long", ["e1", "e2"])] as never,
+      save: () => undefined,
+    });
+    await preloadOpenThreads(client, "chat-a" as never);
+    expect(asked.map(({ have, tails }) => [have, tails])).toEqual([
+      [{ long: 2 }, true],
+      [{ long: 4 }, true],
+    ]);
+    const kept = keptThreadRead(client, "long" as never);
+    expect(kept?.entries.map(({ id }) => id)).toEqual(six);
+
+    keepThreadRead(
+      client,
+      "long" as never,
+      { ...read("long", six), entries: kept?.entries.slice(0, 5) ?? [] } as never,
+    );
+    expect((await readThread(client, "long" as never)).entries.map(({ id }) => id)).toEqual(six);
+    expect(asked.at(-1)).toEqual({ id: "long", have: 5 });
+    // One opened here holds this page's own first entry until it is read whole once.
+    keepThreadRead(
+      client,
+      "long" as never,
+      {
+        ...read("long", ["e1"]),
+        entries: [{ ...entry("e1"), at: 77 }],
+      } as never,
+    );
+    await readThread(client, "long" as never);
+    expect(asked.at(-1)).toEqual({ id: "long" });
     setThreadKeep(null);
   });
 });
@@ -539,6 +617,8 @@ describe("one chat's Workbench list (the lite view's questions)", () => {
           unsubscribe: () => Promise.resolve(),
         }),
       onOutage: () => () => undefined,
+      onConnectionState: () => () => undefined,
+      hasCapability: () => false,
     } as unknown as AppClient;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const shared = sharedListOf(client, "chat-a" as never);
@@ -679,16 +759,6 @@ describe("a thread from the Workbench's message box", () => {
       text: "[Image #1, 1x1]\nSlow list",
     });
     expect(threadFromMessage("[Image #1, 1x1] [Image #2] ")).toBeNull();
-  });
-});
-
-describe("a Workbench box after its send comes back", () => {
-  test("what was sent leaves; what was typed after it while it went stays", () => {
-    expect(afterSend("Any news?", "Any news?")).toBe("");
-    expect(afterSend("Any news?\nAnd the tests", "Any news?")).toBe("And the tests");
-  });
-  test("a box changed in the sent words themselves keeps everything", () => {
-    expect(afterSend("Any news at all?", "Any news?")).toBe("Any news at all?");
   });
 });
 

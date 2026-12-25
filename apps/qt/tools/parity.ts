@@ -82,7 +82,7 @@ const COMMON = new Set(
   (
     "add allow answer audio chat clear close delete deny devices finish get history image input key link list load " +
     "message move off open order parse pin put read refresh reload remove rename request reset restore retry run save " +
-    "search send set settings share show start state status stop subscribe test update view write"
+    "search send set settings share show start state status stop subscribe test update view waiting write"
   ).split(" "),
 );
 const quote = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

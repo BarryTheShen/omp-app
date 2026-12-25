@@ -5,6 +5,7 @@
  * a box at the foot that opens a thread from what is typed. On the dashboard (no chat): every chat's threads under the
  * chat's name with Open chat, a menu to show one chat, and the day's briefing on top.
  */
+
 import type { AppClient } from "@omp-app/client";
 import {
   type FolderPath,
@@ -14,9 +15,8 @@ import {
 } from "@omp-app/contracts";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { type ReactNode, useMemo, useState } from "react";
+import { memo, type ReactNode, useMemo, useState } from "react";
 import {
-  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   Pressable,
@@ -27,6 +27,8 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { dueOf, useThreadEtas } from "../../ui/src/panels/workbench/etas";
+import { chatFolder, threadOpened } from "../../ui/src/panels/workbench/messages";
 import { isStandIn, OPENS_WITHIN_MS, SENDING } from "../../ui/src/panels/workbench/outbox";
 import {
   emptyQuery,
@@ -36,6 +38,7 @@ import {
   toggleFilter,
   useThreadSearch,
 } from "../../ui/src/panels/workbench/search";
+import { chatName, isOf, sharedWith, withWords } from "../../ui/src/panels/workbench/shares";
 import {
   FILTERS,
   type Filter,
@@ -48,10 +51,7 @@ import {
   sinceText,
   subsOf,
   tabName,
-  threadFromMessage,
   useEveryThread,
-  useMinute,
-  useWorkThreadList,
   waitsOnYou,
 } from "../../ui/src/panels/workbench/threads";
 import {
@@ -63,15 +63,18 @@ import {
 } from "../../ui/src/panels/workbench/words";
 import { useDrawn } from "../../ui/src/perf/drawn";
 import { useWaitProbe } from "../../ui/src/perf/waits";
+import { showSheet } from "./actionSheet";
 import { Icon } from "./chrome";
 import { useFocusedChat } from "./focusedChat";
+import { useMinutes, useThreads } from "./inView";
 import { useKeyboardRoom, useRoomBelow } from "./keyboard";
+import { useLatest } from "./latest";
 import { NewThreadSheet } from "./NewThreadSheet";
 import { Md } from "./Rows";
 import { SwipeRow } from "./SwipeRow";
 import { ThreadBox } from "./ThreadBox";
 import { colors } from "./theme";
-import { KindMark, litTint, ProgressLine } from "./threadMarks";
+import { DueText, KindMark, litTint, ProgressLine } from "./threadMarks";
 import { TourTarget } from "./tours/targets";
 
 const WHEN = new Intl.DateTimeFormat("en", {
@@ -81,6 +84,9 @@ const WHEN = new Intl.DateTimeFormat("en", {
   hour: "numeric",
   minute: "2-digit",
 });
+
+/** All of Workbench's list. */
+const whole = <T,>(threads: T): T => threads;
 
 type Item =
   | { readonly type: "head"; readonly owner: ThreadId | null }
@@ -99,20 +105,26 @@ export function WorkbenchScreen({
   /** Open chat, beside a chat's name on the dashboard. */
   onOpenChat?: (threadId: ThreadId, folder: FolderPath | null) => void;
 }) {
-  const { list, missing } = useWorkThreadList(client);
+  const { list, missing, shares } = useThreads(client, whole);
+  const etas = useThreadEtas(client);
   useDrawn("Workbench");
   useWaitProbe(client, "workbench: list", list === null && !missing, "workbench");
   // This chat's Workbench: `@` in its box offers the chat's files and extensions' rows.
   const focused = useFocusedChat();
   const mentionChat = chatId !== null && focused?.threadId === chatId ? focused : null;
-  const now = useMinute();
-  // The box rides the keyboard frame by frame, as the chat's and a thread's do: `KeyboardAvoidingView` moved it a whole
+  useMinutes();
+  const now = Date.now();
+  // The files sent from its box go into the chat's own folder.
+  const canFile = client.hasCapability("host.chat-folder");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another server may answer for its folders after an update
+  const localFolder = useMemo(() => chatFolder(client, chatId), [client, chatId, canFile]);
+  // The view rides the keyboard frame by frame, as the chat's and a thread's do: `KeyboardAvoidingView` moved it a whole
   // keyboard's height in one frame (the box-jump detector's 357 pt, 2026-12-02). Only the keyboard over this view
   // counts: in the details panel or on the dashboard its bottom is not the window's.
   const insets = useSafeAreaInsets();
   // The panel ends above the home indicator: that is the room below it until it is measured.
   const room = useRoomBelow(insets.bottom);
-  const keyboardRoom = useKeyboardRoom(insets.bottom, 4, room.below);
+  const keyboardRoom = useKeyboardRoom(insets.bottom, 0, room.below);
   const [tab, setTab] = useState<Filter>("Open");
   const [text, setText] = useState("");
   const [creating, setCreating] = useState(false);
@@ -124,12 +136,12 @@ export function WorkbenchScreen({
   // The app starts with open threads and recent closed ones: the Closed tab, a search or every chat's Workbench (the
   // dashboard's) reads every thread.
   useEveryThread(client, every || tab === "Closed" || !emptyQuery(query));
+  /** The chat whose threads show, those shared with it too; undefined: every chat's. */
+  const shown = every ? only : chatId;
   const own = useMemo(
     () =>
-      (list?.threads ?? []).filter((thread) =>
-        every ? only === undefined || thread.owner === only : thread.owner === chatId,
-      ),
-    [list, chatId, every, only],
+      (list?.threads ?? []).filter((thread) => shown === undefined || isOf(thread, shown, shares)),
+    [list, shares, shown],
   );
   const matched = emptyQuery(query)
     ? own
@@ -139,6 +151,10 @@ export function WorkbenchScreen({
     owner === null
       ? "No chat"
       : (list?.chats?.find((each) => each.threadId === owner)?.title ?? "A chat");
+  const sharedNames = (thread: WorkThreadSummary): string | null => {
+    const chats = sharedWith(thread, shares, shown === undefined ? thread.owner : shown);
+    return chats.length === 0 ? null : withWords(chats.map((chat) => chatName(list, chat)));
+  };
   const folderOf = (owner: ThreadId): FolderPath | null =>
     list?.chats?.find((each) => each.threadId === owner)?.folder ?? null;
   // On the dashboard each chat's threads go under its name, the chats in the order their first thread comes.
@@ -146,8 +162,10 @@ export function WorkbenchScreen({
   if (every) {
     const groups = new Map<ThreadId | null, Item[]>();
     for (const row of rows) {
-      const group = groups.get(row.thread.owner) ?? [];
-      if (group.length === 0) groups.set(row.thread.owner, group);
+      // One chat's threads all stand under its name, those shared with it too.
+      const under = shown === undefined ? row.thread.owner : shown;
+      const group = groups.get(under) ?? [];
+      if (group.length === 0) groups.set(under, group);
       group.push({ type: "thread", thread: row.thread, under: row.under });
     }
     for (const [owner, group] of groups) items.push({ type: "head", owner }, ...group);
@@ -160,7 +178,7 @@ export function WorkbenchScreen({
       { label: "Every chat", pick: undefined },
       ...owners.map((owner) => ({ label: nameOf(owner), pick: owner })),
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Show",
         options: [
@@ -186,7 +204,7 @@ export function WorkbenchScreen({
       })),
       ...tags.map((tag) => ({ label: `#${tag}`, token: `tag:${tag}` })),
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: "Filter",
         message: tags.length === 0 ? "No tags yet: add one in a thread." : undefined,
@@ -203,20 +221,19 @@ export function WorkbenchScreen({
     );
   };
 
-  /** A thread from the box's words (its first line the title) and pictures, kind New: this chat sorts it. */
+  /** A thread from the box's words (its first line the title), pictures and files, kind New: this chat sorts it. */
   const openFromMessage = async (
     words: string,
     images: { data: string; mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" }[],
   ) => {
     if (chatId === null) return undefined;
-    const made = threadFromMessage(words);
-    const title = made?.title ?? (images.length === 1 ? "An image" : `${images.length} images`);
+    const { title, text } = threadOpened(words, images.length);
     const pressed = Date.now();
     const summary = await outboxOf(client).send({
       kind: "thread",
       chat: chatId,
       title,
-      text: made?.text ?? words.trim(),
+      text,
       images,
       box: `compose:${chatId}`,
     });
@@ -265,7 +282,7 @@ export function WorkbenchScreen({
             {
               label: "Kind…",
               run: () =>
-                ActionSheetIOS.showActionSheetWithOptions(
+                showSheet(
                   {
                     title: "Kind",
                     options: [
@@ -297,7 +314,7 @@ export function WorkbenchScreen({
           ),
       },
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
+    showSheet(
       {
         title: thread.title,
         options: [...actions.map((one) => one.label), "Cancel"],
@@ -306,6 +323,23 @@ export function WorkbenchScreen({
       (index) => actions[index]?.run(),
     );
   };
+
+  const openRow = useLatest(onOpen);
+  const rowMenuNow = useLatest(rowMenu);
+  const pinRow = useLatest((thread: WorkThreadSummary) =>
+    edit(() =>
+      client
+        .port(WorkThreadsPort)
+        .setPinned({ id: thread.id, pinned: thread.pinnedAt === undefined }),
+    ),
+  );
+  const closeRow = useLatest((thread: WorkThreadSummary) =>
+    edit(() =>
+      client
+        .port(WorkThreadsPort)
+        .setState({ id: thread.id, state: thread.state === "open" ? "closed" : "open" }),
+    ),
+  );
 
   if (list === null)
     return (
@@ -436,108 +470,46 @@ export function WorkbenchScreen({
                 </View>
               );
             }
-            const item = entry;
-            const thread = item.thread;
-            const waiting = waitsOnYou(thread);
-            const lit = litOf(waiting, isNew(thread));
+            const { thread, under } = entry;
             const subs = subsOf(own, thread.id);
-            const parent = item.under ? null : titleOf(own, thread.parent);
+            const due = dueOf(thread, etas, now);
             return (
-              <ThreadSwipe
+              <ThreadRow
                 thread={thread}
-                onPin={() =>
-                  edit(() =>
-                    client
-                      .port(WorkThreadsPort)
-                      .setPinned({ id: thread.id, pinned: thread.pinnedAt === undefined }),
-                  )
-                }
-                onState={() =>
-                  edit(() =>
-                    client.port(WorkThreadsPort).setState({
-                      id: thread.id,
-                      state: thread.state === "open" ? "closed" : "open",
-                    }),
-                  )
-                }
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${item.under ? ", sub-thread" : ""}`}
-                  accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
-                  onPress={() => onOpen(thread)}
-                  onLongPress={() => rowMenu(thread)}
-                  style={({ pressed }) => [
-                    styles.row,
-                    item.under && styles.under,
-                    waiting && styles.waitingRow,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.top}>
-                    <KindMark kind={thread.kind} color={litTint(lit)} />
-                    <Text
-                      style={[
-                        styles.title,
-                        lit !== "quiet" && styles.fresh,
-                        thread.state !== "open" && styles.closed,
-                      ]}
-                      numberOfLines={2}
-                    >
-                      {thread.title}
-                    </Text>
-                    {thread.pinnedAt === undefined ? null : (
-                      <Icon name="pin.fill" size={11} color={colors.muted} />
-                    )}
-                    <Text style={styles.when}>
-                      {isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
-                    </Text>
-                  </View>
-                  {waiting || thread.progress !== null ? (
-                    <View style={styles.line}>
-                      {waiting ? (
-                        <Text style={styles.waits}>
-                          {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"}{" "}
-                          for you
-                        </Text>
-                      ) : null}
-                      {thread.progress === null ? null : (
-                        <ProgressLine progress={thread.progress} />
-                      )}
-                    </View>
-                  ) : null}
-                  {subs.total > 0 ? (
-                    <Text style={styles.meta}>
-                      {subs.closed}/{subs.total} sub-threads closed
-                    </Text>
-                  ) : null}
-                  {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
-                  {thread.last === null ? null : (
-                    <Text style={styles.last} numberOfLines={1}>
-                      {thread.last.text}
-                    </Text>
-                  )}
-                </Pressable>
-              </ThreadSwipe>
+                under={under}
+                dueText={due?.text ?? null}
+                late={due?.late ?? false}
+                since={isStandIn(thread.id) ? SENDING : sinceText(thread.updatedAt, now)}
+                subs={subs.total}
+                closedSubs={subs.closed}
+                parent={under ? null : (titleOf(own, thread.parent) ?? null)}
+                shared={sharedNames(thread)}
+                onOpen={openRow}
+                onMenu={rowMenuNow}
+                onPin={pinRow}
+                onState={closeRow}
+              />
             );
           }}
         />
       </TourTarget>
       {chatId === null ? null : (
         <>
-          <Animated.View style={keyboardRoom.homeStyle}>
-            <ThreadBox
-              client={client}
-              box="workbench"
-              label="Message the Workbench"
-              placeholder="Tell this chat what you want…"
-              sendLabel="Open a thread for it"
-              kept={`compose:${chatId}`}
-              onSend={openFromMessage}
-              chat={mentionChat}
-              testID="workbench-message"
-            />
-          </Animated.View>
+          <ThreadBox
+            client={client}
+            box="workbench"
+            below={room.below}
+            title="Workbench"
+            label="Message the Workbench"
+            placeholder="Tell this chat what you want…"
+            sendLabel="Open a thread for it"
+            kept={`compose:${chatId}`}
+            sent={null}
+            localFolder={localFolder}
+            onSend={openFromMessage}
+            chat={mentionChat}
+            testID="workbench-message"
+          />
           <NewThreadSheet
             client={client}
             chatId={chatId}
@@ -553,6 +525,110 @@ export function WorkbenchScreen({
     </Animated.View>
   );
 }
+
+/** A thread's row, drawn again only for what it shows: the list is new with each thing any agent writes. */
+const ThreadRow = memo(function ThreadRow({
+  thread,
+  under,
+  dueText,
+  late,
+  since,
+  subs,
+  closedSubs,
+  parent,
+  shared,
+  onOpen,
+  onMenu,
+  onPin,
+  onState,
+}: {
+  thread: WorkThreadSummary;
+  /** It stands under the thread it is a part of. */
+  under: boolean;
+  dueText: string | null;
+  late: boolean;
+  /** How long ago it moved. */
+  since: string;
+  subs: number;
+  closedSubs: number;
+  /** The thread it is a part of, when that one is not right above it. */
+  parent: string | null;
+  /** "with Research": the other chats that work in it. */
+  shared: string | null;
+  onOpen: (thread: WorkThreadSummary) => void;
+  onMenu: (thread: WorkThreadSummary) => void;
+  onPin: (thread: WorkThreadSummary) => void;
+  onState: (thread: WorkThreadSummary) => void;
+}) {
+  const waiting = waitsOnYou(thread);
+  const lit = litOf(waiting, isNew(thread));
+  const due = dueText === null ? null : { text: dueText, late };
+  return (
+    <ThreadSwipe thread={thread} onPin={() => onPin(thread)} onState={() => onState(thread)}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${thread.title}, ${kindLabel(thread.kind)}${thread.pinnedAt === undefined ? "" : ", pinned"}${waiting ? ", waiting on you" : lit === "news" ? ", new since you read it" : ""}${due === null ? "" : `, ${due.text}`}${under ? ", sub-thread" : ""}${shared === null ? "" : `, shared ${shared}`}`}
+        accessibilityHint="Swipe left to pin or close it; touch and hold to rename it or change its kind"
+        onPress={() => onOpen(thread)}
+        onLongPress={() => onMenu(thread)}
+        style={({ pressed }) => [
+          styles.row,
+          under && styles.under,
+          waiting && styles.waitingRow,
+          pressed && styles.pressed,
+        ]}
+      >
+        <View style={styles.top}>
+          <KindMark kind={thread.kind} color={litTint(lit)} />
+          <Text
+            style={[
+              styles.title,
+              lit !== "quiet" && styles.fresh,
+              thread.state !== "open" && styles.closed,
+            ]}
+            numberOfLines={2}
+          >
+            {thread.title}
+          </Text>
+          {thread.pinnedAt === undefined ? null : (
+            <Icon name="pin.fill" size={11} color={colors.muted} />
+          )}
+          <Text style={styles.when}>{since}</Text>
+        </View>
+        {waiting || thread.progress !== null || due !== null ? (
+          <View style={styles.line}>
+            {waiting ? (
+              <Text style={styles.waits}>
+                {thread.unanswered} {thread.unanswered === 1 ? "question" : "questions"} for you
+              </Text>
+            ) : null}
+            {thread.progress === null ? null : <ProgressLine progress={thread.progress} />}
+            <DueText due={due} />
+          </View>
+        ) : null}
+        {subs > 0 ? (
+          <Text style={styles.meta}>
+            {closedSubs}/{subs} sub-threads closed
+          </Text>
+        ) : null}
+        {parent === null ? null : <Text style={styles.meta}>Part of {parent}</Text>}
+        {shared === null ? null : (
+          <View style={styles.line}>
+            <Icon name="bubble.left.and.bubble.right" size={11} color={colors.muted} />
+            <Text style={styles.shared} numberOfLines={1}>
+              {shared}
+            </Text>
+          </View>
+        )}
+        {thread.last === null ? null : (
+          <Text style={styles.last} numberOfLines={1}>
+            {thread.last.text}
+          </Text>
+        )}
+      </Pressable>
+    </ThreadSwipe>
+  );
+});
 
 /**
  * A thread's row that swipes left to show Pin (or Unpin) and Close (or Reopen), as the chat list's rows do; a tap on
@@ -708,6 +784,7 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 22 },
   waits: { color: colors.warning, fontSize: 13, fontWeight: "600" },
   meta: { color: colors.muted, fontSize: 13, paddingLeft: 22 },
+  shared: { flex: 1, color: colors.muted, fontSize: 13 },
   last: { color: colors.muted, fontSize: 14, paddingLeft: 22 },
   group: {
     flexDirection: "row",

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expectInNotices } from "./notices";
 import { expect, realTest, screenshots, startNewChat } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /**
  * Workbench (threads, one per piece of work) in the new UI on real omp: the agent opens a thread and asks in it with
@@ -144,6 +145,130 @@ realTest.describe("Workbench", () => {
   );
 
   realTest(
+    "sending the answers that are ready leaves what is written for the other questions",
+    async ({ realApp }) => {
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(page, 'call_tool thread_open {"title":"Two questions","kind":"task","text":"-"}');
+      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      await expect(opened).toBeVisible({ timeout: 90_000 });
+      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      await send(
+        page,
+        `call_tool thread_ask ${JSON.stringify({
+          id,
+          questions: [
+            {
+              id: "order",
+              header: "Order",
+              question: "Before or after?",
+              options: [{ label: "Before" }, { label: "After" }],
+              recommended: 1,
+            },
+            { id: "change", header: "Change", question: "Anything to change?" },
+          ],
+        })}`,
+      );
+      await rail(page).getByRole("button", { name: "Workbench, 1 waiting for you" }).click();
+      const panel = workbench(page);
+      await panel.getByRole("button", { name: /^Two questions, Open/ }).click();
+      const thread = panel.getByRole("region", { name: "Thread: Two questions" });
+      const card = thread.getByRole("region", { name: /^Questions: / });
+      const written = card.getByRole("textbox", { name: "Your answer", exact: true });
+      // On a slow line the answer is on its way for seconds, in which the next one is written.
+      link.hold((call) => call.port === "A0.threads" && call.method === "sendAnswers");
+      await card.getByRole("button", { name: "Send 1 answer now" }).click();
+      await expect.poll(() => link.waiting).toBe(1);
+      await written.fill("Keep it small");
+      link.release();
+      await expect(thread.getByRole("region", { name: "Questions: Change" })).toBeVisible();
+      await expect(card.getByRole("button", { name: "Send answers" })).toBeEnabled();
+      await expect(written).toHaveValue("Keep it small");
+      await thread.getByRole("button", { name: "Threads" }).click();
+      await panel.getByRole("button", { name: /^Two questions, Open/ }).click();
+      await expect(written).toHaveValue("Keep it small");
+    },
+  );
+
+  realTest(
+    "New thread sends at the press: the thread is in the list on its way, the form is empty again, and nothing jumps",
+    async ({ realApp }) => {
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: (page) => link.attach(page) });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(page, "hello");
+      await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
+      await rail(page).getByRole("button", { name: "Workbench", exact: true }).click();
+      const panel = workbench(page);
+      await panel.getByRole("button", { name: "New thread" }).click();
+      const form = panel.getByRole("region", { name: "New thread" });
+      await form.getByRole("textbox", { name: "Title" }).fill("Late one");
+      link.hold((call) => call.port === "A0.threads" && call.method === "open");
+      await form.getByRole("button", { name: "Open the thread" }).click();
+      const row = panel.getByRole("button", { name: /^Late one, Open/ });
+      await expect(row).toBeVisible();
+      await expect.poll(() => link.waiting).toBeGreaterThan(0);
+      await panel.getByRole("button", { name: "New thread" }).click();
+      await expect(form.getByRole("textbox", { name: "Title" })).toHaveValue("");
+      await form.getByRole("textbox", { name: "Title" }).fill("The next one");
+      link.release();
+      // The answer is in once the row says when it moved, and the form being written stays.
+      await expect(form.getByRole("textbox", { name: "Title" })).toHaveValue("The next one");
+      await panel.getByRole("button", { name: "Threads" }).click();
+      await expect(panel.getByText("Sending…")).toHaveCount(0);
+      await expect(row).toHaveCount(1);
+    },
+  );
+
+  realTest(
+    "a glance at another panel loses neither the place in a thread nor the list's search",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      const long = Array.from({ length: 30 }, (_, line) => `Line ${line}`).join("\n\n");
+      await send(
+        page,
+        `call_tool thread_open ${JSON.stringify({ title: "Long one", kind: "task", text: long })}`,
+      );
+      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      await expect(opened).toBeVisible({ timeout: 90_000 });
+      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1];
+      await send(page, `call_tool thread_update ${JSON.stringify({ id, text: long })}`);
+      const button = (name: string) => rail(page).getByRole("button", { name });
+      await button("Workbench").click();
+      const panel = workbench(page);
+      const search = panel.getByLabel("Search threads");
+      await search.fill("long");
+      await panel.getByRole("button", { name: /^Long one, Open/ }).click();
+      const timeline = panel.getByRole("list", { name: "Timeline" });
+      await expect(timeline.getByText("Line 29")).toHaveCount(2, { timeout: 60_000 });
+      const top = () =>
+        timeline.evaluate((list) => {
+          let at: HTMLElement | null = list as HTMLElement;
+          while (at !== null && at.scrollHeight <= at.clientHeight + 1) at = at.parentElement;
+          return at?.scrollTop ?? -1;
+        });
+      await timeline.hover();
+      await page.mouse.wheel(0, -500);
+      await page.waitForTimeout(500);
+      const left = await top();
+      expect(left).toBeGreaterThan(100);
+
+      await button("Usage").click();
+      await expect(timeline).toHaveCount(0);
+      await button("Workbench").click();
+      await expect(timeline).toBeVisible();
+      await expect.poll(async () => Math.abs((await top()) - left)).toBeLessThan(3);
+      await panel.getByRole("button", { name: "Threads" }).click();
+      await expect(search).toHaveValue("long");
+    },
+  );
+
+  realTest(
     "a thread you open is this chat's: the chat gets it as a notice, another page in the chat follows it live, and another chat's Workbench has its own list",
     async ({ realApp }) => {
       const page = await realApp.open({ path: "/" });
@@ -217,6 +342,85 @@ realTest.describe("Workbench", () => {
       await expect(secondPanel).toContainText("No closed threads.");
       await expect(secondPanel.getByRole("button", { name: /^Relay test/ })).toHaveCount(0);
 
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "two chats share a thread: it stands in both Workbenches, both post in it, and what you write there reaches both",
+    async ({ realApp }) => {
+      const begin = async (words: string): Promise<Page> => {
+        const page = await realApp.open({ path: "/" });
+        await startNewChat(page);
+        await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+        await send(page, words);
+        await expect(transcript(page).getByText("pong")).toBeVisible({ timeout: 90_000 });
+        return page;
+      };
+      const first = await begin("Ship the release");
+      await send(
+        first,
+        'call_tool thread_open {"title":"Release day","kind":"task","text":"Numbers and notes"}',
+      );
+      const opened = transcript(first).getByText(/tool said: Opened thread [a-z0-9]+/);
+      await expect(opened).toBeVisible({ timeout: 90_000 });
+      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1];
+      const second = await begin("Measure the speed");
+      await rail(second)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      await expect(workbench(second)).toContainText("No open threads.");
+
+      // Shared from the thread's head, with a chat picked by name.
+      await rail(first)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      await workbench(first)
+        .getByRole("button", { name: /^Release day, Open/ })
+        .click();
+      const thread = workbench(first).getByRole("region", { name: "Thread: Release day" });
+      await thread.getByRole("button", { name: "Share with a chat" }).click();
+      await first.getByRole("option", { name: "Measure the speed" }).click();
+      const timeline = thread.getByRole("list", { name: "Timeline" });
+      await expect(timeline).toContainText("Shared with the chat “Measure the speed”.");
+      await expect(
+        thread.getByRole("button", { name: "Stop sharing with Measure the speed" }),
+      ).toBeVisible();
+
+      // The other chat has it now, knows how the two work in it, and may post there.
+      const row = workbench(second).getByRole("button", {
+        name: /^Release day, Open.*shared with Ship the release/,
+      });
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      mkdirSync(screenshots, { recursive: true });
+      await second.screenshot({ path: join(screenshots, "workbench-shared-list-dark.png") });
+      await row.click();
+      const there = workbench(second).getByRole("region", { name: "Thread: Release day" });
+      await expect(there.getByRole("list", { name: "Shared with" })).toContainText(
+        /Ship the release.*This chat/,
+      );
+      await expectInNotices(transcript(second), "Release day");
+      await send(
+        second,
+        `call_tool thread_update ${JSON.stringify({ id, text: "It opens in 0.8 s now" })}`,
+      );
+      await expect(timeline).toContainText("Measure the speed", { timeout: 90_000 });
+      await expect(timeline).toContainText("It opens in 0.8 s now");
+      await expect(there.getByRole("list", { name: "Timeline" })).toContainText("This chat");
+      await second.screenshot({ path: join(screenshots, "workbench-shared-dark.png") });
+
+      await thread
+        .getByRole("textbox", { name: "Write in the thread" })
+        .fill("Put it in the notes");
+      await thread.getByRole("button", { name: "Send" }).click();
+      for (const page of [first, second])
+        await expectInNotices(transcript(page), "Put it in the notes");
+
+      // Taken off again, the thread is the first chat's alone.
+      await thread.getByRole("button", { name: "Stop sharing with Measure the speed" }).click();
+      await expect(timeline).toContainText("No longer shared with the chat “Measure the speed”.");
+      await there.getByRole("button", { name: "Threads" }).click();
+      await expect(workbench(second).getByRole("tab", { name: "Open 0" })).toBeVisible();
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -358,6 +562,78 @@ realTest.describe("Workbench", () => {
       await reply.fill("second reply");
       await reply.press("Enter");
       await expect(reply).toHaveValue("second reply");
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a thread reads in the order it was written: what you write after a question that waits is the last, and a line leads back to the question",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(
+        page,
+        'call_tool thread_open {"title":"New config","kind":"task","text":"Load it"}',
+      );
+      const opened = transcript(page).getByText(/tool said: Opened thread [a-z0-9]+/);
+      await expect(opened).toBeVisible({ timeout: 90_000 });
+      const id = /Opened thread ([a-z0-9]+)/.exec((await opened.textContent()) ?? "")?.[1] ?? "";
+      const posted = transcript(page).getByText(/tool said: Posted e\d+ to thread/);
+      const post = async (first: string, times: number) => {
+        const long = Array.from({ length: 40 }, (_, at) => `Step ${at + 1} of what to know.`);
+        const text = `${first}\n\n${long.join("\n\n")}`;
+        await send(page, `call_tool thread_update ${JSON.stringify({ id, text })}`);
+        await expect(posted).toHaveCount(times, { timeout: 90_000 });
+      };
+      await post("First words.", 1);
+      const ask = {
+        id,
+        questions: [{ id: "opens", question: "Does it open now?", context: "Leave the rest on." }],
+      };
+      await send(page, `call_tool thread_ask ${JSON.stringify(ask)}`);
+      await expect(transcript(page).getByText(/tool said: Asked in thread/)).toBeVisible({
+        timeout: 90_000,
+      });
+
+      await rail(page).getByRole("button", { name: "Workbench, 1 waiting for you" }).click();
+      const panel = workbench(page);
+      await panel.getByRole("button", { name: /^New config, Open, waiting on you/ }).click();
+      const thread = panel.getByRole("region", { name: "Thread: New config" });
+      const timeline = thread.getByRole("list", { name: "Timeline" });
+      const question = thread.getByRole("region", { name: "Question: Does it open now?" });
+      const waits = thread.getByRole("button", { name: "1 question waits for you" });
+      // The thread's own opening is the first the person has not read: it opens at its top, the question far below, and
+      // the line over the box leads there.
+      await expect(timeline.getByText("First words.")).toBeInViewport();
+      await expect(question).not.toBeInViewport();
+      await waits.click();
+      await expect(question).toBeInViewport();
+      await expect(waits).toBeHidden();
+      const top = async (words: string) =>
+        (await question.getByText(words).boundingBox())?.y ?? Number.NaN;
+      expect(await top("Leave the rest on.")).toBeLessThan(await top("Does it open now?"));
+
+      // What you write goes under the question that still waits, and what the chat posts next under that.
+      const last = timeline.locator("> li").last();
+      await thread.getByRole("textbox", { name: "Write in the thread" }).fill("Trying it now");
+      await thread.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(last).toContainText("Trying it now");
+      await expect(last).toBeInViewport();
+      await post("Then these.", 2);
+      await expect(last).toContainText("Then these.");
+      await expect(question).not.toBeInViewport();
+      await waits.click();
+      await expect(question).toBeInViewport();
+      await expect(waits).toBeHidden();
+
+      // Answered, it stays where it was asked, and nothing waits any more.
+      await question.getByRole("textbox", { name: "Your answer", exact: true }).fill("Yes");
+      await thread.getByRole("button", { name: "Send answers" }).click();
+      await expect(thread.getByRole("region", { name: "Answered questions" })).toContainText("Yes");
+      await expect(last).toContainText("Then these.");
+      await timeline.getByText("First words.").scrollIntoViewIfNeeded();
+      await expect(thread.getByRole("button", { name: /waits? for you/ })).toBeHidden();
       expect(realApp.problems).toEqual([]);
     },
   );
@@ -516,7 +792,7 @@ realTest.describe("Workbench", () => {
       const panel = workbench(page);
       await panel.locator('input[type="file"]').setInputFiles(pixel);
       await expect(
-        panel.getByRole("list", { name: "Images to send" }).getByRole("img"),
+        panel.getByRole("list", { name: "Attachments" }).getByRole("listitem"),
       ).toHaveCount(1);
       // Named in the text at the caret, as the chat's message box names it, and drawn as a chip behind the text.
       const listBox = panel.getByRole("textbox", { name: "Message the Workbench" });
@@ -549,17 +825,80 @@ realTest.describe("Workbench", () => {
       await thread.locator('input[type="file"]').setInputFiles(pixel);
       await thread.locator('input[type="file"]').setInputFiles({ ...pixel, name: "second.png" });
       await expect(replyBox).toHaveValue("[Image #1, 1x1] [Image #2, 1x1] ");
-      await thread.getByRole("button", { name: "Remove pixel.png" }).click();
+      await thread.getByRole("button", { name: "Remove Image 1" }).click();
       // The second is #1 now (the space that stood between them stays, as in the chat's message box).
       await expect(replyBox).toHaveValue(/^ ?\[Image #1, 1x1\] $/);
       const reply = thread.getByRole("button", { name: "Send" });
       await expect(reply).toBeEnabled();
       await reply.click();
       await expect(shown).toHaveCount(2, { timeout: 10_000 });
-      await expect(thread.getByRole("list", { name: "Images to send" })).toHaveCount(0);
+      await expect(thread.getByRole("list", { name: "Attachments" })).toHaveCount(0);
       await expectInNotices(transcript(page), ": the person wrote:");
       mkdirSync(screenshots, { recursive: true });
       await page.screenshot({ path: join(screenshots, "workbench-images-dark.png") });
+      expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "a file goes with a thread's message into the folder of its chat, and stays with the box through a reload until then",
+    async ({ realApp }) => {
+      const page = await realApp.open({ path: "/" });
+      await startNewChat(page);
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 120_000 });
+      await send(
+        page,
+        'call_tool thread_open {"title":"Read my notes","kind":"task","text":"It waits for a file."}',
+      );
+      await expect(transcript(page).getByText(/tool said: Opened thread/)).toBeVisible({
+        timeout: 90_000,
+      });
+      const panel = workbench(page);
+      const thread = panel.getByRole("region", { name: "Thread: Read my notes" });
+      await rail(page)
+        .getByRole("button", { name: /^Workbench/ })
+        .click();
+      await panel.getByRole("button", { name: /^Read my notes/ }).click();
+      await thread.getByLabel("Files to attach").setInputFiles({
+        name: "notes 1.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("milk and bread"),
+      });
+      const held = thread.getByRole("list", { name: "Attachments" }).getByRole("listitem");
+      // Uploaded: its chip shows its size.
+      await expect(held.filter({ hasText: "notes 1.txt" })).toContainText("14 B", {
+        timeout: 30_000,
+      });
+      const reply = thread.getByRole("textbox", { name: "Write in the thread" });
+      await reply.fill("What is in it?");
+
+      await page.reload();
+      await expect(async () => {
+        const row = panel.getByRole("button", { name: /^Read my notes/ });
+        if (await row.isVisible()) await row.click({ timeout: 1_000 });
+        else if (!(await thread.isVisible()))
+          await rail(page)
+            .getByRole("button", { name: /^Workbench/ })
+            .click({ timeout: 1_000 });
+        await expect(thread).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 60_000 });
+      await expect(reply).toHaveValue("What is in it?");
+      await expect(held).toContainText("notes 1.txt");
+
+      await thread.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(held).toHaveCount(0);
+      await expect(reply).toHaveValue("");
+      const timeline = thread.getByRole("list", { name: "Timeline" });
+      await expect(timeline).toContainText("What is in it?");
+      // The thread shows the file by its name; the chat is told where it is, and omp reads it there.
+      await expect(timeline).not.toContainText("Attached files (in this chat");
+      await expectInNotices(transcript(page), "local://notes 1.txt");
+      await expect(box(page)).toHaveAttribute("data-live", "true", { timeout: 60_000 });
+      await send(page, 'call_tool read {"path":"local://notes 1.txt"}');
+      await expect(transcript(page)).toContainText("milk and bread", { timeout: 60_000 });
+      const download = page.waitForEvent("download");
+      await timeline.getByRole("button", { name: "Download notes 1.txt" }).click();
+      expect((await download).suggestedFilename()).toBe("notes 1.txt");
       expect(realApp.problems).toEqual([]);
     },
   );

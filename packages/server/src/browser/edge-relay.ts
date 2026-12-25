@@ -6,6 +6,7 @@ import {
   type RelayServer,
   startRelayServer,
 } from "@oh-my-pi/pi-coding-agent/tools/browser/relay/server";
+import { closeCode } from "../connection-rules";
 import type { Logger } from "../logging";
 import { RemoteRelay } from "./remote-relay";
 
@@ -69,6 +70,9 @@ export interface RelayHost {
    */
   carry(end: CarrierEnd, link: CarryLink): CarriedLink | string;
 }
+
+/** How often the link of a browser on another computer says that it is there. */
+export const RELAY_BEAT_MS = 15_000;
 
 const IDLE: EdgeRelayState = {
   running: false,
@@ -195,7 +199,7 @@ export class EdgeRelay implements RelayHost {
         typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer),
       );
     relay.onclose = (event) =>
-      finish(event.code === 1005 || event.code < 1000 ? 1000 : event.code, event.reason);
+      finish(event.code < 1000 ? 1000 : closeCode(event.code), event.reason);
     relay.onerror = () => finish(1011, "The relay closed the connection.");
     this.#logger?.info("edge_relay.carried", { carriers: this.#carriers });
     return {
@@ -246,13 +250,14 @@ export class EdgeRelay implements RelayHost {
   async #look(base: string): Promise<EdgeRelayState> {
     const look = (path: string) =>
       fetch(`${base}${path}`, { signal: AbortSignal.timeout(LOOK_MS) });
-    const carried = this.#isCarried();
+    // Read as the look ends: a carrier that left meanwhile is gone in the state too.
+    const carried = () => this.#isCarried();
     try {
       const version = await look("/json/version");
       if (!version.ok) {
         // 503: running, no browser connected yet.
         await version.body?.cancel();
-        return { ...IDLE, running: true, problem: this.#problem, carried };
+        return { ...IDLE, running: true, problem: this.#problem, carried: carried() };
       }
       const info = (await version.json()) as { Browser?: unknown };
       const list = await look("/json/list");
@@ -270,10 +275,10 @@ export class EdgeRelay implements RelayHost {
             active: target.active === "true",
           })),
         problem: null,
-        carried,
+        carried: carried(),
       };
     } catch {
-      return { ...IDLE, problem: this.#problem, carried };
+      return { ...IDLE, problem: this.#problem, carried: carried() };
     }
   }
 
@@ -307,6 +312,9 @@ export class EdgeRelay implements RelayHost {
    * for the chats while the link lasts. One computer's browser at a time.
    */
   #carryRelay(control: CarrierEnd, device: string | null): CarriedLink | string {
+    // The same computer again: its line went without a word here, and it was turned away until the old link timed out.
+    if (this.#remote !== null && device !== null && this.#remote.device === device)
+      this.#endRemote("replaced by a newer link");
     if (this.#remote !== null) return "Another computer's browser is joined already.";
     const relay = new RemoteRelay(control, this.#logger);
     const remote = { relay, device, control, unpublish: null as (() => Promise<void>) | null };
@@ -323,10 +331,13 @@ export class EdgeRelay implements RelayHost {
           error: error instanceof Error ? error.message : String(error),
         }),
     );
+    // So the computer notices a line that is gone (`native-link.ts`): this link says nothing by itself otherwise.
+    const beat = setInterval(() => control.send(JSON.stringify({ t: "beat" })), RELAY_BEAT_MS);
     this.#logger?.info("edge_relay.remote_joined", { port: relay.port });
     return {
       receive: (data) => relay.receive(data),
       close: () => {
+        clearInterval(beat);
         if (this.#remote !== remote) return;
         this.#remote = null;
         relay.close();

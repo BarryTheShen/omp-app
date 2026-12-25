@@ -188,10 +188,10 @@ describe("a running tool's updates", () => {
     stream.forward(output(`${"a".repeat(20_000)}tail`));
     const partial = (sent[0] as unknown as { partialResult: Record<string, unknown> })
       .partialResult;
-    expect(partial.details).toEqual({ cwd: "/work" });
+    expect(partial.details).toBeUndefined();
     const text = texts(sent)[0] ?? "";
     expect(text.endsWith("tail")).toBe(true);
-    expect(text.length).toBeLessThan(16_100);
+    expect(text.length).toBeLessThan(2_200);
   });
 
   test("updates go out four times a second at most, the newest of them", () => {

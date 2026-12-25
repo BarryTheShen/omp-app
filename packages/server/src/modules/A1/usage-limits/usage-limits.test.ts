@@ -209,6 +209,40 @@ describe("the provider usage limits omp reports", () => {
     ).toEqual(["acct-9", "Account 2", "sam@example.com", "sam@example.com (2)"]);
   });
 
+  test("a provider refused for a moment has no limit to show; one refused for longer has, with its other accounts", async () => {
+    const refused = (provider: string, resetsAt?: number) => ({
+      provider,
+      limits: [
+        {
+          window: { id: "retry-after", label: "Retry-after", ...(resetsAt && { resetsAt }) },
+          amount: { usedFraction: resetsAt === undefined ? 0 : 1 },
+        },
+      ],
+    });
+    const now = 1_000_000;
+    const service = new UsageLimitStoreService({
+      command: await fakeOmp({
+        stdout: JSON.stringify({
+          reports: [
+            refused("parallel", now + 60_000),
+            refused("exa", now - 1_000),
+            refused("openrouter", now + 3 * 3_600_000),
+            refused("openrouter"),
+          ],
+        }),
+      }),
+      env: { PATH },
+      now: () => now,
+    });
+    const result = await service.read();
+    expect(result.state === "ready" ? result.providers : null).toMatchObject([
+      {
+        providerId: "openrouter",
+        windows: [{ label: "Retry-after", usedPercent: 100, accounts: 2, usedAccounts: 1 }],
+      },
+    ]);
+  });
+
   test("says why when omp does not answer within the deadline, and stops it", async () => {
     const service = new UsageLimitStoreService({
       command: await fakeOmp({ sleepMs: 5_000 }),

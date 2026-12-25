@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { desktopBridge } from "../desktop/bridge";
 import { checkedBy, lastSeen, useLastSeen } from "../lastSeen";
+import { Line } from "../settings/Line";
 import { BarkSection } from "./BarkSection";
 import {
   currentSubscription,
@@ -103,14 +104,10 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
             : "This browser cannot get the app's notifications."}
         </p>
       ) : (
-        <div className="flex items-center gap-4 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-t1">Notifications on this device</p>
-            <p className="mt-0.5 text-xs text-t3">
-              A question waiting for you, or a turn done while no window shows its chat. Tapping one
-              opens the app at that chat.
-            </p>
-          </div>
+        <Line
+          title="Notifications on this device"
+          words="A question waiting for you, or a turn done while no window shows its chat. Tapping one opens the app at that chat."
+        >
           {mine !== null && mine !== undefined && (
             <Button size="sm" variant="ghost" onClick={test}>
               Send a test
@@ -122,7 +119,7 @@ export function PushSection({ client }: { readonly client: AppClient }): ReactNo
             disabled={busy || mine === undefined}
             onCheckedChange={turn}
           />
-        </div>
+        </Line>
       )}
       {said !== null && (
         <p role="status" className="text-xs text-t2">

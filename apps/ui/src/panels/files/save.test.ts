@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
+import { LinkLost } from "@omp-app/client";
 import type { FileHash, FolderPath, WorkspaceRelativePath } from "@omp-app/contracts";
 import { describe, expect, test } from "vitest";
 import { resolveConflict, saveText } from "./save";
-import { type FilesClient, fromBase64, toBase64 } from "./transfer";
+import { type FilesClient, fromBase64, toBase64, uploadBytes } from "./transfer";
 
 const folder = "/work" as FolderPath;
 const notes = "notes/a.md" as WorkspaceRelativePath;
@@ -92,6 +93,29 @@ describe("saving a file and the four ways out of a conflict (#2782)", () => {
       kind: "conflict",
     });
     expect(text(disk.get(notes))).toBe("theirs");
+  });
+
+  test("a line that drops as a chunk or the end of a save goes out is asked again, not a failed save", async () => {
+    const { files, disk } = fakeFiles({ [notes]: "first" });
+    const lost = new Set(["writeChunk", "commit"]);
+    // The server did it; its answer never came. It knows a call sent again, so the second answers as the first would have.
+    const answers = new Map<string, unknown>();
+    const overBadLine = new Proxy(files, {
+      get: (target, name: keyof FilesClient) => async (args: never) => {
+        if (!answers.has(name)) {
+          const answer = await (target[name] as (args: never) => Promise<unknown>)(args);
+          if (!lost.has(name)) return answer;
+          answers.set(name, answer);
+          throw new LinkLost("Connection to the app server closed");
+        }
+        return answers.get(name);
+      },
+    });
+    const hash = await uploadBytes(overBadLine, folder, notes, new TextEncoder().encode("mine"), {
+      expectedHash: opened,
+    });
+    expect(hash).toBe(sha(new TextEncoder().encode("mine")));
+    expect(text(disk.get(notes))).toBe("mine");
   });
 
   test("Overwrite puts mine on disk over theirs", async () => {

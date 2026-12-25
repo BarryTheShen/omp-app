@@ -16,6 +16,7 @@ import { PairScreen } from "./src/PairScreen";
 import { forgetServer, loadServer, type SavedServer, saveServer } from "./src/saved";
 import { smoothTap } from "./src/smoothness";
 import { colors, themeMode } from "./src/theme";
+import { touchedElement } from "./src/touched";
 import { useThemeSync } from "./src/useThemeSync";
 
 export default function App() {
@@ -53,8 +54,9 @@ export default function App() {
     // Every finger going down, for the rage-tap count (`smoothTap`); the capture answers no, so the touch goes on as before.
     <GestureHandlerRootView
       style={styles.app}
-      onStartShouldSetResponderCapture={({ nativeEvent }) => {
-        smoothTap(nativeEvent.pageX, nativeEvent.pageY);
+      onStartShouldSetResponderCapture={(event) => {
+        const { pageX, pageY } = event.nativeEvent;
+        smoothTap(pageX, pageY, touchedElement(event));
         return false;
       }}
     >
@@ -148,7 +150,7 @@ function Connected({
                 client,
                 "threadId" in left
                   ? { kind: "existing", threadId: left.threadId, folder: null }
-                  : { kind: "new", folder: left.folder },
+                  : { kind: "new", folder: left.folder, home: left.key },
               ),
           ),
     [client],

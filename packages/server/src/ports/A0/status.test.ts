@@ -131,6 +131,30 @@ describe("the status hub", () => {
     page.stop();
   });
 
+  test("Workbench's own scope holds its sections alone, and they are read for no chat", async () => {
+    const reads: string[] = [];
+    const section = (name: string, scope: StatusSection["scope"]): StatusSection => ({
+      name,
+      scope,
+      read: async (threadId) => {
+        reads.push(`${name} ${threadId}`);
+        return name;
+      },
+    });
+    const { read, follow } = hub([
+      section("todos", "app"),
+      section("thread-shares", "threads"),
+      section("jobs", "chat"),
+    ]);
+    const page = follow("threads");
+    await ticks();
+    expect(page.seen).toEqual([{ section: "thread-shares", value: "thread-shares" }]);
+    page.stop();
+    expect((await read("app")).sections).toEqual({ todos: "todos" });
+    expect((await read("chat:t1")).sections).toEqual({ jobs: "jobs" });
+    expect(reads).toEqual(["thread-shares null", "todos null", "jobs t1"]);
+  });
+
   test("a scope nobody follows is read once on asking, with no stream kept going", async () => {
     let reads = 0;
     const { time, read } = hub([

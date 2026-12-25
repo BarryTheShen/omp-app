@@ -11,6 +11,7 @@
  * each other (test iPhone, 2026-12-04). Each swipe takes over only its own way, so they never both start.
  */
 import {
+  type ComponentProps,
   createContext,
   forwardRef,
   type ReactNode,
@@ -19,7 +20,7 @@ import {
   useMemo,
   useRef,
 } from "react";
-import type { ScrollView, ScrollViewProps } from "react-native";
+import { ScrollView, type ScrollViewProps } from "react-native";
 import { Gesture, GestureDetector, type LegacyPanGesture } from "react-native-gesture-handler";
 import Animated, {
   makeMutable,
@@ -155,3 +156,20 @@ export const TranscriptScroll = forwardRef<ScrollView, ScrollViewProps>(
     return scroll === null ? view : <GestureDetector gesture={scroll}>{view}</GestureDetector>;
   },
 );
+
+/** The swipe that shuts the panel something is in (`RightPanel` gives it); null outside one. */
+export const ShutSwipeContext = createContext<LegacyPanGesture | null>(null);
+
+/**
+ * A row that scrolls sideways (the newest photos, a message's chips). In a panel that a swipe right shuts, its own
+ * scrolling goes first: back through the photos in the details panel's Workbench shut the panel instead.
+ */
+export function SidewaysScroll(props: ComponentProps<typeof ScrollView>): ReactNode {
+  const shut = useContext(ShutSwipeContext);
+  const scroll = useMemo(
+    () => (shut === null ? null : Gesture.Native().blocksExternalGesture(shut)),
+    [shut],
+  );
+  const view = <ScrollView {...props} horizontal />;
+  return scroll === null ? view : <GestureDetector gesture={scroll}>{view}</GestureDetector>;
+}

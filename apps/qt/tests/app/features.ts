@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { Desktop, Item, Which } from "./desktop";
 import {
   chatRow,
@@ -324,7 +325,41 @@ const answered = async (app: Desktop, text: string): Promise<boolean> => {
   const at = rows.lastIndexOf(text);
   return at !== -1 && rows.slice(at + 1).includes("pong");
 };
-const STOP: Which = { name: "Stop", id: "send-button" };
+export const STOP: Which = { name: "Stop", id: "send-button" };
+
+/** Holds a picture copied at `size` in the chat's box. */
+export async function attach({ app, server }: OverLine, size?: string): Promise<void> {
+  await app.copyPicture(server.root, size);
+  await app.press(await boxOf(app));
+  app.key("ctrl+v");
+  await until(
+    "the picture in the box",
+    async () => /Image/i.test((await boxOf(app)).text ?? ""),
+    20_000,
+  );
+}
+
+const withPicture: Omit<Sent, "name"> = {
+  act: async ({ app }, text) => {
+    app.key("ctrl+End");
+    app.type(` ${text}`);
+    await until("the words in the box", async () =>
+      ((await boxOf(app)).text ?? "").includes(text),
+    );
+    app.key("Return");
+  },
+  reacts: async ({ app }, text) =>
+    (await boxOf(app)).text === "" &&
+    (await there(app, { kind: "Rich", text: new RegExp(text) })),
+  done: async ({ app }, text) => {
+    const rows = (await app.all({ kind: "Rich", in: await front(app) })).map(
+      (item) => item.text ?? "",
+    );
+    const at = rows.findLastIndex((row) => row.includes(text));
+    return at !== -1 && rows.slice(at + 1).includes("pong");
+  },
+  arrived: ({ server }, text) => saidOnServer(server, text),
+};
 
 export const SENT: readonly Sent[] = [
   {
@@ -348,36 +383,21 @@ export const SENT: readonly Sent[] = [
   },
   {
     name: "Send a picture with it",
-    before: async ({ app, server }) => {
-      await app.copyPicture(server.root);
-      await app.press(await boxOf(app));
-      app.key("ctrl+v");
-      await app.one({ name: /Remove|Image 1/, in: await front(app) }).catch(() => undefined);
-      await until(
-        "the picture in the box",
-        async () => /Image/i.test((await boxOf(app)).text ?? ""),
-        20_000,
-      );
+    before: (over) => attach(over),
+    ...withPicture,
+  },
+  {
+    // 300 KB: 10 s on the evening line, had it not gone up while the person writes.
+    name: "Send a big picture once it is up",
+    before: async (over) => {
+      const before = over.line.bytes.up;
+      await attach(over, "416x240");
+      // It goes as base64.
+      const all = (Bun.file(join(over.server.root, "copied.png")).size * 4) / 3;
+      await until("the picture's way up", () => over.line.bytes.up > before + all, 90_000);
+      await Bun.sleep(3_000);
     },
-    act: async ({ app }, text) => {
-      app.key("ctrl+End");
-      app.type(` ${text}`);
-      await until("the words in the box", async () =>
-        ((await boxOf(app)).text ?? "").includes(text),
-      );
-      app.key("Return");
-    },
-    reacts: async ({ app }, text) =>
-      (await boxOf(app)).text === "" &&
-      (await there(app, { kind: "Rich", text: new RegExp(text) })),
-    done: async ({ app }, text) => {
-      const rows = (await app.all({ kind: "Rich", in: await front(app) })).map(
-        (item) => item.text ?? "",
-      );
-      const at = rows.findLastIndex((row) => row.includes(text));
-      return at !== -1 && rows.slice(at + 1).includes("pong");
-    },
-    arrived: ({ server }, text) => saidOnServer(server, text),
+    ...withPicture,
   },
   {
     name: "Send while omp works",

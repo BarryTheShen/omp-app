@@ -14,10 +14,10 @@ AbstractButton {
     property real widest: 320
     /** It says that something waits on you. */
     property bool warns: false
-    implicitHeight: Theme.px(24)
-    implicitWidth: Math.min(widest, Math.ceil(face.implicitWidth) + 20)
-    leftPadding: 10
-    rightPadding: 10
+    implicitHeight: Theme.px(warns ? 26 : 24)
+    implicitWidth: Math.min(widest, Math.ceil(face.implicitWidth) + 2 * leftPadding)
+    leftPadding: warns ? 13 : 10
+    rightPadding: leftPadding
     topPadding: 0
     bottomPadding: 0
     focusPolicy: Qt.TabFocus
@@ -35,19 +35,21 @@ AbstractButton {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: text !== ""
                 readonly property real before: (pill.running ? dot.width : icon.width) + 6 + (leadWords.visible ? leadWords.width + 6 : 0)
-                width: Math.min(Math.ceil(implicitWidth), pill.widest - 20 - before)
+                width: Math.min(Math.ceil(implicitWidth), pill.widest - 2 * pill.leftPadding - before)
                 text: pill.text
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 color: face.ink
                 font.pixelSize: Theme.small
+                font.weight: pill.warns ? Font.Medium : Font.Normal
             }
         }
     }
     background: Rectangle {
         radius: height / 2
-        color: pill.hovered || pill.down ? Theme.l1 : "transparent"
-        border.color: pill.visualFocus ? Theme.accent : Theme.l2
+        readonly property bool lit: pill.hovered || pill.down
+        color: pill.warns ? Theme.faded(Theme.warnBase, lit ? 0.15 : 0.1) : lit ? Theme.l1 : "transparent"
+        border.color: pill.visualFocus ? Theme.accent : pill.warns ? Theme.faded(Theme.warnBase, 0.4) : Theme.l2
     }
 }

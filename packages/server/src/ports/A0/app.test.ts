@@ -70,7 +70,7 @@ function keepingLogger(): {
       warn: (event, fields) => events.push({ level: "warn", event, fields: { ...fields } }),
       error: (event, fields) => events.push({ level: "error", event, fields: { ...fields } }),
       addSecret: () => undefined,
-      tail: () => "",
+      flush: () => Promise.resolve(),
     },
   };
 }
@@ -208,7 +208,8 @@ describe("AppPort", () => {
       dir: "/m",
       write: async (_file, text) => void written.push(text),
     });
-    const netLog = new NetLog({ dir: "/n", write: async () => undefined });
+    // Its clock stands still: the answer below took the server no time, however busy this computer is.
+    const netLog = new NetLog({ dir: "/n", write: async () => undefined, now: () => 1_000 });
     const alerts: Alert[] = [];
     const watch = new AlertWatch({ logged: (alert) => alerts.push(alert) });
     const handlers = appHandlers({ logger, moments, netLog, alerts: watch });
@@ -260,6 +261,28 @@ describe("AppPort", () => {
     expect(moment.parts.server).toBeUndefined();
     // Its traces came with it: each a line of the log, as when sent alone, and a slow open no alarm of its own.
     expect(events.map((event) => event.event)).toEqual(["trace"]);
+  });
+
+  test("a report that comes again, its first answer lost with the link, counts once", async () => {
+    const written: string[] = [];
+    const moments = new Moments({
+      dir: "/m",
+      write: async (_file, text) => void written.push(text),
+    });
+    const handlers = appHandlers({ moments });
+    const wait = (at: number) => ({ type: "wait", name: "chat: newest", ms: 9_000, at }) as const;
+    const tell = (events: readonly ReturnType<typeof wait>[]) =>
+      handler(handlers, "reportEvents")(
+        { device: "iphone", app: "7d32953", useMs: 0, events },
+        call(),
+      );
+    await tell([wait(1), wait(2)]);
+    await tell([wait(1), wait(2), wait(3)]);
+    await moments.written();
+    const told = written.join("").trim().split("\n");
+    expect(told.map((line) => JSON.parse(line).t)).toEqual(
+      [1, 2, 3].map((at) => new Date(at).toISOString()),
+    );
   });
 
   test("the desktop app's log raises alarms only while it does not tell its moments itself", async () => {

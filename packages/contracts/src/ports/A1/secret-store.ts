@@ -7,8 +7,8 @@ import { definePort } from "../../core/envelope";
  */
 export const SecretName = z
   .string()
-  .min(1)
-  .max(64)
+  .min(1, "Give the secret a name.")
+  .max(64, "A secret's name can have up to 64 characters.")
   .regex(
     /^[A-Za-z0-9][A-Za-z0-9_.-]*$/,
     "Use letters, digits, '_', '.' and '-', starting with a letter or digit.",

@@ -1,0 +1,59 @@
+import { describe, expect, test } from "bun:test";
+import { ClientTraceReport } from "@omp-app/contracts";
+import { STEADY, swingOn, swingWatch } from "../src/swing";
+
+/** What is told over these places of a list, one each frame. */
+function told(places: readonly number[], frameMs = 16): number[] {
+  let swing = STEADY;
+  const flung: number[] = [];
+  for (const [frame, y] of places.entries()) {
+    const seen = swingOn(swing, y, frame * frameMs);
+    swing = seen.swing;
+    if (seen.flung !== null) flung.push(seen.flung);
+  }
+  return flung;
+}
+
+describe("text flung back and forth", () => {
+  test("a list put back to its end at every other frame under a finger is told, with how far", () => {
+    const fought = Array.from({ length: 60 }, (_, frame) => (frame % 2 === 0 ? 900 : 900 - frame));
+    expect(told(fought).length).toBeGreaterThan(0);
+    expect(Math.max(...told(fought))).toBeLessThanOrEqual(60);
+  });
+
+  test("a finger that goes down and up, a flick with its bounce at the end, and a list at rest are not", () => {
+    const wave = Array.from({ length: 240 }, (_, frame) => 500 + 200 * Math.sin(frame / 12));
+    const flick = [0, 80, 150, 210, 260, 300, 330, 338, 334, 330, 330, 330];
+    const rest = Array.from({ length: 120 }, (_, frame) => 330 + (frame % 2));
+    expect(told([...wave, ...flick, ...rest])).toEqual([]);
+  });
+});
+
+test("a swing's trace says where the list was at each step, and when the app put it to its end", () => {
+  let at = 0;
+  const traces: ClientTraceReport[] = [];
+  const jumps: number[] = [];
+  const watch = swingWatch(
+    {
+      noteEvent: (event) => void (event.type === "jump" && jumps.push(event.px ?? 0)),
+      noteTrace: (report) => void traces.push(ClientTraceReport.parse(report)),
+    },
+    "chat",
+    () => at,
+  );
+  for (let frame = 0; frame < 60; frame++) {
+    at += 16;
+    if (frame % 2 === 0) watch.put("end");
+    watch.moved({
+      contentOffset: { y: frame % 2 === 0 ? 900.4 : -20 },
+      contentSize: { height: 2_000 },
+      layoutMeasurement: { height: 700 },
+    });
+  }
+  expect(jumps.length).toBeGreaterThan(1);
+  // (One in thirty seconds.)
+  expect(traces).toHaveLength(1);
+  expect(traces[0]?.supported.slice(0, 3)).toEqual(["swing", "native", "chat"]);
+  expect(traces[0]?.supported).toContain("end-ms16");
+  expect(traces[0]?.supported).toContain("y-20-rows2000-list700-ms16");
+});

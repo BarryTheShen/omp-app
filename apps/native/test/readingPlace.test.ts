@@ -12,7 +12,10 @@ function setup() {
     offset: 850,
     view: 700,
     following: false,
+    /** Where the list last said it was, when that is not where it is. */
+    known: null as number | null,
   };
+  const height = () => state.rows.reduce((sum, row) => sum + row.height, 0);
   const topOf = (key: string): number | null => {
     let y = 0;
     for (const row of state.rows) {
@@ -33,7 +36,15 @@ function setup() {
         return null;
       },
       of: topOf,
-      below: () => state.rows.reduce((sum, row) => sum + row.height, 0) - state.offset - state.view,
+      below: () => height() - (state.known ?? state.offset) - state.view,
+      toEnd: () => {
+        const end = height() - state.view;
+        if (state.offset !== end) state.known = null;
+        state.offset = end;
+      },
+      standsAtEnd: () => {
+        state.known = height() - state.view;
+      },
       following: () => state.following,
     },
     (what, px) => told.push([what, px]),
@@ -112,12 +123,42 @@ describe("text that moves by itself in the chat", () => {
     expect(told).toEqual([["the chat's end", 200]]);
   });
 
+  test("a list put at its end without a word stands there: nothing is told, however tall its rows", () => {
+    const { state, place, told } = setup();
+    state.following = true;
+    state.offset = 1_600;
+    state.known = -state.view;
+    place.changed();
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([]);
+    // From then on it is known where it is: an end that really leaves is told, and put back.
+    state.rows = [...state.rows, { key: "new", height: 300 }];
+    place.changed();
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([["the chat's end", 300]]);
+    expect(state.offset).toBe(1_900);
+  });
+
   test("a row that is gone (its steps joined into one) says nothing", () => {
     const { state, place, told } = setup();
     place.rests();
     state.rows = [{ key: "joined", height: 200 }];
     state.offset = 0;
     place.changed();
+    jest.advanceTimersByTime(1_000);
+    expect(told).toEqual([]);
+  });
+
+  test("a list that glides to its top by a tap on the clock is no text that moved by itself", () => {
+    const { state, place, told } = setup();
+    place.rests();
+    // iOS moves it for a good third of a second, and says so only once it is there; rows come in on the way.
+    while (state.offset > 0) {
+      state.offset = Math.max(0, state.offset - 75);
+      place.changed();
+      jest.advanceTimersByTime(50);
+    }
+    place.rests();
     jest.advanceTimersByTime(1_000);
     expect(told).toEqual([]);
   });

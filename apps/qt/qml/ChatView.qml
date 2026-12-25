@@ -407,6 +407,8 @@ Rectangle {
         } else if (!view.holding) {
             view.session.send(pointers.expanded(box.text), behind)
         } else {
+            view.boxProblem = Attach.notUploaded(view.held.files)
+            if (view.boxProblem !== "") return
             if (view.uploading) {
                 view.waitingToSend = true
                 view.waitingFollowUp = behind
@@ -459,8 +461,8 @@ Rectangle {
             case "tools": return toolsRow
             case "working": return workingRow
             case "shell": return shellRow
-            case "failure": return failureRow
-            case "notice": return noticeRow
+            case "failure": return row.signedOut ? signedOutRow : failureRow
+            case "notice": return row.signedOut ? signedOutRow : noticeRow
             case "custom": return customRow
             case "divider": return dividerRow
             case "marker": return dividerRow
@@ -886,6 +888,7 @@ Rectangle {
         function onDraftLoaded(text) {
             if (box.text === "") view.setBox(text)
         }
+        function onPictureReady(key, path) { if (key === "") view.attachPaths([path]) }
         function onDraftFollowed(before, next) {
             if (pointers.expanded(box.text) === before) view.setBox(next)
         }
@@ -1387,6 +1390,14 @@ Rectangle {
                 }
             }
 
+            // Its page is the chat's question, as any sign-in's: it waits behind that.
+            SignInSoon {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 2
+                visible: soon !== null && view.asks.length === 0
+                soon: view.session.chatId === "" || signBack.modelProvider === "" ? null : SignIns.soon(signBack.modelProvider)
+                back: signBack
+            }
             // What omp waits on: the oldest dialog, one at a time (the web app's `HostRequests`).
             AskCard {
                 id: askCard
@@ -1395,6 +1406,8 @@ Rectangle {
                 request: view.asks.length > 0 ? view.asks[0] : ({ id: "", method: "", params: {}, title: "" })
                 waiting: Math.max(0, view.asks.length - 1)
                 maxHeight: view.height * 0.55
+                chat: view.session.chatId
+                store: view.session
                 busy: view.answering !== "" && view.answering === request.id
                 onAnswered: (answer) => {
                     view.answering = request.id
@@ -1531,7 +1544,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
-                Layout.bottomMargin: 4
+                Layout.bottomMargin: 2
                 details: view.chatDetails
                 onAgentsWanted: view.panelWanted("agents")
             }
@@ -1546,7 +1559,6 @@ Rectangle {
                 Layout.fillWidth: true
                 session: view.session
                 tour: true
-                keepsRecorder: true
                 listens: true
                 commands: view.session.chatId !== ""
                 place: view.session.chatId
@@ -1559,6 +1571,7 @@ Rectangle {
                 onAttached: (paths) => view.attachPaths(paths)
                 takeCopied: () => view.took(view.session.pastePicture())
                 onPictureOut: (index) => view.session.removeAttachment(view.held.pictures[index].id)
+                onFileAgain: (index) => view.session.sendAttachmentAgain(view.held.files[index].id)
                 onFileOut: (index) => view.session.removeAttachment(view.held.files[index].id)
                 onSpoken: (text) => view.session.send(text, false)
                 onTextChanged: view.boxWritten()
@@ -2302,6 +2315,26 @@ Rectangle {
         }
     }
 
+    // A sign-in that is missing: a turn that stopped for it, or a notice.
+    Component {
+        id: signedOutRow
+        SignedOutRow {
+            readonly property var row: parent ? parent.row : ({})
+            width: parent ? parent.width : 0
+            what: row.signedOut || what
+            stopped: row.kind === "failure"
+            back: stopped && row.latest !== true ? null : signBack
+            onRetry: view.session.send("/retry", false)
+            onSwitchModel: modelChip.clicked()
+            onDismiss: view.session.dismissNotice(row.id)
+        }
+    }
+    SignBack {
+        id: signBack
+        session: view.session
+        modelProvider: view.session.model === "" ? "" : JSON.parse(view.session.model).provider
+    }
+
     // A request that failed, with what to do about it (`FailureRow.qml`).
     Component {
         id: failureRow
@@ -2432,7 +2465,9 @@ Rectangle {
             id: r
             readonly property var row: parent ? parent.row : ({})
             readonly property bool job: r.row.jobs !== undefined && r.row.jobs.length > 0
-            property bool open: false
+            // Kept by the view, as a step's: the row is made anew when it comes back into sight.
+            readonly property string openKey: "notice:" + (r.row.key ?? "")
+            readonly property bool open: view.callOpen(openKey)
             readonly property WholeEntry rest: WholeEntry { cut: r.row.cut ?? ""; open: r.open; session: view.session }
             width: parent ? parent.width : 0
             spacing: 4
@@ -2518,7 +2553,7 @@ Rectangle {
                         }
                     }
                 }
-                TapHandler { enabled: r.row.folds; onTapped: r.open = !r.open }
+                TapHandler { enabled: r.row.folds; onTapped: view.toggleCall(r.openKey) }
                 HoverHandler { id: noteHover; enabled: r.row.folds; cursorShape: Qt.PointingHandCursor }
             }
             Repeater {

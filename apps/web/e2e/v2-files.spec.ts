@@ -2,6 +2,7 @@ import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, realTest, startNewChat } from "./real-omp";
+import { LateAnswers } from "./slow-link";
 
 /** The WCAG contrast ratio of two computed `rgb(…)` colours. */
 function contrast(first: string, second: string): number {
@@ -83,6 +84,32 @@ realTest.describe("new UI: the Files panel", () => {
       await expect(editor(page)).toContainText("from outside", { timeout: 10_000 });
       await expect(page.getByText("Updated", { exact: true })).toBeVisible();
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "edits not saved come back after a reload, however long the file is on its way",
+    async ({ realApp }) => {
+      await mkdir(join(realApp.folder, "notes"), { recursive: true });
+      await writeFile(join(realApp.folder, "notes", "plan.md"), "# Plan\n");
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: link.attach });
+      await openFiles(page);
+      await openPlan(page);
+      await type(page, "Not saved yet.");
+      // Kept every 2 s.
+      await page.waitForTimeout(2_500);
+      link.hold((call) => call.port === "A1.workspaceFiles" && call.method !== "list");
+      await page.reload();
+      await expect(panel(page)).toBeVisible({ timeout: 120_000 });
+      await row(page, "plan.md").click();
+      await expect(page.getByText("Opening…")).toBeVisible();
+      await page.waitForTimeout(5_000);
+      link.release();
+      await expect(page.getByText("Restored unsaved edits.")).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("button", { name: "Source" }).click();
+      await expect(editor(page)).toHaveText("Not saved yet.");
+      expect(await readFile(join(realApp.folder, "notes", "plan.md"), "utf8")).toBe("# Plan\n");
     },
   );
 
@@ -312,6 +339,44 @@ realTest.describe("new UI: the Files panel", () => {
       await expect(row(page, "keep.txt")).toBeVisible({ timeout: 10_000 });
       expect(await readFile(join(realApp.folder, "keep.txt"), "utf8")).toBe("kept\n");
       expect(realApp.problems).toEqual([]);
+    },
+  );
+
+  realTest(
+    "an upload goes on and is told of with another panel in front, and a taken name is asked about before it starts",
+    async ({ realApp }) => {
+      await writeFile(join(realApp.folder, "taken.txt"), "there\n");
+      const link = new LateAnswers();
+      const page = await realApp.open({ path: "/", beforeLoad: (page) => link.attach(page) });
+      await openFiles(page);
+      await expect(row(page, "taken.txt")).toBeVisible();
+      link.hold(({ method }) => method === "beginWrite");
+      const dropped = await page.evaluateHandle(() => {
+        const transfer = new DataTransfer();
+        for (const name of ["first.txt", "taken.txt"])
+          transfer.items.add(new File([`${name}\n`], name, { type: "text/plain" }));
+        return transfer;
+      });
+      await panel(page).dispatchEvent("drop", { dataTransfer: dropped });
+      const question = page.getByRole("dialog", { name: "taken.txt is already there" });
+      await expect(question).toBeVisible();
+      expect(link.waiting).toBe(0);
+      await question.getByRole("button", { name: "Keep both" }).click();
+
+      const tray = page.getByRole("region", { name: "Uploads" });
+      await expect(tray.getByRole("progressbar", { name: "Uploading first.txt" })).toBeVisible();
+      await page
+        .getByRole("navigation", { name: "Side panel" })
+        .getByRole("button", { name: "Usage", exact: true })
+        .click();
+      await expect(row(page, "taken.txt")).toHaveCount(0);
+      await expect(tray.getByText("Waiting…")).toBeVisible();
+      link.release();
+      await expect(tray.getByText("Uploaded to the folder").last()).toBeVisible();
+      await expect
+        .poll(() => readFile(join(realApp.folder, "taken (1).txt"), "utf8").catch(() => ""))
+        .toBe("taken.txt\n");
+      expect(await readFile(join(realApp.folder, "taken.txt"), "utf8")).toBe("there\n");
     },
   );
 

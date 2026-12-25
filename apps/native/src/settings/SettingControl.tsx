@@ -2,24 +2,29 @@
  * The control for one of omp's settings, by omp's type for it, as the web app's (`apps/ui/src/settings/
  * SettingControl.tsx`): a switch; a choice (a few short ones as a segmented switch, as the web shows them, more in a
  * sheet); a text or a number, saved when the field is left (empty takes it out of the file); a list of lines; a list
- * picked from omp's entries (in order when the order matters); JSON; and a secret, set or replaced without ever being
- * shown.
+ * picked from omp's entries (in order when the order matters); a table; JSON for a value none of them can show; and a
+ * secret, set or replaced without ever being shown.
  */
+
 import type { ConfigEntry, ConfigWriteValue, JsonValue } from "@omp-app/contracts";
 import { useEffect, useState } from "react";
-import {
-  ActionSheetIOS,
-  Alert,
-  Pressable,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { SettingDef } from "../../../ui/src/settings/data";
-import { choicesOf, segmented } from "../../../ui/src/settings/model";
+import {
+  allText,
+  choiceNow,
+  choicesOf,
+  choiceValue,
+  onOff,
+  roomy,
+  segmented,
+} from "../../../ui/src/settings/model";
+import { rowsOf, tableOf } from "../../../ui/src/settings/tables";
+import { AppSwitch } from "../AppSwitch";
+import { showSheet } from "../actionSheet";
 import { colors } from "../theme";
+import { Picker } from "./app/kit";
+import { TableControl } from "./TableControl";
 
 type Write = (value: ConfigWriteValue | "unset") => void;
 
@@ -62,10 +67,21 @@ export function SettingControl({
     );
   }
   const props = { def, value, disabled, write };
+  const table = tableOf(def.key);
+  if (table !== undefined && rowsOf(table, value) !== null)
+    return (
+      <TableControl
+        label={def.label}
+        table={table}
+        value={value}
+        disabled={disabled}
+        write={write}
+      />
+    );
   switch (def.type) {
     case "boolean":
       return (
-        <Switch
+        <AppSwitch
           accessibilityLabel={def.label}
           testID={`setting-${def.key}`}
           value={value === true}
@@ -74,7 +90,17 @@ export function SettingControl({
         />
       );
     case "enum":
-      return <ChoiceControl {...props} />;
+      return onOff(def) ? (
+        <AppSwitch
+          accessibilityLabel={def.label}
+          testID={`setting-${def.key}`}
+          value={value === "on"}
+          disabled={disabled}
+          onValueChange={(on) => write({ secret: false, value: on ? "on" : "off" })}
+        />
+      ) : (
+        <ChoiceControl {...props} />
+      );
     case "number":
     case "string":
       return choicesOf(def).length > 0 ? (
@@ -83,8 +109,8 @@ export function SettingControl({
         <TextControl {...props} numeric={def.type === "number"} />
       );
     case "array":
-      if (def.json === true) return <JsonControl {...props} />;
-      return choicesOf(def).length > 0 ? <MemberControl {...props} /> : <LinesControl {...props} />;
+      if (choicesOf(def).length > 0) return <MemberControl {...props} />;
+      return allText(value) ? <LinesControl {...props} /> : <JsonControl {...props} />;
     default:
       return <JsonControl {...props} />;
   }
@@ -119,55 +145,54 @@ function Pill({
 /** One of omp's choices: a few short ones side by side, as the web's segmented switch; more, picked from a sheet. */
 function ChoiceControl({ def, value, disabled, write }: Props) {
   const choices = choicesOf(def);
-  const current = choices.find((choice) => choice.value === String(value ?? ""));
-  const pick = (chosen: { readonly value: string }) =>
-    write({ secret: false, value: def.type === "number" ? Number(chosen.value) : chosen.value });
-  if (segmented(choices))
+  const current = choices.find((choice) => choice.value === choiceNow(def, value));
+  const pick = (chosen: string) => write({ secret: false, value: choiceValue(def, chosen) });
+  if (!segmented(choices))
     return (
-      <View accessibilityRole="radiogroup" accessibilityLabel={def.label} style={styles.segments}>
-        {choices.map((choice) => {
-          const on = choice === current;
-          return (
-            <Pressable
-              key={choice.value}
-              accessibilityRole="radio"
-              accessibilityLabel={choice.label}
-              accessibilityState={{ selected: on, disabled }}
-              disabled={disabled}
-              onPress={() => {
-                if (!on) pick(choice);
-              }}
-              hitSlop={4}
-              style={[styles.segment, on && styles.segmentOn, disabled && styles.dim]}
-            >
-              <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{choice.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <Picker
+        label={def.label}
+        choices={choices}
+        chosen={current?.value}
+        {...(current !== undefined || value === undefined || value === null
+          ? {}
+          : { face: String(value) })}
+        disabled={disabled}
+        onPick={pick}
+      />
     );
+  // Long ones stand under the words, sharing the row's width.
+  const wide = roomy(def);
   return (
-    <Pill
-      label={`${current?.label ?? (value === undefined || value === null ? "Not set" : String(value))} ▾`}
-      accessibilityLabel={`${def.label}: ${current?.label ?? String(value ?? "not set")}`}
-      disabled={disabled}
-      onPress={() =>
-        ActionSheetIOS.showActionSheetWithOptions(
-          {
-            title: def.label,
-            options: [
-              ...choices.map((choice) => `${choice === current ? "✓ " : ""}${choice.label}`),
-              "Cancel",
-            ],
-            cancelButtonIndex: choices.length,
-          },
-          (index) => {
-            const chosen = choices[index];
-            if (chosen !== undefined) pick(chosen);
-          },
-        )
-      }
-    />
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={def.label}
+      style={[styles.segments, wide && styles.segmentsWide]}
+    >
+      {choices.map((choice) => {
+        const on = choice === current;
+        return (
+          <Pressable
+            key={choice.value}
+            accessibilityRole="radio"
+            accessibilityLabel={choice.label}
+            accessibilityState={{ selected: on, disabled }}
+            disabled={disabled}
+            onPress={() => {
+              if (!on) pick(choice.value);
+            }}
+            hitSlop={4}
+            style={[
+              styles.segment,
+              wide && styles.segmentWide,
+              on && styles.segmentOn,
+              disabled && styles.dim,
+            ]}
+          >
+            <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{choice.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -196,7 +221,7 @@ function TextControl({ def, value, disabled, write, numeric }: Props & { numeric
     write({ secret: false, value: draft });
   };
   return (
-    <View style={styles.field}>
+    <View style={numeric ? styles.numeric : styles.field}>
       <TextInput
         style={[styles.input, numeric && styles.number]}
         value={draft}
@@ -208,7 +233,7 @@ function TextControl({ def, value, disabled, write, numeric }: Props & { numeric
         onSubmitEditing={commit}
         editable={!disabled}
         accessibilityLabel={def.label}
-        placeholder={def.default === undefined ? "" : String(def.default)}
+        placeholder={def.default === undefined ? "Not set" : String(def.default)}
         placeholderTextColor={colors.muted}
         keyboardType={numeric ? "numbers-and-punctuation" : "default"}
         autoCapitalize="none"
@@ -304,7 +329,7 @@ function MemberControl({ def, value, disabled, write }: Props) {
             accessibilityLabel={`Add to ${def.label}`}
             disabled={disabled}
             onPress={() =>
-              ActionSheetIOS.showActionSheetWithOptions(
+              showSheet(
                 {
                   title: def.label,
                   options: [...rest.map((choice) => choice.label), "Cancel"],
@@ -403,19 +428,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  segment: { minHeight: 30, paddingHorizontal: 10, justifyContent: "center", borderRadius: 7 },
+  segmentsWide: { alignSelf: "stretch" },
+  segment: {
+    minHeight: 30,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 7,
+  },
+  segmentWide: { flex: 1 },
   segmentOn: { backgroundColor: colors.surface },
   segmentText: { color: colors.muted, fontSize: 13 },
   segmentTextOn: { color: colors.text },
   field: { gap: 4, alignSelf: "stretch" },
+  numeric: { gap: 4, alignItems: "flex-end" },
   input: {
     color: colors.text,
     fontSize: 15,
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
     backgroundColor: colors.background,
-    minWidth: 120,
   },
   number: { minWidth: 80, textAlign: "right" },
   multi: { minHeight: 80, textAlignVertical: "top" },

@@ -4,9 +4,33 @@
  */
 import { mock } from "bun:test";
 
+/** The addresses given to the share sheet. */
+export const shared: string[] = [];
+
+const appListeners = new Set<(state: string) => void>();
+/** Whether the app is in front: "active", or "background" once it was put away. */
+export const appState = {
+  now: "active",
+  set(state: "active" | "background") {
+    appState.now = state;
+    for (const listener of [...appListeners]) listener(state);
+  },
+};
+
 mock.module("react-native", () => ({
-  AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
+  AppState: {
+    get currentState() {
+      return appState.now;
+    },
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      appListeners.add(listener);
+      return { remove: () => appListeners.delete(listener) };
+    },
+  },
   I18nManager: { isRTL: false },
   Linking: { openSettings: async () => undefined },
+  // An iPhone draws three pixels to a point.
+  PixelRatio: { getPixelSizeForLayoutSize: (points: number) => Math.round(points * 3) },
   Platform: { OS: "ios" },
+  Share: { share: async ({ url }: { url: string }) => void shared.push(url) },
 }));

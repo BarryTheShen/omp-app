@@ -21,7 +21,8 @@ try {
 	if (lowered.exitCode !== 0) throw new Error("tsc failed");
 	const built = await Bun.build({ entrypoints: [join(work, "out/index.js")], target: "browser", format: "esm" });
 	if (!built.success) throw new Error(built.logs.join("\n"));
-	const code = await built.outputs[0].text();
+	// Without bun's lines naming each source: they name the folder it was built in.
+	const code = (await built.outputs[0].text()).replace(/^\/\/ \S*\/out\/\S+\.js\n/gm, "");
 	if (/\\p\{/.test(code)) throw new Error("a Unicode property escape is in the build: Qt's engine reads none");
 	if (/\bWeak(Map|Set)\b/.test(code)) throw new Error("WeakMap/WeakSet in the build: Qt's compiled JavaScript crashed in them");
 	const polyfills = `// Made by tools/visuals-qt.ts from packages/visuals: do not edit.

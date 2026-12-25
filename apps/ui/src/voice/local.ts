@@ -30,7 +30,40 @@ const pieceKey = (id: string, index: number) => `${id}/piece/${String(index).pad
 const partialKey = (id: string) => `${id}/partial`;
 const recordingKey = (id: string) => `${id}/recording`;
 
+/**
+ * A page that records holds a lock of the recording's name, shared by every window and tab of the app in this browser:
+ * another one that loads meanwhile must not take the recording for one left behind. The browser frees it when the page
+ * goes, however it goes. Null where a browser has no such locks.
+ */
+const locks: LockManager | null = globalThis.navigator?.locks ?? null;
+const lockName = (id: string) => `omp-app-voice:${id}`;
+/** Lets go of the lock of each recording this page makes. */
+const held = new Map<string, () => void>();
+
+async function holdRecording(id: string): Promise<void> {
+  if (locks === null) return;
+  await new Promise<void>((taken) => {
+    locks
+      .request(
+        lockName(id),
+        () =>
+          new Promise<void>((free) => {
+            held.set(id, free);
+            taken();
+          }),
+      )
+      // Refused (a page being closed): it records all the same.
+      .catch(() => taken());
+  });
+}
+
+function freeRecording(id: string): void {
+  held.get(id)?.();
+  held.delete(id);
+}
+
 export async function beginRecording(id: string, startedAt: number): Promise<void> {
+  await holdRecording(id);
   await set(recordingKey(id), { id, startedAt } satisfies LocalRecording, store);
 }
 
@@ -65,30 +98,55 @@ export async function endRecording(
 ): Promise<void> {
   await del(partialKey(id), store);
   await set(recordingKey(id), { id, startedAt, pieceCount } satisfies LocalRecording, store);
+  freeRecording(id);
 }
 
 /**
- * Ends the recordings a page left unfinished (it was reloaded, closed or crashed while recording), except the one
- * this page is making: the piece in the making becomes the last piece. Gives back the ids it ended.
+ * Ends the recordings a page left unfinished (it was reloaded, closed or crashed while recording): the piece in the
+ * making becomes the last piece. Gives back the ids it ended. One that another window is making now is left alone, and
+ * ended only if that window goes without ending it: `onLater` hears of it then.
  */
-export async function recoverUnfinished(except: string | null): Promise<readonly string[]> {
+export async function recoverUnfinished(
+  onLater: (id: string) => void = () => undefined,
+): Promise<readonly string[]> {
   const all = await entries<string, LocalRecording | LocalPiece>(store);
   const recovered: string[] = [];
   for (const [key, value] of all) {
     if (!key.endsWith("/recording")) continue;
-    const recording = value as LocalRecording;
-    if (recording.pieceCount !== undefined || recording.id === except) continue;
-    const partial = (await get<LocalPiece>(partialKey(recording.id), store)) ?? null;
-    let count = recording.kept ?? 0;
-    // The piece in the making, longer than 0.3 s, is the last piece.
-    if (partial !== null && partial.wav.length > 44 + 32 * 300) {
-      await set(pieceKey(recording.id, partial.index), partial, store);
-      count = Math.max(count, partial.index + 1);
+    const { id, pieceCount } = value as LocalRecording;
+    if (pieceCount !== undefined) continue;
+    if (locks === null) {
+      if (await recover(id)) recovered.push(id);
+      continue;
     }
-    await endRecording(recording.id, recording.startedAt, count);
-    recovered.push(recording.id);
+    const free = await locks.request(lockName(id), { ifAvailable: true }, async (lock) => {
+      if (lock === null) return false;
+      if (await recover(id)) recovered.push(id);
+      return true;
+    });
+    if (!free)
+      void locks
+        .request(lockName(id), async () => {
+          if (await recover(id)) onLater(id);
+        })
+        .catch(() => undefined);
   }
   return recovered;
+}
+
+/** Ends the recording if nobody has; its record is read again, as whoever made it may have ended it by now. */
+async function recover(id: string): Promise<boolean> {
+  const recording = await get<LocalRecording>(recordingKey(id), store);
+  if (recording === undefined || recording.pieceCount !== undefined) return false;
+  const partial = (await get<LocalPiece>(partialKey(id), store)) ?? null;
+  let count = recording.kept ?? 0;
+  // The piece in the making, longer than 0.3 s, is the last piece.
+  if (partial !== null && partial.wav.length > 44 + 32 * 300) {
+    await set(pieceKey(id, partial.index), partial, store);
+    count = Math.max(count, partial.index + 1);
+  }
+  await endRecording(id, recording.startedAt, count);
+  return true;
 }
 
 /** Pieces still on this device, not yet all on the server. */

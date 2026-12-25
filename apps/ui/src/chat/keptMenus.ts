@@ -4,14 +4,19 @@
  */
 import { FileSearchCandidate } from "@omp-app/contracts";
 import type { ChatHostCommand } from "@omp-app/contracts/chat-host";
-import { checkedBy, type LastSeen, lastSeen, ownLastSeen } from "../lastSeen";
+import { checkedBy, FOLDERS_KEPT, type LastSeen, lastSeenOf, ownLastSeenOf } from "../lastSeen";
 
 /** omp's commands in a folder (its skills and prompts are the folder's). */
-export const keptCommands = (folder: string): LastSeen<readonly ChatHostCommand[]> =>
-  ownLastSeen(`commands:${folder}`);
+export const keptCommands: (folder: string) => LastSeen<readonly ChatHostCommand[]> = ownLastSeenOf(
+  "commands",
+  FOLDERS_KEPT,
+);
 
-const checkFiles = checkedBy<readonly FileSearchCandidate[]>(FileSearchCandidate.array());
-const files = (folder: string) => lastSeen(`mention-files:${folder}`, checkFiles);
+const files = lastSeenOf(
+  "mention-files",
+  FOLDERS_KEPT,
+  checkedBy<readonly FileSearchCandidate[]>(FileSearchCandidate.array()),
+);
 
 /** Keeps what the folder was found to have for `query`: only what a bare `@` lists. */
 export function keepFiles(

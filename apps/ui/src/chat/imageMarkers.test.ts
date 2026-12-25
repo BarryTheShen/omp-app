@@ -37,4 +37,11 @@ describe("pictures named in a message, as omp's terminal names them", () => {
       keep: [0],
     });
   });
+
+  test("the marker of a picture added on another device does not go out without it", () => {
+    expect(compactImageMarkers("Look at [Image #1, 800x600]", 0)).toEqual({
+      text: "Look at",
+      keep: [],
+    });
+  });
 });

@@ -1,17 +1,10 @@
 import type { AppClient } from "@omp-app/client";
-import { type FolderPath, HostMetadataPort, SessionFileStore } from "@omp-app/contracts";
+import { type FolderPath, SessionFileStore } from "@omp-app/contracts";
 import { cn } from "cn";
 import { Check, ChevronsUpDown, Folder, FolderOpen } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,7 +14,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { folderName, shownFolder, typedFolder } from "./folder";
+import { folderName, shownFolder } from "./folder";
+import { OpenFolder } from "./OpenFolder";
 import type { FolderChoice } from "./useFolder";
 
 /** How many folders with chats the menu lists. */
@@ -29,7 +23,7 @@ const LISTED = 50;
 
 /**
  * The folder at the top of the sidebar: the list shows its chats, and New chat starts one there. Its menu lists the
- * folders that have chats, the one shown first, and opens any other folder by its path.
+ * folders that have chats, the one shown first, and opens any other folder (`OpenFolder`).
  */
 export function FolderMenu({
   client,
@@ -84,7 +78,7 @@ export function FolderMenu({
             ))}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setTyping(true)}>
+          <DropdownMenuItem data-tour="open-a-folder" onClick={() => setTyping(true)}>
             <FolderOpen />
             Open a folder…
           </DropdownMenuItem>
@@ -99,6 +93,7 @@ export function FolderMenu({
         {typing && (
           <OpenFolder
             client={client}
+            start={folder}
             home={home}
             onOpen={(next) => {
               choose(next);
@@ -109,87 +104,5 @@ export function FolderMenu({
         )}
       </Dialog>
     </>
-  );
-}
-
-/** Opens a folder by its typed path, once the server has found it. */
-function OpenFolder({
-  client,
-  home,
-  onOpen,
-  onClose,
-}: {
-  readonly client: AppClient;
-  readonly home: FolderPath | null;
-  readonly onOpen: (folder: FolderPath) => void;
-  readonly onClose: () => void;
-}): ReactNode {
-  const [typed, setTyped] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [checking, setChecking] = useState(false);
-  const submit = (): void => {
-    if (checking) return;
-    const result = typedFolder(typed, home);
-    if (!result.ok) {
-      setProblem(result.message);
-      return;
-    }
-    setChecking(true);
-    setProblem(null);
-    client
-      .port(HostMetadataPort)
-      .read({ folder: result.folder })
-      .then(() => onOpen(result.folder))
-      .catch((failure: unknown) =>
-        setProblem(failure instanceof Error ? failure.message : String(failure)),
-      )
-      .finally(() => setChecking(false));
-  };
-  return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>Open a folder</DialogTitle>
-        <DialogDescription>
-          Its chats show in the sidebar, and New chat starts one there.
-        </DialogDescription>
-      </DialogHeader>
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <label className="flex flex-col gap-1 text-sm text-t2">
-          Folder path
-          <input
-            // biome-ignore lint/a11y/noAutofocus: the dialog opens to take the path
-            autoFocus
-            spellCheck={false}
-            placeholder={home === null ? "/path/to/project" : "~/path/to/project"}
-            className="h-8 rounded-md border border-l2 bg-transparent px-2.5 font-mono text-[0.8125rem] text-t1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            value={typed}
-            aria-invalid={problem !== null}
-            onChange={(event) => {
-              setTyped(event.target.value);
-              setProblem(null);
-            }}
-          />
-        </label>
-        {problem !== null && (
-          <p role="alert" className="text-xs text-bad-ink">
-            {problem}
-          </p>
-        )}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={typed.trim() === "" || checking}>
-            Open
-          </Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
   );
 }

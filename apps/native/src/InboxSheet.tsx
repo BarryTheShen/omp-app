@@ -58,6 +58,7 @@ export function InboxSheet({
         ) : (
           <ScrollView
             automaticallyAdjustsScrollIndicatorInsets={false}
+            keyboardShouldPersistTaps="handled"
             accessibilityLabel="Chats that need a look"
           >
             {entries.map((entry) => (

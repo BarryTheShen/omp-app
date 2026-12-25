@@ -1,0 +1,26 @@
+# The line is gone, and nothing says so: the app starts with what it kept, a chat can be read, and what is written in it
+# stands there, on its way. sim-check.ts brings the line back afterwards.
+appId: app.ompapp.native
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Chats"
+    timeout: 30000
+- tapOn: "Chats"
+- extendedWaitUntil:
+    visible: "Fix the build, .*"
+    timeout: 20000
+- tapOn: "Fix the build, .*"
+- extendedWaitUntil:
+    visible: "Why does the build fail?"
+    timeout: 20000
+- takeScreenshot: line-gone
+- tapOn:
+    id: "message-box"
+- inputText: "written while the line was gone"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "written while the line was gone.*"
+    timeout: 10000
+- takeScreenshot: line-gone-sent

@@ -49,7 +49,7 @@ pub fn copy_after(newest: Option<f64>, live: bool, at: i64) -> f64 {
 impl Sending {
     /// The chat holds omp's copy of it.
     pub fn is_in(&self, state: &ChatState) -> bool {
-        state.holds_message(&self.text, self.images.len(), self.after)
+        state.copy_of(&self.text, self.images.len(), self.after).is_some()
     }
 
     /// The entry it shows as: an id of the events' kind, so it offers no Edit.
@@ -64,6 +64,26 @@ impl Sending {
             "message": { "role": "user", "content": content, "timestamp": at },
         })
     }
+}
+
+/// Takes off those of `thread_id` that the chat holds omp's copy of. The same words may be sent twice: each has its own
+/// copy, and one copy took both off.
+pub fn settle(all: &mut Vec<Sending>, thread_id: &str, state: &ChatState) {
+    let mut found: Vec<(String, f64)> = Vec::new();
+    all.retain_mut(|sending| {
+        if sending.thread_id != thread_id {
+            return true;
+        }
+        sending.after = after_copies(&found, &sending.text, sending.after);
+        let Some(at) = state.copy_of(&sending.text, sending.images.len(), sending.after) else { return true };
+        found.push((std::mem::take(&mut sending.text), at));
+        false
+    });
+}
+
+/// `after` for a message with these words behind the copies `found` of messages sent before it.
+pub fn after_copies(found: &[(String, f64)], text: &str, after: f64) -> f64 {
+    found.iter().filter(|(words, _)| words == text).fold(after, |after, (_, at)| after.max(*at))
 }
 
 /// The chat's rows (`rows`, the list's JSON) with those of the messages on their way after them, above the working line.
@@ -132,6 +152,25 @@ mod tests {
         assert!(holds(&[hour, hour + 5 * MINUTE, now + 1_000], away));
         assert!(!holds(&[now - 1_000], copy_after(Some((now - 1_000) as f64), false, now)));
         assert!(holds(&[now + 1_000], copy_after(None, false, now)));
+    }
+
+    #[test]
+    fn the_same_words_sent_twice_are_two_messages() {
+        let said = |time: i64| json!({
+            "type": "message", "id": format!("e{time}"),
+            "message": { "role": "user", "content": [{ "type": "text", "text": "hi" }], "timestamp": time },
+        });
+        let mut all = vec![message("1"), message("2"), Sending { thread_id: "b".into(), ..message("other") }];
+        let left = |all: &[Sending]| all.iter().map(|one| one.rows.clone()).collect::<Vec<_>>();
+        let mut state = ChatState::new(|| 0);
+        state.set_window(vec![said(10)], false, false);
+        settle(&mut all, "a", &state);
+        assert_eq!(left(&all), ["2", "other"]);
+        settle(&mut all, "a", &state);
+        assert_eq!(left(&all), ["2", "other"], "the same copy again");
+        state.set_window(vec![said(10), said(11)], false, false);
+        settle(&mut all, "a", &state);
+        assert_eq!(left(&all), ["other"]);
     }
 
     #[test]

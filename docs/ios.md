@@ -1,11 +1,11 @@
 # The iPhone app
 
-omp app for the iPhone (#112): the app's own pages inside a native app, connected to your server. It starts from the
-phone without loading the pages from the server, keeps its pairing in the iPhone's Keychain, and is installed and kept
-signed from a Linux or Windows computer with a free Apple ID: no Mac and no paid Apple account. The Home Screen web app
-stays as it is, as a fallback.
+omp app for the iPhone and the iPad (#112): a native app ([apps/native](../apps/native/README.md)), connected to your
+server. It keeps its pairing in the iPhone's Keychain and your chats on the phone, so they show at once, and it is
+installed and kept signed from a Linux or Windows computer with a free Apple ID: no Mac and no paid Apple account. The
+Home Screen web app stays as it is, as a fallback.
 
-You need: an iPhone with iOS 15 or later, a computer (Linux or Windows), a USB cable, and an Apple ID (a separate one
+You need: an iPhone with iOS 16.4 or later, a computer (Linux or Windows), a USB cable, and an Apple ID (a separate one
 just for this is best: apps signed by a free Apple ID belong to it, and a free ID signs at most 3 apps on a phone,
 SideStore included).
 
@@ -39,30 +39,38 @@ Once, on the computer and the phone:
 1. On a computer where the app is open: Settings → App → Devices → **Pair a new device**. It shows a one-time code and
    a link.
 2. Open omp app on the iPhone. Enter your server's address (as you open it in a browser, for example
-   `https://your-computer.your-tailnet.ts.net`) and the code, then **Pair**. Pasting the whole link fills in both. Or
-   **Ask to pair** and allow the request on a paired device.
+   `https://your-computer.your-tailnet.ts.net`), tap **Enter a code instead**, type the code and tap **Pair**. Or tap
+   **Ask a paired device**: the iPhone shows 6 digits, and you allow it on a device already paired that shows the same.
 
 The app keeps the address and its key in the iPhone's Keychain: it reopens without pairing again, also after a
-refresh or an update. Removing it in Settings → App → Devices signs it out at once: the app says "This iPhone is no
-longer paired with the server." with **Pair again**, which opens pairing with the address filled in. If the iPhone
-cannot keep the key, the pairing screen says so (the code is used up by then): pair again with a new code.
+refresh or an update. Once you remove it in Settings → App → Devices on the server, it has to pair again.
 
-**Another server:** the app opens one server. Settings → App → Server shows it and has **Pair with another server**;
-remove the iPhone in the first server's Devices too.
+**Another server:** the app opens one server. **Forget server** in Settings → App ends the pairing on the phone, and the
+app asks for an address again; remove the iPhone in the first server's Devices too.
 
 ## What works differently in the app?
 
-- **Files** the app makes (a download, "Open" on a PDF, a tool's image opened full size) go to the iPhone's share sheet:
-  Save to Files, AirDrop, or another app. The app has no tabs or downloads list.
-- **Voice input and photos** ask for the microphone and the camera the first time, as any app does.
-- **Links** to other sites open in Safari.
-- **The keyboard** has no ▲ ▼ ✓ bar above it, so the chat keeps that room; drag down anywhere outside the box you
-  type in (on the chat, say) to put the keyboard away, as in Messages.
-- **The whole screen** is the app's, edge to edge: the chat list starts right under the status bar (the Home Screen
-  web app had to leave room there for a blur iOS draws over it).
-- **Scrolling and motion** follow the screen's own rate: 120 frames a second on a ProMotion iPhone, where Safari and
-  the Home Screen web app stay at 60. (iOS holds a web page at 60; the app lifts that with a setting of WebKit's own
-  that only an app outside the App Store may use.)
+- **Chats are kept on the phone:** the newest messages of your chats and the older parts you read. A chat opens at once
+  from them and catches up behind, on a poor connection too.
+- **The chat list and the details** come in from the sides: the list with a swipe from the left, the details (the web
+  app's side panel) with one that starts at the screen's right edge. The first four parts of the details sit in the bar at
+  their foot; **More** holds the rest, and **Edit** orders them.
+- **A row opens on its actions with a swipe:** a chat's on Pin and Delete (to the right), a Workbench thread's on Pin and
+  Close (to the left).
+- **On an iPad, or in any window at least 700 pt wide,** the chat list, one to three chats and the details of the chat in
+  front stand side by side. **Open beside**, in the menu of a touch-and-hold on a chat, puts it next to the others; the
+  lines between them are dragged. What does not fit after turning the iPad is hidden, not closed. Settings has its sections
+  at the left and the chosen one at the right; where that needs more room, it covers the details, then the chat list, until
+  you go back.
+- **After you leave it** the app stays connected for 10 minutes, so coming back finds your chats current. Settings → App →
+  **Stay connected** has Off, 10 min, 30 min and Always. iOS stops an app a few seconds after it leaves the screen unless
+  it plays sound, so the app plays silence for that time.
+- **Notifications:** now and then (iOS decides when, at the earliest every 15 minutes) the app looks at the server and
+  shows one for each chat that began waiting for you or ended its turn. To get them at once, use
+  [Bark](devices.md#notifications-through-bark).
+- **A file** you take out of the app goes to the iPhone's share sheet: Save to Files, AirDrop, or another app.
+- **Links** to other sites open in your browser.
+- **The microphone, the camera and your photos** are asked for the first time you use each.
 
 ## The widget
 
@@ -108,33 +116,29 @@ widget use 3 of the 10 App IDs a free Apple ID may make in 7 days.
 
 ## How does it stay current with my server?
 
-By itself. The app is installed with the pages of its release, and your server's pages change with every server
-update. Each time the app connects, it compares its pages with the server's (`/app-pages.json` lists every file of the
-server's pages with its SHA-256). When they differ it downloads the server's pages in the background, checks each file,
-and shows "The app was updated. Reload to use the new version."; **Reload** opens them, back on the chat you had open,
-and the app keeps opening them after that. Nothing is downloaded when they are the same.
+Over the air. A new `.ipa` is needed only when the app's native part changes; new features and fixes come as an update
+from the server the phone is paired with, once one is published there.
 
-So a new `.ipa` is needed only when the app's native part changes; new features and fixes in the pages arrive this way.
-
-- **Pages that need a newer app** (they call something the installed app's native part does not have) are not taken:
-  the banner says "The server has newer pages than this app, which could not take them" with the reason. Install the
-  newest `omp-app_<version>.ipa` then.
-- **Pages that fail to start** within 30 seconds of the app on screen go back to the pages it was installed with. Time
-  the app spends in the background (switched away, screen locked) does not count. A build is offered a second time;
-  failing again, it is not taken, and the banner says it "did not start in this app".
-- **A download that fails** (a file that did not arrive, the server restarting for a release) says nothing: the app
-  tries again at its next look.
-- **The banner goes** once a later look finds nothing wrong (the server's pages are the app's own again, say).
-- **Every look's result** goes to the server's log (a `trace` line with `pages-update` and what happened), so a phone
-  that keeps its old pages shows why.
-- **A server older than this** lists no pages; the app keeps its own.
+- **Publishing,** on the server's own computer, from a checkout of the code:
+  `bun apps/native/scripts/publish-update.ts --ipa <the .ipa installed on the phone>`. The script stops when the update
+  does not fit that build: install the newer `.ipa` then. The server signs each update, and the app refuses one that is
+  not signed with the key it was built for ([apps/native](../apps/native/README.md#updates-over-the-air)). Where nobody
+  publishes, install the `.ipa` of each release you update the server to.
+- **On the phone:** the app looks when it starts and when it comes back to the front (at most every ten minutes). A banner
+  offers what it finds: **Download** or **Later**, then its bar, then **Restart** (or **Later**: it runs from the next
+  start). Settings → App → This app says which update runs and has **Check for updates**, **Restart to update** and
+  **Download updates automatically** (off at first).
+- **A download is small:** the phone gets only what differs from the update it runs, some hundred KB, where the server
+  has that.
+- **An update that does not start** is left again, and the server offers that phone the one before it.
+- **A look or download that fails** (the phone was locked, a slow connection) is tried again when you come back to the app
+  after a minute.
 
 ## How do I update it to a new build?
 
 Install the new `omp-app_<version>.ipa` with the **same Apple ID** (iloader's **Import any IPA**, or in SideStore **+** and the
 file): it replaces the app and keeps its pairing and drafts. With another Apple ID it would be another app, with its own
-empty data. A new build opens its own pages first, then takes the server's as above. Only a change to the app's native
-part needs a new build; the release notes say when.
+empty data. A new build starts as it was built, then takes the newest update your server has for it, as above.
 
 ## How do I renew its signature every 7 days?
 
@@ -162,5 +166,6 @@ key. iloader's revoke frees the Apple ID's slots; App IDs cannot be deleted and 
 
 A free Apple ID gives the app no push notifications and no iCloud
 ([Apple's capabilities by membership](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)):
-the app reconnects and catches up whenever it is opened. TestFlight (Apple Developer Program, $99 a year) would remove
+notifications come through Bark or the app's own looks (above), and the app catches up whenever it is opened. TestFlight
+(Apple Developer Program, $99 a year) would remove
 the 7-day refresh; it is not needed.

@@ -1,6 +1,9 @@
 import { type ComponentType, createElement, type ReactNode, use } from "react";
 import { oncePerPage } from "./oncePerPage";
 
+/** A part drawn this soon after its code failed to load shows that; later, its code is asked for again. */
+const FAILURE_KEPT_MS = 1_000;
+
 /**
  * A component whose code loads when it is first wanted, or earlier with `preload`, and that draws at once once its code
  * is there. `React.lazy` suspends at its first draw even when its code was loaded long before (it learns so from a
@@ -15,12 +18,25 @@ export function loadable<P extends object>(
   readonly preload: () => Promise<ComponentType<P>>;
 } {
   let loaded: ComponentType<P> | undefined;
+  let failed: { readonly why: unknown; readonly at: number } | undefined;
   const preload = oncePerPage(() =>
-    load().then((component) => {
-      loaded = component;
-      return component;
-    }),
+    load().then(
+      (component) => {
+        loaded = component;
+        return component;
+      },
+      (why: unknown) => {
+        failed = { why, at: performance.now() };
+        throw why;
+      },
+    ),
   );
-  const Component = (props: P): ReactNode => createElement(loaded ?? use(preload()), props);
+  const Component = (props: P): ReactNode => {
+    if (loaded !== undefined) return createElement(loaded, props);
+    // React draws the part again when its load failed, to show that. A load begun by that draw would fail as well and be
+    // drawn again, without an end: 550 requests a second on a dead line, and never a word of it (until 2026-12-24).
+    if (failed !== undefined && performance.now() - failed.at < FAILURE_KEPT_MS) throw failed.why;
+    return createElement(use(preload()), props);
+  };
   return { Component, preload };
 }

@@ -10,8 +10,12 @@ import {
   useState,
 } from "react";
 import { FileDialog } from "../panels/files/FileDialog";
-import { FileLinkContext } from "../vendor/collab-web/components/transcript/Markdown";
-import { resolveFileLink } from "./fileLinks";
+import { openedFiles } from "../panels/files/openedFiles";
+import {
+  FileLinkContext,
+  FilesAheadContext,
+} from "../vendor/collab-web/components/transcript/Markdown";
+import { filesOf, resolveFileLink } from "./fileLinks";
 
 /**
  * The app's one way of following links in rendered text (the chat's replies, Workbench, questions, plans, previews,
@@ -26,6 +30,8 @@ export interface FileOpener {
   readonly open: (folder: FolderPath, path: WorkspaceRelativePath, back: string) => void;
   /** Says why a link was not followed, for a moment. */
   readonly say: (text: string) => void;
+  /** Loads the small ones of the files a text on the screen links to; returns what lets go of them. */
+  readonly ahead: (folder: FolderPath, paths: readonly WorkspaceRelativePath[]) => () => void;
 }
 
 const OpenerContext = createContext<FileOpener | null>(null);
@@ -84,8 +90,9 @@ export function LinkEngine({
     () => ({
       open: (folder, path, back) => setViewing({ folder, path, back }),
       say: (text) => setNotice({ text, at: Date.now() }),
+      ahead: (folder, paths) => openedFiles(client).ahead(folder, paths),
     }),
-    [],
+    [client],
   );
   return (
     <OpenerContext value={opener}>
@@ -124,7 +131,7 @@ export function FileOpenerScope({
 }): ReactNode {
   const around = use(OpenerContext);
   const opener = useMemo<FileOpener | null>(
-    () => (around === null || open === null ? around : { open, say: around.say }),
+    () => (around === null || open === null ? around : { ...around, open }),
     [around, open],
   );
   return <OpenerContext value={opener}>{children}</OpenerContext>;
@@ -155,9 +162,18 @@ export function LinkPlace({
     () => follower(opener, folder, from, backTo),
     [opener, folder, from, backTo],
   );
+  const ahead = useMemo(
+    () =>
+      opener === null || folder === null
+        ? null
+        : (hrefs: readonly string[]) => opener.ahead(folder, filesOf(hrefs, folder, from)),
+    [opener, folder, from],
+  );
   return (
     <PlaceContext value={place}>
-      <FileLinkContext value={follow}>{children}</FileLinkContext>
+      <FileLinkContext value={follow}>
+        <FilesAheadContext value={ahead}>{children}</FilesAheadContext>
+      </FileLinkContext>
     </PlaceContext>
   );
 }

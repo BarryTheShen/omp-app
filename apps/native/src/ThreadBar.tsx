@@ -1,26 +1,29 @@
 /**
  * A Workbench thread's head, kept in reach: a bar pinned above the timeline with what the head says in one line (open
- * or closed, Waiting on you, the kind, the steps as "3/5" with a bar, the first tags), and a tap on it (or on the title
- * in the top bar) opens the whole head in a sheet: rename, kind, tags, steps, links, the parent and sub-threads, Close
- * thread or Reopen. The head scrolled away with the timeline, so a long thread hid it.
+ * or closed, Waiting on you, the kind, the steps as "3/5" with a bar, when its work is there, the first tags), and a tap
+ * on it (or on the title in the top bar) opens the whole head in a sheet: rename, kind, tags, steps, links, the parent
+ * and sub-threads, Close thread or Reopen. The head scrolled away with the timeline, so a long thread hid it.
  */
 import type { WorkThreadSummary } from "@omp-app/contracts";
 import type { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { Due } from "../../ui/src/panels/workbench/etas";
 import { isOpen, waitsOnYou } from "../../ui/src/panels/workbench/threads";
 import { kindLabel, STATE_LABELS } from "../../ui/src/panels/workbench/words";
 import { Icon } from "./chrome";
 import { colors } from "./theme";
-import { KindMark, ProgressLine } from "./threadMarks";
+import { DueText, KindMark, ProgressLine } from "./threadMarks";
 
 /** How many tags the bar names before "+N". */
 const TAGS_SHOWN = 2;
 
 export function ThreadBar({
   summary,
+  due,
   onOpen,
 }: {
   readonly summary: WorkThreadSummary;
+  readonly due: Due | null;
   readonly onOpen: () => void;
 }): ReactNode {
   const tags = summary.tags ?? [];
@@ -49,6 +52,7 @@ export function ThreadBar({
             <ProgressLine progress={summary.progress} />
           </View>
         )}
+        <DueText due={due} />
         {tags.slice(0, TAGS_SHOWN).map((tag) => (
           <Text key={tag} style={styles.tag} numberOfLines={1}>
             {tag}
@@ -90,7 +94,13 @@ export function ThreadHeadSheet({
             <Text style={styles.done}>Done</Text>
           </Pressable>
         </View>
-        <ScrollView automaticallyAdjustsScrollIndicatorInsets={false}>{children}</ScrollView>
+        {/* A choice made while the keyboard is up counts at the first tap, also in what opens over it (`ThreadChats`). */}
+        <ScrollView
+          automaticallyAdjustsScrollIndicatorInsets={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {children}
+        </ScrollView>
       </View>
     </Modal>
   );

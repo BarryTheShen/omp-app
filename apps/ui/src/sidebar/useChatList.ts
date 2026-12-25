@@ -6,7 +6,6 @@ import {
   type RunningSession,
   SessionFile,
   SessionFileStore,
-  type SessionListResult,
   SessionPinStore,
   type ThreadId,
 } from "@omp-app/contracts";
@@ -15,34 +14,35 @@ import { readFirstPrompts } from "../chat/firstPrompts";
 import { noteSavedTitles } from "../chat/savedTitles";
 import { forgetWindow } from "../chat/windowCache";
 import { follow } from "../follow";
-import { lastSeen } from "../lastSeen";
+import { FOLDERS_KEPT, lastSeenOf } from "../lastSeen";
+import { keepSameList, keepSameSet } from "../same";
+import { chatsOf, firstPageArgs } from "./listArgs";
+import { type OlderChats, useOlderChats } from "./olderChats";
 import { titleOf } from "./title";
 import { useCopiesCurrent } from "./useCopiesCurrent";
 
 /** How long a burst of file and turn changes is gathered before the list is read again. */
 const SETTLE_MS = 250;
 const LIMIT = 50;
-/** The pages a search reads the older chats in: the most the server gives at once. */
-const OLDER_PAGE = 100;
 
 /**
  * A folder's chats as the list showed them last, also after a reload, so the list is there at once while it is read
  * again. The copy kept leaves out each chat's subagents (the list does not show them, and they can be many).
  */
-const keptChats = (folder: FolderPath) =>
-  lastSeen<readonly SessionFile[]>(`chats:${folder}`, (stored) => {
-    if (!Array.isArray(stored)) return undefined;
-    const sessions: SessionFile[] = [];
-    for (const each of stored) {
-      const parsed = SessionFile.safeParse(each);
-      if (!parsed.success) return undefined;
-      sessions.push(parsed.data);
-    }
-    return sessions;
-  });
+const keptChats = lastSeenOf<readonly SessionFile[]>("chats", FOLDERS_KEPT, (stored) => {
+  if (!Array.isArray(stored)) return undefined;
+  const sessions: SessionFile[] = [];
+  for (const each of stored) {
+    const parsed = SessionFile.safeParse(each);
+    if (!parsed.success) return undefined;
+    sessions.push(parsed.data);
+  }
+  return sessions;
+});
 
 /** The launch folder's chats, kept current: which run a turn now, and which are pinned (omp's pins). */
-export interface ChatList {
+export interface ChatList extends OlderChats {
+  /** The newest chats, then the pinned ones older than those. */
   readonly sessions: readonly SessionFile[];
   /**
    * The chats whose first reply runs now. omp writes a chat's file only once that reply is done, so these are not in
@@ -63,14 +63,6 @@ export interface ChatList {
    * sentence; this tab's own panes do not count, so a chat may be deleted while one of them shows it.
    */
   readonly remove: (session: SessionFile) => Promise<void>;
-  /**
-   * The chats older than the list's first page, read by `readOlder` for a search: the list shows the newest 50, and a
-   * search for an older chat's title found nothing (live test, round 6). Read page by page; `readingOlder` while it is.
-   */
-  readonly older: readonly SessionFile[];
-  readonly readingOlder: boolean;
-  /** Reads the chats past the first page again, from where it ended; a read under way gives way to it. */
-  readonly readOlder: () => void;
 }
 
 /** What a title search looks through: the list's chats, then the older ones a search read. */
@@ -98,14 +90,9 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
   const reread = useRef<() => Promise<void>>(async () => undefined);
   /** The chats the list read last has files for: a chat starting that is not among them has its row added at once. */
   const listedIds = useRef<ReadonlySet<string>>(new Set());
-  /** The list as the server said it last, for what keeps its chats' copies current. */
+  /** The list's newest chats as the server said them last, for what keeps their copies current. */
   const listedNow = useRef<readonly SessionFile[]>([]);
-  /** Where the first page ended: the older chats are read from there. */
-  const firstCursor = useRef<SessionListResult["nextCursor"]>(null);
-  const [older, setOlder] = useState<readonly SessionFile[]>([]);
-  const [readingOlder, setReadingOlder] = useState(false);
-  /** The read of the older chats under way: a newer one, or another folder, makes it stop. */
-  const olderRead = useRef(0);
+  const { older, readingOlder, readOlder, firstPage } = useOlderChats(client, folder);
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -114,19 +101,19 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     setSessions(kept);
     listedIds.current = new Set(kept.map((session) => session.id));
     listedNow.current = [];
-    firstCursor.current = null;
-    olderRead.current += 1;
-    setOlder([]);
-    setReadingOlder(false);
     // The paused chats; a server older than the pause list has none to give, and the list reads on without them.
     const readPaused = async (): Promise<void> => {
       const listed = await client.port(SessionFileStore).listPaused({ folder });
-      if (active) setPaused(new Set(listed.chats.map((chat) => chat.id)));
+      if (!active) return;
+      const ids = new Set(listed.chats.map((chat) => chat.id));
+      setPaused((current) => keepSameSet(current, ids));
     };
     // The chats the app continues after their usage limit; a server older than that list has none to give.
     const readContinuing = async (): Promise<void> => {
       const listed = await client.port(SessionFileStore).listContinuing({ folder });
-      if (active) setContinuing(new Set(listed.chats.map((chat) => chat.id)));
+      if (!active) return;
+      const ids = new Set(listed.chats.map((chat) => chat.id));
+      setContinuing((current) => keepSameSet(current, ids));
     };
     // The first messages of chats another page started: the rows show them as that page's do, until omp writes the
     // file (#2825).
@@ -141,25 +128,28 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     const read = async (): Promise<void> => {
       void readPaused().catch(() => undefined);
       void readContinuing().catch(() => undefined);
-      const listed = await client.port(SessionFileStore).listSessions({ folder, limit: LIMIT });
+      const asked = firstPageArgs(client);
+      const listed = await client
+        .port(SessionFileStore)
+        .listSessions({ folder, limit: LIMIT, ...asked });
       if (!active) return;
+      // Asked before the server had said what it can do (a first visit): once more, for the pinned ones.
+      if (asked.withPinned !== firstPageArgs(client).withPinned) soon();
       listedNow.current = listed.sessions;
-      keptChats(folder).set(listed.sessions.map((session) => ({ ...session, subagents: [] })));
-      setSessions(listed.sessions);
-      firstCursor.current = listed.nextCursor;
-      listedIds.current = new Set(listed.sessions.map((session) => session.id));
+      const rows = chatsOf(listed).map((session) => ({ ...session, subagents: [] }));
+      keptChats(folder).set(rows);
+      setSessions((current) => keepSameList(current, rows));
+      firstPage(listed);
+      listedIds.current = new Set(rows.map((session) => session.id));
       // A window and its workspace show the name the list shows (#2829).
-      noteSavedTitles(listed.sessions.map((session) => [session.id, titleOf(session)] as const));
-      setStarting(listed.running ?? []);
+      noteSavedTitles(rows.map((session) => [session.id, titleOf(session)] as const));
+      setStarting((current) => keepSameList(current, listed.running ?? []));
       void nameStarting(listed.running ?? []);
-      setRunning(
-        new Set([
-          ...listed.sessions
-            .filter((session) => session.turn === "running")
-            .map((session) => session.id),
-          ...(listed.running ?? []).map((chat) => chat.id),
-        ]),
-      );
+      const busy = new Set([
+        ...rows.filter((session) => session.turn === "running").map((session) => session.id),
+        ...(listed.running ?? []).map((chat) => chat.id),
+      ]);
+      setRunning((current) => keepSameSet(current, busy));
     };
     const soon = (): void => {
       clearTimeout(timer);
@@ -181,7 +171,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           const next = new Set(current);
           if (change.busy) next.add(change.id);
           else next.delete(change.id);
-          return next;
+          return keepSameSet(current, next);
         });
         // A chat whose first reply starts has no file yet: its row shows now, named by its first message, instead of
         // after the list is read again (seconds in a folder of many chats). A chat kept ready has no id of its own yet.
@@ -205,7 +195,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           const next = new Set(current);
           if (change.pausedAt === null) next.delete(change.id);
           else next.add(change.id);
-          return next;
+          return keepSameSet(current, next);
         });
       }),
       follow(client.subscribe(SessionFileStore, "continueChanged"), (change) => {
@@ -214,9 +204,11 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
           const next = new Set(current);
           if (change.continuesAt === null) next.delete(change.id);
           else next.add(change.id);
-          return next;
+          return keepSameSet(current, next);
         });
       }),
+      // An older chat comes into the list as it is pinned, and leaves it as it is not.
+      follow(client.subscribe(SessionPinStore, "changed"), () => soon()),
     ];
     return () => {
       active = false;
@@ -224,7 +216,7 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
       clearTimeout(timer);
       for (const stop of stops) stop();
     };
-  }, [client, folder]);
+  }, [client, folder, firstPage]);
 
   useCopiesCurrent(client, folder, () => ({
     sessions: listedNow.current,
@@ -233,7 +225,12 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
 
   const readPins = useCallback(async (): Promise<void> => {
     const listed = await client.port(SessionPinStore).list({});
-    setPins({ ids: new Set(listed.pins.map((pin) => pin.sessionId)), revision: listed.revision });
+    const ids = new Set(listed.pins.map((pin) => pin.sessionId));
+    setPins((current) =>
+      current.revision === listed.revision && keepSameSet(current.ids, ids) === current.ids
+        ? current
+        : { ids, revision: listed.revision },
+    );
   }, [client]);
 
   useEffect(() => {
@@ -275,39 +272,6 @@ export function useChatList(client: AppClient, folder: FolderPath): ChatList {
     },
     [client, readPins],
   );
-
-  const readOlder = useCallback((): void => {
-    const read = ++olderRead.current;
-    const first = firstCursor.current;
-    if (first === null) {
-      setOlder([]);
-      return;
-    }
-    setReadingOlder(true);
-    void (async () => {
-      const found: SessionFile[] = [];
-      let cursor: SessionListResult["nextCursor"] = first;
-      try {
-        while (cursor !== null) {
-          const page = await client
-            .port(SessionFileStore)
-            .listSessions({ folder, cursor, limit: OLDER_PAGE });
-          if (read !== olderRead.current) return;
-          found.push(...page.sessions.map((session) => ({ ...session, subagents: [] })));
-          // Each page as it comes: the first older matches show while the rest are read.
-          setOlder([...found]);
-          // An older chat opened from a search is named as the list names it: its window, workspace and the phone's
-          // top bar showed "New chat" (live test, phone round 8).
-          noteSavedTitles(page.sessions.map((session) => [session.id, titleOf(session)] as const));
-          cursor = page.nextCursor;
-        }
-      } catch {
-        // A page that failed ends the read: the chats found so far stay searchable.
-      } finally {
-        if (read === olderRead.current) setReadingOlder(false);
-      }
-    })();
-  }, [client, folder]);
 
   const rename = useCallback(
     async (id: ThreadId, name: string): Promise<void> => {

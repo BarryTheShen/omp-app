@@ -20,7 +20,11 @@ ColumnLayout {
     readonly property PortCalls calls: PortCalls {}
     readonly property var job: updates === null ? null : updates.job
     readonly property var schedule: updates === null ? undefined : updates.schedule
-    readonly property string window: schedule === undefined ? "" : Omp.windowWords(schedule.installHour)
+    // The server names its time zone with its usage rules, which go by it; until it has, the hours are said to be its own.
+    property var ahead: null
+    readonly property string window: schedule === undefined ? "" : Omp.windowWords(schedule.installHour, ahead)
+    /** The install hour on this computer's clock. */
+    readonly property int hour: schedule === undefined ? 3 : Omp.hourHere(schedule.installHour, ahead)
     readonly property bool following: updates !== null && (updates.request !== null || (job !== null && job.running !== undefined))
 
     function dayOf(at) {
@@ -59,6 +63,9 @@ ColumnLayout {
         calls.call("A0.app", "serverInfo", {}, (answer) => {
             omp.version = answer.omp === undefined || answer.omp === null ? null : answer.omp.version
         }, () => {})
+        calls.call("A0.chatSession", "usageRules", {}, (answer) => {
+            omp.ahead = Omp.hoursAhead(session.zoneMinutes(answer.timeZone), -new Date().getTimezoneOffset())
+        }, () => {})
         read()
     }
     Timer {
@@ -89,16 +96,11 @@ ColumnLayout {
     ColumnLayout {
         visible: omp.updates !== null && omp.schedule !== undefined && omp.job !== null
         Layout.fillWidth: true
-        spacing: 10
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            spacing: 16
-            SettingText {
-                title: "Automatic updates"
-                detail: omp.schedule === undefined ? "" : Omp.ended(Omp.everyWords(omp.schedule.everyNights)
+        spacing: 0
+        AppLine {
+            title: "Automatic updates"
+            words: omp.schedule === undefined ? "" : Omp.ended(Omp.everyWords(omp.schedule.everyNights)
                     + " a newer omp is tested on its own. When it passes, the app moves to it " + omp.window + ", with every chat paused across the move")
-            }
             AppSwitch {
                 on: omp.updates !== null && omp.updates.enabled
                 enabled: !omp.saving
@@ -106,14 +108,9 @@ ColumnLayout {
                 onToggled: omp.save({ enabled: checked }, "The switch was not saved")
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            spacing: 16
-            SettingText {
-                title: "Look for a new omp"
-                detail: "How often the job looks for a newer omp to test."
-            }
+        AppLine {
+            title: "Look for a new omp"
+            words: "How often the job looks for a newer omp to test."
             SettingRow.Picker {
                 id: nightsPick
                 readonly property var choices: omp.schedule === undefined ? [] : Omp.menuChoices(Omp.NIGHT_PRESETS, omp.schedule.everyNights, Omp.nightsLabel)
@@ -137,6 +134,7 @@ ColumnLayout {
         RowLayout {
             visible: omp.typing !== null
             Layout.alignment: Qt.AlignRight
+            Layout.bottomMargin: 12
             spacing: 8
             readonly property real typed: omp.typing === null || omp.typing.trim() === "" ? NaN : Number(omp.typing)
             readonly property bool valid: Number.isInteger(typed) && typed >= Omp.NIGHTS.least && typed <= Omp.NIGHTS.most
@@ -166,41 +164,31 @@ ColumnLayout {
             }
             SettingRow.Plain { text: "Cancel"; onClicked: omp.typing = null }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            spacing: 16
-            SettingText {
-                title: "Install from"
-                detail: Omp.ended("A new omp that passed installs " + omp.window + ". Every chat is paused for the move, a reply under way too, and goes on after it")
-            }
+        AppLine {
+            title: "Install from"
+            words: Omp.ended("A new omp that passed installs " + omp.window) + " Every chat is paused for the move, a reply under way too, and goes on after it."
             SettingRow.Plain {
                 id: dialButton
                 outlined: true
                 enabled: !omp.saving
-                text: omp.schedule === undefined ? "" : String(omp.schedule.installHour).padStart(2, "0") + ":00   " + Omp.dialHourWords(omp.schedule.installHour)
-                Accessible.name: "Install from: " + (omp.schedule === undefined ? "" : Omp.dialHourWords(omp.schedule.installHour))
+                text: omp.schedule === undefined ? "" : String(omp.hour).padStart(2, "0") + ":00   " + Omp.dialHourWords(omp.hour)
+                Accessible.name: "Install from: " + (omp.schedule === undefined ? "" : Omp.dialHourWords(omp.hour))
                 onClicked: dial.open()
                 HourDial {
                     id: dial
                     y: dialButton.height + 4
                     x: dialButton.width - width
-                    value: omp.schedule === undefined ? 3 : omp.schedule.installHour
+                    value: omp.hour
                     onChosen: (hour) => {
                         dial.close()
-                        if (hour !== omp.schedule.installHour) omp.save({ installHour: hour }, "The install hour was not saved")
+                        if (hour !== omp.hour) omp.save({ installHour: Omp.hourHere(hour, -(omp.ahead || 0)) }, "The install hour was not saved")
                     }
                 }
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            spacing: 16
-            SettingText {
-                title: "Update now"
-                detail: Omp.ended("Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs " + omp.window + ", also while automatic updates are off")
-            }
+        AppLine {
+            title: "Update now"
+            words: Omp.ended("Looks for a newer omp now and tests it on its own, which takes about 45 minutes. One that passes installs " + omp.window + ", also while automatic updates are off")
             SettingRow.Plain {
                 outlined: true
                 enabled: !omp.saving && !omp.following
@@ -229,6 +217,7 @@ ColumnLayout {
         }
         Label {
             Layout.fillWidth: true
+            Layout.topMargin: 4
             text: omp.job === null ? "" : "Last run, " + omp.dayOf(omp.job.lastNight.at) + ": " + omp.job.lastNight.result
             color: Theme.t3
             font.pixelSize: Theme.small
@@ -237,6 +226,7 @@ ColumnLayout {
         Label {
             visible: omp.job !== null && omp.job.pending !== undefined
             Layout.fillWidth: true
+            Layout.topMargin: 4
             text: !visible ? ""
                   : omp.updates.enabled || omp.job.byRequest === true
                     ? Omp.ended("omp " + omp.job.pending + " is ready: the app moves to it " + omp.window)
@@ -248,6 +238,7 @@ ColumnLayout {
         Label {
             visible: omp.job !== null && omp.job.blocked !== undefined
             Layout.fillWidth: true
+            Layout.topMargin: 4
             text: visible ? "Updates stopped until someone looks: " + omp.job.blocked : ""
             color: Theme.bad
             font.pixelSize: Theme.small
@@ -258,6 +249,7 @@ ColumnLayout {
     Label {
         visible: omp.problem !== ""
         Layout.fillWidth: true
+        Layout.topMargin: 8
         text: omp.problem
         color: Theme.bad
         font.pixelSize: Theme.body
@@ -265,24 +257,8 @@ ColumnLayout {
         Accessible.role: Accessible.AlertMessage
     }
 
-    // One setting's name and what it does, left of its control.
-    component SettingText: ColumnLayout {
-        property string title: ""
-        property string detail: ""
-        Layout.fillWidth: true
-        spacing: 2
-        Label { text: parent.title; color: Theme.t1; font.pixelSize: Theme.body }
-        Label {
-            Layout.fillWidth: true
-            text: parent.detail
-            color: Theme.t3
-            font.pixelSize: Theme.small
-            wrapMode: Text.Wrap
-        }
-    }
-
     // The day's hours on a clock, a.m. on the outer ring and p.m. on the inner, the install's two hours from the one
-    // picked drawn as an arc; 10 and 11 p.m. are greyed (the window must end by 11 p.m.). The arrows move the
+    // picked drawn as an arc; the server's 10 and 11 p.m. are greyed (the window must end by its 11 p.m.). The arrows move the
     // highlight, Enter picks it.
     component HourDial: Popup {
         id: hourDial
@@ -293,13 +269,14 @@ ColumnLayout {
             face.forceActiveFocus()
         }
         padding: 12
+        // Whole in the window, also from a button near its foot.
+        margins: 8
         background: PopSurface { radius: Theme.radius(8) }
         contentItem: HourFace {
             id: face
             label: "Install from"
             value: hourDial.value
-            least: Omp.HOURS.least
-            most: Omp.HOURS.most
+            allowed: (hour) => Omp.mayInstallFrom(hour, omp.ahead)
             length: 2
             onChosen: (hour) => hourDial.chosen(hour)
         }

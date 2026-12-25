@@ -154,6 +154,15 @@ pub mod qobject {
         /// When each open thread's work is there, as its chat said (`thread-etas` of the status hub, JSON: `{id: {at,
         /// was?}}`); empty on a server that keeps none.
         #[qproperty(QString, thread_etas, cxx_name = "threadEtas")]
+        /// When the providers' sign-ins end (`sign-ins` of the status hub, JSON: `[{provider, name, endsAt}]`); empty on a
+        /// server that does not say.
+        #[qproperty(QString, sign_in_ends, cxx_name = "signInEnds")]
+        /// The threads chats share (`thread-shares` of the status hub, JSON: `{id: {with: [chat], steps?: {name: chat}}}`);
+        /// empty on a server that shares none (`host.threads-shared`).
+        #[qproperty(QString, thread_shares, cxx_name = "threadShares")]
+        /// The changes to to-dos on their way to the server (`editTodo`), in their order: `[{on, makes}]`, `on` an item's id,
+        /// `makes` its `{fields}`, its place `{before}` or `{gone: true}`; empty for none.
+        #[qproperty(QString, todo_edits, cxx_name = "todoEdits")]
         /// The Workbench thread shown (JSON `{summary, entries}`), empty while it is read or none is shown: the side
         /// panel's, and the dashboard's, which shows one of its own beside it.
         #[qproperty(QString, thread)]
@@ -167,6 +176,8 @@ pub mod qobject {
         #[qproperty(bool, reading_older, cxx_name = "readingOlder")]
         /// Whether this computer can serve the app itself (its server runs, or the omp-app command is here).
         #[qproperty(bool, local_available, cxx_name = "localAvailable")]
+        /// A window made beside the first: it begins with a workspace of its own, and what it had goes with it.
+        #[qproperty(bool, another)]
         /// The requests to pair waiting for an answer (JSON, `A0.devices`' `requests`), and why an answer failed.
         #[qproperty(QString, pairing_requests, cxx_name = "pairingRequests")]
         #[qproperty(QString, pairing_problem, cxx_name = "pairingProblem")]
@@ -348,6 +359,11 @@ pub mod qobject {
         #[cxx_name = "readWhole"]
         fn read_whole(self: Pin<&mut Session>, call_id: &QString);
 
+        /// The chat is open on the server, again too after a lost link: what waited to be read can be.
+        #[qsignal]
+        #[cxx_name = "chatOpened"]
+        fn chat_opened(self: Pin<&mut Session>);
+
         /// What was asked for whole (a call's id, an entry's) could not be read.
         #[qsignal]
         #[cxx_name = "stepUnread"]
@@ -443,6 +459,12 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "diagramDrawn"]
         fn diagram_drawn(self: Pin<&mut Session>, source: QString);
+
+        /// A picture of `folder` that a text shows (`showPicture`), as the folder has it now: JSON `{url, width, height}`, or
+        /// `{why}` it is not shown.
+        #[qsignal]
+        #[cxx_name = "textPicture"]
+        fn text_picture(self: Pin<&mut Session>, folder: QString, path: QString, picture: QString);
 
         /// A directory of `folder` listed (`A1.workspaceFiles.list`): `result` its listing as JSON, or empty with the
         /// failure's `code` and `message`; `path` empty for the folder itself, `matching` the name found by, if any.
@@ -599,6 +621,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openFile"]
         fn open_file(self: Pin<&mut Session>, folder: &QString, path: &QString);
+
+        /// A picture of the chat's folder that a text shows, as it was shown last: JSON `{url, width, height}`, "" when it
+        /// is not here. Whether the folder still has it, or what it is, comes as `textPicture`.
+        #[qinvokable]
+        #[cxx_name = "showPicture"]
+        fn show_picture(self: Pin<&mut Session>, folder: &QString, path: &QString) -> QString;
+
+        /// The files of `folder` (a JSON array of paths) that a text on the screen links to: small ones are loaded once
+        /// nothing else is asked for, so that one opens at once when it is clicked; not `wanted` any more, they are let go.
+        #[qinvokable]
+        #[cxx_name = "filesAhead"]
+        fn files_ahead(self: Pin<&mut Session>, folder: &QString, paths: &QString, wanted: bool);
 
         /// Closes the viewer.
         #[qinvokable]
@@ -827,6 +861,14 @@ pub mod qobject {
         #[cxx_name = "followFilesAgain"]
         fn follow_files_again(self: Pin<&mut Session>);
 
+        /// The answers half given to omp's questions, and keeps them on this computer (JSON, `asks.mjs`).
+        #[qinvokable]
+        #[cxx_name = "keptAnswers"]
+        fn kept_answers(self: &Session) -> QString;
+        #[qinvokable]
+        #[cxx_name = "keepAnswers"]
+        fn keep_answers(self: &Session, answers: &QString);
+
         /// The directories of `folder` expanded last time (a JSON list), kept on this computer.
         #[qinvokable]
         #[cxx_name = "keptExpanded"]
@@ -932,6 +974,15 @@ pub mod qobject {
         #[cxx_name = "clearSetupRecord"]
         fn clear_setup_record(self: &Session);
 
+        /// The warnings of a sign-in's end put off on this computer (JSON, by provider).
+        #[qinvokable]
+        #[cxx_name = "signInsPutOff"]
+        fn sign_ins_put_off(self: &Session) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "keepSignInsPutOff"]
+        fn keep_sign_ins_put_off(self: &Session, value: &QString);
+
         /// Sends the end of the app's own log to the server, which keeps it beside its log (`A0.app.reportClientLog`);
         /// it ends as `appLogSent`.
         #[qinvokable]
@@ -951,6 +1002,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "writeVoiceFileBase64"]
         fn write_voice_file_base64(self: &Session, path: &QString, data: &QString, append: bool) -> bool;
+
+        /// Keeps what of the recordings the server has not got yet (JSON; `null` for nothing), for the next start.
+        #[qinvokable]
+        #[cxx_name = "keepVoice"]
+        fn keep_voice(self: &Session, unsent: &QString);
+
+        /// What was kept so for this server; empty for nothing.
+        #[qinvokable]
+        #[cxx_name = "keptVoice"]
+        fn kept_voice(self: &Session) -> QString;
         #[qinvokable]
         #[cxx_name = "copyText"]
         fn copy_text(self: &Session, text: &QString);
@@ -965,6 +1026,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "chatPortCall"]
         fn chat_port_call(self: Pin<&mut Session>, tag: &QString, port: &QString, method: &QString, args: &QString);
+
+        /// Whether the server says it can do this (a capability's name, as the contracts have it).
+        #[qinvokable]
+        #[cxx_name = "serverHas"]
+        fn server_has(self: &Session, capability: &QString) -> bool;
 
         /// What the server answered last to a page's question (JSON), kept on this computer: shown while it is asked
         /// again. Empty when it was never asked here, or is not one of those kept (`answers.rs`).
@@ -1008,6 +1074,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "clearSignIn"]
         fn clear_sign_in(self: Pin<&mut Session>);
+
+        /// Signed in again to the provider rows of the chat call by `name`: its notices go, and the toast says so.
+        #[qinvokable]
+        #[cxx_name = "signedIn"]
+        fn signed_in(self: Pin<&mut Session>, name: &QString);
 
         /// Makes a folder at `path` of `folder`; it ends as `filesActed("mkdir")`.
         #[qinvokable]
@@ -1082,6 +1153,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "timeZone"]
         fn time_zone(self: &Session) -> QString;
+
+        /// How many minutes the clock of a named zone is ahead of UTC now; NaN for one not known here.
+        #[qinvokable]
+        #[cxx_name = "zoneMinutes"]
+        fn zone_minutes(self: &Session, zone: &QString) -> f64;
 
         /// The home folder on this computer as a `file://` address: where the file dialogs start.
         #[qinvokable]
@@ -1228,10 +1304,11 @@ pub mod qobject {
         #[cxx_name = "cycleThinking"]
         fn cycle_thinking(self: Pin<&mut Session>);
 
-        /// Reads omp's `/` commands for the open chat into `commands` (the message box's `/` menu).
+        /// Reads omp's `/` commands for the open chat into `commands` (the message box's `/` menu); `ahead`: only where
+        /// they were never listed in its folder.
         #[qinvokable]
         #[cxx_name = "readCommands"]
-        fn read_commands(self: Pin<&mut Session>);
+        fn read_commands(self: Pin<&mut Session>, ahead: bool);
 
         /// Searches the chat's folder for an `@` mention's files and folders into `foundFiles`.
         #[qinvokable]
@@ -1289,6 +1366,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setPlanMode"]
         fn set_plan_mode(self: Pin<&mut Session>, enabled: bool);
+
+        /// Changes a to-do (`A0.todos`: `update`, `move` or `remove`, `args` JSON), shown at once by `todoEdits`. Its end
+        /// comes as `portAnswered` with `tag`: the list as the server has it now, or why it was refused.
+        #[qinvokable]
+        #[cxx_name = "editTodo"]
+        fn edit_todo(self: Pin<&mut Session>, tag: &QString, method: &QString, args: &QString);
 
         /// Shows one Workbench thread in the side panel, or on the dashboard (`thread` or `dashboardThread` holds it once
         /// read, then keeps it current); an empty id shows none.
@@ -1549,33 +1632,49 @@ pub mod qobject {
         #[cxx_name = "attachPaths"]
         fn attach_paths(self: Pin<&mut Session>, paths: &QString) -> QString;
 
+        /// The copied text as a file of this computer, `pasted-text.txt`, for a box to take: its path, empty when it could
+        /// not be written.
+        #[qinvokable]
+        #[cxx_name = "pastedTextFile"]
+        fn pasted_text_file(self: &Session) -> QString;
+
         /// Attaches the picture copied to the clipboard as "Pasted image N.png", answered as `attachPaths`; empty when
         /// no picture was copied.
         #[qinvokable]
         #[cxx_name = "pastePicture"]
         fn paste_picture(self: Pin<&mut Session>) -> QString;
 
-        /// What the clipboard holds for a paste of files (JSON `{uriList, text}`).
+        /// What the clipboard holds for a paste of files (JSON `{uriList, text}`), its text no longer than `most` characters.
         #[qinvokable]
         #[cxx_name = "clipboardFiles"]
-        fn clipboard_files(self: &Session) -> QString;
+        fn clipboard_files(self: &Session, most: i32) -> QString;
 
         /// The address of a file that holds the picture of a `data:` address, for the system's viewer.
         #[qinvokable]
         #[cxx_name = "savedPicture"]
         fn saved_picture(self: &Session, url: &QString) -> QString;
 
-        /// Files for a Workbench box: those at `paths` (JSON), after the `held` pictures of `held_bytes` it has. The
+        /// Files for the Workbench box `key`: those at `paths` (JSON), after the `held` pictures of `held_bytes` it has. The
         /// pictures its message takes go with it, any other file goes up into the folder of `chat`, which gets the message
         /// ("" for none: pictures only). JSON `{added, files, tooLarge, problem}`.
         #[qinvokable]
         #[cxx_name = "attachToBox"]
-        fn attach_to_box(self: Pin<&mut Session>, chat: &QString, paths: &QString, held: i32, held_bytes: f64) -> QString;
+        fn attach_to_box(self: Pin<&mut Session>, key: &QString, chat: &QString, paths: &QString, held: i32, held_bytes: f64) -> QString;
+
+        /// What a picture of a box weighs in its message, by what it is `kept` by: its light copy's bytes once it has one.
+        #[qinvokable]
+        #[cxx_name = "pictureWeight"]
+        fn picture_weight(self: &Session, kept: &QString, bytes: f64) -> f64;
+
+        /// A picture too heavy for the box `key` ("" for the chat's) was made lighter: its file is to be attached again.
+        #[qsignal]
+        #[cxx_name = "pictureReady"]
+        fn picture_ready(self: Pin<&mut Session>, key: QString, path: QString);
 
         /// The picture copied to the clipboard for a Workbench box, as `attachToBox` answers; empty without one.
         #[qinvokable]
         #[cxx_name = "pasteToBox"]
-        fn paste_to_box(self: Pin<&mut Session>, chat: &QString, held: i32, held_bytes: f64) -> QString;
+        fn paste_to_box(self: Pin<&mut Session>, key: &QString, chat: &QString, held: i32, held_bytes: f64) -> QString;
 
         /// How far a file of a Workbench box is (JSON): `{name, progress}` on its way up, `{progress: null, folder}` once
         /// it is there, `{problem}` when it did not go.
@@ -1588,10 +1687,35 @@ pub mod qobject {
         #[cxx_name = "dropBoxFile"]
         fn drop_box_file(self: &Session, id: i32, folder: &QString, name: &QString);
 
+        /// A picture (its base64) taken out of a Workbench box: what is not up of it yet stays here.
+        #[qinvokable]
+        #[cxx_name = "dropBoxPicture"]
+        fn drop_box_picture(self: &Session, data: &QString);
+
         /// Takes an attachment out of the box: its upload stops, and a file this box uploaded leaves the chat's folder.
         #[qinvokable]
         #[cxx_name = "removeAttachment"]
         fn remove_attachment(self: Pin<&mut Session>, id: i32);
+
+        /// Sends a file of the box that did not get up once more.
+        #[qinvokable]
+        #[cxx_name = "sendAttachmentAgain"]
+        fn send_attachment_again(self: Pin<&mut Session>, id: i32);
+
+        /// Sends a file of a Workbench box that did not get up once more, into the folder of `chat`; `boxFile` tells of it.
+        #[qinvokable]
+        #[cxx_name = "sendBoxFileAgain"]
+        fn send_box_file_again(self: Pin<&mut Session>, id: i32, chat: &QString, path: &QString);
+
+        /// Keeps what a Workbench box holds beside its text (JSON `{pictures, files}`, a picture by its `kept`).
+        #[qinvokable]
+        #[cxx_name = "keepBoxAttachments"]
+        fn keep_box_attachments(self: &Session, key: &QString, holds: &QString);
+
+        /// What this computer kept of it, whole; empty for nothing.
+        #[qinvokable]
+        #[cxx_name = "keptBoxAttachments"]
+        fn kept_box_attachments(self: &Session, key: &QString) -> QString;
 
         /// Sends `text` (markers renumbered, files paragraph written) with the box's pictures at `keep` (JSON places),
         /// as a follow-up with `follow_up`.
@@ -1621,8 +1745,8 @@ pub mod qobject {
         fn choose_folder(self: Pin<&mut Session>, folder: &QString);
         // Browser panel subscriptions, paused while the panel or its shown page is hidden.
         #[qinvokable]
-        #[cxx_name = "browserPanelVisible"]
-        fn browser_panel_visible(self: Pin<&mut Session>, shown: bool);
+        #[cxx_name = "followBrowser"]
+        fn follow_browser(self: Pin<&mut Session>, who: &QString, on: bool);
 
         #[qinvokable]
         #[cxx_name = "watchBrowserTab"]
@@ -1678,9 +1802,12 @@ use omp_core::current;
 use omp_core::download;
 use omp_core::files;
 use omp_core::save::{self, Saved};
+use omp_core::text_pictures::{self, Picture, Pictures};
 use omp_core::upload;
 use omp_core::follow::{self, Followed, Leaf, OlderAsked};
 use omp_core::outbox::{self, Outbox, Outgoing};
+use omp_core::pressed::{self, Pressed};
+use omp_core::on_their_way::{Joined, OnTheirWay};
 use omp_core::owed::Look;
 use omp_core::times::SendLost;
 use omp_core::sending::Sending;
@@ -1691,12 +1818,14 @@ use omp_core::models::{self, apply_preference_change, menu_sections, ChatModel, 
 use omp_core::keystore::{self, SavedServer};
 use omp_core::local::{self, LocalServer};
 use omp_core::origin::server_origin;
+use omp_core::pictures_ahead::{self, PicturesAhead};
 use omp_core::pairing::{Claimed, CodeEntered, Pairing, PairingError};
 use omp_core::protocol::ClientInfo;
 use omp_core::recorder;
 use omp_core::rows::transcript;
 use omp_core::open_failure::{open_failure_action, open_failure_text};
 use omp_core::view::{call_results, cut_long, view_row};
+use omp_core::voice;
 use omp_core::threads;
 use omp_core::update;
 use serde_json::{json, Value};
@@ -1824,6 +1953,10 @@ enum FileRead {
     Named(Option<String>),
     /// Where the first event is that this chat does not show (`ShownWhere`), or empty: it shows them all.
     Behind(String),
+    /// The dialogs still open (`openRequests`).
+    Asks(Vec<Value>),
+    /// The chat's subagents, the live and the ended ones; None when they could not be read.
+    Agents(Option<(Vec<Value>, Vec<Value>)>),
 }
 
 /// Reads what opened cards wait for (`Command::Whole`, `Command::WholeEntry`) beside the chat. Gives back those of which
@@ -1911,6 +2044,8 @@ enum Command {
     DismissToast(i64),
     /// The sign-in ended: its page goes.
     ClearSignIn,
+    /// Signed in again to the provider a row called by this name.
+    SignedIn(String),
     /// The chat's continue time or usage pause changed: its status is drawn again.
     Restatus,
     /// One of omp's goal operations (`create` with its objective and budget, `pause`, `resume`, `drop`).
@@ -1949,6 +2084,9 @@ struct Shared {
     /// What the person posted in Workbench that the server has not answered yet; read from this computer's copy once.
     outbox: Mutex<Outbox>,
     outbox_read: AtomicBool,
+    /// What the person changed of a thread, and of a to-do, that is on its way (`omp_core::pressed`).
+    thread_presses: Mutex<Pressed<Value>>,
+    todo_presses: Mutex<Pressed<Value>>,
     /// The Ports panel shows: the shares are read again as they change.
     shares_shown: AtomicBool,
     /// What of the disk is followed: for the Files panel, and for the viewer's file.
@@ -1957,6 +2095,7 @@ struct Shared {
     config_follow: Mutex<Option<ConfigFollow>>,
     /// The Files panel's uploads and downloads: whether each was cancelled, by id.
     transfers: Mutex<HashMap<i32, Arc<AtomicBool>>>,
+    ahead: Mutex<Ahead>,
     next_transfer: std::sync::atomic::AtomicI32,
     /// The message box's attachments.
     held: Mutex<attachments::Held>,
@@ -2023,6 +2162,8 @@ const PLACES: [Place; 2] = [Place::Panel, Place::Dashboard];
 #[derive(Default)]
 struct WorkbenchData {
     list: Option<Value>,
+    /// The threads chats share, as the status hub has them (`threads::is_of`); null for none.
+    shares: Value,
     open: [OpenThread; PLACES.len()],
     /// Every thread is read, not the start list (`needAllThreads`).
     all: bool,
@@ -2057,9 +2198,16 @@ impl WorkbenchData {
         })
     }
 
-    /// One chat's open threads among those kept.
+    /// One chat's open threads among those kept, the ones shared with it too.
     fn owned<'a>(&'a self, owner: &'a str) -> impl Iterator<Item = (&'a String, &'a Value)> + 'a {
-        self.kept.iter().filter(move |(_, read)| read["summary"]["owner"] == owner && read["summary"]["state"] != "closed")
+        self.kept.iter().filter(move |(_, read)| {
+            threads::is_of(&read["summary"], owner, &self.shares) && read["summary"]["state"] != "closed"
+        })
+    }
+
+    /// The chats that have the thread and whose open threads are all here.
+    fn preloaded_of(&self, summary: &Value) -> Vec<String> {
+        self.preloaded.iter().filter(|chat| threads::is_of(summary, chat, &self.shares)).cloned().collect()
     }
 
     /// Keeps one chat's open threads on this computer, for the next launch (`threads/<chat>.json`, the latest 12 chats).
@@ -2096,6 +2244,185 @@ fn load_threads(shared: &Shared, owner: &str) {
     }
 }
 
+/// The small files read, for the next time one opens (`omp_core::files::Kept`).
+static FILES: LazyLock<Mutex<files::Kept>> = LazyLock::new(Mutex::default);
+
+/// What a file is kept under.
+fn files_place(server: &str, folder: &str, path: &str) -> String {
+    format!("{server}\n{folder}\n{path}")
+}
+
+/// The pictures that texts show (`omp_core::text_pictures`); None on a computer with no folder to keep them in.
+static PICTURES: LazyLock<Option<Mutex<Pictures>>> = LazyLock::new(|| text_pictures::dir().map(|dir| Mutex::new(Pictures::read(dir))));
+/// One comes after the other, so that what the person asks for meanwhile does not wait behind them all.
+static PICTURES_COME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The picture as the folder has it now, loaded unless this computer has that very version. None when the line went, which
+/// says nothing of it.
+async fn picture_now(connection: &Arc<Connection>, server: &str, folder: &str, path: &str) -> Option<Result<Value, String>> {
+    let place = files_place(server, folder, path);
+    let (Some(pictures), Some(dir)) = (PICTURES.as_ref(), text_pictures::dir()) else {
+        return Some(Err("This computer has no folder to keep it in. Click to open it.".to_owned()));
+    };
+    let lost = std::sync::atomic::AtomicBool::new(false);
+    let gone = &lost;
+    let call = move |method: &'static str, args: Value| async move {
+        connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|error| {
+            if matches!(error, CallError::Ended(_)) {
+                gone.store(true, Ordering::SeqCst);
+            }
+            match error {
+                // As the viewer says it: which file, and of which folder.
+                CallError::App(error) if error.code == "not_found" => format!("{path} is not in {folder}."),
+                error => error.to_string(),
+            }
+        })
+    };
+    let come = async {
+        let kept = pictures.lock().unwrap().kept(&place);
+        if let Some(kept) = kept {
+            let is_new = pictures.lock().unwrap().is_new(&place);
+            if is_new || text_pictures::is_same(&place, folder, path, &kept, call).await? {
+                return Ok(kept);
+            }
+        }
+        let _turn = PICTURES_COME.lock().await;
+        // Named twice, it comes once.
+        let here = {
+            let pictures = pictures.lock().unwrap();
+            pictures.kept(&place).filter(|_| pictures.is_new(&place))
+        };
+        if let Some(here) = here {
+            return Ok(here);
+        }
+        let opened = files::open(folder, path, files::CHUNK_BYTES, connection.has_capability("host.file-open"), call).await?;
+        let opened = Arc::new(opened);
+        // A click on it opens it at once.
+        FILES.lock().unwrap().keep(&place, &opened);
+        text_pictures::load(&place, folder, path, &opened, &dir, crate::light_copy::picture_size, call).await
+    };
+    let came: Result<Picture, String> = come.await;
+    if lost.load(Ordering::SeqCst) {
+        return None;
+    }
+    Some(came.map(|picture| {
+        let mut pictures = pictures.lock().unwrap();
+        pictures.keep(&place, &picture);
+        pictures.shown(&picture)
+    }))
+}
+
+/// The files that texts on the screen link to and that are not here yet.
+#[derive(Default)]
+struct Ahead {
+    /// Each file's place, folder and path, the one shown last at the end.
+    wanted: Vec<(String, String, String)>,
+    /// Not worth asking for ahead again: longer ones, and links to nothing.
+    passed: HashSet<String>,
+    loading: bool,
+}
+/// The links waiting at most.
+const MOST_AHEAD: usize = 12;
+/// What is loaded before anyone clicks its link: the notes, plans and settings a reply points to.
+const AHEAD_BYTES: u64 = 64 * 1024;
+
+/// Loads the files that texts link to, one after another while nothing else is asked of the server (the web's
+/// `openedFiles`), until none is wanted.
+async fn load_ahead(shared: Arc<Shared>) {
+    loop {
+        let link = shared.connection().filter(|link| link.has_capability("host.file-open"));
+        if let Some(connection) = &link {
+            connection.when_none_waits().await;
+        }
+        let (place, folder, path) = {
+            let mut ahead = shared.ahead.lock().unwrap();
+            match (&link, ahead.wanted.pop()) {
+                (Some(_), Some(file)) => file,
+                _ => {
+                    ahead.loading = false;
+                    return;
+                }
+            }
+        };
+        let Some(connection) = link else { return };
+        if FILES.lock().unwrap().get(&place).is_some() {
+            continue;
+        }
+        let asked = json!({ "folder": folder, "path": path, "most": AHEAD_BYTES });
+        let came = match connection.call(files::WORKSPACE_FILES, "open", asked).await {
+            Ok(answer) => files::Opened::of(answer).ok().filter(|file| file.bytes.is_some()),
+            Err(CallError::App(_)) => None,
+            // The line went: the next text shown asks again.
+            Err(CallError::Ended(_)) => continue,
+        };
+        match came {
+            Some(file) => FILES.lock().unwrap().keep(&place, &Arc::new(file)),
+            None => {
+                shared.ahead.lock().unwrap().passed.insert(place);
+            }
+        }
+    }
+}
+
+/// What the viewer shows of a file as it was `opened`, or why not.
+async fn viewed_fields<C, Fut>(folder: &str, path: &str, all: bool, file: &files::Opened, call: C) -> Value
+where
+    C: Fn(&'static str, Value) -> Fut,
+    Fut: std::future::Future<Output = Result<Value, String>>,
+{
+    match files::view(folder, path, files::cache_dir().as_deref(), all, file, call).await {
+        Ok(Value::Object(mut fields)) => {
+            fields.insert("state".into(), json!("shown"));
+            // Unsaved edits kept from last time come back when they differ from the file.
+            let kept = omp_core::kept::unsaved_file(folder, path).and_then(|file| omp_core::kept::unsaved(&file, folder, path));
+            // `get`, not `[…]`: indexing a map panics on a missing key, and a PDF's answer has no `editable`.
+            let editable = fields.get("editable").and_then(Value::as_bool) == Some(true);
+            if let (Some((text, hash)), true) = (kept, editable) {
+                if fields.get("text").and_then(Value::as_str) != Some(text.as_str()) {
+                    fields.insert("unsaved".into(), json!({ "text": text, "hash": hash }));
+                }
+            }
+            Value::Object(fields)
+        }
+        Ok(_) => json!({ "state": "failed", "error": "the answer was not a file" }),
+        Err(why) => json!({ "state": "failed", "error": why }),
+    }
+}
+
+/// Shows a file in the viewer (`set`, on the window's thread) with a source's colours: with its words when they are soon
+/// there (or the file is read again, `quiet`, in its colours), else after them. A file of 160 KB, whose colours take most of
+/// a second, showed nothing until then.
+async fn show_viewed<F>(qt: &Qt, opened: &Arc<AtomicU64>, mine: u64, path: &str, fields: &Value, quiet: bool, set: F)
+where
+    F: FnOnce(Pin<&mut qobject::Session>, Value, &str) + Send + 'static,
+{
+    let source = matches!(fields["viewer"].as_str(), Some("text" | "html")).then(|| fields["text"].as_str().unwrap_or_default().to_owned());
+    let mut colouring = source.map(|text| {
+        let path = path.to_owned();
+        tokio::task::spawn_blocking(move || files::colouring(&text, &path).map(|colours| colours.to_string()).unwrap_or_default())
+    });
+    let colours = match colouring.as_mut() {
+        None => Some(String::new()),
+        Some(work) if quiet => Some(work.await.unwrap_or_default()),
+        Some(work) => tokio::time::timeout(COLOURS_AWAITED, work).await.ok().map(Result::unwrap_or_default),
+    };
+    let late = if colours.is_none() { colouring } else { None };
+    let (still, fields) = (Arc::clone(opened), fields.clone());
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+        if still.load(Ordering::SeqCst) == mine {
+            set(session, fields, &colours.unwrap_or_default());
+        }
+    });
+    let Some(work) = late else { return };
+    let Ok(colours) = work.await else { return };
+    let still = Arc::clone(opened);
+    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+        if still.load(Ordering::SeqCst) == mine {
+            session.set_viewed_colours(QString::from(colours.as_str()));
+        }
+    });
+}
+
 /// Reads the chat's open threads ahead once it opened (the owner, Dec 19: "the chat loads first … then immediately u load
 /// all the threads and constantly keep them updated … so opening any resources in this chat will be instant"): those
 /// kept from an earlier launch are sent as `have`, so only threads that changed come; once per chat and connection.
@@ -2107,11 +2434,14 @@ async fn preload_threads(shared: Arc<Shared>, connection: Arc<Connection>, owner
         if !workbench.preloaded.insert(owner.clone()) {
             return;
         }
-        workbench.owned(&owner).map(|(id, read)| (id.clone(), json!(read["entries"].as_array().map_or(0, Vec::len)))).collect()
+        workbench.owned(&owner).map(|(id, read)| (id.clone(), json!(threads::held(read)))).collect()
     };
-    // In pieces (`more`), each asked for once the last came, so the chat's own requests go between them.
+    // In pieces (`more`), each asked for once the last came and nothing else waits, so what the person asks for goes first.
+    // A thread longer than one piece is kept once all of it is here.
     let mut have = have;
+    let mut begun: HashMap<String, Value> = HashMap::new();
     loop {
+        connection.when_none_waits().await;
         let Ok(read) = threads::read_open(&connection, &owner, &have).await else {
             shared.workbench.lock().unwrap().preloaded.remove(&owner);
             return;
@@ -2120,14 +2450,23 @@ async fn preload_threads(shared: Arc<Shared>, connection: Arc<Connection>, owner
         if workbench.connection != connection.number() {
             return;
         }
-        let piece = read["threads"].as_array().cloned().unwrap_or_default();
-        for thread in &piece {
-            if let Some(id) = thread["summary"]["id"].as_str() {
-                have.insert(id.to_owned(), json!(thread["entries"].as_array().map_or(0, Vec::len)));
-                workbench.kept.insert(id.to_owned(), thread.clone());
+        let more = read["more"] == true;
+        let mut read = read;
+        let Value::Array(piece) = read["threads"].take() else { break };
+        let last = !more || piece.is_empty();
+        for came in piece {
+            let Some(id) = came["summary"]["id"].as_str().map(str::to_owned) else { continue };
+            let thread = threads::joined(begun.get(&id).or_else(|| workbench.kept.get(&id)), came);
+            let here = thread["entries"].as_array().map_or(0, Vec::len);
+            have.insert(id.clone(), json!(here));
+            if here as u64 >= thread["summary"]["entries"].as_u64().unwrap_or(0) {
+                begun.remove(&id);
+                workbench.kept.insert(id, thread);
+            } else {
+                begun.insert(id, thread);
             }
         }
-        if read["more"] != true || piece.is_empty() {
+        if last {
             break;
         }
     }
@@ -2146,11 +2485,10 @@ async fn preload_threads(shared: Arc<Shared>, connection: Arc<Connection>, owner
 /// current, and is read when it opens. A new thread of a preloaded chat is kept whole from its first entry.
 fn keep_change(shared: &Shared, connection: &Connection, change: &Value) {
     let Some(id) = change["id"].as_str() else { return };
-    let owner = change["summary"]["owner"].as_str().unwrap_or_default().to_owned();
     let mut workbench = shared.workbench.lock().unwrap();
     workbench.on_connection(connection);
-    let preloaded = workbench.preloaded.contains(&owner);
-    if !preloaded && !workbench.kept.contains_key(id) {
+    let preloaded = workbench.preloaded_of(&change["summary"]);
+    if preloaded.is_empty() && !workbench.kept.contains_key(id) {
         return;
     }
     let was = workbench.kept.get(id);
@@ -2172,8 +2510,27 @@ fn keep_change(shared: &Shared, connection: &Connection, change: &Value) {
         }
     }
     // Only a chat whose threads are all here: its file holds them all.
-    if preloaded {
-        workbench.save(&owner);
+    for chat in preloaded {
+        workbench.save(&chat);
+    }
+}
+
+/// Takes the shares as the server has them now: Workbench shows them, and a chat's kept threads are the ones it has. A chat
+/// the list does not name comes with the list, read again.
+async fn take_shares(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, shares: Value) {
+    let named = {
+        let mut workbench = shared.workbench.lock().unwrap();
+        workbench.shares = shares.clone();
+        workbench.on_connection(connection);
+        for chat in &workbench.preloaded {
+            workbench.save(chat);
+        }
+        workbench.list.as_ref().is_some_and(|list| threads::names_all(list, &shares))
+    };
+    shared.last_shown().keep(SHARES_SHOWN, &shares);
+    apply(qt, generation, mine, vec![Change::ThreadShares(shares.to_string())]);
+    if !named {
+        read_list(qt, shared, generation, mine, connection).await;
     }
 }
 
@@ -2398,11 +2755,15 @@ static LAST_SENDS: LazyLock<Mutex<HashMap<(String, String), tokio::task::JoinHan
 /// Workbench's posts among them.
 const POSTS: &str = "posts";
 
+/// This computer's own server has another address each time it starts: it goes by one name.
+fn one_name(server: &str) -> &str {
+    if local::is_local_origin(server) { "local" } else { server }
+}
+
 /// Runs `send` once the one that began before it in the same chat (`into`) has been answered or given up. Each looked for
 /// a link by itself: of two messages written while there was none, the second often went first (Dec 23).
 fn in_order(server: &str, into: &str, send: impl std::future::Future<Output = ()> + Send + 'static) {
-    // This computer's own server has another address each time it starts.
-    let server = if local::is_local_origin(server) { "local" } else { server };
+    let server = one_name(server);
     let mut last = LAST_SENDS.lock().unwrap();
     last.retain(|_, sending| !sending.is_finished());
     let place = (server.to_owned(), into.to_owned());
@@ -2544,10 +2905,70 @@ impl GivenBack {
     }
 }
 
+/// Whether `other` is this server too: this computer's own has another address each time it starts.
+fn same_server(server: &str) -> impl Fn(&str) -> bool + '_ {
+    move |other| other == server || (local::is_local_origin(other) && local::is_local_origin(server))
+}
+
+/// What a Stop took out of omp's queue: answers the person's own messages, for their box. The notices among them wait for
+/// the chat's next reply (`send_notices`).
+fn after_stop(shared: &Shared, thread_id: &str, messages: Vec<Value>) -> Vec<Value> {
+    let is_notice = |message: &Value| message["text"].as_str().is_some_and(|text| omp_core::notices::split_app_notice(text).is_some());
+    let (notices, own): (Vec<Value>, Vec<Value>) = messages.into_iter().partition(is_notice);
+    let server = shared.server.lock().unwrap().clone();
+    for notice in &notices {
+        UNSENT.wait_for_reply(Unsent {
+            send_id: follow::new_send_id(),
+            server: server.clone(),
+            chat: thread_id.to_owned(),
+            starts: false,
+            folder: String::new(),
+            text: notice["text"].as_str().unwrap_or_default().to_owned(),
+            images: notice["images"].as_array().cloned().unwrap_or_default(),
+            at: now().max(0) as u64,
+            after: omp_core::sending::copy_after(None, false, now()),
+        });
+    }
+    if !notices.is_empty() {
+        keep_unsent();
+    }
+    own
+}
+
+/// A reply of the chat began, whoever asked for it: the notices that waited for one go into it.
+fn send_notices(qt: &Qt, shared: &Arc<Shared>, thread_id: &str, file: Option<&str>) {
+    let server = shared.server.lock().unwrap().clone();
+    let notices = UNSENT.take_waiting(same_server(&server), thread_id);
+    if notices.is_empty() {
+        return;
+    }
+    let show = |qt: &Qt| {
+        let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.show_queue());
+    };
+    show(qt);
+    for notice in notices {
+        let (qt, shared, file) = (qt.clone(), Arc::clone(shared), file.map(str::to_owned));
+        let (server, thread_id) = (server.clone(), thread_id.to_owned());
+        in_order(&server.clone(), &thread_id.clone(), async move {
+            let Unsent { send_id, text, images, .. } = &notice;
+            // No `Sending` of the person's stands for it.
+            let id = shared.next_sending.fetch_add(1, Ordering::SeqCst) + 1;
+            let sent =
+                send_once(&shared, &server, &thread_id, file.as_deref(), id, send_id, text, images, follow::Delivery::Steer).await;
+            UNSENT.done(send_id);
+            if sent.is_err() {
+                // It waits for the reply after this one.
+                UNSENT.wait_for_reply(notice);
+                show(&qt);
+            }
+            keep_unsent();
+        });
+    }
+}
+
 /// What waits for the box of a chat (empty: a new one's) that shows now, as `restored` gives it.
 fn back_for_box(server: &str, thread_id: &str) -> Option<String> {
-    let same = |other: &str| other == server || (local::is_local_origin(other) && local::is_local_origin(server));
-    let back = UNSENT.back_for(same, Some(thread_id).filter(|id| !id.is_empty()));
+    let back = UNSENT.back_for(same_server(server), Some(thread_id).filter(|id| !id.is_empty()));
     if back.is_empty() {
         return None;
     }
@@ -2613,10 +3034,9 @@ async fn take_back(qt: &Qt, shared: &Arc<Shared>, thread_id: &str, message: &str
 /// go again. Until this window's link ends.
 async fn send_left(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, connection: Arc<Connection>) {
     let server = shared.server.lock().unwrap().clone();
-    let same = |other: &str| other == server || (local::is_local_origin(other) && local::is_local_origin(&server));
     while generation.load(Ordering::SeqCst) == mine && connection.ended().is_none() {
         let told = UNSENT.left();
-        for messages in UNSENT.take_left(same) {
+        for messages in UNSENT.take_left(same_server(&server)) {
             let into = messages[0].chat.clone();
             in_order(&server, &into, send_apart(qt.clone(), Arc::clone(&shared), server.clone(), Arc::clone(&connection), messages));
         }
@@ -2653,7 +3073,10 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
                     let mut known = shared.folder.subscribe();
                     folder = known.wait_for(|folder| !folder.is_empty()).await.map(|folder| folder.clone()).unwrap_or_default();
                 }
-                follow::open_new(&connection, &folder).await
+                match follow::open_new(&connection, &folder).await {
+                    Ok(new) => follow::follow_with_cards(&connection, &new.thread_id).await.map(|()| new),
+                    Err(error) => Err(error),
+                }
             }
         } {
             Ok(followed) => {
@@ -2678,10 +3101,14 @@ async fn send_apart(qt: Qt, shared: Arc<Shared>, server: String, connection: Arc
             Err(error) => failure = Some(error.to_string()),
         }
     }
+    let mut found = Vec::new();
     for message in messages {
         let (id, late) = (shared.next_sending.fetch_add(1, Ordering::SeqCst) + 1, old.saturating_sub(message.at) > unsent::KEPT_FOR_MS);
         // The server had it, only its answer was lost.
-        let there = held.holds_message(&message.text, message.images.len(), message.after);
+        let after = omp_core::sending::after_copies(&found, &message.text, message.after);
+        let copy = held.copy_of(&message.text, message.images.len(), after);
+        found.extend(copy.map(|at| (message.text.clone(), at)));
+        let there = copy.is_some();
         if !there {
             let (text, images) = (message.text.clone(), message.images.clone());
             let shown = on_its_way(id, &message.send_id, &thread_id, &text, &images, message.at as i64, message.after, None, false);
@@ -2713,8 +3140,7 @@ fn tell_chat(shared: &Shared, thread_id: &str, command: Command) {
 
 /// The messages on their way that the chat holds now are drawn from it (a window read after the link came back).
 fn settle_sending(shared: &Shared, thread_id: &str, state: &ChatState) {
-    let mut all = shared.sending.lock().unwrap();
-    all.retain(|sending| sending.thread_id != thread_id || !sending.is_in(state));
+    omp_core::sending::settle(&mut shared.sending.lock().unwrap(), thread_id, state);
 }
 
 /// A message is no longer on its way: with `failure`, why, it comes back into its chat's box, its pictures with it.
@@ -2760,7 +3186,52 @@ fn note_send(shared: &Arc<Shared>, kind: &str, started: std::time::Instant, lost
     });
 }
 
-/// Sends a message to a chat, once (`once`); `id` is its `Sending`'s.
+/// The file of a part recorded by voice, by the address QML has; none for any other place.
+fn voice_part(address: &QString) -> Option<PathBuf> {
+    let address = address.to_string();
+    let path = PathBuf::from(address.strip_prefix("file://").unwrap_or(&address));
+    voice::dir().filter(|dir| voice::is_part(dir, &path)).map(|_| path)
+}
+
+/// The pictures of the message boxes on their way to each server, whichever window's box they are in.
+static PICTURES_AHEAD: LazyLock<Mutex<HashMap<String, Arc<PicturesAhead>>>> = LazyLock::new(Mutex::default);
+
+fn pictures_ahead(server: &str) -> Arc<PicturesAhead> {
+    Arc::clone(PICTURES_AHEAD.lock().unwrap().entry(one_name(server).to_owned()).or_default())
+}
+
+/// A picture is in a message box: it goes up from now on, a heavy one as its light copy (`pictures_ahead.rs`).
+fn start_picture(shared: &Arc<Shared>, mime: &str, data: &str) {
+    let server = shared.server.lock().unwrap().clone();
+    let light = pictures_ahead::heavy(mime, data).then(|| {
+        let data = data.to_owned();
+        async move { tokio::task::spawn_blocking(move || attachments::copy_of(&data)).await.ok().flatten() }
+    });
+    let takes = shared.connection().is_some_and(|connection| connection.has_capability(pictures_ahead::CAPABILITY));
+    let part = takes.then(|| {
+        let (shared, server) = (Arc::clone(shared), server.clone());
+        move |args: Value| {
+            let (shared, server) = (Arc::clone(&shared), server.clone());
+            async move {
+                if left_server(&shared, &server) {
+                    return None;
+                }
+                let answer = ask(&shared, pictures_ahead::PORT, "part", args).await.ok()?;
+                answer["whole"].as_bool()
+            }
+        }
+    });
+    if let Some(way) = pictures_ahead(&server).start(data, light, part) {
+        runtime().spawn(way);
+    }
+}
+
+/// Whether the server has let go of a picture a message names (it was replaced meanwhile).
+fn picture_gone(answer: &Result<Value, CallError>) -> bool {
+    matches!(answer, Err(CallError::App(error)) if error.details.get("notFoundReason").is_some_and(|why| why == "picture_gone"))
+}
+
+/// Sends a message to a chat, once (`once`); `id` is its `Sending`'s. Its pictures go by name when they went ahead.
 async fn send_once(
     shared: &Arc<Shared>,
     server: &str,
@@ -2772,6 +3243,21 @@ async fn send_once(
     images: &[Value],
     delivery: follow::Delivery,
 ) -> Result<Value, String> {
+    let ahead = pictures_ahead(server);
+    let ready = ahead.ready(thread_id, images).await;
+    let sized = ready.as_ref().map(|ready| pictures_ahead::with_sizes(text, &ready.sizes));
+    if let (Some(ready), Some(text)) = (ready.as_ref().filter(|ready| ready.lighter()), &sized) {
+        // The chat's copy of it is known by what went.
+        if let Some(sending) = shared.sending.lock().unwrap().iter_mut().find(|sending| sending.id == id) {
+            sending.text.clone_from(text);
+            sending.images.clone_from(&ready.inside);
+        }
+        UNSENT.goes_with(send_id, text, &ready.inside);
+        keep_unsent();
+    }
+    let text = sized.as_deref().unwrap_or(text);
+    let (named, inside) = ready.as_ref().map_or((images, images), |ready| (&ready.named[..], &ready.inside[..]));
+    let gone = &AtomicBool::new(false);
     let ended = &AtomicBool::new(false);
     let shows = || shared.chat.lock().unwrap().as_ref().is_some_and(|chat| chat.thread_id == thread_id);
     // Opened for the message alone, over this link: it is let go again behind it.
@@ -2782,7 +3268,12 @@ async fn send_once(
         if ended.load(Ordering::SeqCst) && !shared.sending.lock().unwrap().iter().any(|sending| sending.id == id) {
             return Ok(Value::Null);
         }
-        match follow::send(&connection, thread_id, text, images, delivery, send_id.as_deref()).await {
+        let goes = if gone.load(Ordering::SeqCst) { inside } else { named };
+        let mut answer = follow::send(&connection, thread_id, text, goes, delivery, send_id.as_deref()).await;
+        if picture_gone(&answer) && !gone.swap(true, Ordering::SeqCst) {
+            answer = follow::send(&connection, thread_id, text, inside, delivery, send_id.as_deref()).await;
+        }
+        match answer {
             // The chat's omp ended before it answered (the server started again, an update, a crash): as the web's, the
             // chat opens again, which starts its omp, and the message goes then.
             Err(CallError::App(mut error)) if error.code == "omp_exited" => {
@@ -2810,14 +3301,19 @@ async fn send_once(
     if let Some(connection) = opened.filter(|_| !shows()) {
         follow::close(&connection, thread_id).await;
     }
+    if sent.is_ok() {
+        ahead.forget(images);
+    }
     sent.map(|(answer, _)| answer)
 }
 
 /// A Workbench post (a thread opened, a message or an answer in one), once (`once`): the answer and the link it came by.
+/// `inside`: the same with its pictures in it, when `args` names some that went ahead.
 async fn post_once(
     shared: &Arc<Shared>,
     method: &str,
     args: Value,
+    inside: Option<Value>,
     known_id: Option<&str>,
 ) -> Result<(Value, Arc<Connection>), String> {
     let kind = match method {
@@ -2825,15 +3321,25 @@ async fn post_once(
         "answer" => "workbench answer",
         _ => "workbench reply",
     };
-    let args = &args;
+    let (args, inside) = (&args, inside.as_ref());
+    let gone = &AtomicBool::new(false);
     let server = shared.server.lock().unwrap().clone();
     once(shared, &server, kind, "host.threads-send-once", known_id, |connection, send_id| async move {
-        let mut args = args.clone();
         // An answer names its question; only a thread and a message take an id.
-        if let Some(id) = send_id.filter(|_| method != "answer") {
-            args["sendId"] = json!(id);
+        let send_id = send_id.filter(|_| method != "answer");
+        let with_id = |args: &Value| {
+            let mut args = args.clone();
+            if let Some(id) = &send_id {
+                args["sendId"] = json!(id);
+            }
+            args
+        };
+        let goes = inside.filter(|_| gone.load(Ordering::SeqCst)).unwrap_or(args);
+        let answer = connection.call(threads::PORT, method, with_id(goes)).await;
+        match inside.filter(|_| picture_gone(&answer) && !gone.swap(true, Ordering::SeqCst)) {
+            Some(inside) => connection.call(threads::PORT, method, with_id(inside)).await,
+            None => answer,
         }
-        connection.call(threads::PORT, method, args).await
     })
     .await
 }
@@ -2841,6 +3347,8 @@ async fn post_once(
 /// What the server last answered to the pages' questions, on this computer.
 static ANSWERS: LazyLock<answers::Answers> =
     LazyLock::new(|| answers::Answers::in_dir(omp_core::kept::state_file("answers"), KEPT_SHAPE));
+
+static ON_THEIR_WAY: LazyLock<OnTheirWay> = LazyLock::new(OnTheirWay::default);
 
 /// The shape of what is kept there: the server's answers, and what the app shows from them. Raised when one of them changes
 /// in a way the app could not read. (The app's version stood here, so each update began with an empty window: no chats, no
@@ -2920,6 +3428,37 @@ async fn ask(shared: &Shared, port: &str, method: &str, args: Value) -> Result<V
             Err(failure) => return Err(failure),
         }
     }
+}
+
+/// A step of writing a file (`upload::write_file`), asked again over the next link while its answer is lost with the line,
+/// until `stop`.
+async fn files_step(
+    shared: &Shared,
+    server: &str,
+    method: &'static str,
+    args: Value,
+    stop: impl Fn() -> bool,
+) -> Result<Value, CallError> {
+    let since = std::time::Instant::now();
+    let mut lost: Option<Arc<Connection>> = None;
+    let stopped = async {
+        while !stop() && !shared.closed.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::pin!(stopped);
+    for _ in 0..follow::SEND_TRIES {
+        let link = tokio::select! {
+            link = next_link(shared, server, lost.as_ref(), since) => link,
+            () = &mut stopped => None,
+        };
+        let Some(connection) = link else { break };
+        match connection.call(files::WORKSPACE_FILES, method, args.clone()).await {
+            Err(CallError::Ended(_)) => lost = Some(connection),
+            answered => return answered,
+        }
+    }
+    Err(CallError::Ended(Ended::Lost(NO_LINK.to_owned())))
 }
 
 /// What the window's own panels were shown last, kept as the pages' answers are, under names of their own.
@@ -3078,6 +3617,9 @@ pub struct SessionRust {
     threads: QString,
     thread_ids: QString,
     thread_etas: QString,
+    sign_in_ends: QString,
+    thread_shares: QString,
+    todo_edits: QString,
     threads_waiting: i32,
     thread: QString,
     dashboard_thread: QString,
@@ -3085,6 +3627,7 @@ pub struct SessionRust {
     meaning: QString,
     reading_older: bool,
     local_available: bool,
+    another: bool,
     pairing_requests: QString,
     pairing_problem: QString,
     ask_digits: QString,
@@ -3135,6 +3678,7 @@ pub struct SessionRust {
     relay_problem: QString,
     // Browser panel stream state.
     browser_frame: QString,
+    browser_followers: std::collections::HashSet<String>,
     browser_changed_generation: Arc<AtomicU64>,
     browser_frame_generation: Arc<AtomicU64>,
     browser_tab: Mutex<Option<String>>,
@@ -3142,6 +3686,8 @@ pub struct SessionRust {
     generation: Arc<AtomicU64>,
     /// Each chat opened takes a new number: an older chat's late rows are dropped.
     chat_generation: Arc<AtomicU64>,
+    /// How often plan mode was pressed: only the last one's answer shows.
+    plan_presses: Arc<AtomicU64>,
     /// Each file opened in the viewer takes a new number: an older file's late read is dropped.
     file_generation: Arc<AtomicU64>,
     /// Which side panels follow the chat's status hub stream (on a server with `host.status`).
@@ -3319,6 +3865,8 @@ enum Change {
     /// Workbench's list (JSON), the thread shown (JSON), or why the list could not be read.
     Threads(ListShown),
     ThreadEtas(String),
+    SignInEnds(String),
+    ThreadShares(String),
     Thread(Place, String),
     ThreadsProblem(String),
     /// A Workbench call's result or refusal, with its tag.
@@ -3358,6 +3906,8 @@ enum Change {
 
 /// One change to the open chat's properties.
 enum ChatChange {
+    /// The chat is open, at first or over its next link: what was asked of its file over the lost one is asked again.
+    Opened,
     Id(String),
     Folder(String),
     State(&'static str),
@@ -3379,6 +3929,8 @@ enum ChatChange {
     /// Extension widgets (JSON), as omp reports them.
     Widgets(String),
     Plan(String),
+    /// Plan mode as it was before a press that was refused, and why it was.
+    PlanRefused(String, String),
     /// omp's queue (JSON `{steering, followUp}`).
     Queue(Value),
     /// The working line and the toast (JSON, `chatStatus`).
@@ -3419,6 +3971,8 @@ fn apply(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Change>) 
                 }
                 Change::Threads(list) => session.as_mut().show_threads(&list),
                 Change::ThreadEtas(etas) => session.as_mut().set_thread_etas(QString::from(etas.as_str())),
+                Change::SignInEnds(ends) => session.as_mut().set_sign_in_ends(QString::from(ends.as_str())),
+                Change::ThreadShares(shares) => session.as_mut().set_thread_shares(QString::from(shares.as_str())),
                 Change::Thread(Place::Panel, shown) => session.as_mut().set_thread(QString::from(shown.as_str())),
                 Change::Thread(Place::Dashboard, shown) => session.as_mut().set_dashboard_thread(QString::from(shown.as_str())),
                 Change::ThreadsProblem(words) => session.as_mut().set_threads_problem(QString::from(words.as_str())),
@@ -3474,6 +4028,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
         }
         for change in changes {
             match change {
+                ChatChange::Opened => session.as_mut().chat_opened(),
                 ChatChange::Id(id) => {
                     recorder::place(&id);
                     // The messages sent into it before it had an id.
@@ -3509,6 +4064,10 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
                     keep_model_line(&session);
                 }
                 ChatChange::Plan(plan) => session.as_mut().set_plan(QString::from(plan.as_str())),
+                ChatChange::PlanRefused(before, why) => {
+                    session.as_mut().set_plan(QString::from(before.as_str()));
+                    session.as_mut().set_chat_problem(QString::from(why.as_str()));
+                }
                 ChatChange::Proposal(proposal) => session.as_mut().set_proposal(QString::from(proposal.as_str())),
                 ChatChange::PlanContent(content) => session.as_mut().set_plan_content(QString::from(content.as_str())),
                 ChatChange::PlanProblem(problem) => session.as_mut().set_plan_problem(QString::from(problem.as_str())),
@@ -3527,7 +4086,7 @@ fn apply_chat(qt: &Qt, generation: &Arc<AtomicU64>, mine: u64, changes: Vec<Chat
 }
 
 fn me() -> ClientInfo {
-    ClientInfo { name: "@omp-app/desktop".into(), version: env!("CARGO_PKG_VERSION").into() }
+    ClientInfo { name: "@omp-app/desktop".into(), version: VERSION.into() }
 }
 
 fn now() -> i64 {
@@ -3600,24 +4159,22 @@ fn status_json(state: &ChatState, shared: &Shared, thread_id: &str) -> String {
 }
 
 /// What a chat's open asks for besides its window, each answer independent of the others: the dialogs still open, omp's
-/// state (where it continues, the model and thinking level), the goal, the subagents, the roles, plan mode and what its
-/// extensions show beside the box.
+/// state (where it continues, the model and thinking level), the goal, the roles, plan mode and what its extensions show
+/// beside the box. The subagents come in when they do (`read_agents`): the chat is open without them.
 type Rest = (
     Result<Vec<Value>, CallError>,
     Result<Value, CallError>,
     Result<Value, CallError>,
-    Result<(Vec<Value>, Vec<Value>), CallError>,
     Result<Option<Value>, CallError>,
     Result<Value, CallError>,
     Result<Value, CallError>,
 );
 
-async fn read_rest(connection: &Connection, thread_id: &str, session_file: Option<&str>) -> Rest {
+async fn read_rest(connection: &Connection, thread_id: &str) -> Rest {
     tokio::join!(
         follow::open_requests(connection, thread_id),
         models::chat_state(connection, thread_id),
         models::request(connection, thread_id, "goal", json!({ "op": "get" })),
-        read_agents(connection, thread_id, session_file),
         models::role_models(connection, thread_id),
         models::plan_mode(connection, thread_id),
         connection.call("A0.chatSession", "uiState", json!({ "threadId": thread_id })),
@@ -3626,25 +4183,33 @@ async fn read_rest(connection: &Connection, thread_id: &str, session_file: Optio
 
 /// omp's roster of the chat's subagents with their progress followed, and the ones that ended before (their transcripts
 /// beside the chat's file record it; omp's roster forgets them when the chat's omp starts again), as the web's
-/// `#followAgents`.
+/// `#followAgents`: asked for together, one after another took three round trips.
 async fn read_agents(
     connection: &Connection,
     thread_id: &str,
     session_file: Option<&str>,
 ) -> Result<(Vec<Value>, Vec<Value>), CallError> {
-    let _ = connection
-        .call("A0.chatSession", "setSubagentSubscription", json!({ "threadId": thread_id, "level": "progress" }))
-        .await;
-    let live = models::request(connection, thread_id, "get_subagents", json!({})).await?;
-    let ended = match session_file {
-        Some(file) => match connection.call(SESSION_FILES, "listSubagents", json!({ "sessionFile": file })).await {
-            Ok(listed) => omp_core::details::ended_agents(&listed["transcripts"]),
-            Err(CallError::App(error)) if error.code == "not_found" => Vec::new(),
-            Err(error) => return Err(error),
-        },
-        None => Vec::new(),
+    let ended = async {
+        let Some(file) = session_file else { return Ok(Vec::new()) };
+        match connection.call(SESSION_FILES, "listSubagents", json!({ "sessionFile": file })).await {
+            Ok(listed) => Ok(omp_core::details::ended_agents(&listed["transcripts"])),
+            Err(CallError::App(error)) if error.code == "not_found" => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
     };
-    Ok((live["subagents"].as_array().cloned().unwrap_or_default(), ended))
+    let (_, live, ended) = tokio::join!(
+        connection.call("A0.chatSession", "setSubagentSubscription", json!({ "threadId": thread_id, "level": "progress" })),
+        models::request(connection, thread_id, "get_subagents", json!({})),
+        ended,
+    );
+    Ok((live?["subagents"].as_array().cloned().unwrap_or_default(), ended?))
+}
+
+/// Has the chat's subagents read beside it (`read_agents`).
+fn ask_agents(reads: &mut tokio::task::JoinSet<FileRead>, connection: &Arc<Connection>, thread_id: &str, file: Option<&str>) {
+    let (connection, thread_id, file) = (Arc::clone(connection), thread_id.to_owned(), file.map(str::to_owned));
+    let read = async move { FileRead::Agents(read_agents(&connection, &thread_id, file.as_deref()).await.ok()) };
+    reads.spawn_on(read, runtime().handle());
 }
 
 /// Keeps what the chat shows of its file for its next open, written off the chat's own task.
@@ -3762,25 +4327,61 @@ fn began(entry: &Value) -> Value {
     if written.is_null() { entry["message"]["timestamp"].clone() } else { written.clone() }
 }
 
-/// The sidebar starts in the last choice, if it still opens, else the folder the server started in.
-async fn start_folder(connection: &Connection, current: Option<String>) -> Result<(String, String, String), String> {
-    let info = connection.call("A0.app", "serverInfo", json!({})).await.map_err(|e| e.to_string())?;
-    let launch = info["launchFolder"].as_str().ok_or("The server named no folder.")?;
+/// The folder the sidebar most likely starts in, before the server has said a word: `current`, else the last choice, else
+/// the folder the server started in last time (`launch`).
+fn likely_folder(current: Option<String>, launch: Option<&str>) -> Option<String> {
+    current
+        .or_else(|| kept::state_file(kept::FOLDER).as_deref().and_then(kept::folder))
+        .or_else(|| launch.map(str::to_owned))
+}
+
+/// Where the sidebar starts, on a link that is up.
+struct FolderStart {
+    folder: String,
+    home: String,
+    /// Why it is not the folder chosen before; empty when it is.
+    notice: String,
+    /// The folder the server started in.
+    launch: String,
+}
+
+/// The sidebar starts in the last choice, if it still opens, else the folder the server started in. All is asked at once,
+/// the folder the server started in taken for the one of last time (`last_launch`): one after another took two round trips,
+/// and the chat list waited for them.
+async fn start_folder(connection: &Connection, current: Option<String>, last_launch: Option<&str>) -> Result<FolderStart, String> {
     let state_file = kept::state_file(kept::FOLDER);
     let chosen = current.or_else(|| state_file.as_deref().and_then(kept::folder));
-    let chosen = chosen.as_deref().filter(|folder| *folder != launch);
     let host = |folder: &str| connection.call("A1.hostMetadata", "read", json!({ "folder": folder }));
-    let (home, opens) = tokio::join!(host(launch), async {
-        match chosen {
-            // Only the server's own answer says that it does not open: with the link lost before it, the list went to the
-            // start folder and the choice was forgotten (Dec 23).
-            Some(folder) => match host(folder).await {
-                Err(error @ CallError::Ended(_)) => Err(error.to_string()),
-                answer => Ok(answer.is_ok()),
-            },
-            None => Ok(true),
-        }
-    });
+    let (info, of_chosen, of_last) = tokio::join!(
+        connection.call("A0.app", "serverInfo", json!({})),
+        async {
+            match chosen.as_deref() {
+                Some(folder) => Some(host(folder).await),
+                None => None,
+            }
+        },
+        async {
+            match last_launch.filter(|launch| chosen.as_deref() != Some(*launch)) {
+                Some(launch) => Some(host(launch).await),
+                None => None,
+            }
+        },
+    );
+    let info = info.map_err(|e| e.to_string())?;
+    let launch = info["launchFolder"].as_str().ok_or("The server named no folder.")?;
+    let chosen = chosen.as_deref().filter(|folder| *folder != launch);
+    // Only the server's own answer says that it does not open: with the link lost before it, the list went to the start
+    // folder and the choice was forgotten (Dec 23).
+    let opens: Result<bool, String> = match (chosen, &of_chosen) {
+        (Some(_), Some(Err(error @ CallError::Ended(_)))) => Err(error.to_string()),
+        (Some(_), Some(answer)) => Ok(answer.is_ok()),
+        _ => Ok(true),
+    };
+    let home = match (of_chosen, of_last) {
+        (Some(answer), _) if chosen.is_none() => answer,
+        (_, Some(answer)) if last_launch == Some(launch) => answer,
+        _ => host(launch).await,
+    };
     let opens = opens?;
     let home = home.as_ref().ok().and_then(|answer| answer["displayPath"].as_str())
         .and_then(|shown| omp_core::folder::home_of(launch, shown)).unwrap_or_default();
@@ -3790,10 +4391,19 @@ async fn start_folder(connection: &Connection, current: Option<String>) -> Resul
                 kept::keep_folder(path, None);
             }
         }
-        return Ok((launch.to_owned(), home.to_owned(),
-            format!("The folder chosen before, {folder}, could not be opened. This is {launch}.")));
+        return Ok(FolderStart {
+            folder: launch.to_owned(),
+            home: home.to_owned(),
+            notice: format!("The folder chosen before, {folder}, could not be opened. This is {launch}."),
+            launch: launch.to_owned(),
+        });
     }
-    Ok((chosen.unwrap_or(launch).to_owned(), home.to_owned(), String::new()))
+    Ok(FolderStart {
+        folder: chosen.unwrap_or(launch).to_owned(),
+        home: home.to_owned(),
+        notice: String::new(),
+        launch: launch.to_owned(),
+    })
 }
 
 /// Connects with `saved` and keeps the link up: reads the chats each time it gets in (and follows the open chat
@@ -3875,14 +4485,26 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
             runtime().spawn(tell_moments(Arc::clone(&generation), mine, Arc::clone(&connection), saved.origin.clone()));
         }
         let before = shared.folder.borrow().clone();
-        let next = start_folder(&connection, started.then(|| before.clone())).await;
+        let last = shared.last_shown();
+        let last_launch = last.value(LAUNCH_FOLDER).and_then(|kept| kept.as_str().map(str::to_owned));
+        let known = started.then(|| before.clone());
+        // The chat list is read beside it, for the folder it will most likely be.
+        let (settled, settles) = tokio::sync::oneshot::channel();
+        if !pane_only {
+            runtime().spawn(follow_chat_list(
+                qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
+                likely_folder(known.clone(), last_launch.as_deref()), settles,
+            ));
+        }
+        let next = start_folder(&connection, known, last_launch.as_deref()).await;
         if !current() {
             connection.close();
             return;
         }
         let mut changes = vec![Change::Problem(String::new()), Change::ChatFolders(connection.has_capability("host.chat-folder"))];
         match next {
-            Ok((folder, home, notice)) => {
+            Ok(FolderStart { folder, home, notice, launch }) => {
+                last.keep(LAUNCH_FOLDER, &json!(launch));
                 // One chosen meanwhile stands.
                 let now = shared.folder.borrow().clone();
                 let (folder, notice) = if now == before { (folder, notice) } else { (now, String::new()) };
@@ -3908,10 +4530,8 @@ async fn stay_connected(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, gene
         if !pane_only {
             runtime().spawn(send_left(qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection)));
         }
-        if started && !pane_only {
-            runtime().spawn(follow_chat_list(
-                qt.clone(), Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection),
-            ));
+        if started {
+            let _ = settled.send(());
         }
         // The chat open in the window is followed again over the new link.
         // One whose open waited for this link is on its way already.
@@ -4319,7 +4939,13 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // Closed." over the chat's own messages).
         let mut lost: Option<Arc<Connection>> = None;
         let server = shared.server.lock().unwrap().clone();
+        // Reads beside the chat: over a slow link one takes seconds, and the chat's events and the reader's commands waited
+        // for it (Dec 22).
+        let mut reads = tokio::task::JoinSet::<FileRead>::new();
+        details.asking_agents();
         let (connection, opened, early_rest) = loop {
+            reads.abort_all();
+            reads = tokio::task::JoinSet::new();
             *link.lock().unwrap() = None;
             let Some(connection) = next_link(&shared, &server, lost.as_ref(), began).await else {
                 // What was written in it goes once there is a link again.
@@ -4339,9 +4965,11 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             let early = connection.has_capability("host.open-early");
             let (opened, early_rest) = match &existing {
                 Some((id, file)) if early => {
-                    let (opened, rest) = tokio::join!(
+                    let (opened, rest, ()) = tokio::join!(
                         follow::open(&connection, id, file.as_deref(), &mut state, &shown, &older),
-                        read_rest(&connection, id, file.as_deref()),
+                        read_rest(&connection, id),
+                        // Last, so they leave after the open.
+                        async { ask_agents(&mut reads, &connection, id, file.as_deref()) },
                     );
                     (opened, Some((id.clone(), rest)))
                 }
@@ -4427,6 +5055,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         // What the stream holds already is the server's replay of the chat: its rows show, but its dialogs may have been
         // answered since; those still open come from the server's list, read now that the events are followed.
         let mut asks = Asks::default();
+        // Those the replay tells of, open or not.
+        let mut told = Asks::default();
         let mut proposal = still_up(state.waiting_proposal()).unwrap_or(Value::Null);
         let mut widgets = Vec::<Value>::new();
         let mut tool_args = HashMap::<String, Value>::new();
@@ -4442,8 +5072,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             arrived = event.seq.max(arrived);
             history_lost |= event.payload["kind"] == HISTORY_LOST;
             queue = follow::queue_of(&event.payload).or(queue);
-            state.apply(&event.payload);
-            asks.apply(&event.payload, false);
+            state.hear(&event.payload, event.seq);
+            told.apply(&event.payload);
             details.apply(&event.payload);
             btw.apply(&event.payload);
             let payload = &event.payload;
@@ -4466,17 +5096,30 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             }
         }
         // The rest of the chat, asked for beside the open when the server allows it and the open kept the chat's id, else now.
-        let (listed, omp_state, goal, agents, roles, plan, beside) = match early_rest {
+        let mut listed_since = false;
+        let (listed, omp_state, goal, roles, plan, beside) = match early_rest {
             Some((asked, rest)) if asked == thread_id => rest,
             _ => {
+                listed_since = true;
                 asked_turns = state.turns();
-                read_rest(&connection, &thread_id, session_file.as_deref()).await
+                reads.abort_all();
+                reads = tokio::task::JoinSet::new();
+                ask_agents(&mut reads, &connection, &thread_id, session_file.as_deref());
+                let cards = async {
+                    if existing.is_none() {
+                        let _ = follow::follow_with_cards(&connection, &thread_id).await;
+                    }
+                };
+                // The cards first: omp's questions come as one from then on.
+                tokio::join!(cards, read_rest(&connection, &thread_id)).1
             }
         };
         mark("state_ms");
         if let Ok(listed) = listed {
             asks.restore(&listed);
         }
+        // Asked before the events came, the list may lack one omp opened since: it is read again, or nobody is asked.
+        let list_again = !listed_since && !asks.holds(&told);
         // The server keeps the latest of what each extension shows; what the chat's events brought since stands.
         let came: HashSet<String> = widgets.iter().filter_map(|widget| widget["key"].as_str().map(str::to_owned)).collect();
         for event in beside.iter().flat_map(|shown| shown.as_array().into_iter().flatten()).map(|item| &item["event"]) {
@@ -4492,13 +5135,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         if let Some(queue) = queue.or_else(|| follow::queue_of_state(&omp_state)) {
             apply_chat(&qt, &chats, mine, vec![ChatChange::Queue(queue)]);
         }
-        // What the side panels show: the todo list from omp's state, the goal, the subagents.
+        // What the side panels show: the todo list from omp's state, and the goal.
         details.read_state(&omp_state);
         if let Ok(goal) = goal {
             details.set_goal(&goal["goal"]);
-        }
-        if let Ok((live, ended)) = agents {
-            details.set_agents(&live, &ended);
         }
         apply_chat(
             &qt,
@@ -4526,6 +5166,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
             vec![
                 ChatChange::Id(thread_id.clone()),
                 ChatChange::State("open"),
+                ChatChange::Opened,
                 ChatChange::LoadingOlder(older_left),
                 ChatChange::Rows(rows_json(&state, &mut keys, shared.grouping())),
                 ChatChange::Working(busy),
@@ -4583,9 +5224,11 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
         let mut btw_dirty = false;
         let mut btw_problem: Option<String> = None;
         let mut commands_open = true;
-        // Reads of the chat's file, each beside the chat: over a slow link one takes seconds, and the chat's events and
-        // the reader's commands waited for it (Dec 22).
-        let mut reads = tokio::task::JoinSet::<FileRead>::new();
+        if list_again {
+            let (connection, thread_id) = (Arc::clone(&connection), thread_id.clone());
+            let read = async move { FileRead::Asks(follow::open_requests(&connection, &thread_id).await.unwrap_or_default()) };
+            reads.spawn_on(read, runtime().handle());
+        }
         let (mut newest_due, mut newest_out) = (history_lost && file.is_some(), false);
         // Steps opened in a new chat before its file was known: read once it is (they said "Reading…" for good, Dec 23).
         let (mut wholes_wanted, mut naming) = (Vec::new(), false);
@@ -4712,6 +5355,14 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         }
                     }
                     Some(Ok(FileRead::Entry(entry))) => dirty |= state.replace_entry(entry),
+                    Some(Ok(FileRead::Asks(listed))) => {
+                        asks.restore(&listed);
+                        dirty = true;
+                    }
+                    Some(Ok(FileRead::Agents(Some((live, ended))))) => {
+                        details.set_agents(&live, &ended);
+                        details_dirty = true;
+                    }
                     Some(Ok(FileRead::Named(found))) => {
                         naming = false;
                         newest_due |= found.is_some();
@@ -4754,7 +5405,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             }
                         });
                     }
-                    Some(Ok(FileRead::Behind(_))) | Some(Err(_)) | None => {}
+                    Some(Ok(FileRead::Behind(_) | FileRead::Agents(None))) | Some(Err(_)) | None => {}
                 },
                 _ = say_shown.tick(), if connection.has_capability("host.shown-check") => {
                     let shown = drawn.load(Ordering::SeqCst).min(arrived);
@@ -4773,7 +5424,7 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                     let Some(event) = event else { break };
                     arrived = event.seq.max(arrived);
                     newest_due |= event.payload["kind"] == HISTORY_LOST && file.is_some();
-                    state.apply(&event.payload);
+                    state.hear(&event.payload, event.seq);
                     heard_person |= follow::is_the_persons(&event.payload);
                     turn_over |= follow::ends_turn(&event.payload);
                     // The turn of a message still shown as on its way never began: a command took it, its start failed (no
@@ -4799,7 +5450,10 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             take_off(&qt, &shared, id, why);
                         }
                     }
-                    asks.apply(&event.payload, true);
+                    if event.payload["event"]["type"] == "agent_start" {
+                        send_notices(&qt, &shared, &thread_id, file.as_deref());
+                    }
+                    asks.apply(&event.payload);
                     details_dirty |= details.apply(&event.payload);
                     btw_dirty |= btw.apply(&event.payload);
                     let payload = &event.payload;
@@ -4947,8 +5601,17 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                             dirty = true;
                             continue;
                         }
-                        Command::DismissNotice(id) => {
-                            state.dismiss_notice(id);
+                        Command::DismissNotice(_) | Command::SignedIn(_) => {
+                            let seqs = match &command {
+                                Command::DismissNotice(id) => state.dismiss_notice(*id),
+                                Command::SignedIn(name) => state.signed_in(name),
+                                _ => Vec::new(),
+                            };
+                            if !seqs.is_empty() {
+                                let (shared, asked) = (Arc::clone(&shared), json!({ "threadId": thread_id, "seqs": seqs }));
+                                // A server that is older refuses, and brings it again.
+                                runtime().spawn(async move { ask(&shared, "A0.chatSession", "closeNotice", asked).await });
+                            }
                             dirty = true;
                             continue;
                         }
@@ -5119,10 +5782,8 @@ fn follow_chat(qt: Qt, shared: Arc<Shared>, chats: Arc<AtomicU64>, opened: Opene
                         {
                             let mut all = shared.sending.lock().unwrap();
                             let before = all.len();
-                            all.retain(|sending| {
-                                sending.thread_id != thread_id
-                                    || !(sending.is_in(&state) || (turn_over && sending.taken))
-                            });
+                            omp_core::sending::settle(&mut all, &thread_id, &state);
+                            all.retain(|sending| sending.thread_id != thread_id || !(turn_over && sending.taken));
                             if heard_person && all.len() == before {
                                 if let Some(at) = all.iter().position(|sending| sending.taken && sending.thread_id == thread_id) {
                                     all.remove(at);
@@ -5945,7 +6606,9 @@ impl qobject::Session {
         };
         let thread_id = open.as_ref().map(|(thread_id, ..)| thread_id.clone()).unwrap_or_default();
         let message = self.as_mut().shows(&thread_id, chat, text, images, delivery);
-        // The box is free for the next one from here on; a message that does not go comes back into it.
+        // Its pictures go on though they leave the box, which is free for the next one from here on; a message that does
+        // not go comes back into it.
+        pictures_ahead(&shared.server.lock().unwrap()).claim(&message.images);
         self.as_mut().let_go_of(&sent);
         match open {
             Some((_, working, commands, file)) if !thread_id.is_empty() => {
@@ -6017,7 +6680,8 @@ impl qobject::Session {
         let shown = {
             let rust = self.rust();
             let sending = rust.shared.sending.lock().unwrap();
-            omp_core::queued::rows(&rust.omp_queue, sending.iter().filter(|sending| sending.thread_id == chat))
+            let notices = UNSENT.waiting_in(same_server(&rust.shared.server.lock().unwrap()), &chat);
+            omp_core::queued::rows(&rust.omp_queue, &notices, sending.iter().filter(|sending| sending.thread_id == chat))
         };
         self.set_queue(QString::from(shown.as_str()));
     }
@@ -6109,7 +6773,8 @@ impl qobject::Session {
             }
         };
         let server = shared.server.lock().unwrap().clone();
-        runtime().spawn(async move {
+        let (to, chat) = (server.clone(), thread_id.clone());
+        let stop = async move {
             let id = thread_id.as_str();
             let sent = once(&shared, &server, "stop", "host.send-once", None, |connection, send_id| async move {
                 follow::stop(&connection, id, send_id.as_deref()).await
@@ -6119,17 +6784,30 @@ impl qobject::Session {
                 Err(_) => Err("the app's server did not answer".to_owned()),
             };
             match stopped {
-                Ok(messages) if !messages.is_empty() => GivenBack::of(&shared, id, messages).to_box(&qt),
-                Ok(_) => {}
+                Ok(messages) => {
+                    let own = after_stop(&shared, id, messages);
+                    let _ = qt.on_window(|session: Pin<&mut qobject::Session>| session.show_queue());
+                    if !own.is_empty() {
+                        GivenBack::of(&shared, id, own).to_box(&qt);
+                    }
+                }
                 Err(error) => {
                     over();
                     return say_in_chat(&qt, &shared, &chats, id, format!("Could not stop: {error}"));
                 }
             }
             // The reply's end takes it off (`status_json`); one that goes on all the same says so again.
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            over();
-        });
+            runtime().spawn(async move {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                over();
+            });
+        };
+        // A message that waits for its picture was sent before this: it does not begin after it.
+        if pictures_ahead(&to).waits(&chat) {
+            in_order(&to, &chat, stop);
+        } else {
+            runtime().spawn(stop);
+        }
     }
 
     pub fn show_whole(self: Pin<&mut Self>, key: &QString) {
@@ -6279,25 +6957,38 @@ impl qobject::Session {
         let qt = self.qt_thread();
         let generation = Arc::clone(&self.rust().generation);
         let mine = generation.load(Ordering::SeqCst);
-        self.list_action("Could not change the pin", None, move |shared| async move {
+        let shared = Arc::clone(&self.rust().shared);
+        let presses = shared.list.lock().unwrap().presses();
+        // One after another: each names the revision the one before it made, and two at once were refused.
+        let turn = presses.lock().unwrap().press(&id, pinned, "pins");
+        publish_chat_list(&qt, &shared, &generation, mine);
+        runtime().spawn(async move {
             let set = |revision: Option<String>| {
-                json!({ "sessionId": id, "pinned": pinned, "expectedRevision": revision })
+                let args = json!({ "sessionId": id, "pinned": pinned, "expectedRevision": revision });
+                ask(&shared, PINS, "set", args)
             };
-            let revision = shared.list.lock().unwrap().pin_revision().map(str::to_owned);
-            let result = match ask(&shared, PINS, "set", set(revision)).await {
-                // Pinned elsewhere meanwhile (omp's terminal, another window): read the pins again and try once more.
-                Err(CallError::App(error)) if error.code == "conflict" => {
-                    let listed = ask(&shared, PINS, "list", json!({})).await.map_err(|e| e.to_string())?;
-                    shared.list.lock().unwrap().read_pins(&listed);
-                    let revision = shared.list.lock().unwrap().pin_revision().map(str::to_owned);
-                    ask(&shared, PINS, "set", set(revision)).await
+            let sending = async {
+                let revision = shared.list.lock().unwrap().pin_revision().map(str::to_owned);
+                let result = match set(revision).await {
+                    // Pinned elsewhere meanwhile (omp's terminal, another window): read the pins again and try once more.
+                    Err(CallError::App(error)) if error.code == "conflict" => {
+                        let listed = ask(&shared, PINS, "list", json!({})).await?;
+                        shared.list.lock().unwrap().read_pins(&listed);
+                        set(listed["revision"].as_str().map(str::to_owned)).await
+                    }
+                    other => other,
+                }?;
+                shared.list.lock().unwrap().pinned(&id, &result);
+                Ok(())
+            };
+            let said = |answer: Result<(), CallError>| {
+                if let Err(why) = answer {
+                    let text = format!("Could not change the pin: {why}");
+                    let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.list_said(QString::from(text.as_str()), true));
                 }
-                other => other,
-            }
-            .map_err(|e| e.to_string())?;
-            shared.list.lock().unwrap().pinned(&id, &result);
-            publish_chat_list(&qt, &shared, &generation, mine);
-            Ok(())
+                std::future::ready(())
+            };
+            pressed::send(&presses, turn, sending, said, || publish_chat_list(&qt, &shared, &generation, mine)).await;
         });
     }
 
@@ -6384,6 +7075,7 @@ impl qobject::Session {
             self.as_mut().set_viewed_colours(QString::default());
             self.follow_wanted(|watch| watch.viewed = Some((folder.clone(), path.clone())));
         }
+        let kept_at = files_place(&self.server().to_string(), &folder, &path);
         let Some(connection) = self.rust().shared.connection() else {
             if quiet {
                 unread(self, &folder, &path, NO_LINK);
@@ -6394,11 +7086,10 @@ impl qobject::Session {
         };
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let cache = files::cache_dir();
             // A link to a file that is not there (a path from the wrong folder) names both, as the web's viewer does,
             // not the server's "reports is not there." for the first folder missing on the way.
             let missing = format!("{path} is not in {folder}.");
-            let read = files::view(&folder, &path, cache.as_deref(), all, |method, args| {
+            let call = |method: &'static str, args: Value| {
                 let connection = Arc::clone(&connection);
                 let missing = missing.clone();
                 async move {
@@ -6407,63 +7098,99 @@ impl qobject::Session {
                         error => error.to_string(),
                     })
                 }
-            })
-            .await;
-            let fields = match read {
-                Ok(Value::Object(mut fields)) => {
-                    fields.insert("state".into(), json!("shown"));
-                    // Unsaved edits kept from last time come back when they differ from the file.
-                    let kept = omp_core::kept::unsaved_file(&folder, &path)
-                        .and_then(|file| omp_core::kept::unsaved(&file, &folder, &path));
-                    // `get`, not `[…]`: indexing a map panics on a missing key, and a PDF's answer has no `editable`.
-                    let editable = fields.get("editable").and_then(Value::as_bool) == Some(true);
-                    if let (Some((text, hash)), true) = (kept, editable) {
-                        if fields.get("text").and_then(Value::as_str) != Some(text.as_str()) {
-                            fields.insert("unsaved".into(), json!({ "text": text, "hash": hash }));
+            };
+            let show = |fields: Value| {
+                let (qt, opened, place) = (qt.clone(), Arc::clone(&opened), place.clone());
+                let (folder, path) = (folder.clone(), path.clone());
+                async move {
+                    let named = path.clone();
+                    show_viewed(&qt, &opened, mine, &named, &fields, quiet, move |mut session, fields, colours| {
+                        if quiet && fields["state"] == "failed" {
+                            unread(session, &folder, &path, fields["error"].as_str().unwrap_or_default());
+                        } else {
+                            session.as_mut().set_viewed_colours(QString::from(colours));
+                            session.set_viewed_file(shown(place, fields));
                         }
+                    })
+                    .await;
+                }
+            };
+            let failed = |why: String| json!({ "state": "failed", "error": why });
+            // One that is here already shows at once; then the server says whether it is still what the folder holds.
+            let kept = if quiet || all { None } else { FILES.lock().unwrap().get(&kept_at) };
+            if let Some(kept) = kept {
+                show(viewed_fields(&folder, &path, all, &kept, &call).await).await;
+                match call("stat", json!({ "folder": folder, "path": path })).await {
+                    Ok(stat) if !kept.is_of(&stat) => {
+                        // As a change on disk while it shows: read again, but for edits made in it meanwhile.
+                        let hash = stat["hash"].as_str().unwrap_or_default().to_owned();
+                        let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+                            if opened.load(Ordering::SeqCst) == mine {
+                                session.file_statted(QString::from(folder.as_str()), QString::from(path.as_str()), QString::from(hash.as_str()), false);
+                            }
+                        });
                     }
-                    Value::Object(fields)
+                    Err(why) if why == missing => {
+                        FILES.lock().unwrap().forget(&kept_at);
+                        show(failed(why)).await;
+                    }
+                    _ => {}
                 }
-                Ok(_) => json!({ "state": "failed", "error": "the answer was not a file" }),
-                Err(why) => json!({ "state": "failed", "error": why }),
-            };
-            // A source's colours: with its words when they are soon there (or the file is read again, in its colours), else
-            // after them. A file of 160 KB, whose colours take most of a second, showed nothing until then.
-            let source = matches!(fields["viewer"].as_str(), Some("text" | "html")).then(|| fields["text"].as_str().unwrap_or_default().to_owned());
-            let mut colouring = source.map(|text| {
-                let path = path.clone();
-                tokio::task::spawn_blocking(move || files::colouring(&text, &path).map(|colours| colours.to_string()).unwrap_or_default())
-            });
-            let colours = match colouring.as_mut() {
-                None => Some(String::new()),
-                Some(work) if quiet => Some(work.await.unwrap_or_default()),
-                Some(work) => tokio::time::timeout(COLOURS_AWAITED, work).await.ok().map(Result::unwrap_or_default),
-            };
-            let late = if colours.is_none() { colouring } else { None };
-            let (later, still) = (qt.clone(), Arc::clone(&opened));
-            let _ = qt.on_window(move |mut session: Pin<&mut qobject::Session>| {
-                if opened.load(Ordering::SeqCst) != mine {
-                    return;
-                }
-                if quiet && fields["state"] == "failed" {
-                    unread(session, &folder, &path, fields["error"].as_str().unwrap_or_default());
-                } else {
-                    session.as_mut().set_viewed_colours(QString::from(colours.unwrap_or_default().as_str()));
-                    session.set_viewed_file(shown(place, fields));
-                }
-            });
-            let Some(Ok(colours)) = (match late {
-                Some(work) => Some(work.await),
-                None => None,
-            }) else {
                 return;
-            };
-            let _ = later.on_window(move |session: Pin<&mut qobject::Session>| {
-                if still.load(Ordering::SeqCst) == mine {
-                    session.set_viewed_colours(QString::from(colours.as_str()));
+            }
+            let at_once = connection.has_capability("host.file-open");
+            let fields = match files::open(&folder, &path, files::CHUNK_BYTES, at_once, &call).await {
+                Ok(file) => {
+                    let file = Arc::new(file);
+                    FILES.lock().unwrap().keep(&kept_at, &file);
+                    viewed_fields(&folder, &path, all, &file, &call).await
                 }
-            });
+                Err(why) => failed(why),
+            };
+            show(fields).await;
         });
+    }
+
+    pub fn show_picture(self: Pin<&mut Self>, folder: &QString, path: &QString) -> QString {
+        let (server, folder, path) = (self.server().to_string(), folder.to_string(), path.to_string());
+        if let Some(connection) = self.rust().shared.connection() {
+            let (qt, server, folder, path) = (self.qt_thread(), server.clone(), folder.clone(), path.clone());
+            runtime().spawn(async move {
+                let Some(came) = picture_now(&connection, &server, &folder, &path).await else { return };
+                let picture = came.unwrap_or_else(|why| json!({ "why": why })).to_string();
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
+                    let text = |value: &str| QString::from(value);
+                    session.text_picture(text(&folder), text(&path), text(&picture));
+                });
+            });
+        }
+        let Some(pictures) = PICTURES.as_ref() else { return QString::default() };
+        let pictures = pictures.lock().unwrap();
+        let kept = pictures.kept(&files_place(&server, &folder, &path)).map(|kept| pictures.shown(&kept).to_string());
+        QString::from(kept.unwrap_or_default().as_str())
+    }
+
+    pub fn files_ahead(self: Pin<&mut Self>, folder: &QString, paths: &QString, wanted: bool) {
+        let Ok(paths) = serde_json::from_str::<Vec<String>>(&paths.to_string()) else { return };
+        let (server, folder) = (self.server().to_string(), folder.to_string());
+        let shared = Arc::clone(&self.rust().shared);
+        {
+            let mut ahead = shared.ahead.lock().unwrap();
+            for path in paths {
+                let place = files_place(&server, &folder, &path);
+                ahead.wanted.retain(|(kept, ..)| *kept != place);
+                if wanted && !ahead.passed.contains(&place) {
+                    ahead.wanted.push((place, folder.clone(), path));
+                }
+            }
+            // The ones shown last go first.
+            let over = ahead.wanted.len().saturating_sub(MOST_AHEAD);
+            ahead.wanted.drain(..over);
+            if ahead.wanted.is_empty() || std::mem::replace(&mut ahead.loading, true) {
+                return;
+            }
+        }
+        runtime().spawn(load_ahead(shared));
     }
 
     pub fn close_file(mut self: Pin<&mut Self>) {
@@ -6485,7 +7212,8 @@ impl qobject::Session {
         let (Some(connection), Some(cache)) = (self.rust().shared.connection(), files::cache_dir()) else { return };
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let saved = files::save(&folder, &path, &cache, |method, args| {
+            let at_once = connection.has_capability("host.file-open");
+            let saved = files::save(&folder, &path, &cache, at_once, |method, args| {
                 let connection = Arc::clone(&connection);
                 async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
             })
@@ -6540,6 +7268,12 @@ impl qobject::Session {
     pub fn clear_sign_in(self: Pin<&mut Self>) {
         if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
             let _ = chat.commands.send(Command::ClearSignIn);
+        }
+    }
+
+    pub fn signed_in(self: Pin<&mut Self>, name: &QString) {
+        if let Some(chat) = self.rust().shared.chat.lock().unwrap().as_ref() {
+            let _ = chat.commands.send(Command::SignedIn(name.to_string()));
         }
     }
     /// Clears the plan review, its loaded text and extension widgets when the chat changes.
@@ -6624,7 +7358,12 @@ impl qobject::Session {
             return;
         };
         let params: Value = serde_json::from_str(&params.to_string()).unwrap_or(json!({}));
-        let asked = json!({ "threadId": thread_id, "method": method.to_string(), "params": params });
+        let method = method.to_string();
+        // The page of the sign-in before, given up, stood there until the new one came, and could be pressed.
+        if matches!(method.as_str(), "login" | "mcp_reauth") {
+            self.as_mut().clear_sign_in();
+        }
+        let asked = json!({ "threadId": thread_id, "method": method, "params": params });
         let server = self.server().to_string();
         // What it said last shows at once, also without a link; the new answer takes its place.
         if let Some(last) = last_answer(&server, "A0.chatSession", "request", &asked) {
@@ -6994,6 +7733,17 @@ impl qobject::Session {
         });
     }
 
+    pub fn kept_answers(&self) -> QString {
+        let kept = omp_core::kept::state_file(omp_core::kept::ANSWERS).map(|path| omp_core::kept::read(&path));
+        QString::from(kept.filter(Value::is_array).unwrap_or_else(|| json!([])).to_string().as_str())
+    }
+
+    pub fn keep_answers(&self, answers: &QString) {
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::ANSWERS) {
+            omp_core::kept::write_text(&path, answers.to_string());
+        }
+    }
+
     pub fn kept_expanded(&self, folder: &QString) -> QString {
         let kept = omp_core::kept::state_file(omp_core::kept::FILES)
             .map(|path| omp_core::kept::expanded(&path, &folder.to_string()))
@@ -7071,6 +7821,18 @@ impl qobject::Session {
             omp_core::kept::keep_tour_offered(&path, &id.to_string());
         }
     }
+    pub fn sign_ins_put_off(&self) -> QString {
+        let kept = omp_core::kept::state_file(omp_core::kept::SIGN_INS);
+        kept.map_or_else(QString::default, |path| QString::from(omp_core::kept::sign_ins_put_off(&path).to_string()))
+    }
+
+    pub fn keep_sign_ins_put_off(&self, value: &QString) {
+        let Ok(value) = serde_json::from_str(&value.to_string()) else { return };
+        if let Some(path) = omp_core::kept::state_file(omp_core::kept::SIGN_INS) {
+            omp_core::kept::keep_sign_ins_put_off(&path, &value);
+        }
+    }
+
     pub fn setup_record(&self) -> QString {
         omp_core::kept::state_file(omp_core::kept::SETUP)
             .and_then(|path| omp_core::kept::setup_record(&path))
@@ -7090,41 +7852,28 @@ impl qobject::Session {
         }
     }
 
-    /// Voice input bridge for QtMultimedia's WAV output; the server receives the WAV as base64.
+    /// Voice input bridge for QtMultimedia's WAV output (`omp_core::voice`); the server receives the WAV as base64.
     pub fn voice_file_url(&self) -> QString {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
-        let path = std::env::temp_dir().join(format!("omp-voice-{}-{nonce}.wav", std::process::id()));
-        QString::from(format!("file://{}", path.to_string_lossy()))
+        let Some(dir) = voice::dir() else { return QString::default() };
+        let _ = std::fs::create_dir_all(&dir);
+        QString::from(format!("file://{}", voice::part(&dir, nonce).to_string_lossy()))
     }
 
     pub fn voice_file_base64(&self, path: &QString) -> QString {
-        let value = path.to_string();
-        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
-        if path.parent() != Some(std::env::temp_dir().as_path())
-            || !path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
-        {
-            return QString::default();
-        }
-        std::fs::read(path).map_or_else(|_| QString::default(), |bytes| QString::from(BASE64.encode(bytes)))
+        let Some(mut bytes) = voice_part(path).and_then(|path| std::fs::read(path).ok()) else { return QString::default() };
+        voice::mend_wav(&mut bytes);
+        QString::from(BASE64.encode(bytes))
     }
 
     pub fn remove_voice_file(&self, path: &QString) {
-        let value = path.to_string();
-        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
-        if path.parent() == Some(std::env::temp_dir().as_path())
-            && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
-        {
+        if let Some(path) = voice_part(path) {
             let _ = std::fs::remove_file(path);
         }
     }
+
     pub fn write_voice_file_base64(&self, path: &QString, data: &QString, append: bool) -> bool {
-        let value = path.to_string();
-        let path = std::path::Path::new(value.strip_prefix("file://").unwrap_or(&value));
-        if path.parent() != Some(std::env::temp_dir().as_path())
-            || !path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with("omp-voice-") && name.ends_with(".wav"))
-        {
-            return false;
-        }
+        let Some(path) = voice_part(path) else { return false };
         let Ok(bytes) = BASE64.decode(data.to_string().as_bytes()) else { return false };
         if append {
             let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else { return false };
@@ -7132,6 +7881,18 @@ impl qobject::Session {
         } else {
             std::fs::write(path, bytes).is_ok()
         }
+    }
+
+    pub fn keep_voice(&self, unsent: &QString) {
+        if let Some(dir) = voice::dir() {
+            let unsent = serde_json::from_str(&unsent.to_string()).unwrap_or(Value::Null);
+            voice::keep(&voice::unsent_file(&dir, one_name(&self.server().to_string())), &unsent);
+        }
+    }
+
+    pub fn kept_voice(&self) -> QString {
+        let kept = voice::dir().map(|dir| kept::read(&voice::unsent_file(&dir, one_name(&self.server().to_string()))));
+        kept.filter(|kept| !kept.is_null()).map(|kept| QString::from(kept.to_string().as_str())).unwrap_or_default()
     }
 
     pub fn copy_text(&self, text: &QString) {
@@ -7146,6 +7907,10 @@ impl qobject::Session {
 
     pub fn chat_port_call(self: Pin<&mut Self>, tag: &QString, port: &QString, method: &QString, args: &QString) {
         self.call_port(tag, port, method, args, true);
+    }
+
+    pub fn server_has(&self, capability: &QString) -> bool {
+        self.rust().shared.connection().is_some_and(|connection| connection.has_capability(&capability.to_string()))
     }
 
     pub fn kept_answer(&self, port: &QString, method: &QString, args: &QString, for_chat: bool) -> QString {
@@ -7192,23 +7957,73 @@ impl qobject::Session {
         runtime().spawn(async move {
             // A Workbench post (the Dashboard's reply box) is sent once even on a bad link, as `threadsCall` sends it.
             if port == threads::PORT && (method == "open" || method == "message") {
-                match post_once(&shared, &method, args, None).await {
+                match post_once(&shared, &method, args, None, None).await {
                     Ok((result, _)) => said(false, result.to_string()),
                     Err(failure) => said(true, failure),
                 }
                 return;
             }
             let question = answers::question(&server, &port, &method, &args);
+            // The same, asked by another part of the page beside it: one goes, over a slow link each took its time.
+            let mut going = question.as_deref().map(|question| ON_THEIR_WAY.join(question, omp_core::client::news()));
+            if let Some(Joined::Another(answer)) = &mut going {
+                if let Ok(answer) = answer.recv().await {
+                    said(false, answer.to_string());
+                    return;
+                }
+            }
             match ask(&shared, &port, &method, args).await {
                 Ok(result) => {
-                    let result = result.to_string();
+                    let result: Arc<str> = result.to_string().into();
                     if let Some(question) = question {
                         ANSWERS.keep(&question, &result);
                     }
-                    said(false, result);
+                    if let Some(Joined::First(first)) = going {
+                        first.answered(&result);
+                    }
+                    said(false, result.to_string());
                 }
                 Err(failure) => said(true, failure.to_string()),
             }
+        });
+    }
+
+    pub fn edit_todo(mut self: Pin<&mut Self>, tag: &QString, method: &QString, args: &QString) {
+        let (tag, method) = (tag.to_string(), method.to_string());
+        let args = serde_json::from_str::<Value>(&args.to_string()).unwrap_or_default();
+        let on = args["id"].as_str().unwrap_or_default().to_owned();
+        let makes = match method.as_str() {
+            "remove" => json!({ "gone": true }),
+            "move" => json!({ "before": args["before"] }),
+            _ => {
+                let mut fields = args.clone();
+                fields.as_object_mut().map(|fields| fields.remove("id"));
+                json!({ "fields": fields })
+            }
+        };
+        let shared = Arc::clone(&self.rust().shared);
+        // All in one lane: a place is named by an item that may have moved just before.
+        let turn = shared.todo_presses.lock().unwrap().press(&on, makes, "todos");
+        self.as_mut().set_todo_edits(QString::from(todo_edits(&shared).as_str()));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let (reads, tell) = (Arc::clone(&shared), qt.clone());
+            // What was pressed shows until the list read after it is there.
+            let said = |answer: Result<Value, CallError>| async move {
+                let (failed, answer) = match answer {
+                    Ok(_) => (false, ask(&reads, "A0.todos", "list", json!({})).await.unwrap_or(Value::Null).to_string()),
+                    Err(why) => (true, why.to_string()),
+                };
+                let _ = tell.on_window(move |session: Pin<&mut qobject::Session>| {
+                    session.port_answered(QString::from(tag.as_str()), failed, QString::from(answer.as_str()))
+                });
+            };
+            let sending = ask(&shared, "A0.todos", &method, args);
+            let draw = || {
+                let edits = todo_edits(&shared);
+                let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.set_todo_edits(QString::from(edits.as_str())));
+            };
+            pressed::send(&shared.todo_presses, turn, sending, said, draw).await;
         });
     }
 
@@ -7241,13 +8056,26 @@ impl qobject::Session {
         F: FnOnce(Arc<Connection>) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = Result<String, (String, String)>> + Send + 'static,
     {
-        let (qt, connection) = (self.qt_thread(), self.rust().shared.connection());
-        runtime().spawn(async move {
-            // Without a link it says so, as any other failure: a transfer's row would stay, and a delete seem done.
-            let ended = match connection {
+        let connection = self.rust().shared.connection();
+        self.files_acting(action, folder, path, async move {
+            // Without a link it says so, as any other failure: a delete would seem done.
+            match connection {
                 Some(connection) => work(connection).await,
                 None => Err((String::new(), NO_LINK.to_owned())),
-            };
+            }
+        });
+    }
+
+    fn files_acting(
+        self: Pin<&mut Self>,
+        action: &'static str,
+        folder: String,
+        path: String,
+        work: impl std::future::Future<Output = Result<String, (String, String)>> + Send + 'static,
+    ) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let ended = work.await;
             let (detail, code, message) = match ended {
                 Ok(detail) => (detail, String::new(), String::new()),
                 Err((code, message)) => (String::new(), code, message),
@@ -7270,9 +8098,10 @@ impl qobject::Session {
     pub fn make_file(self: Pin<&mut Self>, folder: &QString, path: &QString) {
         let (folder, path) = (folder.to_string(), path.to_string());
         let (at, name) = (folder.clone(), path.clone());
-        self.files_act("newfile", folder, path, move |connection| async move {
-            let mut empty: &[u8] = &[];
-            upload::write_file(&|method, args| connection.call(files::WORKSPACE_FILES, method, args), &at, &name, &mut empty, 0, &upload::Expect::Absent, |_| (), || false)
+        let (shared, server) = (Arc::clone(&self.rust().shared), self.server().to_string());
+        self.files_act("newfile", folder, path, move |_| async move {
+            let mut empty = std::io::empty();
+            upload::write_file(&|method, args| files_step(&shared, &server, method, args, || false), &at, &name, &mut empty, 0, &upload::Expect::Absent, |_| (), || false)
                 .await
                 .map_err(|failure| (failure.code, failure.message))
         });
@@ -7318,7 +8147,18 @@ impl qobject::Session {
                 async move { connection.call(files::WORKSPACE_FILES, method, args).await.map_err(|e| e.to_string()) }
             };
             let stop = || cancelled.load(Ordering::SeqCst);
+            let small = connection.has_capability("host.file-open");
             let saved = async {
+                // A small file comes in one answer: its link took a connection of its own, four round trips for a few KB.
+                if small {
+                    let file = files::open(&at, &name, files::CHUNK_BYTES, true, &call).await?;
+                    if stop() {
+                        return Err(download::STOPPED.to_owned());
+                    }
+                    if let Some(bytes) = file.bytes {
+                        return download::write_whole(&dest, &bytes);
+                    }
+                }
                 match download::link(&origin, &at, &name, &call).await? {
                     Some(link) => {
                         let size = link.size;
@@ -7425,7 +8265,9 @@ impl qobject::Session {
         let (folder, path, local) = (folder.to_string(), path.to_string(), PathBuf::from(local.to_string()));
         let (at, name) = (folder.clone(), path.clone());
         let qt = self.qt_thread();
-        self.files_act("upload", folder, path, move |connection| async move {
+        let server = self.server().to_string();
+        // One picked while the line is away goes once it is back.
+        self.files_acting("upload", folder, path, async move {
             let written = async {
                 let mut file = std::fs::File::open(&local).map_err(|error| (String::new(), format!("{}: {error}", local.display())))?;
                 let size = file.metadata().map_err(|error| (String::new(), error.to_string()))?.len();
@@ -7434,7 +8276,7 @@ impl qobject::Session {
                     let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| session.upload_sent(id, bytes as f64, size as f64));
                 };
                 let stop = || cancelled.load(Ordering::SeqCst);
-                upload::write_file(&|method, args| connection.call(files::WORKSPACE_FILES, method, args), &at, &name, &mut file, size, &expect, sent, &stop)
+                upload::write_file(&|method, args| files_step(&shared, &server, method, args, &stop), &at, &name, &mut file, size, &expect, sent, &stop)
                     .await
                     .map_err(|failure| (if stop() { "cancelled".to_owned() } else { failure.code }, failure.message))
             }
@@ -7522,6 +8364,10 @@ impl qobject::Session {
         QString::from(json!({ "url": url, "width": width, "height": height }).to_string().as_str())
     }
 
+    pub fn zone_minutes(&self, zone: &QString) -> f64 {
+        crate::zone::zone_minutes(&zone.to_string())
+    }
+
     pub fn time_zone(&self) -> QString {
         QString::from(local::time_zone().as_str())
     }
@@ -7591,13 +8437,14 @@ impl qobject::Session {
 
     pub fn save_file(self: Pin<&mut Self>, folder: &QString, path: &QString, text: &QString, hash: &QString, absent: bool) {
         let (folder, path, text, hash) = (folder.to_string(), path.to_string(), text.to_string(), hash.to_string());
+        FILES.lock().unwrap().forget(&files_place(&self.server().to_string(), &folder, &path));
         let qt = self.qt_thread();
-        let connection = self.rust().shared.connection();
+        let (shared, server) = (Arc::clone(&self.rust().shared), self.server().to_string());
         runtime().spawn(async move {
-            let (outcome, hash, message) = match connection {
+            let (outcome, hash, message) = match shared.connection() {
                 None => ("failed", String::new(), NO_LINK.to_owned()),
-                Some(connection) => {
-                    let call = |method: &'static str, args: Value| connection.call(files::WORKSPACE_FILES, method, args);
+                Some(_) => {
+                    let call = |method: &'static str, args: Value| files_step(&shared, &server, method, args, || false);
                     let expected = (!absent).then_some(hash.as_str());
                     match save::save_text(&call, &folder, &path, &text, expected).await {
                         Ok(Saved::Saved(hash)) => ("saved", hash, String::new()),
@@ -7621,13 +8468,14 @@ impl qobject::Session {
     pub fn settle_conflict(self: Pin<&mut Self>, folder: &QString, path: &QString, choice: &QString, mine: &QString) {
         let Some(choice) = save::Choice::named(&choice.to_string()) else { return };
         let (folder, path, mine) = (folder.to_string(), path.to_string(), mine.to_string());
+        FILES.lock().unwrap().forget(&files_place(&self.server().to_string(), &folder, &path));
         let qt = self.qt_thread();
-        let connection = self.rust().shared.connection();
+        let (shared, server) = (Arc::clone(&self.rust().shared), self.server().to_string());
         runtime().spawn(async move {
-            let settled = match connection {
+            let settled = match shared.connection() {
                 None => Err(NO_LINK.to_owned()),
-                Some(connection) => {
-                    let call = |method: &'static str, args: Value| connection.call(files::WORKSPACE_FILES, method, args);
+                Some(_) => {
+                    let call = |method: &'static str, args: Value| files_step(&shared, &server, method, args, || false);
                     save::resolve_conflict(choice, &call, &folder, &path, &mine, save::At::now())
                         .await
                         .map_err(|failure| failure.message)
@@ -7888,6 +8736,10 @@ impl qobject::Session {
         if let Some(list) = last.value(THREADS_SHOWN).filter(|_| unread) {
             shared.workbench.lock().unwrap().list = Some(list);
         }
+        if let Some(shares) = last.value(SHARES_SHOWN).filter(|_| self.thread_shares().is_empty()) {
+            self.as_mut().set_thread_shares(QString::from(shares.to_string().as_str()));
+            shared.workbench.lock().unwrap().shares = shares;
+        }
         if shared.pane_only.load(Ordering::SeqCst) {
             return;
         }
@@ -8060,7 +8912,9 @@ impl qobject::Session {
         );
     }
 
-    pub fn set_usage_pause(self: Pin<&mut Self>, percent: i32) {
+    pub fn set_usage_pause(mut self: Pin<&mut Self>, percent: i32) {
+        // The same refusal twice is said twice.
+        self.as_mut().set_usage_said(QString::default());
         self.chat_read(
             move |thread_id, connection| async move {
                 let percent = if percent < 1 { Value::Null } else { json!(percent) };
@@ -8074,7 +8928,8 @@ impl qobject::Session {
         );
     }
 
-    pub fn set_usage_budget(self: Pin<&mut Self>, percent: i32) {
+    pub fn set_usage_budget(mut self: Pin<&mut Self>, percent: i32) {
+        self.as_mut().set_usage_said(QString::default());
         self.chat_read(
             move |thread_id, connection| async move {
                 let percent = if percent < 1 { Value::Null } else { json!(percent) };
@@ -8194,23 +9049,27 @@ impl qobject::Session {
         });
     }
 
-    pub fn read_commands(mut self: Pin<&mut Self>) {
+    pub fn read_commands(mut self: Pin<&mut Self>, ahead: bool) {
         let Some(thread_id) = self.rust().shared.chat_id() else { return };
         let (qt, shared, last) = (self.qt_thread(), Arc::clone(&self.rust().shared), self.last_shown());
         // omp's own and the folder's skills and prompts: those listed there last show at once.
         let name = format!("commands {}", shared.chat_folder());
         if let Some(shown) = last.get(&name) {
+            if ahead {
+                return;
+            }
             self.as_mut().set_commands(shown);
         }
         runtime().spawn(async move {
             let asked = json!({ "threadId": thread_id, "method": "get_available_commands", "params": {} });
-            // A failed read lists none (the menu says so) and is tried again the next time the menu opens: the list stays
-            // unread (""), or as it was last.
-            let Ok(answer) = ask(&shared, "A0.chatSession", "request", asked).await else { return };
-            last.keep(&name, &answer["commands"]);
-            let text = answer["commands"].to_string();
+            // A failed read lists none, or the last ones, and is tried again the next time the menu opens.
+            let answer = ask(&shared, "A0.chatSession", "request", asked).await.ok();
+            if let Some(answer) = &answer {
+                last.keep(&name, &answer["commands"]);
+            }
+            let text = answer.as_ref().map_or_else(|| "[]".to_owned(), |answer| answer["commands"].to_string());
             let _ = qt.on_window(move |session: Pin<&mut qobject::Session>| {
-                if session.chat_id().to_string() == thread_id {
+                if session.chat_id().to_string() == thread_id && (answer.is_some() || session.commands().to_string().is_empty()) {
                     session.set_commands(QString::from(text.as_str()));
                 }
             });
@@ -8453,10 +9312,19 @@ impl qobject::Session {
         });
     }
 
-    pub fn set_plan_mode(self: Pin<&mut Self>, enabled: bool) {
-        let failed = |why: String| ChatChange::Problem(format!("Plan mode: {why}"));
-        self.act_in_chat(failed, move |connection, thread_id| async move {
+    pub fn set_plan_mode(mut self: Pin<&mut Self>, enabled: bool) {
+        // It shows at the press; refused, as omp has it.
+        let shown = self.plan().to_string();
+        let mut plan = serde_json::from_str::<Value>(&shown).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        plan["enabled"] = json!(enabled);
+        self.as_mut().set_plan(QString::from(plan.to_string().as_str()));
+        let press = self.rust().plan_presses.fetch_add(1, Ordering::SeqCst) + 1;
+        let presses = Arc::clone(&self.rust().plan_presses);
+        let failed = move |why: String| ChatChange::PlanRefused(shown, format!("Plan mode: {why}"));
+        self.act_in_chat(failed.clone(), move |connection, thread_id| async move {
             match models::set_plan_mode(&connection, &thread_id, enabled).await {
+                // Pressed again since: that one's answer says how it is.
+                Ok(_) if presses.load(Ordering::SeqCst) != press => Vec::new(),
                 Ok(status) => vec![plan_change(Some(status))],
                 Err(error) => vec![failed(error.to_string())],
             }
@@ -8534,7 +9402,7 @@ impl qobject::Session {
 
     fn change_workspaces(mut self: Pin<&mut Self>, change: impl FnOnce(&omp_core::tabs::WorkspaceTabs) -> omp_core::tabs::WorkspaceTabs) {
         let shared = self.handles().0;
-        let server = self.server().to_string();
+        let (server, another) = (self.server().to_string(), *self.another());
         let (panes, strip) = {
             let mut tabs = shared.tabs.lock().unwrap();
             let before = tabs.active.clone();
@@ -8549,7 +9417,7 @@ impl qobject::Session {
             if tabs.tabs.iter().any(|tab| tab.id == active && tab.layout.is_none()) {
                 *tabs = tabs.save_layout(&active, omp_core::panes::Layout::blank());
             }
-            if let Some(path) = omp_core::kept::state_file(&panes_file(&server)) {
+            if let Some(path) = omp_core::kept::state_file(&panes_file(&server)).filter(|_| !another) {
                 omp_core::kept::write(&path, &serde_json::from_str(&tabs.to_json()).unwrap_or(Value::Null));
             }
             let strip: Vec<Value> = tabs
@@ -8562,6 +9430,7 @@ impl qobject::Session {
                     json!({
                         "id": tab.id, "active": tab.id == tabs.active, "firstThreadId": first, "pinned": tab.pinned,
                         "title": tab.title, "firstTitle": tab.first_title, "preview": tab.preview, "panel": tab.panel,
+                        "dashboard": tab.layout.as_ref().is_some_and(|layout| layout.dashboard.is_some()),
                     })
                 })
                 .collect();
@@ -8653,7 +9522,7 @@ impl qobject::Session {
         // with none kept yet takes the ones kept before workspaces were kept per server.
         let server = self.server().to_string();
         let own = omp_core::kept::state_file(&panes_file(&server)).filter(|path| omp_core::kept::holds(path));
-        let kept = own.or_else(|| omp_core::kept::state_file(PANES_FILE)).map(|path| omp_core::kept::read(&path).to_string());
+        let kept = own.or_else(|| omp_core::kept::state_file(PANES_FILE)).filter(|_| !*self.another()).map(|path| omp_core::kept::read(&path).to_string());
         self.change_workspaces(|_| {
             let mut tabs = omp_core::tabs::WorkspaceTabs::load(kept.as_deref().unwrap_or(""));
             // Through `Layout::from_json`, so new panes take ids past the kept ones, a closed workspace's too.
@@ -8940,6 +9809,7 @@ impl qobject::Session {
         let mine = generation.load(Ordering::SeqCst);
         let (server, send_id, at) = (self.server().to_string(), follow::new_send_id(), now().max(0) as u64);
         let post = shared.outbox.lock().unwrap().add(&server, &method.to_string(), args, send_id, at);
+        pictures_ahead(&server).claim(post.images());
         let id = QString::from(post.id.as_str());
         show_posts(&qt, &shared, &generation, mine);
         in_order(&server, POSTS, send_post(qt, Arc::clone(&shared), generation, mine, post));
@@ -8965,11 +9835,37 @@ impl qobject::Session {
                 return apply(&qt, &generation, mine, vec![Change::ThreadsAnswered(tag, picture.to_string())]);
             }
         }
+        // The person's own change to a thread shows at the press.
+        if let Some(edit) = threads::edit_of(&method, &args, now() as u64) {
+            let on = args["id"].as_str().unwrap_or_default().to_owned();
+            let turn = shared.thread_presses.lock().unwrap().press(&on, edit, &on);
+            show_posts(&qt, &shared, &generation, mine);
+            runtime().spawn(async move {
+                let sending = async {
+                    let summary = ask(&shared, threads::PORT, &method, args).await.map_err(|error| error.to_string())?;
+                    if let Some(connection) = shared.connection() {
+                        let news = json!({ "id": summary["id"], "at": summary["updatedAt"], "summary": summary });
+                        take_change(&qt, &shared, &generation, mine, &connection, &news).await;
+                    }
+                    Ok(summary)
+                };
+                let said = |answer: Result<Value, String>| {
+                    let change = match answer {
+                        Ok(summary) => Change::ThreadsAnswered(tag, summary.to_string()),
+                        Err(why) => Change::ThreadsFailed(tag, why),
+                    };
+                    apply(&qt, &generation, mine, vec![change]);
+                    std::future::ready(())
+                };
+                pressed::send(&shared.thread_presses, turn, sending, said, || show_posts(&qt, &shared, &generation, mine)).await;
+            });
+            return;
+        }
         runtime().spawn(async move {
             // A post (a thread opened, a message or an answer in one) goes until the server has it, and is timed; the rest
             // wait for a link and go again when that is lost, as far as they may (`ask`).
             let answered = if matches!(method.as_str(), "open" | "message" | "answer") {
-                post_once(&shared, &method, args, None).await
+                post_once(&shared, &method, args, None, None).await
             } else {
                 match ask(&shared, threads::PORT, &method, args).await {
                     Ok(result) => shared.connection().map(|connection| (result, connection)).ok_or_else(|| "Not connected to the server.".to_owned()),
@@ -9039,8 +9935,13 @@ impl qobject::Session {
             self.as_mut().set_chats(QString::from(last["chats"].as_str().unwrap_or_default()));
         }
     }
-    // Browser panel: follow status while visible, and only the selected tab's live frame.
-    pub fn browser_panel_visible(self: Pin<&mut Self>, shown: bool) {
+    /// The browser's status is followed (`browserChanged`) while anyone in the window (`who`) shows it.
+    pub fn follow_browser(mut self: Pin<&mut Self>, who: &QString, on: bool) {
+        let who = who.to_string();
+        let followers = &mut self.as_mut().rust_mut().browser_followers;
+        if on { followers.insert(who); } else { followers.remove(&who); }
+        let shown = !followers.is_empty();
+        if shown && !on { return; }
         let generation = Arc::clone(&self.rust().browser_changed_generation);
         let mine = generation.fetch_add(1, Ordering::SeqCst) + 1;
         let Some(connection) = self.rust().shared.connection() else { return };
@@ -9122,8 +10023,11 @@ const SECRETS_SHOWN: &str = "secrets";
 const SPEECH_SHOWN: &str = "speech";
 const MACHINES_SHOWN: &str = "computers";
 const THREADS_SHOWN: &str = "threads";
+const SHARES_SHOWN: &str = "thread shares";
 /// The chats of the folder shown last, for a start; and each folder's, for when it is chosen again.
 const CHATS_SHOWN: &str = "chats";
+/// The folder the server started in, as it said last.
+const LAUNCH_FOLDER: &str = "launch folder";
 fn chats_of(folder: &str) -> String {
     format!("chats {folder}")
 }
@@ -9822,11 +10726,19 @@ fn json_or_empty(value: &Value) -> String {
 const STATUS_APP: &str = "A0.status/changed/app";
 /// Its section of the times of the open threads' work (the contracts' `WORK_THREAD_ETAS_SECTION`).
 const THREAD_ETAS: &str = "thread-etas";
+/// The hub's stream of Workbench's own sections, on a server whose chats share threads (`host.threads-shared`): the times
+/// above, and who shares what (the contracts' `WORK_THREAD_SHARES_SECTION`).
+const STATUS_THREADS: &str = "A0.status/changed/threads";
+const THREAD_SHARES: &str = "thread-shares";
+/// And when the providers' sign-ins end (`SIGN_INS_SECTION`).
+const SIGN_INS: &str = "sign-ins";
 
-/// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, read into `list`
-/// (each a failure of its own: an older server without one of them still gives the rest).
-async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, folder: &str) {
-    let (sessions, paused, continuing, pins, running, marked, queued) = tokio::join!(
+/// The answers `take_chat_list` makes the list of.
+type ListAnswers = [Result<Value, CallError>; 7];
+
+/// The folder's chats, the pins, the paused and continuing chats and the chats running anywhere, asked for together.
+async fn ask_chat_list(connection: &Connection, folder: &str) -> ListAnswers {
+    tokio::join!(
         connection.call(SESSION_FILES, "listSessions", chats_asked(connection, folder, None)),
         connection.call(SESSION_FILES, "listPaused", json!({ "folder": folder })),
         connection.call(SESSION_FILES, "listContinuing", json!({ "folder": folder })),
@@ -9834,7 +10746,14 @@ async fn read_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, m
         connection.call(RUNNING, "list", json!({})),
         connection.call(SESSION_FILES, "listUsagePauses", json!({ "folder": folder })),
         connection.call("A0.chatSession", "usageQueue", json!({})),
-    );
+    )
+    .into()
+}
+
+/// The chat list read (`ask_chat_list`) and shown, each answer a failure of its own: an older server without one of them
+/// still gives the rest.
+fn take_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine: u64, connection: &Connection, folder: &str, answers: ListAnswers) {
+    let [sessions, paused, continuing, pins, running, marked, queued] = answers;
     let selected = shared.folder.borrow();
     if selected.as_str() != folder || generation.load(Ordering::SeqCst) != mine || connection.ended().is_some() {
         return;
@@ -9952,13 +10871,16 @@ fn publish_chat_list(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine
 
 /// The chat list over one connection: read when the chosen folder changes, then kept current by the server's events.
 /// A change to the folder's files, or a turn that starts or ends, reads the folder's chats again a moment later;
-/// pauses, continues, pins and the running chats are placed or read as they come. Ends with the connection.
+/// pauses, continues, pins and the running chats are placed or read as they come. Ends with the connection. It starts as the
+/// link is up, with the folder that is `likely` shown; `settles` once that is known (never on a link that was lost first).
 async fn follow_chat_list(
     qt: Qt,
     shared: Arc<Shared>,
     generation: Arc<AtomicU64>,
     mine: u64,
     connection: Arc<Connection>,
+    likely: Option<String>,
+    settles: tokio::sync::oneshot::Receiver<()>,
 ) {
     let streams = [
         format!("{SESSION_FILES}/changed"),
@@ -9976,13 +10898,6 @@ async fn follow_chat_list(
     }
     let [mut files, mut turns, mut pauses, mut continues, mut usage, mut pins, mut running]: [_; 7] =
         receivers.try_into().unwrap_or_else(|_| unreachable!());
-    let mut folders = shared.folder.subscribe();
-    let mut folder = folders.borrow_and_update().clone();
-    read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
-    name_starting(&qt, &shared, &generation, mine, &connection);
-    keep_new_chat_ready(&connection, &folder);
-    let (keeper, news) = tokio::sync::mpsc::unbounded_channel();
-    runtime().spawn(keep_current(Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection), news));
     // On a server with the status hub (`host.status`) the running chats come pushed, as the app scope's `running`
     // section: no read of the list after each change (88 reads a day on the owner's desktop, Dec 20). Followed from the
     // stream's start and read once; the stream's events up to the read's seq are in what it read.
@@ -9991,13 +10906,48 @@ async fn follow_chat_list(
     } else {
         None
     };
+    let (answers, hub, settled) = tokio::join!(
+        async {
+            match &likely {
+                Some(folder) => Some(ask_chat_list(&connection, folder).await),
+                None => None,
+            }
+        },
+        async {
+            match &status {
+                Some(_) => Some(connection.call("A0.status", "read", json!({ "scope": "app" })).await),
+                None => None,
+            }
+        },
+        settles,
+    );
+    if settled.is_err() {
+        for stream in streams.iter().map(String::as_str).chain(status.is_some().then_some(STATUS_APP)) {
+            connection.unsubscribe(stream);
+        }
+        return;
+    }
+    let mut folders = shared.folder.subscribe();
+    let mut folder = folders.borrow_and_update().clone();
+    let answers = match answers {
+        Some(answers) if likely.as_deref() == Some(folder.as_str()) => answers,
+        _ => ask_chat_list(&connection, &folder).await,
+    };
+    take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
+    name_starting(&qt, &shared, &generation, mine, &connection);
+    keep_new_chat_ready(&connection, &folder);
+    let (keeper, news) = tokio::sync::mpsc::unbounded_channel();
+    runtime().spawn(keep_current(Arc::clone(&shared), Arc::clone(&generation), mine, Arc::clone(&connection), news));
     let mut status_seq = 0;
-    if status.is_some() {
-        match connection.call("A0.status", "read", json!({ "scope": "app" })).await {
+    // `follow_threads` has them from Workbench's own sections there.
+    let etas_here = !connection.has_capability("host.threads-shared");
+    if let Some(read) = hub {
+        match read {
             Ok(read) => {
                 status_seq = read["seq"].as_u64().unwrap_or(0);
-                let etas = &read["sections"][THREAD_ETAS];
-                apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(etas))]);
+                if etas_here {
+                    apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(&read["sections"][THREAD_ETAS]))]);
+                }
                 if let Some(listed) = read["sections"].get("running") {
                     shared.list.lock().unwrap().read_running(listed);
                     publish_chat_list(&qt, &shared, &generation, mine);
@@ -10048,14 +10998,15 @@ async fn follow_chat_list(
                         shared.list.lock().unwrap().read_running(value);
                         publish_chat_list(&qt, &shared, &generation, mine);
                         take_running(&qt, &shared, &connection, value);
-                    } else if event.payload["section"] == THREAD_ETAS {
+                    } else if etas_here && event.payload["section"] == THREAD_ETAS {
                         apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
                     }
                 }
             }
             Ok(()) = folders.changed() => {
                 folder = folders.borrow_and_update().clone();
-                read_chat_list(&qt, &shared, &generation, mine, &connection, &folder).await;
+                let answers = ask_chat_list(&connection, &folder).await;
+                take_chat_list(&qt, &shared, &generation, mine, &connection, &folder, answers);
                 reread = again(&shared);
                 keep_new_chat_ready(&connection, &folder);
                 let _ = keeper.send(FileNews::Listed);
@@ -10335,17 +11286,73 @@ async fn follow_threads(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>,
             post_back(&qt, &post, "it waited for a day");
         }
     }
-    read_list(&qt, &shared, &generation, mine, &connection).await;
+    // Workbench's own sections, followed from the stream's start and read once; the events up to the read's seq are in it.
+    let mut status = if connection.has_capability("host.threads-shared") {
+        connection.subscribe(STATUS_THREADS, Some(0)).ok()
+    } else {
+        // An older server shares nothing, whatever was kept of a newer one.
+        shared.workbench.lock().unwrap().shares = Value::Null;
+        apply(&qt, &generation, mine, vec![Change::ThreadShares(String::new()), Change::SignInEnds(String::new())]);
+        None
+    };
+    let mut status_seq = 0;
+    let follows = status.is_some();
+    let said = async {
+        if !follows {
+            return None;
+        }
+        connection.call("A0.status", "read", json!({ "scope": "threads" })).await.ok()
+    };
+    let ((), said) = tokio::join!(read_list(&qt, &shared, &generation, mine, &connection), said);
+    if let Some(read) = said {
+        status_seq = read["seq"].as_u64().unwrap_or(0);
+        let (etas, ends) = (&read["sections"][THREAD_ETAS], &read["sections"][SIGN_INS]);
+        let changes = vec![Change::ThreadEtas(json_or_empty(etas)), Change::SignInEnds(json_or_empty(ends))];
+        apply(&qt, &generation, mine, changes);
+        let shares = read["sections"].get(THREAD_SHARES).cloned().unwrap_or_else(|| json!({}));
+        take_shares(&qt, &shared, &generation, mine, &connection, shares).await;
+    }
     for place in PLACES {
         read_shown(&qt, &shared, &generation, mine, &connection, place).await;
     }
-    while let Some(event) = events.recv().await {
-        if generation.load(Ordering::SeqCst) != mine {
-            break;
+    loop {
+        let pushed = async {
+            match status.as_mut() {
+                Some(events) => events.recv().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            changed = events.recv() => {
+                let Some(event) = changed else { break };
+                if generation.load(Ordering::SeqCst) != mine {
+                    break;
+                }
+                take_change(&qt, &shared, &generation, mine, &connection, &event.payload).await;
+            }
+            Some(event) = pushed => {
+                if generation.load(Ordering::SeqCst) != mine {
+                    break;
+                }
+                if event.seq <= status_seq {
+                    continue;
+                }
+                status_seq = event.seq;
+                let value = &event.payload["value"];
+                if event.payload["section"] == THREAD_SHARES {
+                    take_shares(&qt, &shared, &generation, mine, &connection, value.clone()).await;
+                } else if event.payload["section"] == THREAD_ETAS {
+                    apply(&qt, &generation, mine, vec![Change::ThreadEtas(json_or_empty(value))]);
+                } else if event.payload["section"] == SIGN_INS {
+                    apply(&qt, &generation, mine, vec![Change::SignInEnds(json_or_empty(value))]);
+                }
+            }
         }
-        take_change(&qt, &shared, &generation, mine, &connection, &event.payload).await;
     }
     connection.unsubscribe(threads::CHANGED);
+    if follows {
+        connection.unsubscribe(STATUS_THREADS);
+    }
 }
 
 /// Workbench's list as the window gets it: whole, its ids, and how many of its threads wait on the person.
@@ -10362,23 +11369,41 @@ impl ListShown {
     }
 }
 
-/// The list as the window shows it: the server's, with the threads on their way in front.
+/// The list as the window shows it: the server's, with the threads on their way in front and what was pressed on one.
 fn list_shown(shared: &Shared) -> ListShown {
     let workbench = shared.workbench.lock().unwrap();
     let outbox = shared.outbox.lock().unwrap();
+    let presses = shared.thread_presses.lock().unwrap();
     match &workbench.list {
-        Some(list) if outbox.posts().is_empty() => ListShown::of(list),
-        Some(list) => ListShown::of(&outbox.with_threads(list)),
+        Some(list) if outbox.posts().is_empty() && presses.now().is_empty() => ListShown::of(list),
+        Some(list) => {
+            let mut list = outbox.with_threads(list);
+            for thread in list["threads"].as_array_mut().into_iter().flatten() {
+                threads::with_edits(thread, presses.now());
+            }
+            ListShown::of(&list)
+        }
         None => ListShown::default(),
     }
 }
 
-/// The thread open in `place`, with the messages on their way into it; empty for none.
+/// The changes to to-dos on their way, as `Session.todoEdits` gives them.
+fn todo_edits(shared: &Shared) -> String {
+    let presses = shared.todo_presses.lock().unwrap();
+    if presses.now().is_empty() {
+        return String::new();
+    }
+    Value::from(presses.now().iter().map(|press| json!({ "on": press.on, "makes": press.makes })).collect::<Vec<_>>()).to_string()
+}
+
+/// The thread open in `place`, with the messages on their way into it and what was pressed on it; empty for none.
 fn thread_shown(shared: &Shared, place: Place) -> String {
     let workbench = shared.workbench.lock().unwrap();
     let outbox = shared.outbox.lock().unwrap();
     let open = &workbench.open[place as usize];
-    outbox.with_messages(&open.id, open.thread.as_ref()).map(|thread| thread.to_string()).unwrap_or_default()
+    let Some(mut thread) = outbox.with_messages(&open.id, open.thread.as_ref()) else { return String::new() };
+    threads::with_edits(&mut thread["summary"], shared.thread_presses.lock().unwrap().now());
+    thread.to_string()
 }
 
 /// Shows what is on its way to Workbench, or no longer is.
@@ -10403,7 +11428,7 @@ fn post_back(qt: &Qt, post: &Outgoing, why: &str) {
 }
 
 /// Sends one post on its own (`Session::post`) until the server has it, and says what came of it.
-async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, post: Outgoing) {
+async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine: u64, mut post: Outgoing) {
     let started = std::time::Instant::now();
     let mut args = post.args.clone();
     let mut failure = None;
@@ -10430,7 +11455,28 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
     }
     let sent = match failure {
         Some(why) => Err(why),
-        None => post_once(&shared, &post.method, args, Some(&post.send_id)).await,
+        None => {
+            let ahead = pictures_ahead(&shared.server.lock().unwrap());
+            let images = post.images().to_vec();
+            let inside = ahead.ready(POSTS, &images).await.map(|ready| {
+                args["images"] = json!(ready.named);
+                if ready.lighter() {
+                    let text = json!(pictures_ahead::with_sizes(post.words(), &ready.sizes));
+                    args["text"] = text.clone();
+                    post.args["text"] = text;
+                    post.args["images"] = json!(ready.inside);
+                    shared.outbox.lock().unwrap().goes_with(&post.id, &post.args);
+                }
+                let mut inside = args.clone();
+                inside["images"] = json!(ready.inside);
+                inside
+            });
+            let sent = post_once(&shared, &post.method, args, inside, Some(&post.send_id)).await;
+            if sent.is_ok() {
+                ahead.forget(&images);
+            }
+            sent
+        }
     };
     let summary = match sent {
         Ok((summary, _)) => summary,
@@ -10439,6 +11485,9 @@ async fn send_post(qt: Qt, shared: Arc<Shared>, generation: Arc<AtomicU64>, mine
         Err(why) => {
             shared.outbox.lock().unwrap().done(&post.id, None);
             show_posts(&qt, &shared, &generation, mine);
+            for image in post.images() {
+                start_picture(&shared, image["mimeType"].as_str().unwrap_or_default(), image["data"].as_str().unwrap_or_default());
+            }
             return post_back(&qt, &post, &why);
         }
     };
@@ -10534,7 +11583,8 @@ async fn read_shown(qt: &Qt, shared: &Shared, generation: &Arc<AtomicU64>, mine:
     if id.is_empty() {
         return;
     }
-    let Ok(thread) = threads::read(connection, &id).await else { return };
+    let kept = shared.workbench.lock().unwrap().kept.get(&id).cloned();
+    let Ok(thread) = threads::read(connection, &id, kept).await else { return };
     let server = shared.server.lock().unwrap().clone();
     if let Some(question) = answers::question(&server, threads::PORT, "read", &json!({ "id": id })) {
         ANSWERS.keep(&question, &thread.to_string());

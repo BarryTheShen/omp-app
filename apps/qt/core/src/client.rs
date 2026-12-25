@@ -28,6 +28,13 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::Message;
 
+/// How much was heard of the server that an answer on its way may lack: its events, and the answers to changes.
+static NEWS: AtomicU64 = AtomicU64::new(0);
+
+pub fn news() -> u64 {
+    NEWS.load(Ordering::Relaxed)
+}
+
 /// A first try that is not welcomed within this time is dropped (`Connection::open`'s `within`).
 pub const WELCOME_WITHIN: Duration = Duration::from_secs(12);
 /// The most a try is given once earlier ones timed out: on a plane's Wi-Fi (1.5 s round trips, lost packets) the TLS
@@ -522,6 +529,9 @@ impl Connection {
         match result.await {
             Ok((outcome, chars)) => {
                 asked.answered(chars);
+                if !repeats {
+                    NEWS.fetch_add(1, Ordering::Relaxed);
+                }
                 outcome.map_err(CallError::App)
             }
             Err(_) => Err(CallError::Ended(self.ended().unwrap_or(Ended::Closed))),
@@ -592,6 +602,18 @@ impl Connection {
     /// How long the link has brought nothing.
     pub fn quiet(&self) -> Duration {
         self.shared.heard.lock().unwrap().elapsed()
+    }
+
+    /// Resolves once no call waits for its answer, whatever else comes over the link, at most `NO_LONGER`: for what is read
+    /// before anyone asks for it, one small call after the other (the web's `whenNoneWaits`). A file clicked while the
+    /// threads were read ahead stood seconds behind them on a slow line.
+    pub async fn when_none_waits(&self) {
+        const LOOK: Duration = Duration::from_millis(100);
+        const NO_LONGER: Duration = Duration::from_secs(10);
+        let asked = std::time::Instant::now();
+        while !self.shared.waiting.lock().unwrap().is_empty() && asked.elapsed() < NO_LONGER {
+            tokio::time::sleep(LOOK).await;
+        }
     }
 
     /// How long a check waits for its answer: `ANSWER_WITHIN`, or six of the link's usual round trips when that is
@@ -702,6 +724,7 @@ impl Shared {
             }
             ServerFrame::Event(event) => {
                 if event.stream != LINK_BEAT {
+                    NEWS.fetch_add(1, Ordering::Relaxed);
                     let more = crate::recorder::More { kb: Some(chars as f64 / 1024.0), ..Default::default() };
                     crate::recorder::note(&news_kind(&event), more, std::time::Instant::now());
                 }

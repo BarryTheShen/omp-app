@@ -1,20 +1,98 @@
-import type { SignInLink } from "@omp-app/contracts/chat-host";
-import { Check, Copy, ExternalLink } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import type { AppClient } from "@omp-app/client";
+import { type SignInLink, signInWord } from "@omp-app/contracts/chat-host";
+import { Check, ChevronRight, Copy, ExternalLink, LogIn } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { writeClipboard } from "../clipboard";
-import { signInHref } from "./signInHref";
+import { SIGN_IN_HERE, useServerBrowser } from "./signInHere";
+import { COPY_BACK_STEPS, endsOnServer, OWN_COMPUTER, signInHref } from "./signInHref";
+
+const SignInHere = lazy(() =>
+  import("../panels/browser/SignInHere").then((module) => ({ default: module.SignInHere })),
+);
 
 /**
- * A sign-in's page (#2784): opened in a browser tab, or copied, to be opened in any browser, on any device; wherever the
- * sign-in's question is answered, the chat or Settings. A copy that the browser refuses shows the address to copy by hand.
+ * A sign-in's page (#2784), wherever its question is answered, the chat or Settings. One that ends on the server's own
+ * computer (`endsOnServer`) opens there first, in the app's own browser, live in the app (`SignInHere`): nothing is
+ * copied back. The other way, or the only one where the server has no such browser: opened in a browser tab, or copied,
+ * to be opened in any browser, on any device, with what to bring back from it and `children`, the box it goes in.
  */
 export function SignInPage({
   link,
   instructions,
+  client,
+  onCancel,
+  children,
 }: {
   readonly link: SignInLink;
   readonly instructions?: string | undefined;
+  readonly client: AppClient;
+  /** Cancel beside Sign in here, where nothing else on the card cancels it (`children` has its own). */
+  readonly onCancel?: (() => void) | undefined;
+  readonly children?: ReactNode;
+}): ReactNode {
+  const bringsBack = endsOnServer(link.url) && !OWN_COMPUTER.has(window.location.hostname);
+  const here = useServerBrowser(client, bringsBack) !== false && bringsBack;
+  const [live, setLive] = useState(false);
+  const [other, setOther] = useState(false);
+  const onThisDevice = (
+    <OnThisDevice link={link} instructions={instructions} bringsBack={bringsBack}>
+      {children}
+    </OnThisDevice>
+  );
+  if (!here) return onThisDevice;
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" onClick={() => setLive(true)}>
+          <LogIn />
+          {SIGN_IN_HERE.button}
+        </Button>
+        {onCancel !== undefined && !other && (
+          <Button type="button" size="sm" variant="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
+      <p className="text-sm text-pretty text-t2">{SIGN_IN_HERE.words}</p>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        aria-expanded={other}
+        className="-ml-2 text-t2"
+        onClick={() => setOther(!other)}
+      >
+        <ChevronRight
+          className={`transition-transform motion-reduce:transition-none ${other ? "rotate-90" : ""}`}
+        />
+        {SIGN_IN_HERE.other}
+      </Button>
+      {other && <div className="w-full">{onThisDevice}</div>}
+      {live && (
+        <Suspense>
+          <SignInHere
+            client={client}
+            url={link.url}
+            name={signInWord(link.name)}
+            onClose={() => setLive(false)}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+function OnThisDevice({
+  link,
+  instructions,
+  bringsBack,
+  children,
+}: {
+  readonly link: SignInLink;
+  readonly instructions: string | undefined;
+  readonly bringsBack: boolean;
+  readonly children: ReactNode;
 }): ReactNode {
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const href = signInHref(link.url);
@@ -24,7 +102,16 @@ export function SignInPage({
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
+      {bringsBack ? (
+        <ol className="list-decimal pl-5 text-sm text-t2">
+          {COPY_BACK_STEPS.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      ) : (
+        instructions !== undefined && <p className="text-sm text-t2">{instructions}</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {href !== null ? (
           <a
@@ -34,7 +121,7 @@ export function SignInPage({
             className={buttonVariants({ size: "sm" })}
           >
             <ExternalLink />
-            Open {link.name}'s sign-in page
+            Open the sign-in page
           </a>
         ) : (
           <span className="text-sm text-t2">
@@ -65,7 +152,7 @@ export function SignInPage({
           className="w-full rounded-md border border-l3 bg-transparent px-2 py-1 font-mono text-xs text-t1"
         />
       )}
-      {instructions !== undefined && <p className="text-sm text-t2">{instructions}</p>}
+      {children}
     </div>
   );
 }

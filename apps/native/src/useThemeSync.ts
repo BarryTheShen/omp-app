@@ -3,7 +3,7 @@
  * its colours read from the web app's stylesheet on the server. A theme other than the one shown is kept, then shown by
  * reloading the app: at once when it is heard just after launch or the person picked it on this phone (Settings → App
  * → Look, which opens again after the reload), else the next time the app comes back to the front (a reload mid-use
- * would lose the reading place).
+ * would lose the reading place), and never while a file has unsaved changes.
  */
 import type { AppClient } from "@omp-app/client";
 import { AppLookStore, type AppLookValues } from "@omp-app/contracts";
@@ -11,10 +11,11 @@ import { reloadAppAsync } from "expo";
 import { useEffect } from "react";
 import { Appearance, AppState } from "react-native";
 import { follow } from "../../ui/src/follow";
+import { hasUnsaved } from "./fileEdits";
 import { takeLookPrefs } from "./lookPrefs";
-import { hasWebLook, takeWebLook } from "./theme";
+import { takeWebLook, themeWeb } from "./theme";
 import { keepTheme, reopenLookAfterReload, shownThemeId } from "./themeBoot";
-import { chosenTheme, nativeTheme, stylesheetPath, themeTokensIn } from "./themeCss";
+import { chosenTheme, nativeTheme, stylesheetPath, themeTokensIn, webWhole } from "./themeCss";
 
 /** A theme heard this soon after launch is shown at once: the person has hardly started reading. */
 const AT_LAUNCH_MS = 8_000;
@@ -49,9 +50,9 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       const id = chosenTheme(look, Appearance.getColorScheme() === "light" ? "light" : "dark");
       if (id === shownThemeId) {
         waiting = false;
-        // A theme kept before the phone kept its web views' colours: they are read once, no reload (the views read them
-        // as they open).
-        if (hasWebLook()) return;
+        // A theme an older app kept lacks colours the web views read now: they are read once, no reload (the views take
+        // them as they open).
+        if (webWhole(themeWeb())) return;
         const same = nativeTheme(themeTokensIn(await stylesheet(origin), id));
         if (!alive || same === null) return;
         keepTheme({ id, theme: same });
@@ -66,7 +67,8 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
         askedAt = 0;
         reopenLookAfterReload();
       }
-      if (asked || Date.now() - started < AT_LAUNCH_MS) await reloadAppAsync("The theme changed.");
+      if ((asked || Date.now() - started < AT_LAUNCH_MS) && !hasUnsaved())
+        await reloadAppAsync("The theme changed.");
       else waiting = true;
     };
     const take = (next: { look: AppLookValues }): void => {
@@ -86,7 +88,7 @@ export function useThemeSync(client: AppClient | null, origin: string): void {
       check().catch(() => undefined);
     });
     const front = AppState.addEventListener("change", (state) => {
-      if (state === "active" && waiting)
+      if (state === "active" && waiting && !hasUnsaved())
         reloadAppAsync("The theme changed.").catch(() => undefined);
     });
     return () => {

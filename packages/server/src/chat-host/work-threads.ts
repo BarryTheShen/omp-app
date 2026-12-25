@@ -34,6 +34,11 @@ const PROGRESS = {
   },
   required: ["done", "total"],
 } as const;
+const ETA = {
+  type: "string",
+  description:
+    'When the user will have the result: "+90m", "+2h", "+3d", or an ISO time with its zone; "none" takes it off. Give one to every bug, feature and task that does not wait on the user, and a new one as soon as it moves: the app shows it on the thread in their own time zone, so they need not ask, and tells you when it passed',
+} as const;
 
 interface ThreadToolSpec {
   readonly name: WorkThreadTool;
@@ -78,11 +83,17 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "The thread this one is a sub-thread of (a piece of a bundled request); thread_split opens several at once",
         },
+        eta: ETA,
         tags: TAGS,
         chat: {
           type: "string",
           description:
             "Another chat's id, to open the thread for that chat's agent (thread_read lists the chats): it owns the thread and is told at once; its updates, questions and close reach this chat as notices. Leave out for this chat's own work",
+        },
+        share_with: {
+          type: "string",
+          description:
+            "Another chat's id, for work you do together: the thread is this chat's and stands in that chat's Workbench too; that chat is told at once, both of you post, ask and tick steps in it, and each hears what the other and the user write there",
         },
       },
       required: ["title", "kind", "text"],
@@ -124,7 +135,17 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
           description:
             "The thread's name: a few words for what it is about, as the user would say it (a name the user gave stays)",
         },
+        eta: ETA,
         tags: TAGS,
+        share_with: {
+          type: "string",
+          description: "Another chat's id: that chat works in the thread too (see thread_open)",
+        },
+        unshare: {
+          type: "string",
+          description:
+            "A chat's id to take off a shared thread; this chat's own once it has no more part in it",
+        },
       },
       required: ["id"],
     },
@@ -136,7 +157,7 @@ export const WORK_THREAD_TOOL_SPECS: readonly ThreadToolSpec[] = [
       "Everything you need from the user is asked with this tool, in the thread of that work: an answer, a decision, an approval, or something only they can do (a test on their phone, a sign-in, a file from their computer). Only an ask shows as waiting on them and is counted; a need written in an update or in the chat is missed.",
       "Asks the user questions in a thread without waiting: they answer when they have time, and the answers reach this chat together as one notice from the thread.",
       "Give options for multiple choice (the user can always write their own answer), or none for a written answer; put in context why you ask, what each choice changes and your pick.",
-      "Only the chat that owns the thread asks in it.",
+      "Only the chat that owns the thread, or one that shares it, asks in it.",
     ].join(" "),
     parameters: {
       type: "object",

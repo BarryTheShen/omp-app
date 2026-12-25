@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import app.omp.desktop
 import "browser.mjs" as Browser
+import "signin.mjs" as SignIn
 
 ScrollView {
     id: panel
@@ -19,13 +20,10 @@ ScrollView {
     property string pickedId: ""
     property double pickedAt: 0
     property string address: ""
-    property string typing: ""
     property bool starting: false
     property bool openingPage: false
     property string pendingAddress: ""
     property bool editingAddress: false
-    property int frameWidth: 0
-    property int frameHeight: 0
 
     PortCalls {
         id: calls
@@ -76,8 +74,7 @@ ScrollView {
         calls.call(port, method, args, () => {}, (words) => problem = words)
     }
     function isAppComputer() {
-        const server = panel.session.server
-        return server.indexOf("127.0.0.1") !== -1 || server.indexOf("localhost") !== -1 || server.indexOf("[::1]") !== -1
+        return SignIn.besideServer(panel.session.server)
     }
     function choose(target) {
         chosen = target
@@ -112,71 +109,19 @@ ScrollView {
         }
         act("A0.browser", "go", { id: page.id, to: to })
     }
-    function pageKey(event) {
-        let key = event.text
-        let code = "Unidentified"
-        let keyCode = event.nativeVirtualKey
-        switch (event.key) {
-        case Qt.Key_Shift: key = "Shift"; code = "ShiftLeft"; keyCode = 16; break
-        case Qt.Key_Control: key = "Control"; code = "ControlLeft"; keyCode = 17; break
-        case Qt.Key_Alt: key = "Alt"; code = "AltLeft"; keyCode = 18; break
-        case Qt.Key_Meta: key = "Meta"; code = "MetaLeft"; keyCode = 91; break
-        case Qt.Key_Return:
-        case Qt.Key_Enter: key = "Enter"; code = "Enter"; keyCode = 13; break
-        case Qt.Key_Backspace: key = "Backspace"; code = "Backspace"; keyCode = 8; break
-        case Qt.Key_Tab: key = "Tab"; code = "Tab"; keyCode = 9; break
-        case Qt.Key_Escape: key = "Escape"; code = "Escape"; keyCode = 27; break
-        case Qt.Key_Delete: key = "Delete"; code = "Delete"; keyCode = 46; break
-        case Qt.Key_Left: key = "ArrowLeft"; code = key; keyCode = 37; break
-        case Qt.Key_Up: key = "ArrowUp"; code = key; keyCode = 38; break
-        case Qt.Key_Right: key = "ArrowRight"; code = key; keyCode = 39; break
-        case Qt.Key_Down: key = "ArrowDown"; code = key; keyCode = 40; break
-        case Qt.Key_Home: key = "Home"; code = key; keyCode = 36; break
-        case Qt.Key_End: key = "End"; code = key; keyCode = 35; break
-        case Qt.Key_PageUp: key = "PageUp"; code = key; keyCode = 33; break
-        case Qt.Key_PageDown: key = "PageDown"; code = key; keyCode = 34; break
-        case Qt.Key_Insert: key = "Insert"; code = key; keyCode = 45; break
-        case Qt.Key_Space: key = " "; code = "Space"; keyCode = 32; break
-        default:
-            if (event.text.length === 1) {
-                key = event.text
-                keyCode = event.text.toUpperCase().charCodeAt(0)
-                if (/^[a-z]$/i.test(event.text)) code = "Key" + event.text.toUpperCase()
-                else if (/^\d$/.test(event.text)) code = "Digit" + event.text
-            }
-        }
-        return { key: key || "Unidentified", code: code, keyCode: keyCode, altKey: (event.modifiers & Qt.AltModifier) !== 0, ctrlKey: (event.modifiers & Qt.ControlModifier) !== 0, metaKey: (event.modifiers & Qt.MetaModifier) !== 0, shiftKey: (event.modifiers & Qt.ShiftModifier) !== 0, isComposing: false }
-    }
-
-    function sendInput(input) {
-        const page = shownTab()
-        if (page !== null) act("A0.browser", "input", { id: page.id, input: input })
-    }
-    function pasteText() {
-        const clipboard = JSON.parse(session.clipboardFiles())
-        if (clipboard.text !== "") sendInput({ kind: "text", text: clipboard.text.slice(0, 10000) })
-    }
-    function sendText() {
-        if (typing !== "") sendInput({ kind: "text", text: typing.slice(0, 10000) })
-        sendInput({ kind: "key", type: "keyDown", key: "Enter", code: "Enter", keyCode: 13, text: "\r", modifiers: 0 })
-        sendInput({ kind: "key", type: "keyUp", key: "Enter", code: "Enter", keyCode: 13, modifiers: 0 })
-        typing = ""
-    }
-
     onVisibleChanged: {
-        session.browserPanelVisible(visible)
+        session.followBrowser("panel", visible)
         if (visible) readStatus()
         else session.unwatchBrowserTab()
     }
-    Component.onCompleted: if (visible) { session.browserPanelVisible(true); readStatus() }
+    Component.onCompleted: if (visible) { session.followBrowser("panel", true); readStatus() }
     Connections {
         target: panel.session
         function onBrowserChanged() { if (panel.visible) panel.readStatus() }
         function onStateChanged() {
             if (panel.visible && panel.session.state === "connected") {
-                panel.session.browserPanelVisible(false)
                 panel.session.unwatchBrowserTab()
-                panel.session.browserPanelVisible(true)
+                panel.session.followBrowser("panel", true)
                 panel.readStatus()
             }
         }
@@ -482,96 +427,15 @@ ScrollView {
                 color: Theme.t3
                 font.pixelSize: Theme.px(13)
             }
-            Item {
-                id: viewBox
+            LiveView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.minimumHeight: 200
                 visible: panel.shownTab() !== null
-                clip: true
-                Rectangle { anchors.fill: parent; color: "white" }
-                Image {
-                    anchors.fill: parent
-                    source: panel.session.browserFrame
-                    fillMode: Image.Stretch
-                    cache: false
-                    asynchronous: true
-                }
-                Label {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.margins: 16
-                    visible: panel.session.browserFrame === ""
-                    text: "Drawing the page…"
-                    color: Theme.t3
-                    font.pixelSize: Theme.px(12)
-                }
-                MouseArea {
-                    id: viewMouse
-                    hoverEnabled: true
-                    focus: true
-                    onPressed: (mouse) => {
-                        viewMouse.forceActiveFocus()
-                        const at = Browser.coordinatesOf(mouse.x, mouse.y, { x: 0, y: 0, width: width, height: height }, { width: panel.frameWidth, height: panel.frameHeight })
-                        const button = mouse.button === Qt.RightButton ? "right" : mouse.button === Qt.MiddleButton ? "middle" : "left"
-                        panel.sendInput({ kind: "mouse", type: "mousePressed", x: at.x, y: at.y, button: button, clickCount: 1, modifiers: Browser.modifiersOf({ altKey: (mouse.modifiers & Qt.AltModifier) !== 0, ctrlKey: (mouse.modifiers & Qt.ControlModifier) !== 0, metaKey: (mouse.modifiers & Qt.MetaModifier) !== 0, shiftKey: (mouse.modifiers & Qt.ShiftModifier) !== 0 }) })
-                    }
-                    onReleased: (mouse) => {
-                        const at = Browser.coordinatesOf(mouse.x, mouse.y, { x: 0, y: 0, width: width, height: height }, { width: panel.frameWidth, height: panel.frameHeight })
-                        const button = mouse.button === Qt.RightButton ? "right" : mouse.button === Qt.MiddleButton ? "middle" : "left"
-                        panel.sendInput({ kind: "mouse", type: "mouseReleased", x: at.x, y: at.y, button: button, clickCount: 1, modifiers: Browser.modifiersOf({ altKey: (mouse.modifiers & Qt.AltModifier) !== 0, ctrlKey: (mouse.modifiers & Qt.ControlModifier) !== 0, metaKey: (mouse.modifiers & Qt.MetaModifier) !== 0, shiftKey: (mouse.modifiers & Qt.ShiftModifier) !== 0 }) })
-                    }
-                    onPositionChanged: (mouse) => {
-                        const at = Browser.coordinatesOf(mouse.x, mouse.y, { x: 0, y: 0, width: width, height: height }, { width: panel.frameWidth, height: panel.frameHeight })
-                        panel.sendInput({ kind: "mouse", type: "mouseMoved", x: at.x, y: at.y, button: mouse.buttons & Qt.LeftButton ? "left" : "none", clickCount: 0, modifiers: Browser.modifiersOf({ altKey: (mouse.modifiers & Qt.AltModifier) !== 0, ctrlKey: (mouse.modifiers & Qt.ControlModifier) !== 0, metaKey: (mouse.modifiers & Qt.MetaModifier) !== 0, shiftKey: (mouse.modifiers & Qt.ShiftModifier) !== 0 }) })
-                    }
-                    onWheel: (wheel) => {
-                        const at = Browser.coordinatesOf(wheel.x, wheel.y, { x: 0, y: 0, width: width, height: height }, { width: panel.frameWidth, height: panel.frameHeight })
-                        panel.sendInput({ kind: "wheel", x: at.x, y: at.y, deltaX: -wheel.angleDelta.x / 120 * 100, deltaY: -wheel.angleDelta.y / 120 * 100, modifiers: Browser.modifiersOf({ altKey: (wheel.modifiers & Qt.AltModifier) !== 0, ctrlKey: (wheel.modifiers & Qt.ControlModifier) !== 0, metaKey: (wheel.modifiers & Qt.MetaModifier) !== 0, shiftKey: (wheel.modifiers & Qt.ShiftModifier) !== 0 }) })
-                        wheel.accepted = true
-                    }
-                    Keys.onPressed: (event) => {
-                        const paste = ((event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
-                                       && (event.modifiers & Qt.AltModifier) === 0 && event.key === Qt.Key_V)
-                                      || ((event.modifiers & Qt.ShiftModifier) !== 0 && event.key === Qt.Key_Insert)
-                        if (paste) { event.accepted = true; panel.pasteText(); return }
-                        const input = Browser.keyInput(panel.pageKey(event), "keyDown")
-                        if (input !== null) { event.accepted = true; panel.sendInput(input) }
-                    }
-                    Keys.onReleased: (event) => {
-                        const input = Browser.keyInput(panel.pageKey(event), "keyUp")
-                        if (input !== null) { event.accepted = true; panel.sendInput(input) }
-                    }
-                }
-                onWidthChanged: panel.resizeView()
-                onHeightChanged: panel.resizeView()
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 8
-                Layout.rightMargin: 8
-                Layout.bottomMargin: 6
-                AppField {
-                    Layout.fillWidth: true
-                    text: panel.typing
-                    placeholderText: "Type into the page, then Enter"
-                    Accessible.name: "Type into the page"
-                    font.pixelSize: Theme.px(12)
-                    onTextEdited: panel.typing = text
-                    onAccepted: panel.sendText()
-                }
-                PanelButton { text: "Send"; onClicked: panel.sendText() }
+                session: panel.session
+                page: panel.shownTab() === null ? "" : panel.shownId
+                title: panel.shownTab() === null ? "" : panel.shownTab().title
+                onFailed: (words) => panel.problem = words
             }
         }
-    }
-
-    function resizeView() {
-        if (!visible || !viewBox.visible || shownId === "") return
-        const width = Math.max(200, Math.round(viewBox.width))
-        const height = Math.max(200, Math.round(viewBox.height))
-        if (width === frameWidth && height === frameHeight) return
-        frameWidth = width
-        frameHeight = height
-        Qt.callLater(() => act("A0.browser", "view", { id: shownId, width: width, height: height }))
     }
 }

@@ -15,3 +15,24 @@ export function useSeen<Place extends Element>(): [RefObject<Place | null>, bool
   }, [seen]);
   return [place, seen];
 }
+
+/**
+ * Whether a part of a page is in view now: not scrolled out, folded away in a narrow window, or in a workspace behind.
+ * `there`: the part is drawn by now.
+ */
+export function useOnScreen(place: RefObject<Element | null>, there: boolean): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const element = place.current;
+    if (!there || element === null) return;
+    const watch = new IntersectionObserver((entries) =>
+      setOn(entries.at(-1)?.isIntersecting === true),
+    );
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      setOn(false);
+    };
+  }, [place, there]);
+  return on;
+}

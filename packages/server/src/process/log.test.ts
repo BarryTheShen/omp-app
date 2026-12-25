@@ -50,6 +50,7 @@ describe("logOmpProcess", () => {
         status: "exited",
         error: { code: "omp_exited", message: "omp exited with code 1", retryable: true },
       });
+      await logger.flush();
       const lines = readLogTail(dir, 60).split("\n");
       expect(lines[0]).toContain("omp.process.created thread=thread-log folder=/workspace/log");
       const events = lines.filter((line) => line.includes(" omp.process "));

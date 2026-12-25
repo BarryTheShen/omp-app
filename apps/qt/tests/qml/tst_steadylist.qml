@@ -64,6 +64,26 @@ Item {
         }
         function whole(list) { tryVerify(() => list.first === 0 && list.last === list.count && !list.building, 20000) }
 
+        function test_comesBackWhereItWasLeft() {
+            const list = fill(120)
+            list.show(60)
+            tryVerify(() => !list.filling)
+            list.go(list.contentY + 130)
+            const left = list.place()
+            verify(left !== null)
+            const name = "row" + left.index
+            const top = topOf(list, name)
+            compare(Math.round(left.under), top)
+            const again = fill(120)
+            again.show(left.index, left.under)
+            tryVerify(() => !again.filling)
+            compare(topOf(again, name), top)
+            whole(again)
+            compare(topOf(again, name), top)
+            again.toEnd()
+            compare(again.place(), null)
+        }
+
         function test_opensAtItsEnd() {
             const list = fill(120)
             list.show(-1)
@@ -126,6 +146,20 @@ Item {
             compare(list.contentY, at)
             list.toEnd()
             comesIn(list, "after", 600 - 12 - 100)
+        }
+
+        function test_aScrollUnderWayDoesNotLeaveTheEnd() {
+            const list = fill(20)
+            list.show(-1)
+            whole(list)
+            list.go(list.contentY - 900)
+            mouseWheel(list, 100, 100, 0, -240)
+            waitForRendering(list)
+            list.toEnd()
+            rows.append({ name: "mine", tall: 250 })
+            comesIn(list, "mine", 600 - 12 - 250)
+            wait(400)
+            compare(topNow(list, "mine"), 600 - 12 - 250)
         }
 
         function test_fewRowsStartAtTheTop() {

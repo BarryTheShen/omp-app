@@ -5,6 +5,7 @@
  */
 import {
   type DeviceList,
+  normalizePairingCode,
   PAIRING_PATHS,
   PairingAsk,
   type PairingAsked,
@@ -21,6 +22,7 @@ import { deviceCookie } from "./cookie";
 import { type Framing, framingOf } from "./framing";
 import type { DevicePairing } from "./index";
 import type { MachineNamer } from "./machine";
+import type { CodeResult } from "./pairing";
 
 /** A pairing request's body is small: more is refused. */
 const BODY_BYTES_MAX = 4096;
@@ -86,16 +88,25 @@ export async function pairingRoute(
 ): Promise<Response | undefined> {
   if (!url.pathname.startsWith("/pair/")) return undefined;
   const { store, desk } = options.pairing;
+  /** The device made for a request or a code (`given`): one for each, however often its answer is asked for. */
   const pair = async (
+    given: string,
     name: string,
     kind: PairingAsk["kind"],
     via: string,
     framing: Framing,
   ): Promise<{ deviceId: string; cookie: string; key: string } | Response> => {
     try {
-      const { device, key } = await store.add(name, kind, framing);
-      options.logger?.info("device.paired", { via, kind, device: device.id.slice(0, 8) });
-      return { deviceId: device.id, cookie: deviceCookie(key, request, options.overHttps(request)), key };
+      const { device, key } = await desk.given(given, async () => {
+        const made = await store.add(name, kind, framing);
+        options.logger?.info("device.paired", { via, kind, device: made.device.id.slice(0, 8) });
+        return made;
+      });
+      return {
+        deviceId: device.id,
+        cookie: deviceCookie(key, request, options.overHttps(request)),
+        key,
+      };
     } catch {
       return refused(500, "The device could not be saved.");
     }
@@ -122,7 +133,8 @@ export async function pairingRoute(
         if (claim instanceof Response) return claim;
         const result = desk.claim(claim.requestId);
         if (result.status !== "allowed") return json(200, result satisfies PairingClaimed);
-        const paired = await pair(result.name, result.kind, "allow", result.framing);
+        const { name, kind, framing } = result;
+        const paired = await pair(claim.requestId, name, kind, "allow", framing);
         if (paired instanceof Response) return paired;
         // A panel in another app's frame gets its key to hand to that app (`keep: "host"`).
         const kept = claim.keep === "host" ? { key: paired.key } : {};
@@ -134,13 +146,14 @@ export async function pairingRoute(
       }
       const entry = await bodyOf(request, PairingCodeEntry);
       if (entry instanceof Response) return entry;
-      const result = desk.enterCode(entry.code);
+      const given = `${entry.entryId ?? crypto.randomUUID()} ${normalizePairingCode(entry.code)}`;
+      const result: CodeResult = desk.has(given) ? { status: "ok" } : desk.enterCode(entry.code);
       if (result.status === "wrong") {
         options.logger?.warn("device.pairing_code_wrong", { tries_left: result.triesLeft });
         return json(200, result satisfies PairingCodeEntered);
       }
       if (result.status === "expired") return json(200, result satisfies PairingCodeEntered);
-      const paired = await pair(entry.name, entry.kind, "code", framingOf(entry));
+      const paired = await pair(given, entry.name, entry.kind, "code", framingOf(entry));
       if (paired instanceof Response) return paired;
       const kept = entry.keep === "host" ? { key: paired.key } : {};
       return json(

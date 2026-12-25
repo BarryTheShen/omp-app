@@ -144,9 +144,59 @@ export function todoParts(item, today = new Date()) {
 /** A due day as the editor takes it: none, or YYYY-MM-DD. */
 export const dueOk = (due) => due.trim() === "" || /^\d{4}-\d{2}-\d{2}$/.test(due.trim());
 
+/**
+ * What was changed in an item's editor, against the item it opened with: all its fields were sent, and put back what a
+ * chat had changed meanwhile (an item ticked off was open again).
+ */
+export function changedFields(opened, typed) {
+  const fields = {};
+  for (const field of ["title", "notes", "list", "due", "state"])
+    if (typed[field] !== opened[field]) fields[field] = typed[field];
+  return fields;
+}
+
+/**
+ * The items with the one being edited always among them, in the list it was opened in: one that a chat moved or removed
+ * meanwhile took its editor along, and what was typed.
+ */
+export function withEdited(items, opened) {
+  if (opened === null) return items;
+  return items.some((item) => item.id === opened.id)
+    ? items.map((item) =>
+        item.id === opened.id ? Object.assign({}, item, { list: opened.list }) : item,
+      )
+    : items.concat([opened]);
+}
+
+/** The list as it is with the changes on their way to the server (`session.todoEdits`), made as the server makes them. */
+export function withTodoEdits(items, edits) {
+  let shown = items;
+  for (const { on, makes } of edits) {
+    const item = shown.find((one) => one.id === on);
+    if (item === undefined) continue;
+    if (makes.fields !== undefined) {
+      const { state } = makes.fields;
+      // The day it was done counts from the press, as the server counts it from its answer.
+      const doneAt = state === undefined ? item.doneAt : state === "done" ? Date.now() : null;
+      const next = Object.assign({}, item, makes.fields, { doneAt });
+      shown = shown.map((one) => (one === item ? next : one));
+      continue;
+    }
+    const rest = shown.filter((one) => one !== item);
+    const at =
+      makes.gone || makes.before === null ? -1 : rest.findIndex((one) => one.id === makes.before);
+    shown = makes.gone
+      ? rest
+      : at === -1
+        ? rest.concat([item])
+        : rest.slice(0, at).concat([item], rest.slice(at));
+  }
+  return shown;
+}
+
 /** The items shown, list by list in the board's order, as the web's list has them; a list with none to show is left out. */
 export function todosByList(items, lists) {
-  return lists
+  return Array.from(new Set(lists.concat(items.map((item) => item.list))))
     .map((name) => ({ name, items: items.filter((item) => item.list === name) }))
     .filter((list) => list.items.length > 0);
 }
@@ -398,13 +448,22 @@ export function usageConditionWords(rule) {
   return conditions.join(" · ");
 }
 
+/** What the dashboard says of the held chats on a server older than they are. */
+export const HELD_LATER = "The held chats come with the next server update.";
+
+/** A call that failed: `later` when the server is older than the part, else "Could not …: " and the server's words. */
+export function problemWords(words, later, deed) {
+  return /Unknown (method|port)/.test(words) ? later : `Could not ${deed}: ${words}`;
+}
+
 export function usageActivityWords(entry) {
   const words = {
     paused: "Paused",
-    continued: "Continued in its turn",
+    continued: "Continued",
+    // Only in activity from when chats continued one at a time.
     held_again: "Held again before its turn",
     resumed_by_hand: "Resumed by hand",
-    continued_now: "Continued now, out of its turn",
+    continued_now: "Continued now, by you",
     skipped: "Skipped, left paused for you",
   };
   return words[entry.action] || entry.action;

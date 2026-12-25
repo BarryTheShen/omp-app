@@ -20,6 +20,7 @@ import { useStatusSection } from "../../ui/src/status/useStatus";
 import { fmtDuration } from "../../ui/src/vendor/collab-web/lib/format";
 import type { NativeChat } from "./chat";
 import { Icon } from "./chrome";
+import { useWatched } from "./inView";
 import { statusKeep } from "./statusKeep";
 import { colors } from "./theme";
 
@@ -45,6 +46,7 @@ export function JobsTab({
   chat: NativeChat;
   onAgent: (agentId: string) => void;
 }) {
+  const watched = useWatched();
   const [list, setList] = useState<JobList | null>(null);
   const [read, setRead] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -68,13 +70,14 @@ export function JobsTab({
     setNow(Date.now());
   }, [fromHub, hub.value, hub.live]);
   useEffect(() => {
-    if (!fromHub) return;
+    if (!fromHub || !watched) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), READ_EVERY_MS);
     return () => clearInterval(timer);
-  }, [fromHub]);
+  }, [fromHub, watched]);
 
   useEffect(() => {
-    if (fromHub) return;
+    if (fromHub || !watched) return;
     let alive = true;
     // One read out at a time, as the web's Jobs panel: on a link where an answer takes 20 s, a read every second piled up
     // twenty at once and slowed every other call (the owner's China link, 2026-12-20).
@@ -104,7 +107,7 @@ export function JobsTab({
       alive = false;
       clearInterval(timer);
     };
-  }, [chat, fromHub]);
+  }, [chat, fromHub, watched]);
 
   const pauseAll = (paused: boolean) => {
     setPausing(null);
@@ -200,6 +203,7 @@ function JobView({
   const [problem, setProblem] = useState<string | null>(null);
   const output = useRef<ScrollViewInstance>(null);
   const running = row?.status === "running";
+  const watched = useWatched();
   useEffect(() => {
     let alive = true;
     let reading = false;
@@ -217,7 +221,7 @@ function JobView({
         });
     };
     void readNow();
-    if (!running)
+    if (!running || !watched)
       return () => {
         alive = false;
       };
@@ -226,7 +230,7 @@ function JobView({
       alive = false;
       clearInterval(timer);
     };
-  }, [chat, jobId, running]);
+  }, [chat, jobId, running, watched]);
   useWaitProbe(chat.client, "jobs: a job", detail === undefined, "jobs");
   const status = row === null ? null : STATUS[row.status];
   return (
