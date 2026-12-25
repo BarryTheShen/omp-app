@@ -13,6 +13,7 @@ import {
   dueOk,
   durationWords,
   fromLocalInput,
+  HELD_LATER,
   isClock,
   listMarkdown,
   localInput,
@@ -23,6 +24,7 @@ import {
   pickerDate,
   pickerDay,
   pickerSet,
+  problemWords,
   quickTimes,
   reorderBefore,
   requestWords,
@@ -149,7 +151,14 @@ test("usage helper words keep the web's rule and pace semantics", () => {
   expect(usageScopeWords({ chats: [] }, { everyChat: true, provider: "anthropic" })).toBe(
     "Every chat on anthropic",
   );
-  expect(usageActivityWords({ action: "continued_now" })).toBe("Continued now, out of its turn");
+  expect(usageActivityWords({ action: "continued_now" })).toBe("Continued now, by you");
+  expect(usageActivityWords({ action: "continued" })).toBe("Continued");
+  expect(problemWords("Unknown method A0.chatSession.usageQueue", HELD_LATER, "read it")).toBe(
+    "The held chats come with the next server update.",
+  );
+  expect(problemWords("The connection broke.", HELD_LATER, "change that")).toBe(
+    "Could not change that: The connection broke.",
+  );
   expect(usagePaceWords({ perHour: 4.26, fullAt: null, atReset: null })).toBe("4.3% an hour");
   expect(usagePaceWords({ perHour: null, fullAt: null, atReset: null })).toBe(
     "not enough readings in the last hour for a pace yet",

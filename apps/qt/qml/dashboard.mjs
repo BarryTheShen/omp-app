@@ -422,13 +422,22 @@ export function usageConditionWords(rule) {
   return conditions.join(" · ");
 }
 
+/** What the dashboard says of the held chats on a server older than they are. */
+export const HELD_LATER = "The held chats come with the next server update.";
+
+/** A call that failed: `later` when the server is older than the part, else "Could not …: " and the server's words. */
+export function problemWords(words, later, deed) {
+  return /Unknown (method|port)/.test(words) ? later : `Could not ${deed}: ${words}`;
+}
+
 export function usageActivityWords(entry) {
   const words = {
     paused: "Paused",
-    continued: "Continued in its turn",
+    continued: "Continued",
+    // Only in activity from when chats continued one at a time.
     held_again: "Held again before its turn",
     resumed_by_hand: "Resumed by hand",
-    continued_now: "Continued now, out of its turn",
+    continued_now: "Continued now, by you",
     skipped: "Skipped, left paused for you",
   };
   return words[entry.action] || entry.action;

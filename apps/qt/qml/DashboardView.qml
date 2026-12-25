@@ -189,13 +189,21 @@ Item {
     property int readRound: 0
     property int failedRound: -1
     /** A press worked: what it changed shows. */
+    function changedHeld() {
+        heldFailure = ""
+        done()
+    }
+    function notHeldSo(words) { heldFailure = D.problemWords(words, D.HELD_LATER, "change that") }
     function done() {
         problem = ""
         read()
     }
     property int stamp: 0
     property var usageRules: null
-    property var usageQueue: null
+    /** The chats the rules hold (`usageQueue`), why they could not be read, and why the last thing done to one was not. */
+    property var heldChats: null
+    property string heldProblem: ""
+    property string heldFailure: ""
     property var usageActivity: null
     property var usagePace: null
     property string statsRange: "7d"
@@ -279,7 +287,11 @@ Item {
         calls.call("A1.usageLimitStore", "pace", {}, (answer) => { dashboard.usagePace = answer; dashboard.stamp++ }, failed)
         calls.call("A0.chatSession", "usageRules", {}, (answer) => { dashboard.usageRules = answer; dashboard.stamp++ }, failed)
         calls.call("A0.chatSession", "usageRuleScopes", {}, (answer) => { dashboard.usageScopes = answer; dashboard.stamp++ }, failed)
-        calls.call("A0.chatSession", "usageQueue", {}, (answer) => { dashboard.usageQueue = answer; dashboard.stamp++ }, failed)
+        calls.call("A0.chatSession", "usageQueue", {}, (answer) => {
+            dashboard.heldChats = answer
+            dashboard.heldProblem = ""
+            dashboard.stamp++
+        }, (words) => dashboard.heldProblem = D.problemWords(words, D.HELD_LATER, "read the held chats"))
         calls.call("A0.chatSession", "usageActivity", {}, (answer) => { dashboard.usageActivity = answer; dashboard.stamp++ }, failed)
     }
     function readStatsDetail() {
@@ -1877,22 +1889,26 @@ Item {
                 }
                 Label { visible: dashboard.usageRules !== null; text: dashboard.usageRules === null ? "" : "Hours are the server's time (" + dashboard.usageRules.timeZone + ")."; color: Theme.t3; font.pixelSize: Theme.small; Layout.leftMargin: 16; Layout.topMargin: 8 }
                 SectionEnd {}
-                SectionTitle { title: "Queue"; hint: "The chats the rules hold, in the order they continue." }
+                SectionTitle { title: "Held chats"; hint: "The chats the rules hold. They go on together, once nothing holds them." }
                 Label {
-                    visible: dashboard.usageQueue === null
-                    text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
-                    WaitProbe { name: "dashboard: usage queue"; screen: "dashboard"; waiting: dashboard.usageQueue === null }
+                    visible: dashboard.heldProblem !== ""
+                    Layout.fillWidth: true
+                    text: dashboard.heldProblem; color: Theme.t3; font.pixelSize: Theme.body; wrapMode: Text.Wrap; Layout.leftMargin: 16; Layout.rightMargin: 16
                 }
                 Label {
-                    visible: dashboard.usageQueue !== null && dashboard.usageQueue.chats.length === 0
+                    visible: dashboard.heldChats === null && dashboard.heldProblem === ""
+                    text: "Reading…"; color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
+                    WaitProbe { name: "dashboard: usage queue"; screen: "dashboard"; waiting: dashboard.heldChats === null && dashboard.heldProblem === "" }
+                }
+                Label {
+                    visible: dashboard.heldProblem === "" && dashboard.heldChats !== null && dashboard.heldChats.chats.length === 0
                     text: "No chat is held: every chat a rule lists runs as you left it."
                     color: Theme.t3; font.pixelSize: Theme.body; Layout.leftMargin: 16
                 }
                 Repeater {
-                    model: dashboard.usageQueue === null ? [] : dashboard.usageQueue.chats
+                    model: dashboard.heldProblem !== "" || dashboard.heldChats === null ? [] : dashboard.heldChats.chats
                     delegate: RowLayout {
                         required property var modelData
-                        required property int index
                         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
                         Label {
                             Layout.fillWidth: true
@@ -1900,44 +1916,30 @@ Item {
                                   || "A chat (" + modelData.id.slice(0, 8) + ")")
                                   + " · " + D.usageHoldWords(modelData.hold, dashboard.usageRules === null ? [] : dashboard.usageRules.rules.map((entry) => entry.rule), Date.now())
                                   + (modelData.hold.since === undefined ? "" : "\n" + D.usageCacheWords(modelData.hold.since, Date.now()))
-                                  + (modelData.continuesAt === null ? "" : "\nContinues at " + D.usageWhenWords(modelData.continuesAt, Date.now()))
                             color: Theme.t1; font.pixelSize: Theme.small; wrapMode: Text.Wrap
                         }
                         SettingRow.Plain {
-                            text: "Move up"
-                            enabled: index > 0
-                            onClicked: {
-                                const ids = dashboard.usageQueue.chats.map((chat) => chat.id)
-                                const taken = ids.splice(index, 1)[0]
-                                ids.splice(index - 1, 0, taken)
-                                dashboard.calls.call("A0.chatSession", "orderUsageQueue", { threadIds: ids }, () => dashboard.done(), (words) => dashboard.problem = words)
-                            }
-                        }
-                        SettingRow.Plain {
-                            text: "Move down"
-                            enabled: index < dashboard.usageQueue.chats.length - 1
-                            onClicked: {
-                                const ids = dashboard.usageQueue.chats.map((chat) => chat.id)
-                                const taken = ids.splice(index, 1)[0]
-                                ids.splice(index + 1, 0, taken)
-                                dashboard.calls.call("A0.chatSession", "orderUsageQueue", { threadIds: ids }, () => dashboard.done(), (words) => dashboard.problem = words)
-                            }
-                        }
-                        SettingRow.Plain {
                             text: "Continue now"
-                            onClicked: dashboard.calls.call("A0.chatSession", "continueHeld", { threadId: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
+                            onClicked: dashboard.calls.call("A0.chatSession", "continueHeld", { threadId: modelData.id }, dashboard.changedHeld, dashboard.notHeldSo)
                         }
                         SettingRow.Plain {
                             text: "Skip"
-                            onClicked: dashboard.calls.call("A0.chatSession", "skipHeld", { threadId: modelData.id }, () => dashboard.done(), (words) => dashboard.problem = words)
+                            onClicked: dashboard.calls.call("A0.chatSession", "skipHeld", { threadId: modelData.id }, dashboard.changedHeld, dashboard.notHeldSo)
                         }
                     }
                 }
                 Label {
                     Layout.fillWidth: true
-                    visible: dashboard.usageQueue !== null && dashboard.usageQueue.chats.length > 0
-                    text: "Chats continue in this order, one at a time, three minutes apart. Skip leaves a chat paused for you to resume."
+                    visible: dashboard.heldProblem === "" && dashboard.heldChats !== null && dashboard.heldChats.chats.length > 0
+                    text: "Skip leaves a chat paused for you to resume."
                     color: Theme.t3; font.pixelSize: Theme.small; wrapMode: Text.Wrap; Layout.leftMargin: 16
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: dashboard.heldFailure !== ""
+                    text: dashboard.heldFailure
+                    color: Theme.bad; font.pixelSize: Theme.small; wrapMode: Text.Wrap; Layout.leftMargin: 16; Layout.rightMargin: 16
+                    Accessible.role: Accessible.AlertMessage
                 }
                 SectionEnd {}
                 SectionTitle { title: "Activity"; hint: "What the rules did, newest first." }
