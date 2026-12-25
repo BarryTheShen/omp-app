@@ -32,6 +32,7 @@ import { AGENTS_UP_TO_PERCENT } from "./held-back";
 import { type AskGithub, IssueWatch, KeptIssues } from "./issues";
 import { AgentJobs, JobMustWait, KeptJob } from "./jobs";
 import { nextWake } from "./next-wake";
+import { type Disk, DiskRoom } from "./room";
 import { AgentRefused, type AgentStore } from "./store";
 import { isPersonsMessage, JOB_NOTICE_SOURCE, jobWords, quoted, timeIn, titleOf } from "./words";
 
@@ -85,6 +86,8 @@ export interface AgentsContext {
   readonly heldBack: (agent: Agent) => Promise<string | null>;
   /** Why this agent's chats are not walled in on this computer; null when they are. */
   readonly open: (agent: Agent) => string | null;
+  /** The disk a folder is on; the computer's own when not given (tests). */
+  readonly disk?: (folder: string) => Promise<Disk>;
   readonly github: AskGithub;
   /** Publishes an event into the replay hub. */
   readonly publish: (stream: StreamKey, payload: unknown) => unknown;
@@ -212,6 +215,12 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     if (tags.length > has.length) await threads.post(thread.id, { type: "tags", tags }, APP);
   };
 
+  const room = new DiskRoom({
+    folder: store.folder,
+    now,
+    ...(context.disk === undefined ? {} : { disk: context.disk }),
+  });
+
   const jobs = new AgentJobs({
     now,
     load: () => readKept(jobsFile, [], (saved) => KeptJobs.parse(saved).jobs),
@@ -219,6 +228,9 @@ export function createAgentsRuntime(context: AgentsContext): AgentsRuntime {
     agent: (id) => store.get(id),
     atWork: () => store.atWork,
     heldBack: context.heldBack,
+    noRoom: () => room.short(),
+    tooMuch: (working) =>
+      room.tooMuch(working.map(({ id, agent }) => ({ id, folder: store.homeOf(agent) }))),
     openThread: async (agent, job, images) => {
       const by = job.why.kind === "person" ? PERSON : APP;
       const opening = { title: job.title, kind: "task", text: job.text, owner: null } as const;

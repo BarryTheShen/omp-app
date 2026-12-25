@@ -79,6 +79,12 @@ export interface AgentJobsDeps {
   readonly atWork: () => number;
   /** Why no job of this agent may begin now (the Claude limit, an update under way); null: it may. */
   readonly heldBack: (agent: Agent) => Promise<string | null>;
+  /** Why no job at all may begin now: the computer's disk is short of room; null: there is some. */
+  readonly noRoom: () => Promise<string | null>;
+  /** Which jobs at work must stop for what they take of the disk, and why. */
+  readonly tooMuch: (
+    working: readonly Pick<AgentJob, "id" | "agent">[],
+  ) => Promise<ReadonlyMap<string, string>>;
   /** Opens the job's thread; for a job that has one, answers that. */
   readonly openThread: (
     agent: Agent,
@@ -309,7 +315,27 @@ export class AgentJobs {
     for (const job of this.#jobs)
       if (job.state === "working" || job.state === "asks" || (job.chat !== null && !job.left))
         await this.#look(job.id);
+    await this.#keepRoom();
     await this.fill();
+  }
+
+  /** Stops the jobs that would fill the disk; a word in its thread has one go on. */
+  async #keepRoom(): Promise<void> {
+    const working = this.#jobs.filter((job) => job.state === "working" && job.chat !== null);
+    for (const [id, why] of await this.#deps.tooMuch(working)) {
+      const job = this.#job(id);
+      if (job?.state !== "working" || job.chat === null || job.thread === null) continue;
+      this.#fail(id, why);
+      try {
+        await this.#deps.stop(job.chat);
+        await this.#deps.post(
+          job.thread,
+          `${why} The job was stopped. Write here to have it go on.`,
+        );
+      } catch (error) {
+        this.#deps.logger?.warn("agents.not_stopped", { job: id, error: String(error) });
+      }
+    }
   }
 
   /** Begins the jobs whose turn it is, while there is room. */
@@ -334,6 +360,7 @@ export class AgentJobs {
       .filter((job) => job.state === "waiting" && !this.#beginning.has(job.id))
       .sort((a, b) => a.createdAt - b.createdAt);
     if (waiting.length === 0) this.#nextAfterLimit = null;
+    const noRoom = waiting.length === 0 ? null : await this.#deps.noRoom();
     for (const { id, agent: agentId } of waiting) {
       if (this.#working() >= this.#deps.atWork()) return;
       const agent = this.#deps.agent(agentId);
@@ -346,7 +373,7 @@ export class AgentJobs {
       const now = this.#deps.now();
       if (limit !== null) this.#held.add(agent.id);
       else if (this.#held.delete(agent.id)) this.#nextAfterLimit ??= now + AFTER_LIMIT_MS;
-      const held = this.#tooMany(agent) ?? limit;
+      const held = noRoom ?? this.#tooMany(agent) ?? limit;
       if (held !== null) {
         this.#set(id, { problem: held });
         continue;

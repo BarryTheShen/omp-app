@@ -54,6 +54,7 @@ An agent is a helper that stays. It has a name, a description of what it does, t
 - **What it may use.** Its chats work in the agent's own folder, and nothing else on the computer is there for them: add folders it may read or change, tools, and the sites it may reach (`example.com`, `*.example.com` for all under it, `*` for every one, `127.0.0.1:8080` for a service on the server's own computer). A folder it may change is trusted with what you keep there, so give it no folder whose files run by themselves elsewhere. Where the computer cannot hold it to that (the server on macOS or Windows, or on Linux without bubblewrap), the page says so.
 - **How much.** Its model, how many jobs a day, and how many dollars in seven days by the models' prices. Past a limit its jobs wait, and the page says for what. No job begins while the model's 5-hour usage window is 60 % used or more, so your own chats keep the rest.
 - **At once.** Three jobs of all agents together work at the same time; Settings → App → Agents changes that. One that waits for your answer holds no place.
+- **The disk.** No job begins with less than 10 GB free on the server's disk (or a twentieth of a small one). A job stops when half of that is left, or when it has added 10 GB to the agent's folder. Its thread says which it was, and a word from you there has it go on.
 - **Deleting one** (the ⋯ menu of its page) stops its jobs and puts its folder aside on the server's computer. Its threads and chats stay.
 
 ## A chat
