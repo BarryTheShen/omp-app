@@ -308,6 +308,9 @@ check(
     await file(
       /patterns:\n\s+- match: git push\*\n\s+approval: prompt\n\s+- match: git \*\n\s+approval: deny\n/,
     );
+    await section(app, "App");
+    app.key("Escape");
+    await app.gone(SHEET);
   },
   120_000,
 );

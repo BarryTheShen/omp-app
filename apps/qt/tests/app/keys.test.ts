@@ -167,8 +167,12 @@ check(
 );
 
 check("up and down go through what was sent", async ({ app }) => {
+  // The box says "Send" as well while a message is only on its way: it is among the sent ones once the server took it.
+  const taken = (): number => app.log().split('"name":"send: chat message"').length;
   for (const words of ["one of two", "two of two"]) {
+    const before = taken();
     await app.say(words);
+    await until("the server has it", () => taken() > before);
     await app.one({ id: "send-button", name: "Send" }, 20_000);
   }
   await app.press(await app.box());

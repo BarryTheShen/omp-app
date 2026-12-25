@@ -213,9 +213,14 @@ for (const { also, into, meanwhile } of ORDERS)
 
 check("a window that closed lets its link to the server go", async ({ app, server }) => {
   await first(app);
-  await until("the first links", () => links(server) > 0);
-  await Bun.sleep(2_000);
-  const before = links(server);
+  // The chats of the tests before this one come back one after another once the line is there.
+  let before = 0;
+  for (let same = 0; same < 10; same++) {
+    const now = links(server);
+    if (now === 0 || now !== before) same = 0;
+    before = now;
+    await Bun.sleep(1_000);
+  }
   // Chats no workspace shows yet: one that is open comes to the front instead.
   for (const name of ["Seeded chat 28", "Run the long job"]) {
     app.key("ctrl+shift+o");
@@ -226,7 +231,7 @@ check("a window that closed lets its link to the server go", async ({ app, serve
     await until("one window", async () => (await app.windows()).length < 2);
   }
   await until("their links gone", () => links(server) <= before, 15_000);
-});
+}, 180_000);
 
 /** Somewhere else to type while a new chat is on its way, and the way out of it. */
 const ELSEWHERE: { where: string; field: Which; into?: (app: Desktop) => Promise<void> }[] = [

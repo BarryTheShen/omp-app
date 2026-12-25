@@ -247,8 +247,15 @@ check(
 
 check(
   "Open a folder shows the folders to go through, and takes part of a name",
-  async ({ app }) => {
+  async ({ app, server }) => {
     const now = async (): Promise<string> => (await app.one({ id: "folder" })).name ?? "";
+    await app.press({ id: "folder" });
+    await app.press({ says: /^Open a folder/, top: true });
+    await app.press({ name: "Folder path" });
+    app.key("ctrl+a");
+    app.type(`${server.folder}/reports`);
+    app.key("Return");
+    await app.gone({ id: "open-folder" });
     await app.press({ id: "folder" });
     await app.press({ says: /^Open a folder/, top: true });
     const dialog: Which = { in: await app.still({ id: "open-folder" }) };
